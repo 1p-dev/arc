@@ -3,7 +3,18 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
-import { truncateForModel } from "../infra/truncate-for-model.js";
+import { bisyncSessionName } from "./mounts.js";
+import { enqueueSync } from "./sync-queue.js";
+import {
+  forgetSyncStateForRemote,
+  hasSyncBaselineForMount,
+  hasSyncBaselineForPair,
+  recordSyncBaseline,
+} from "./sync-baselines.js";
+import {
+  redactGoogleWorkspaceDriveSecrets,
+  resolveGoogleWorkspaceDriveFs,
+} from "./google-workspace-drive.js";
 import { getJob } from "../jobs/store/jobs.js";
 import { OAUTH_PROVIDERS } from "../orchestration/types.js";
 import type {
@@ -16,19 +27,8 @@ import type {
   SyncOperationStatus,
   WorkspaceRemote,
 } from "../orchestration/types.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  redactGoogleWorkspaceDriveSecrets,
-  resolveGoogleWorkspaceDriveFs,
-} from "./google-workspace-drive.js";
-import { bisyncSessionName } from "./mounts.js";
-import {
-  forgetSyncStateForRemote,
-  hasSyncBaselineForMount,
-  hasSyncBaselineForPair,
-  recordSyncBaseline,
-} from "./sync-baselines.js";
-import { enqueueSync } from "./sync-queue.js";
 
 type OAuthTokenResponse = {
   access_token: string;
@@ -79,12 +79,7 @@ type ProviderDescriptor = {
   remoteParams?: (input: { accessToken: string }) => Promise<Record<string, unknown>>;
 };
 
-function standardTokenParams({
-  code,
-  clientId,
-  clientSecret,
-  redirectUri,
-}: {
+function standardTokenParams({ code, clientId, clientSecret, redirectUri }: {
   code: string;
   clientId: string;
   clientSecret: string;
@@ -103,9 +98,7 @@ function standardTokenParams({
 // document libraries reachable once site selection lands in the picker.
 const ONEDRIVE_SCOPE = "Files.ReadWrite.All offline_access Sites.Read.All User.Read";
 
-async function resolveOneDriveRemoteParams(input: {
-  accessToken: string;
-}): Promise<Record<string, unknown>> {
+async function resolveOneDriveRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
   const response = await fetch("https://graph.microsoft.com/v1.0/me/drive", {
     headers: { authorization: `Bearer ${input.accessToken}` },
   });
@@ -113,8 +106,7 @@ async function resolveOneDriveRemoteParams(input: {
   if (!response.ok || typeof body.id !== "string" || body.id.length === 0) {
     throw new Error("onedrive_drive_resolution_failed");
   }
-  const driveType =
-    typeof body.driveType === "string" && body.driveType.length > 0 ? body.driveType : "personal";
+  const driveType = typeof body.driveType === "string" && body.driveType.length > 0 ? body.driveType : "personal";
   return { drive_id: body.id, drive_type: driveType };
 }
 
@@ -222,9 +214,7 @@ async function lookupDropboxNamespace(accessToken: string): Promise<DropboxNames
  * the reason attached, and the browse path repeats the lookup and reports it
  * where the customer can actually see it.
  */
-async function resolveDropboxRemoteParams(input: {
-  accessToken: string;
-}): Promise<Record<string, unknown>> {
+async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
   const lookup = await lookupDropboxNamespace(input.accessToken);
   if (lookup.ok) return lookup.params;
   console.warn(
@@ -432,13 +422,8 @@ function remoteContainerFolder(remote: WorkspaceRemote): string {
   return base.replace(/[\\/]+/g, "-");
 }
 
-function resolveLocalWorkspacePath(
-  job: { workspaces?: Array<{ provider: string; uri: string }> },
-  subPath?: string,
-): string {
-  const localWorkspace = job.workspaces?.find(
-    (workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0,
-  );
+function resolveLocalWorkspacePath(job: { workspaces?: Array<{ provider: string; uri: string }> }, subPath?: string): string {
+  const localWorkspace = job.workspaces?.find((workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0);
   if (!localWorkspace) throw new Error("local_workspace_required");
   const base = localWorkspace.uri;
   const relative = normalizeRemotePath(subPath);
@@ -534,7 +519,9 @@ type RcloneCommandOption = string | boolean;
 
 // core/command treats an empty opt value as a bare switch. Build explicit
 // arguments so boolean switches and the required --config= stay distinct.
-function encodeRcloneCommandOptions(options: Record<string, RcloneCommandOption>): string[] {
+function encodeRcloneCommandOptions(
+  options: Record<string, RcloneCommandOption>,
+): string[] {
   return Object.entries(options).flatMap(([name, value]) => {
     if (value === false) return [];
     return [value === true ? `--${name}` : `--${name}=${value}`];
@@ -609,9 +596,7 @@ async function exchangeProviderToken(params: {
 
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
-    throw new Error(
-      String(body.error_description ?? body.error ?? `token_exchange_failed_${response.status}`),
-    );
+    throw new Error(String(body.error_description ?? body.error ?? `token_exchange_failed_${response.status}`));
   }
 
   const accessToken = body.access_token;
@@ -684,7 +669,9 @@ async function deleteRcloneRemote(remoteName: string): Promise<void> {
 
 function extractRcloneJobId(payload: unknown): number | undefined {
   if (!payload || typeof payload !== "object") return undefined;
-  const jobId = (payload as { jobid?: unknown }).jobid ?? (payload as { jobId?: unknown }).jobId;
+  const jobId =
+    (payload as { jobid?: unknown }).jobid ??
+    (payload as { jobId?: unknown }).jobId;
 
   if (typeof jobId === "number") return jobId;
   if (typeof jobId === "string") {
@@ -811,9 +798,7 @@ export async function workspaceOAuthStatus(params: { stateToken: string }): Prom
   error?: string;
 }> {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(params.stateToken) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(params.stateToken) as Record<string, unknown> | undefined;
   if (!row) {
     return { status: "not_found" };
   }
@@ -825,27 +810,17 @@ export async function workspaceOAuthStatus(params: { stateToken: string }): Prom
   };
 }
 
-export async function workspaceRemotesList(params: {
-  jobId?: string;
-  projectId?: string;
-}): Promise<WorkspaceRemote[]> {
+export async function workspaceRemotesList(params: { jobId?: string; projectId?: string }): Promise<WorkspaceRemote[]> {
   const db = getDb();
   const rows = (
     params.jobId
-      ? db
-          .prepare(
-            "SELECT * FROM workspace_remotes WHERE jobId = ? OR jobId IS NULL ORDER BY createdAt DESC",
-          )
-          .all(params.jobId)
+      ? db.prepare("SELECT * FROM workspace_remotes WHERE jobId = ? OR jobId IS NULL ORDER BY createdAt DESC").all(params.jobId)
       : db.prepare("SELECT * FROM workspace_remotes ORDER BY createdAt DESC").all()
   ) as Record<string, unknown>[];
   const projectId = params.projectId?.trim();
   return rows
     .map(rowToWorkspaceRemote)
-    .filter(
-      (remote) =>
-        !remote.connectionRefId || Boolean(projectId && remote.connectionProjectId === projectId),
-    );
+    .filter((remote) => !remote.connectionRefId || Boolean(projectId && remote.connectionProjectId === projectId));
 }
 
 export function workspaceGoogleDriveRemoteConnect(params: {
@@ -895,9 +870,7 @@ export async function workspaceRemotesDisconnect(params: {
   projectId?: string;
 }): Promise<{ disconnected: true; remoteId: string; remoteName: string }> {
   const db = getDb();
-  const remoteRow = db
-    .prepare("SELECT * FROM workspace_remotes WHERE id = ?")
-    .get(params.remoteId) as Record<string, unknown> | undefined;
+  const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
   if (!remoteRow) throw new Error("remote_not_found");
 
   const remote = rowToWorkspaceRemote(remoteRow);
@@ -931,9 +904,7 @@ export async function workspaceProvidersList(): Promise<
     return {
       provider,
       displayName,
-      configured: Boolean(
-        optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`),
-      ),
+      configured: Boolean(optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`)),
       kind: "oauth" as const,
     };
   });
@@ -947,17 +918,12 @@ export type SharePointSite = { id: string; name: string; webUrl: string };
 
 function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as Record<string, unknown> | undefined;
   if (!row) throw new Error("remote_not_found");
   return rowToWorkspaceRemote(row);
 }
 
-export function requireWorkspaceRemoteProjectAccess(
-  remote: WorkspaceRemote,
-  projectId?: string,
-): void {
+export function requireWorkspaceRemoteProjectAccess(remote: WorkspaceRemote, projectId?: string): void {
   if (!remote.connectionRefId) return;
   const callerProjectId = projectId?.trim();
   if (!callerProjectId || remote.connectionProjectId !== callerProjectId) {
@@ -967,19 +933,14 @@ export function requireWorkspaceRemoteProjectAccess(
   }
 }
 
-export function workspaceRemoteGetForProject(
-  remoteId: string,
-  projectId?: string,
-): WorkspaceRemote {
+export function workspaceRemoteGetForProject(remoteId: string, projectId?: string): WorkspaceRemote {
   const remote = getRemoteOrThrow(remoteId);
   requireWorkspaceRemoteProjectAccess(remote, projectId);
   return remote;
 }
 
 /** The rclone config section for a remote: its token and its backend options. */
-async function rcloneRemoteConfig(
-  remoteName: string,
-): Promise<Record<string, unknown> | undefined> {
+async function rcloneRemoteConfig(remoteName: string): Promise<Record<string, unknown> | undefined> {
   const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
   return dump?.[remoteName];
 }
@@ -1025,9 +986,7 @@ async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Pro
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
-    throw new Error(
-      String(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`),
-    );
+    throw new Error(String(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`));
   }
   return body.access_token;
 }
@@ -1117,14 +1076,7 @@ export async function workspaceSharePointSiteAttach(params: {
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(id, source.jobId ?? null, remoteName, "onedrive", siteName, now);
 
-  return {
-    id,
-    jobId: source.jobId,
-    remoteName,
-    provider: "onedrive",
-    label: siteName,
-    createdAt: now,
-  };
+  return { id, jobId: source.jobId, remoteName, provider: "onedrive", label: siteName, createdAt: now };
 }
 
 export async function workspaceRcloneStatus(): Promise<{ running: boolean; version?: string }> {
@@ -1161,28 +1113,20 @@ export async function handleWorkspaceOAuthCallback(params: {
   }
 
   const db = getDb();
-  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(sessionId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM oauth_sessions WHERE id = ?").get(sessionId) as Record<string, unknown> | undefined;
   if (!row) {
     return {
       statusCode: 404,
-      html: htmlResponse(
-        "Session not found",
-        "This authorisation session was not found. You can close this tab.",
-      ),
+      html: htmlResponse("Session not found", "This authorisation session was not found. You can close this tab."),
     };
   }
 
   const session = rowToOAuthSession(row);
 
   if (params.error) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      params.error,
-      toIsoNow(),
-      session.id,
-    );
+    db.prepare(
+      "UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?",
+    ).run("failed", params.error, toIsoNow(), session.id);
     return {
       statusCode: 200,
       html: htmlResponse("Access denied", "Authorisation was denied. You can close this tab."),
@@ -1190,12 +1134,9 @@ export async function handleWorkspaceOAuthCallback(params: {
   }
 
   if (!params.code) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      "missing_code",
-      toIsoNow(),
-      session.id,
-    );
+    db.prepare(
+      "UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?",
+    ).run("failed", "missing_code", toIsoNow(), session.id);
     return {
       statusCode: 400,
       html: htmlResponse("Invalid callback", "Missing authorisation code. You can close this tab."),
@@ -1255,19 +1196,13 @@ export async function handleWorkspaceOAuthCallback(params: {
       html: htmlResponse("Connected", "Cloud storage is connected. You can close this tab."),
     };
   } catch (error) {
-    db.prepare("UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?").run(
-      "failed",
-      parseSyncError(error),
-      toIsoNow(),
-      session.id,
-    );
+    db.prepare(
+      "UPDATE oauth_sessions SET status = ?, error = ?, completedAt = ? WHERE id = ?",
+    ).run("failed", parseSyncError(error), toIsoNow(), session.id);
 
     return {
       statusCode: 500,
-      html: htmlResponse(
-        "Connection failed",
-        "Failed to complete authorisation. You can close this tab.",
-      ),
+      html: htmlResponse("Connection failed", "Failed to complete authorisation. You can close this tab."),
     };
   }
 }
@@ -1397,10 +1332,7 @@ export function buildRcloneTransferRequest(input: {
 }
 
 /** Wait until a sync operation leaves "running" (or the deadline passes). */
-export async function pollOperationToCompletion(
-  operationId: string,
-  timeoutMs = 5 * 60 * 1000,
-): Promise<SyncOperation | null> {
+export async function pollOperationToCompletion(operationId: string, timeoutMs = 5 * 60 * 1000): Promise<SyncOperation | null> {
   const deadline = Date.now() + timeoutMs;
   let status = await refreshSyncOperation({ operationId });
   while (status?.status === "running" && Date.now() < deadline) {
@@ -1421,9 +1353,7 @@ export async function workspaceSync(params: {
   if (!job) throw new Error("job_not_found");
 
   const db = getDb();
-  const remoteRow = db
-    .prepare("SELECT * FROM workspace_remotes WHERE id = ?")
-    .get(params.remoteId) as Record<string, unknown> | undefined;
+  const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
   if (!remoteRow) throw new Error("remote_not_found");
   const remote = rowToWorkspaceRemote(remoteRow);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
@@ -1473,15 +1403,7 @@ export async function workspaceSync(params: {
     db.prepare(
       `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      operationId,
-      params.jobId,
-      params.remoteId,
-      params.direction,
-      "running",
-      startedAt,
-      firstBisync ? 1 : 0,
-    );
+    ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt, firstBisync ? 1 : 0);
 
     try {
       const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
@@ -1492,10 +1414,7 @@ export async function workspaceSync(params: {
       // (#559, finishing #556). `firstBisync` here is always inferred: this path
       // has no operator-forced re-baseline to protect.
       let effectiveResync = Boolean(firstBisync);
-      if (
-        effectiveResync &&
-        (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath }))
-      ) {
+      if (effectiveResync && await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath })) {
         effectiveResync = false;
         // The row was written before the remote was resolved; keep it honest
         // about what was actually submitted (the flag #492 added).
@@ -1512,10 +1431,7 @@ export async function workspaceSync(params: {
         redactions: resolvedRemote.redactions,
       });
       const rcloneJobId = extractRcloneJobId(rc);
-      db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(
-        rcloneJobId ?? null,
-        operationId,
-      );
+      db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
       return { operationId };
     } catch (error) {
       db.prepare(
@@ -1546,15 +1462,15 @@ export async function workspaceSync(params: {
 // Sync a named-workspace mount point directly (no job context needed).
 export async function workspaceSyncMount(params: {
   workspaceId: string;
-  localBasePath: string; // workspace.localPath
+  localBasePath: string;  // workspace.localPath
   remoteId: string;
-  mountId?: string; // workspace_mount_points.id -- recorded so callers can
-  // tell "this mount has never finished a successful sync"
-  // and force --resync on the first attempt.
-  remotePath: string; // mount.remotePath  (cloud folder)
-  localSubPath: string; // mount.localSubPath (workspace sub-folder, may be "")
+  mountId?: string;       // workspace_mount_points.id -- recorded so callers can
+                          // tell "this mount has never finished a successful sync"
+                          // and force --resync on the first attempt.
+  remotePath: string;     // mount.remotePath  (cloud folder)
+  localSubPath: string;   // mount.localSubPath (workspace sub-folder, may be "")
   direction: SyncDirection;
-  resync?: boolean; // pass true to force bisync --resync (first-run initialisation)
+  resync?: boolean;       // pass true to force bisync --resync (first-run initialisation)
   /**
    * The caller inferred `resync` from our own records rather than being told to
    * by an operator, so it is worth asking rclone whether the pair is already
@@ -1564,9 +1480,7 @@ export async function workspaceSyncMount(params: {
   probeExistingBaseline?: boolean;
 }): Promise<{ operationId: string }> {
   const db = getDb();
-  const remoteRow = db
-    .prepare("SELECT * FROM workspace_remotes WHERE id = ?")
-    .get(params.remoteId) as Record<string, unknown> | undefined;
+  const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as Record<string, unknown> | undefined;
   if (!remoteRow) throw new Error("remote_not_found");
   const remote = rowToWorkspaceRemote(remoteRow);
 
@@ -1593,16 +1507,7 @@ export async function workspaceSyncMount(params: {
   db.prepare(
     `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt, resync)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    operationId,
-    params.workspaceId,
-    params.remoteId,
-    params.mountId ?? null,
-    params.direction,
-    "running",
-    startedAt,
-    resync ? 1 : 0,
-  );
+  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt, resync ? 1 : 0);
 
   const { endpoint, payload } = buildRcloneTransferRequest({
     direction: params.direction,
@@ -1617,10 +1522,7 @@ export async function workspaceSyncMount(params: {
       redactions: resolvedRemote.redactions,
     });
     const rcloneJobId = extractRcloneJobId(rc);
-    db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(
-      rcloneJobId ?? null,
-      operationId,
-    );
+    db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
     return { operationId };
   } catch (error) {
     db.prepare(
@@ -1682,13 +1584,9 @@ export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
   return hasSyncBaselineForMount(mountId);
 }
 
-export async function workspaceSyncStatus(params: {
-  operationId: string;
-}): Promise<SyncOperation | null> {
+export async function workspaceSyncStatus(params: { operationId: string }): Promise<SyncOperation | null> {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as Record<string, unknown> | undefined;
   return row ? rowToSyncOperation(row) : null;
 }
 
@@ -1710,9 +1608,7 @@ export async function refreshSyncOperation(
   logger?: Logger,
 ): Promise<SyncOperation | null> {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as Record<string, unknown> | undefined;
   if (!row) return null;
 
   const operation = rowToSyncOperation(row);
@@ -1756,13 +1652,10 @@ export async function refreshSyncOperation(
       // group's stats carry rclone's last real error (e.g. permission
       // denied on a path) -- append it while the group still exists.
       try {
-        const stats = await rcloneRc<{ lastError?: string }>("core/stats", {
-          group: `job/${operation.rcloneJobId}`,
-        });
-        const lastError =
-          typeof stats?.lastError === "string"
-            ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
-            : "";
+        const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
+        const lastError = typeof stats?.lastError === "string"
+          ? redactGoogleWorkspaceDriveSecrets(stats.lastError.trim(), [])
+          : "";
         if (lastError && !errorText.includes(lastError)) {
           errorText = truncateForModel(`${errorText}: ${lastError}`, 600, {
             what: "sync error",
@@ -1777,7 +1670,13 @@ export async function refreshSyncOperation(
       `UPDATE sync_operations
        SET status = ?, completedAt = ?, error = ?, bytesTransferred = ?
        WHERE id = ? AND status = 'running'`,
-    ).run(success ? "done" : "failed", completedAt, errorText, bytes ?? null, operation.id);
+    ).run(
+      success ? "done" : "failed",
+      completedAt,
+      errorText,
+      bytes ?? null,
+      operation.id,
+    );
     if (success) {
       // #467: this is the ONLY place a sync_operations row becomes 'done'
       // (verified: the other status writers set 'failed' or 'unknown'), so it is
@@ -1825,9 +1724,7 @@ export async function refreshSyncOperation(
 
 export async function pollRunningSyncOperations(logger?: Logger): Promise<void> {
   const db = getDb();
-  const rows = db
-    .prepare("SELECT id FROM sync_operations WHERE status = 'running'")
-    .all() as Array<{ id: string }>;
+  const rows = db.prepare("SELECT id FROM sync_operations WHERE status = 'running'").all() as Array<{ id: string }>;
   for (const row of rows) {
     await refreshSyncOperation({ operationId: row.id }, logger);
   }
@@ -1861,8 +1758,9 @@ const workspaceRemoteSizeCache = resolveGlobalSingleton(
 );
 
 function normaliseRemoteSize(value: unknown): WorkspaceRemoteSize {
-  const record =
-    typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  const record = typeof value === "object" && value !== null
+    ? value as Record<string, unknown>
+    : {};
   const bytes = Number(record.bytes ?? 0);
   const files = Number(record.count ?? 0);
   const sizelessFiles = Number(record.sizeless ?? 0);
@@ -1882,10 +1780,7 @@ function cacheWorkspaceRemoteSize(key: string, size: WorkspaceRemoteSize): void 
     if (!oldest) break;
     workspaceRemoteSizeCache.delete(oldest);
   }
-  workspaceRemoteSizeCache.set(key, {
-    ...size,
-    expiresAt: now + WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS,
-  });
+  workspaceRemoteSizeCache.set(key, { ...size, expiresAt: now + WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS });
 }
 
 export function resetWorkspaceRemoteSizeCacheForTests(): void {
@@ -1918,15 +1813,14 @@ export async function workspaceRemoteSize(params: {
     try {
       size = normaliseRemoteSize(JSON.parse(output) as unknown);
     } catch (error) {
-      if (error instanceof SyntaxError)
-        throw new Error("Google Drive returned an invalid folder size");
+      if (error instanceof SyntaxError) throw new Error("Google Drive returned an invalid folder size");
       throw error;
     }
   } else {
-    const result = await rcloneRc<Record<string, unknown>>("operations/size", {
-      fs: resolved.fs,
-      remote: "",
-    });
+    const result = await rcloneRc<Record<string, unknown>>(
+      "operations/size",
+      { fs: resolved.fs, remote: "" },
+    );
     size = normaliseRemoteSize(result);
   }
   cacheWorkspaceRemoteSize(cacheKey, size);
@@ -2071,11 +1965,14 @@ async function listRemoteDirEntries(
       throw new Error("Google Drive returned an invalid folder listing");
     }
   } else {
-    const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>("operations/list", {
-      fs: resolved.fs,
-      remote: "",
-      opt: { dirsOnly: true, noModTime: true, noMimeType: true },
-    });
+    const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>(
+      "operations/list",
+      {
+        fs: resolved.fs,
+        remote: "",
+        opt: { dirsOnly: true, noModTime: true, noMimeType: true },
+      },
+    );
     entries = result.list ?? [];
   }
   return entries;
@@ -2119,7 +2016,7 @@ export async function workspaceRemoteBrowse(params: {
     .filter((item) => item.IsDir)
     .map((item) => ({
       name: item.Name as string,
-      path: remotePath ? `${remotePath}/${item.Name as string}` : (item.Name as string),
+      path: remotePath ? `${remotePath}/${item.Name as string}` : item.Name as string,
     }));
 
   return { folders, dropboxNamespace };

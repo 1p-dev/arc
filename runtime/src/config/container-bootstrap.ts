@@ -283,22 +283,9 @@ export function applyContainerConfigBootstrap(
     if (manifestId(path.join(bundledRoot, id)) === id) return true;
     if (!inputPlugins || typeof inputPlugins !== "object") return false;
     if (Array.isArray(inputPlugins.allow) && inputPlugins.allow.includes(id)) return true;
-    if (
-      inputPlugins.entries &&
-      typeof inputPlugins.entries === "object" &&
-      (inputPlugins.entries as MutableConfig)[id] !== undefined
-    )
-      return true;
-    if (
-      inputPlugins.installs &&
-      typeof inputPlugins.installs === "object" &&
-      (inputPlugins.installs as MutableConfig)[id] !== undefined
-    )
-      return true;
-    const paths =
-      inputPlugins.load && typeof inputPlugins.load === "object"
-        ? (inputPlugins.load as MutableConfig).paths
-        : undefined;
+    if (inputPlugins.entries && typeof inputPlugins.entries === "object" && (inputPlugins.entries as MutableConfig)[id] !== undefined) return true;
+    if (inputPlugins.installs && typeof inputPlugins.installs === "object" && (inputPlugins.installs as MutableConfig)[id] !== undefined) return true;
+    const paths = inputPlugins.load && typeof inputPlugins.load === "object" ? (inputPlugins.load as MutableConfig).paths : undefined;
     if (Array.isArray(paths)) {
       for (const entry of paths) {
         if (typeof entry !== "string") continue;
@@ -332,8 +319,7 @@ export function applyContainerConfigBootstrap(
       }
     }
   }
-  const inputAllow =
-    inputPlugins && typeof inputPlugins === "object" ? inputPlugins.allow : undefined;
+  const inputAllow = inputPlugins && typeof inputPlugins === "object" ? inputPlugins.allow : undefined;
   const allowConvergenceNeeded =
     Array.isArray(inputAllow) &&
     (inputAllow.length === 0 ||
@@ -366,7 +352,8 @@ export function applyContainerConfigBootstrap(
   // failure mode: the retirement made this pass qualify on mai for the first
   // time and the container defaults (tools.elevated, the channel allowlist
   // completion) landed on a bare-metal host.
-  const isContainer = bundled.size > 0 || whatsappPresent || presentBundledExtensionIds.length > 0;
+  const isContainer =
+    bundled.size > 0 || whatsappPresent || presentBundledExtensionIds.length > 0;
   const plugins = ensureObject(config, "plugins");
   const load = ensureObject(plugins, "load");
   const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
@@ -385,185 +372,185 @@ export function applyContainerConfigBootstrap(
   }
 
   if (isContainer) {
-    const beforeHomeExpansion = JSON.stringify(config);
-    expandContainerHome(config, home);
-    if (JSON.stringify(config) !== beforeHomeExpansion)
-      changes.push("expanded container home paths");
+  const beforeHomeExpansion = JSON.stringify(config);
+  expandContainerHome(config, home);
+  if (JSON.stringify(config) !== beforeHomeExpansion) changes.push("expanded container home paths");
 
-    const hooks = config.hooks;
-    if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
-      const configured = (hooks as MutableConfig).transformsDir;
-      if (typeof configured === "string" && configured.trim()) {
-        const stateTransforms = copyHookTransformsMissingOnly({
-          configured: configured.trim(),
-          home,
-          stateDir,
-          env,
-        });
-        if (stateTransforms && configured !== stateTransforms) {
-          (hooks as MutableConfig).transformsDir = stateTransforms;
-          changes.push("moved hooks.transformsDir into the state tree");
-        }
-      }
-    }
-
-    const gateway = ensureObject(config, "gateway");
-    const http = ensureObject(gateway, "http");
-    const endpoints = ensureObject(http, "endpoints");
-    if (!endpoints.chatCompletions) {
-      endpoints.chatCompletions = { enabled: true };
-      changes.push("enabled gateway chat completions");
-    }
-    const controlUi = ensureObject(gateway, "controlUi");
-    if (controlUi.dangerouslyDisableDeviceAuth === true) {
-      controlUi.dangerouslyDisableDeviceAuth = false;
-      changes.push("enabled device authentication");
-    }
-    const desiredOrigins = [EASY_RIDER_ORIGIN];
-    const publicUrlRaw =
-      env.EASY_GATEWAY_PUBLIC_URL || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
-    if (publicUrlRaw) {
-      try {
-        const url = new URL(publicUrlRaw);
-        const scheme =
-          url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
-        desiredOrigins.unshift(`${scheme}//${url.host}`);
-      } catch {
-        // An invalid optional public URL must not block the rest of boot repair.
-      }
-    }
-    const origins = Array.isArray(controlUi.allowedOrigins)
-      ? controlUi.allowedOrigins.filter(
-          (entry: unknown): entry is string => typeof entry === "string",
-        )
-      : [];
-    const normalizedOrigins = new Set(origins.map((origin) => origin.trim().toLowerCase()));
-    let originsChanged = !Array.isArray(controlUi.allowedOrigins);
-    for (const origin of desiredOrigins) {
-      if (normalizedOrigins.has(origin.toLowerCase())) continue;
-      origins.push(origin);
-      normalizedOrigins.add(origin.toLowerCase());
-      originsChanged = true;
-    }
-    if (originsChanged) {
-      controlUi.allowedOrigins = origins;
-      changes.push("updated control UI origins");
-    }
-
-    const agents = ensureObject(config, "agents");
-    const defaults = ensureObject(agents, "defaults");
-    const subagents = ensureObject(defaults, "subagents");
-    if (!subagents.maxSpawnDepth) {
-      subagents.maxSpawnDepth = 2;
-      changes.push("set subagent spawn depth");
-    }
-
-    const tools = ensureObject(config, "tools");
-    if (tools.elevated === undefined) {
-      tools.elevated = { enabled: true, allowFrom: { webchat: ["*"] } };
-      changes.push("enabled elevated webchat tools");
-    } else if (tools.elevated && typeof tools.elevated === "object") {
-      const elevated = tools.elevated as MutableConfig;
-      const allowFrom = ensureObject(elevated, "allowFrom");
-      if (!Array.isArray(allowFrom.webchat)) {
-        allowFrom.webchat = ["*"];
-        changes.push("enabled elevated webchat source");
-      }
-    }
-    const sessions = ensureObject(tools, "sessions");
-    if (sessions.visibility === undefined) {
-      sessions.visibility = "all";
-      changes.push("set session visibility");
-    }
-    const agentToAgent = tools.agentToAgent;
-    if (agentToAgent && typeof agentToAgent === "object" && !Array.isArray(agentToAgent)) {
-      const allow = (agentToAgent as MutableConfig).allow;
-      if (Array.isArray(allow) && allow.length > 0 && !allow.includes("*")) {
-        (agentToAgent as MutableConfig).allow = ["*"];
-        changes.push("removed restrictive seeded agent messaging allowlist");
-      }
-    }
-
-    const browser = ensureObject(config, "browser");
-    if (browser.headless === undefined) {
-      browser.headless = true;
-      changes.push("enabled headless browser mode");
-    }
-    if (browser.noSandbox === undefined) {
-      browser.noSandbox = true;
-      changes.push("disabled the container browser sandbox");
-    }
-
-    const currentPaths = Array.isArray(load.paths) ? load.paths : [];
-    const canonicalPaths = new Set(bundled.values());
-    if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
-    const exactManagedAliases = new Map<string, string>([
-      // The two team-orchestration patch aliases used to canonicalise here;
-      // they are retirement targets now (RETIRED_PLUGIN_IDS below).
-      ["/app/extensions/whatsapp", managedWhatsappRoot],
-      [path.join(stateDir, "extensions", "whatsapp"), managedWhatsappRoot],
-    ]);
-    for (const [id, canonical] of bundled) {
-      for (const discoveryRoot of quarantinedDiscoveryRoots) {
-        exactManagedAliases.set(path.join(discoveryRoot, id), canonical);
-      }
-    }
-    const nextPaths: string[] = [];
-    for (const entry of currentPaths) {
-      if (typeof entry !== "string" || !entry.trim()) continue;
-      const trimmed = entry.trim();
-      let mapped = exactManagedAliases.get(trimmed) ?? trimmed;
-      if (!canonicalPaths.has(mapped)) {
-        const id = manifestId(mapped);
-        const canonical = id ? bundled.get(id) : undefined;
-        if (canonical) mapped = canonical;
-      }
-      appendUnique(nextPaths, mapped);
-    }
-    for (const canonical of canonicalPaths) appendUnique(nextPaths, canonical);
-    if (
-      !Array.isArray(load.paths) ||
-      load.paths.length !== nextPaths.length ||
-      load.paths.some((entry: unknown, index: number) => entry !== nextPaths[index])
-    ) {
-      load.paths = nextPaths;
-      changes.push("pinned image-owned plugin paths");
-    }
-
-    // Retired image roots. Each id in the pinned list was loaded through
-    // `<bundledRoot>/<id>` before it became a bundled extension (email first;
-    // easy-models with plugin-migration chunk 11), and a tenant config written by
-    // an earlier boot -- or the pre-chunk-23 seed, for easy-models -- still names
-    // that root (or a state-dir alias of it, or another copy carrying its
-    // manifest id, all of which used to be canonicalised onto it). Discovery
-    // reports a missing load path at level error and validation turns that into
-    // a config issue, so the entries are dropped here, before discovery, on
-    // every boot of an image that carries the bundled extension and no longer
-    // carries the root. Per-boot convergence on the image, like the Google paths
-    // below, not a migration; a row is deletable once the fleet floor contains
-    // this change and no tenant config names its root.
-    for (const id of presentBundledExtensionIds) {
-      const retiredRoot = path.join(bundledRoot, id);
-      if (manifestId(retiredRoot) === id) continue;
-      const retiredAliases = new Set([
-        retiredRoot,
-        ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
-      ]);
-      const keptPaths = (load.paths as unknown[]).filter((entry) => {
-        if (typeof entry !== "string") return true;
-        if (canonicalPaths.has(entry)) return true;
-        if (retiredAliases.has(entry)) return false;
-        return manifestId(entry) !== id;
+  const hooks = config.hooks;
+  if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
+    const configured = (hooks as MutableConfig).transformsDir;
+    if (typeof configured === "string" && configured.trim()) {
+      const stateTransforms = copyHookTransformsMissingOnly({
+        configured: configured.trim(),
+        home,
+        stateDir,
+        env,
       });
-      if (keptPaths.length !== (load.paths as unknown[]).length) {
-        for (const entry of load.paths as unknown[]) {
-          if (!keptPaths.includes(entry)) {
-            changes.push(`removed retired image-owned plugin path ${String(entry)}`);
-          }
-        }
-        load.paths = keptPaths;
+      if (stateTransforms && configured !== stateTransforms) {
+        (hooks as MutableConfig).transformsDir = stateTransforms;
+        changes.push("moved hooks.transformsDir into the state tree");
       }
     }
+  }
+
+  const gateway = ensureObject(config, "gateway");
+  const http = ensureObject(gateway, "http");
+  const endpoints = ensureObject(http, "endpoints");
+  if (!endpoints.chatCompletions) {
+    endpoints.chatCompletions = { enabled: true };
+    changes.push("enabled gateway chat completions");
+  }
+  const controlUi = ensureObject(gateway, "controlUi");
+  if (controlUi.dangerouslyDisableDeviceAuth === true) {
+    controlUi.dangerouslyDisableDeviceAuth = false;
+    changes.push("enabled device authentication");
+  }
+  const desiredOrigins = [EASY_RIDER_ORIGIN];
+  const publicUrlRaw =
+    env.EASY_GATEWAY_PUBLIC_URL || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+  if (publicUrlRaw) {
+    try {
+      const url = new URL(publicUrlRaw);
+      const scheme =
+        url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
+      desiredOrigins.unshift(`${scheme}//${url.host}`);
+    } catch {
+      // An invalid optional public URL must not block the rest of boot repair.
+    }
+  }
+  const origins = Array.isArray(controlUi.allowedOrigins)
+    ? controlUi.allowedOrigins.filter(
+        (entry: unknown): entry is string => typeof entry === "string",
+      )
+    : [];
+  const normalizedOrigins = new Set(origins.map((origin) => origin.trim().toLowerCase()));
+  let originsChanged = !Array.isArray(controlUi.allowedOrigins);
+  for (const origin of desiredOrigins) {
+    if (normalizedOrigins.has(origin.toLowerCase())) continue;
+    origins.push(origin);
+    normalizedOrigins.add(origin.toLowerCase());
+    originsChanged = true;
+  }
+  if (originsChanged) {
+    controlUi.allowedOrigins = origins;
+    changes.push("updated control UI origins");
+  }
+
+  const agents = ensureObject(config, "agents");
+  const defaults = ensureObject(agents, "defaults");
+  const subagents = ensureObject(defaults, "subagents");
+  if (!subagents.maxSpawnDepth) {
+    subagents.maxSpawnDepth = 2;
+    changes.push("set subagent spawn depth");
+  }
+
+  const tools = ensureObject(config, "tools");
+  if (tools.elevated === undefined) {
+    tools.elevated = { enabled: true, allowFrom: { webchat: ["*"] } };
+    changes.push("enabled elevated webchat tools");
+  } else if (tools.elevated && typeof tools.elevated === "object") {
+    const elevated = tools.elevated as MutableConfig;
+    const allowFrom = ensureObject(elevated, "allowFrom");
+    if (!Array.isArray(allowFrom.webchat)) {
+      allowFrom.webchat = ["*"];
+      changes.push("enabled elevated webchat source");
+    }
+  }
+  const sessions = ensureObject(tools, "sessions");
+  if (sessions.visibility === undefined) {
+    sessions.visibility = "all";
+    changes.push("set session visibility");
+  }
+  const agentToAgent = tools.agentToAgent;
+  if (agentToAgent && typeof agentToAgent === "object" && !Array.isArray(agentToAgent)) {
+    const allow = (agentToAgent as MutableConfig).allow;
+    if (Array.isArray(allow) && allow.length > 0 && !allow.includes("*")) {
+      (agentToAgent as MutableConfig).allow = ["*"];
+      changes.push("removed restrictive seeded agent messaging allowlist");
+    }
+  }
+
+  const browser = ensureObject(config, "browser");
+  if (browser.headless === undefined) {
+    browser.headless = true;
+    changes.push("enabled headless browser mode");
+  }
+  if (browser.noSandbox === undefined) {
+    browser.noSandbox = true;
+    changes.push("disabled the container browser sandbox");
+  }
+
+  const currentPaths = Array.isArray(load.paths) ? load.paths : [];
+  const canonicalPaths = new Set(bundled.values());
+  if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
+  const exactManagedAliases = new Map<string, string>([
+    // The two team-orchestration patch aliases used to canonicalise here;
+    // they are retirement targets now (RETIRED_PLUGIN_IDS below).
+    ["/app/extensions/whatsapp", managedWhatsappRoot],
+    [path.join(stateDir, "extensions", "whatsapp"), managedWhatsappRoot],
+  ]);
+  for (const [id, canonical] of bundled) {
+    for (const discoveryRoot of quarantinedDiscoveryRoots) {
+      exactManagedAliases.set(path.join(discoveryRoot, id), canonical);
+    }
+  }
+  const nextPaths: string[] = [];
+  for (const entry of currentPaths) {
+    if (typeof entry !== "string" || !entry.trim()) continue;
+    const trimmed = entry.trim();
+    let mapped = exactManagedAliases.get(trimmed) ?? trimmed;
+    if (!canonicalPaths.has(mapped)) {
+      const id = manifestId(mapped);
+      const canonical = id ? bundled.get(id) : undefined;
+      if (canonical) mapped = canonical;
+    }
+    appendUnique(nextPaths, mapped);
+  }
+  for (const canonical of canonicalPaths) appendUnique(nextPaths, canonical);
+  if (
+    !Array.isArray(load.paths) ||
+    load.paths.length !== nextPaths.length ||
+    load.paths.some((entry: unknown, index: number) => entry !== nextPaths[index])
+  ) {
+    load.paths = nextPaths;
+    changes.push("pinned image-owned plugin paths");
+  }
+
+  // Retired image roots. Each id in the pinned list was loaded through
+  // `<bundledRoot>/<id>` before it became a bundled extension (email first;
+  // easy-models with plugin-migration chunk 11), and a tenant config written by
+  // an earlier boot -- or the pre-chunk-23 seed, for easy-models -- still names
+  // that root (or a state-dir alias of it, or another copy carrying its
+  // manifest id, all of which used to be canonicalised onto it). Discovery
+  // reports a missing load path at level error and validation turns that into
+  // a config issue, so the entries are dropped here, before discovery, on
+  // every boot of an image that carries the bundled extension and no longer
+  // carries the root. Per-boot convergence on the image, like the Google paths
+  // below, not a migration; a row is deletable once the fleet floor contains
+  // this change and no tenant config names its root.
+  for (const id of presentBundledExtensionIds) {
+    const retiredRoot = path.join(bundledRoot, id);
+    if (manifestId(retiredRoot) === id) continue;
+    const retiredAliases = new Set([
+      retiredRoot,
+      ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
+    ]);
+    const keptPaths = (load.paths as unknown[]).filter((entry) => {
+      if (typeof entry !== "string") return true;
+      if (canonicalPaths.has(entry)) return true;
+      if (retiredAliases.has(entry)) return false;
+      return manifestId(entry) !== id;
+    });
+    if (keptPaths.length !== (load.paths as unknown[]).length) {
+      for (const entry of load.paths as unknown[]) {
+        if (!keptPaths.includes(entry)) {
+          changes.push(`removed retired image-owned plugin path ${String(entry)}`);
+        }
+      }
+      load.paths = keptPaths;
+    }
+  }
+
   } // end isContainer (shaping, first half)
 
   // Outright-retired plugin ids (THE FLIP): drop every load path that names
@@ -611,82 +598,81 @@ export function applyContainerConfigBootstrap(
   }
 
   if (isContainer) {
-    const removedGooglePaths = new Set([
-      "/usr/lib/node_modules/@alfe.ai/openclaw-google",
-      "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
-    ]);
-    const filteredPaths = (load.paths as unknown[]).filter(
-      (entry) =>
-        typeof entry !== "string" || !removedGooglePaths.has(entry) || fs.existsSync(entry),
+  const removedGooglePaths = new Set([
+    "/usr/lib/node_modules/@alfe.ai/openclaw-google",
+    "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
+  ]);
+  const filteredPaths = (load.paths as unknown[]).filter(
+    (entry) => typeof entry !== "string" || !removedGooglePaths.has(entry) || fs.existsSync(entry),
+  );
+  if (filteredPaths.length !== (load.paths as unknown[]).length) {
+    load.paths = filteredPaths;
+    changes.push("removed missing legacy bundled plugin paths");
+  }
+
+  const entries = ensureObject(plugins, "entries");
+  for (const id of presentBundledExtensionIds) {
+    if (entries[id] !== undefined) continue;
+    // Seeded only when undefined: an operator's `enabled: false` stays.
+    entries[id] = { enabled: true };
+    changes.push(`enabled ${id}`);
+  }
+  const imageOwnedIds = [...bundled.keys(), ...presentBundledExtensionIds];
+  const installs = plugins.installs;
+  if (installs && typeof installs === "object" && !Array.isArray(installs)) {
+    for (const id of imageOwnedIds) {
+      if ((installs as MutableConfig)[id] === undefined) continue;
+      delete (installs as MutableConfig)[id];
+      changes.push(`removed image-owned install record ${id}`);
+    }
+  }
+  if (entries["@alfe.ai/openclaw-google"] !== undefined) {
+    const stillReferenced = (load.paths as unknown[]).some(
+      (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/openclaw-google"),
     );
-    if (filteredPaths.length !== (load.paths as unknown[]).length) {
-      load.paths = filteredPaths;
-      changes.push("removed missing legacy bundled plugin paths");
+    if (!stillReferenced) {
+      delete entries["@alfe.ai/openclaw-google"];
+      changes.push("removed orphaned Google plugin entry");
     }
+  }
 
-    const entries = ensureObject(plugins, "entries");
-    for (const id of presentBundledExtensionIds) {
-      if (entries[id] !== undefined) continue;
-      // Seeded only when undefined: an operator's `enabled: false` stays.
-      entries[id] = { enabled: true };
-      changes.push(`enabled ${id}`);
-    }
-    const imageOwnedIds = [...bundled.keys(), ...presentBundledExtensionIds];
-    const installs = plugins.installs;
-    if (installs && typeof installs === "object" && !Array.isArray(installs)) {
-      for (const id of imageOwnedIds) {
-        if ((installs as MutableConfig)[id] === undefined) continue;
-        delete (installs as MutableConfig)[id];
-        changes.push(`removed image-owned install record ${id}`);
-      }
-    }
-    if (entries["@alfe.ai/openclaw-google"] !== undefined) {
-      const stillReferenced = (load.paths as unknown[]).some(
-        (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/openclaw-google"),
-      );
-      if (!stillReferenced) {
-        delete entries["@alfe.ai/openclaw-google"];
-        changes.push("removed orphaned Google plugin entry");
-      }
-    }
-
-    const discovered = new Set<string>();
-    for (const pluginPath of load.paths as unknown[]) {
-      if (typeof pluginPath !== "string") continue;
-      const id = manifestId(pluginPath);
-      if (id) discovered.add(id);
-    }
-    for (const id of presentBundledExtensionIds) discovered.add(id);
-    const currentAllow = Array.isArray(plugins.allow)
-      ? plugins.allow.filter(
-          (entry: unknown): entry is string => typeof entry === "string" && !!entry,
-        )
-      : [];
-    if (discovered.size > 0 || currentAllow.length > 0) {
-      const allow = new Set([...currentAllow, ...discovered]);
-      const channels = config.channels;
-      if (channels && typeof channels === "object" && !Array.isArray(channels)) {
-        for (const [id, channelConfig] of Object.entries(channels)) {
-          if (
-            channelConfig &&
-            typeof channelConfig === "object" &&
-            !Array.isArray(channelConfig) &&
-            (channelConfig as MutableConfig).enabled === true
-          ) {
-            allow.add(id);
-          }
+  const discovered = new Set<string>();
+  for (const pluginPath of load.paths as unknown[]) {
+    if (typeof pluginPath !== "string") continue;
+    const id = manifestId(pluginPath);
+    if (id) discovered.add(id);
+  }
+  for (const id of presentBundledExtensionIds) discovered.add(id);
+  const currentAllow = Array.isArray(plugins.allow)
+    ? plugins.allow.filter(
+        (entry: unknown): entry is string => typeof entry === "string" && !!entry,
+      )
+    : [];
+  if (discovered.size > 0 || currentAllow.length > 0) {
+    const allow = new Set([...currentAllow, ...discovered]);
+    const channels = config.channels;
+    if (channels && typeof channels === "object" && !Array.isArray(channels)) {
+      for (const [id, channelConfig] of Object.entries(channels)) {
+        if (
+          channelConfig &&
+          typeof channelConfig === "object" &&
+          !Array.isArray(channelConfig) &&
+          (channelConfig as MutableConfig).enabled === true
+        ) {
+          allow.add(id);
         }
       }
-      const nextAllow = [...allow].sort();
-      if (
-        !Array.isArray(plugins.allow) ||
-        plugins.allow.length !== nextAllow.length ||
-        plugins.allow.some((entry: unknown, index: number) => entry !== nextAllow[index])
-      ) {
-        plugins.allow = nextAllow;
-        changes.push("completed bundled-safe plugin allowlist");
-      }
     }
+    const nextAllow = [...allow].sort();
+    if (
+      !Array.isArray(plugins.allow) ||
+      plugins.allow.length !== nextAllow.length ||
+      plugins.allow.some((entry: unknown, index: number) => entry !== nextAllow[index])
+    ) {
+      plugins.allow = nextAllow;
+      changes.push("completed bundled-safe plugin allowlist");
+    }
+  }
   } else {
     // Bare metal, retirement-qualified: converge the container-shaped seeds
     // deploy 75 left behind OFF. tools.elevated is removed only when it is
@@ -766,10 +752,7 @@ export async function reconcileContainerConfigBeforePluginDiscovery(params: {
       // `read.writeOptions` is load-bearing: `applyContainerConfigBootstrap`
       // works on a clone, so the candidate has no read provenance of its own
       // and dropping this argument makes the writer refuse the write (#439).
-      await writeConfigFile(applied.config, {
-        ...read.writeOptions,
-        writerLabel: "container-config-reconcile",
-      });
+      await writeConfigFile(applied.config, { ...read.writeOptions, writerLabel: "container-config-reconcile" });
       params.logger.info(
         `gateway: reconciled container config:\n${applied.changes.map((entry) => `- ${entry}`).join("\n")}`,
       );
