@@ -116,7 +116,7 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
     resolved.endCallRecord({ id: row.id }, "stale-at-boot", now);
     if (row.providerCallId) {
       // The chat saw the call start; it must see it end.
-      resolved.recordVoiceCallEnded(sessionFromRow(row, agentId, provider));
+      resolved.recordVoiceCallEnded(sessionFromRow(row, agentId, provider), { outcome: "stale-at-boot" });
     }
     result.ended.push(row.providerCallId ?? row.callToken ?? row.id);
   }

@@ -615,6 +615,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
       enabled: true,
       event: "call-started",
       callId: session.callId,
+      transport: session.transport,
       ...telephony,
     },
     // Scoped to instanceId, NOT callId: ending and restarting voice on the same
@@ -677,7 +678,13 @@ export function onVoiceCallEnded(listener: (session: VoiceSessionRecord) => void
   };
 }
 
-export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
+export function recordVoiceCallEnded(
+  session: VoiceSessionRecord,
+  options?: {
+    /** Why the call ended, for the card: `caller-hung-up`, `agent-hung-up`, `idle`, ... Absent for the browser's own exits. */
+    outcome?: string;
+  },
+): void {
   detachSurface(session.sessionKey, "voice", session.callId);
   for (const listener of voiceState.endedListeners) {
     try {
@@ -705,6 +712,8 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
         enabled: false,
         event: "call-ended",
         callId: session.callId,
+        transport: session.transport,
+        ...(options?.outcome ? { outcome: options.outcome } : {}),
       },
       idempotencyKey: `voice-end:${session.instanceId}`,
     });

@@ -440,6 +440,7 @@ describe("voice call marker text", () => {
         enabled: true,
         event: "call-started",
         callId,
+        transport: "telephony",
         lineId: "line-1",
         direction: "inbound",
         from: "+44 20 7946 0001",
@@ -536,9 +537,27 @@ describe("voice call marker text", () => {
         enabled: false,
         event: "call-ended",
         callId,
+        transport: "pipecat",
       },
       idempotencyKey: `voice-end:${session.instanceId}`,
     });
+  });
+
+  it("names the outcome on the ended entry when the exit knows it", async () => {
+    vi.useFakeTimers();
+    const callId = uniqueCallId("outcome");
+    const sessionKey = `agent:main:chat:${callId}`;
+    const session = startVoiceSession({ sessionKey, callId, transport: "telephony" });
+    endVoiceSession({ sessionKey });
+    appendSystemEntryInSessionLane.mockClear();
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: true, messageId: "m1" });
+    recordVoiceCallEnded(session, { outcome: "caller-hung-up" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ event: "call-ended", transport: "telephony", outcome: "caller-hung-up" }),
+      }),
+    );
   });
 
   it("retries the ended marker at 1s, 3s and 10s, then gives up", async () => {

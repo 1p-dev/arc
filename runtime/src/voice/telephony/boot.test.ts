@@ -137,6 +137,7 @@ describe("rehydrateTelephonyCalls", () => {
         transport: "telephony",
         metadata: expect.objectContaining({ lineId: "line_1", provider: "vapi" }),
       }),
+      { outcome: "stale-at-boot" },
     );
     expect(listOpenCalls()).toEqual([]);
   });

@@ -20,6 +20,16 @@ const log = createSubsystemLogger("phone-lines");
 
 export type TelephonyEndReason = "webhook" | "hangup" | "idle" | "operator" | "stale-at-boot" | "unanswered";
 
+/** The ended entry's `outcome`, worded for the card (Lane C reads caller-hung-up, agent-hung-up and idle; the rest show as ended). */
+export const TELEPHONY_OUTCOME_BY_REASON: Record<TelephonyEndReason, string> = {
+  webhook: "caller-hung-up",
+  hangup: "agent-hung-up",
+  operator: "operator-hung-up",
+  idle: "idle",
+  "stale-at-boot": "stale-at-boot",
+  unanswered: "unanswered",
+};
+
 export type TelephonyExitDeps = {
   getPhoneLine: typeof getPhoneLine;
   runPhoneLineControl: typeof runPhoneLineControl;
@@ -94,7 +104,7 @@ export async function endTelephonyCall(params: {
     return { ended: false, ...(provider ? { provider } : {}) };
   }
   closeCallRow(deps, session, reason);
-  deps.recordVoiceCallEnded(ended);
+  deps.recordVoiceCallEnded(ended, { outcome: TELEPHONY_OUTCOME_BY_REASON[reason] });
   log.info(`telephone call ${session.callId} ended (${reason}) on ${session.sessionKey}`);
   return { ended: true, ...(provider ? { provider } : {}) };
 }

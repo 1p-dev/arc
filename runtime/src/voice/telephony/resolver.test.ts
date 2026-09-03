@@ -140,6 +140,7 @@ describe("resolveTelephonyTurn: first turn", () => {
       data: expect.objectContaining({
         event: "call-started",
         callId: "vapi-1",
+        transport: "telephony",
         lineId: "line_1",
         direction: "inbound",
       }),

@@ -1778,8 +1778,8 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       buildAssistantDeltaResult({
         opts,
         emit: emitAgentEvent,
-        deltas: ["Bye for ", "now. [hang", "up]"],
-        text: "Bye for now. [hangup]",
+        deltas: ["[[e:say]]Bye for ", "now.[[/e:say]] [hang", "up]"],
+        text: "[[e:say]]Bye for now.[[/e:say]] [hangup]",
       })) as never);
     const res = await postChatCompletions(
       enabledPort,
@@ -1795,12 +1795,40 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       .map((choice) => choice.delta?.content)
       .filter((v): v is string => typeof v === "string")
       .join("");
-    expect(content).toBe("Bye for now. ");
+    expect(content).toBe("Bye for now.");
     expect(text).not.toContain("[hangup]");
+    expect(text).not.toContain("e:say");
     expect(getVoiceSession({ callId })?.transport).toBe("telephony");
     // The goodbye plays first: 800 ms plus 60 ms a character, then the exit.
-    await new Promise((resolve) => setTimeout(resolve, 800 + 13 * 60 + 400));
+    await new Promise((resolve) => setTimeout(resolve, 800 + 12 * 60 + 400));
     expect(getVoiceSession({ callId })).toBeUndefined();
+  });
+
+  it("speaks only the say block and keeps the chat-only text out of the provider's stream", async () => {
+    const callId = `vapi-${Date.now()}-f`;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
+      buildAssistantDeltaResult({
+        opts,
+        emit: emitAgentEvent,
+        deltas: [
+          "[[e:say]]One moment, let me check.",
+          "[[/e:say]] Operator: the booking system",
+          " is slow this morning.",
+        ],
+        text: "[[e:say]]One moment, let me check.[[/e:say]] Operator: the booking system is slow this morning.",
+      })) as never);
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900126", ["check my booking"]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("One moment, let me check.");
+    expect(text).not.toContain("Operator:");
+    expect(text).not.toContain("booking system");
+    endVoiceSession({ callId });
   });
 
   it("refuses a request that carries no call id", async () => {

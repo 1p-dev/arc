@@ -83,7 +83,9 @@ describe("endTelephonyCall", () => {
       instanceId: "inst-1",
     });
     expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "hangup");
-    expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: "vapi-1" }));
+    expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: "vapi-1" }), {
+      outcome: "agent-hung-up",
+    });
     expect(result).toEqual({ ended: true, provider: { ok: true, status: 200, response: "" } });
   });
 
@@ -92,6 +94,7 @@ describe("endTelephonyCall", () => {
     const result = await endTelephonyCall({ session: session(), reason: "webhook", deps: d });
     expect(d.runPhoneLineControl).not.toHaveBeenCalled();
     expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "webhook");
+    expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.anything(), { outcome: "caller-hung-up" });
     expect(result).toEqual({ ended: true });
   });
 
