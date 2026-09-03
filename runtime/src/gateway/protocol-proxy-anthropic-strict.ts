@@ -147,12 +147,20 @@ export async function resolveStrictAnthropicModel(params: {
 }
 
 /**
- * The headers the upstream call carries.
+ * The headers the upstream call carries, in the order that decides them.
  *
- * Every `anthropic-*` request header goes through untouched and unfiltered:
- * the set changes with each client release, so an allow-list of the values
- * seen today is a guarantee to break later. The caller's own credential never
- * leaves -- the instance's provider key replaces it.
+ * Three layers, and the order is the contract. Our own defaults first, then
+ * whatever the model row carries (a custom endpoint's routing header), then
+ * the caller's `anthropic-*` headers, which win: they are the request's own
+ * capability declaration, and a model row that clobbered `anthropic-beta`
+ * would silently disable a feature whose body field is still being sent --
+ * the exact 400 the pairing rule exists to avoid. That is also pi's own
+ * precedence, where caller values override provider defaults.
+ *
+ * The `anthropic-*` family passes unfiltered: the set changes with each
+ * client release, so an allow-list of the values seen today is a guarantee to
+ * break later. The caller's own credential never leaves -- the instance's
+ * provider key replaces it, last, so nothing can displace it.
  */
 export function upstreamHeadersFor(params: {
   req: IncomingMessage;
@@ -164,6 +172,9 @@ export function upstreamHeadersFor(params: {
     accept: typeof params.req.headers.accept === "string" ? params.req.headers.accept : "application/json",
     "anthropic-dangerous-direct-browser-access": "true",
   };
+  for (const [name, value] of Object.entries(params.model.headers ?? {})) {
+    headers[name.toLowerCase()] = value;
+  }
   for (const [name, value] of Object.entries(params.req.headers)) {
     if (!name.toLowerCase().startsWith("anthropic-") || value === undefined) {
       continue;
@@ -173,7 +184,6 @@ export function upstreamHeadersFor(params: {
   if (!headers["anthropic-version"]) {
     headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;
   }
-  Object.assign(headers, params.model.headers ?? {});
   headers["x-api-key"] = params.apiKey;
   return headers;
 }

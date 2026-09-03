@@ -207,6 +207,29 @@ describe("strict Anthropic endpoint: forwarding", () => {
     expect(JSON.stringify(headers)).not.toContain("ek_caller_key");
   });
 
+  it("lets the caller's anthropic-beta win over a header the model row carries", async () => {
+    // A model row clobbering anthropic-beta would turn off a capability whose
+    // body field is still on the wire, which is a 400 from the provider and a
+    // mystery to the caller. The row's other headers still ride along.
+    inference.list.mockResolvedValue([
+      entry(
+        anthropicModel({
+          headers: { "anthropic-beta": "row-default", "x-routing-hint": "eu" },
+        } as Partial<Model<"anthropic-messages">>),
+      ),
+    ]);
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    await runForward(
+      { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
+      { "anthropic-beta": "caller-beta" },
+    );
+    const headers = calls[0]?.init.headers as Record<string, string> | undefined;
+    expect(headers?.["anthropic-beta"]).toBe("caller-beta");
+    expect(headers?.["x-routing-hint"]).toBe("eu");
+    // And nothing displaces the instance's credential, which goes on last.
+    expect(headers?.["x-api-key"]).toBe("upstream-secret");
+  });
+
   it("supplies the current anthropic-version when a caller omits it", async () => {
     const { calls } = stubFetch({ body: MESSAGE_REPLY });
     await runForward({ model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] });
