@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { VoiceSessionRecord } from "../sessions.js";
-import { endTelephonyCall, TELEPHONY_OUTCOME_BY_REASON, TELEPHONY_OUTCOME_PROVIDER_REFUSED } from "./exit.js";
+import {
+  endTelephonyCall,
+  providerReportsCallAlreadyEnded,
+  TELEPHONY_OUTCOME_BY_REASON,
+  TELEPHONY_OUTCOME_PROVIDER_REFUSED,
+} from "./exit.js";
 
 /**
  * The operator pressed Hang up on mai (2026-09-03, call 01a0683c); Vapi
@@ -79,5 +84,51 @@ describe("ending a telephone call when the provider refuses", () => {
     const { deps: d, recorded } = deps({ ok: false, status: 400 });
     await endTelephonyCall({ session: session(), reason: "webhook", deps: d });
     expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.webhook }]);
+  });
+});
+
+describe("ending a telephone call the provider had already ended", () => {
+  // mai, 2026-09-04 00:29 (call 01a06963): Vapi ended the call on the
+  // goodbye's end-call phrase 143 ms before our end request, answered the
+  // request 400 "Not Active", and the chat recorded a refusal for a call
+  // that was down. Our own [hangup] finding the call ended is the agent's
+  // hang-up; a provider that will not end a live call is still a refusal.
+  it("records the agent's hang-up when our own [hangup] finds the call already ended", async () => {
+    const { deps: d, recorded } = deps({
+      ok: false,
+      status: 400,
+      response: '{"error":"Call `call-1` Not Active."}',
+      error: 'The provider answered 400 to "end".',
+    });
+    const result = await endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps: d });
+    expect(result).toMatchObject({ ended: true, providerEndedFirst: true, provider: { ok: false, status: 400 } });
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("keeps a genuine refusal of our [hangup] as the provider refusing", async () => {
+    const { deps: d, recorded } = deps({ ok: false, status: 400, response: '{"error":"Bad Request"}' });
+    const result = await endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps: d });
+    expect(result.providerEndedFirst).toBeUndefined();
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_REFUSED }]);
+  });
+
+  it("reads the provider's answer: a 4xx whose body says the call is not active, and nothing else", () => {
+    expect(
+      providerReportsCallAlreadyEnded({
+        ok: false,
+        error: "x",
+        status: 400,
+        response: '{"error":"Call `c` Not Active."}',
+      }),
+    ).toBe(true);
+    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 404, response: "call not active" })).toBe(
+      true,
+    );
+    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 500, response: "Not Active" })).toBe(false);
+    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 400, response: "Bad Request" })).toBe(
+      false,
+    );
+    expect(providerReportsCallAlreadyEnded({ ok: false, error: "timed out" })).toBe(false);
+    expect(providerReportsCallAlreadyEnded({ ok: true, status: 200, response: "Not Active" })).toBe(false);
   });
 });

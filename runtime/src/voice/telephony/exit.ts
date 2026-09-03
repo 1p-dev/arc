@@ -64,7 +64,28 @@ export type TelephonyExitResult = {
   ended: boolean;
   /** What the provider said when asked to end the call, when it was asked. */
   provider?: PhoneLineControlOutcome;
+  /** The provider had already ended the call when asked: the goodbye ended it, so the end is the agent's, not a refusal. */
+  providerEndedFirst?: boolean;
 };
+
+/**
+ * Vapi ends the call itself when the assistant speaks one of the assistant's
+ * end-call phrases (endedReason `assistant-said-end-call-phrase`), so a
+ * goodbye that matches one ends the call before our end request lands, and
+ * that request is answered 400 with "Call <id> Not Active." (mai, 2026-09-04
+ * 00:29, call 01a06963: 143 ms after Vapi's own end). The call is down and the
+ * agent ended it; recording a refusal there told the chat the phone was up.
+ */
+const PROVIDER_CALL_NOT_ACTIVE_RE = /not active/i;
+
+/** A 4xx to "end" whose body says the call is no longer active: ended already, not refused. */
+export function providerReportsCallAlreadyEnded(outcome: PhoneLineControlOutcome): boolean {
+  if (outcome.ok) {
+    return false;
+  }
+  const status = outcome.status ?? 0;
+  return status >= 400 && status < 500 && PROVIDER_CALL_NOT_ACTIVE_RE.test(outcome.response ?? "");
+}
 
 /**
  * End a telephone call. `askProvider` sends the line's `end` recipe first
@@ -81,6 +102,7 @@ export async function endTelephonyCall(params: {
   const { session, reason } = params;
   const meta = readTelephonyCallMetadata(session);
   let provider: PhoneLineControlOutcome | undefined;
+  let providerEndedFirst = false;
   if (params.askProvider && meta) {
     const line = deps.getPhoneLine(meta.lineId);
     if (line?.control) {
@@ -90,7 +112,16 @@ export async function endTelephonyCall(params: {
         action: "end",
         vars: { callId: session.callId, ...(controlUrl ? { controlUrl } : {}) },
       });
-      if (!provider.ok) {
+      if (!provider.ok && reason === "hangup" && providerReportsCallAlreadyEnded(provider)) {
+        // Our own [hangup], and the provider ended the call on the goodbye
+        // before we asked: the agent hung up, and the end request was the
+        // fallback it did not need.
+        providerEndedFirst = true;
+        log.info(
+          `telephone call ${session.callId}: already ended by the provider before our end request` +
+            ` (status=${provider.status ?? "?"}); the goodbye ended it`,
+        );
+      } else if (!provider.ok) {
         // The status alone explained nothing on mai (2026-09-03: a 400 to
         // "end" with the documented body, cause unknown); the provider's own
         // words, bounded, make the next failure legible from the journal.
@@ -111,18 +142,21 @@ export async function endTelephonyCall(params: {
     callId: session.callId,
     instanceId: session.instanceId,
   });
+  const detail = { ...(provider ? { provider } : {}), ...(providerEndedFirst ? { providerEndedFirst } : {}) };
   if (!ended) {
     // Already gone (a race between two triggers). Make sure the row agrees.
     closeCallRow(deps, session, reason);
-    return { ended: false, ...(provider ? { provider } : {}) };
+    return { ended: false, ...detail };
   }
   closeCallRow(deps, session, reason);
   // The chat's ended card must not report a clean end the provider refused:
-  // the phone stayed up on mai after "operator-hung-up" was recorded.
-  const outcome = provider && !provider.ok ? TELEPHONY_OUTCOME_PROVIDER_REFUSED : TELEPHONY_OUTCOME_BY_REASON[reason];
+  // the phone stayed up on mai after "operator-hung-up" was recorded. A call
+  // the provider had already ended on the goodbye is the agent's own hang-up.
+  const refused = provider !== undefined && !provider.ok && !providerEndedFirst;
+  const outcome = refused ? TELEPHONY_OUTCOME_PROVIDER_REFUSED : TELEPHONY_OUTCOME_BY_REASON[reason];
   deps.recordVoiceCallEnded(ended, { outcome });
   log.info(`telephone call ${session.callId} ended (${reason}) on ${session.sessionKey}`);
-  return { ended: true, ...(provider ? { provider } : {}) };
+  return { ended: true, ...detail };
 }
 
 /** Seconds of speech per character, roughly 150 words a minute, plus a little for the provider's tail. */
