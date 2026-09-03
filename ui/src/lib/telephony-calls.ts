@@ -13,10 +13,13 @@
  * the loaded transcript once; components read it from TelephonyCallsContext
  * (inside the thread) or from telephony-call-store.ts (sidebar, header).
  *
- * Detection does not rely on `data.transport`: the landed markers do not carry
- * it yet (cross-cutting alert of 2026-09-03). A started entry is a phone call
- * when it names a line, a provider and a valid direction; `transport` is
- * accepted first when present so the rule tightens the day it lands.
+ * Detection reads `data.transport` first (`telephony` for a phone call,
+ * `pipecat` for the browser; landed in ab1456dc1 the same day the card was
+ * built). Markers written before that carry no transport, so for those a
+ * started entry is a phone call when it names a line, a provider and a valid
+ * direction. An ended entry with `transport: "telephony"` is indexed even when
+ * its start is outside the loaded history; one without a transport and without
+ * a loaded start is left alone, since nothing says it was a phone call.
  */
 import type { RawChatMessage } from "@/lib/message-converter";
 
@@ -28,7 +31,14 @@ export const CALLER_UNKNOWN_NUMBER = "unknown number";
 const CALLER_LABEL_MAX_CHARS = 64;
 
 export type TelephonyCallDirection = "inbound" | "outbound";
-export type TelephonyCallOutcome = "caller-hung-up" | "agent-hung-up" | "idle";
+/** The runtime's TELEPHONY_OUTCOME_BY_REASON values (runtime/src/voice/telephony/exit.ts). */
+export type TelephonyCallOutcome =
+  | "caller-hung-up"
+  | "agent-hung-up"
+  | "operator-hung-up"
+  | "idle"
+  | "stale-at-boot"
+  | "unanswered";
 
 type SystemEntryLike = { type: string; data?: Record<string, unknown> };
 
@@ -44,7 +54,14 @@ export type TelephonyCallStart = {
   to?: string;
 };
 
-export type TelephonyCallRecord = TelephonyCallStart & {
+export type TelephonyCallRecord = {
+  callId: string;
+  /** Absent, like the numbers, when only the ended entry is in the loaded history. */
+  direction?: TelephonyCallDirection;
+  provider?: string;
+  lineId?: string;
+  from?: string;
+  to?: string;
   /** Epoch ms of the started entry, when the transcript row carried a time. */
   startedAt?: number;
   ended: boolean;
@@ -101,8 +118,10 @@ export function readTelephonyCallStart(system: SystemEntryLike): TelephonyCallSt
   if (!isTelephonyCallDirection(direction)) return undefined;
   const lineId = cleanString(data.lineId);
   const provider = cleanString(data.provider);
-  const telephony = data.transport === TELEPHONY_TRANSPORT || (Boolean(lineId) && Boolean(provider));
-  if (!telephony) return undefined;
+  const transport = cleanString(data.transport);
+  // A marker that names its transport is believed; one that predates the
+  // field is a phone call only when it names a line and a provider.
+  if (transport !== undefined ? transport !== TELEPHONY_TRANSPORT : !(lineId && provider)) return undefined;
   const from = cleanString(data.from);
   const to = cleanString(data.to);
   return {
@@ -113,6 +132,17 @@ export function readTelephonyCallStart(system: SystemEntryLike): TelephonyCallSt
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
   };
+}
+
+/** The ended entry of a telephone call that says so itself (`transport: "telephony"`). */
+export function readTelephonyCallEnd(
+  system: SystemEntryLike,
+): { callId: string; outcome?: TelephonyCallOutcome } | undefined {
+  const state = readCallStateEvent(system);
+  if (!state || state.event !== "call-ended") return undefined;
+  if (cleanString(system.data?.transport) !== TELEPHONY_TRANSPORT) return undefined;
+  const outcome = readCallOutcome(system.data?.outcome);
+  return outcome ? { callId: state.callId, outcome } : { callId: state.callId };
 }
 
 /** The typed data of a `caller` entry; undefined for any other entry, or one without its call id. */
@@ -134,7 +164,10 @@ export function readCallOutcome(value: unknown): TelephonyCallOutcome | undefine
   const key = cleaned.toLowerCase().replace(/[\s_]+/g, "-");
   if (key === "caller-hung-up" || key === "caller-hangup" || key === "caller") return "caller-hung-up";
   if (key === "agent-hung-up" || key === "agent-hangup" || key === "agent" || key === "hangup") return "agent-hung-up";
+  if (key === "operator-hung-up" || key === "operator-hangup" || key === "operator") return "operator-hung-up";
   if (key === "idle" || key === "idle-timeout" || key === "idle-lease" || key === "timeout") return "idle";
+  if (key === "stale-at-boot" || key === "stale") return "stale-at-boot";
+  if (key === "unanswered" || key === "no-answer" || key === "not-answered") return "unanswered";
   return undefined;
 }
 
@@ -153,8 +186,9 @@ function messageInstant(message: Pick<RawChatMessage, "createdAt" | "timestamp">
  * call. A second started entry for the same call id (the lease fired during a
  * hold and the next turn re-opened the call) replaces the first, which is how
  * the plan says that case should read: ended, then started again. An ended
- * entry with no indexed start is dropped: without the start nothing says it
- * was a phone call, and the plain mode card still shows its text.
+ * entry with no indexed start is kept only when it names its transport;
+ * otherwise nothing says it was a phone call, and the plain mode card still
+ * shows its text.
  */
 export function indexTelephonyCalls(
   messages: readonly Pick<RawChatMessage, "system" | "createdAt" | "timestamp">[],
@@ -180,8 +214,20 @@ export function indexTelephonyCalls(
       continue;
     }
     const existing = calls?.get(state.callId);
-    if (!existing || existing.ended) continue;
+    if (existing?.ended) continue;
     const endedAt = messageInstant(message);
+    if (!existing) {
+      const end = readTelephonyCallEnd(system);
+      if (!end) continue;
+      calls ??= new Map();
+      calls.set(end.callId, {
+        callId: end.callId,
+        ended: true,
+        ...(endedAt === undefined ? {} : { endedAt }),
+        ...(end.outcome ? { outcome: end.outcome } : {}),
+      });
+      continue;
+    }
     const outcome = readCallOutcome(system.data?.outcome);
     calls!.set(state.callId, {
       ...existing,
@@ -244,8 +290,14 @@ export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined): 
       return "The caller hung up";
     case "agent-hung-up":
       return "The agent hung up";
+    case "operator-hung-up":
+      return "You hung up";
     case "idle":
       return "Ended after a silence";
+    case "stale-at-boot":
+      return "Ended when the runtime restarted";
+    case "unanswered":
+      return "Not answered";
     default:
       return undefined;
   }

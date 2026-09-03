@@ -37,6 +37,7 @@ const PHONE_START = {
   mode: "live-voice",
   enabled: true,
   event: "call-started",
+  transport: "telephony",
   callId: "call-1",
   lineId: "line-main",
   direction: "inbound",
@@ -46,6 +47,8 @@ const PHONE_START = {
 };
 
 const PHONE_END = { ...PHONE_START, enabled: false, event: "call-ended" };
+/** The ended marker as written before transport landed: pairs to its start by call id only. */
+const LEGACY_PHONE_END = (({ transport: _t, ...rest }) => rest)(PHONE_END);
 
 const BROWSER_START = {
   source: "conversation-mode",
@@ -238,8 +241,19 @@ describe("the telephone call ended card", () => {
     expect(card).not.toHaveTextContent("hung up");
   });
 
-  it("falls back to the plain mode card when the start is not in the loaded history", () => {
-    renderEnded({ calls: new Map(), live: null });
+  it("renders the ended card without a duration when only the ended entry is loaded", () => {
+    renderEnded(indexTelephonyCalls([raw({ ...PHONE_END, outcome: "unanswered" }, T0)]), {
+      ...PHONE_END,
+      outcome: "unanswered",
+    });
+    const card = screen.getByRole("status");
+    expect(card).toHaveAttribute("data-telephone-call", "ended");
+    expect(card).toHaveTextContent("Telephone call ended · Not answered");
+    expect(card.querySelector("[data-call-duration]")).toBeNull();
+  });
+
+  it("falls back to the plain mode card for an ended marker without transport whose start is not loaded", () => {
+    renderEnded({ calls: new Map(), live: null }, LEGACY_PHONE_END);
     const card = screen.getByRole("status");
     expect(card).not.toHaveAttribute("data-telephone-call");
     expect(card).toHaveAttribute("data-conversation-mode", "live-voice");

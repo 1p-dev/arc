@@ -19,6 +19,7 @@ import {
   readCallOutcome,
   readCallStateEvent,
   readCallerEntry,
+  readTelephonyCallEnd,
   readTelephonyCallStart,
   telephonyRemoteParty,
 } from "@/lib/telephony-calls";
@@ -30,6 +31,7 @@ const PHONE_START_DATA = {
   mode: "live-voice",
   enabled: true,
   event: "call-started",
+  transport: "telephony",
   callId: "call-1",
   lineId: "line-main",
   direction: "inbound",
@@ -45,8 +47,13 @@ const PHONE_END_DATA = {
   mode: "live-voice",
   enabled: false,
   event: "call-ended",
+  transport: "telephony",
   callId: "call-1",
 };
+
+/** The shape written before ab1456dc1 added `transport`: the line and provider say it is a phone call. */
+const LEGACY_PHONE_START_DATA = (({ transport: _transport, ...rest }) => rest)(PHONE_START_DATA);
+const LEGACY_PHONE_END_DATA = (({ transport: _transport, ...rest }) => rest)(PHONE_END_DATA);
 
 const BROWSER_START_DATA = {
   source: "conversation-mode",
@@ -55,6 +62,7 @@ const BROWSER_START_DATA = {
   mode: "live-voice",
   enabled: true,
   event: "call-started",
+  transport: "pipecat",
   callId: "browser-call",
 };
 
@@ -119,17 +127,46 @@ describe("telephony entry readers", () => {
     });
   });
 
-  it("accepts data.transport when the runtime adds it, without requiring a line id", () => {
+  it("believes data.transport first, without requiring a line id", () => {
     expect(
       readTelephonyCallStart({
         type: "mode-change",
         data: { ...BROWSER_START_DATA, transport: "telephony", direction: "outbound", to: "+1 555 0100" },
       }),
     ).toMatchObject({ callId: "browser-call", direction: "outbound", to: "+1 555 0100" });
+    // A transport that is not telephony wins over a line and provider that happen to be there.
+    expect(
+      readTelephonyCallStart({ type: "mode-change", data: { ...PHONE_START_DATA, transport: "pipecat" } }),
+    ).toBeUndefined();
+  });
+
+  it("reads a marker written before transport landed from its line and provider", () => {
+    expect(readTelephonyCallStart({ type: "mode-change", data: LEGACY_PHONE_START_DATA })).toMatchObject({
+      callId: "call-1",
+      lineId: "line-main",
+      provider: "vapi",
+    });
+    expect(
+      readTelephonyCallStart({ type: "mode-change", data: { ...LEGACY_PHONE_START_DATA, lineId: undefined } }),
+    ).toBeUndefined();
+  });
+
+  it("reads a telephone call's ended entry only when it names its transport", () => {
+    expect(readTelephonyCallEnd({ type: "mode-change", data: { ...PHONE_END_DATA, outcome: "idle" } })).toEqual({
+      callId: "call-1",
+      outcome: "idle",
+    });
+    expect(readTelephonyCallEnd({ type: "mode-change", data: PHONE_END_DATA })).toEqual({ callId: "call-1" });
+    expect(readTelephonyCallEnd({ type: "mode-change", data: LEGACY_PHONE_END_DATA })).toBeUndefined();
+    expect(
+      readTelephonyCallEnd({ type: "mode-change", data: { ...PHONE_END_DATA, transport: "pipecat" } }),
+    ).toBeUndefined();
   });
 
   it("does not read a browser call's started entry as a telephone call", () => {
     expect(readTelephonyCallStart({ type: "mode-change", data: BROWSER_START_DATA })).toBeUndefined();
+    const legacyBrowser = (({ transport: _t, ...rest }) => rest)(BROWSER_START_DATA);
+    expect(readTelephonyCallStart({ type: "mode-change", data: legacyBrowser })).toBeUndefined();
     expect(readCallStateEvent({ type: "mode-change", data: BROWSER_START_DATA })).toEqual({
       event: "call-started",
       callId: "browser-call",
@@ -165,8 +202,11 @@ describe("telephony entry readers", () => {
     ["Caller hung up", "caller-hung-up"],
     ["agent-hung-up", "agent-hung-up"],
     ["hangup", "agent-hung-up"],
+    ["operator-hung-up", "operator-hung-up"],
     ["idle", "idle"],
     ["idle-timeout", "idle"],
+    ["stale-at-boot", "stale-at-boot"],
+    ["unanswered", "unanswered"],
   ])("normalises the outcome spelling %s", (raw, expected) => {
     expect(readCallOutcome(raw)).toBe(expected);
   });
@@ -211,8 +251,21 @@ describe("indexTelephonyCalls", () => {
     });
   });
 
-  it("drops an ended entry whose start is not in the loaded history", () => {
-    const index = indexTelephonyCalls(mapRawChatMessages([endedEntry(1, PHONE_END_DATA, T0)]));
+  it("keeps an ended entry that names its transport even when its start is not loaded", () => {
+    const index = indexTelephonyCalls(
+      mapRawChatMessages([endedEntry(1, { ...PHONE_END_DATA, outcome: "operator-hung-up" }, T0)]),
+    );
+    expect(index.live).toBeNull();
+    expect(index.calls.get("call-1")).toEqual({
+      callId: "call-1",
+      ended: true,
+      endedAt: T0,
+      outcome: "operator-hung-up",
+    });
+  });
+
+  it("drops an ended entry with neither a loaded start nor a transport", () => {
+    const index = indexTelephonyCalls(mapRawChatMessages([endedEntry(1, LEGACY_PHONE_END_DATA, T0)]));
     expect(index).toBe(EMPTY_TELEPHONY_CALL_INDEX);
   });
 
@@ -274,7 +327,10 @@ describe("telephone call labels", () => {
   it("puts the outcome in the operator's words", () => {
     expect(describeCallOutcome("caller-hung-up")).toBe("The caller hung up");
     expect(describeCallOutcome("agent-hung-up")).toBe("The agent hung up");
+    expect(describeCallOutcome("operator-hung-up")).toBe("You hung up");
     expect(describeCallOutcome("idle")).toBe("Ended after a silence");
+    expect(describeCallOutcome("stale-at-boot")).toBe("Ended when the runtime restarted");
+    expect(describeCallOutcome("unanswered")).toBe("Not answered");
     expect(describeCallOutcome(undefined)).toBeUndefined();
   });
 });
