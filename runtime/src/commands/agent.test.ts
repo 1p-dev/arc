@@ -3622,4 +3622,92 @@ describe("agentCommand", () => {
       });
     });
   });
+  describe("telephone turn defaults (routing scope telephony)", () => {
+    // A telephone caller's turn arrives as a queued system turn whose routing
+    // declares the voice surface and the "telephony" scope. Beside the voice
+    // route precedence the browser call gets, the runner applies three defaults
+    // for that scope: the provider's cheapest chat model when no voice route
+    // exists, thinking as low as the model allows, and no rows left behind by a
+    // turn the provider abandoned before any reply (voice/telephony/model.ts).
+    afterEach(() => {
+      resetModelFallbackFixture();
+      resetVoiceRoutingSessionsForTests();
+    });
+
+    const catalogue = [
+      { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
+      { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+    ];
+    const allowed = {
+      "anthropic/claude-haiku-4-5-20251001": {},
+      "anthropic/claude-sonnet-4-6": {},
+      "anthropic/claude-opus-4-5": {},
+    };
+    const telephony = { routing: { surface: "voice", voiceMode: true, scope: "telephony" } };
+
+    it("runs the provider's cheapest chat model, thinking off, discarding an abandoned turn, when no voice route exists", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:tel-1";
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        writeRoutingTable({ rules: [], default: { models: ["anthropic/claude-opus-4-5"] } });
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-haiku-4-5-20251001");
+        const call = getLastEmbeddedCall();
+        expect(call?.thinkLevel).toBe("off");
+        expect(call?.discardAbortedTurnWithoutReply).toBe(true);
+      });
+    });
+
+    it("takes the voice route's model when the operator set one, still thinking off", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:tel-2";
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        writeRoutingTable({
+          rules: [
+            {
+              id: "voice-calls",
+              when: [{ provider: "surface", value: "voice" }],
+              use: { models: ["anthropic/claude-sonnet-4-6"] },
+            },
+          ],
+          default: { models: ["anthropic/claude-opus-4-5"] },
+        });
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe("off");
+      });
+    });
+
+    it("leaves a browser voice turn (voice surface, no telephony scope) on the chat's model with its own thinking", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:browser-1";
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        writeRoutingTable({ rules: [], default: { models: ["anthropic/claude-opus-4-5"] } });
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        await agentCommand({ message: "plain chat turn", sessionKey: "agent:main:main" }, runtime);
+        const plain = getLastEmbeddedCall();
+        await agentCommand(
+          { message: "browser turn", sessionKey, runContext: { routing: { surface: "voice", voiceMode: true } } },
+          runtime,
+        );
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        const call = getLastEmbeddedCall();
+        // The same thinking a plain chat turn gets: the telephony default is not applied.
+        expect(call?.thinkLevel).toBe(plain?.thinkLevel);
+        expect(call?.discardAbortedTurnWithoutReply).toBeFalsy();
+      });
+    });
+  });
 });

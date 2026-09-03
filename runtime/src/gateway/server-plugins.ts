@@ -520,7 +520,10 @@ function createGatewaySubagentRuntime(options?: {
       // dropped; an ungraded role resolves to nothing and the worker keeps its
       // normal default route. fail-open.
       const routeRole = params.routeRole?.trim().toLowerCase();
-      const routingScope = routeRole && routeRole !== "agentic" && isKnownRole(routeRole) ? routeRole : undefined;
+      const roleRoutingScope = routeRole && routeRole !== "agentic" && isKnownRole(routeRole) ? routeRole : undefined;
+      // A scope the caller declares outright (a telephone turn's "telephony",
+      // carried through the session-input queue) wins over the role-derived one.
+      const routingScope = params.routingScope?.trim() || roleRoutingScope;
       const payload = await dispatchGatewayMethod<{ runId?: string }>(
         "agent",
         {

@@ -207,6 +207,8 @@ describe("telephony entry readers", () => {
     ["idle-timeout", "idle"],
     ["stale-at-boot", "stale-at-boot"],
     ["unanswered", "unanswered"],
+    ["provider-refused-hangup", "provider-refused-hangup"],
+    ["provider_refused_hangup", "provider-refused-hangup"],
   ])("normalises the outcome spelling %s", (raw, expected) => {
     expect(readCallOutcome(raw)).toBe(expected);
   });
@@ -331,6 +333,7 @@ describe("telephone call labels", () => {
     expect(describeCallOutcome("idle")).toBe("Ended after a silence");
     expect(describeCallOutcome("stale-at-boot")).toBe("Ended when the runtime restarted");
     expect(describeCallOutcome("unanswered")).toBe("Not answered");
+    expect(describeCallOutcome("provider-refused-hangup")).toBe("Ended here; the provider refused to hang up");
     expect(describeCallOutcome(undefined)).toBeUndefined();
   });
 });

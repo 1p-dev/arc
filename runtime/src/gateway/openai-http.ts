@@ -25,12 +25,10 @@ import {
 import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from "../process/command-queue.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
-import type { InputSystemEntry } from "../sessions/system-entry.js";
-import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
+import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
-import { resolveTelephonyModelChoice } from "../voice/telephony/model.js";
-import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
-import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
+import { resolveTelephonyTurn } from "../voice/telephony/resolver.js";
+import { serveTelephonyTurn } from "../voice/telephony/turn-stream.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -288,21 +286,12 @@ function buildAgentCommandInput(params: {
   allowCatalogModelOverride?: boolean;
   /** Fired when the caller disconnects before the turn finishes; the runner stops on it. */
   abortSignal: AbortSignal;
-  /** A telephone turn's typed input: the caller's words, never a plain user message. */
-  inputSystemEntry?: InputSystemEntry;
-  /** One-shot thinking level for this run; a phone turn never thinks. */
-  thinkingOnce?: string;
-  /** See AgentCommandOpts.discardAbortedTurnWithoutReply. */
-  discardAbortedTurnWithoutReply?: boolean;
 }) {
   return {
     message: params.prompt.message,
     extraSystemPrompt: params.prompt.extraSystemPrompt,
     images: params.prompt.images,
     abortSignal: params.abortSignal,
-    ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
-    ...(params.thinkingOnce ? { thinkingOnce: params.thinkingOnce } : {}),
-    ...(params.discardAbortedTurnWithoutReply ? { discardAbortedTurnWithoutReply: true } : {}),
     // Proxy mode forwards client tool definitions; the runner returns them as
     // pendingToolCalls (stopReason "tool_calls") instead of executing them.
     clientTools: params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
@@ -517,33 +506,15 @@ export function resolveOpenAiRequestExecutionContext(params: {
 }
 
 /**
- * The execution context of a phone turn. Surface voice (the live-call routes,
- * the channel-voice force-load), the line's agent, the chat the resolver
- * chose, and non-owner whatever the caller says: caller ID routes, it does
- * not authenticate. The model is the voice route's when the operator set
- * one; otherwise the provider's cheapest chat model rather than the chat's
- * flagship (resolveTelephonyModelChoice), applied as a server-side override.
+ * The model label a phone turn's chunks carry: the line's agent, read per
+ * chunk from the run context so a continuation's producer is named too.
  */
-function telephonyExecutionContext(
-  turn: TelephonyTurn,
-  choice: ReturnType<typeof resolveTelephonyModelChoice>,
-): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
-  const overriding = Boolean(choice.provider && choice.model);
-  return {
-    model: `agent:${turn.agentId}`,
+function telephonyModelLabel(agentId: string, runId: string): string {
+  return resolveActiveModelLabel({
+    requested: `agent:${agentId}`,
     proxyMode: false,
-    agentId: turn.agentId,
-    sessionKey: turn.sessionKey,
-    messageChannel: "webchat",
-    routingSurface: "voice",
-    senderIsOwner: false,
-    // The override is the platform's choice, never the caller's: the request
-    // body's `model` is ignored on this path.
-    allowModelOverride: overriding,
-    provider: overriding ? choice.provider : undefined,
-    modelOverride: overriding ? choice.model : undefined,
-    allowCatalogModelOverride: overriding,
-  };
+    context: getAgentRunContext(runId),
+  });
 }
 
 function recordCompletionUsage(clientTag: string | undefined, result: unknown): void {
@@ -927,9 +898,10 @@ export async function handleOpenAiHttpRequest(
   const stream = Boolean(payload.stream);
 
   // A phone call. The resolver binds the request to its chat (first turn or
-  // continuation) and hands back the typed input; the rest of this handler
-  // then runs it like any other turn, with the surface and authority below.
-  let telephony: (TelephonyTurn & { thinkingOnce: string }) | undefined;
+  // continuation) and hands back the typed input; the turn then goes to that
+  // chat through the session-input queue and this response streams the run
+  // it becomes (voice/telephony/turn-stream.ts). Nothing below this branch
+  // runs for a phone turn.
   if (handled.phoneLineKey) {
     const line = getPhoneLineByApiKeyId(handled.phoneLineKey.id);
     if (!line) {
@@ -955,7 +927,27 @@ export async function handleOpenAiHttpRequest(
       });
       return true;
     }
-    telephony = { ...plan, thinkingOnce: resolveTelephonyModelChoice({ agentId: plan.agentId }).thinkingOnce };
+    await serveTelephonyTurn({
+      res,
+      stream,
+      turn: plan,
+      responseId: `chatcmpl_${randomUUID()}`,
+      wire: {
+        startStream: () => setSseHeaders(res),
+        writeRole: (runId) => writeAssistantRoleChunk(res, { runId, model: telephonyModelLabel(plan.agentId, runId) }),
+        writeContent: (runId, content) =>
+          writeAssistantContentChunk(res, {
+            runId,
+            model: telephonyModelLabel(plan.agentId, runId),
+            content,
+            finishReason: null,
+          }),
+        writeDone: () => writeDone(res),
+        sendJson: (status, body) => sendJson(res, status, body),
+        modelLabel: (runId) => telephonyModelLabel(plan.agentId, runId),
+      },
+    });
+    return true;
   }
   // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
@@ -976,15 +968,13 @@ export async function handleOpenAiHttpRequest(
     provider,
     modelOverride,
     allowCatalogModelOverride,
-  } = telephony
-    ? telephonyExecutionContext(telephony, resolveTelephonyModelChoice({ agentId: telephony.agentId }))
-    : resolveOpenAiRequestExecutionContext({
-        req,
-        requestedModel,
-        user,
-        clientTag,
-        localRuntimeCapability: handled.localRuntimeCapability,
-      });
+  } = resolveOpenAiRequestExecutionContext({
+    req,
+    requestedModel,
+    user,
+    clientTag,
+    localRuntimeCapability: handled.localRuntimeCapability,
+  });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
   // passthrough agent so provider/auth resolution is identical to a normal
@@ -998,16 +988,8 @@ export async function handleOpenAiHttpRequest(
     proxyExtraSystemPrompt = choice.extraSystemPrompt;
   }
 
-  // A phone turn runs only the newest caller utterance (the provider resends
-  // the whole history every turn, and the chat already holds it), so the
-  // history-stuffing prompt builder is bypassed; a turn with no user message
-  // is a greeting turn, not a 400.
-  const activeTurnContext = telephony
-    ? { activeTurnIndex: -1, activeUserMessageIndex: -1, urls: [] }
-    : resolveActiveTurnContext(payload.messages);
-  const prompt = telephony
-    ? { message: telephony.message, extraSystemPrompt: undefined }
-    : buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
+  const activeTurnContext = resolveActiveTurnContext(payload.messages);
+  const prompt = buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
   let images: ImageContent[] = [];
   try {
     images = await resolveImagesForRequest(activeTurnContext, limits);
@@ -1022,7 +1004,7 @@ export async function handleOpenAiHttpRequest(
     return true;
   }
 
-  if (!telephony && !prompt.message && images.length === 0) {
+  if (!prompt.message && images.length === 0) {
     sendJson(res, 400, {
       error: {
         message: "Missing user message in `messages`.",
@@ -1084,9 +1066,6 @@ export async function handleOpenAiHttpRequest(
     model: modelOverride,
     allowCatalogModelOverride,
     abortSignal: runAbort.signal,
-    inputSystemEntry: telephony?.input,
-    thinkingOnce: telephony?.thinkingOnce,
-    discardAbortedTurnWithoutReply: Boolean(telephony),
   });
 
   if (!stream) {
@@ -1123,19 +1102,8 @@ export async function handleOpenAiHttpRequest(
         return true;
       }
 
-      let content = agentResponseTextOrEmpty(result);
+      const content = agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
-      if (telephony) {
-        // The provider speaks this verbatim: take the in-band tags out, keep
-        // what was actually said for the barge-in check, and hang up after
-        // the goodbye when the agent asked to.
-        const spoken = filterSpokenText(content);
-        content = spoken.text;
-        recordTelephonyReply(telephony.sessionKey, content);
-        if (spoken.state.hangup) {
-          scheduleTelephonyHangup({ session: telephony.session, spokenChars: spoken.state.spokenChars });
-        }
-      }
 
       // An abort resolves the run rather than rejecting it, so a turn ended by
       // a stop arrives here looking like a completed one with nothing to say
@@ -1213,10 +1181,6 @@ export async function handleOpenAiHttpRequest(
   let wroteRole = false;
   let sawAssistantDelta = false;
   let closed = false;
-  // A phone call's stream is spoken as it arrives: in-band tags come out
-  // before the provider hears them, buffered across chunk boundaries.
-  const spokenFilter = telephony ? createSpokenStreamFilter() : undefined;
-  let spokenText = "";
 
   // Voice transport: a run that ends after `tools_load` schedules an
   // auto-bump continuation -- a NEW run on the same session that carries the
@@ -1233,7 +1197,7 @@ export async function handleOpenAiHttpRequest(
   // chained load).
   const transportHeader = readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
   // A phone call is a voice transport too: its provider only hears this stream.
-  const spanContinuations = (transportHeader === "voice" || Boolean(telephony)) && !proxyMode;
+  const spanContinuations = transportHeader === "voice" && !proxyMode;
   if (spanContinuations) {
     logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);
   }
@@ -1248,10 +1212,34 @@ export async function handleOpenAiHttpRequest(
   // A continuation run can START before our end-handling runs: the bump is
   // delivered at tool-execution time (setImmediate), so the queued follow-up
   // can begin -- clearing the pending marker -- in the same dispatch window
-  // as the primary run's end event. Remember the latest other-run seen on
-  // this session so the end decision can adopt it even after the marker is
-  // gone.
+  // as the primary run's end event. Remember it so the end decision can adopt
+  // it even after the marker is gone.
+  //
+  // Lineage, not proximity: the only run this stream may follow is the
+  // continuation ITS OWN run scheduled. The marker tools_load sets carries a
+  // continuationId, and the continuation run's context carries the same id in
+  // its provenance; nothing else on the session qualifies. On mai
+  // (2026-09-03) a phone turn's stream adopted an unrelated Telegram run on
+  // the same chat and waited on it for 45 seconds, because "another run on
+  // my session" had been the test.
   let racedOtherRunId: string | null = null;
+  let expectedContinuationId: string | undefined;
+  const noteOwnContinuation = () => {
+    if (!sessionKey) {
+      return;
+    }
+    const pending = peekAutoContinuationPending(sessionKey);
+    if (pending?.continuationId) {
+      expectedContinuationId = pending.continuationId;
+    }
+  };
+  const isOwnContinuation = (candidateRunId: string): boolean => {
+    if (!expectedContinuationId) {
+      return false;
+    }
+    const provenance = getAgentRunContext(candidateRunId)?.inputProvenance;
+    return isToolsLoadContinuationInputProvenance(provenance) && provenance?.continuationId === expectedContinuationId;
+  };
 
   const closeStream = () => {
     if (closed) {
@@ -1263,21 +1251,6 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
-    if (spokenFilter && telephony) {
-      const tail = spokenFilter.finish();
-      if (tail) {
-        if (!wroteRole) {
-          wroteRole = true;
-          writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
-        }
-        spokenText += tail;
-        writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
-      }
-      recordTelephonyReply(telephony.sessionKey, spokenText);
-      if (spokenFilter.state.hangup) {
-        scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
-      }
-    }
     writeDone(res);
     res.end();
   };
@@ -1307,14 +1280,16 @@ export async function handleOpenAiHttpRequest(
       return;
     }
     if (spanContinuations && spansUsed < MAX_CONTINUATION_SPANS && sessionKey) {
-      // The continuation already started (raced ahead of this end handling).
+      noteOwnContinuation();
+      // Our continuation already started (raced ahead of this end handling).
       if (racedOtherRunId) {
         spansUsed += 1;
         adoptRun(racedOtherRunId);
         return;
       }
-      // The continuation is scheduled but has not started yet.
-      if (peekAutoContinuationPending(sessionKey)) {
+      // Our continuation is scheduled but has not started yet. With nothing of
+      // our own pending, the stream closes now, whatever else the chat is doing.
+      if (expectedContinuationId && peekAutoContinuationPending(sessionKey)) {
         awaitingContinuation = true;
         spansUsed += 1;
         armContinuationTimer();
@@ -1361,19 +1336,24 @@ export async function handleOpenAiHttpRequest(
     }
     if (evt.runId !== activeRunId) {
       if (spanContinuations && eventSessionKey(evt) === sessionKey) {
-        if (awaitingContinuation) {
-          // The follow-up we were waiting for has started.
-          adoptRun(evt.runId);
-        } else {
-          // Another run is active on our session before our end decision --
-          // the racing continuation. Remember it for handleRunEnd.
-          racedOtherRunId = evt.runId;
+        // Only our own continuation is ever followed; a run from another
+        // channel or an unrelated turn on the same chat is not ours to wait on.
+        noteOwnContinuation();
+        if (isOwnContinuation(evt.runId)) {
+          if (awaitingContinuation) {
+            // The follow-up we were waiting for has started.
+            adoptRun(evt.runId);
+          } else {
+            // It raced ahead of our end decision. Remember it for handleRunEnd.
+            racedOtherRunId = evt.runId;
+          }
         }
       }
       if (evt.runId !== activeRunId) {
         return;
       }
     }
+    noteOwnContinuation();
 
     if (evt.stream === "assistant") {
       // Proxy mode controls its own output entirely (tool_calls or final text
@@ -1386,13 +1366,8 @@ export async function handleOpenAiHttpRequest(
       if (!rawContent) {
         return;
       }
-      const content = spokenFilter ? spokenFilter.push(rawContent) : rawContent;
+      const content = rawContent;
       sawAssistantDelta = true;
-      if (!content) {
-        // Held back (a possible tag straddling this chunk) or a tag itself.
-        return;
-      }
-      spokenText += content;
 
       if (!wroteRole) {
         wroteRole = true;
@@ -1435,18 +1410,6 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
-    // A barge-in on a phone call is exactly this path: the provider cancels
-    // the request while it is still speaking what we streamed. The next turn
-    // compares the provider's copy against what we said, so what was said
-    // must be recorded here too, not only on a clean close (mai, 2026-09-03:
-    // the interruption entry never landed because the aborted reply was never
-    // recorded). Nothing spoken leaves the previous reply in place.
-    if (spokenFilter && telephony) {
-      const spoken = spokenText + spokenFilter.finish();
-      if (spoken.trim()) {
-        recordTelephonyReply(telephony.sessionKey, spoken);
-      }
-    }
   });
 
   void (async () => {
@@ -1497,8 +1460,7 @@ export async function handleOpenAiHttpRequest(
           }
 
           const wholeReply = agentResponseTextOrEmpty(result);
-          const content = spokenFilter ? spokenFilter.push(wholeReply) : wholeReply;
-          spokenText += content;
+          const content = wholeReply;
 
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {

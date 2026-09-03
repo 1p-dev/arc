@@ -23,7 +23,7 @@ import {
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
-import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
@@ -38,6 +38,7 @@ import {
 } from "./service.js";
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
+  type SessionInputRouting,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -212,6 +213,24 @@ function resolveTranscriptPath(sessionKey: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The run's routing, as the subagent run takes it: surface and voice mode on `routing`, the scope beside it. Exported for tests. */
+export function sessionInputRoutingRunParams(
+  routing: SessionInputRouting | undefined,
+): Pick<SubagentRunParams, "routing" | "routingScope"> {
+  if (!routing) {
+    return {};
+  }
+  const surface = routing.surface?.trim();
+  const scope = routing.scope?.trim();
+  const voiceMode = typeof routing.voiceMode === "boolean" ? routing.voiceMode : undefined;
+  return {
+    ...(surface || voiceMode !== undefined
+      ? { routing: { ...(surface ? { surface } : {}), ...(voiceMode !== undefined ? { voiceMode } : {}) } }
+      : {}),
+    ...(scope ? { routingScope: scope } : {}),
+  };
 }
 
 function isEngramHealthCheck(item: QueuedSessionInput): boolean {
@@ -451,6 +470,7 @@ export function createGatewaySessionInputDeliveryService(params: {
                   ...(input.suppressAssistantDisplay !== undefined
                     ? { suppressAssistantDisplay: input.suppressAssistantDisplay }
                     : {}),
+                  ...sessionInputRoutingRunParams(input.routing),
                 }
               : {}),
           ...(engramAdmission ? { engramAdmission } : {}),
