@@ -53,9 +53,14 @@ const sh = (script: string, args: string[], cwd = ROOT) =>
   execFileSync("bash", [script, ...args], { cwd, encoding: "utf8" });
 
 /** Runs a script expected to FAIL, and returns what it said while failing. */
-const shFails = (script: string, args: string[], cwd = ROOT) => {
+const shFails = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) => {
   try {
-    execFileSync("bash", [script, ...args], { cwd, encoding: "utf8", stdio: "pipe" });
+    execFileSync("bash", [script, ...args], {
+      cwd,
+      encoding: "utf8",
+      stdio: "pipe",
+      env: env ? { ...process.env, ...env } : process.env,
+    });
   } catch (error) {
     const e = error as { status?: number; stdout?: string; stderr?: string };
     return { status: e.status ?? -1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
@@ -547,5 +552,54 @@ describe("the tag trigger honours the no-test escape hatch", () => {
       expect(yaml).toContain(job);
     }
     expect(yaml).toContain("needs: lanes");
+  });
+});
+
+describe("the verdict's exit code tells the truth on its own", () => {
+  // OPERATOR RULING (2026-09-03): failure beats partial. The verdict block used
+  // to return PARTIAL before it looked at whether a lane had failed, so a run
+  // that both skipped lanes AND had a failing lane exited 5. In the per-job CI
+  // matrix every job skips every other lane, so EVERY job exited 5 whatever its
+  // own lane did. Nothing was hidden from a reader -- the table always showed
+  // the lane's exit -- but anything keying on the exit code was told "partial".
+  //
+  // These RUN the real script, per this file's doctrine. Doing so needs a hook:
+  // no lane fails quickly AND portably, because the only reds on any given box
+  // are slow and box-specific, so a pin built on them is green in one place and
+  // red in another. test-all.sh therefore carries TEST_ALL_FAKE_LANE_RC, refused
+  // unless TEST_ALL_ALLOW_FAKE=1 is set too. The third case pins that refusal,
+  // which is what stops the hook being switched on by accident on a real run.
+  const TESTALL = join(ROOT, "scripts/test-all.sh");
+  const LANE = "runtime-line";
+
+  // --gate refuses to start on a dirty tree, by design, so the two --gate cases
+  // are meaningless on a working copy someone is editing. They skip there and
+  // always run in CI, where the checkout is clean. A pin that goes red because a
+  // colleague had a file open teaches people to ignore pins.
+  const treeIsClean = () =>
+    execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" })
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.startsWith("??")).length === 0;
+
+  it.skipIf(!treeIsClean())("a failing lane exits 1 even though lanes were skipped", () => {
+    const r = shFails(TESTALL, ["--gate", "--no-lock", `--lanes=${LANE}`], ROOT, {
+      TEST_ALL_ALLOW_FAKE: "1",
+      TEST_ALL_FAKE_LANE_RC: `${LANE}=1`,
+    });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("RESULT: NOT CLEAN");
+    expect(r.out).toContain("lanes were also skipped");
+  });
+
+  it.skipIf(!treeIsClean())("skipped lanes with everything green still exit 5", () => {
+    const r = shFails(TESTALL, ["--gate", "--no-lock", `--lanes=${LANE}`], ROOT);
+    expect(r.status).toBe(5);
+    expect(r.out).toContain("RESULT: PARTIAL GATE");
+  });
+
+  it("the fake-exit hook is refused unless it is explicitly allowed", () => {
+    const r = shFails(TESTALL, ["--list"], ROOT, { TEST_ALL_FAKE_LANE_RC: `${LANE}=1` });
+    expect(r.status).toBe(7);
+    expect(r.out).toContain("TEST_ALL_ALLOW_FAKE=1 is not");
   });
 });
