@@ -63,8 +63,13 @@ describe("WA_WEB_AUTH_DIR", () => {
     const webEntry = await import("./web/index.js");
 
     expect(resolveWaWebAuthDir).not.toHaveBeenCalled();
-    expect(channelWeb.WA_WEB_AUTH_DIR).toBe("/tmp/openclaw-whatsapp-auth");
-    expect(webEntry.WA_WEB_AUTH_DIR).toBe("/tmp/openclaw-whatsapp-auth");
+    // `WA_WEB_AUTH_DIR` is typed `string` through an `as unknown as string` in channel-web.ts,
+    // but it is a lazy object with `toString`/`valueOf`/`Symbol.toPrimitive`. Coercing it is what
+    // resolves it, which is the behaviour under test, so these two `String()` calls stay.
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the declared type is a deliberate lie.
+    expect(String(channelWeb.WA_WEB_AUTH_DIR)).toBe("/tmp/openclaw-whatsapp-auth");
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the declared type is a deliberate lie.
+    expect(String(webEntry.WA_WEB_AUTH_DIR)).toBe("/tmp/openclaw-whatsapp-auth");
     expect(resolveWaWebAuthDir).toHaveBeenCalledTimes(1);
   });
 });
