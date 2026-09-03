@@ -4,6 +4,7 @@
 // messages.
 
 import { createContext } from "react";
+import { EMPTY_TELEPHONY_CALL_INDEX, type TelephonyCallIndex } from "@/lib/telephony-calls";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 
 export const ArtifactStreamingContext = createContext(false);
@@ -34,6 +35,21 @@ export const LatestTodoCallContext = createContext<string | null>(null);
  *  timestamp leaf (`MessageTime`), so the tick re-renders the labels and not
  *  whole message components. */
 export const NowContext = createContext<Date>(new Date());
+
+/** The telephone calls in the loaded transcript, derived once by
+ *  AgentRuntimeProvider (see lib/telephony-calls.ts) and read by the call
+ *  cards, the caller bubble and the spoken/chat-only marks. `sessionKey` is
+ *  the chat the hang-up button ends. The default is an empty index with no
+ *  session, so a card rendered outside a chat makes no live-call claim. */
+export type TelephonyCallsContextValue = {
+  sessionKey: string;
+  index: TelephonyCallIndex;
+};
+
+export const TelephonyCallsContext = createContext<TelephonyCallsContextValue>({
+  sessionKey: "",
+  index: EMPTY_TELEPHONY_CALL_INDEX,
+});
 
 export interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
