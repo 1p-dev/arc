@@ -920,6 +920,7 @@ describe("runWithModelFallback", () => {
       // control-character assertions. Input sanitization is already proven by
       // the collapsed identifier above: a leaked raw "gpt-6\u001B[31m\nspoof"
       // would never match the found warning in the first place.
+      // oxlint-disable-next-line no-control-regex -- the ANSI colour escape the logger emits is matched on purpose.
       const withoutLoggerColor = (warning ?? "").replace(/\u001B\[[0-9;]*m/g, "");
       expect(withoutLoggerColor).not.toContain("\u001B");
       expect(withoutLoggerColor).not.toContain("\n");

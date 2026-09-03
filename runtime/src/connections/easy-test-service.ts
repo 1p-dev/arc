@@ -193,6 +193,7 @@ function stateToken(value: string): string {
 }
 
 function secretText(value: unknown, label: string): string {
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a credential is what this rejects.
   if (typeof value !== "string" || !value.trim() || value.length > 32 * 1_024 || /[\0\r\n]/u.test(value)) {
     throw new Error(`test service ${label} is invalid`);
   }

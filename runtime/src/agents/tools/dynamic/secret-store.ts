@@ -135,6 +135,7 @@ function parseVaultRef(value: unknown): VaultRef {
     candidate.provider !== "easy" ||
     !id ||
     id.length > 200 ||
+    // oxlint-disable-next-line no-control-regex -- a NUL or newline in a secret id is what this rejects.
     /[\r\n\0]/u.test(id)
   ) {
     throw new Error("ref must be a native Easy VaultRef object");

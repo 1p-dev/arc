@@ -609,6 +609,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             for (const [index, entry] of (params.seed_files as unknown[]).entries()) {
               const name = typeof (entry as any)?.name === "string" ? (entry as any).name.trim() : "";
               const content = typeof (entry as any)?.content === "string" ? (entry as any).content : "";
+              // oxlint-disable-next-line no-control-regex -- a NUL or separator in the name is what this rejects.
               if (!name || name !== path.basename(name) || name.startsWith(".") || /[\\/\0]/.test(name)) {
                 return err(
                   "invalid_seed_file",

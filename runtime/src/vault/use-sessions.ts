@@ -53,6 +53,7 @@ function optional(value: string | undefined): string | undefined {
 
 function runtimeIdentity(value: string): string {
   const normalized = required(value, "runtime identity");
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a session id is what this rejects.
   if (normalized.length > 256 || /[\r\n\0]/u.test(normalized)) {
     throw new Error("Vault use session runtime identity is invalid");
   }

@@ -45,6 +45,7 @@ const referenceSources = resolveGlobalMap<string, VaultItemReferenceSource>(VAUL
 
 export function registerVaultItemReferenceSource(source: VaultItemReferenceSource): () => void {
   const id = source.id.trim();
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a reference id is what this rejects.
   if (!id || id.length > 100 || /[\r\n\0]/u.test(id)) {
     throw new Error("Vault reference source ID is invalid");
   }

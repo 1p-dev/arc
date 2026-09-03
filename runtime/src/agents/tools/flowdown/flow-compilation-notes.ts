@@ -243,6 +243,7 @@ export function createFlowCompilationNotesTool(workspaceDir?: string, callerCont
         const kind: "flow" | "provider" =
           input.kind === "provider" || (!flowName && providerName) ? "provider" : "flow";
         const name = kind === "provider" ? providerName : flowName;
+        // oxlint-disable-next-line no-control-regex -- a NUL or separator in a file name is what this rejects.
         if (name === "." || name === ".." || /[\\/\0]/.test(name)) {
           return err("invalid_input", `${kind} name must be a single directory name`);
         }
