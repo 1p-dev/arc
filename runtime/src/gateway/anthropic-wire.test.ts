@@ -15,6 +15,7 @@ import {
   anthropicSseFrame,
   anthropicStopReason,
   anthropicUsage,
+  isEmptyMaxTokensReply,
   parseAnthropicMessagesRequest,
   renderAnthropicMessage,
 } from "./anthropic-wire.js";
@@ -301,6 +302,100 @@ describe("Anthropic request -> internal context", () => {
   });
 });
 
+describe("system-role messages inside `messages`", () => {
+  it("folds one into the system prompt, after the top-level system, in wire order", () => {
+    const parsed = parse({
+      system: "Be brief.",
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "system", content: [{ type: "text", text: "House rules." }] },
+        { role: "assistant", content: "sure" },
+        { role: "system", content: "One more rule." },
+      ],
+    });
+    expect(parsed.context.systemPrompt).toBe("Be brief.\n\nHouse rules.\n\nOne more rule.");
+    expect(parsed.context.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("treats a developer role the same way, as the OpenAI-wire sibling does", () => {
+    const parsed = parse({
+      messages: [
+        { role: "developer", content: "Answer in French." },
+        { role: "user", content: "hi" },
+      ],
+    });
+    expect(parsed.context.systemPrompt).toBe("Answer in French.");
+    expect(parsed.context.messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
+  it("notes the cache_control it cannot carry on a folded message", () => {
+    const parsed = parse({
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "system", content: [{ type: "text", text: "House rules.", cache_control: { type: "ephemeral" } }] },
+      ],
+    });
+    expect(parsed.dropped).toEqual([ANTHROPIC_DROPPED_FEATURES.cacheControl]);
+  });
+
+  it("is not itself a conversation: system alone leaves nothing to answer", () => {
+    const error = refusal({ messages: [{ role: "system", content: "House rules." }] });
+    expect(error.status).toBe(400);
+    expect(error.message).toContain("At least one user or tool result message");
+  });
+
+  it("still refuses a role this wire has no meaning for, by name", () => {
+    const error = refusal({ messages: [{ role: "tool", content: "x" }] });
+    expect(error.status).toBe(400);
+    expect(error.message).toBe('Unsupported message role "tool".');
+  });
+
+  it("refuses an image in a folded system message", () => {
+    expect(
+      refusal(
+        {
+          messages: [
+            { role: "user", content: "hi" },
+            {
+              role: "system",
+              content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG } }],
+            },
+          ],
+        },
+        visionModel,
+      ).message,
+    ).toContain("user and tool-result content");
+  });
+});
+
+describe("a max_tokens too small for the reasoning it was asked for", () => {
+  const think = (over: Record<string, unknown>) => parse({ messages: [{ role: "user", content: "hi" }], ...over });
+
+  it("names the budget when the ladder's own ask cannot fit under max_tokens", () => {
+    expect(think({ max_tokens: 4096, thinking: { type: "enabled", budget_tokens: 8192 } }).dropped).toContain(
+      ANTHROPIC_DROPPED_FEATURES.reasoningBudget,
+    );
+  });
+
+  it("says nothing when the budget and an answer both fit", () => {
+    expect(think({ max_tokens: 32_000, thinking: { type: "enabled", budget_tokens: 8192 } }).dropped).toEqual([]);
+    // The reserve is what separates the two: 4096 holds a 1024 budget and an
+    // answer, and does not hold an 8192 one.
+    expect(think({ max_tokens: 4096, thinking: { type: "enabled", budget_tokens: 1024 } }).dropped).toEqual([]);
+  });
+
+  it("names it for an unbudgeted ask that leaves no room for an answer", () => {
+    expect(think({ max_tokens: 24, thinking: { type: "adaptive" } }).dropped).toContain(
+      ANTHROPIC_DROPPED_FEATURES.reasoningBudget,
+    );
+  });
+
+  it("says nothing when thinking was turned off, however small the budget", () => {
+    expect(think({ max_tokens: 24, thinking: { type: "disabled" } }).dropped).toEqual([]);
+    expect(think({ max_tokens: 24 }).dropped).toEqual([]);
+  });
+});
+
 describe("internal reply -> Anthropic Messages", () => {
   it("renders text, tool_use and the four usage fields without double-counting cache", () => {
     const body = renderAnthropicMessage({
@@ -372,6 +467,18 @@ describe("internal reply -> Anthropic Messages", () => {
     expect(anthropicErrorBody(429, "no").error).toMatchObject({ type: "rate_limit_error" });
     expect(anthropicErrorBody(503, "no").error).toMatchObject({ type: "overloaded_error" });
     expect(anthropicErrorBody(500, "no").error).toMatchObject({ type: "api_error" });
+  });
+
+  it("recognises the reply whose whole budget went on thinking", () => {
+    expect(isEmptyMaxTokensReply(assistant([], "length"))).toBe(true);
+    expect(isEmptyMaxTokensReply(assistant([{ type: "text", text: "   " }], "length"))).toBe(true);
+    // The controls: a truncated reply that said something is not empty, and an
+    // empty reply that ended for another reason is not this.
+    expect(isEmptyMaxTokensReply(assistant([{ type: "text", text: "half a sen" }], "length"))).toBe(false);
+    expect(isEmptyMaxTokensReply(assistant([{ type: "toolCall", id: "t", name: "n", arguments: {} }], "length"))).toBe(
+      false,
+    );
+    expect(isEmptyMaxTokensReply(assistant([], "stop"))).toBe(false);
   });
 });
 

@@ -393,6 +393,88 @@ describe("translating Anthropic endpoint: what it cannot carry", () => {
   });
 });
 
+describe("a client that puts a system role in `messages`", () => {
+  // Claude Code does exactly this when it does not recognise the model id
+  // (#696): the roster of sub-agents arrives as a trailing `system`-role
+  // message rather than in the top-level `system`.
+  it("answers 200 and hands the model one system prompt", async () => {
+    const { res } = await runMessages({
+      model: resolved.id,
+      max_tokens: 128,
+      system: [{ type: "text", text: "Be brief." }],
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "system", content: [{ type: "text", text: "House rules." }] },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(inference.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ systemPrompt: "Be brief.\n\nHouse rules." }),
+      }),
+    );
+  });
+});
+
+describe("a reply whose budget went on thinking", () => {
+  const reasoningResolved = { ...resolved, model: { ...rawModel, reasoning: true } };
+
+  function truncatedEmpty(): AssistantMessage {
+    return { ...assistant([]), stopReason: "length" };
+  }
+
+  it("names the reasoning budget rather than answering an empty 200 silently", async () => {
+    inference.resolve.mockResolvedValue(reasoningResolved);
+    inference.run.mockReturnValue(eventStream({ result: truncatedEmpty() }));
+    const { res } = await runMessages({
+      model: resolved.id,
+      max_tokens: 24,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      stop_reason: "max_tokens",
+      content: [{ type: "text", text: "" }],
+    });
+    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("reasoning-budget");
+  });
+
+  it("keeps the name beside whatever else the request lost", async () => {
+    inference.resolve.mockResolvedValue(reasoningResolved);
+    inference.run.mockReturnValue(eventStream({ result: truncatedEmpty() }));
+    const { res } = await runMessages({
+      model: resolved.id,
+      max_tokens: 24,
+      top_p: 0.5,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("reasoning-budget,top-p");
+  });
+
+  it("says nothing when the reply arrived, or when the model does not reason", async () => {
+    // A truncated reply that actually said something is not this.
+    inference.resolve.mockResolvedValue(reasoningResolved);
+    inference.run.mockReturnValue(
+      eventStream({ result: { ...assistant([{ type: "text", text: "half a sen" }]), stopReason: "length" } }),
+    );
+    const spoke = await runMessages({
+      model: resolved.id,
+      max_tokens: 24,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(spoke.res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    // And a model that does no thinking simply ran out of tokens.
+    inference.resolve.mockResolvedValue(resolved);
+    inference.run.mockReturnValue(eventStream({ result: truncatedEmpty() }));
+    const plain = await runMessages({
+      model: resolved.id,
+      max_tokens: 24,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(plain.res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+  });
+});
+
 describe("Anthropic model listing", () => {
   it("lists provider/model on the translating endpoint and bare ids on the strict one", async () => {
     const { anthropicModelRows } = await import("./protocol-proxy-anthropic.js");
