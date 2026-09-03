@@ -645,11 +645,16 @@ describe("exec approval handlers", () => {
     expect(request["cwd"]).toBe("/real/cwd");
     expect(request["agentId"]).toBe("main");
     expect(request["sessionKey"]).toBe("agent:main:main");
+    // The published plan is the rendered copy since #687: same fields, same
+    // argv shape, but the command text goes through the renderer that
+    // `request.command` already went through, so the two agree down to the
+    // hash. The record itself keeps the raw plan -- the node.invoke guard
+    // re-binds the approved run from it.
     expect(request["systemRunPlan"]).toEqual({
       argv: ["/usr/bin/echo", "ok"],
       cwd: "/real/cwd",
-      commandText: "/usr/bin/echo ok",
-      commandPreview: "echo ok",
+      commandText: "/usr/bin/echo ok [#2a52ea23]",
+      commandPreview: "echo ok [#7d10fced]",
       agentId: "main",
       sessionKey: "agent:main:main",
     });
@@ -679,7 +684,8 @@ describe("exec approval handlers", () => {
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
     expect(request["command"]).toBe('./env sh -c "<redacted 12 chars>" [#8301d96a]');
     expect(request["commandPreview"]).toBeUndefined();
-    expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe("jq --version");
+    // Derived from the fallback command, then rendered on the way out (#687).
+    expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe("jq --version [#4b0be484]");
   });
 
   it("sanitizes invisible Unicode format chars in approval display text without changing node bindings", async () => {
@@ -704,10 +710,15 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    // Since #682 the stored command is also redacted and hash-tagged; the
-    // node bindings below still carry the raw text the approval match compares.
+    // Since #682 the stored command is redacted and hash-tagged, and since #687
+    // the published plan is rendered the same way -- the invisible character is
+    // escaped there too, so no published field carries it. The RECORD's plan
+    // still carries the raw text the approval match compares, asserted in
+    // `exec-approval.node-host-redaction.test.ts`.
     expect(request["command"]).toBe("bash safe\\u{200B}.sh [#b413ac2f]");
-    expect((request["systemRunPlan"] as { commandText?: string }).commandText).toBe("bash safe\u200B.sh");
+    expect((request["systemRunPlan"] as { commandText?: string }).commandText).toBe(
+      "bash safe\\u{200B}.sh [#b413ac2f]",
+    );
   });
 
   it("accepts resolve during broadcast", async () => {
