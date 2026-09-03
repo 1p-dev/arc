@@ -24,6 +24,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
+import { findEasyEnvAlias, readEasyEnv } from "../canon/env-names.js";
 import { resolveEasyAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { EasyConfig } from "./config.js";
@@ -62,8 +63,17 @@ export type AgentFilesMode = "off" | "dual" | "only";
  * hermetic -- composition reads the real state dir, which tests must opt
  * into by setting EASY_AGENT_FILES explicitly.
  */
+const AGENT_FILES_ENV = (() => {
+  const found = findEasyEnvAlias("EASY_AGENT_FILES");
+  if (!found) throw new Error("canon: EASY_AGENT_FILES is not a registered env pair");
+  return found;
+})();
+
 export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFilesMode {
-  const raw = (env.EASY_AGENT_FILES ?? "").trim().toLowerCase();
+  // Read through the canon pair so the legacy spelling answers even before the
+  // boot mapping has run (a caller-supplied env, a test fixture, a tool that
+  // runs ahead of the gateway); the pair is one owner in canon/env-names.ts.
+  const raw = (readEasyEnv(env, AGENT_FILES_ENV) ?? "").trim().toLowerCase();
   if (raw === "only" || raw === "files-only") return "only";
   if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") return "dual";
   if (raw === "0" || raw === "false" || raw === "no" || raw === "off") return "off";
