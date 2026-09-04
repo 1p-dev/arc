@@ -15,7 +15,9 @@ import {
   writeSessionStore,
 } from "./test-helpers.server.js";
 
-installGatewayTestHooks();
+// Full boot: every case here asserts on the transcript listener, which the
+// minimal boot does not subscribe.
+installGatewayTestHooks({ minimalGateway: false });
 
 const cleanupDirs: string[] = [];
 const OPENCLAW_META_KEY = "__openclaw" as const;

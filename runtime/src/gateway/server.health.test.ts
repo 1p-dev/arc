@@ -6,7 +6,9 @@ import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-cha
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { installGatewayTestHooks, onceMessage } from "./test-helpers.js";
 
-installGatewayTestHooks({ scope: "suite" });
+// Full boot: two cases here need side systems the minimal boot skips --
+// the agent-event listener (agent events with seq) and the Sentry runner.
+installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 const HEALTH_E2E_TIMEOUT_MS = 20_000;
 const PRESENCE_EVENT_TIMEOUT_MS = 6_000;
 const SHUTDOWN_EVENT_TIMEOUT_MS = 3_000;

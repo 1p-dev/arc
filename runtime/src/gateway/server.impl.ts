@@ -11,6 +11,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
+import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -463,7 +464,13 @@ export async function startGatewayServer(port = 18789, opts: GatewayServerOption
 }
 
 async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions): Promise<GatewayServer> {
-  const minimalTestGateway = process.env.VITEST === "1" && process.env.EASY_TEST_MINIMAL_GATEWAY === "1";
+  // A test run that asked for the smallest usable runtime gets one: the ~40
+  // side systems below are skipped, and the suite boots in seconds rather than
+  // half a minute. The decision is `canon/test-gateway-mode.ts` and nowhere
+  // else -- this line spelled the vitest marker `=== "1"` while vitest writes
+  // "true", so from June to 2026-09-04 the minimal boot never once fired
+  // in-process and all 47 opted-in suites paid for a full one.
+  const minimalTestGateway = isMinimalTestGateway();
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
@@ -1813,10 +1820,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         ...(maxRestartsPerHour != null && { maxRestartsPerHour }),
       });
 
-  const stopModelPricingRefresh =
-    !minimalTestGateway && process.env.VITEST !== "1"
-      ? startGatewayModelPricingRefresh({ config: cfgAtStart })
-      : () => {};
+  // Never under the test runner, minimal boot or not: this bootstraps with a
+  // real `fetch` and then schedules itself, and the full-boot lane wants the
+  // side systems, not the network. The `!minimalTestGateway &&` that stood here
+  // was redundant (minimal implies vitest) and the `VITEST !== "1"` half was the
+  // same dead comparison as the gate above, so the refresh ran in every gateway
+  // suite -- the exact opposite of what the line was written to do.
+  const stopModelPricingRefresh = isVitestRun() ? () => {} : startGatewayModelPricingRefresh({ config: cfgAtStart });
 
   // Recover pending outbound deliveries from previous crash/restart.
   if (!minimalTestGateway) {

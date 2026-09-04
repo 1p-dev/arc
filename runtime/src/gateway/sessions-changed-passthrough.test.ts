@@ -32,7 +32,9 @@ import {
   writeSessionStore,
 } from "./test-helpers.server.js";
 
-installGatewayTestHooks();
+// Full boot: the passthrough suppression is a property of the transcript
+// listener, which the minimal boot does not subscribe.
+installGatewayTestHooks({ minimalGateway: false });
 
 const NORMAL_KEY = "agent:main:main";
 const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";

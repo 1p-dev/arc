@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { WebSocket } from "ws";
+import { MINIMAL_TEST_GATEWAY_ENV, requestMinimalTestGateway } from "../canon/test-gateway-mode.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
 import {
   clearSessionStoreCacheForTest,
@@ -69,7 +70,7 @@ const GATEWAY_TEST_ENV_KEYS = [
   "EASY_SKIP_CHANNELS",
   "EASY_SKIP_PROVIDERS",
   "EASY_SKIP_CRON",
-  "EASY_TEST_MINIMAL_GATEWAY",
+  MINIMAL_TEST_GATEWAY_ENV,
 ] as const;
 
 let gatewayEnvSnapshot: ReturnType<typeof captureEnv> | undefined;
@@ -210,14 +211,25 @@ async function setupGatewayTestHome() {
   delete process.env.EASY_CONFIG_PATH;
 }
 
-function applyGatewaySkipEnv() {
+function applyGatewaySkipEnv(minimalGateway: boolean) {
   process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
   process.env.EASY_SKIP_GMAIL_WATCHER = "1";
   process.env.EASY_SKIP_CANVAS_HOST = "1";
   process.env.EASY_SKIP_CHANNELS = "1";
   process.env.EASY_SKIP_PROVIDERS = "1";
   process.env.EASY_SKIP_CRON = "1";
-  process.env.EASY_TEST_MINIMAL_GATEWAY = "1";
+  if (minimalGateway) {
+    // Opt in through the canon writer, never a plain assignment: this runs
+    // before EVERY gateway test, so an assignment would overwrite the explicit
+    // off that `pnpm test:gateway:full-boot` (CI lane
+    // `runtime-gateway-full-boot`) sets to make the whole lane boot the real
+    // thing.
+    requestMinimalTestGateway();
+  } else {
+    // A suite that named a system the minimal boot skips. Explicit, so it holds
+    // in both lanes and against `requestMinimalTestGateway`'s default.
+    process.env[MINIMAL_TEST_GATEWAY_ENV] = "0";
+  }
   process.env.EASY_BUNDLED_PLUGINS_DIR = tempHome
     ? path.join(tempHome, "easy-test-no-bundled-extensions")
     : "easy-test-no-bundled-extensions";
@@ -240,14 +252,14 @@ async function repairQueueCleanupDeps(): Promise<void> {
   __testing.setDepsForTests({ resolveEmbeddedSessionLane });
 }
 
-async function resetGatewayTestState(options: { uniqueConfigRoot: boolean }) {
+async function resetGatewayTestState(options: { uniqueConfigRoot: boolean; minimalGateway: boolean }) {
   // Some tests intentionally use fake timers; ensure they don't leak into runtime suites.
   vi.useRealTimers();
   setLoggerOverride({ level: "silent", consoleLevel: "silent" });
   if (!tempHome) {
     throw new Error("resetGatewayTestState called before temp home was initialized");
   }
-  applyGatewaySkipEnv();
+  applyGatewaySkipEnv(options.minimalGateway);
   const stateDir = process.env.EASY_STATE_DIR;
   if (stateDir) {
     await fs.rm(stateDir, {
@@ -355,15 +367,25 @@ async function cleanupGatewayTestHome(options: { restoreEnv: boolean }) {
   }
 }
 
-export function installGatewayTestHooks(options?: { scope?: "test" | "suite" }) {
+/**
+ * @param options.minimalGateway Default true: the boot skips about forty side
+ *   systems (`canon/test-gateway-mode.ts`). Pass `false` when the suite asserts
+ *   on one of them -- the config reloader, the transcript listener, the agent
+ *   event listener, Sentry, the session-input delivery service -- and say WHICH
+ *   at the call site. The mode is never widened to keep a suite green; the suite
+ *   opts out, one file at a time, so what a full boot is still for stays
+ *   readable. Seven files did on 2026-09-04, when the mode started working.
+ */
+export function installGatewayTestHooks(options?: { scope?: "test" | "suite"; minimalGateway?: boolean }) {
   const scope = options?.scope ?? "test";
+  const minimalGateway = options?.minimalGateway ?? true;
   if (scope === "suite") {
     beforeAll(async () => {
       await setupGatewayTestHome();
-      await resetGatewayTestState({ uniqueConfigRoot: false });
+      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
     });
     beforeEach(async () => {
-      await resetGatewayTestState({ uniqueConfigRoot: false });
+      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
     }, 60_000);
     afterEach(async () => {
       await cleanupGatewayTestHome({ restoreEnv: false });
@@ -376,7 +398,7 @@ export function installGatewayTestHooks(options?: { scope?: "test" | "suite" }) 
 
   beforeEach(async () => {
     await setupGatewayTestHome();
-    await resetGatewayTestState({ uniqueConfigRoot: false });
+    await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
   }, 60_000);
 
   afterEach(async () => {

@@ -19,7 +19,9 @@ import {
 import { agentCommand } from "./test-helpers.mocks.js";
 import { installConnectedControlUiServerSuite } from "./test-with-server.js";
 
-installGatewayTestHooks({ scope: "suite" });
+// Full boot: agent.wait and the agent-event stream ride the agent-event
+// listener, which the minimal boot does not install.
+installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 const CHAT_RESPONSE_TIMEOUT_MS = 4_000;
 
 let ws: WebSocket;

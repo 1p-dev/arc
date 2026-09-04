@@ -6,7 +6,9 @@ import { agentCommand, getFreePort, installGatewayTestHooks, startGatewayServer,
 
 const { createEasyTools } = await import("../agents/easy-tools.js");
 
-installGatewayTestHooks({ scope: "suite" });
+// Full boot: sessions_send delivers through the gateway session-input
+// service, which the minimal boot leaves null.
+installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 
 let server: Awaited<ReturnType<typeof startGatewayServer>>;
 let gatewayPort: number;

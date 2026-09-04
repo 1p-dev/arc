@@ -530,7 +530,7 @@ Developer and packaging switches. Setting one on a live installation is not supp
 | `OPENCLAW_TEST_FILE_LOG` |  | Write the log file under the test runner. | off | `runtime/src/logging/logger.ts` |
 | `OPENCLAW_TEST_HANDSHAKE_TIMEOUT_MS` |  | Handshake timeout under the test runner only. |  | `runtime/src/gateway/server-constants.ts` |
 | `OPENCLAW_TEST_MEMORY_UNSAFE_REINDEX` |  | Allow a memory reindex a test would otherwise refuse. | off | `runtime/src/memory/manager-sync-ops.ts` |
-| `OPENCLAW_TEST_MINIMAL_GATEWAY` |  | Start the smallest usable runtime under the test runner. | off | `runtime/src/gateway/server.impl.ts` |
+| `OPENCLAW_TEST_MINIMAL_GATEWAY` |  | Start the smallest usable runtime under the test runner. `0` forces the full boot, which is what `pnpm -C runtime test:gateway:full-boot` sets. | off | `runtime/src/canon/test-gateway-mode.ts` |
 | `OPENCLAW_TEST_ROUTING_DB` |  | Routing database file for a test. |  | `runtime/src/agents/routing/store.ts` |
 | `OPENCLAW_TEST_RUNTIME_LOG` |  | Log runtime start and stop under the test runner. | off | `runtime/src/runtime.ts` |
 | `OPENCLAW_TEST_TAILSCALE_BINARY` |  | Tailscale binary a test forces. |  | `runtime/src/infra/tailscale.ts` |

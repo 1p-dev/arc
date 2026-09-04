@@ -24,7 +24,9 @@ import {
   writeSessionStore,
 } from "./test-helpers.js";
 
-installGatewayTestHooks({ scope: "suite" });
+// Full boot: the agent-event listener that turns emitAgentEvent into a
+// broadcast is one of the systems the minimal boot skips.
+installGatewayTestHooks({ scope: "suite", minimalGateway: false });
 
 let server: Awaited<ReturnType<typeof startServerWithClient>>["server"];
 let ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"];
