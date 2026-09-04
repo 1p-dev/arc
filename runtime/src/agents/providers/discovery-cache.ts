@@ -5,8 +5,12 @@ import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import { ensureAuthProfileStore, resolveAuthProfileOrder, type AuthProfileStore } from "../auth-profiles.js";
 import { hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../model-auth.js";
 import { normalizeProviderId } from "../model-selection.js";
-import { discoverOllamaModels, discoverOpenAICompatibleLocalModels } from "../models-config.providers.discovery.js";
-import { emitCatalogChanged } from "./events.js";
+import {
+  discoverOllamaModels,
+  discoverOpenAICompatibleLocalModels,
+  type ProviderDiscoveryFailure,
+} from "../models-config.providers.discovery.js";
+import { emitCatalogChanged, emitProviderCredentialRefused } from "./events.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -47,14 +51,102 @@ const REFRESH_TTL_MS = 5 * 60_000;
  */
 const UNCACHED_RETRY_MS = 30_000;
 
+/**
+ * Per-provider back-off after a FAILED discovery attempt (a refused status or a
+ * thrown fetch -- never an endpoint that simply answers an empty list).
+ *
+ * Without it the cold-cache window above is a permanent 30-second retry loop for
+ * any provider that can never populate the cache: the refresh only caches when
+ * `models.length > 0`, so a provider whose credential is refused stays uncached
+ * for ever and re-fetches on every dispatch-path registry build. On ai.host.example.com
+ * that was `moonshot-kimi-api` answering 401 every 30-40 seconds for a whole
+ * shakedown -- an unauthenticated retry loop pointed at an external vendor from
+ * the tenant's datacentre IP (shakedown F4).
+ *
+ * The first retry stays at `UNCACHED_RETRY_MS`, so the transient case the short
+ * window exists for -- an endpoint still booting -- still self-heals in thirty
+ * seconds. Each further consecutive failure doubles the wait to a ceiling of
+ * `DISCOVERY_BACKOFF_MAX_MS`. There is no timer and no poll: the back-off is a
+ * decision the existing refresh makes when it runs, so a provider that is
+ * backed off costs nothing at all rather than costing a cheaper poll.
+ *
+ * It is cleared by a success, and by `clearProviderDiscoveryBackoff` on the two
+ * paths that mean the operator has changed something: a credential/connection
+ * write (`providers.connect`) and a manual provider save (`providers.set`).
+ */
+const DISCOVERY_BACKOFF_MAX_MS = 30 * 60_000;
+
 interface CacheEntry {
   models: ModelDefinitionConfig[];
   fetchedAt: number;
 }
 
+interface BackoffEntry {
+  /** Consecutive failed attempts; the wait doubles with each one. */
+  failures: number;
+  /** No attempt before this stamp. */
+  nextAttemptAt: number;
+  /** One notice per refusal episode, not one per attempt. */
+  notified: boolean;
+}
+
 const cache = new Map<string, CacheEntry>();
+const backoff = new Map<string, BackoffEntry>();
 let refreshInFlight: Promise<void> | null = null;
 let lastRefreshAt = 0;
+
+function isBackedOff(providerId: string, now: number): boolean {
+  const entry = backoff.get(providerId);
+  return entry !== undefined && now < entry.nextAttemptAt;
+}
+
+function recordDiscoveryFailure(params: {
+  providerId: string;
+  profileId?: string;
+  failure: ProviderDiscoveryFailure;
+  now: number;
+}): void {
+  const previous = backoff.get(params.providerId);
+  const failures = (previous?.failures ?? 0) + 1;
+  const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
+  const entry: BackoffEntry = {
+    failures,
+    nextAttemptAt: params.now + waitMs,
+    notified: previous?.notified ?? false,
+  };
+  backoff.set(params.providerId, entry);
+  if (params.failure.kind !== "auth" || entry.notified) {
+    return;
+  }
+  // The key resolved and the endpoint refused it, so this is a wrong or expired
+  // credential rather than a missing one, and no amount of retrying mends it.
+  // Say so once, naming the account, and let the operator's own timeline carry
+  // it instead of the log.
+  entry.notified = true;
+  emitProviderCredentialRefused({
+    providerId: params.providerId,
+    profileId: params.profileId,
+    status: params.failure.status ?? 401,
+  });
+  log.warn(
+    `discovery for ${params.providerId} refused the stored credential (${params.failure.detail}); ` +
+      `backing off, next attempt in ${Math.round(waitMs / 1000)}s`,
+  );
+}
+
+/**
+ * Drop the back-off for one provider (or all of them), so the next refresh asks
+ * again immediately. Called from the provider RPCs that mean the operator has
+ * changed the credential or asked for the connection to be re-made; there is no
+ * time-based resume for a refusal, because time does not fix a refused key.
+ */
+export function clearProviderDiscoveryBackoff(providerId?: string): void {
+  if (providerId === undefined) {
+    backoff.clear();
+    return;
+  }
+  backoff.delete(providerId);
+}
 
 /** Injectable discovery functions (tests supply fakes; the real fetch no-ops
  *  under VITEST, so DI is the only way to exercise the cache). */
@@ -77,6 +169,9 @@ export async function resolveStoredProviderApiKey(params: {
   cfg: EasyConfig;
   store: AuthProfileStore;
   agentDir: string;
+  /** Told which profile supplied the key, so a caller can name the account when
+   *  the endpoint refuses it. Not part of the return, which stays the key. */
+  onResolved?: (profileId: string) => void;
 }): Promise<string | undefined> {
   const order = resolveAuthProfileOrder({
     cfg: params.cfg,
@@ -94,6 +189,7 @@ export async function resolveStoredProviderApiKey(params: {
         profileId,
       });
       if (resolved.apiKey) {
+        params.onResolved?.(profileId);
         return resolved.apiKey;
       }
     } catch (error) {
@@ -106,7 +202,11 @@ export async function resolveStoredProviderApiKey(params: {
   return undefined;
 }
 
-async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<string, string>> {
+/** A provider's discovery key plus the auth profile it came from, so a refusal
+ *  notice can name the account rather than only the provider. */
+export type ResolvedProviderKey = { apiKey: string; profileId?: string };
+
+async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<string, ResolvedProviderKey>> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return {};
   }
@@ -114,12 +214,21 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
     const agentDir = resolveEasyCodingAgentDir();
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     const cfg = loadConfig();
-    const keys: Record<string, string> = {};
+    const keys: Record<string, ResolvedProviderKey> = {};
     for (const provider of new Set(providers.map((entry) => normalizeProviderId(entry.id)))) {
       try {
-        const key = await resolveStoredProviderApiKey({ provider, cfg, store, agentDir });
+        let profileId: string | undefined;
+        const key = await resolveStoredProviderApiKey({
+          provider,
+          cfg,
+          store,
+          agentDir,
+          onResolved: (id) => {
+            profileId = id;
+          },
+        });
         if (key) {
-          keys[provider] = key;
+          keys[provider] = { apiKey: key, profileId };
         }
       } catch (error) {
         log.warn(`credential resolution failed for ${provider}: ${String(error)}`);
@@ -171,16 +280,17 @@ function isOllama(rec: ProviderRecord): boolean {
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
-  apiKey?: string,
+  apiKey: string | undefined,
+  onFailure: (failure: ProviderDiscoveryFailure) => void,
 ): Promise<ModelDefinitionConfig[]> {
   if (isOllama(rec)) {
     // Local ollama is keyless (its discovery call takes no key).
-    return discover.ollama(rec.baseUrl, { quiet: true });
+    return discover.ollama(rec.baseUrl, { quiet: true, onFailure });
   }
   if (!rec.baseUrl) {
     return [];
   }
-  return discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey });
+  return discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey, onFailure });
 }
 
 /**
@@ -192,7 +302,7 @@ async function discoverForProvider(
 export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
-  resolveApiKeys?: () => Record<string, string> | Promise<Record<string, string>>;
+  resolveApiKeys?: () => Record<string, ResolvedProviderKey> | Promise<Record<string, ResolvedProviderKey>>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -206,15 +316,38 @@ export function refreshProviderDiscovery(opts?: {
     const apiKeys = await (opts?.resolveApiKeys ? opts.resolveApiKeys() : realResolveApiKeys(providers));
     let changed = false;
     for (const rec of providers) {
+      // A provider inside its back-off window is not asked at all. This is the
+      // whole point of the back-off: skipping the fetch, not making it cheaper.
+      if (isBackedOff(rec.id, stamp)) {
+        continue;
+      }
       try {
-        const apiKey = apiKeys[normalizeProviderId(rec.id)];
-        const models = await discoverForProvider(rec, discover, apiKey);
+        const resolved = apiKeys[normalizeProviderId(rec.id)];
+        let failure: ProviderDiscoveryFailure | undefined;
+        const models = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
+          failure ??= reported;
+        });
         if (models.length > 0) {
           cache.set(rec.id, { models, fetchedAt: stamp });
+          backoff.delete(rec.id);
           changed = true;
+        } else if (failure) {
+          recordDiscoveryFailure({
+            providerId: rec.id,
+            profileId: resolved?.profileId,
+            failure,
+            now: stamp,
+          });
         }
       } catch (err) {
-        log.warn(`discovery failed for ${rec.id}: ${err instanceof Error ? err.message : String(err)}`);
+        const detail = err instanceof Error ? err.message : String(err);
+        recordDiscoveryFailure({
+          providerId: rec.id,
+          profileId: apiKeys[normalizeProviderId(rec.id)]?.profileId,
+          failure: { kind: "error", detail },
+          now: stamp,
+        });
+        log.warn(`discovery failed for ${rec.id}: ${detail}`);
       }
     }
     lastRefreshAt = stamp;
@@ -266,7 +399,11 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
   // to the full TTL.
   let uncached = false;
   try {
-    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0);
+    // A provider inside its back-off window does not count as uncached: it is
+    // not going to be asked, so holding the whole refresh on the short window
+    // for its sake would re-run the auth-store read and every OTHER provider's
+    // fetch every thirty seconds for as long as the refusal lasts.
+    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0 && !isBackedOff(p.id, now));
   } catch {
     uncached = false;
   }
@@ -286,6 +423,7 @@ export function startProviderDiscovery(): void {
 /** Test hook: clear the cache + refresh state. */
 export function resetDiscoveryCacheForTests(): void {
   cache.clear();
+  backoff.clear();
   refreshInFlight = null;
   lastRefreshAt = 0;
 }

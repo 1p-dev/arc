@@ -1083,6 +1083,32 @@ export function createGatewayHttpServer(opts: {
       const mattermostSlashCallbackPaths = resolveMattermostSlashCallbackPaths(configSnapshot);
       const pluginPathContext = handlePluginRequest ? resolvePluginRoutePathContext(requestPath) : null;
       const requestStages: GatewayHttpRequestStage[] = [
+        // FIRST, deliberately. Kubernetes readiness and liveness probes are the
+        // only requests whose LATENCY is their answer: a probe that arrives
+        // while the event loop is busy is failed on a timeout, and a failed
+        // readiness probe takes the pod out of service (the full shakedown on
+        // ai.host.example.com saw exactly that at six concurrent turns, alongside a
+        // 3.7-second event-loop block). This stage list is awaited one entry at
+        // a time, so every stage ahead of the probe is another point at which
+        // its answer waits behind turn work -- and the stages it used to sit
+        // behind included every plugin route and the Control UI's filesystem
+        // reads. The four probe paths are reserved gateway paths: the Control UI
+        // router already excludes them (control-ui-routing.ts), and nothing else
+        // in the tree serves them, so answering them here takes them from
+        // nobody.
+        {
+          name: "gateway-probes",
+          run: () =>
+            handleGatewayProbeRequest(
+              req,
+              res,
+              requestPath,
+              resolvedAuth,
+              trustedProxies,
+              allowRealIpFallback,
+              getReadiness,
+            ),
+        },
         ...(handleConnectionRequest
           ? [
               {
@@ -1257,20 +1283,6 @@ export function createGatewayHttpServer(opts: {
             }),
         });
       }
-
-      requestStages.push({
-        name: "gateway-probes",
-        run: () =>
-          handleGatewayProbeRequest(
-            req,
-            res,
-            requestPath,
-            resolvedAuth,
-            trustedProxies,
-            allowRealIpFallback,
-            getReadiness,
-          ),
-      });
 
       if (await runGatewayHttpRequestStages(requestStages)) {
         return;

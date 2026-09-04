@@ -40,9 +40,40 @@ type OpenAICompatModelsResponse = {
   }>;
 };
 
+/**
+ * Why a discovery attempt produced nothing. Discovery is fail-open -- it always
+ * answers `[]` -- so the empty array alone cannot tell a caller whether the
+ * endpoint refused the credential, answered an error, or is simply empty. A
+ * caller that reschedules itself needs that difference: a refused key does not
+ * fix itself on the next tick, and re-asking an external vendor every half
+ * minute is an unauthenticated retry loop pointed at someone else's service
+ * (shakedown F4, `moonshot-kimi-api` 401 every 30-40 s for a whole run).
+ *
+ * `auth` is a 401/403; `http` is any other refused status; `error` is a thrown
+ * fetch (timeout, DNS, connection refused).
+ */
+export type ProviderDiscoveryFailure = {
+  kind: "auth" | "http" | "error";
+  /** HTTP status, when the endpoint answered one. */
+  status?: number;
+  /** Short, already-safe text for a log line or a notice. Never a credential. */
+  detail: string;
+};
+
+/** Called at most once per discovery attempt, and never on success. */
+export type ProviderDiscoveryFailureReporter = (failure: ProviderDiscoveryFailure) => void;
+
+function httpDiscoveryFailure(status: number): ProviderDiscoveryFailure {
+  return {
+    kind: status === 401 || status === 403 ? "auth" : "http",
+    status,
+    detail: `HTTP ${status}`,
+  };
+}
+
 export async function discoverOllamaModels(
   baseUrl?: string,
-  opts?: { quiet?: boolean },
+  opts?: { quiet?: boolean; onFailure?: ProviderDiscoveryFailureReporter },
 ): Promise<ModelDefinitionConfig[]> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return [];
@@ -53,6 +84,7 @@ export async function discoverOllamaModels(
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
+      opts?.onFailure?.(httpDiscoveryFailure(response.status));
       if (!opts?.quiet) {
         log.warn(`Failed to discover Ollama models: ${response.status}`);
       }
@@ -82,6 +114,7 @@ export async function discoverOllamaModels(
       maxTokens: OLLAMA_DEFAULT_MAX_TOKENS,
     }));
   } catch (error) {
+    opts?.onFailure?.({ kind: "error", detail: String(error) });
     if (!opts?.quiet) {
       log.warn(`Failed to discover Ollama models: ${String(error)}`);
     }
@@ -95,6 +128,10 @@ export async function discoverOpenAICompatibleLocalModels(params: {
   label: string;
   contextWindow?: number;
   maxTokens?: number;
+  /** Told why this attempt produced nothing, so a scheduling caller can back
+   *  off instead of re-asking on its own fixed cadence. Never called on
+   *  success, and never called for an endpoint that answers an empty list. */
+  onFailure?: ProviderDiscoveryFailureReporter;
 }): Promise<ModelDefinitionConfig[]> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return [];
@@ -110,6 +147,7 @@ export async function discoverOpenAICompatibleLocalModels(params: {
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
+      params.onFailure?.(httpDiscoveryFailure(response.status));
       log.warn(`Failed to discover ${params.label} models: ${response.status}`);
       return [];
     }
@@ -136,6 +174,7 @@ export async function discoverOpenAICompatibleLocalModels(params: {
         } satisfies ModelDefinitionConfig;
       });
   } catch (error) {
+    params.onFailure?.({ kind: "error", detail: String(error) });
     log.warn(`Failed to discover ${params.label} models: ${String(error)}`);
     return [];
   }

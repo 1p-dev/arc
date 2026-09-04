@@ -14,10 +14,15 @@ const projectWorkspaceMocks = vi.hoisted(() => ({
   resolve: vi.fn<(sessionKey: string) => { workspaceDir: string; workspaceId: string } | null>(),
 }));
 
-// The hook resolves the workspace id via SQLite; pin it to a constant instead.
+// The hook resolves the workspace id via SQLite; pin it instead. Mutable, so a
+// test can take the id away and exercise the branch where the hook gives up.
+const workspaceIdMocks = vi.hoisted(() => ({
+  resolve: vi.fn<(dir: string) => string | null>(),
+}));
+
 vi.mock("../../runtime/src/jobs/model/coordination-context.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/jobs/model/coordination-context.js")>()),
-  resolveWorkspaceIdForLocalPathSync: () => "ws-test",
+  resolveWorkspaceIdForLocalPathSync: workspaceIdMocks.resolve,
 }));
 
 vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
@@ -81,6 +86,7 @@ beforeEach(() => {
   fs.mkdirSync(destDir, { recursive: true });
 
   workspaceMocks.resolve.mockReset().mockReturnValue(workspaceDir);
+  workspaceIdMocks.resolve.mockReset().mockReturnValue("ws-test");
   projectWorkspaceMocks.resolve.mockReset().mockReturnValue(null);
 
   handlers = {};
@@ -199,6 +205,52 @@ describe("assistant-images before_message_write", () => {
     expect(text).toContain('"path":"media/generated/proj-image---ccc.jpg"');
     // ...and never leaks into the agent (main) workspace, which was #598.
     expect(fs.existsSync(path.join(destDir, "proj-image---ccc.jpg"))).toBe(false);
+  });
+
+  // ── Shakedown F6 ──────────────────────────────────────────────────────────
+  // The finding was "image_generate surfaced no chat-attachments manifest to a
+  // delegated media probe", with two candidates left unseparated: the manifest
+  // was absent, or it was never reachable. These two pin the writer's side of
+  // it, which nothing covered: every case above drives a dashboard session key.
+
+  it("stamps the manifest for a delegated a2a helper the same as for a chat", () => {
+    // A teammate-started helper inherits its parent chat's project, so the
+    // project workspace resolves and the manifest IS written -- the probe's
+    // chat was never the thing missing one. What it could not do is READ it:
+    // the manifest is stamped onto the assistant message on its way to disk,
+    // after the model produced that message, and a one-turn helper has no later
+    // turn to see it in. That is why image_generate now names the file's type
+    // and size on the line it returns.
+    const projectDir = path.join(path.dirname(workspaceDir), "a2a-project-workspace");
+    fs.mkdirSync(path.join(projectDir, "media", "generated"), { recursive: true });
+    projectWorkspaceMocks.resolve.mockReturnValue({ workspaceDir: projectDir, workspaceId: "ws-testing" });
+    const helper = "agent:researcher:subagent:a2a-634d0864-2a27-438d-975a-2cdf0e2d36ae";
+    ctx = { sessionKey: helper, agentId: "researcher" };
+
+    const staged = stageFile("helper-image---ddd.jpg");
+    write(toolResultMsg([staged]));
+    const res = write(assistantMsg("Generated the lighthouse."));
+
+    expect(projectWorkspaceMocks.resolve).toHaveBeenCalledWith(helper);
+    const text = res.message.content[0].text;
+    expect(text).toContain('"workspaceId":"ws-testing"');
+    expect(text).toContain('"path":"media/generated/helper-image---ddd.jpg"');
+    expect(fs.existsSync(path.join(projectDir, "media", "generated", "helper-image---ddd.jpg"))).toBe(true);
+  });
+
+  it("leaves the file at its staging path and says so when no workspace id resolves", () => {
+    // The other candidate, and the branch image_generate's own result text
+    // hedges against: with no workspace id there is no move and no manifest, so
+    // the staging path the tool printed is still where the file is.
+    workspaceIdMocks.resolve.mockReturnValue(null);
+    const staged = stageFile("homeless---eee.jpg");
+    write(toolResultMsg([staged]));
+    const res = write(assistantMsg("Generated it."));
+
+    expect(res).toBeUndefined();
+    expect(fs.existsSync(staged)).toBe(true);
+    expect(fs.existsSync(path.join(destDir, "homeless---eee.jpg"))).toBe(false);
+    expect(warns.some((w) => w.includes("No workspace id found"))).toBe(true);
   });
 
   it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {

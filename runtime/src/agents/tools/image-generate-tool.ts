@@ -756,8 +756,17 @@ export function createImageGenerateTool(options?: {
       // clean it up -- the artefact exists with no identifier it can use.
       // Plain paths, deliberately: absolute `MEDIA:` tokens are blocked, and
       // delivery already runs through details.media.mediaUrls.
+      // Shakedown F6: the size and the type ride the line too. A caller that
+      // wants a generated file's path, mimeType and size had only one place to
+      // read all three -- the `<chat-attachments>` manifest -- and that manifest
+      // is stamped onto the assistant message as it is WRITTEN, so the agent
+      // that just called this tool cannot see it in this turn. A delegated
+      // helper, which usually has no later turn, could never see it at all, and
+      // fell back to listing the media directory and guessing. Everything the
+      // manifest would have told it is known here, so say it here.
       for (const image of savedImages) {
-        lines.push(`Saved: ${image.path}`);
+        const facts = [image.contentType, `${image.size} bytes`].filter(Boolean).join(", ");
+        lines.push(`Saved: ${image.path} (${facts})`);
       }
       if (savedImages.length > 0) {
         // #594: these paths are where the files are RIGHT NOW, and they do not
@@ -777,8 +786,14 @@ export function createImageGenerateTool(options?: {
         // without moving anything when no workspace id resolves, which leaves
         // the file exactly where the line above says. Naming the destination as
         // fact would swap one sentence that is sometimes false for another.
+        //
+        // What it must NOT do is send the caller to the manifest for a path it
+        // needs now: the manifest is written onto the assistant message on its
+        // way to disk, so it does not exist while this turn is still running
+        // (shakedown F6). The paths above are live for the rest of this turn --
+        // that is the one instruction that is true when the agent needs it.
         lines.push(
-          "Those paths hold the files only until this reply is written: they are then attached to the chat and moved under the workspace's media/generated/ directory, under the same filenames. To read one back afterwards, use the path from this reply's chat-attachments manifest rather than the path above.",
+          "Those paths hold the files only until this reply is written: use them for anything you do in this turn, including reading one back. When this reply is written they are attached to the chat and moved under the workspace's media/generated/ directory, under the same filenames, and that reply's chat-attachments manifest names the workspace they went to -- which is what a LATER turn, or the person reading the chat, uses.",
         );
       }
       for (const revised of revisedPrompts) {

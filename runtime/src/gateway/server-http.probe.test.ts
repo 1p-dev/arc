@@ -152,4 +152,64 @@ describe("gateway probe endpoints", () => {
       },
     });
   });
+
+  // Shakedown F9. A readiness probe is the one request whose latency IS its
+  // answer: kubectl fails it on a timeout and takes the pod out of service. The
+  // stage list is awaited one entry at a time, so every stage the probe sits
+  // behind is another point at which its answer waits on whatever else the
+  // event loop is doing -- and the probe used to sit behind ALL of them,
+  // including every plugin route and the Control UI's filesystem reads. These
+  // pin that no other stage runs first.
+  for (const path of ["/healthz", "/ready", "/readyz"]) {
+    it(`answers ${path} before any other request stage runs`, async () => {
+      const getReadiness: ReadinessChecker = () => ({ ready: true, failing: [], uptimeMs: 1_000 });
+      const stagesRun: string[] = [];
+      const record = (name: string) => async () => {
+        stagesRun.push(name);
+        return false;
+      };
+
+      await withGatewayServer({
+        prefix: `probe-first-${path.replace(/\W+/gu, "")}`,
+        resolvedAuth: AUTH_NONE,
+        overrides: {
+          getReadiness,
+          handleConnectionRequest: record("connections"),
+          handlePluginRequest: record("plugins"),
+        },
+        run: async (server) => {
+          const req = createRequest({ path });
+          const { res } = createResponse();
+          await dispatchRequest(server, req, res);
+
+          expect(res.statusCode).toBe(200);
+          expect(stagesRun).toEqual([]);
+        },
+      });
+    });
+  }
+
+  it("still reaches the later stages for a path the probes do not own", async () => {
+    // The control that the recorder above is live: without it, "no stage ran"
+    // is what a dead handler reports for every path.
+    const stagesRun: string[] = [];
+    await withGatewayServer({
+      prefix: "probe-first-control",
+      resolvedAuth: AUTH_NONE,
+      overrides: {
+        getReadiness: () => ({ ready: true, failing: [], uptimeMs: 1_000 }),
+        handleConnectionRequest: async () => {
+          stagesRun.push("connections");
+          return false;
+        },
+      },
+      run: async (server) => {
+        const req = createRequest({ path: "/not-a-probe-path" });
+        const { res } = createResponse();
+        await dispatchRequest(server, req, res);
+
+        expect(stagesRun).toEqual(["connections"]);
+      },
+    });
+  });
 });
