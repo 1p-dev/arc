@@ -898,3 +898,92 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
     expect(db?.foldNoChunksHealVersion).toBe(2);
   });
 });
+
+// ---------------------------------------------------------------------------
+// pendingFoldProjectForMemorySystem -- the preflight the operator-facing
+// deletes ask before they put the question (operator ruling, 2026-09-04:
+// "deleting a memory space should ask whether or not to delete fold also").
+// It answers null for every state in which `delete_fold_project: true` would
+// remove nothing, because a question about a project that would be kept anyway
+// has a false premise: the operator would be told an index is about to go, say
+// yes, and nothing would happen.
+// ---------------------------------------------------------------------------
+
+describe("pendingFoldProjectForMemorySystem", () => {
+  it("names the project and its size for a Space that owns its index", async () => {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+
+    const root = path.join(stateDir, "ws-pending", "memories", "kb-pending");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-pending", workspace_path: path.join(stateDir, "ws-pending"), system_root: root,
+      fold_project: "kb-pending", fold_project_id: "pend-1",
+    });
+    foldMock.getProject.mockResolvedValue({ id: "pend-1", slug: "kb-pending-idx", memory_count: 1204 });
+
+    const pending = await pendingFoldProjectForMemorySystem({
+      slug: "kb-pending", fold_project: "kb-pending", fold_project_id: "pend-1",
+    });
+
+    // The project's own slug, not the row's copy of it: the operator is about
+    // to be shown a name they can find on the Fold server.
+    expect(pending).toEqual({ project: "kb-pending-idx", project_id: "pend-1", memory_count: 1204 });
+    expect(foldMock.getProject).toHaveBeenCalledWith("pend-1");
+  });
+
+  it("asks nothing for an unbound Space", async () => {
+    const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+
+    expect(
+      await pendingFoldProjectForMemorySystem({ slug: "kb-none", fold_project: null, fold_project_id: null }),
+    ).toBeNull();
+    expect(foldMock.getProject).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about an index another Space still claims", async () => {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+
+    const keeperRoot = path.join(stateDir, "ws-pending", "memories", "kb-keeper");
+    seedContractFiles(keeperRoot);
+    registerMemorySystem({
+      slug: "kb-keeper", workspace_path: path.join(stateDir, "ws-pending"), system_root: keeperRoot,
+      fold_project: "shared-corpus", fold_project_id: "shared-1",
+    });
+
+    // Deleting this row would leave the project alone (it is kb-keeper's index
+    // too), so there is nothing to ask about and Fold is never called.
+    expect(
+      await pendingFoldProjectForMemorySystem({
+        slug: "kb-sharer", fold_project: "shared-corpus", fold_project_id: "shared-1",
+      }),
+    ).toBeNull();
+    expect(foldMock.getProject).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about a project Fold no longer has", async () => {
+    const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProject.mockRejectedValue(new Error("Fold API error (404): project not found"));
+
+    expect(
+      await pendingFoldProjectForMemorySystem({
+        slug: "kb-gone", fold_project: "kb-gone", fold_project_id: "gone-1",
+      }),
+    ).toBeNull();
+  });
+
+  it("still asks when Fold will not give the size", async () => {
+    const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+
+    // The binding on the row is the fact that makes the question worth asking.
+    // A Fold that will not answer costs the count, never the question -- the
+    // alternative is deleting an index the operator was never told about.
+    expect(
+      await pendingFoldProjectForMemorySystem({
+        slug: "kb-flaky", fold_project: "kb-flaky-idx", fold_project_id: "flaky-9",
+      }),
+    ).toEqual({ project: "kb-flaky-idx", project_id: "flaky-9", memory_count: null });
+  });
+});

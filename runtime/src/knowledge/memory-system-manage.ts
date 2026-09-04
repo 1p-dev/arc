@@ -553,6 +553,11 @@ export function createMemorySystemDeleteTool() {
           description:
             "Default false (unregister only). Set true to also move the on-disk folder to <workspace>/.trash/memory-systems/<slug>-<timestamp>/. Recoverable. Use this when the operator says 'remove the files too' or 'I won't need it back' but still wants safety.",
         },
+        delete_fold_project: {
+          type: "boolean",
+          description:
+            "What happens to the Space's Fold search index. NO DEFAULT: leave it out and, when the Space has an index of its own, the tool deletes nothing and answers with the project, its size and both choices — put that to the operator and call again with their answer. true deletes the index with the Space; false leaves it on the Fold server. Deleting it cannot be undone: the files are untouched, but a later re-register or restore builds a NEW index from them.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -566,6 +571,38 @@ export function createMemorySystemDeleteTool() {
           return err("not_found", `memory system not found: ${slug}`);
         }
         const trash = params.trash === true;
+
+        // The Space's Fold index is a second thing to lose, and until the
+        // operator ruling of 2026-09-04 this tool lost it silently: the row
+        // went and the project stayed on the Fold server, reachable by nothing
+        // (nine such orphans on mai from one day's readings). Deleting it by
+        // default would be worse -- an index is not obviously part of "delete
+        // the Space", and it cannot be undone. So when there is a project this
+        // delete could actually remove and the caller has not said which way,
+        // nothing happens at all and the answer is the question, for the agent
+        // to put to the person. `agent_delete` does not ask: an agent's
+        // primary Space goes with the agent, and there is no one left to ask.
+        const foldChoice =
+          params.delete_fold_project === true ? true : params.delete_fold_project === false ? false : null;
+        if (foldChoice === null) {
+          const { pendingFoldProjectForMemorySystem } = await import("./fold-manager.js");
+          const pending = await pendingFoldProjectForMemorySystem(row);
+          if (pending) {
+            const size =
+              pending.memory_count === null
+                ? "size unknown (Fold did not answer)"
+                : `${pending.memory_count.toLocaleString("en-GB")} memories`;
+            return {
+              ...err(
+                "fold_project_decision_required",
+                `"${slug}" has its own Fold search index: project "${pending.project}", ${size}. Nothing was deleted. Ask the operator whether it should go too, then call again with delete_fold_project: true to delete it with the Space, or false to leave it on the Fold server. Deleting it cannot be undone: the Space's files are untouched, and re-registering or restoring the Space later builds a NEW index from them, so this project and anything held only in it are gone.`,
+              ),
+              fold_project: pending.project,
+              fold_project_id: pending.project_id,
+              fold_memory_count: pending.memory_count,
+            };
+          }
+        }
 
         // Coordinator row first, before anything on disk moves. If this fails
         // the Space is untouched and the delete can simply be retried; doing it
@@ -601,11 +638,33 @@ export function createMemorySystemDeleteTool() {
           }
         }
 
+        // Last, immediately before the row goes -- the same place agent
+        // teardown does it, and after the trash move, so a failed move leaves
+        // the Space AND its index whole and the delete simply retryable.
+        let fold_project: string | null = null;
+        let fold_project_deleted: boolean | null = null;
+        let foldNote = "";
+        if (foldChoice === true) {
+          const { deleteFoldProjectForMemorySystem } = await import("./fold-manager.js");
+          const outcome = await deleteFoldProjectForMemorySystem(row);
+          fold_project = outcome.project;
+          fold_project_deleted = outcome.deleted;
+          foldNote = outcome.deleted
+            ? ` Its Fold search index (${outcome.project}) was deleted.`
+            : ` Its Fold search index was kept: ${outcome.reason}.`;
+        } else if (foldChoice === false && (row.fold_project_id || row.fold_project)) {
+          fold_project = row.fold_project || row.fold_project_id;
+          fold_project_deleted = false;
+          foldNote = ` Its Fold search index (${fold_project}) was kept on the Fold server.`;
+        }
+
         const removed = deleteMemorySystem(slug);
         log("delete", {
           slug,
           unregistered: removed,
           trashed_to,
+          fold_project,
+          fold_project_deleted,
           coordinator_row_deleted: coordinator.memorySettingsDeleted,
           queue_item_settled: coordinator.queueItemSettled,
         });
@@ -616,9 +675,12 @@ export function createMemorySystemDeleteTool() {
           slug,
           unregistered: removed,
           trashed_to,
-          message: trashed_to
-            ? `"${slug}" unregistered. Files moved to ${trashed_to} (recoverable until .trash/ is purged).`
-            : `"${slug}" unregistered. On-disk folder left in place at ${row.system_root}.`,
+          fold_project,
+          fold_project_deleted,
+          message:
+            (trashed_to
+              ? `"${slug}" unregistered. Files moved to ${trashed_to} (recoverable until .trash/ is purged).`
+              : `"${slug}" unregistered. On-disk folder left in place at ${row.system_root}.`) + foldNote,
         });
       } catch (e: any) {
         return err("delete_failed", e?.message ?? String(e));

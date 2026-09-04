@@ -1005,6 +1005,40 @@ export type MemorySystemFoldProjectDeletion =
   | { deleted: true; project: string }
   | { deleted: false; reason: string; project: string | null };
 
+type MemorySystemFoldBinding = {
+  slug: string;
+  fold_project: string | null;
+  fold_project_id: string | null;
+};
+
+/**
+ * The three states in which deleting this row's Fold project would remove
+ * nothing, checked before any Fold call is made. One owner, because two
+ * callers depend on the same answer: the deleter below, and the preflight the
+ * operator-facing deletes ask before they put the question. A question about a
+ * project that would be kept anyway is a question with a false premise.
+ */
+async function foldProjectDeletionBlocker(
+  row: MemorySystemFoldBinding,
+): Promise<{ reason: string; project: string | null } | null> {
+  const project = row.fold_project_id || row.fold_project || null;
+  if (!project) {
+    return { reason: "not_bound", project: null };
+  }
+  if (!isFoldConfigured()) {
+    return { reason: "fold_not_configured", project };
+  }
+  const client = await getFoldClient();
+  if (!client) {
+    return { reason: "fold_not_configured", project };
+  }
+  const claim = foldProjectClaimedBy(row.fold_project_id ?? "", row.fold_project ?? "", row.slug);
+  if (claim) {
+    return { reason: `shared with ${claim}`, project };
+  }
+  return null;
+}
+
 /**
  * Delete the Fold project a Memory Space's row is bound to, for a caller that
  * is about to drop the row itself (agent teardown). A binding another row or
@@ -1017,26 +1051,15 @@ export type MemorySystemFoldProjectDeletion =
  * heal sweep only reports an unclaimed orphan, and a later re-attach at the
  * same root creates a twin rather than adopting it.
  */
-export async function deleteFoldProjectForMemorySystem(row: {
-  slug: string;
-  fold_project: string | null;
-  fold_project_id: string | null;
-}): Promise<MemorySystemFoldProjectDeletion> {
-  const project = row.fold_project_id || row.fold_project || null;
-  if (!project) {
-    return { deleted: false, reason: "not_bound", project: null };
+export async function deleteFoldProjectForMemorySystem(
+  row: MemorySystemFoldBinding,
+): Promise<MemorySystemFoldProjectDeletion> {
+  const blocked = await foldProjectDeletionBlocker(row);
+  if (blocked) {
+    return { deleted: false, reason: blocked.reason, project: blocked.project };
   }
-  if (!isFoldConfigured()) {
-    return { deleted: false, reason: "fold_not_configured", project };
-  }
-  const client = await getFoldClient();
-  if (!client) {
-    return { deleted: false, reason: "fold_not_configured", project };
-  }
-  const claim = foldProjectClaimedBy(row.fold_project_id ?? "", row.fold_project ?? "", row.slug);
-  if (claim) {
-    return { deleted: false, reason: `shared with ${claim}`, project };
-  }
+  const project = (row.fold_project_id || row.fold_project) as string;
+  const client = (await getFoldClient()) as NonNullable<Awaited<ReturnType<typeof getFoldClient>>>;
   try {
     await client.deleteProject(project);
     scheduleContextSourceSync();
@@ -1047,6 +1070,51 @@ export async function deleteFoldProjectForMemorySystem(row: {
       return { deleted: false, reason: "already gone from Fold", project };
     }
     return { deleted: false, reason: msg, project };
+  }
+}
+
+export type PendingMemorySystemFoldProject = {
+  /** What to name to the operator: the project's slug when Fold gives one. */
+  project: string;
+  project_id: string | null;
+  /** Memories indexed in it, or null when Fold did not answer. */
+  memory_count: number | null;
+};
+
+/**
+ * The Fold project that deleting this Space WOULD remove, for a caller that is
+ * about to ask the operator whether it should. `null` means there is nothing
+ * to ask about, and the four ways that happens are all the same answer: the
+ * Space is unbound, Fold is not configured here, the project is another row's
+ * or a workspace's index and would be kept, or Fold no longer has it.
+ *
+ * The count is best effort: one `getProject`, and a Fold that will not answer
+ * costs the count, not the question -- the binding on the row is the fact that
+ * makes the question worth asking, and asking without a size beats deleting an
+ * index the operator was never told about (operator ruling, 2026-09-04).
+ */
+export async function pendingFoldProjectForMemorySystem(
+  row: MemorySystemFoldBinding,
+): Promise<PendingMemorySystemFoldProject | null> {
+  if (await foldProjectDeletionBlocker(row)) {
+    return null;
+  }
+  const project = (row.fold_project_id || row.fold_project) as string;
+  const named = row.fold_project || project;
+  const client = (await getFoldClient()) as NonNullable<Awaited<ReturnType<typeof getFoldClient>>>;
+  try {
+    const found = await client.getProject(project);
+    return {
+      project: found.slug || named,
+      project_id: found.id || row.fold_project_id || null,
+      memory_count: typeof found.memory_count === "number" ? found.memory_count : null,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/\(404\)|not[_ ]?found/i.test(msg)) {
+      return null;
+    }
+    return { project: named, project_id: row.fold_project_id || null, memory_count: null };
   }
 }
 
