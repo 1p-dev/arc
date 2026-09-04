@@ -20,7 +20,7 @@ import {
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import { abortEmbeddedPiRun } from "./pi-embedded.js";
+import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 import {
   clearSubagentRunSteerRestart,
@@ -152,6 +152,94 @@ export function resolveSubagentController(params: {
 
 export function listControlledSubagentRuns(controllerSessionKey: string): SubagentRunRecord[] {
   return sortSubagentRuns(listSubagentRunsForController(controllerSessionKey));
+}
+
+/**
+ * Helper sessions this controller spawned that the subagent registry holds no
+ * run for.
+ *
+ * `teammate action="start"` opens a helper with `sessions.create` plus a
+ * `spawnedBy` link and the parent's `childSessionKeys` forward index; it never
+ * goes through `subagent-spawn`, so it never gets a `SubagentRunRecord`. The
+ * tool's contract is "spawned sub-agents for this requester session" and a
+ * teammate helper is one -- spawned by, owned by and killable from the same
+ * session -- but `list` reported none and `kill` answered "Unknown subagent
+ * session" for a helper that was demonstrably working, so a running helper
+ * could not be listed or stopped (shakedown 0.3.188, finding F3).
+ *
+ * These are read-only views over the session store, shaped like a run so the
+ * one resolve/kill/steer path serves both populations. The registry is
+ * deliberately NOT written: registering a run arms its completion lifecycle,
+ * and team chat has no completion callback by design -- a reply is an explicit
+ * `teammate` send (engram/events/2026/08/01.md). Registering would also need a
+ * real agent run id, which a teammate exchange does not own.
+ *
+ * Liveness comes from the active embedded run, which is the same fact `kill`
+ * acts on, so a session listed as running is a session `kill` can stop.
+ */
+export function listControlledSpawnedSessions(params: {
+  cfg: EasyConfig;
+  controllerSessionKey: string;
+}): SubagentRunRecord[] {
+  const cache = new Map<string, Record<string, SessionEntry>>();
+  const controller = resolveSessionEntryForKey({
+    cfg: params.cfg,
+    key: params.controllerSessionKey,
+    cache,
+  }).entry;
+  const childKeys = Array.isArray(controller?.childSessionKeys) ? controller.childSessionKeys : [];
+  const seen = new Set<string>();
+  const views: SubagentRunRecord[] = [];
+  for (const raw of childKeys) {
+    const childSessionKey = typeof raw === "string" ? raw.trim() : "";
+    if (!childSessionKey || seen.has(childSessionKey)) {
+      continue;
+    }
+    seen.add(childSessionKey);
+    // The registry owns any child it knows; this is the remainder only.
+    if (getSubagentRunByChildSessionKey(childSessionKey)) {
+      continue;
+    }
+    const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: childSessionKey, cache }).entry;
+    if (!entry?.sessionId) {
+      continue;
+    }
+    const active = isEmbeddedPiRunActive(entry.sessionId);
+    const label = entry.label?.trim() || childSessionKey;
+    const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
+    views.push({
+      // The session key is the run identity here: there is no agent run id to
+      // borrow, and it is what an agent has in hand from the teammate result.
+      runId: childSessionKey,
+      childSessionKey,
+      controllerSessionKey: params.controllerSessionKey,
+      requesterSessionKey: params.controllerSessionKey,
+      requesterDisplayKey: params.controllerSessionKey,
+      task: label,
+      label,
+      cleanup: "keep",
+      spawnMode: "session",
+      createdAt: startedAt,
+      startedAt,
+      sessionStartedAt: startedAt,
+      accumulatedRuntimeMs: entry.runtimeMs ?? 0,
+      cleanupHandled: true,
+      ...(entry.model ? { model: entry.model } : {}),
+      ...(active ? {} : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
+    } as SubagentRunRecord);
+  }
+  return views;
+}
+
+/** Every helper this controller owns: registry runs first, then spawned sessions the registry has no run for. */
+export function listControlledSubagentRunsAndSessions(params: {
+  cfg: EasyConfig;
+  controllerSessionKey: string;
+}): SubagentRunRecord[] {
+  return sortSubagentRuns([
+    ...listSubagentRunsForController(params.controllerSessionKey),
+    ...listControlledSpawnedSessions(params),
+  ]);
 }
 
 export function createPendingDescendantCounter() {

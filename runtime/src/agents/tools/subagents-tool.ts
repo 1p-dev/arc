@@ -7,7 +7,7 @@ import {
   isActiveSubagentRun,
   killAllControlledSubagentRuns,
   killControlledSubagentRun,
-  listControlledSubagentRuns,
+  listControlledSubagentRunsAndSessions,
   MAX_RECENT_MINUTES,
   MAX_STEER_MESSAGE_CHARS,
   resolveControlledSubagentTarget,
@@ -43,7 +43,10 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
         cfg,
         agentSessionKey: opts?.agentSessionKey,
       });
-      const runs = listControlledSubagentRuns(controller.controllerSessionKey);
+      const runs = listControlledSubagentRunsAndSessions({
+        cfg,
+        controllerSessionKey: controller.controllerSessionKey,
+      });
       const recentMinutesRaw = readNumberParam(params, "recentMinutes");
       const recentMinutes = recentMinutesRaw
         ? Math.max(1, Math.min(MAX_RECENT_MINUTES, Math.floor(recentMinutesRaw)))
