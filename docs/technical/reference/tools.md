@@ -76,7 +76,6 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `fold_status` | Check one Fold search index or every accessible index Easy knows about. | deferred | - | main | - |
 | `forge_pack_open` | Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). | deferred | `agent-admin` | main | - |
 | `gateway` | Restart, apply config, or run updates on the running runtime process | core | - | main | - |
-| `host_site` | - | deferred | - | coordinator, main, worker | - |
 | `hosting` | (Formerly named host_site, if earlier turns or memories mention host_site, this is the same tool.) Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. | deferred | - | coordinator, main, worker | - |
 | `image_generate` | Generate images with the configured image-generation model | core | `media` | coordinator, main, worker | - |
 | `job_cancel` | START cancelling an active job: mark active/planned work cancelled, record cancellation for known workers, and send cooperative stop messages to them and to the coordinator. | deferred | `coordinator-control`, `job-admin` | coordinator, main, worker | - |
@@ -251,8 +250,6 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `workspace_update` | Update a workspace's name or description by ID. | deferred | `workspace-manage` | coordinator, main | - |
 | `workspace_write_file` | Write a file to a workspace and get a workspace:// link to share with the user. | deferred | `workspace-use` | coordinator, main, worker | - |
 | `write` | Create or overwrite files | core | - | coordinator, main, worker | - |
-
-No description is recorded for `host_site`: no build registers that name today, and it survives in a policy list so that an older build registering it would still be allowed.
 
 Five native tools are absent from the core catalogue and so cannot be granted by a profile at all: `channel_pairing`, `connections`, `oc_pdf`, `oc_resource_status`, `teammate`. A policy has to name them.
 

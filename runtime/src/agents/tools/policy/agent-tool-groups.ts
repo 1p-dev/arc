@@ -369,10 +369,16 @@ export const TOOLS_ANY_ACTIVE = [
   "web_search",
   "web_fetch",
   "serve_file",
-  // The hosting tool (renamed from host_site; the old name stays listed so
-  // nothing regresses if an old build registers it).
+  // The hosting tool. Its former name `host_site` was listed here beside it
+  // "so nothing regresses if an old build registers it", and that is not a
+  // state this platform supports: the runtime, the UI and every plugin ship
+  // from one commit, so no build in the field registers a name this tree does
+  // not. What the entry did instead was put a name matching no tool into the
+  // resolved policy of every active agent, which the allowlist reader reports
+  // as an unknown entry once per agent for ever, and which an operator could
+  // only clear one agent at a time (#658). Removing it grants nothing away:
+  // `hosting` is the registered name.
   "hosting",
-  "host_site",
   "save_memory",
   "todo",
   // Force-loaded prompt/window + provider-token self-check. Keeping it in

@@ -73,7 +73,6 @@ const NATIVE_DISCOVERY_EXCEPTIONS: Readonly<Record<string, string>> = {
   apply_patch: "Conditionally constructed only for supported model/runtime combinations.",
   browser: "Legacy runtime alias for the discoverable oc_browser name.",
   oc_gateway: "Legacy policy alias for the discoverable gateway name.",
-  host_site: "Legacy policy alias for the discoverable hosting name.",
 };
 
 const EXTERNAL_FACTORY_NAMES: Readonly<Record<string, readonly string[]>> = {
