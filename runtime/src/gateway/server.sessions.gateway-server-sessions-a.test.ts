@@ -1346,6 +1346,7 @@ describe("gateway server sessions", () => {
         providerOverride?: string;
         model?: string;
         modelProvider?: string;
+        thinkingLevel?: string;
       };
       resolved?: {
         model?: string;
@@ -1364,8 +1365,16 @@ describe("gateway server sessions", () => {
     expect(modelPatched.payload?.entry.modelProvider).toBeUndefined();
     expect(modelPatched.payload?.resolved?.modelProvider).toBe("openai");
     expect(modelPatched.payload?.resolved?.model).toBe("gpt-test-a");
-    expect(modelPatched.payload?.resolved?.thinkingLevel).toBe("medium");
-    expect(modelPatched.payload?.resolved?.thinkingLevelIsOverride).toBe(true);
+    // The chat set its own level ("medium", above) and this patch swaps the
+    // MODEL without naming a level, so the chat's level is dropped and the
+    // model it just moved to decides (operator ruling, 2026-09-04: the effort
+    // follows the new model's default). `gpt-test-a` is a fixture the
+    // catalogue does not know and does not mark as reasoning, so its default
+    // is "off". A swap that names a level keeps it; that arm is pinned in
+    // sessions-patch.test.ts.
+    expect(modelPatched.payload?.resolved?.thinkingLevel).toBe("off");
+    expect(modelPatched.payload?.resolved?.thinkingLevelIsOverride).toBe(false);
+    expect(modelPatched.payload?.entry.thinkingLevel).toBeUndefined();
 
     const listAfterModelPatch = await rpcReq<{
       sessions: Array<{ key: string; modelProvider?: string; model?: string }>;
