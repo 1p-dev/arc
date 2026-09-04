@@ -177,8 +177,8 @@ function keyHeader(): Record<string, string> {
 
 describe("scoped raw inference endpoint", () => {
   // Was "claims only the OpenAI proxy namespace" while /proxy/anthropic was
-  // the route removed in 2026-07. It exists again -- as two endpoints, both
-  // API-key-backed and neither carrying a sign-in -- so the assertion inverts here and keeps its controls.
+  // the route removed in 2026-07. It exists again, as two endpoints, so the
+  // assertion inverts here and keeps its controls.
   it("claims every registered proxy namespace and nothing else", async () => {
     for (const url of ["/proxy/openai/v1/models", "/proxy/anthropic/v1/models", "/proxy/anthropic-any/v1/models"]) {
       expect((await runRequest({ method: "GET", url })).claimed).toBe(true);
