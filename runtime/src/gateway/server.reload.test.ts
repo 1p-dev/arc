@@ -332,6 +332,23 @@ describe("gateway hot reload", () => {
             source: "exec",
             command: process.execPath,
             allowSymlinkCommand: true,
+            // The provider vouches for its command before it spawns anything:
+            // `assertSecurePath` (secrets/resolve.ts) refuses a command that is
+            // group/world writable or not owned by the current user, and the
+            // refusal never reaches a spawn. On a GitHub runner the interpreter
+            // is the image's pre-provisioned tool cache
+            // ("Found in cache @ /opt/hostedtoolcache/node/22.23.2/x64"), not a
+            // file this job created, so `process.execPath` is a file whose mode
+            // and owner the fixture does not control -- and a refusal there is
+            // indistinguishable here from a resolver that failed: the ref goes
+            // unresolved, the boot recovers with a generated token, and every
+            // connect with the resolver's token is refused. That is release
+            // 33892370199 exactly (four boots, ~350ms each, no spawn in any of
+            // them). The rest of this repo's exec fixtures dodge it by making
+            // the command a script they wrote at 0o700 (secrets/resolve.test.ts);
+            // this one needs the runner's own node, so it says out loud that the
+            // command is trusted and the path policy is not the subject here.
+            allowInsecurePath: true,
             // One boot of this fixture spawns a cold Node process four times
             // through this provider (measured), and the product default budget
             // is 5s per spawn. On a Release runner carrying ten vitest forks at
