@@ -22,6 +22,9 @@
       "./index.ts"
     ],
     "setupEntry": "./setup-entry.ts",
+    "startup": {
+      "registerChannelBeforeConfigured": true
+    },
     "channel": {
       "id": "nextcloud-talk",
       "label": "Nextcloud Talk",
