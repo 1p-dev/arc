@@ -135,11 +135,27 @@ export type FoldEndpoint = FoldEndpointDescriptor;
  * source policy and the credential fallback read it too. This adds the one
  * thing the catalogue sync needs on top: an endpoint with no resolvable token
  * is dropped rather than listed and then failed against.
+ *
+ * A resolver that THROWS is not that case, and is not dropped. Knowing an
+ * endpoint has no credential and failing to find out are different facts: the
+ * throw used to propagate out of here and take the whole caller with it -- one
+ * unavailable vault read ended the availability sweep before it marked
+ * anything, and the catalogue sync with it. The endpoint stays in the list so
+ * it is ASKED, and `readEndpointProjects` answers "did not answer" for it,
+ * which is what marks its rows unreachable (never missing) and counts it as
+ * unanswered in the sweep's summary.
  */
 export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
   const endpoints: FoldEndpoint[] = [];
   for (const descriptor of listInstanceFoldEndpoints()) {
-    if (await resolveFoldEndpointCredential(descriptor)) {
+    let credential: Awaited<ReturnType<typeof resolveFoldEndpointCredential>> = null;
+    try {
+      credential = await resolveFoldEndpointCredential(descriptor);
+    } catch {
+      endpoints.push(descriptor);
+      continue;
+    }
+    if (credential) {
       endpoints.push(descriptor);
     }
   }
@@ -947,8 +963,21 @@ async function readEndpointProjects(
     reading: { endpointKey, answered: false, projectIds: new Set(), projectSlugs: new Set(), detail },
   });
 
-  const credential = await resolveFoldEndpointCredential(endpoint);
+  let credential: Awaited<ReturnType<typeof resolveFoldEndpointCredential>>;
+  try {
+    credential = await resolveFoldEndpointCredential(endpoint);
+  } catch (error) {
+    // The same answer as no credential, by the same path, because it is the
+    // same situation from the endpoint's side: we cannot ask it. The reason
+    // names the resolver's own error so the row says which it was.
+    return unanswered(`credential resolution failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
   if (!credential) {
+    // Unreachable in production, and deliberately so: `resolveFoldEndpoints`
+    // drops an endpoint with no resolvable token upstream, and #700's design
+    // leaves such rows unjudged rather than marking them (a Fold this instance
+    // holds no credential for is never reconciled). Reached only when the
+    // resolution above threw on the first pass and returned null on this one.
     return unanswered("no credential for this endpoint");
   }
 
@@ -1016,10 +1045,12 @@ export async function syncSources(): Promise<{
   sources: ContextSource[];
 }> {
   const before = listSources();
-  // Credential-resolvable endpoints only. An endpoint this instance cannot
-  // authenticate produces no reading at all, so its rows keep the state they
-  // had: some of them are manual sources carrying their own captured
-  // credential, and they search perfectly well without the endpoint's.
+  // Credential-resolvable endpoints, plus any whose resolver threw. An
+  // endpoint this instance knows it cannot authenticate produces no reading at
+  // all, so its rows keep the state they had: some of them are manual sources
+  // carrying their own captured credential, and they search perfectly well
+  // without the endpoint's. One we could not ASK about is a different fact and
+  // reads as unanswered rather than as absent.
   const endpoints = await resolveFoldEndpoints();
   let synced = 0;
 

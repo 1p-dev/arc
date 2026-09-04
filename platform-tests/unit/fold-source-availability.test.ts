@@ -24,6 +24,24 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
   emitContextConnectionsUpdated: vi.fn(),
 }));
 
+/** Endpoint URLs whose credential RESOLUTION throws, as a broken vault read
+ *  does. Not the same as having no credential: one is a fact about the
+ *  endpoint, the other is a failure to establish one. */
+const credentialMocks = vi.hoisted(() => ({ throwFor: new Set<string>() }));
+
+vi.mock("../../runtime/src/knowledge/fold-endpoint-credentials.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/knowledge/fold-endpoint-credentials.js")>();
+  return {
+    ...actual,
+    resolveFoldEndpointCredential: async (descriptor: { url: string; tokenVar: string; label?: string }) => {
+      if (credentialMocks.throwFor.has(descriptor.url)) {
+        throw new Error("vault read failed: broker unavailable");
+      }
+      return actual.resolveFoldEndpointCredential(descriptor);
+    },
+  };
+});
+
 import {
   getFoldSource,
   listFoldSources,
@@ -50,6 +68,9 @@ import {
 import { resolveContextSearchSources } from "../../runtime/src/search/context-search-scope.js";
 
 const ENDPOINT = "https://fold.invalid";
+/** A second registered endpoint, so an unreadable one can be told from the
+ *  whole instance being unreadable. */
+const SECOND_ENDPOINT = "https://fold-two.invalid";
 
 type FixtureProject = { id: string; slug: string; name: string };
 
@@ -96,6 +117,7 @@ beforeEach(() => {
     { id: "project-gone", slug: "roll-check-probe", name: "Roll check probe" },
   ];
   endpointDown = false;
+  credentialMocks.throwFor.clear();
 
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
     if (endpointDown) {
@@ -458,5 +480,72 @@ describe("#700 what the sweep says about itself", () => {
     expect(sweep.endpoints).toEqual({ total: 1, answered: 0 });
     expect(sweep.line).toContain("endpoints 0/1 answered");
     expect(sweep.line).toContain("0 ok, 0 missing, 2 unreachable");
+  });
+});
+
+describe("#700 an endpoint whose credential resolver throws", () => {
+  /** A row on the second endpoint, seeded after the store is open so the
+   *  one-shot legacy import (which refuses a non-empty destination) has run. */
+  function seedSecondEndpointSource(): void {
+    getEasyDb()
+      .prepare(
+        `INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at,
+                                   endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        "fold:second-endpoint",
+        "Second endpoint project",
+        JSON.stringify({ slug: "second-endpoint", url: SECOND_ENDPOINT, tokenVar: "FOLD_TOKEN_TWO" }),
+        "2026-09-01T00:00:00.000Z",
+        "2026-09-01T00:00:00.000Z",
+        SECOND_ENDPOINT,
+        "project-second",
+      );
+  }
+
+  /** Register the second endpoint and break its credential resolution. */
+  function breakSecondEndpointCredential(): void {
+    vi.stubEnv("FOLD_ENDPOINTS", JSON.stringify([{ url: SECOND_ENDPOINT, tokenVar: "FOLD_TOKEN_TWO" }]));
+    credentialMocks.throwFor.add(SECOND_ENDPOINT);
+  }
+
+  it("did not answer: its rows go unreachable, and it counts as unanswered", async () => {
+    // Coordinator's ruling, 2026-09-04: a resolver that throws is an endpoint
+    // that did not answer, exactly as no credential is, and never a deletion.
+    // Before this, the throw came out of `resolveFoldEndpoints` and ended the
+    // whole sweep: nothing marked, no summary, one warn line.
+    await syncSources();
+    seedSecondEndpointSource();
+    breakSecondEndpointCredential();
+
+    const sweep = await reconcileFoldSourceAvailability();
+
+    expect(sweep.endpoints).toEqual({ total: 2, answered: 1 });
+    expect(sweep.line).toBe(
+      "[fold-sources] availability: 2 ok, 0 missing, 1 unreachable, 0 skipped; endpoints 1/2 answered; " +
+        "changed 1 (fold:second-endpoint)",
+    );
+    const row = getFoldSource("fold:second-endpoint");
+    expect(row?.availability).toBe("unreachable");
+    expect(row?.availabilityReason).toMatch(/credential resolution failed: vault read failed/i);
+    // Never missing, and never removed: we could not ask.
+    expect(sweep.removed).toEqual([]);
+    expect(listFoldSources()).toHaveLength(3);
+    // The control that the marking is per endpoint: the endpoint that did
+    // answer is judged normally, on the same pass.
+    expect(getFoldSource("fold:live-catalogue")?.availability).toBe("ok");
+    expect(getFoldSource("fold:roll-check-probe")?.availability).toBe("ok");
+  });
+
+  it("does not take the catalogue sync down with it either", async () => {
+    await syncSources();
+    seedSecondEndpointSource();
+    breakSecondEndpointCredential();
+
+    // Same resolver, same throw, the other caller: the endpoint that answers
+    // is still synced.
+    await expect(syncSources()).resolves.toMatchObject({ synced: 2 });
+    expect(getFoldSource("fold:second-endpoint")?.availability).toBe("unreachable");
   });
 });
