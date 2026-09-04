@@ -20,7 +20,6 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { getVoiceSession } from "../sessions.js";
 import { describePhoneLine } from "./describe.js";
-import { TELEPHONY_OUTCOME_BY_REASON } from "./exit.js";
 import {
   type CallsPageCursor,
   getPhoneLine,
@@ -90,10 +89,10 @@ export type PhoneCallSummary = {
   endedAt?: number;
   /** Ended calls only: `endedAt - startedAt`. */
   durationMs?: number;
-  /** The card's word for how the call ended (exit.ts `TELEPHONY_OUTCOME_BY_REASON`), absent while the call is open. */
+  /** How the call ended: the resolved outcome the exit stores on the row, the same word the chat's ended entry carries. */
   outcome?: string;
-  /** The exit's own reason word as stored (`webhook`, `hangup`, `idle`, `operator`, `stale-at-boot`, `unanswered`). */
-  endReason?: string;
+  /** The provider's own end reason, verbatim, when its event carried one. */
+  providerReason?: string;
   /** The chat the call landed in; the page links to it. */
   sessionKey: string;
   /** True while the voice session registry still holds this call. */
@@ -178,14 +177,6 @@ function describeLineForOwner(line: PhoneLineRecord, deps: PhoneLineAdminDeps): 
   };
 }
 
-/** The card's outcome word for a stored end reason; an unknown word passes through as it is. */
-export function callOutcomeForStoredReason(stored: string | undefined): string | undefined {
-  if (!stored) {
-    return undefined;
-  }
-  return (TELEPHONY_OUTCOME_BY_REASON as Record<string, string | undefined>)[stored] ?? stored;
-}
-
 export function summarizePhoneCall(
   row: PhoneCallRecord,
   line: Pick<PhoneLineRecord, "name" | "agentId"> | undefined,
@@ -205,7 +196,8 @@ export function summarizePhoneCall(
     ...(row.endedAt === undefined
       ? {}
       : { endedAt: row.endedAt, durationMs: Math.max(0, row.endedAt - row.startedAt) }),
-    ...(row.outcome ? { outcome: callOutcomeForStoredReason(row.outcome), endReason: row.outcome } : {}),
+    ...(row.outcome ? { outcome: row.outcome } : {}),
+    ...(row.providerReason ? { providerReason: row.providerReason } : {}),
     sessionKey: row.sessionKey,
     live,
   };

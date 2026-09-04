@@ -37,7 +37,7 @@ Every call the lines have taken and made, newest first, fifty at a time; scrolli
 | Ended when the runtime restarted | the runtime came back to a call older than its idle lease |
 | Not answered | an outbound call the agent prepared never connected |
 | Ended at the time limit | the provider's maximum call length |
-| Ended by the provider | the provider ended it for a reason of its own |
+| Ended by the provider, with its reason in brackets when it gave one | the provider ended it for a reason of its own |
 | Ended here; the provider refused to hang up | our side closed the chat but the provider kept the line up |
 | Not ended yet | the row is open but the runtime no longer holds the call |
 

@@ -68,14 +68,14 @@ describe("the wire readers", () => {
   it("reads a calls page: rows missing their chat or start are dropped, and the cursor rides along", () => {
     const page = readPhoneCallsPage({
       calls: [
-        { id: "a", lineId: "l", sessionKey: "agent:main:main", startedAt: 5, live: true },
+        { id: "a", lineId: "l", sessionKey: "agent:main:main", startedAt: 5, live: true, providerReason: "customer-ended-call" },
         { id: "b", lineId: "l", startedAt: 5 },
         { id: "c", lineId: "l", sessionKey: "agent:main:main", startedAt: "5" },
       ],
       nextCursor: "abc",
     });
     expect(page.calls.map((call) => call.id)).toEqual(["a"]);
-    expect(page.calls[0]).toMatchObject({ direction: "inbound", live: true });
+    expect(page.calls[0]).toMatchObject({ direction: "inbound", live: true, providerReason: "customer-ended-call" });
     expect(page.nextCursor).toBe("abc");
     expect(readPhoneCallsPage({ channels: {} })).toEqual({ calls: [] });
   });
@@ -111,6 +111,9 @@ describe("the call's words", () => {
     expect(describePhoneCallOutcome({ live: true })).toBe("In progress");
     expect(describePhoneCallOutcome({ live: false, endedAt: 1, outcome: "operator-hung-up" })).toBe("You hung up");
     expect(describePhoneCallOutcome({ live: false, endedAt: 1, outcome: "provider-ended" })).toBe("Ended by the provider");
+    expect(
+      describePhoneCallOutcome({ live: false, endedAt: 1, outcome: "provider-ended", providerReason: "silence-timed-out" }),
+    ).toBe("Ended by the provider (silence-timed-out)");
     expect(describePhoneCallOutcome({ live: false, endedAt: 1, outcome: "stale-at-boot" })).toBe(
       "Ended when the runtime restarted",
     );

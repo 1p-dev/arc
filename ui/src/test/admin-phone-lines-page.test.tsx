@@ -123,7 +123,6 @@ const CALLS_PAGE_1 = {
       endedAt: h.FIXED_NOW - 25 * 3_600_000 + 272_000,
       durationMs: 272_000,
       outcome: "operator-hung-up",
-      endReason: "operator",
       sessionKey: "agent:main:main",
       live: false,
     },
@@ -139,7 +138,7 @@ const CALLS_PAGE_1 = {
       endedAt: new Date(2026, 7, 30, 9, 6, 5).getTime(),
       durationMs: 65_000,
       outcome: "provider-ended",
-      endReason: "webhook",
+      providerReason: "twilio-connection-failed",
       sessionKey: "agent:main:telephony:line_aaaaaaaaaaaa:direct:+447700900003",
       live: false,
     },
@@ -161,7 +160,6 @@ const CALLS_PAGE_2 = {
       endedAt: new Date(2025, 11, 24, 18, 3, 0).getTime(),
       durationMs: 180_000,
       outcome: "idle",
-      endReason: "idle",
       sessionKey: "agent:main:telephony:line_aaaaaaaaaaaa:direct:+447700900004",
       live: false,
     },
@@ -437,7 +435,7 @@ describe("the calls", () => {
     const webhook = rows[2];
     expect(within(webhook).getByText("30 Aug 09:05")).toBeInTheDocument();
     expect(within(webhook).getByText("1:05")).toBeInTheDocument();
-    expect(webhook).toHaveTextContent("Ended by the provider");
+    expect(webhook).toHaveTextContent("Ended by the provider (twilio-connection-failed)");
 
     fireEvent.click(within(live).getByRole("button", { name: /hang up/i }));
     await waitFor(() => expect(requestsFor("phoneLine.end")).toEqual([{ sessionKey: LIVE_SESSION_KEY }]));
