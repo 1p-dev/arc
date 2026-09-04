@@ -538,16 +538,16 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 order (the axe aria-hidden-focus violation). */}
             {!isRunning && (
               <Fragment>
-                {showLog && (
-                  <ProgressLogToggle
-                    count={logEntries.length}
-                    open={logOpen}
-                    onToggle={toggleLog}
-                    controlsId={logId}
-                  />
-                )}
                 <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
                   <MessageTime date={message.createdAt} />
+                  {showLog && (
+                    <ProgressLogToggle
+                      count={logEntries.length}
+                      open={logOpen}
+                      onToggle={toggleLog}
+                      controlsId={logId}
+                    />
+                  )}
                   <AssistantMessageFooterMetadata
                     model={msgModel}
                     provider={msgProvider}

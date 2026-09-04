@@ -202,13 +202,18 @@ describe("assistant tool activity hand-off", () => {
 
     const toggle = screen.getByRole("button", { name: "Show what happened (2 steps)" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // The toggle reads after the time, before the model and usage (operator,
+    // 2026-09-04); the actions menu closes the row.
+    const actions = screen.getByRole("button", { name: "Message actions" });
+    expect(toggle.parentElement).toBe(actions.parentElement);
+    expect(toggle.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     act(() => {
       toggle.click();
     });
     expect(screen.getByRole("button", { name: "Hide what happened (2 steps)" })).toHaveAttribute("aria-expanded", "true");
     const log = screen.getByRole("region", { name: "What happened" });
     expect(log).toHaveTextContent("Checking memory");
-    expect(screen.getByTestId("tool-detail")).toHaveTextContent("Searching memory · status");
+    expect(screen.getByRole("button", { name: /Searching memory · status/ })).toBeInTheDocument();
   });
 
   it("still shows a card for a reply made only of steps", () => {

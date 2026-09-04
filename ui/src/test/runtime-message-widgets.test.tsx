@@ -299,11 +299,29 @@ describe("internal runtime message widgets", () => {
       { isRunning: false },
     );
     render(<ProgressLog entries={entries} open id="log-tools-load" />);
+    // The call expands into "Loading tool" (from its args) and "Loaded tool"
+    // (from its result); the last of them carries the call's detail.
+    expect(screen.getByText("Loading tool · Link Session To Task")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Loaded tool · Link Session To Task/ }));
 
     expect(screen.getByText("Tools loaded")).toBeInTheDocument();
-    expect(screen.getByText(/task_link_session/)).toBeInTheDocument();
+    expect(screen.getAllByText(/task_link_session/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
+  });
+
+  it("shows a thought as the thinking itself, quoted, in italics, with its markdown", () => {
+    const entries = buildProgressEntries(
+      [{ type: "reasoning", text: "**Planning** the boundary searches first." }],
+      { isRunning: false },
+    );
+    render(<ProgressLog entries={entries} open id="log-thought" />);
+
+    const thought = screen.getByTestId("progress-thought");
+    expect(thought).toHaveClass("italic");
+    expect(thought.textContent).toBe("\u201cPlanning the boundary searches first.\u201d");
+    expect(thought.querySelector("strong")).toHaveTextContent("Planning");
+    expect(screen.queryByText("Thought")).not.toBeInTheDocument();
   });
 
   it("shows an oversized result marker inside its tool panel", () => {
@@ -324,8 +342,9 @@ describe("internal runtime message widgets", () => {
     );
     render(<ProgressLog entries={entries} open id="log-large-skill" />);
 
-    expect(screen.getByText("Using skill · Large skill")).toBeInTheDocument();
-    expect(screen.getByText("result not displayed")).toBeInTheDocument();
+    const row = screen.getByRole("button", { name: /Using skill · Large skill/ });
+    expect(row).toHaveTextContent("result not displayed");
+    fireEvent.click(row);
     expect(screen.getByRole("note")).toHaveTextContent("Large result not displayed");
     expect(screen.getByRole("note")).toHaveTextContent("168.4 KB");
     expect(screen.getByRole("note")).toHaveTextContent("still stored in the session transcript");

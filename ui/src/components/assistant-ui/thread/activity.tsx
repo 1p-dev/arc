@@ -47,10 +47,7 @@ import { maskSecrets } from "./utils";
  * colour-coded, in a scrolling console that sticks to the bottom (smart-scroll)
  * unless the operator scrolls up. Populates as the tool result arrives.
  */
-// Carbon charcoal — matches the operator's requested console colour. Single
-// source of truth so it's a one-line change to retint.
-const CLAW_CONSOLE_BG = "#22272e";
-const CLAW_CONSOLE_HEADER_BG = "#2d333b";
+import { CONSOLE_BG as CLAW_CONSOLE_BG, CONSOLE_HEADER_BG as CLAW_CONSOLE_HEADER_BG } from "./console-theme";
 
 function extractClawPrompt(command: string): string {
   const m = command.match(/prompt\s+(['"])([\s\S]*?)\1/);
