@@ -84,6 +84,7 @@ import type { HealthSummary } from "../commands/health.js";
 import { loadConfig } from "../config/config.js";
 import { updateSessionStore } from "../config/sessions.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
+import { hashCommandText } from "../infra/redact-command-text.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -142,7 +143,9 @@ describe("node exec events", () => {
       input: expect.objectContaining({
         kind: "system",
         type: "exec-event",
-        text: "Exec started (node=node-1 id=run-1): ls -la",
+        // #682: the command line is rendered, never raw -- these events are
+        // written into the session transcript.
+        text: `Exec started (node=node-1 id=run-1): ls -la [#${hashCommandText("ls -la")}]`,
       }),
     });
   });
@@ -222,7 +225,7 @@ describe("node exec events", () => {
       input: expect.objectContaining({
         kind: "system",
         type: "exec-event",
-        text: "Exec denied (node=node-3 id=run-3, allowlist-miss): rm -rf /",
+        text: `Exec denied (node=node-3 id=run-3, allowlist-miss): rm -rf / [#${hashCommandText("rm -rf /")}]`,
       }),
     });
   });

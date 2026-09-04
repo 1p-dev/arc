@@ -7,6 +7,7 @@ import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
 import { CURRENT_EASY_SESSION_VERSION, updateSessionStore } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
+import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
@@ -25,6 +26,19 @@ const VOICE_TRANSCRIPT_DEDUPE_WINDOW_MS = 1500;
 const MAX_RECENT_VOICE_TRANSCRIPTS = 200;
 
 const recentVoiceTranscripts = new Map<string, { fingerprint: string; ts: number }>();
+
+/**
+ * A node exec event's command line, rendered for a surface that keeps it (#682).
+ *
+ * `renderExecApprovalCommandText` is the same function the approval record is
+ * built with, so the `[#hash]` here and the one on the "Command approval
+ * requested" entry name the same command: on the node-host path the node's
+ * `commandText` and the plan's `commandText` are both `formatExecCommand` over
+ * the same argv.
+ */
+function renderNodeExecCommand(command: string): string {
+  return command ? renderExecApprovalCommandText(command) : "";
+}
 
 function normalizeNonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -563,7 +577,16 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       }
 
       const runId = typeof obj.runId === "string" ? obj.runId.trim() : "";
-      const command = typeof obj.command === "string" ? obj.command.trim() : "";
+      // #682: the entries below go into the session transcript, so they reach
+      // disk, the model's context and the search index. The command line is
+      // rendered here, where it is read out of the payload, so no branch can
+      // reach the raw form -- and here rather than at the node host, because
+      // `exec.started` has no producer in this runtime (the companion app sends
+      // it) and because a node host that rendered as well would nest a second
+      // hash inside the first. Same renderer as the approval record, so the
+      // `[#hash]` on the denied entry that every node approval writes first
+      // matches the one on the request entry that follows it.
+      const command = typeof obj.command === "string" ? renderNodeExecCommand(obj.command.trim()) : "";
       const exitCode = typeof obj.exitCode === "number" && Number.isFinite(obj.exitCode) ? obj.exitCode : undefined;
       const timedOut = obj.timedOut === true;
       const output = typeof obj.output === "string" ? obj.output.trim() : "";
