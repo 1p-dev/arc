@@ -1533,22 +1533,29 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   will-change: transform, opacity;
 }
 @keyframes progress-line-enter {
-  from { transform: translateY(70%); opacity: 0.4; }
-  to   { transform: translateY(0);   opacity: 1; }
+  from { transform: translateY(100%); opacity: 0.4; }
+  to   { transform: translateY(0);    opacity: 1; }
 }
 @keyframes progress-line-exit {
-  from { transform: translateY(0);    opacity: 1; }
-  to   { transform: translateY(-70%); opacity: 0; }
+  from { transform: translateY(0);     opacity: 1; }
+  to   { transform: translateY(-100%); opacity: 0; }
 }
 @keyframes progress-line-dissolve {
   from { opacity: 1; filter: blur(0);   transform: scale(1); }
   to   { opacity: 0; filter: blur(6px); transform: scale(1.04); }
 }
 .progress-line__item--enter {
-  animation: progress-line-enter 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: progress-line-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* A step replacing another waits for it to leave: the exit runs 220ms and
+   the entrance starts at 180ms, so the two overlap for a blink and the new
+   words never sit on top of the old. The first step on an empty line has no
+   wait. During the wait the item is a full row below the stage, clipped. */
+.progress-line__item--enter-after-exit {
+  animation-delay: 180ms;
 }
 .progress-line__item--exit {
-  animation: progress-line-exit 240ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: progress-line-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
 .progress-line--dissolve {
@@ -1559,6 +1566,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   .progress-line__item--enter,
   .progress-line__item--exit,
   .progress-line--dissolve { animation: none; }
+  .progress-line__item--enter-after-exit { animation-delay: 0s; }
   .progress-line__item--exit { opacity: 0; }
   .progress-line--dissolve { opacity: 0; }
 }

@@ -90,8 +90,19 @@ describe("ProgressLine", () => {
       vi.advanceTimersByTime(PROGRESS_STEP_HOLD_MS);
     });
     expect(shownLabel()).toBe("Searching the web");
-    // The outgoing step is still mounted, sliding out.
+    // The outgoing step is still mounted, sliding out, and the incoming one
+    // waits for it (the after-exit class delays its entrance).
     expect(screen.getByText("Reading file · a.md").closest(".progress-line__item--exit")).not.toBeNull();
+    expect(screen.getByText("Searching the web").closest("[data-entry-id]")).toHaveClass(
+      "progress-line__item--enter-after-exit",
+    );
+  });
+
+  it("brings the first step in with no wait", () => {
+    render(<ProgressLine entries={[tool("a", "Reading file · a.md")]} active />);
+    expect(screen.getByText("Reading file · a.md").closest("[data-entry-id]")).not.toHaveClass(
+      "progress-line__item--enter-after-exit",
+    );
   });
 
   it("holds an agent-written note for a full second before the next step", () => {

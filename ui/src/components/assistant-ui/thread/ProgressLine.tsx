@@ -143,7 +143,11 @@ export function ProgressLine({
         {current && (
           <span
             key={current.id}
-            className={cn("progress-line__item progress-line__item--enter", itemTone(current))}
+            className={cn(
+              "progress-line__item progress-line__item--enter",
+              leaving && "progress-line__item--enter-after-exit",
+              itemTone(current),
+            )}
             data-kind={current.kind}
             data-entry-id={current.id}
           >
