@@ -115,7 +115,7 @@ Existing files, taxonomies, explicit zones and migrated legacy layouts are grand
 | `fold_relocate` | Re-point the same Fold project after an authorised physical move. |
 | `memory_system_sleep_trigger` | Queue an eligible sleep pass. |
 | `engram_status` | Inspect coordinator, queue, cooldown and fault state. |
-| `memory_system_delete` | Unregister a confirmed target, optionally moving its files to recoverable trash. |
+| `memory_system_delete` | Unregister a confirmed target, optionally moving its files to recoverable trash. It asks before the Space's Fold search index goes too: answer `delete_fold_project` only with what the operator said. |
 
 Use `save_memory` and `context_search` for content rather than administration.
 
