@@ -126,6 +126,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
+import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
 import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import { registerCoreGatewayHandler } from "../server-methods.js";
@@ -426,6 +427,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // line's webhook callback, the exit listener and the hang-up method, and
   // bring the calls table and the registry back into agreement.
   bootTimeSync("phone-lines:boot", () => installTelephonyAtBoot(api));
+  // The Admin > Communications page's phone-line methods (list, calls, update,
+  // test, remove), owner-only like phoneLine.end and thin over the same code.
+  registerPhoneLineAdminMethods(api);
   startDispatcherV4(api);
 
   // §15 lifecycle: rehydrate the runs a restart interrupted (operator ruling,

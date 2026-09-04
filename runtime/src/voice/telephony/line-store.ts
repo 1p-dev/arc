@@ -623,6 +623,45 @@ export function listOpenCalls(): PhoneCallRecord[] {
   }
 }
 
+/** Where a page of calls ends: the last row's sort key, handed back as the next page's `before`. */
+export type CallsPageCursor = { startedAt: number; id: string };
+
+/**
+ * A page of calls, newest first: `started_at` descending, then `id`
+ * descending, so two calls started in the same millisecond page in one fixed
+ * order and a cursor never skips or repeats a row. One line's when `lineId`
+ * is given; from the row after `before` when given. Read by the admin page's
+ * `phoneLine.calls` (admin-methods.ts). Fail-open: empty.
+ */
+export function listCalls(filter: { lineId?: string; limit: number; before?: CallsPageCursor }): PhoneCallRecord[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  try {
+    const limit = Math.max(1, Math.floor(filter.limit));
+    const clauses: string[] = [];
+    const args: Array<string | number> = [];
+    if (filter.lineId) {
+      clauses.push("line_id = ?");
+      args.push(filter.lineId);
+    }
+    if (filter.before) {
+      clauses.push("(started_at < ? OR (started_at = ? AND id < ?))");
+      args.push(filter.before.startedAt, filter.before.startedAt, filter.before.id);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = stmt(s, `SELECT ${CALL_COLUMNS} FROM calls ${where} ORDER BY started_at DESC, id DESC LIMIT ?`).all(
+      ...args,
+      limit,
+    ) as CallRow[];
+    return rows.map(rowToCall);
+  } catch (err) {
+    log.warn(`calls page read failed: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
 /** A prepared outbound call has connected: the provider's id, its numbers and its first turn. */
 export function bindCallProviderId(params: {
   callToken: string;

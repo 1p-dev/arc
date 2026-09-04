@@ -9,21 +9,18 @@ import {
 } from "../../voice/sessions.js";
 import {
   isPhoneLineControlAction,
-  listRecipeActions,
   PHONE_LINE_CONTROL_ACTIONS,
   runPhoneLineControl,
 } from "../../voice/telephony/control.js";
+import { describePhoneLine } from "../../voice/telephony/describe.js";
 import { readTelephonyCallMetadata, TELEPHONY_TRANSPORT } from "../../voice/telephony/entries.js";
 import {
-  DEFAULT_PHONE_LINE_CALLER_CHATS,
   getPhoneLine,
   insertCall,
   listPhoneLines,
-  needsReregistration,
   PHONE_LINE_CALLER_CHATS,
   PHONE_LINE_MODES,
   type PhoneLineRecord,
-  REREGISTER_MESSAGE,
 } from "../../voice/telephony/line-store.js";
 import {
   CALL_TOKEN_METADATA_KEY,
@@ -158,32 +155,9 @@ const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
   resolveActiveProjectId,
 };
 
-/** What the tool shows about a line: references and a masked prefix, never a value. */
+/** What the tool shows about a line: the shared projection (voice/telephony/describe.ts), references and a masked prefix, never a value. */
 function describeLine(line: PhoneLineRecord, dependencies: PhoneLineToolDependencies): Record<string, unknown> {
-  const urls = dependencies.phoneLineUrls(line.lineId);
-  return {
-    lineId: line.lineId,
-    agentId: line.agentId,
-    ...(line.name ? { name: line.name } : {}),
-    provider: line.provider,
-    mode: line.mode,
-    numbers: line.numbers,
-    operatorNumbers: line.operatorNumbers,
-    keyPrefix: `${line.keyPrefix}…`,
-    ...(needsReregistration(line)
-      ? { status: "re-register", reason: REREGISTER_MESSAGE }
-      : {
-          status: "ready",
-          keyRef: `vault:{${line.keyVaultItemId}}`,
-          webhookSecretRef: `vault:{${line.webhookSecretVaultItemId}}`,
-        }),
-    controlActions: listRecipeActions(line.control),
-    ...(line.flushToken ? { flushToken: line.flushToken } : {}),
-    callerChats: line.callerChats ?? DEFAULT_PHONE_LINE_CALLER_CHATS,
-    bindings: line.bindings ?? [],
-    ...(urls ? { modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl } : {}),
-    createdAt: new Date(line.createdAt).toISOString(),
-  };
+  return describePhoneLine(line, dependencies.phoneLineUrls(line.lineId));
 }
 
 function requireAgentId(options: PhoneLineToolOptions): string {
