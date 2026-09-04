@@ -1,6 +1,7 @@
 import { readAbortReason } from "../agents/abort-reason.js";
 import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
@@ -858,6 +859,14 @@ export function createAgentEventHandler({
     // (2026-08-21); the control-UI visibility flag below stays the rule for
     // channel runs, whose agent frames the active-conversations view still uses.
     const isPassthroughRun = Boolean(sessionKey) && resolveAgentIdFromSessionKey(sessionKey) === FALLBACK_AGENT_ID;
+    // The operator's own passthrough chat (the `aa` scope the chat UI mints) is
+    // a chat: it is listed, it is opened, and its lifecycle belongs on the
+    // session-event sockets. It is NOT carved out of the three rules above and
+    // below that use isPassthroughRun -- the control-UI flag, the seq-gap notice
+    // and the global `agent` stream. Those are about a bare relay having no
+    // control surface and about assistant deltas going to every socket, which
+    // is the 2026-08-21 incident and is true of an operator's relay too.
+    const isInternalPassthroughRun = isPassthroughRun && !isOperatorPassthroughSessionKey(sessionKey ?? "");
     const isControlUiVisible = (runContext?.isControlUiVisible ?? true) && !isPassthroughRun;
     const clientRunId = chatLink?.clientRunId ?? evt.runId;
     const eventRunId = chatLink?.clientRunId ?? evt.runId;
@@ -1166,7 +1175,7 @@ export function createAgentEventHandler({
       });
     }
 
-    if (sessionKey && shouldPersistLifecycle && !isPassthroughRun) {
+    if (sessionKey && shouldPersistLifecycle && !isInternalPassthroughRun) {
       const sessionEventConnIds = sessionEventSubscribers.getAll();
       if (sessionEventConnIds.size > 0) {
         broadcastToConnIds(

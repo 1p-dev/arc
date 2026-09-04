@@ -36,6 +36,9 @@ installGatewayTestHooks();
 
 const NORMAL_KEY = "agent:main:main";
 const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";
+// The operator's own passthrough chat: the `aa` scope, which only the chat UI
+// mints. It is listed and opened like any other chat, so it is NOT noise.
+const OPERATOR_KEY = "agent:passthrough:aa:614f32bc-40aa";
 const cleanupDirs: string[] = [];
 
 afterEach(async () => {
@@ -101,7 +104,7 @@ describe("sessions.changed passthrough suppression", () => {
         // uses the supplied sessionKey directly, and requires a durable message
         // (message + messageId) or it returns before any broadcast -- which is
         // why a bare key would make both counts zero and prove nothing.
-        for (const sessionKey of [PASSTHROUGH_KEY, NORMAL_KEY]) {
+        for (const sessionKey of [PASSTHROUGH_KEY, OPERATOR_KEY, NORMAL_KEY]) {
           emitSessionTranscriptUpdate({
             sessionFile: seeded.sessionFile,
             sessionKey,
@@ -113,11 +116,15 @@ describe("sessions.changed passthrough suppression", () => {
 
         const normal = counts.get(NORMAL_KEY) ?? 0;
         const passthrough = counts.get(PASSTHROUGH_KEY) ?? 0;
+        const operator = counts.get(OPERATOR_KEY) ?? 0;
 
         // The ordinary session proves the fan-out is live and the fixture
         // reaches it. Without this, the zero below would be meaningless.
         expect(normal, "ordinary session must still broadcast").toBeGreaterThan(0);
-        expect(passthrough, "passthrough must send nothing").toBe(0);
+        expect(passthrough, "an internal passthrough run must send nothing").toBe(0);
+        // Driven through the same loop, on the same agent, differing only in the
+        // scope segment -- so this cannot be broadcasting for some other reason.
+        expect(operator, "the operator's own passthrough chat must broadcast").toBeGreaterThan(0);
       } finally {
         ws.close();
       }

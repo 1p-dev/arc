@@ -54,6 +54,9 @@ import {
 
 const NORMAL_KEY = "agent:main:main";
 const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";
+// The operator's own passthrough chat: the `aa` scope, which only the chat UI
+// mints. It is listed and opened, so its lifecycle is not noise.
+const OPERATOR_KEY = "agent:passthrough:aa:614f32bc-40aa";
 
 describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
   beforeEach(() => {
@@ -71,7 +74,7 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
     vi.restoreAllMocks();
   });
 
-  it("emits start+end for an ordinary run and zero for a passthrough run, from this handler", () => {
+  it("emits start+end for an ordinary run and for the operator's passthrough chat, zero for an internal one", () => {
     const broadcast = vi.fn();
     const broadcastToConnIds = vi.fn();
     const sessionEventSubscribers = createSessionEventSubscriberRegistry();
@@ -98,6 +101,7 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
       handler({ runId, seq: 2, stream: "lifecycle", ts: Date.now(), sessionKey, data: { phase: "end" } });
     };
     drive("run-passthrough", PASSTHROUGH_KEY);
+    drive("run-operator", OPERATOR_KEY);
     drive("run-normal", NORMAL_KEY);
 
     const sessionsChanged = broadcastToConnIds.mock.calls
@@ -106,11 +110,15 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
 
     const normal = sessionsChanged.filter((key) => key === NORMAL_KEY).length;
     const passthrough = sessionsChanged.filter((key) => key === PASSTHROUGH_KEY).length;
+    const operator = sessionsChanged.filter((key) => key === OPERATOR_KEY).length;
 
     // The ordinary run proves the lifecycle fan-out is live and the fixture
     // reaches it. Two frames: start and end.
     expect(normal, "ordinary run must broadcast its lifecycle").toBe(2);
     // The capture on mai saw exactly 2 of these per passthrough call. Zero.
-    expect(passthrough, "passthrough run must send no sessions.changed").toBe(0);
+    expect(passthrough, "an internal passthrough run must send no sessions.changed").toBe(0);
+    // Same handler, same drive, same agent; only the scope segment differs. Two
+    // frames, start and end, exactly as the ordinary run gets.
+    expect(operator, "the operator's own passthrough chat must broadcast its lifecycle").toBe(2);
   });
 });

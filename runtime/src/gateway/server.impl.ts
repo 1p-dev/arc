@@ -2,6 +2,7 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
+import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
@@ -1188,13 +1189,21 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const nodePresenceTimers = new Map<string, ReturnType<typeof setInterval>>();
   const nodeSubscriptions = createNodeSubscriptionManager();
   const sessionEventSubscribers = createSessionEventSubscriberRegistry();
-  // Passthrough runs (Fold's file summaries via /v1/chat/completions) write
-  // transcript messages like any other session, so they reach the broadcasts
-  // below. Nobody can open one -- server-methods/sessions.ts hides them from
-  // every list -- so the frames are pure noise, and a Fold reindex burst sent
-  // four sessions.changed per call to every connected socket. Suppress at the
-  // fan-out rather than the emitter: in-process consumers keep their events.
-  const isPassthroughSessionKey = (sessionKey: string): boolean => sessionKey.startsWith(`agent:${FALLBACK_AGENT_ID}:`);
+  // Internal passthrough runs (Fold's file summaries via /v1/chat/completions)
+  // write transcript messages like any other session, so they reach the
+  // broadcasts below. Nobody can open one, and the sidebar hides them from every
+  // list, so the frames are pure noise: a Fold reindex burst sent four
+  // sessions.changed per call to every connected socket. Suppress at the fan-out
+  // rather than the emitter, so in-process consumers keep their events.
+  //
+  // The `aa` scope is the exception, and the reason this is not a bare prefix
+  // test. That is a chat the operator started from the chat UI, it IS listed and
+  // opened, and its lifecycle belongs on the socket like any other chat's.
+  // Only the two session-EVENT fan-outs read this. The per-session message
+  // subscribers below are deliberately not gated, which is why an open
+  // passthrough chat has always rendered its own turns.
+  const isInternalPassthroughSessionKey = (sessionKey: string): boolean =>
+    sessionKey.startsWith(`agent:${FALLBACK_AGENT_ID}:`) && !isOperatorPassthroughSessionKey(sessionKey);
   const sessionMessageSubscribers = createSessionMessageSubscriberRegistry();
   const nodeSendEvent = (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => {
     const payload = safeParseJson(opts.payloadJSON ?? null);
@@ -1493,7 +1502,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
               : undefined,
         });
         const messageConnIds = sessionMessageSubscribers.get(sessionKey);
-        const sessionEventConnIds = isPassthroughSessionKey(sessionKey)
+        const sessionEventConnIds = isInternalPassthroughSessionKey(sessionKey)
           ? new Set<string>()
           : sessionEventSubscribers.getAll();
         if (messageConnIds.size === 0 && sessionEventConnIds.size === 0) {
@@ -1640,7 +1649,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
-        const connIds = isPassthroughSessionKey(event.sessionKey)
+        const connIds = isInternalPassthroughSessionKey(event.sessionKey)
           ? new Set<string>()
           : sessionEventSubscribers.getAll();
         if (connIds.size === 0) {
