@@ -864,6 +864,13 @@ export default function Dashboard() {
   // through handleAgentSelect rather than navigating means the switch is the
   // same one the agent picker performs, freeze and chat reset included.
   const passthroughIndex = agents.findIndex((a) => a.id === PASSTHROUGH_AGENT_ID);
+  // Where "Back to agentic" returns to: the agent they were on before trying
+  // passthrough, so the trip back is the trip they took. Falls back to the
+  // first real agent for a session that opened straight into passthrough.
+  const lastAgenticIndexRef = useRef<number | null>(null);
+  if (!isPassthrough && selectedIndex >= 0) lastAgenticIndexRef.current = selectedIndex;
+  const backToAgenticIndex = lastAgenticIndexRef.current
+    ?? agents.findIndex((a) => a.id !== PASSTHROUGH_AGENT_ID);
   // Attachments, voice messages, speak-back and calls all land as tool calls
   // the agent has to answer; passthrough has no tools and a sandboxed agent is
   // locked to the ones its sandbox block allows, never these.
@@ -1302,6 +1309,25 @@ export default function Dashboard() {
                         Talk straight to the model, with no agent around it: no
                         tools, no workspace, no memory of your other chats. Just
                         the model and what you type.
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                )}
+                {isPassthrough && backToAgenticIndex >= 0 && (
+                  <div className="pointer-events-none absolute -top-[50px] inset-x-0 mx-auto flex w-full max-w-[795px] justify-end px-3 pr-9">
+                    <Tooltip delayDuration={150}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => handleAgentSelect(backToAgenticIndex)}
+                          className="pointer-events-auto text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
+                        >
+                          Back to agentic
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="end" arrow className="max-w-64">
+                        Return to your agent, with its tools, workspace and
+                        memory of your other chats.
                       </TooltipContent>
                     </Tooltip>
                   </div>
