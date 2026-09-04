@@ -30,6 +30,7 @@ const engram = vi.hoisted(() => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 const foldRuntime = vi.hoisted(() => ({ runtimeForMemory: vi.fn(), pause: vi.fn(), usage: vi.fn(), reindex: vi.fn() }));
+const manage = vi.hoisted(() => ({ attachFoldToDiscoveredMemorySystems: vi.fn() }));
 
 vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/memory-systems.js")>()),
@@ -46,6 +47,10 @@ vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal)
 vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-runtime/service.js")>()),
   getFoldRuntimeService: () => foldRuntime,
+}));
+vi.mock("../../runtime/src/knowledge/memory-system-manage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/memory-system-manage.js")>()),
+  attachFoldToDiscoveredMemorySystems: manage.attachFoldToDiscoveredMemorySystems,
 }));
 vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
@@ -109,6 +114,7 @@ beforeEach(() => {
   for (const fn of Object.values(store)) fn.mockReset();
   for (const fn of Object.values(engram)) fn.mockReset();
   for (const fn of Object.values(foldRuntime)) fn.mockReset();
+  manage.attachFoldToDiscoveredMemorySystems.mockReset().mockResolvedValue([]);
   emitMemorySystemsUpdated.mockReset();
   store.getMemorySystem.mockReturnValue(null);
 });
@@ -217,6 +223,35 @@ describe("memory_systems writes announce themselves", () => {
       action: "scan",
       report: { registered: ["b"], skipped: [] },
     });
+    // A refresh of rows that already existed is not a discovery: Fold is not
+    // touched for it.
+    expect(manage.attachFoldToDiscoveredMemorySystems).not.toHaveBeenCalled();
+  });
+
+  it("scan attaches Fold to the Spaces it discovered and reports what each got", async () => {
+    // The Memories page's Rescan button and the rescan tool share the sweep;
+    // a Space the sweep discovered is invisible to context_search until it
+    // has a Fold project, so both callers attach one (#704's reading on mai:
+    // a recovered primary took saves and answered no searches).
+    store.scanForMemorySystems.mockReturnValue({ registered: ["b", "c"], discovered: ["c"], skipped: [] });
+    manage.attachFoldToDiscoveredMemorySystems.mockResolvedValue([
+      { slug: "c", fold_project: "c", fold_project_id: "fp-c", indexing: "reindex_queued" },
+    ]);
+    const res = await call("memory_systems.scan", { workspace_paths: ["/srv/w"] });
+    expect(manage.attachFoldToDiscoveredMemorySystems).toHaveBeenCalledWith(["c"]);
+    expect(res.ok).toBe(true);
+    expect(res.payload.report.fold_attached).toEqual([
+      { slug: "c", fold_project: "c", fold_project_id: "fp-c", indexing: "reindex_queued" },
+    ]);
+    // The announcement carries the sweep's own report and goes out after the
+    // attach, so a page refreshing on it reads the bound rows.
+    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("*", {
+      action: "scan",
+      report: { registered: ["b", "c"], discovered: ["c"], skipped: [] },
+    });
+    const attachOrder = manage.attachFoldToDiscoveredMemorySystems.mock.invocationCallOrder[0];
+    const emitOrder = emitMemorySystemsUpdated.mock.invocationCallOrder[0];
+    expect(attachOrder).toBeLessThan(emitOrder);
   });
 
   it("set_title and settings_set announce their own slug", async () => {

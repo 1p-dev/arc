@@ -407,7 +407,8 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // --- Scan (operator-triggered reconciliation; also runs on a schedule) ---
+  // --- Scan (operator-triggered reconciliation: the Memories page's Rescan
+  //     button; the `memory_system_rescan` tool is the other caller) ---
   "memory_systems.scan": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { workspace_paths?: string[] };
     const paths = Array.isArray(p.workspace_paths) ? p.workspace_paths.filter((x) => typeof x === "string") : [];
@@ -417,10 +418,19 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
     try {
       const report = scanForMemorySystems(paths);
+      // A Space this sweep discovered gets its Fold project, as from the tool
+      // and from create; without one it is invisible to context_search. Before
+      // the announcement, so the page refreshes onto the bound rows.
+      const discovered = Array.isArray(report.discovered) ? report.discovered : [];
+      const fold_attached = discovered.length
+        ? await (
+            await import("../../knowledge/memory-system-manage.js")
+          ).attachFoldToDiscoveredMemorySystems(discovered)
+        : [];
       if (report.registered.length > 0) {
         emitMemorySystemsUpdated("*", { action: "scan", report });
       }
-      respond(true, { ok: true, report });
+      respond(true, { ok: true, report: fold_attached.length ? { ...report, fold_attached } : report });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to scan for memory systems" });
     }

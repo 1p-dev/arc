@@ -744,6 +744,55 @@ export function createFoldRelocateTool() {
 }
 
 /**
+/** What attaching Fold to one Space a sweep discovered came to. */
+export type DiscoveredFoldAttachment = {
+  slug: string;
+  fold_project: string | null;
+  fold_project_id: string | null;
+  /** `ensureMemorySystemIndexed`'s verdict after the attach; null when no project came back. */
+  indexing: import("./fold-manager.js").MemorySystemIndexOutcome["status"] | null;
+  error?: string;
+};
+
+/**
+ * Attach a Fold project to each Space a sweep has just registered, so a
+ * discovered Space is searchable the way a created one is. A Space with no
+ * Fold project is invisible to context_search whatever its access says (the
+ * 2026-07-04 incident that made the attach mandatory on create), and the
+ * rescan was the one registration path that skipped it: a primary the rescan
+ * recovered for a re-forged agent took saves and answered no searches
+ * (mai, 2026-09-04, #704). The attach is the same idempotent one the attach
+ * tool runs; the index is queued, not polled, since a sweep may find several.
+ * Best-effort per Space and never throws: the registrations already happened.
+ * Nothing to say when Fold is not configured.
+ */
+export async function attachFoldToDiscoveredMemorySystems(slugs: string[]): Promise<DiscoveredFoldAttachment[]> {
+  if (slugs.length === 0) {
+    return [];
+  }
+  const { isFoldConfigured } = await import("./fold-client.js");
+  if (!isFoldConfigured()) {
+    return [];
+  }
+  const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
+  const out: DiscoveredFoldAttachment[] = [];
+  for (const slug of slugs) {
+    try {
+      const project = await attachFoldToMemorySystem(slug);
+      if (!project) {
+        out.push({ slug, fold_project: null, fold_project_id: null, indexing: null, error: "attach did not complete" });
+        continue;
+      }
+      const indexing = await ensureMemorySystemIndexed(slug, { poll: false });
+      out.push({ slug, fold_project: project.slug, fold_project_id: project.id, indexing: indexing.status });
+    } catch (e: any) {
+      out.push({ slug, fold_project: null, fold_project_id: null, indexing: null, error: e?.message ?? String(e) });
+    }
+  }
+  return out;
+}
+
+/**
  * memory_system_rescan — reconcile the registry from disk. The agent-tool
  * face of the same sweep the Memories UI "Rescan" button runs: re-derives
  * every registered system's title / summary / categories / audience from its
@@ -757,7 +806,7 @@ export function createMemorySystemRescanTool() {
     name: "memory_system_rescan",
     label: "Rescan Memory Systems",
     description:
-      "Reconcile the memory-system registry from disk. For every registered system (or just one, via slug) it re-reads the contracts at the CURRENT system_root and re-derives the cached title and purpose from README.md, the agent-search description from complete SUMMARY.md with a legacy README fallback, plus categories, audience and access. This is the same reconciliation used by the Memories page's Rescan button. Fold bindings and paths are untouched. Unless a slug is given it also sweeps every known workspace for Memory Spaces that exist on disk but have no registry row and registers them — shared Spaces under memories/, and an agent's primary at its own workspace's memory/ (reported in discovered_primaries with its owner). A primary home whose folder disagrees with the registry is reported in skipped_primaries rather than adopted, with the reason. It is cheap and idempotent: no files are written or re-indexed. Use after editing README.md or SUMMARY.md, after a maintenance pass that touched contracts, or to verify every Memory Space on disk has a registry row.",
+      "Reconcile the memory-system registry from disk. For every registered system (or just one, via slug) it re-reads the contracts at the CURRENT system_root and re-derives the cached title and purpose from README.md, the agent-search description from complete SUMMARY.md with a legacy README fallback, plus categories, audience and access. This is the same reconciliation used by the Memories page's Rescan button. Existing Fold bindings and paths are untouched. Unless a slug is given it also sweeps every known workspace for Memory Spaces that exist on disk but have no registry row and registers them — shared Spaces under memories/, and an agent's primary at its own workspace's memory/ (reported in discovered_primaries with its owner) — and attaches a Fold project to each Space it discovered so it is searchable (fold_attached[] says what each got; a Space without Fold is invisible to context_search). A primary home whose folder disagrees with the registry is reported in skipped_primaries rather than adopted, with the reason. It is cheap and idempotent: no files are written, and only a discovered Space is indexed. Use after editing README.md or SUMMARY.md, after a maintenance pass that touched contracts, or to verify every Memory Space on disk has a registry row.",
     parameters: {
       type: "object",
       properties: {
@@ -810,6 +859,7 @@ export function createMemorySystemRescanTool() {
         let skipped_duplicates: { slug: string; path: string; registered_root: string }[] = [];
         let discovered_primaries: { slug: string; owner_agent_id: string; path: string }[] = [];
         let skipped_primaries: { path: string; owner_agent_id: string | null; reason: string }[] = [];
+        let fold_attached: DiscoveredFoldAttachment[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
           const { getOrchestrationDb: getDb } = await import("../easy-db/orchestration-store.js");
@@ -831,12 +881,19 @@ export function createMemorySystemRescanTool() {
           for (const e of report.errors) {
             errors.push({ slug: e.path, reason: e.reason });
           }
+          // A discovered Space gets its Fold project here, as it would from
+          // create: registered but unbound, it takes saves and answers no
+          // searches. The scanner's own `discovered` is the authority for
+          // "had no row before this sweep"; `known` guards the same line.
+          fold_attached = await attachFoldToDiscoveredMemorySystems(report.discovered.filter((s) => !known.has(s)));
         }
 
         log("rescan", {
           scope: one ?? "all",
           refreshed: refreshed.length,
           discovered: discovered.length,
+          fold_attached: fold_attached.filter((f) => f.fold_project).length,
+          fold_attach_failed: fold_attached.filter((f) => f.error).length,
           primaries: discovered_primaries.length,
           duplicates: skipped_duplicates.length,
           unadopted_primaries: skipped_primaries.length,
@@ -848,6 +905,7 @@ export function createMemorySystemRescanTool() {
           titles_changed,
           discovered,
           ...(discovered_primaries.length ? { discovered_primaries } : {}),
+          ...(fold_attached.length ? { fold_attached } : {}),
           ...(skipped_v1_engrams.length ? { skipped_v1_engrams } : {}),
           ...(skipped_duplicates.length ? { skipped_duplicates } : {}),
           ...(skipped_primaries.length ? { skipped_primaries } : {}),
@@ -858,6 +916,18 @@ export function createMemorySystemRescanTool() {
             (discovered.length ? `; discovered + registered: ${discovered.join(", ")}` : "") +
             (discovered_primaries.length
               ? `; ${discovered_primaries.map((p) => `${p.slug} is ${p.owner_agent_id}'s primary`).join(", ")}`
+              : "") +
+            (fold_attached.some((f) => f.fold_project)
+              ? `; Fold attached to ${fold_attached
+                  .filter((f) => f.fold_project)
+                  .map((f) => `${f.slug} (${f.indexing})`)
+                  .join(", ")}`
+              : "") +
+            (fold_attached.some((f) => f.error)
+              ? `; Fold NOT attached to ${fold_attached
+                  .filter((f) => f.error)
+                  .map((f) => `${f.slug}: ${f.error}`)
+                  .join("; ")} — run memory_system_attach_fold for it`
               : "") +
             (skipped_duplicates.length
               ? `; ${skipped_duplicates.length} duplicate cop(y/ies) ignored (slug already live elsewhere — see skipped_duplicates[]; delete the orphan dir to silence this)`
