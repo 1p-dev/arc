@@ -392,7 +392,10 @@ export function ModelRoutingEditor({
                       value={entry.thinking ?? ""}
                       disabled={saving}
                       onChange={(e) => setLevel(e.target.value)}
-                      className={`h-7 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-brand-icon/40 ${
+                      // A fixed width, so every row's control is the same size
+                      // and the labels beside them line up down the list; sized
+                      // for the longest level the vocabulary has ("Extra high").
+                      className={`h-7 w-[104px] shrink-0 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-brand-icon/40 ${
                         levelUnsupported ? "border-amber-500/60" : "border-border"
                       }`}
                     >

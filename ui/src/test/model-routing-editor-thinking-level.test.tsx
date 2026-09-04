@@ -80,6 +80,26 @@ describe("ModelRoutingEditor thinking level per entry", () => {
     expect(screen.getByText(/runs at/)).toBeInTheDocument();
   });
 
+  it("gives every row's control the same width, so the rows line up", () => {
+    // The selects are sized to their own text otherwise, which leaves the
+    // labels beside them ragged down a chain (operator, 2026-09-04).
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5[medium]", "openai-codex/gpt-5.6-terra", "anthropic/claude-fable-5[off]"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+      />,
+    );
+    const widths = new Set(
+      screen.getAllByRole("combobox").map((select) => {
+        const width = Array.from(select.classList).find((name) => name.startsWith("w-"));
+        if (!width) throw new Error("the level control has no width class");
+        return width;
+      }),
+    );
+    expect(widths.size).toBe(1);
+  });
+
   it("names the control, so an off level is not read as the model being switched off", () => {
     // The availability chip on the same row uses the word "Off" for the
     // operator switching a model off; the level control must not present a
