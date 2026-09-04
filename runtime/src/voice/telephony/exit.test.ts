@@ -65,7 +65,9 @@ function deps(overrides: Partial<TelephonyExitDeps> = {}): TelephonyExitDeps {
     endVoiceSession: vi.fn((lookup) => session({ callId: lookup.callId ?? "vapi-1" })),
     recordVoiceCallEnded: vi.fn(),
     endCallRecord: vi.fn(() => true),
-    getVoiceSession: vi.fn(() => undefined),
+    // The call stays registered while the provider is asked; a registry that
+    // answers nothing would read as "ended elsewhere" and stop the protocol.
+    getVoiceSession: vi.fn(() => session()),
     ...overrides,
   };
 }

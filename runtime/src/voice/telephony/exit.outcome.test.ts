@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceSessionRecord } from "../sessions.js";
 import type { PhoneLineControlOutcome } from "./control.js";
 import {
@@ -58,6 +58,8 @@ function deps(control: { ok: boolean; status?: number; response?: string; error?
       },
       endCallRecord: () => undefined,
       findOpenCall: () => undefined,
+      // The call stays registered while the provider is asked.
+      getVoiceSession: () => session(),
     } as never,
   };
 }
@@ -113,15 +115,18 @@ const NOT_ACTIVE: PhoneLineControlOutcome = {
 const ACCEPTED: PhoneLineControlOutcome = { ok: true, status: 200, response: '{"status":"ok"}' };
 const SAY_AND_END = { type: "say", content: "{{message}}", endCallAfterSpoken: true };
 
+type ScriptedAnswer = PhoneLineControlOutcome | (() => Promise<PhoneLineControlOutcome>);
+
 function scripted(
-  outcomes: PhoneLineControlOutcome[],
-  options: { actions?: Record<string, unknown>; live?: VoiceSessionRecord } = {},
+  outcomes: ScriptedAnswer[],
+  options: { actions?: Record<string, unknown>; live?: VoiceSessionRecord | undefined } = {},
 ) {
   const recorded: unknown[] = [];
   const posts: Array<{ action: string; vars: Record<string, unknown> }> = [];
   const runPhoneLineControl = vi.fn(async (params: { action: string; vars: Record<string, unknown> }) => {
     posts.push({ action: params.action, vars: params.vars });
-    return outcomes[Math.min(posts.length - 1, outcomes.length - 1)];
+    const answer = outcomes[Math.min(posts.length - 1, outcomes.length - 1)];
+    return typeof answer === "function" ? await answer() : answer;
   });
   return {
     recorded,
@@ -135,7 +140,8 @@ function scripted(
         },
       }),
       runPhoneLineControl,
-      getVoiceSession: () => options.live,
+      // The call stays registered while the provider is asked; `live` is what the registry answers.
+      getVoiceSession: () => ("live" in options ? options.live : session()),
       endVoiceSession: () => session(),
       recordVoiceCallEnded: (_ended: unknown, recordOptions: unknown) => {
         recorded.push(recordOptions);
@@ -145,8 +151,18 @@ function scripted(
   };
 }
 
-const hangUp = (deps: never, providerEndWaitMs: number) =>
-  endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps, providerEndWaitMs });
+const hangUp = (deps: never, providerEndWaitMs?: number) =>
+  endTelephonyCall({
+    session: session(),
+    reason: "hangup",
+    askProvider: true,
+    deps,
+    ...(providerEndWaitMs === undefined ? {} : { providerEndWaitMs }),
+  });
+
+/** A provider that answers `outcome` only after `ms`, the way Vapi answered mai. */
+const after = (ms: number, outcome: PhoneLineControlOutcome) => (): Promise<PhoneLineControlOutcome> =>
+  new Promise((resolve) => setTimeout(() => resolve(outcome), ms));
 
 describe("ending a telephone call after our own [hangup]: the end protocol", () => {
   it("takes a refused end as nothing on its own, and the provider's end-of-call event within the window as the agent's hang-up", async () => {
@@ -234,5 +250,84 @@ describe("ending a telephone call after our own [hangup]: the end protocol", () 
 
   it("answers false to an event nobody is waiting for, so the webhook ends the call itself", () => {
     expect(notifyProviderEndedCall("call-nobody", { kind: "end-of-call-report" })).toBe(false);
+  });
+});
+
+describe("the end protocol at mai's own timings (call 01a06b6a, 09:56)", () => {
+  // The goodbye at +0; our end answered 400 at +2 s; Vapi's end-of-call
+  // report at +6.3 s, which a five-second window let arrive to nobody: the
+  // consumer ended the session itself and the exit went on to retry and to
+  // post the terminator at a dead call. The default window now covers it,
+  // and the exit stops at the first sign of the end whoever sees it.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("one end, the report at 6.3 s inside the default window, no retry, no terminator, agent-hung-up", async () => {
+    vi.useFakeTimers();
+    const { deps: d, posts, recorded } = scripted([after(2_000, NOT_ACTIVE)]);
+    const pending = hangUp(d);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(posts.map((post) => post.action)).toEqual(["end"]);
+    await vi.advanceTimersByTimeAsync(4_300);
+    expect(
+      notifyProviderEndedCall("call-1", { kind: "end-of-call-report", reason: "assistant-said-end-call-phrase" }),
+    ).toBe(true);
+    const result = await pending;
+    expect(result).toMatchObject({
+      ended: true,
+      providerEnd: "confirmed",
+      providerReason: "assistant-said-end-call-phrase",
+    });
+    expect(posts.map((post) => post.action)).toEqual(["end"]);
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("the report never arriving: the retry, the terminator, both windows, then the refusal", async () => {
+    vi.useFakeTimers();
+    const { deps: d, posts, recorded } = scripted([after(2_000, NOT_ACTIVE)]);
+    const pending = hangUp(d);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(posts.map((post) => post.action)).toEqual(["end", "end", "say-and-end"]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const result = await pending;
+    expect(result).toMatchObject({ ended: true, providerEnd: "refused" });
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_REFUSED }]);
+  });
+
+  it("the report landing while the retry is in flight still concludes the exit, with no terminator", async () => {
+    vi.useFakeTimers();
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE, after(2_000, NOT_ACTIVE)]);
+    const pending = hangUp(d);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(posts.map((post) => post.action)).toEqual(["end", "end"]);
+    // The consumer sees the end first, between the exit's steps.
+    expect(notifyProviderEndedCall("call-1", { kind: "end-of-call-report" })).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const result = await pending;
+    expect(result).toMatchObject({ ended: true, providerEnd: "confirmed" });
+    expect(posts.map((post) => post.action)).toEqual(["end", "end"]);
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("stops as soon as the call is gone from the registry, whoever ended it", async () => {
+    let answered = 0;
+    const {
+      deps: d,
+      posts,
+      recorded,
+    } = scripted([NOT_ACTIVE], {
+      live: undefined,
+    });
+    // The first post finds the call live; after the refused end it is gone.
+    (d as unknown as { getVoiceSession: () => VoiceSessionRecord | undefined }).getVoiceSession = () =>
+      answered++ === 0 ? session() : undefined;
+    const result = await hangUp(d, 10);
+    expect(result).toMatchObject({ ended: true, providerEnd: "confirmed" });
+    expect(posts.map((post) => post.action)).toEqual(["end"]);
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
   });
 });

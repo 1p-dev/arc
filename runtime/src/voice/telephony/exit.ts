@@ -48,8 +48,13 @@ export type TelephonyEndReason = "webhook" | "hangup" | "idle" | "operator" | "s
 export const TELEPHONY_OUTCOME_PROVIDER_REFUSED = "provider-refused-hangup";
 /** How much of the provider's answer a control failure keeps in the journal. */
 const CONTROL_FAILURE_BODY_CHARS = 300;
-/** How long the exit waits for the provider's end-of-call event before its next step. */
-export const PROVIDER_END_CONFIRMATION_MS = 5_000;
+/**
+ * How long the exit waits for the provider's end-of-call event before its
+ * next step. Vapi's report reached mai 6.3 s after the goodbye (call
+ * 01a06b6a, 09:56); five seconds let it arrive to nobody, and the exit went
+ * on to retry and to post the terminator at a dead call.
+ */
+export const PROVIDER_END_CONFIRMATION_MS = 15_000;
 /** What the terminator speaks; the provider ends the call after it. */
 export const TERMINATOR_MESSAGE = "Goodbye.";
 
@@ -110,41 +115,53 @@ export type TelephonyExitResult = {
 /** What the webhook consumer hands an exit waiting for the provider's end-of-call event. */
 export type ProviderEndSignal = { kind?: string; reason?: string };
 
-const pendingProviderEnds = new Map<string, (signal: ProviderEndSignal) => void>();
+/**
+ * An exit in the middle of asking the provider to end. The entry lives for
+ * the whole protocol, not only while a wait is open, so an event that lands
+ * between two steps (mai, call 01a06b6a: the report arrived 1.3 s after the
+ * first window closed, while the retry was in flight) still reaches it.
+ */
+type PendingProviderEnd = {
+  signal?: ProviderEndSignal;
+  waiter?: (signal: ProviderEndSignal) => void;
+};
+
+const pendingProviderEnds = new Map<string, PendingProviderEnd>();
 
 /**
- * The webhook consumer's side of the wait. When an exit is waiting for this
- * call's end-of-call event, the event is handed to it and the answer is
- * true: the waiter ends the call with its own reason, and the consumer ends
- * nothing itself. False when nobody is waiting.
+ * The webhook consumer's side. When an exit is asking the provider to end
+ * this call, the event is handed to it and the answer is true: that exit
+ * concludes "the provider ended it" at its next step and ends the call with
+ * its own reason, and the consumer ends nothing itself. False when no exit
+ * is asking, and the consumer ends the call as it always did. One
+ * conclusion, whichever side sees the end first.
  */
 export function notifyProviderEndedCall(callId: string, signal: ProviderEndSignal = {}): boolean {
-  const waiter = pendingProviderEnds.get(callId);
-  if (!waiter) {
+  const pending = pendingProviderEnds.get(callId);
+  if (!pending) {
     return false;
   }
-  pendingProviderEnds.delete(callId);
-  waiter(signal);
+  pending.signal = signal;
+  const waiter = pending.waiter;
+  pending.waiter = undefined;
+  waiter?.(signal);
   return true;
 }
 
-function waitForProviderEnd(callId: string, ms: number): Promise<ProviderEndSignal | undefined> {
+function waitForProviderEnd(pending: PendingProviderEnd, ms: number): Promise<ProviderEndSignal | undefined> {
+  if (pending.signal) {
+    return Promise.resolve(pending.signal);
+  }
   return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = (signal: ProviderEndSignal) => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      resolve(signal);
-    };
-    timer = setTimeout(() => {
-      if (pendingProviderEnds.get(callId) === settle) {
-        pendingProviderEnds.delete(callId);
-      }
+    const timer = setTimeout(() => {
+      pending.waiter = undefined;
       resolve(undefined);
     }, ms);
     timer.unref?.();
-    pendingProviderEnds.set(callId, settle);
+    pending.waiter = (signal) => {
+      clearTimeout(timer);
+      resolve(signal);
+    };
   });
 }
 
@@ -178,57 +195,83 @@ async function askProviderToEnd(params: {
     ...params.control,
     headers: await resolveVaultRefsInHeaders(params.lineId, params.control.headers),
   };
+  const pending: PendingProviderEnd = {};
+  pendingProviderEnds.set(callId, pending);
+  let provider: PhoneLineControlOutcome = { ok: false, error: "The provider was not asked." };
   const post = async (action: PhoneLineControlAction, message?: string): Promise<PhoneLineControlOutcome> => {
     // The freshest control URL the registry holds, not the one captured when
     // the hang-up was scheduled: every turn refreshes it from the request.
     const live = deps.getVoiceSession({ callId }) ?? session;
     const controlUrl = typeof live.metadata?.controlUrl === "string" ? live.metadata.controlUrl : undefined;
-    const outcome = await deps.runPhoneLineControl({
+    provider = await deps.runPhoneLineControl({
       recipe,
       action,
       vars: { callId, ...(controlUrl ? { controlUrl } : {}), ...(message ? { message } : {}) },
     });
-    if (!outcome.ok) {
-      log.warn(`telephone call ${callId}: provider ${action} failed (${describeFailure(outcome)})`);
+    if (!provider.ok) {
+      log.warn(`telephone call ${callId}: provider ${action} failed (${describeFailure(provider)})`);
     }
-    return outcome;
+    return provider;
   };
-  const confirmed = (signal: ProviderEndSignal, after: string): ProviderEndSettlement => {
-    log.info(
-      `telephone call ${callId}: provider ended it first (${signal.kind ?? "end-of-call"}` +
-        `${signal.reason ? `, ${signal.reason}` : ""}) within ${waitMs} ms of ${after}`,
-    );
-    return { provider, end: "confirmed", ...(signal.reason ? { reason: signal.reason } : {}) };
+  /**
+   * Has the end been observed by someone else meanwhile: the provider's
+   * event handed over by the webhook consumer, or the call gone from the
+   * registry (another trigger ended it)? Then this exit concludes and stops.
+   */
+  const concluded = (step: string): ProviderEndSettlement | undefined => {
+    if (pending.signal) {
+      const signal = pending.signal;
+      log.info(
+        `telephone call ${callId}: provider ended it first (${signal.kind ?? "end-of-call"}` +
+          `${signal.reason ? `, ${signal.reason}` : ""}), seen ${step}`,
+      );
+      return { provider, end: "confirmed", ...(signal.reason ? { reason: signal.reason } : {}) };
+    }
+    if (!deps.getVoiceSession({ callId })) {
+      log.info(`telephone call ${callId}: the call was ended elsewhere ${step}; nothing more is asked of the provider`);
+      return { provider, end: "confirmed" };
+    }
+    return undefined;
   };
 
-  let provider = await post("end");
-  if (provider.ok) {
-    return { provider, end: "accepted" };
-  }
-  let signal = await waitForProviderEnd(callId, waitMs);
-  if (signal) {
-    return confirmed(signal, "the refused end");
-  }
-  provider = await post("end");
-  if (provider.ok) {
-    return { provider, end: "accepted-on-retry" };
-  }
-  if (recipe.actions["say-and-end"] === undefined) {
-    log.warn(`telephone call ${callId}: the recipe has no say-and-end action, so the terminator cannot be posted`);
+  try {
+    if ((await post("end")).ok) {
+      return { provider, end: "accepted" };
+    }
+    await waitForProviderEnd(pending, waitMs);
+    let done = concluded("within the window after the refused end");
+    if (done) {
+      return done;
+    }
+    if ((await post("end")).ok) {
+      return { provider, end: "accepted-on-retry" };
+    }
+    done = concluded("while the end was retried");
+    if (done) {
+      return done;
+    }
+    if (recipe.actions["say-and-end"] === undefined) {
+      log.warn(`telephone call ${callId}: the recipe has no say-and-end action, so the terminator cannot be posted`);
+      return { provider, end: "refused" };
+    }
+    const terminator = await post("say-and-end", TERMINATOR_MESSAGE);
+    await waitForProviderEnd(pending, waitMs);
+    done = concluded("after the terminator");
+    if (done) {
+      return done;
+    }
+    if (terminator.ok) {
+      log.warn(
+        `telephone call ${callId}: the terminator was accepted and no end-of-call event arrived within ${waitMs} ms; taking the acceptance`,
+      );
+      return { provider, end: "terminator" };
+    }
     return { provider, end: "refused" };
+  } finally {
+    if (pendingProviderEnds.get(callId) === pending) {
+      pendingProviderEnds.delete(callId);
+    }
   }
-  provider = await post("say-and-end", TERMINATOR_MESSAGE);
-  signal = await waitForProviderEnd(callId, waitMs);
-  if (signal) {
-    return confirmed(signal, "the terminator");
-  }
-  if (provider.ok) {
-    log.warn(
-      `telephone call ${callId}: the terminator was accepted and no end-of-call event arrived within ${waitMs} ms; taking the acceptance`,
-    );
-    return { provider, end: "terminator" };
-  }
-  return { provider, end: "refused" };
 }
 
 /**
