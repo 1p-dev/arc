@@ -1,6 +1,6 @@
 ---
 name: ui-phone-lines
-description: "The Phone lines page (/admin/phone-lines, under Connections): every telephone line the agents answer and call from, with its provider and agent, its numbers, where callers' words go, the model and webhook URLs to copy into the provider, Test, Edit and Remove; and the recent calls with how each ended, a link into its chat and Hang up on a live one. The phone-lines skill holds the contract, the phone_line tool and the provider recipe; registering a line is the assistant's job."
+description: "The Phone lines page (/admin/phone-lines, under Communications): every telephone line the agents answer and call from, with its provider and agent, its numbers, where callers' words go, the model and webhook URLs to copy into the provider, Test, Edit and Remove; and the recent calls with how each ended, a link into its chat and Hang up on a live one. The phone-lines skill holds the contract, the phone_line tool and the provider recipe; registering a line is the assistant's job."
 parent: ui-admin
 metadata:
   easy:
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Phone lines (/admin/phone-lines)
 
-In the sidebar: Admin → Connections → Phone lines, between Communications and Webhooks. Two blocks, **Lines** above and **Calls** below. Registering a line has no form on the page: the operator asks you, and the `phone-lines` skill walks you through the `phone_line` tool's `register` action with the provider account and the number. Talk about "your phone line" and "callers", not keys, sessions or recipes, unless the operator goes technical.
+In the sidebar: Admin → Communications → Phone lines, between Messaging and Webhooks. Two blocks, **Lines** above and **Calls** below. Registering a line has no form on the page: the operator asks you, and the `phone-lines` skill walks you through the `phone_line` tool's `register` action with the provider account and the number. Talk about "your phone line" and "callers", not keys, sessions or recipes, unless the operator goes technical.
 
 ## Lines
 
@@ -47,9 +47,9 @@ Empty: "No calls yet". There is no tool that lists calls; the page and each call
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Communications](/admin/channels)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Messaging](/admin/channels)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Communications, the messaging and email connections -- `/admin/channels`
+- Messaging, the messaging and email connections -- `/admin/channels`
 - Vault, where a line's key and webhook secret live as items -- `/admin/vault/items`
 - Alerts, how the platform reaches the operator -- `/admin/alerts`
 

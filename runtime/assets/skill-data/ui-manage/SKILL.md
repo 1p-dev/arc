@@ -33,6 +33,6 @@ Automations sits above Manage as its own expander:
 | Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown Library and Runs in the persisted global project scope; Providers and Configs stay shared and scope-free |
 | Jobs (`/jobs`) | the `ui-jobs` skill | job list and job detail |
 
-**Moved to Admin.** Vault, Fold, Engram, LLM Endpoints, Communications, Webhooks, Alerts, Resources, Observe, Skills, Usage, Devices and Backups all live under `/admin/*` now. Their old `/manage/*` and bare paths still redirect, but route the operator with the `ui-admin` skill and the new paths.
+**Moved to Admin.** Vault, Fold, Engram, LLM Endpoints, Messaging, Webhooks, Alerts, Resources, Observe, Skills, Usage, Devices and Backups all live under `/admin/*` now. Their old `/manage/*` and bare paths still redirect, but route the operator with the `ui-admin` skill and the new paths.
 
 Standing rule from the `ui-assistant` skill: the operator can see the page. Don't open by reciting the rows on screen -- answer the question, act with your tools, and name only what the page is not currently showing.
