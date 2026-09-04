@@ -608,9 +608,15 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
     expect(classifyFailoverReasonFromHttpStatus(429, undefined)).toBe("rate_limit");
   });
 
-  it("treats OpenRouter's model-scoped HTTP 404 as model_not_found", () => {
+  it("treats every HTTP 404 as model_not_found, whatever the body says", () => {
     expect(classifyFailoverReasonFromHttpStatus(404, OPENROUTER_NO_ENDPOINTS_MESSAGE)).toBe("model_not_found");
-    expect(classifyFailoverReasonFromHttpStatus(404, "Route not found")).toBeNull();
+    // Was pinned `null` until #686. A 404 on a completion request IS the
+    // verdict, and the alternative is `unknown`, which benches the account for
+    // a per-model fault -- openai-codex's bare `Not Found` did exactly that
+    // The body predicate itself is unchanged: a body that
+    // names no missing model is still not a model-naming body.
+    expect(classifyFailoverReasonFromHttpStatus(404, "Route not found")).toBe("model_not_found");
+    expect(isModelNotFoundErrorMessage("Route not found")).toBe(false);
   });
 });
 

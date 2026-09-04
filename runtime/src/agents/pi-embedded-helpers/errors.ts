@@ -593,7 +593,14 @@ export function classifyFailoverReasonFromHttpStatus(
     }
     return "rate_limit";
   }
-  if (status === 404 && message && isModelNotFoundErrorMessage(message)) {
+  if (status === 404) {
+    // A 404 on a completion request IS the verdict: this provider does not have
+    // this model on this account. It used to require the body to re-state that
+    // in words, so openai-codex's bare `Not Found` fell through to `unknown` --
+    // which benches the account (canon reason policy) and skips the route
+    // quarantine, turning a per-model 404 into a provider-wide outage
+    // (#686). `model_not_found` benches nothing and moves the
+    // walk on, which is the right answer whatever the body says.
     return "model_not_found";
   }
   if (status === 401 || status === 403) {
@@ -1083,6 +1090,29 @@ function isCliSessionExpiredErrorMessage(raw: string): boolean {
   );
 }
 
+/**
+ * The HTTP not-found reason phrase and nothing else, with or without the status
+ * numeral in front of it: `Not Found`, `404 Not Found`, `HTTP 404: Not Found`.
+ *
+ * Deliberately anchored at both ends. A body that says "session not found" or
+ * "no endpoints found for X" is a different verdict and keeps its own class;
+ * this matches only the case where the provider told us nothing but the phrase.
+ */
+const BARE_NOT_FOUND_RE = /^(?:http\s*(?:\/\s*[\d.]+)?\s*)?(?:\d{3}\s*[:\-–]?\s*)?not[ _-]?found[.!]?$/i;
+
+/**
+ * A dispatch refusal whose whole body is the HTTP not-found phrase.
+ *
+ * openai-codex answers exactly this for a model the connected account does not
+ * have (#686: `error=Not Found rawError=Not Found`). It is a
+ * MODEL verdict, so it must not fall through to `unknown`, whose reason policy
+ * benches the account -- the same fault the xAI region-403 fix corrected on
+ * 2026-07-10, one status code over.
+ */
+export function isBareNotFoundErrorMessage(raw: string): boolean {
+  return Boolean(raw) && BARE_NOT_FOUND_RE.test(raw.trim());
+}
+
 const NO_USABLE_ACCOUNT_RE = /\bno available auth profile for\b/i;
 
 /** The runner's own "no usable account for this provider" sentence. */
@@ -1101,6 +1131,12 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
     return "session_expired";
   }
   if (isModelNotFoundErrorMessage(raw)) {
+    return "model_not_found";
+  }
+  // The provider said only "Not Found". Below the session/conversation rung, so
+  // "session not found" keeps its own class, and above every rung that could
+  // read the bare phrase as something else.
+  if (isBareNotFoundErrorMessage(raw)) {
     return "model_not_found";
   }
   const reasonFrom402Text = classifyFailoverReasonFrom402Text(raw);
