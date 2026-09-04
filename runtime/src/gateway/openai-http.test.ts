@@ -1676,7 +1676,7 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       projectId: "project-e2e",
       provider: "vapi",
       numbers: ["+442079460000"],
-      operatorNumbers: ["+447700900000"],
+      operatorNumbers: ["+447400123456"],
       control: { url: "{{controlUrl}}", actions: { end: { type: "end-call" } } },
     });
     lineId = receipt.line.lineId;
@@ -1825,7 +1825,7 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     const run = scriptRun(() => ({ deltas: ["[[e:say]]Hello.[[/e:say]]"] }));
     const res = await postChatCompletions(
       enabledPort,
-      { ...vapiBody(callId, "+447700900000", ["It is me."]), stream: true },
+      { ...vapiBody(callId, "+447400123456", ["It is me."]), stream: true },
       { authorization: `Bearer ${lineKey}` },
     );
     expect(res.status).toBe(200);
@@ -1840,7 +1840,7 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       agentCommand.mockClear();
       const refused = await postChatCompletions(
         enabledPort,
-        vapiBody(`vapi-${Date.now()}-c`, "+447700900000", ["Hello again."]),
+        vapiBody(`vapi-${Date.now()}-c`, "+447400123456", ["Hello again."]),
         { authorization: `Bearer ${lineKey}` },
       );
       expect(refused.status).toBe(409);

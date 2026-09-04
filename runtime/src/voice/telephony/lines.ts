@@ -32,6 +32,7 @@ import {
   REREGISTER_MESSAGE,
   updatePhoneLineSettings,
 } from "./line-store.js";
+import { PHONE_NUMBER_FORM, toE164 } from "./phone-number.js";
 import { deletePhoneLineSecrets, mintPhoneLineSecret, type MintedPhoneLineSecret } from "./secrets.js";
 import { handlePhoneLineWebhook } from "./webhook.js";
 
@@ -73,21 +74,31 @@ export function phoneLineUrls(lineId: string): { modelUrl: string; webhookUrl: s
   return { modelUrl: `${base}/v1`, webhookUrl: `${base}/webhooks/${lineId}` };
 }
 
+/** Every stored number is E.164 (phone-number.ts), so a provider's caller ID compares with it as typed nowhere. */
 function cleanNumbers(value: unknown, label: string): string[] {
   if (value === undefined) {
     return [];
   }
   if (!Array.isArray(value)) {
-    throw new Error(`${label} must be a list of numbers.`);
+    throw new Error(`${label} must be a list of telephone numbers.`);
   }
   const numbers: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") {
-      throw new Error(`${label} must be a list of numbers.`);
+      throw new Error(`${label} must be a list of telephone numbers.`);
     }
     const trimmed = item.trim();
-    if (trimmed && !numbers.includes(trimmed)) {
-      numbers.push(trimmed);
+    if (!trimmed) {
+      continue;
+    }
+    const e164 = toE164(trimmed);
+    if (!e164) {
+      throw new Error(
+        `${label}: "${trimmed}" is not a telephone number in ${PHONE_NUMBER_FORM}. A number without its country code would never match a caller.`,
+      );
+    }
+    if (!numbers.includes(e164)) {
+      numbers.push(e164);
     }
   }
   return numbers;

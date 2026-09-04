@@ -22,7 +22,7 @@ const line: PhoneLineRecord = {
   provider: "vapi",
   mode: "brain",
   numbers: ["+442079460000"],
-  operatorNumbers: ["+447700900000"],
+  operatorNumbers: ["+447400123456"],
   apiKeyId: "ak_1",
   keyPrefix: "ek_",
   legacyPlaintextSecret: false,
@@ -40,7 +40,7 @@ function record(overrides: Partial<VoiceSessionRecord>): VoiceSessionRecord {
     transport: "telephony",
     startedAt: "",
     updatedAt: "",
-    metadata: { lineId: "line_1", direction: "inbound", from: "+447700900000", provider: "vapi" },
+    metadata: { lineId: "line_1", direction: "inbound", from: "+447400123456", provider: "vapi" },
     ...overrides,
   } as VoiceSessionRecord;
 }
@@ -89,7 +89,7 @@ function body(callId: string, controlUrl?: string) {
     call: {
       id: callId,
       type: "inboundPhoneCall",
-      customer: { number: "+447700900000" },
+      customer: { number: "+447400123456" },
       phoneNumber: { number: "+442079460000" },
       ...(controlUrl ? { monitor: { controlUrl } } : {}),
     },

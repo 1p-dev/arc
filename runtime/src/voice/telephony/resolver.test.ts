@@ -23,7 +23,7 @@ const line: PhoneLineRecord = {
   provider: "vapi",
   mode: "brain",
   numbers: ["+442079460000"],
-  operatorNumbers: ["+447700900000"],
+  operatorNumbers: ["+447400123456"],
   apiKeyId: "ak_1",
   keyPrefix: "ek_",
   legacyPlaintextSecret: false,
@@ -175,7 +175,7 @@ describe("resolveTelephonyTurn: first turn", () => {
     const d = deps();
     const plan = await resolveTelephonyTurn({
       line,
-      body: vapiBody({ call: { id: "vapi-2", type: "inboundPhoneCall", customer: { number: "+44 7700 900000" } } }),
+      body: vapiBody({ call: { id: "vapi-2", type: "inboundPhoneCall", customer: { number: "+44 7400 123456" } } }),
       deps: d,
     });
     expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:main");
@@ -191,7 +191,7 @@ describe("resolveTelephonyTurn: first turn", () => {
     });
     const plan = await resolveTelephonyTurn({
       line,
-      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447700900000" } } }),
+      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447400123456" } } }),
       deps: d,
     });
     expect(plan).toMatchObject({ kind: "refused", status: 409, code: "telephony_chat_busy" });
@@ -259,7 +259,7 @@ describe("resolveTelephonyTurn: first turn", () => {
     // non-owner sender.
     const operator = await resolveTelephonyTurn({
       line,
-      body: vapiBody({ call: { id: "vapi-op", type: "inboundPhoneCall", customer: { number: "+447700900000" } } }),
+      body: vapiBody({ call: { id: "vapi-op", type: "inboundPhoneCall", customer: { number: "+447400123456" } } }),
       deps: deps(),
     });
     expect(operator).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", senderIsOwner: true });

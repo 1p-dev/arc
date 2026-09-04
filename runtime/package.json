@@ -828,6 +828,7 @@
     "jiti": "^2.7.0",
     "json5": "^2.2.3",
     "jszip": "^3.10.1",
+    "libphonenumber-js": "^1.13.12",
     "linkedom": "^0.18.12",
     "long": "^5.3.2",
     "markdown-it": "^14.2.0",

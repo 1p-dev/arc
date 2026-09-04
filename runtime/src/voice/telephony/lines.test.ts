@@ -77,7 +77,7 @@ describe("registerPhoneLine", () => {
       provider: "vapi",
       name: "front desk",
       numbers: ["+442079460000", " +442079460000 "],
-      operatorNumbers: ["+447700900000"],
+      operatorNumbers: ["+447400123456"],
       control: vapiControl,
       flushToken: " <flush /> ",
     });
@@ -89,7 +89,7 @@ describe("registerPhoneLine", () => {
       provider: "vapi",
       mode: "brain",
       numbers: ["+442079460000"],
-      operatorNumbers: ["+447700900000"],
+      operatorNumbers: ["+447400123456"],
       control: vapiControl,
       flushToken: "<flush />",
     });
@@ -129,6 +129,33 @@ describe("registerPhoneLine", () => {
       ownerTag: `phone-line:${line.lineId}`,
     });
     expect(listRegisteredCallbacks()).toEqual([phoneLineWebhookCallbackId(line.lineId)]);
+  });
+
+  it("stores every number as E.164, whichever form it was typed in, and refuses one without its country code", async () => {
+    // Operator steer, 2026-09-04: "00442079460123" never matched the provider's
+    // "+442079460123", and with operator numbers granting the chat's authority
+    // a form that cannot match silently downgrades the operator.
+    const receipt = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-1",
+      provider: "vapi",
+      numbers: ["00442079460123", "+442079460123"],
+      operatorNumbers: ["(+44) 7400-123456", "0044 7400 123456", "+447400123457"],
+    });
+    expect(receipt.line.numbers).toEqual(["+442079460123"]);
+    expect(receipt.line.operatorNumbers).toEqual(["+447400123456", "+447400123457"]);
+    expect(getPhoneLine(receipt.line.lineId)?.operatorNumbers).toEqual(["+447400123456", "+447400123457"]);
+    expect(updatePhoneLine({ lineId: receipt.line.lineId, numbers: ["+442079460123"] }).changed).toEqual([]);
+
+    await expect(
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", operatorNumbers: ["79460123"] }),
+    ).rejects.toThrow(/operatorNumbers: "79460123" is not a telephone number in international form/);
+    expect(() => updatePhoneLine({ lineId: receipt.line.lineId, numbers: ["07400 123456"] })).toThrow(
+      /numbers: "07400 123456" is not a telephone number/,
+    );
+    expect(getPhoneLine(receipt.line.lineId)?.numbers).toEqual(["+442079460123"]);
+    // The refused registration minted nothing.
+    expect(listApiKeys()).toHaveLength(1);
   });
 
   it("keeps provider an open string and defaults mode to brain, refusing any other mode", async () => {
@@ -275,7 +302,7 @@ describe("updatePhoneLine", () => {
       name: " desk ",
       mode: "brain",
       numbers: ["+442079460001", " +442079460001 "],
-      operatorNumbers: ["+447700900001"],
+      operatorNumbers: ["+447400123457"],
       control: newControl,
       flushToken: " <flush /> ",
     });
@@ -288,7 +315,7 @@ describe("updatePhoneLine", () => {
       mode: "brain",
       name: "desk",
       numbers: ["+442079460001"],
-      operatorNumbers: ["+447700900001"],
+      operatorNumbers: ["+447400123457"],
       control: newControl,
       flushToken: "<flush />",
       apiKeyId: before.apiKeyId,

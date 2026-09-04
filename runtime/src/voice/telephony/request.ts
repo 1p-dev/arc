@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import type { TelephonyCallDirection } from "./entries.js";
+import { samePhoneNumber } from "./phone-number.js";
 
 // The paths below were confirmed on mai on 2026-09-03 (planning/voice/
 // telephony-bridge-log.md, Lane A step 8): one inbound call of nine turns and
@@ -173,15 +174,12 @@ export function callerUtteranceIdempotencyKey(callId: string, userMessageCount: 
   return `caller:${callId}:${userMessageCount}:${digest}`;
 }
 
-/** Numbers compare without the spacing and punctuation providers and people add. */
-export function normalizePhoneNumber(value: string): string {
-  return value.replace(/[\s().-]/g, "");
-}
-
+/**
+ * Is the caller one of the line's operator numbers? Both sides compare as
+ * E.164 (phone-number.ts): the provider's "+442079460123" and a stored
+ * "00442079460123" are one number, and a number without its country code
+ * matches nothing, on either side.
+ */
 export function isOperatorNumber(candidate: string | undefined, operatorNumbers: string[]): boolean {
-  if (!candidate) {
-    return false;
-  }
-  const normalized = normalizePhoneNumber(candidate);
-  return normalized.length > 0 && operatorNumbers.some((number) => normalizePhoneNumber(number) === normalized);
+  return operatorNumbers.some((number) => samePhoneNumber(candidate, number));
 }

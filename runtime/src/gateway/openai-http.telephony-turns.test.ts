@@ -59,7 +59,7 @@ beforeAll(async () => {
     projectId: "project-turns",
     provider: "vapi",
     numbers: ["+442079460001"],
-    operatorNumbers: ["+447700900000"],
+    operatorNumbers: ["+447400123456"],
   });
   lineKey = (await readPhoneLineSecret(receipt.line.lineId, receipt.line.keyVaultItemId))!;
 });
