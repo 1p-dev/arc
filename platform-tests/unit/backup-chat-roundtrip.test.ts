@@ -33,6 +33,7 @@ import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
 import { deleteChats, getChat } from "../../runtime/src/chat-catalog/store.js";
 import { trashChatMoveTree } from "../../runtime/src/trash/chat-trash.js";
+import { getTrashItem } from "../../runtime/src/trash/store.js";
 import { restoreChatSession } from "../../runtime/src/sessions/session-restore.js";
 import { resolveSessionTranscriptPath } from "../../runtime/src/config/sessions/paths.js";
 import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
@@ -553,6 +554,43 @@ describe("chat export and import", () => {
 
     // And the chat is still there to be dealt with, not silently half-hidden.
     expect(getChat(SESSION_KEY)?.sessionId).toBe(restored.sessionId);
+  });
+
+  it("leaves the Trash marker in place after a permanent transcript delete, by design", async () => {
+    // Permanent deletion is two phases and this is the first. `sessions.delete`
+    // with purgeTranscript removes the transcripts, deepest-first across a
+    // tree; the markers are what the SECOND phase consumes, and the tree purge
+    // removes them atomically once it has verified the whole tree. A marker
+    // surviving this call is therefore correct, not a leak -- removing it here
+    // would leave the tree purge with `trash_chat_snapshot_missing` and a
+    // half-purged tree with no proof left to finish from.
+    //
+    // Written down because it reads exactly like a leak from one key's point of
+    // view, and acting on that reading breaks the protocol. The live symptom
+    // that led here was different: a marker that legitimately survived phase
+    // one, on a key that had since adopted a NEW generation, which is the
+    // conflict `trash_generation_conflict` now reports.
+    const live = getChat(SESSION_KEY)!;
+    trashChatMoveTree(
+      SESSION_KEY,
+      [
+        {
+          key: SESSION_KEY,
+          parentKey: null,
+          parentRelation: null,
+          sessionId: live.sessionId,
+          agentId: AGENT_ID,
+          title: null,
+        },
+      ],
+      () => ({
+        activeKey: SESSION_KEY,
+        members: [{ key: SESSION_KEY, sessionId: live.sessionId, agentId: AGENT_ID, childKeys: [] }],
+      }),
+    );
+    nodeFs.rmSync(resolveSessionTranscriptPath(live.sessionId, AGENT_ID), { force: true });
+
+    expect(getTrashItem("chat", SESSION_KEY)).not.toBeNull();
   });
 
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {
