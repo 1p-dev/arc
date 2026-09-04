@@ -240,6 +240,10 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
 
         // Track bus handle for metrics callback
         let busHandle: NostrBusHandle | null = null;
+        // A subscription the relays close is the end of inbound for this account:
+        // the runner restarts on a rejection and its exit line carries the cause.
+        let failStart: ((error: Error) => void) | null = null;
+        let pendingFailure: Error | null = null;
 
         const authorizeSender = createPreCryptoDirectDmAuthorizer({
           resolveAccess: async (senderPubkey) => await resolveInboundAccess(senderPubkey, ""),
@@ -318,6 +322,13 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
           },
           onError: (error, context) => {
             ctx.log?.error?.(`[${account.accountId}] Nostr error (${context}): ${error.message}`);
+            if (context === "subscription") {
+              if (failStart) {
+                failStart(error);
+              } else {
+                pendingFailure = error;
+              }
+            }
           },
           onConnect: (relay) => {
             ctx.log?.debug?.(`[${account.accountId}] Connected to relay: ${relay}`);
@@ -353,15 +364,42 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
 
         ctx.log?.info(`[${account.accountId}] Nostr provider started, connected to ${account.relays.length} relay(s)`);
 
-        // Return cleanup function
-        return {
-          stop: () => {
-            bus.close();
-            activeBuses.delete(account.accountId);
-            metricsSnapshots.delete(account.accountId);
-            ctx.log?.info(`[${account.accountId}] Nostr provider stopped`);
-          },
+        // The runner reads a resolved startAccount as the channel exiting, so this
+        // stays pending until the account is stopped (abort) or the bus fails.
+        const stopBus = () => {
+          bus.close();
+          activeBuses.delete(account.accountId);
+          metricsSnapshots.delete(account.accountId);
+          ctx.log?.info(`[${account.accountId}] Nostr provider stopped`);
         };
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const finish = (error?: Error) => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            ctx.abortSignal.removeEventListener("abort", onAbort);
+            failStart = null;
+            stopBus();
+            if (error) {
+              reject(error);
+            } else {
+              resolve();
+            }
+          };
+          const onAbort = () => finish();
+          failStart = (error) => finish(error);
+          if (pendingFailure) {
+            finish(pendingFailure);
+            return;
+          }
+          if (ctx.abortSignal.aborted) {
+            finish();
+            return;
+          }
+          ctx.abortSignal.addEventListener("abort", onAbort, { once: true });
+        });
       },
     },
   },

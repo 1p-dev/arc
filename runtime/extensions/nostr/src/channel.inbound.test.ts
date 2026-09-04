@@ -88,13 +88,17 @@ describe("nostr inbound gateway path", () => {
     };
     mocks.startNostrBus.mockResolvedValueOnce(bus as never);
 
-    const cleanup = (await nostrPlugin.gateway!.startAccount!(
-      createStartAccountContext({
-        account: buildResolvedNostrAccount({
-          config: { dmPolicy: "pairing", allowFrom: [] },
-        }),
+    const controller = new AbortController();
+    const ctx = createStartAccountContext({
+      account: buildResolvedNostrAccount({
+        config: { dmPolicy: "pairing", allowFrom: [] },
       }),
-    )) as { stop: () => void };
+      abortSignal: controller.signal,
+    });
+    const started = nostrPlugin.gateway!.startAccount!(ctx);
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
 
     const options = mocks.startNostrBus.mock.calls[0]?.[0] as {
       authorizeSender: (params: { senderPubkey: string; reply: (text: string) => Promise<void> }) => Promise<string>;
@@ -110,7 +114,8 @@ describe("nostr inbound gateway path", () => {
     expect(sendPairingReply).toHaveBeenCalledTimes(1);
     expect(sendPairingReply.mock.calls[0]?.[0]).toContain("Pairing code:");
 
-    cleanup.stop();
+    controller.abort();
+    await started;
   });
 
   it("routes allowed DMs through the standard reply pipeline", async () => {
@@ -126,18 +131,22 @@ describe("nostr inbound gateway path", () => {
     };
     mocks.startNostrBus.mockResolvedValueOnce(bus as never);
 
-    const cleanup = (await nostrPlugin.gateway!.startAccount!(
-      createStartAccountContext({
-        account: buildResolvedNostrAccount({
-          publicKey: "bot-pubkey",
-          config: { dmPolicy: "allowlist", allowFrom: ["nostr:sender-pubkey"] },
-        }),
-        cfg: {
-          session: { store: { type: "jsonl" } },
-          commands: { useAccessGroups: true },
-        } as never,
+    const controller = new AbortController();
+    const ctx = createStartAccountContext({
+      account: buildResolvedNostrAccount({
+        publicKey: "bot-pubkey",
+        config: { dmPolicy: "allowlist", allowFrom: ["nostr:sender-pubkey"] },
       }),
-    )) as { stop: () => void };
+      cfg: {
+        session: { store: { type: "jsonl" } },
+        commands: { useAccessGroups: true },
+      } as never,
+      abortSignal: controller.signal,
+    });
+    const started = nostrPlugin.gateway!.startAccount!(ctx);
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
 
     const options = mocks.startNostrBus.mock.calls[0]?.[0] as {
       onMessage: (
@@ -164,6 +173,122 @@ describe("nostr inbound gateway path", () => {
     });
     expect(sendReply).toHaveBeenCalledWith("converted:|a|b|");
 
-    cleanup.stop();
+    controller.abort();
+    await started;
+  });
+});
+
+function createLifecycleBus() {
+  return {
+    sendDm: vi.fn(async () => {}),
+    close: vi.fn(),
+    getMetrics: vi.fn(() => ({ counters: {} })),
+    publishProfile: vi.fn(),
+    getProfileState: vi.fn(async () => null),
+  };
+}
+
+async function settleMicrotasks() {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+describe("nostr account lifecycle", () => {
+  // The channel runner (src/gateway/server-channels.ts) reads a resolved
+  // startAccount as the channel exiting: "channel stopped without reporting an
+  // error", ten auto-restarts, then the health monitor gives up (mai,
+  // 2026-09-04). So the start stays pending until the account is stopped, and a
+  // subscription the relays close ends it with the relay's reason.
+  afterEach(() => {
+    mocks.startNostrBus.mockReset();
+  });
+
+  it("stays running until the account is stopped, then closes the bus", async () => {
+    setNostrRuntime(createRuntimeHarness().runtime);
+    const bus = createLifecycleBus();
+    mocks.startNostrBus.mockResolvedValueOnce(bus as never);
+    const controller = new AbortController();
+    const ctx = createStartAccountContext({
+      account: buildResolvedNostrAccount(),
+      abortSignal: controller.signal,
+    });
+
+    let settled = false;
+    const started = nostrPlugin.gateway!.startAccount!(ctx).then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
+    await settleMicrotasks();
+    expect(settled).toBe(false);
+    expect(bus.close).not.toHaveBeenCalled();
+
+    controller.abort();
+    await started;
+    expect(bus.close).toHaveBeenCalledTimes(1);
+    expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider stopped"));
+  });
+
+  it("exits with the relay's reason when the subscription closes", async () => {
+    setNostrRuntime(createRuntimeHarness().runtime);
+    const bus = createLifecycleBus();
+    mocks.startNostrBus.mockResolvedValueOnce(bus as never);
+    const ctx = createStartAccountContext({ account: buildResolvedNostrAccount() });
+
+    const started = nostrPlugin.gateway!.startAccount!(ctx);
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
+    const options = mocks.startNostrBus.mock.calls[0]?.[0] as {
+      onError: (error: Error, context: string) => void;
+    };
+    options.onError(new Error("Subscription closed: bad req: provided filter is not an object"), "subscription");
+
+    await expect(started).rejects.toThrow("provided filter is not an object");
+    expect(bus.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("exits with the reason when the subscription closed while the bus was still starting", async () => {
+    setNostrRuntime(createRuntimeHarness().runtime);
+    const bus = createLifecycleBus();
+    mocks.startNostrBus.mockImplementationOnce(
+      async (options: { onError?: (error: Error, context: string) => void }) => {
+        options.onError?.(new Error("Subscription closed: connection failed"), "subscription");
+        return bus as never;
+      },
+    );
+    const ctx = createStartAccountContext({ account: buildResolvedNostrAccount() });
+
+    await expect(nostrPlugin.gateway!.startAccount!(ctx)).rejects.toThrow("connection failed");
+    expect(bus.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps running through a per-event error", async () => {
+    setNostrRuntime(createRuntimeHarness().runtime);
+    const bus = createLifecycleBus();
+    mocks.startNostrBus.mockResolvedValueOnce(bus as never);
+    const controller = new AbortController();
+    const ctx = createStartAccountContext({
+      account: buildResolvedNostrAccount(),
+      abortSignal: controller.signal,
+    });
+
+    let settled = false;
+    const started = nostrPlugin.gateway!.startAccount!(ctx).then(() => {
+      settled = true;
+    });
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
+    const options = mocks.startNostrBus.mock.calls[0]?.[0] as {
+      onError: (error: Error, context: string) => void;
+    };
+    options.onError(new Error("Invalid signature"), "event abc");
+    await settleMicrotasks();
+    expect(settled).toBe(false);
+    expect(bus.close).not.toHaveBeenCalled();
+
+    controller.abort();
+    await started;
   });
 });
