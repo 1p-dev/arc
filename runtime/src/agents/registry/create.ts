@@ -521,14 +521,18 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
 
         // --- g) Write config LAST (see writeConfigFile below) -- so everything
         // above (workspace, DB, sandbox) is in place before the agent goes live ---
-        // Route sandboxed agents through the `support` group so the initial
-        // tool config matches what the provisioning sweep will produce on
-        // subsequent boots. Previously we wrote `profile: "research"` + a
-        // hardcoded allow-list, and the sweep then inferred `worker` role
-        // and broadened tools to workspace_delete / job_* /
-        // task_* / oc_sessions_spawn -- catastrophic for a public-facing bot.
-        const { resolveTools } = await import("../tools/policy/agent-groups.js");
-        const sandboxToolConfig = resolveTools("support");
+        // Route sandboxed agents through the SAME resolver the provisioning
+        // sweep uses so the initial tool config matches what a later boot will
+        // produce. Previously we wrote `profile: "research"` + a hardcoded
+        // allow-list, and the sweep then inferred `worker` role and broadened
+        // tools to workspace_delete / job_* / task_* / oc_sessions_spawn --
+        // catastrophic for a public-facing bot. Then this called
+        // `resolveTools("support")` directly, which is the ceiling WITHOUT the
+        // jail union, so a fresh agent's exclusive allow held 14 names and none
+        // of `call_say` or `sandbox_*`: its own tools were stripped at
+        // construction and answered 404 until a restart's sweep rewrote them.
+        const { resolveSandboxAgentTools } = await import("../tools/policy/sandbox-agent-tools.js");
+        const sandboxToolConfig = resolveSandboxAgentTools(normalised);
         const agentEntry: Record<string, unknown> = {
           id: normalised,
           name,
