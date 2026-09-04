@@ -114,7 +114,9 @@ export function ProgressLine({
         // its spinner, leaving the stage 0px wide and the label clipped.
         // text-base: the same size as the reply's own text (operator ruling).
         "progress-line flex h-full w-full min-w-0 items-center gap-2 text-base text-muted-foreground",
-        dissolving && "progress-line--dissolve",
+        // Blur in on first appearance, blur out at the end; the steps in
+        // between only slide and fade.
+        dissolving ? "progress-line--dissolve" : "progress-line--appear",
         className,
       )}
       role="status"

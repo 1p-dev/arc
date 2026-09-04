@@ -74,6 +74,8 @@ describe("ProgressLine", () => {
     expect(line).toHaveAttribute("aria-live", "polite");
     expect(line.querySelector(".progress-line__spinner")).not.toBeNull();
     expect(shownLabel()).toBe("Thinking");
+    // The line as a whole blurs in once; the steps only slide and fade.
+    expect(line).toHaveClass("progress-line--appear");
     // The line is a flex child of the footer layer. Without w-full it shrinks
     // to its spinner and the stage is 0px wide, which clips every label
     // (measured in headless Chromium on 2026-09-04: stage 0px, then 578px).

@@ -1532,31 +1532,41 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   min-width: 0;
   will-change: transform, opacity;
 }
+/* Each step fades and slides: in from a row below with a small overshoot,
+   out to a row above with a small wind-up. The blur is reserved for the
+   line as a whole, when it first appears and when it finally leaves. */
 @keyframes progress-line-enter {
-  from { transform: translateY(100%); opacity: 0.4; }
+  from { transform: translateY(100%); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }
 }
 @keyframes progress-line-exit {
   from { transform: translateY(0);     opacity: 1; }
   to   { transform: translateY(-100%); opacity: 0; }
 }
+@keyframes progress-line-appear {
+  from { opacity: 0; filter: blur(6px); transform: scale(0.98); }
+  to   { opacity: 1; filter: blur(0);   transform: scale(1); }
+}
 @keyframes progress-line-dissolve {
   from { opacity: 1; filter: blur(0);   transform: scale(1); }
   to   { opacity: 0; filter: blur(6px); transform: scale(1.04); }
 }
 .progress-line__item--enter {
-  animation: progress-line-enter 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: progress-line-enter 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
-/* A step replacing another waits for it to leave: the exit runs 220ms and
-   the entrance starts at 180ms, so the two overlap for a blink and the new
+/* A step replacing another waits for it to leave: the exit runs 240ms and
+   the entrance starts at 200ms, so the two overlap for a blink and the new
    words never sit on top of the old. The first step on an empty line has no
    wait. During the wait the item is a full row below the stage, clipped. */
 .progress-line__item--enter-after-exit {
-  animation-delay: 180ms;
+  animation-delay: 200ms;
 }
 .progress-line__item--exit {
-  animation: progress-line-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: progress-line-exit 240ms cubic-bezier(0.36, 0, 0.66, -0.56) both;
   pointer-events: none;
+}
+.progress-line--appear {
+  animation: progress-line-appear 280ms ease-out both;
 }
 .progress-line--dissolve {
   animation: progress-line-dissolve 220ms ease-out both;
@@ -1565,6 +1575,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 @media (prefers-reduced-motion: reduce) {
   .progress-line__item--enter,
   .progress-line__item--exit,
+  .progress-line--appear,
   .progress-line--dissolve { animation: none; }
   .progress-line__item--enter-after-exit { animation-delay: 0s; }
   .progress-line__item--exit { opacity: 0; }

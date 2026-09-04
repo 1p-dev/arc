@@ -207,7 +207,15 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
         )}
       >
         <Wrench className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+        <span className="min-w-0 truncate">{entry.label}</span>
+        {openable && (
+          // Right beside the words it opens, not at the row's far end.
+          <ChevronDown
+            className={cn(ROW_ICON, "text-gray-500 transition-transform", open && "rotate-180")}
+            aria-hidden="true"
+          />
+        )}
+        <span className="flex-1" />
         {omission && (
           <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-300">
             <FileWarning className="h-3 w-3" aria-hidden="true" />
@@ -215,12 +223,6 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
           </span>
         )}
         <StatusMark status={entry.status} />
-        {openable && (
-          <ChevronDown
-            className={cn(ROW_ICON, "text-gray-500 transition-transform", open && "rotate-180")}
-            aria-hidden="true"
-          />
-        )}
       </button>
       {open && tool && <ToolDetail tool={tool} status={entry.status} />}
     </div>
