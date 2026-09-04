@@ -26,6 +26,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import {
   buildProgressEntries,
+  isAnswerStreaming,
   isConsoleTool,
   progressLogEntries,
   splitProgressNotes,
@@ -262,8 +263,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
-  // Keep the line mounted long enough after the run ends to blur away.
-  const lineMounted = useLinger(isRunning, PROGRESS_DISSOLVE_MS);
+  // The line runs until the answer itself starts arriving, then closes at
+  // once, whatever steps it still had queued; a later step brings it back.
+  const lineActive = isRunning && !isAnswerStreaming(progressEntries);
+  // Keep the line mounted long enough after it closes to blur away.
+  const lineMounted = useLinger(lineActive, PROGRESS_DISSOLVE_MS);
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or
@@ -568,11 +572,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
             {/* Mounted only while this message runs (plus the blur-away): the
                 spinner is an infinite animation, and every settled message in
                 the thread would otherwise pay for it forever. */}
-            {lineMounted && <ProgressLine entries={progressEntries} active={isRunning} />}
+            {lineMounted && <ProgressLine entries={progressEntries} active={lineActive} />}
           </span>
         </div>
         {showLog && !isRunning && (
-          <ProgressLog entries={logEntries} open={logOpen} id={logId} />
+          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
         )}
       </MessagePrimitive.Root>
     </div>

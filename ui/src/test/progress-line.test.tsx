@@ -6,9 +6,10 @@ import { ProgressLine } from "@/components/assistant-ui/thread/ProgressLine";
 import type { ProgressEntry } from "@/lib/progress-entries";
 import {
   PROGRESS_DISSOLVE_MS,
-  PROGRESS_NOTE_HOLD_MS,
-  PROGRESS_STEP_HOLD_MS,
+  PROGRESS_HOLD_LONG_MS,
+  PROGRESS_HOLD_SHORT_MS,
   pickNextEntry,
+  progressHoldFor,
 } from "@/lib/progress-queue";
 
 const note = (id: string, label: string): ProgressEntry => ({ id, kind: "note", label, status: "done" });
@@ -60,6 +61,20 @@ describe("pickNextEntry", () => {
   });
 });
 
+describe("progressHoldFor", () => {
+  it("holds a short label 700 ms, a long one 1.5 s, and scales between", () => {
+    expect(progressHoldFor(tool("a", "Reading file · a.md"))).toBe(PROGRESS_HOLD_SHORT_MS);
+    expect(progressHoldFor(thinking)).toBe(PROGRESS_HOLD_SHORT_MS);
+    expect(progressHoldFor(note("n", "Comparing every flight and hotel for the whole of October, then pricing them"))).toBe(
+      PROGRESS_HOLD_LONG_MS,
+    );
+    const middle = progressHoldFor(note("n", "Checking your calendar for October"));
+    expect(middle).toBeGreaterThan(PROGRESS_HOLD_SHORT_MS);
+    expect(middle).toBeLessThan(PROGRESS_HOLD_LONG_MS);
+    expect(progressHoldFor(null)).toBe(0);
+  });
+});
+
 describe("ProgressLine", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -82,14 +97,18 @@ describe("ProgressLine", () => {
     expect(line).toHaveClass("w-full");
   });
 
-  it("swaps a tool step for the next one after the short hold", () => {
+  it("swaps a short step for the next one after the short hold", () => {
     const { rerender } = render(<ProgressLine entries={[tool("a", "Reading file · a.md")]} active />);
     expect(shownLabel()).toBe("Reading file · a.md");
 
     rerender(<ProgressLine entries={[tool("a", "Reading file · a.md", "done"), tool("b", "Searching the web")]} active />);
     expect(shownLabel()).toBe("Reading file · a.md");
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_STEP_HOLD_MS);
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
+    });
+    expect(shownLabel()).toBe("Reading file · a.md");
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
     expect(shownLabel()).toBe("Searching the web");
     // The outgoing step is still mounted, sliding out, and the incoming one
@@ -107,20 +126,21 @@ describe("ProgressLine", () => {
     );
   });
 
-  it("holds an agent-written note for a full second before the next step", () => {
-    const { rerender } = render(<ProgressLine entries={[note("n0", "Checking your calendar")]} active />);
-    expect(shownLabel()).toBe("Checking your calendar");
+  it("holds a long sentence for its full time before the next step", () => {
+    const long = note("n0", "Comparing every flight and hotel for the whole of October, then pricing them");
+    const { rerender } = render(<ProgressLine entries={[long]} active />);
+    expect(shownLabel()).toBe(long.label);
 
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_STEP_HOLD_MS);
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
     });
-    rerender(<ProgressLine entries={[note("n0", "Checking your calendar"), tool("a", "Reading file · a.md")]} active />);
-    expect(shownLabel()).toBe("Checking your calendar");
+    rerender(<ProgressLine entries={[long, tool("a", "Reading file · a.md")]} active />);
+    expect(shownLabel()).toBe(long.label);
 
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_NOTE_HOLD_MS - PROGRESS_STEP_HOLD_MS - 1);
+      vi.advanceTimersByTime(PROGRESS_HOLD_LONG_MS - PROGRESS_HOLD_SHORT_MS - 1);
     });
-    expect(shownLabel()).toBe("Checking your calendar");
+    expect(shownLabel()).toBe(long.label);
     act(() => {
       vi.advanceTimersByTime(1);
     });

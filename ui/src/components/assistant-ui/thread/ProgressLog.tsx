@@ -240,12 +240,27 @@ export function ProgressLog({
   entries,
   open,
   id,
+  onClose,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
   id: string;
+  /** The header closes the panel when this is given. */
+  onClose?: () => void;
 }) {
   const count = entries.length;
+  const header = (
+    <>
+      <Terminal className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
+      <span className="text-gray-100">What happened</span>
+      <span className="text-gray-500">·</span>
+      <span className="tabular-nums text-gray-300">
+        {count} {count === 1 ? "step" : "steps"}
+      </span>
+      {onClose && <ChevronDown className="ml-auto h-3.5 w-3.5 rotate-180 text-gray-400" aria-hidden="true" />}
+    </>
+  );
+  const headerClass = "flex w-full items-center gap-2 border-b border-white/10 px-3 py-1.5 text-left text-xs font-medium";
   return (
     <AnimatedCollapse open={open}>
       <div
@@ -256,17 +271,21 @@ export function ProgressLog({
         className="mb-2 overflow-hidden rounded-lg border border-black/40 shadow-sm"
         style={{ background: CONSOLE_BG }}
       >
-        <div
-          className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5 text-xs font-medium"
-          style={{ background: CONSOLE_HEADER_BG }}
-        >
-          <Terminal className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
-          <span className="text-gray-100">What happened</span>
-          <span className="text-gray-500">·</span>
-          <span className="tabular-nums text-gray-300">
-            {count} {count === 1 ? "step" : "steps"}
-          </span>
-        </div>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Hide what happened"
+            className={cn(headerClass, "cursor-pointer transition-colors hover:brightness-110")}
+            style={{ background: CONSOLE_HEADER_BG }}
+          >
+            {header}
+          </button>
+        ) : (
+          <div className={headerClass} style={{ background: CONSOLE_HEADER_BG }}>
+            {header}
+          </div>
+        )}
         <div className="px-3 py-2 font-mono text-[12px]">
           {entries.map((entry) => (
             <ProgressLogRow key={entry.id} entry={entry} />

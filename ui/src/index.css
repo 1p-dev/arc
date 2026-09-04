@@ -1532,16 +1532,20 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   min-width: 0;
   will-change: transform, opacity;
 }
-/* Each step fades and slides: in from a row below, decelerating into place;
-   out to a row above, accelerating away. No overshoot. The blur is reserved
-   for the line as a whole, when it first appears and when it finally leaves. */
+/* Each step fades and slides a short way: in from just below its final
+   place, decelerating; out to just above it, accelerating. The travel is
+   half the spinner's height (--progress-travel), and the stage is taller
+   than the text by that much above and below, so the words are never
+   clipped on the way. No overshoot. The blur is reserved for the line as a
+   whole, when it first appears and when it finally leaves. */
+.progress-line { --progress-travel: 0.5rem; }
 @keyframes progress-line-enter {
-  from { transform: translateY(100%); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
+  from { transform: translateY(var(--progress-travel)); opacity: 0; }
+  to   { transform: translateY(0);                      opacity: 1; }
 }
 @keyframes progress-line-exit {
-  from { transform: translateY(0);     opacity: 1; }
-  to   { transform: translateY(-100%); opacity: 0; }
+  from { transform: translateY(0);                                 opacity: 1; }
+  to   { transform: translateY(calc(-1 * var(--progress-travel))); opacity: 0; }
 }
 @keyframes progress-line-appear {
   from { opacity: 0; filter: blur(6px); transform: scale(0.98); }
@@ -1557,7 +1561,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 /* A step replacing another waits for it to leave: the exit runs 240ms and
    the entrance starts at 200ms, so the two overlap for a blink and the new
    words never sit on top of the old. The first step on an empty line has no
-   wait. During the wait the item is a full row below the stage, clipped. */
+   wait. During the wait the item is at opacity 0 just below its place. */
 .progress-line__item--enter-after-exit {
   animation-delay: 200ms;
 }

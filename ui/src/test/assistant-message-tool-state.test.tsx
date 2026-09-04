@@ -169,6 +169,34 @@ describe("assistant tool activity hand-off", () => {
     expect(screen.queryByRole("button", { name: /what happened/i })).not.toBeInTheDocument();
   });
 
+  it("closes the progress line the moment the answer starts streaming", () => {
+    testState.message = {
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+          result: { ok: true },
+        },
+        { type: "text", text: "Here is what I fou" },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Here is what I fou")).toBeInTheDocument();
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+  });
+
   it("settles into a footer toggle that opens the log of what happened", () => {
     testState.threadIsRunning = false;
     testState.message = {
@@ -214,6 +242,12 @@ describe("assistant tool activity hand-off", () => {
     const log = screen.getByRole("region", { name: "What happened" });
     expect(log).toHaveTextContent("Checking memory");
     expect(screen.getByRole("button", { name: /Searching memory · status/ })).toBeInTheDocument();
+
+    // The panel's own header closes it too.
+    act(() => {
+      screen.getByRole("button", { name: "Hide what happened" }).click();
+    });
+    expect(screen.getByRole("button", { name: "Show what happened (2 steps)" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("still shows a card for a reply made only of steps", () => {

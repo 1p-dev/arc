@@ -3,13 +3,18 @@
 
 import type { ProgressEntry } from "./progress-entries";
 
-/** How long an agent-written note stays before the next step may replace it. */
-export const PROGRESS_NOTE_HOLD_MS = 1000;
 /**
- * The least any step stays, "Thinking" included, so a burst of them still
- * reads as activity rather than a flicker (operator ruling, 2026-09-04).
+ * How long a step stays before the next may replace it: long enough to read.
+ * A short label holds 700 ms, a long one 1.5 s, and the lengths between scale
+ * linearly (operator ruling, 2026-09-04). Every kind of step, "Thinking"
+ * included.
  */
-export const PROGRESS_STEP_HOLD_MS = 500;
+export const PROGRESS_HOLD_SHORT_MS = 700;
+export const PROGRESS_HOLD_LONG_MS = 1500;
+/** A label this short or shorter holds the short time. */
+export const PROGRESS_SHORT_LABEL_CHARS = 20;
+/** A label this long or longer holds the long time. */
+export const PROGRESS_LONG_LABEL_CHARS = 60;
 /** Steps waiting behind the one on show; older ones are skipped past this. */
 const MAX_QUEUE = 6;
 /** Length of the slide-up exit; the outgoing item stays mounted this long. */
@@ -48,5 +53,10 @@ export function pickNextEntry(
 /** How long the entry on show must stay before the next may replace it. */
 export function progressHoldFor(entry: ProgressEntry | null): number {
   if (!entry) return 0;
-  return entry.kind === "note" && !entry.transient ? PROGRESS_NOTE_HOLD_MS : PROGRESS_STEP_HOLD_MS;
+  const length = entry.label.trim().length;
+  if (length <= PROGRESS_SHORT_LABEL_CHARS) return PROGRESS_HOLD_SHORT_MS;
+  if (length >= PROGRESS_LONG_LABEL_CHARS) return PROGRESS_HOLD_LONG_MS;
+  const span = PROGRESS_LONG_LABEL_CHARS - PROGRESS_SHORT_LABEL_CHARS;
+  const extra = (length - PROGRESS_SHORT_LABEL_CHARS) / span;
+  return Math.round(PROGRESS_HOLD_SHORT_MS + extra * (PROGRESS_HOLD_LONG_MS - PROGRESS_HOLD_SHORT_MS));
 }

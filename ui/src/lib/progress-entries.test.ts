@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildProgressEntries,
+  isAnswerStreaming,
   latestReasoningLine,
   progressLogEntries,
   splitProgressNotes,
@@ -104,6 +105,14 @@ describe("buildProgressEntries", () => {
       { isRunning: true },
     );
     expect(entries[entries.length - 1]).toMatchObject({ id: "tail:writing", label: "Writing", transient: true });
+    expect(isAnswerStreaming(entries)).toBe(true);
+  });
+
+  it("does not count a partial note, a running tool or the Thinking tail as the answer", () => {
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "text", text: "[*] Comparing fli" }], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "tool-call", toolCallId: "t", toolName: "read" }], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "text", text: "Done." }], { isRunning: false }))).toBe(false);
   });
 
   it("keeps a trailing note as a partial running entry while streaming", () => {

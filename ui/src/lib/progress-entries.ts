@@ -400,7 +400,7 @@ export function buildProgressEntries(
     if (!last || last.status !== "running") {
       const writing = lastKind === "text" && lastTextHadProse;
       entries.push({
-        id: writing ? "tail:writing" : "tail:thinking",
+        id: writing ? PROGRESS_WRITING_ID : "tail:thinking",
         kind: "thinking",
         label: writing ? "Writing" : "Thinking",
         status: "running",
@@ -410,6 +410,17 @@ export function buildProgressEntries(
   }
 
   return entries;
+}
+
+/** The transient tail that says the answer itself is now streaming. */
+export const PROGRESS_WRITING_ID = "tail:writing";
+
+/**
+ * True while the reply's own text is arriving after its steps: the moment
+ * the line closes, whatever it had left to show (operator ruling).
+ */
+export function isAnswerStreaming(entries: readonly ProgressEntry[]): boolean {
+  return entries[entries.length - 1]?.id === PROGRESS_WRITING_ID;
 }
 
 /** The entries the log shows once a message has settled. */
