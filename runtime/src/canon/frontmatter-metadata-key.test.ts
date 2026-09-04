@@ -113,18 +113,50 @@ describe("the hook reader shares the pair", () => {
   }
 });
 
-describe("the build script's source-pinned copy", () => {
-  it("lists the same keys in the same order as the canon", () => {
-    // build-skills-index.mjs runs before any TypeScript exists and cannot
-    // import this module. Matched loosely enough to survive a reformat, but it
-    // still asserts the names and their order.
-    const source = fs.readFileSync(
-      fileURLToPath(new URL("../../scripts/build-skills-index.mjs", import.meta.url)),
+describe("the build script that writes the bundled index", () => {
+  const source = fs.readFileSync(
+    fileURLToPath(new URL("../../scripts/build-skills-index.mjs", import.meta.url)),
+    "utf8",
+  );
+
+  it("reads the key through this module rather than copying the list", () => {
+    // It carried its own `["easy", "openclaw"]` while it ran under plain node.
+    // It runs under tsx now and imports the reader, so the canon reaches it
+    // with no copy to keep in step -- which is what #697 was about.
+    expect(source).toMatch(/from\s+"\.\.\/src\/agents\/skills\/frontmatter\.js"/);
+    expect(source).not.toMatch(/const\s+FRONTMATTER_METADATA_KEYS\s*=/);
+  });
+
+  it("is invoked with the loader that import needs", () => {
+    // A plain `node scripts/build-skills-index.mjs` cannot resolve TypeScript,
+    // so an invocation that lost `--import tsx` fails the build outright. The
+    // two chains that run it, and the worktree wiring that runs it by hand.
+    const packageJson = fs.readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8");
+    const scripts = JSON.parse(packageJson).scripts as Record<string, string>;
+    for (const chain of ["build", "build:docker"]) {
+      expect(`${chain}: ${scripts[chain]?.includes("node --import tsx scripts/build-skills-index.mjs")}`).toBe(
+        `${chain}: true`,
+      );
+    }
+    // The control: nothing still runs it bare.
+    for (const chain of ["build", "build:docker"]) {
+      expect(`${chain}: ${/[^ ]node scripts\/build-skills-index\.mjs/.test(scripts[chain] ?? "")}`).toBe(
+        `${chain}: false`,
+      );
+    }
+
+    // The CI artefact step is the third invocation, and the one whose failure
+    // is quietest: it exists so a lane cannot run against a missing index and
+    // report false numbers. It runs from the repository root, which has no
+    // node_modules, so `--import tsx` only resolves after a `cd` into runtime.
+    const artefacts = fs.readFileSync(
+      fileURLToPath(new URL("../../../scripts/ci/battery-artefacts.sh", import.meta.url)),
       "utf8",
     );
-    const match = source.match(/const\s+FRONTMATTER_METADATA_KEYS\s*=\s*\[([^\]]*)\]/);
-    expect(match).not.toBeNull();
-    const copied = [...(match?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(copied).toEqual([...FRONTMATTER_METADATA_KEYS]);
+    expect(artefacts).toMatch(/cd "\$ROOT\/runtime" && node --import tsx scripts\/build-skills-index\.mjs/);
+  });
+
+  it("keeps the same keys in view for the canon list itself", () => {
+    expect([...FRONTMATTER_METADATA_KEYS]).toEqual(["easy", "openclaw"]);
   });
 });

@@ -14,8 +14,11 @@ import * as crypto from "crypto";
  * Each entry carries an md5 of its SKILL.md so the sync can skip reading source
  * content on a warm boot (target md5 == index md5 -> no work).
  *
- * Usage:  node runtime/scripts/build-skills-index.mjs
- * A step of the runtime build chains (`pnpm build` / `pnpm build:docker`).
+ * Usage:  node --import tsx runtime/scripts/build-skills-index.mjs
+ * A step of the runtime build chains (`pnpm build` / `pnpm build:docker`),
+ * which run it the same way. It reads a skill's emoji through the runtime's
+ * own reader, so `tsx` is what lets it import one: the index and the runtime
+ * answering that question separately is what #697 was.
  *
  * Workspace skills and the instance custom-skills dir are NOT indexed here --
  * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
@@ -23,6 +26,7 @@ import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
+import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
 
 // A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
@@ -125,37 +129,6 @@ function arrayField(content, name) {
   }
   return raw ? [raw] : [];
 }
-// Source-pinned copy of src/canon/frontmatter-metadata-key.ts. This script runs
-// at build time, before any TypeScript exists, so it cannot import the canon;
-// canon/frontmatter-metadata-key.test.ts fails when the two lists disagree.
-const FRONTMATTER_METADATA_KEYS = ["easy", "openclaw"];
-
-function emoji(content) {
-  const e = field(content, "emoji");
-  if (e) {
-    return e;
-  }
-  const meta = field(content, "metadata");
-  if (meta) {
-    try {
-      const parsed = JSON.parse(meta);
-      for (const key of FRONTMATTER_METADATA_KEYS) {
-        const j = parsed?.[key]?.emoji;
-        if (j) {
-          return j;
-        }
-      }
-    } catch {
-      /* multi-line / json5 */
-    }
-  }
-  // Fallback for multi-line or JSON5 metadata blocks (trailing commas, etc.):
-  // pull the emoji straight out of the frontmatter.
-  const fm = content.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
-  const m = fm?.[1].match(/"emoji"\s*:\s*"([^"]+)"/);
-  return m?.[1];
-}
-
 async function readDirs(dir) {
   try {
     return (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
@@ -176,7 +149,7 @@ async function indexEntry(name, kind, role, dir) {
     ...(role ? { role } : {}),
     tier,
     description: field(content, "description") || "",
-    emoji: emoji(content),
+    emoji: resolveSkillEmoji(content),
     tags: arrayField(content, "tags"),
     md5: md5(content),
   };

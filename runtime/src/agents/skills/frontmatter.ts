@@ -1,6 +1,7 @@
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
 import { validateRegistryNpmSpec } from "../../infra/npm-registry-spec.js";
 import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
+import { resolveEmojiAndHomepage } from "../../shared/entry-metadata.js";
 import {
   applyEasyManifestInstallCommonFields,
   getFrontmatterString,
@@ -196,6 +197,22 @@ export function resolveEasyMetadata(frontmatter: ParsedSkillFrontmatter): EasySk
     requires: requires,
     install: install.length > 0 ? install : undefined,
   };
+}
+
+/**
+ * The emoji a skill shows, read once for everyone who shows it.
+ *
+ * `metadata:` first, a top-level `emoji:` second, which is the order
+ * `resolveEmojiAndHomepage` gives every other entry in the product. The search
+ * index used to answer this with a regex of its own that understood the inline
+ * JSON spelling of `metadata:` and nothing else, so the shipped skills written
+ * in the nested YAML spelling -- most of them -- carried no emoji into the
+ * index at all (#697). Two readers of one file is the whole of that defect;
+ * `scripts/build-skills-index.mjs` calls this too.
+ */
+export function resolveSkillEmoji(content: string): string | undefined {
+  const frontmatter = parseFrontmatter(content);
+  return resolveEmojiAndHomepage({ metadata: resolveEasyMetadata(frontmatter), frontmatter }).emoji;
 }
 
 export function resolveSkillInvocationPolicy(frontmatter: ParsedSkillFrontmatter): SkillInvocationPolicy {

@@ -37,7 +37,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { newStemmer } from "snowball-stemmers";
-import { FRONTMATTER_METADATA_KEY, readFrontmatterMetadataBlock } from "../../canon/frontmatter-metadata-key.js";
+import { FRONTMATTER_METADATA_KEY } from "../../canon/frontmatter-metadata-key.js";
 import {
   easyConfigHomePath,
   easyStatePath,
@@ -49,6 +49,7 @@ import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AgentSkillRole } from "./agent-skill-role.js";
+import { resolveSkillEmoji } from "./frontmatter.js";
 import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
 
 /**
@@ -588,7 +589,7 @@ async function discoverSkills(
         const tierRaw = parseFrontmatterField(content, "tier");
         const tier = tierRaw === "deferred" ? "deferred" : "core";
         const description = parseFrontmatterField(content, "description") || "";
-        const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
+        const emoji = resolveSkillEmoji(content);
         const tags = parseArrayField(content, "tags");
         skills.set(entry, { name: entry, content, tier, description, emoji, tags, parent: null, sourceDir: entryDir });
         if (!firstPopulatedDir) firstPopulatedDir = skillsDir;
@@ -622,7 +623,7 @@ async function discoverSkills(
             const cTier =
               parseFrontmatterField(childContent, "tier") === "deferred" ? ("deferred" as const) : ("core" as const);
             const cDesc = parseFrontmatterField(childContent, "description") || "";
-            const cEmoji = parseFrontmatterField(childContent, "emoji") || parseEmojiFromMetadata(childContent);
+            const cEmoji = resolveSkillEmoji(childContent);
             const cTags = parseArrayField(childContent, "tags");
             skills.set(child, {
               name: child,
@@ -661,7 +662,7 @@ async function discoverSkills(
         const tierRaw = parseFrontmatterField(content, "tier");
         const tier = tierRaw === "deferred" ? "deferred" : "core";
         const description = parseFrontmatterField(content, "description") || "";
-        const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
+        const emoji = resolveSkillEmoji(content);
         const tags = parseArrayField(content, "tags");
         skills.set(entry, {
           name: entry,
@@ -692,24 +693,6 @@ async function discoverSkills(
   }
 
   return skills;
-}
-
-/** Try to extract emoji from metadata JSON: {"easy": {"emoji": "X"}} (or the legacy key). */
-function parseEmojiFromMetadata(content: string): string | undefined {
-  const metaRaw = parseFrontmatterField(content, "metadata");
-  if (metaRaw) {
-    try {
-      const emoji = readFrontmatterMetadataBlock(JSON.parse(metaRaw))?.emoji;
-      if (typeof emoji === "string" && emoji) return emoji;
-    } catch {
-      // multi-line or JSON5 metadata -- fall through to the regex below
-    }
-  }
-  // Fallback: pull the emoji straight out of the frontmatter block, robust to
-  // multi-line / trailing-comma metadata (common in imported third-party skills).
-  const fm = content.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
-  const m = fm?.[1].match(/"emoji"\s*:\s*"([^"]+)"/);
-  return m?.[1];
 }
 
 /**
@@ -1086,7 +1069,7 @@ export async function discoverProjectSkills(context: SkillResolutionContext): Pr
       })
         .then((value) => value.toString("utf8"))
         .catch(() => "");
-      const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
+      const emoji = resolveSkillEmoji(content);
       return {
         name: skill.name,
         description: parseFrontmatterField(content, "description") || "",
@@ -1185,6 +1168,12 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
  * edit changes the signature and triggers a re-parse (so `skills_refresh` still
  * picks up runtime installs). Returns the count merged; caller rebuilds the stem.
  */
+/**
+ * Bumped whenever the metadata a custom-skill row carries is read differently.
+ * `2`: the emoji comes from the runtime's own front-matter reader (#697).
+ */
+const CUSTOM_SKILL_ROW_READER = 2;
+
 async function mergeCustomSkillsIntoIndex(): Promise<number> {
   const dir = resolveEasyCustomSkillsDir();
   await fs.mkdir(dir, { recursive: true }).catch(() => {});
@@ -1199,8 +1188,12 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
     .map((d) => d.name)
     .sort();
 
-  // Signature over each entry's name + SKILL.md mtime.
-  const sigParts: string[] = [];
+  // Signature over the reader that produced the rows, then each entry's name +
+  // SKILL.md mtime. The reader belongs in it because the files do not change
+  // when we change what we read out of them: without it, a deploy that fixes a
+  // reader serves the old rows back out of the cache for as long as nobody
+  // edits a skill (#697 left every custom skill's emoji behind that way).
+  const sigParts: string[] = [`reader:${CUSTOM_SKILL_ROW_READER}`];
   for (const name of names) {
     try {
       const st = await fs.stat(path.join(dir, name, "SKILL.md"));
@@ -1238,7 +1231,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
     const entry: SearchableSkill = {
       name: skillName,
       description: parseFrontmatterField(content, "description") || "",
-      emoji: parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content),
+      emoji: resolveSkillEmoji(content),
       tags: parseArrayField(content, "tags"),
       tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
       path: path.join(dir, name, "SKILL.md"),
@@ -1282,7 +1275,7 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
     const name = parseFrontmatterField(content, "name") || entry;
     if (known.has(name)) continue;
     const description = parseFrontmatterField(content, "description") || "";
-    const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
+    const emoji = resolveSkillEmoji(content);
     const tags = parseArrayField(content, "tags");
     const tier = parseFrontmatterField(content, "tier") === "deferred" ? ("deferred" as const) : ("core" as const);
     indexState.searchIndex.push({ name, description, emoji, tags, tier, path: path.join(dir, entry, "SKILL.md") });
@@ -1327,7 +1320,7 @@ async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkil
             {
               name: parseFrontmatterField(content, "name") || path.basename(dir),
               description: parseFrontmatterField(content, "description") || "",
-              emoji: parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content),
+              emoji: resolveSkillEmoji(content),
               tags: parseArrayField(content, "tags"),
               tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
               path: fullPath,
