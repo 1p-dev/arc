@@ -237,17 +237,29 @@ export async function ensureGatewayStartupAuth(params: {
   const env = params.env ?? process.env;
   const persistRequested = params.persist === true;
   let unavailableGatewayAuthRef = false;
-  const resolveOrRecoverGatewayAuthRef = async (resolve: () => Promise<string | undefined>) => {
+  const resolveOrRecoverGatewayAuthRef = async (
+    surface: "token" | "password",
+    resolve: () => Promise<string | undefined>,
+  ) => {
     try {
       return await resolve();
-    } catch {
+    } catch (err) {
       unavailableGatewayAuthRef = true;
+      // The recovery sentence below says a credential was unavailable but never
+      // which one or why, and the reason is discarded here, so a boot that
+      // recovers leaves nothing to diagnose from. The reason names the ref
+      // (path plus source:provider:id), never its value.
+      console.warn(
+        `[gateway] gateway-auth ${surface} ref could not be resolved: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return undefined;
     }
   };
   const [resolvedTokenRefValue, resolvedPasswordRefValue] = await Promise.all([
-    resolveOrRecoverGatewayAuthRef(() => resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride)),
-    resolveOrRecoverGatewayAuthRef(() => resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride)),
+    resolveOrRecoverGatewayAuthRef("token", () => resolveGatewayTokenSecretRef(params.cfg, env, params.authOverride)),
+    resolveOrRecoverGatewayAuthRef("password", () =>
+      resolveGatewayPasswordSecretRef(params.cfg, env, params.authOverride),
+    ),
   ]);
   const effectiveTailscaleMode = mergeGatewayTailscaleConfig(
     params.cfg.gateway?.tailscale ?? {},
