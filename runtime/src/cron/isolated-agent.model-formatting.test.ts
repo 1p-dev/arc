@@ -22,7 +22,14 @@ vi.mock("../agents/model-catalog.js", () => ({
   loadModelCatalog: loadModelCatalogMock,
 }));
 
-vi.mock("../agents/model-selection.js", () => ({
+// Spread the real module and double only the five seams this file drives:
+// cron's selection reaches the router now (it carries the route so each
+// attempt can read its chain entry's thinking level), and the router imports
+// its own helpers from here. A fixed export list makes those imports fail at
+// load with "No <name> export is defined on the mock", which reads as a
+// missing double rather than as a widened graph.
+vi.mock("../agents/model-selection.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/model-selection.js")>()),
   getModelRefStatus: getModelRefStatusMock,
   normalizeModelSelection: normalizeModelSelectionMock,
   resolveAllowedModelRef: resolveAllowedModelRefMock,
@@ -122,7 +129,10 @@ async function selectModel(options: SelectModelOptions = {}) {
 
 async function expectSelectedModel(options: SelectModelOptions, expected: { provider: string; model: string }) {
   const result = await selectModel(options);
-  expect(result).toEqual({ ok: true, ...expected });
+  // The selection also carries the route it took the default from, for the
+  // per-entry thinking levels each attempt reads; these cases are about the
+  // provider/model it lands on, so they match those rather than the whole shape.
+  expect(result).toMatchObject({ ok: true, ...expected });
 }
 
 async function expectDefaultSelectedModel(options: SelectModelOptions = {}) {

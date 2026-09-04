@@ -2773,7 +2773,7 @@
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
-            "line": 95,
+            "line": 97,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         },
@@ -3016,7 +3016,7 @@
           "exportName": "StoredModelOverride",
           "kind": "type",
           "source": {
-            "line": 65,
+            "line": 67,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         }
