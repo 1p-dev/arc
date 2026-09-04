@@ -380,6 +380,12 @@ export function ModelRoutingEditor({
                     onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
+                    {/* The word beside the control, because a bare "Off" in a
+                        row that can also carry a red "Off" availability chip
+                        says two different things in the same word: one is the
+                        operator switching the model off, the other is this
+                        entry asking the model not to think. */}
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">effort</span>
                     <select
                       aria-label={`Thinking level for ${resolveLabel(modelId)}`}
                       title="How hard this model thinks when it answers on this route. Default follows the instance's effort settings; a chat that sets its own level wins over both."

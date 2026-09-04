@@ -164,10 +164,17 @@ describe("readRoutingUnavailableModels", () => {
 
 describe("getResolvedSessionEffort", () => {
   it("returns the gateway's level with its provenance", async () => {
-    chatActivity = { thinkingLevel: "high", thinkingLevelIsOverride: true };
+    chatActivity = {
+      thinkingLevel: "high",
+      thinkingLevelIsOverride: true,
+      thinkingLevelSource: "session",
+      thinkingLevelRuleId: null,
+    };
     await expect(getResolvedSessionEffort("agent:main:x")).resolves.toEqual({
       thinkingLevel: "high",
       isOverride: true,
+      source: "session",
+      ruleId: null,
     });
     expect(requests).toEqual([
       { method: "chat.activity", params: { sessionKey: "agent:main:x" } },
@@ -182,6 +189,26 @@ describe("getResolvedSessionEffort", () => {
     await expect(getResolvedSessionEffort("agent:main:x")).resolves.toEqual({
       thinkingLevel: "medium",
       isOverride: null,
+      source: null,
+      ruleId: null,
+    });
+  });
+
+  it("carries the tier that decided the level, and the rule when a chain entry set it", async () => {
+    // A level written on a routing chain entry (`provider/model[level]`) is
+    // reported as such, with the rule that owns the entry, so the tools can
+    // say where the effort came from rather than only whether the chat chose it.
+    chatActivity = {
+      thinkingLevel: "low",
+      thinkingLevelIsOverride: false,
+      thinkingLevelSource: "entry",
+      thinkingLevelRuleId: "voice-tiers",
+    };
+    await expect(getResolvedSessionEffort("agent:main:x")).resolves.toEqual({
+      thinkingLevel: "low",
+      isOverride: false,
+      source: "entry",
+      ruleId: "voice-tiers",
     });
   });
 
