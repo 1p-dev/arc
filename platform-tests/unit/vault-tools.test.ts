@@ -22,6 +22,7 @@ import { getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/
 import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { createOcVaultManageTool } from "../../runtime/src/agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../runtime/src/agents/tools/oc-vault-tool.js";
+import { redactSensitiveToolResult } from "../../runtime/src/agents/sensitive-tool-result.js";
 import type { askOperator } from "../../runtime/src/channels/operator/registry.js";
 import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../runtime/src/vault/access.js";
@@ -203,6 +204,38 @@ describe("secure vault agent tools", () => {
     })) as ToolResult;
     expect(read.isError).not.toBe(true);
     expect(read.content[0]?.text).toBe(generated.value);
+  });
+
+  // Shakedown F7. The owner read is a TWO-COPY design and the two copies say
+  // different things on purpose: the reading agent's own turn gets the note's
+  // text (owning a secure note grants `read`), while the copy that is persisted
+  // to the transcript, rendered in the UI and handed to observers is the
+  // placeholder. A shakedown that quotes the transcript and calls the plaintext
+  // a leak, or quotes the turn and calls the placeholder a redaction failure,
+  // is reading one half against the other. Both halves, in one place.
+  it("hands the owner the note text and persists the placeholder in its place", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const created = payload(
+      (await worker.execute("mk-note", {
+        action: "generate",
+        name: "two-copy-note",
+        kind: "secure-note",
+        reveal: true,
+      })) as ToolResult,
+    );
+    expect(created).toMatchObject({ ok: true, status: "created" });
+
+    const read = (await worker.execute("read-two-copy", {
+      action: "read",
+      ref: created.ref,
+    })) as ToolResult;
+    expect(read.isError).not.toBe(true);
+    // Copy one: what the model sees this turn.
+    expect(read.content[0]?.text).toBe(created.value);
+    // Copy two: what everything downstream sees instead.
+    const persisted = redactSensitiveToolResult(read);
+    expect(persisted.content).toEqual([{ type: "text", text: "[vault value redacted]" }]);
+    expect(JSON.stringify(persisted)).not.toContain(created.value);
   });
 
   // #608 one layer up. A live shakedown hit two bare codes from this tool with
