@@ -389,6 +389,44 @@ describe("chat export and import", () => {
     expect(getChat(SESSION_KEY)?.title).toBe("Briefing summary");
   });
 
+  it("round-trips with secrets off, the default: usage counters survive and previews are masked", async () => {
+    const record = await runExport(false);
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const { bundle } = bundleFrom(staging);
+
+    // Token COUNTS are usage metrics, not secrets. A blanket secret-name sweep
+    // reads "inputTokens" as token-bearing and replaces the number with a
+    // sentinel, which the catalogue then refuses on import.
+    expect(bundle.catalogue?.inputTokens).toBe(0);
+    expect(bundle.catalogue?.messageCount).toBe(5);
+    expect(typeof bundle.catalogue?.totalTokens).toBe("number");
+
+    wipeChat();
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(result.applied).toBe(1);
+    expect(getChat(SESSION_KEY)?.messageCount).toBe(5);
+  });
+
+  it("masks a token-shaped string in a stored preview, not just in the transcript", async () => {
+    await SessionStore.update(sessionStorePathForAgent(AGENT_ID), SESSION_KEY, async () => ({}));
+    const { updateChat } = await import("../../runtime/src/chat-catalog/store.js");
+    updateChat(SESSION_KEY, { lastText: `deploy --api-key ${SECRET_TOKEN}` });
+
+    const record = await runExport(false);
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const { bundle } = bundleFrom(staging);
+
+    // The transcript redaction would be pointless if the same string travelled
+    // in clear in the row beside it.
+    expect(JSON.stringify(bundle.catalogue)).not.toContain(SECRET_TOKEN);
+  });
+
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {
     const secondKey = "agent:main:web:chat-export-undo";
     const restored = await restoreChatSession({

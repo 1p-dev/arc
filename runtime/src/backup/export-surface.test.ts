@@ -71,6 +71,7 @@ const PACK_SURFACE = [
   "hasPacker",
   "jobPacker",
   "listEntityCandidates",
+  "maskBundleStrings",
   "memorySystemPacker",
   "portableChatRuntime",
   "projectSkillArchiveBase",
