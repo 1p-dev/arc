@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Admin > Connections > Phone lines, rendered against a gateway double that
+ * Admin > Communications > Phone lines, rendered against a gateway double that
  * answers the runtime's phoneLine.* methods from fixtures. The cases worth
  * guarding are the silent ones: a URL that cannot be copied, a call whose
  * outcome reads as nothing, a page that never asks for its next cursor, a
@@ -242,7 +242,7 @@ afterEach(() => {
 });
 
 describe("the page's place in Admin", () => {
-  it("sits under Connections beside Communications, with its route and its title", () => {
+  it("sits under Communications beside Messaging, with its route and its title", () => {
     const connections = ADMIN_NAV.find((node) => node.key === "admin-connections");
     const keys = (connections?.children ?? []).map((child) => child.key);
     expect(keys.indexOf("admin-phone-lines")).toBe(keys.indexOf("admin-channels") + 1);

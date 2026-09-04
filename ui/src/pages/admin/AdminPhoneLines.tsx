@@ -1,4 +1,4 @@
-// Admin > Connections > Phone lines: the telephone lines the agents answer
+// Admin > Communications > Phone lines: the telephone lines the agents answer
 // and call from, and the calls they have taken. Everything comes from the
 // runtime's phoneLine.* methods (runtime/src/voice/telephony/admin-methods.ts);
 // the page holds no copy of a secret, and it never polls: it loads on mount,
@@ -588,7 +588,7 @@ export default function AdminPhoneLines() {
           </Link>
           ; messaging and email connections are on{" "}
           <Link to="/admin/channels" className="underline underline-offset-2 hover:text-foreground">
-            Communications
+            Messaging
           </Link>
           .
         </p>

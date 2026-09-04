@@ -345,8 +345,8 @@ export default function Messaging() {
           title="Messaging"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain Communications: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
-              title="Help with communications"
+              prompt="Explain Messaging: what connecting a channel lets my agents do, and what happens to messages that arrive on one."
+              title="Help with messaging"
             />
           )}
           description="Connections to messaging platforms your agents can use. Choose any available channel to start secure setup with the site assistant."

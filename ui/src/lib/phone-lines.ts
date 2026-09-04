@@ -1,5 +1,5 @@
 /**
- * Phone lines as the Admin > Communications page sees them: the shapes the
+ * Phone lines as the Admin > Phone lines page sees them: the shapes the
  * runtime's `phoneLine.list`, `phoneLine.calls`, `phoneLine.update`,
  * `phoneLine.test` and `phoneLine.remove` answer (runtime/src/voice/telephony/
  * admin-methods.ts), read defensively off the wire, and the pure helpers the
