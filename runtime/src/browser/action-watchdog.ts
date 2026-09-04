@@ -116,7 +116,7 @@ export type BrowserWatchdogDeps = {
    * browser processes themselves. `null` when the host gave no trustworthy
    * reading -- an unknown is never treated as over the cap.
    */
-  readManagedBrowserPrivateBytes?: () => number | null;
+  readManagedBrowserPrivateBytes?: () => number | null | Promise<number | null>;
   recover: (request: BrowserWatchdogRecoveryRequest) => Promise<BrowserWatchdogRecovery>;
   onEvent?: (line: string) => void;
   now?: () => number;
@@ -183,13 +183,13 @@ async function runRecovery(
   }
 }
 
-function readPrivateBytes(deps: BrowserWatchdogDeps): number | null {
+async function readPrivateBytes(deps: BrowserWatchdogDeps): Promise<number | null> {
   const read = deps.readManagedBrowserPrivateBytes;
   if (!read) {
     return null;
   }
   try {
-    const value = read();
+    const value = await read();
     return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
   } catch {
     return null;
@@ -214,7 +214,7 @@ export async function runWatchedBrowserAction<T>(
   const now = deps.now ?? Date.now;
   const cap = action.policy.memoryCapBytes;
   if (typeof cap === "number" && cap > 0) {
-    const usedBytes = readPrivateBytes(deps);
+    const usedBytes = await readPrivateBytes(deps);
     if (typeof usedBytes === "number" && usedBytes > cap) {
       const recovery = await runRecovery(deps, { reason: "memory" });
       const message = describeBrowserMemoryCap({

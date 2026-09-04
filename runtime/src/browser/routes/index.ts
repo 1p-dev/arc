@@ -9,7 +9,6 @@ import {
   type BrowserWatchdogRecovery,
 } from "../action-watchdog.js";
 import { DEFAULT_BROWSER_WATCHDOG_POLICY } from "../config.js";
-import { readBrowserResourceDiagnostics } from "../resource-diagnostics.js";
 import type { BrowserRouteContext } from "../server-context.js";
 import { registerBrowserAgentRoutes } from "./agent.js";
 import { registerBrowserBasicRoutes } from "./basic.js";
@@ -76,7 +75,14 @@ function resolvePolicy(ctx: BrowserRouteContext): BrowserWatchdogPolicy {
   }
 }
 
-function readManagedBrowserPrivateBytes(): number | null {
+/**
+ * Imported lazily and on the cap path only. A static import would pull the
+ * whole process-inventory graph -- and its chrome-mcp imports -- into every
+ * suite and every caller that merely registers routes; three route and
+ * lifecycle suites failed on their own partial chrome-mcp doubles when it did.
+ */
+async function readManagedBrowserPrivateBytes(): Promise<number | null> {
+  const { readBrowserResourceDiagnostics } = await import("../resource-diagnostics.js");
   return readBrowserResourceDiagnostics().payload.processes.privateBytes;
 }
 
