@@ -87,7 +87,7 @@ describe("endTelephonyCall", () => {
       callId: "vapi-1",
       instanceId: "inst-1",
     });
-    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "hangup");
+    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "agent-hung-up");
     expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: "vapi-1" }), {
       outcome: "agent-hung-up",
     });
@@ -98,7 +98,7 @@ describe("endTelephonyCall", () => {
     const d = deps();
     const result = await endTelephonyCall({ session: session(), reason: "webhook", deps: d });
     expect(d.runPhoneLineControl).not.toHaveBeenCalled();
-    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "webhook");
+    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "provider-ended");
     // No reason came with the event, so the outcome is the provider's own end, not a guess at the caller.
     expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.anything(), { outcome: "provider-ended" });
     expect(result).toEqual({ ended: true });
@@ -156,7 +156,7 @@ describe("hang-up grace", () => {
     expect(d.endVoiceSession).not.toHaveBeenCalled();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(d.runPhoneLineControl).toHaveBeenCalledWith(expect.objectContaining({ action: "end" }));
-    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "hangup");
+    expect(d.endCallRecord).toHaveBeenCalledWith({ providerCallId: "vapi-1" }, "agent-hung-up");
   });
 });
 

@@ -390,3 +390,17 @@ describe("the outcome of a provider-ended call, from the words of its reason", (
     ]);
   });
 });
+
+describe("the call row agrees with the ended entry", () => {
+  // Lane D, 2026-09-04: the Phone lines page read the row's outcome and said
+  // "Ended by the provider" where the card said "Ended after a silence",
+  // because the row had been given the exit's reason word.
+  it("closes the row with the resolved outcome and the provider's reason on a webhook exit", async () => {
+    const { deps: d, recorded } = deps({ ok: true });
+    const endCallRecord = vi.fn(() => true);
+    (d as unknown as { endCallRecord: typeof endCallRecord }).endCallRecord = endCallRecord;
+    await endTelephonyCall({ session: session(), reason: "webhook", providerReason: "silence-timed-out", deps: d });
+    expect(recorded).toEqual([{ outcome: "idle", providerReason: "silence-timed-out" }]);
+    expect(endCallRecord).toHaveBeenCalledWith({ providerCallId: "call-1" }, "idle", undefined, "silence-timed-out");
+  });
+});

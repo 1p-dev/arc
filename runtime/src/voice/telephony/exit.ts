@@ -124,12 +124,22 @@ const DEFAULT_DEPS: TelephonyExitDeps = {
   getVoiceSession,
 };
 
-/** Close the durable row for a session, whichever locator it was recorded under. */
-function closeCallRow(deps: TelephonyExitDeps, session: VoiceSessionRecord, reason: TelephonyEndReason): boolean {
-  return (
-    deps.endCallRecord({ providerCallId: session.callId }, reason) ||
-    deps.endCallRecord({ callToken: session.callId }, reason)
-  );
+/**
+ * Close the durable row for a session, whichever locator it was recorded
+ * under, with the resolved outcome the ended entry gets and the provider's
+ * reason, so the Phone lines page and the card read one fact.
+ */
+function closeCallRow(
+  deps: TelephonyExitDeps,
+  session: VoiceSessionRecord,
+  outcome: string,
+  providerReason?: string,
+): boolean {
+  const close = (locator: { providerCallId?: string; callToken?: string }) =>
+    providerReason
+      ? deps.endCallRecord(locator, outcome, undefined, providerReason)
+      : deps.endCallRecord(locator, outcome);
+  return close({ providerCallId: session.callId }) || close({ callToken: session.callId });
 }
 
 /**
@@ -361,16 +371,10 @@ export async function endTelephonyCall(params: {
         ...(settled.reason ? { providerReason: settled.reason } : {}),
       }
     : {};
-  if (!ended) {
-    // Already gone (a race between two triggers). Make sure the row agrees.
-    closeCallRow(deps, session, reason);
-    return { ended: false, ...detail };
-  }
-  closeCallRow(deps, session, reason);
   // The chat's ended card must not report a clean end the provider refused:
   // the phone stayed up on mai after "operator-hung-up" was recorded. A call
   // the provider ended itself, confirmed by its event, is the agent's own
-  // hang-up.
+  // hang-up. The row gets the same outcome as the entry.
   const outcome =
     settled?.end === "refused"
       ? TELEPHONY_OUTCOME_PROVIDER_REFUSED
@@ -378,6 +382,12 @@ export async function endTelephonyCall(params: {
         ? outcomeForProviderReason(params.providerReason)
         : TELEPHONY_OUTCOME_BY_REASON[reason];
   const providerReason = params.providerReason ?? settled?.reason;
+  if (!ended) {
+    // Already gone (a race between two triggers). Make sure the row agrees.
+    closeCallRow(deps, session, outcome, providerReason);
+    return { ended: false, ...detail };
+  }
+  closeCallRow(deps, session, outcome, providerReason);
   deps.recordVoiceCallEnded(ended, { outcome, ...(providerReason ? { providerReason } : {}) });
   log.info(
     `telephone call ${session.callId} ended (${reason}${settled ? `, provider ${settled.end}` : ""}) on ${session.sessionKey}`,

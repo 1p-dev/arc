@@ -22,8 +22,8 @@ import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.j
 const log = createSubsystemLogger("phone-lines-store");
 
 // 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
-// 3 adds the flush token. 4 adds the caller-chat policy and the number bindings.
-const SCHEMA_VERSION = 4;
+// 3 adds the flush token. 4 adds the caller-chat policy and the number bindings. 5 adds the provider's end reason on a call.
+const SCHEMA_VERSION = 5;
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -178,7 +178,8 @@ function migrate(db: DatabaseSync): void {
       started_at       INTEGER NOT NULL,
       last_turn_at     INTEGER NOT NULL,
       ended_at         INTEGER,
-      outcome          TEXT
+      outcome          TEXT,
+      provider_reason  TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_calls_provider ON calls(provider_call_id);
     CREATE INDEX IF NOT EXISTS idx_calls_token ON calls(call_token);
@@ -210,6 +211,9 @@ function migrate(db: DatabaseSync): void {
   if (current < 4) {
     addColumnIfMissing(db, "phone_lines", "caller_chats", "TEXT");
     addColumnIfMissing(db, "phone_lines", "bindings_json", "TEXT");
+  }
+  if (current < 5) {
+    addColumnIfMissing(db, "calls", "provider_reason", "TEXT");
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -512,8 +516,15 @@ export type PhoneCallRecord = {
   startedAt: number;
   lastTurnAt: number;
   endedAt?: number;
-  /** How the call ended: `webhook`, `hangup`, `idle`, `stale-at-boot`, ... */
+  /**
+   * How the call ended: the same resolved outcome the chat's ended entry
+   * carries (`caller-hung-up`, `agent-hung-up`, `idle`, `time-limit`,
+   * `provider-ended`, `stale-at-boot`, ...), so the Phone lines page and the
+   * card read one fact.
+   */
   outcome?: string;
+  /** The provider's own end reason, verbatim, when its event carried one. */
+  providerReason?: string;
 };
 
 type CallRow = {
@@ -530,10 +541,11 @@ type CallRow = {
   last_turn_at: number;
   ended_at: number | null;
   outcome: string | null;
+  provider_reason: string | null;
 };
 
 const CALL_COLUMNS = `id, provider_call_id, call_token, line_id, session_key, transport, direction, from_number, to_number,
-  started_at, last_turn_at, ended_at, outcome`;
+  started_at, last_turn_at, ended_at, outcome, provider_reason`;
 
 function rowToCall(row: CallRow): PhoneCallRecord {
   return {
@@ -550,6 +562,7 @@ function rowToCall(row: CallRow): PhoneCallRecord {
     lastTurnAt: row.last_turn_at,
     ...(row.ended_at === null ? {} : { endedAt: row.ended_at }),
     ...(row.outcome ? { outcome: row.outcome } : {}),
+    ...(row.provider_reason ? { providerReason: row.provider_reason } : {}),
   };
 }
 
@@ -560,8 +573,8 @@ export function insertCall(record: PhoneCallRecord): void {
     s,
     `INSERT INTO calls
        (id, provider_call_id, call_token, line_id, session_key, transport, direction, from_number, to_number,
-        started_at, last_turn_at, ended_at, outcome)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        started_at, last_turn_at, ended_at, outcome, provider_reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     record.id,
     record.providerCallId ?? null,
@@ -576,6 +589,7 @@ export function insertCall(record: PhoneCallRecord): void {
     record.lastTurnAt,
     record.endedAt ?? null,
     record.outcome ?? null,
+    record.providerReason ?? null,
   );
 }
 
@@ -700,10 +714,17 @@ export function stampCallTurn(providerCallId: string, now: number = Date.now()):
 }
 
 /** Close the row. Idempotent: an already-ended call is left as it was. Never throws. */
+/**
+ * Close a call row with the resolved outcome, the same value the ended entry
+ * gets, and the provider's reason when there was one (Lane D, 2026-09-04:
+ * the page had been reading the exit's reason word while the card read the
+ * outcome, and the two disagreed).
+ */
 export function endCallRecord(
   locator: { providerCallId?: string; callToken?: string; id?: string },
   outcome: string,
   now: number = Date.now(),
+  providerReason?: string,
 ): boolean {
   const s = open();
   if (!s) {
@@ -720,11 +741,10 @@ export function endCallRecord(
     if (!where) {
       return false;
     }
-    const result = stmt(s, `UPDATE calls SET ended_at = ?, outcome = ? WHERE ${where.sql} AND ended_at IS NULL`).run(
-      now,
-      outcome,
-      where.value,
-    );
+    const result = stmt(
+      s,
+      `UPDATE calls SET ended_at = ?, outcome = ?, provider_reason = ? WHERE ${where.sql} AND ended_at IS NULL`,
+    ).run(now, outcome, providerReason ?? null, where.value);
     return Number(result.changes) > 0;
   } catch (err) {
     log.warn(`call end record failed: ${err instanceof Error ? err.message : String(err)}`);

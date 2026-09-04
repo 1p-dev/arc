@@ -12,6 +12,7 @@ import {
   getPhoneLineByApiKeyId,
   insertCall,
   insertPhoneLine,
+  listCalls,
   listOpenCalls,
   listPhoneLines,
   needsReregistration,
@@ -148,8 +149,14 @@ describe("calls", () => {
     expect(listOpenCalls().map((row) => row.id)).toEqual(["call_1"]);
     expect(stampCallTurn("vapi-1", 5_000)).toBe(true);
     expect(findOpenCall({ providerCallId: "vapi-1" })?.lastTurnAt).toBe(5_000);
-    expect(endCallRecord({ providerCallId: "vapi-1" }, "webhook", 9_000)).toBe(true);
+    expect(endCallRecord({ providerCallId: "vapi-1" }, "idle", 9_000, "silence-timed-out")).toBe(true);
     expect(findOpenCall({ providerCallId: "vapi-1" })).toBeUndefined();
+    // The row carries the resolved outcome and the provider's reason, the same facts the ended entry gets.
+    expect(listCalls({ limit: 10 }).find((row) => row.id === "call_1")).toMatchObject({
+      endedAt: 9_000,
+      outcome: "idle",
+      providerReason: "silence-timed-out",
+    });
     expect(listOpenCalls()).toEqual([]);
     expect(endCallRecord({ providerCallId: "vapi-1" }, "idle", 9_500)).toBe(false);
     expect(stampCallTurn("vapi-1", 9_600)).toBe(false);
