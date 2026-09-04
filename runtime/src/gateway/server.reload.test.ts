@@ -7,6 +7,7 @@ import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { drainSystemEvents } from "../infra/system-events.js";
 import {
   connectOk,
+  connectReq,
   installGatewayTestHooks,
   rpcReq,
   startServerWithClient,
@@ -331,11 +332,191 @@ describe("gateway hot reload", () => {
             source: "exec",
             command: process.execPath,
             allowSymlinkCommand: true,
+            // One boot of this fixture spawns a cold Node process four times
+            // through this provider (measured), and the product default budget
+            // is 5s per spawn. On a Release runner carrying ten vitest forks at
+            // ~800MB each, a boot that normally takes 13s took 31s and one of
+            // those spawns missed the budget: the gateway then recovered with a
+            // generated token and refused the token this suite connects with.
+            // The budget is fixture, not subject -- make it wide enough that a
+            // loaded box cannot decide the outcome.
+            timeoutMs: 30_000,
+            noOutputTimeoutMs: 30_000,
             args: [params.resolverScriptPath, params.modePath, params.tokenValue],
           },
         },
       },
     });
+  }
+
+  /**
+   * Write the exec-provider fixture the gateway-auth reload tests share: a
+   * resolver script that answers with `tokenValue` while its mode file says
+   * `ok` and reports a per-id failure while it says `fail`, plus the config
+   * that points `gateway.auth.token` at it.
+   */
+  async function writeGatewayAuthExecFixture() {
+    const stateDir = process.env.EASY_STATE_DIR;
+    if (!stateDir) {
+      throw new Error("EASY_STATE_DIR is not set");
+    }
+    const resolverScriptPath = path.join(stateDir, "gateway-auth-token-resolver.cjs");
+    const modePath = path.join(stateDir, "gateway-auth-token-resolver.mode");
+    const tokenValue = "gateway-auth-exec-token";
+    await fs.mkdir(path.dirname(resolverScriptPath), { recursive: true });
+    await fs.writeFile(
+      resolverScriptPath,
+      `const fs = require("node:fs");
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  input += chunk;
+});
+process.stdin.on("end", () => {
+  const modePath = process.argv[2];
+  const token = process.argv[3];
+  const mode = fs.existsSync(modePath) ? fs.readFileSync(modePath, "utf8").trim() : "ok";
+  let ids = ["gateway/token"];
+  try {
+    const parsed = JSON.parse(input || "{}");
+    if (Array.isArray(parsed.ids) && parsed.ids.length > 0) {
+      ids = parsed.ids.map((entry) => String(entry));
+    }
+  } catch {}
+
+  if (mode === "fail") {
+    const errors = {};
+    for (const id of ids) {
+      errors[id] = { message: "forced failure" };
+    }
+    process.stdout.write(JSON.stringify({ protocolVersion: 1, values: {}, errors }) + "\\n");
+    return;
+  }
+
+  const values = {};
+  for (const id of ids) {
+    values[id] = token;
+  }
+  process.stdout.write(JSON.stringify({ protocolVersion: 1, values }) + "\\n");
+});
+`,
+      "utf8",
+    );
+    await fs.writeFile(modePath, "ok\n", "utf8");
+    await writeGatewayTokenExecRefConfig({
+      resolverScriptPath,
+      modePath,
+      tokenValue,
+    });
+    return { resolverScriptPath, modePath, tokenValue };
+  }
+
+  /**
+   * Connect to a started gateway with the token its exec provider should have
+   * resolved, and classify the outcome.
+   *
+   * A refusal reaches the client as a `res` frame, but it can also end the
+   * socket before that frame is read, and a loaded box can miss the read
+   * budget. None of those is acceptance, and none of them should decide a case,
+   * so they all come back the same way with the reason attached.
+   */
+  async function connectWithExecResolvedToken(
+    started: Awaited<ReturnType<typeof startServerWithClient>>,
+    tokenValue: string,
+  ): Promise<{ accepted: boolean; reason: string }> {
+    try {
+      const res = await connectReq(started.ws, { token: tokenValue });
+      if (res.ok && (res.payload as { type?: unknown } | undefined)?.type === "hello-ok") {
+        return { accepted: true, reason: "hello-ok" };
+      }
+      return {
+        accepted: false,
+        reason: `${res.error?.code ?? "unknown"}: ${res.error?.message ?? "no message"}`,
+      };
+    } catch (err) {
+      return { accepted: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async function closeStartedServer(started: Awaited<ReturnType<typeof startServerWithClient>>) {
+    started.ws.close();
+    await started.server.close();
+    started.envSnapshot.restore();
+  }
+
+  type ExecResolvedBootAttempt =
+    | { kind: "accepted"; started: Awaited<ReturnType<typeof startServerWithClient>> }
+    | { kind: "refused"; reason: string }
+    | { kind: "boot-failed"; reason: string };
+
+  /**
+   * One boot with this fixture's config, plus the connect that follows it.
+   *
+   * A boot that has to recover an unavailable gateway-auth ref persists the
+   * replacement (`server.impl.ts` passes `persist: true`), and that write can
+   * lose its race with the rest of boot and throw
+   * `ConfigWriteConflictError: Config changed during write acquisition`, taking
+   * the boot with it. That is a product race these cases drive on purpose and
+   * do not assert -- `server.preauth-hardening.test.ts` loses to the same stack
+   * on a busy box -- so a boot that dies that way is reported rather than
+   * thrown, and counts as a boot that did not happen.
+   */
+  async function attemptExecResolvedBoot(tokenValue: string): Promise<ExecResolvedBootAttempt> {
+    let started: Awaited<ReturnType<typeof startServerWithClient>>;
+    try {
+      started = await startServerWithClient();
+    } catch (err) {
+      return { kind: "boot-failed", reason: err instanceof Error ? err.message : String(err) };
+    }
+    const outcome = await connectWithExecResolvedToken(started, tokenValue);
+    if (outcome.accepted) {
+      return { kind: "accepted", started };
+    }
+    await closeStartedServer(started);
+    return { kind: "refused", reason: outcome.reason };
+  }
+
+  /**
+   * Boot the gateway and connect with the token its exec provider resolves.
+   *
+   * The gateway resolves `gateway.auth.token` through that provider during
+   * boot. When the resolution fails -- a spawn that misses its budget, a child
+   * the box could not start -- the gateway recovers with a generated token,
+   * says so on stderr, and refuses the configured token here. Release runs
+   * 33788748622 and 33813583813 both lost this suite that way. The boot is this
+   * suite's fixture and not what it asserts, so retry it, and if the resolver
+   * never answers say what ended it rather than leaving an assertion that only
+   * reports `false`.
+   */
+  async function startServerWithExecResolvedToken(
+    fixture: { resolverScriptPath: string; modePath: string; tokenValue: string },
+    opts?: { onBootRefused?: () => Promise<void> },
+  ) {
+    const attempts = 4;
+    let refusedBoots = 0;
+    let lastReason = "none";
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const outcome = await attemptExecResolvedBoot(fixture.tokenValue);
+      if (outcome.kind === "accepted") {
+        return { started: outcome.started, refusedBoots };
+      }
+      lastReason = `${outcome.kind}: ${outcome.reason}`;
+      if (outcome.kind === "refused") {
+        refusedBoots += 1;
+        // Only a refusal means the resolver had its say. A boot that died on
+        // its own config write must not advance the fixture, or the next
+        // attempt would pass without the refusal ever being exercised.
+        await opts?.onBootRefused?.();
+      }
+      // A boot that could not resolve the ref may have persisted its recovery,
+      // replacing the ref with a generated token. Write the fixture config back
+      // whatever happened, or the next attempt never reaches the resolver.
+      await writeGatewayTokenExecRefConfig(fixture);
+    }
+    throw new Error(
+      `gateway never took the exec-resolved gateway.auth.token in ${attempts} boots ` +
+        `(last: ${lastReason}); the boot log above names the ref that could not be resolved`,
+    );
   }
 
   async function writeDisabledSurfaceRefConfig() {
@@ -1000,70 +1181,17 @@ describe("gateway hot reload", () => {
   });
 
   it("warns and fails the auth token closed when its exec reload fails", async () => {
-    const stateDir = process.env.EASY_STATE_DIR;
-    if (!stateDir) {
-      throw new Error("EASY_STATE_DIR is not set");
-    }
-    const resolverScriptPath = path.join(stateDir, "gateway-auth-token-resolver.cjs");
-    const modePath = path.join(stateDir, "gateway-auth-token-resolver.mode");
-    const tokenValue = "gateway-auth-exec-token";
-    await fs.mkdir(path.dirname(resolverScriptPath), { recursive: true });
-    await fs.writeFile(
-      resolverScriptPath,
-      `const fs = require("node:fs");
-let input = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  input += chunk;
-});
-process.stdin.on("end", () => {
-  const modePath = process.argv[2];
-  const token = process.argv[3];
-  const mode = fs.existsSync(modePath) ? fs.readFileSync(modePath, "utf8").trim() : "ok";
-  let ids = ["gateway/token"];
-  try {
-    const parsed = JSON.parse(input || "{}");
-    if (Array.isArray(parsed.ids) && parsed.ids.length > 0) {
-      ids = parsed.ids.map((entry) => String(entry));
-    }
-  } catch {}
-
-  if (mode === "fail") {
-    const errors = {};
-    for (const id of ids) {
-      errors[id] = { message: "forced failure" };
-    }
-    process.stdout.write(JSON.stringify({ protocolVersion: 1, values: {}, errors }) + "\\n");
-    return;
-  }
-
-  const values = {};
-  for (const id of ids) {
-    values[id] = token;
-  }
-  process.stdout.write(JSON.stringify({ protocolVersion: 1, values }) + "\\n");
-});
-`,
-      "utf8",
-    );
-    await fs.writeFile(modePath, "ok\n", "utf8");
-    await writeGatewayTokenExecRefConfig({
-      resolverScriptPath,
-      modePath,
-      tokenValue,
-    });
+    const fixture = await writeGatewayAuthExecFixture();
+    const { modePath, tokenValue } = fixture;
 
     const previousGatewayAuth = testState.gatewayAuth;
     const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
     delete process.env.EASY_GATEWAY_TOKEN;
 
-    const started = await startServerWithClient();
+    const { started } = await startServerWithExecResolvedToken(fixture);
     const { server, ws, envSnapshot } = started;
     try {
-      await connectOk(ws, {
-        token: tokenValue,
-      });
       const preResolve = await rpcReq<{
         assignments?: Array<{ path: string; pathSegments: string[]; value: unknown }>;
       }>(ws, "secrets.resolve", {
@@ -1105,6 +1233,82 @@ process.stdin.on("end", () => {
       ws.close();
       await server.close();
     }
+  });
+
+  /**
+   * The Release-battery flake, made deterministic and split in two so a failure
+   * says which half broke. There the resolver spawn missed its budget on a
+   * loaded runner; here it reports failure outright. Either way the boot cannot
+   * resolve gateway.auth.token, recovers with a generated token, and refuses
+   * the token the suite connects with -- which was all runs 33788748622 and
+   * 33813583813 ever showed, as a bare "expected false to be true" inside
+   * connectOk.
+   */
+  async function withFailingGatewayAuthExecResolver(
+    run: (fixture: Awaited<ReturnType<typeof writeGatewayAuthExecFixture>>) => Promise<void>,
+  ) {
+    const fixture = await writeGatewayAuthExecFixture();
+    await fs.writeFile(fixture.modePath, "fail\n", "utf8");
+    const previousGatewayAuth = testState.gatewayAuth;
+    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
+    testState.gatewayAuth = undefined;
+    delete process.env.EASY_GATEWAY_TOKEN;
+    try {
+      await run(fixture);
+    } finally {
+      testState.gatewayAuth = previousGatewayAuth;
+      if (previousGatewayTokenEnv === undefined) {
+        delete process.env.EASY_GATEWAY_TOKEN;
+      } else {
+        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
+      }
+    }
+  }
+
+  it("refuses the configured token when its exec resolver fails at boot", async () => {
+    await withFailingGatewayAuthExecResolver(async (fixture) => {
+      let outcome = await attemptExecResolvedBoot(fixture.tokenValue);
+      for (let attempt = 1; attempt < 4 && outcome.kind === "boot-failed"; attempt++) {
+        await writeGatewayTokenExecRefConfig(fixture);
+        outcome = await attemptExecResolvedBoot(fixture.tokenValue);
+      }
+      if (outcome.kind === "accepted") {
+        await closeStartedServer(outcome.started);
+      }
+      expect(
+        outcome.kind,
+        outcome.kind === "accepted"
+          ? "the gateway took a token its resolver never produced"
+          : `the boot never got far enough to refuse: ${outcome.kind === "boot-failed" ? outcome.reason : ""}`,
+      ).toBe("refused");
+    });
+  });
+
+  it("takes the configured token once a failed boot's resolver answers again", async () => {
+    await withFailingGatewayAuthExecResolver(async (fixture) => {
+      // The first boot cannot resolve the ref, so this passes only through the
+      // retry: refusedBoots asserts a boot was actually refused rather than the
+      // case having quietly connected first time.
+      const { started, refusedBoots } = await startServerWithExecResolvedToken(fixture, {
+        onBootRefused: async () => {
+          await fs.writeFile(fixture.modePath, "ok\n", "utf8");
+        },
+      });
+      try {
+        expect(refusedBoots).toBeGreaterThan(0);
+        const resolved = await rpcReq<{
+          assignments?: Array<{ path: string; value: unknown }>;
+        }>(started.ws, "secrets.resolve", {
+          commandName: "runtime-exec-auth-recovery-test",
+          targetIds: ["gateway.auth.token"],
+        });
+        expect(resolved.ok).toBe(true);
+        expect(resolved.payload?.assignments?.[0]?.path).toBe("gateway.auth.token");
+        expect(resolved.payload?.assignments?.[0]?.value).toBe(fixture.tokenValue);
+      } finally {
+        await closeStartedServer(started);
+      }
+    });
   });
 });
 

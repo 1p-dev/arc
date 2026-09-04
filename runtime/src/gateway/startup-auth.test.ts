@@ -241,6 +241,28 @@ describe("ensureGatewayStartupAuth", () => {
     );
   });
 
+  it("names the gateway-auth ref that could not be resolved", async () => {
+    // The recovery sentence alone says a credential was unavailable but not
+    // which one or why, and a boot that recovers on CI then reads only as a
+    // refused connect somewhere downstream (Release runs 33788748622 and
+    // 33813583813 cost a lane two hours for exactly this).
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await ensureGatewayStartupAuth({
+      cfg: createMissingGatewayTokenSecretRefConfig(),
+      env: {} as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    const reasons = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.startsWith("[gateway] gateway-auth token ref could not be resolved:"));
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("gateway.auth.token");
+    expect(reasons[0]).toContain("env:default:MISSING_GW_TOKEN");
+    // A password ref this config does not carry is not a failure to report.
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("gateway-auth password ref");
+  });
+
   it("replaces an unavailable native vault gateway token without blocking startup", async () => {
     const resolver = vi.fn().mockRejectedValue(new Error("synthetic unavailable native vault item"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
