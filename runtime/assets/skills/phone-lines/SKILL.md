@@ -56,7 +56,7 @@ A call ends three ways and they all lead to the same exit: the provider's end-of
 
 Speech style is `channel-voice`, which the call pins into the prompt for its duration. Read nothing else about how to sound on a call.
 
-Text for the operator's eyes only stays outside the say block. Only what sits inside `[[e:say]] ... [[/e:say]]` is spoken to the caller; everything outside it is shown in the chat and never spoken, and a reply with no say block speaks nothing, exactly as on a browser call. So a note to the operator ("the caller sounds upset", "booking system is slow") goes outside the block and the words for the caller go inside; `[hangup]` sits after the closing tag, and the call ends once that reply has played.
+Text for the operator's eyes only stays outside the say block. Only what sits inside `[[e:say]] ... [[/e:say]]` is spoken to the caller; everything outside it is shown in the chat and never spoken, and a reply with no say block speaks nothing, exactly as on a browser call. So a note to the operator ("the caller sounds upset", "booking system is slow") goes outside the block and the words for the caller go inside; `[hangup]` sits after the closing tag, and the call ends once that reply has played. A sandboxed agent working in the call's chat replies with `call_say({ text, end? })` instead, which its force-loaded `call-reply` skill covers, and needs nothing else from the line.
 
 ## When there is no line
 
