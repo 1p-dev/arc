@@ -808,7 +808,13 @@ export async function connectReq(
 
 export async function connectOk(ws: WebSocket, opts?: Parameters<typeof connectReq>[1]) {
   const res = await connectReq(ws, opts);
-  expect(res.ok).toBe(true);
+  // A refused connect used to read as a bare "expected false to be true" with
+  // nothing about what the gateway objected to, so a flake here cost a lane two
+  // hours and a wrong hypothesis (Release runs 33788748622 and 33813583813).
+  // The gateway always sends a reason; put it in the assertion.
+  expect(res.ok, `connect refused: ${res.error?.code ?? "unknown"}: ${res.error?.message ?? "(no message)"}`).toBe(
+    true,
+  );
   expect((res.payload as { type?: unknown } | undefined)?.type).toBe("hello-ok");
   return res.payload as { type: "hello-ok" };
 }
