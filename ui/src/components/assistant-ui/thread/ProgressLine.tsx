@@ -7,6 +7,7 @@
 // ProgressLog opens to afterwards.
 
 import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProgressEntry } from "@/lib/progress-entries";
 import {
@@ -121,7 +122,14 @@ export function ProgressLine({
       aria-atomic="true"
       data-testid="progress-line"
     >
-      <span className="progress-line__spinner shrink-0" aria-hidden="true" />
+      {/* The house spinner (lucide's arc), turned by its wrapper: Chrome cannot
+          composite a transform animation on an SVG, so the span spins. */}
+      <span
+        className="progress-line__spinner inline-flex shrink-0 animate-spin motion-reduce:animate-none"
+        aria-hidden="true"
+      >
+        <Loader2 className="h-4 w-4" />
+      </span>
       <span className="progress-line__stage relative h-full min-w-0 flex-1 overflow-hidden">
         {leaving && (
           <span

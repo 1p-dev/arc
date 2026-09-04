@@ -1521,19 +1521,9 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
    running reply (components/assistant-ui/thread/ProgressLine.tsx). Steps
    slide up into place and slide up out; the whole line blurs away when the
    run ends. Transform and opacity only while it lives; the blur is a
-   one-shot 220ms exit on a single small element. The spinner unmounts with
-   the line, so nothing here animates on an idle page. */
-.progress-line__spinner {
-  width: 0.875rem;
-  height: 0.875rem;
-  border-radius: 9999px;
-  border: 1.5px solid hsl(var(--muted-foreground) / 0.3);
-  border-top-color: hsl(var(--muted-foreground));
-  animation: progress-line-spin 0.9s linear infinite;
-}
-@keyframes progress-line-spin {
-  to { transform: rotate(360deg); }
-}
+   one-shot 220ms exit on a single small element. The spinner (lucide's arc
+   under Tailwind's animate-spin) unmounts with the line, so nothing here
+   animates on an idle page. */
 .progress-line__item {
   position: absolute;
   inset: 0;
@@ -1566,7 +1556,6 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .progress-line__spinner { animation: none; border-top-color: hsl(var(--muted-foreground) / 0.3); }
   .progress-line__item--enter,
   .progress-line__item--exit,
   .progress-line--dissolve { animation: none; }
