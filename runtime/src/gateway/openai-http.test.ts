@@ -1831,6 +1831,8 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     expect(res.status).toBe(200);
     await res.text();
     expect(run.opts()?.sessionKey).toBe("agent:main:main");
+    // The operator's own number runs with the chat's owner authority (ruling, 2026-09-04).
+    expect(run.opts()?.senderIsOwner).toBe(true);
     endVoiceSession({ callId });
 
     startVoiceSession({ sessionKey: "agent:main:main", callId: `browser-${Date.now()}`, transport: "pipecat" });

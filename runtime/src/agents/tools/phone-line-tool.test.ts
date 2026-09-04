@@ -255,6 +255,21 @@ describe("phone_line prepare", () => {
     );
   });
 
+  it("stamps the owner's authority on a call prepared from the owner's chat, and not on a caller's", async () => {
+    const asOwner = deps();
+    await run(createPhoneLineTool(owner, asOwner), { action: "prepare" });
+    expect(asOwner.startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ ownerAuthority: true }) }),
+    );
+    const asCaller = deps();
+    await run(createPhoneLineTool(caller, asCaller), { action: "prepare" });
+    const metadata = (asCaller.startVoiceSession as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.metadata as
+      | Record<string, unknown>
+      | undefined;
+    expect(metadata).toBeDefined();
+    expect(metadata).not.toHaveProperty("ownerAuthority");
+  });
+
   it("still prepares when the durable copy cannot be written", async () => {
     const d = deps({
       insertCall: vi.fn(() => {

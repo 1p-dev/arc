@@ -513,11 +513,14 @@ export function resolveOpenAiRequestExecutionContext(params: {
 /**
  * The execution context of a phone turn. Surface voice (the live-call routes,
  * the channel-voice force-load), the line's agent, the chat the resolver
- * chose, and non-owner whatever the caller says: caller ID routes, it does
- * not authenticate. The model, the thinking level and the abandoned-turn
- * discard are the runner's, keyed on the "telephony" routing scope this run
- * declares (commands/agent.ts, voice/telephony/model.ts), so the request
- * body's `model` is ignored on this path.
+ * chose, and the authority the resolver decided: the operator's own number
+ * in the main chat, or a call prepared from the owner's chat, runs as the
+ * owner the way the browser call does; anyone else is non-owner whatever
+ * they say (operator ruling, 2026-09-04). The model, the thinking level and
+ * the abandoned-turn discard are the runner's, keyed on the "telephony"
+ * routing scope this run declares (commands/agent.ts,
+ * voice/telephony/model.ts), so the request body's `model` is ignored on
+ * this path.
  */
 function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
   return {
@@ -527,7 +530,7 @@ function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resol
     sessionKey: turn.sessionKey,
     messageChannel: "webchat",
     routingSurface: "voice",
-    senderIsOwner: false,
+    senderIsOwner: turn.senderIsOwner,
     allowModelOverride: false,
     provider: undefined,
     modelOverride: undefined,

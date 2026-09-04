@@ -253,6 +253,60 @@ describe("resolveTelephonyTurn: first turn", () => {
     expect(plan.kind === "turn" && plan.senderLabel).toBeUndefined();
   });
 
+  it("runs the operator's number as the owner, a stranger as non-owner, and a prepared call with its chat's authority", async () => {
+    // Operator ruling, 2026-09-04: the 09:56 call on mai from the operator's
+    // own number had oc_cron, gateway and connections stripped for a
+    // non-owner sender.
+    const operator = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ call: { id: "vapi-op", type: "inboundPhoneCall", customer: { number: "+447700900000" } } }),
+      deps: deps(),
+    });
+    expect(operator).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", senderIsOwner: true });
+    expect(operator.kind === "turn" && operator.session.metadata?.ownerAuthority).toBe(true);
+
+    const stranger = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ call: { id: "vapi-str", type: "inboundPhoneCall", customer: { number: "+447700900999" } } }),
+      deps: deps(),
+    });
+    expect(stranger).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-str", senderIsOwner: false });
+    expect(stranger.kind === "turn" && stranger.session.metadata?.ownerAuthority).toBeUndefined();
+
+    // Prepared from the owner's chat: the tool stamped ownerAuthority at
+    // prepare time, and the rebind keeps the prepared metadata.
+    const prepared = session({
+      callId: "ct_owner",
+      sessionKey: "agent:main:main",
+      metadata: { lineId: "line_1", direction: "outbound", provider: "vapi", ownerAuthority: true },
+    });
+    const outboundDeps = deps({
+      getVoiceSession: vi.fn((lookup: { callId?: string }) => (lookup.callId === "ct_owner" ? prepared : undefined)),
+      rebindVoiceSessionCall: vi.fn((params) =>
+        session({ ...prepared, callId: params.callId, metadata: { ...prepared.metadata, ...params.metadata } }),
+      ),
+    });
+    const outbound = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        call: {
+          id: "vapi-out-owner",
+          type: "outboundPhoneCall",
+          customer: { number: "+447700900555" },
+          metadata: { callToken: "ct_owner" },
+        },
+        messages: [{ role: "system", content: "sys" }],
+      }),
+      deps: outboundDeps,
+    });
+    expect(outbound).toMatchObject({
+      kind: "turn",
+      sessionKey: "agent:main:main",
+      greeting: true,
+      senderIsOwner: true,
+    });
+  });
+
   it("refuses a token or a call id that belongs to another line", async () => {
     const other = session({ metadata: { lineId: "line_other", direction: "inbound", provider: "vapi" } });
     const byToken = deps({

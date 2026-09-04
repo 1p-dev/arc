@@ -75,7 +75,7 @@ const PhoneLineToolSchema = Type.Object({
   operatorNumbers: Type.Optional(
     Type.Array(Type.String(), {
       description:
-        "register, update: numbers that belong to the operator. A call from one of them joins this agent's main chat; any other caller gets a chat of their own.",
+        "register, update: numbers that belong to the operator. A call from one of them joins this agent's main chat and runs with the operator's authority, owner-only tools included, trusted by caller ID alone, so list them with care; any other caller gets a chat of their own and stays non-owner.",
     }),
   ),
   control: Type.Optional(
@@ -373,6 +373,8 @@ export function createPhoneLineTool(
               direction: "outbound",
               ...(line.numbers[0] ? { from: line.numbers[0] } : {}),
               provider: line.provider,
+              // A call prepared from the owner's chat keeps that chat's authority when it connects.
+              ...(options.senderIsOwner === true ? { ownerAuthority: true } : {}),
             },
           });
           dependencies.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);

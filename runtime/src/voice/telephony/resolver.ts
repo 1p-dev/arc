@@ -80,6 +80,14 @@ export type TelephonyTurn = {
   greeting: boolean;
   bargeIn: boolean;
   /**
+   * The run's authority. A call the line's operator numbers routed into the
+   * agent's main chat, or an outbound call prepared from an owner's chat,
+   * runs as the owner the way the browser call does, so owner-only tools
+   * are dispatchable (operator ruling, 2026-09-04: the 09:56 call on mai had
+   * oc_cron stripped for a non-owner sender); anyone else stays non-owner.
+   */
+  senderIsOwner: boolean;
+  /**
    * The run's message. A caller turn carries the untrusted-sender envelope and
    * then the caller's words (voice/telephony/caller-turn.ts); a greeting turn
    * carries the instruction to speak first and no sender, because nobody has.
@@ -299,6 +307,8 @@ export async function resolveTelephonyTurn(params: {
           direction,
           ...numbers,
           provider: line.provider,
+          // The operator's own number lands in their chat with their authority.
+          ...(operator ? { ownerAuthority: true } : {}),
           ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
           // The started marker's instruction block tells the model not to greet
           // again when the provider already did (Vapi's firstMessage precedes
@@ -358,6 +368,7 @@ export async function resolveTelephonyTurn(params: {
       firstTurn,
       greeting: false,
       bargeIn,
+      senderIsOwner: meta?.ownerAuthority === true,
       message: turn.body,
       words: turn.words,
       ...(turn.senderLabel ? { senderLabel: turn.senderLabel } : {}),
@@ -373,6 +384,7 @@ export async function resolveTelephonyTurn(params: {
     firstTurn,
     greeting: true,
     bargeIn,
+    senderIsOwner: meta?.ownerAuthority === true,
     message: TELEPHONY_GREETING_TEXT,
   };
 }

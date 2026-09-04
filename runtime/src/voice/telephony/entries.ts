@@ -31,6 +31,12 @@ export type TelephonyCallMetadata = {
   provider: string;
   /** The provider spoke the call's greeting itself before the caller's first words (Vapi's firstMessage). */
   providerGreeted?: boolean;
+  /**
+   * The call runs with its chat's owner authority: the operator's own number
+   * routed into the main chat, or a call prepared from the owner's chat
+   * (operator ruling, 2026-09-04). Absent for every other caller.
+   */
+  ownerAuthority?: boolean;
 };
 
 /** The started entry's telephony data: the call, its line, its direction and its numbers. */
@@ -79,6 +85,7 @@ export function readTelephonyCallMetadata(
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
     ...(metadata.providerGreeted === true ? { providerGreeted: true } : {}),
+    ...(metadata.ownerAuthority === true ? { ownerAuthority: true } : {}),
   };
 }
 
