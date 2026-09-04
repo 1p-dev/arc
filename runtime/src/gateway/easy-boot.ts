@@ -578,17 +578,17 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   })();
 
-  // Fold binding heal + index report (roll-to-fix for the k8s
-  // memory-systems-never-index gap). Two passes:
-  //   - runFoldBindingHealSweep: ONE-TIME per instance (persisted heal-version
-  //     marker next to update-db.json) — verify-and-heal every memory-system
-  //     binding + orphan-project sweep. Durable PVC corruption: heal once.
-  //   - runFoldIndexReport: EVERY boot — reads each fold-bound project's
-  //     status and stats and logs what fold makes of the index, once per
-  //     change of state. It queues nothing: no automatic reindex may follow a
-  //     health reading (operator, 2026-09-03, #681). A few readings at a time
-  //     under its own gate, with a wall budget, so it yields rather than
-  //     spending the boot's first minute waiting on Fold (F1, 0.3.188).
+  // Fold binding heal (roll-to-fix for the k8s memory-systems-never-index
+  // gap): runFoldBindingHealSweep, ONE-TIME per instance (persisted
+  // heal-version marker next to update-db.json) — verify-and-heal every
+  // memory-system binding + orphan-project sweep. Durable PVC corruption:
+  // heal once.
+  // There is no index report here any more (operator, 2026-09-04). It read
+  // every fold-bound project's status and stats on EVERY boot to log one
+  // line, and since #681 removed its reindex that line was all it produced —
+  // 54.4s of wall in the first minute after a roll on ai.host.example.com 0.3.188,
+  // read by nobody. The index state is answered on demand instead: the
+  // Memories page's Rescan and the Fold health surfaces.
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold
   // backfill (3s) land first; never blocks boot.
   // Timed with bootTimeLate rather than bootTime: this block starts 10s after
@@ -599,8 +599,7 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     try {
       await new Promise((r) => setTimeout(r, 10_000));
       const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
-      const { runFoldBindingHealSweep, runFoldIndexReport, runFoldNoChunksHeal, waitForFold } =
-        await import("../knowledge/fold-heal.js");
+      const { runFoldBindingHealSweep, runFoldNoChunksHeal, waitForFold } = await import("../knowledge/fold-heal.js");
       // The fold container boots in parallel and is routinely ~20-30s behind
       // the runtime; sweeping before it answers turns the whole roll-to-fix
       // pass into a no-op until the NEXT roll. Bounded wait; on timeout the
@@ -614,13 +613,6 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       if (!sweep.ran && sweep.reason && sweep.reason !== "already_done") {
         log.info(`[fold-heal] binding sweep skipped (${sweep.reason})`);
       }
-      const report = await bootTimeLate("fold-heal:index-report", () =>
-        runFoldIndexReport({ mainWorkspace: mainWs, logger: log }),
-      );
-      // Unconditional: a pass that found nothing to say about any project is
-      // otherwise indistinguishable from a step that stopped running (F4,
-      // 0.3.187), and this one is silent by design once an index is steady.
-      log.info(report.line);
       // Context-source availability (#700): reconcile every stored fold_source
       // against its endpoint's live project list, and remove the rows that
       // have been missing past the window. Rides this block's cadence -- one

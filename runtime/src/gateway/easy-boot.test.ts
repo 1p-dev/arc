@@ -199,14 +199,6 @@ vi.mock("../context-sources/service.js", () => ({
 vi.mock("../knowledge/fold-heal.js", () => ({
   waitForFold: stepMocks.step("wait-for-fold", false),
   runFoldBindingHealSweep: stepMocks.step("fold-heal-sweep", { ran: false }),
-  runFoldIndexReport: stepMocks.step("fold-index-report", {
-    checked: 0,
-    reported: [],
-    rootMissing: [],
-    errors: [],
-    skipped: 0,
-    line: "[fold-index] report: 0 project(s), 0 read, 0 changed, 0 root missing, 0 error(s), 0 unread",
-  }),
   runFoldNoChunksHeal: stepMocks.step("fold-heal-chunks", { ran: false }),
 }));
 
@@ -463,11 +455,34 @@ describe("the delayed fold-heal block", () => {
 
     const wrapperFor = (span: string) => spanMocks.wrappers.filter((s) => s.span === span).map((s) => s.wrapper);
     expect(wrapperFor("fold-heal:binding-sweep")).toEqual(["bootTimeLate"]);
-    expect(wrapperFor("fold-heal:index-report")).toEqual(["bootTimeLate"]);
     expect(wrapperFor("fold-heal:source-availability")).toEqual(["bootTimeLate"]);
     // The control: a step that runs during boot proper stays on bootTime, or
     // every hot-path caller of these helpers would start recording too.
     expect(wrapperFor("skills-sync")).toEqual(["bootTime"]);
+  });
+
+  // Operator ruling, 2026-09-04: the index report is REMOVED from boot. It was
+  // a report with no reader -- since #681 stripped its reindex re-queue it fed
+  // one log line and nothing else -- and on ai.host.example.com 0.3.188 that line cost
+  // 54.4s of wall in the first minute after a roll. The index state is read on
+  // demand instead: the Memories page's Rescan (`memory_systems.scan`, the
+  // `memory_system_rescan` tool) and the Fold health surfaces
+  // (`memory_systems.fold_status`, `fold.status`, `memory_system_get`).
+  //
+  // Asserted from the outside, at the two places the step was visible: the
+  // span it recorded, and the line boot logged for it. The block around it
+  // must still run -- hence the two controls above and below.
+  it("no longer runs an index report: no span, no [fold-index] line", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(spanMocks.wrappers.map((s) => s.span)).not.toContain("fold-heal:index-report");
+    expect(stepMocks.order).not.toContain("fold-index-report");
+    const said = log.info.mock.calls.flat().filter((m) => typeof m === "string" && m.startsWith("[fold-index]"));
+    expect(said).toEqual([]);
   });
 
   it("logs the availability sweep's summary on a run where nothing changed", async () => {

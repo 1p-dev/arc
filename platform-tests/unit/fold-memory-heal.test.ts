@@ -19,9 +19,9 @@ import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orche
 //   - runFoldBindingHealSweep: once-per-instance marker + the provably-safe
 //     orphan duplicate delete (the live 2ccc57dc case) + report-only default,
 //     and the initial index fired ONLY for a binding the sweep itself made.
-//   - runFoldIndexReport: the #681 pin — an index fold reports as incomplete,
-//     an embedding outage and a server too old to answer are all REPORTED and
-//     none of them queues a reindex.
+//   - the export guard over the two boot-time READINGS that have been removed:
+//     the #681 empty-index probe (which reindexed off a health reading) and
+//     `runFoldIndexReport` (which only logged; removed 2026-09-04).
 
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -525,7 +525,7 @@ describe("getMemorySystemFoldStatus", () => {
 });
 
 // ---------------------------------------------------------------------------
-// runFoldBindingHealSweep + runFoldIndexReport
+// runFoldBindingHealSweep + the boot-reading export guard
 // ---------------------------------------------------------------------------
 
 describe("runFoldBindingHealSweep", () => {
@@ -661,24 +661,33 @@ describe("waitForFold", () => {
   });
 });
 
-describe("runFoldIndexReport", () => {
-  // #681. The removed empty-index probe reindexed whenever fold reported
+describe("fold-heal reads nothing on boot for the sake of reading it", () => {
+  // #681, 2026-09-03. The empty-index probe reindexed whenever fold reported
   // fewer memories than there were files under the root. That is not an
   // invariant (1p-dev/fold#41: a file chunks to several memories, a
   // stub file is skipped, a failed file yields none), so on the reference
   // install it re-queued the same eight projects every boot for nothing.
-  // Operator ruling 2026-09-03: no automatic reindex from ANY health reading.
-  // Report it, and stop there.
+  // Operator ruling: no automatic reindex from ANY health reading.
   //
-  // The report's own behaviour is pinned in `fold-index-report.test.ts`,
-  // against a local HTTP fixture serving Fold 0.5.54's real shapes: the
-  // completeness numbers live on GET /projects/:id/status and never lived on
-  // /stats at all, so a client double agreeing with an invented stats shape
-  // would prove nothing. What stays here is the export guard.
+  // Its replacement, `runFoldIndexReport`, only logged -- and a report with no
+  // reader is not worth a boot step. Operator ruling 2026-09-04: removed. The
+  // index state is read ON DEMAND now, by the Memories page's Rescan
+  // (`memory_systems.scan`) and by the Fold health surfaces
+  // (`memory_systems.fold_status`, `fold.status`, `memory_system_get`), each
+  // with its own suite. What stays here is the export guard over both: neither
+  // shape may come back without a decision.
 
-  it("no longer exports the empty-index probe", async () => {
+  it("exports neither the empty-index probe nor the boot index report", async () => {
     const mod = await import("../../runtime/src/knowledge/fold-heal.js");
     expect(Object.keys(mod)).not.toContain("runFoldEmptyIndexProbe");
+    expect(Object.keys(mod)).not.toContain("runFoldIndexReport");
+  });
+
+  it("still exports the sweeps that DO act, and the readiness wait", async () => {
+    const mod = await import("../../runtime/src/knowledge/fold-heal.js");
+    expect(Object.keys(mod)).toEqual(
+      expect.arrayContaining(["runFoldBindingHealSweep", "runFoldNoChunksHeal", "waitForFold"]),
+    );
   });
 });
 

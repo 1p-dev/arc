@@ -360,8 +360,9 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
  * else the runtime is doing, so a long window of network waiting harvests all
  * of it: `fold-heal:index-report` read as 46.9s of CPU and +285MB of heap on
  * ai.host.example.com 0.3.188 while its own cost, measured against a fixture serving
- * 200KB bodies, was ~0.2s of CPU and ~6MB (F1). On a late span the honest
- * number is the wall time.
+ * 200KB bodies, was ~0.2s of CPU and ~6MB (F1). That step has since been
+ * removed, but the reading it produced is the worked example: on a late span
+ * the honest number is the wall time.
  */
 export async function bootTimeLate<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return timeAsync(name, fn, true);
