@@ -1306,7 +1306,15 @@ export default function Dashboard() {
                     </Tooltip>
                   </div>
                 )}
-                <div className="w-full space-y-8">
+                {/* Passthrough has no agent behind it to serve example
+                    prompts, but hiding the box outright would move the hero
+                    and composer every time the operator switches to or from
+                    it. Keep its space; `invisible` is visibility:hidden, so
+                    the box also leaves the tab order while it is held. */}
+                <div
+                  className={`w-full space-y-8 ${isPassthrough ? "invisible" : ""}`}
+                  aria-hidden={isPassthrough}
+                >
                   <ExamplePromptBox agentId={effectiveAgentId} />
                 </div>
               </div>
