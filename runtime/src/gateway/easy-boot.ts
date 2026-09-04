@@ -586,9 +586,11 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   //   - runFoldIndexReport: EVERY boot — reads each fold-bound project's
   //     status and stats and logs what fold makes of the index, once per
   //     change of state. It queues nothing: no automatic reindex may follow a
-  //     health reading (operator, 2026-09-03, #681).
+  //     health reading (operator, 2026-09-03, #681). A few readings at a time
+  //     under its own gate, with a wall budget, so it yields rather than
+  //     spending the boot's first minute waiting on Fold (F1, 0.3.188).
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold
-  // backfill (3s) land first; sequential fold calls, never blocks boot.
+  // backfill (3s) land first; never blocks boot.
   // Timed with bootTimeLate rather than bootTime: this block starts 10s after
   // boot plus however long the fold container takes, which is routinely past
   // the profiler's wind-down, and a plain bootTime there records nothing --
@@ -615,9 +617,10 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       const report = await bootTimeLate("fold-heal:index-report", () =>
         runFoldIndexReport({ mainWorkspace: mainWs, logger: log }),
       );
-      if (report.errors.length > 0) {
-        log.info(`[fold-index] report: checked=${report.checked} errors=${report.errors.length}`);
-      }
+      // Unconditional: a pass that found nothing to say about any project is
+      // otherwise indistinguishable from a step that stopped running (F4,
+      // 0.3.187), and this one is silent by design once an index is steady.
+      log.info(report.line);
       // Context-source availability (#700): reconcile every stored fold_source
       // against its endpoint's live project list, and remove the rows that
       // have been missing past the window. Rides this block's cadence -- one

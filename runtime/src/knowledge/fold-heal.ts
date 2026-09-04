@@ -39,6 +39,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { deleteGateIfIdle, gateWidthFromEnv, getGate } from "../infra/request-gate.js";
 import {
   FoldApiError,
   isFoldConfigured,
@@ -526,6 +527,54 @@ export interface FoldIndexReportResult {
    *  the Fold container. */
   rootMissing: string[];
   errors: Array<{ ref: string; error: string }>;
+  /** Projects the wall budget left unread. They keep their previous reading,
+   *  so an unread project stays silent rather than speaking on the next boot
+   *  about a state that never changed. */
+  skipped: number;
+  /** The run's own line, built from the counts above and said on EVERY run:
+   *  a pass that reports nothing must not read as a step that stopped running
+   *  (the availability sweep's F4, 0.3.187). */
+  line: string;
+}
+
+/** How many project readings the boot report has in flight at once.
+ *
+ *  `GET /projects/:id/status` is a cheap request and an expensive answer: on
+ *  the Fold side it runs ~20 database counts, a Qdrant collection call, the
+ *  job stats and a full recursive walk of the project root, and a tenant's
+ *  Fold container runs at ~0.2 CPU. Four keeps one slow project from stalling
+ *  the rest -- the whole of the 54s this step cost on ai.host.example.com 0.3.188 was
+ *  serial waiting, ~0.2s of it this runtime's own CPU -- without turning the
+ *  first minute after a roll into a fan-out at the container. */
+const INDEX_REPORT_CONCURRENCY_DEFAULT = 4;
+const INDEX_REPORT_GATE_KEY = "fold-index-report";
+
+/** Wall budget for the per-project phase. The step already runs late and its
+ *  only output is a log line, so on a Fold slow enough to matter it yields
+ *  instead of spending the boot's first minutes: past the deadline the
+ *  remaining projects go unread, their previous readings are carried forward
+ *  and the count is said out loud. A deadline compared with the clock, never
+ *  a timer. */
+const INDEX_REPORT_BUDGET_MS = 20_000;
+
+/**
+ * Does this project's reading need `GET /projects/:id/stats`?
+ *
+ * That route carries exactly one field this report reads, `files_skipped`,
+ * and `foldProjectReading` reads it on one branch only -- the one where the
+ * status body carries both file counts. A project whose root Fold cannot see,
+ * and a remote project with no `filesystem` block at all, pay a round trip
+ * for a number that is then discarded. Keep this predicate beside the reading
+ * it serves: they are two halves of one rule.
+ */
+export function foldReadingNeedsStats(status: FoldProjectStatus): boolean {
+  const filesystem = status.filesystem ?? null;
+  if (filesystem?.root_exists === false) {
+    return false;
+  }
+  return (
+    typeof filesystem?.indexed_files_count === "number" && typeof filesystem?.indexable_files_estimate === "number"
+  );
 }
 
 /** The indexing half of a project's line, and the part of its fingerprint
@@ -613,19 +662,35 @@ function foldProjectReading(
  *
  * A line is logged once per CHANGE of state. The last reading per project
  * lives in the heal marker beside the sweep versions, so a steady index is
- * silent from the second boot on and a change speaks for itself.
+ * silent from the second boot on and a change speaks for itself. One summary
+ * line, built from the counts, is said on every run whatever it found.
+ *
+ * The per-project readings run a few at a time under a bounded gate, behind a
+ * wall budget, and each one keeps only the short projection it will speak
+ * with. Read serially, this step cost 54.4s of wall on ai.host.example.com 0.3.188 --
+ * N projects times two round trips, one at a time, against a Fold container
+ * that answers this route slowly -- to print one line. Measured against a
+ * fixture serving 200KB bodies, its own CPU over the whole run is ~0.2s and
+ * its own heap ~6MB: the seconds were the wait, and the span's cpu and heap
+ * figures are process-wide deltas over that long window, not this step's.
  */
 export async function runFoldIndexReport(opts: {
   mainWorkspace: string;
   logger?: Log;
+  /** Wall budget for the per-project phase. Tests pass a small one. */
+  budgetMs?: number;
+  /** Readings in flight at once. Tests pass an exact width. */
+  concurrency?: number;
 }): Promise<FoldIndexReportResult> {
   const { mainWorkspace, logger } = opts;
-  const result: FoldIndexReportResult = { checked: 0, reported: [], rootMissing: [], errors: [] };
+  const result: FoldIndexReportResult = { checked: 0, reported: [], rootMissing: [], errors: [], skipped: 0, line: "" };
   if (!isFoldConfigured()) {
+    result.line = "[fold-index] report: fold is not configured";
     return result;
   }
   const client = await getFoldClient();
   if (!client) {
+    result.line = "[fold-index] report: fold is not configured";
     return result;
   }
 
@@ -717,16 +782,27 @@ export async function runFoldIndexReport(opts: {
   // A 0.2.2 shared binding puts a memory system and its agent's workspace on
   // the SAME fold project; one project, one reading.
   const seen = new Set<string>();
-  for (const { ref, projectRef } of targets) {
-    if (seen.has(projectRef)) {
+  const queue: Array<{ ref: string; projectRef: string }> = [];
+  for (const target of targets) {
+    if (seen.has(target.projectRef)) {
       continue;
     }
-    seen.add(projectRef);
-    result.checked++;
-    if (support[version] === false) {
-      statusUnavailable++;
-      continue;
-    }
+    seen.add(target.projectRef);
+    queue.push(target);
+  }
+
+  /** What one project's read leaves behind: the projection the report speaks
+   *  with, and nothing else. The status and stats bodies -- the live ones
+   *  carry a dozen blocks this report never reads -- die with the task that
+   *  parsed them, so a run over fifty projects retains fifty short strings
+   *  rather than fifty bodies. */
+  type Reading = { projectRef: string; fingerprint: string; line: string; rootMissing: boolean };
+  const readings: Array<Reading | null> = new Array(queue.length).fill(null);
+  /** Projects the budget left unread, by fingerprint key. */
+  const unread: string[] = [];
+
+  const readOne = async (index: number): Promise<void> => {
+    const { ref, projectRef } = queue[index];
     let status: FoldProjectStatus;
     try {
       status = await client.getProjectStatus(projectRef);
@@ -736,19 +812,81 @@ export async function runFoldIndexReport(opts: {
         // bound to answers this route on every Fold that has it.
         support[version] = false;
         statusUnavailable++;
-        continue;
+        return;
       }
       result.errors.push({ ref, error: err instanceof Error ? err.message : String(err) });
-      continue;
+      return;
     }
     support[version] = true;
-    const stats = await client.getProjectStats(projectRef).catch(() => null);
+    const stats = foldReadingNeedsStats(status) ? await client.getProjectStats(projectRef).catch(() => null) : null;
     const reading = foldProjectReading(ref, status, stats);
-    if (reading.rootMissing) {
-      result.rootMissing.push(projectRef);
-    }
-    say(`project:${projectRef}`, reading.fingerprint, reading.line);
+    readings[index] = {
+      projectRef,
+      fingerprint: reading.fingerprint,
+      line: reading.line,
+      rootMissing: reading.rootMissing,
+    };
+  };
+
+  if (support[version] === false) {
+    // Known-old server: every project is unreported and none is asked.
+    result.checked = queue.length;
+    statusUnavailable = queue.length;
+  } else if (queue.length > 0) {
+    // The first project is read ON ITS OWN, before the others start. Its
+    // answer is what decides whether the rest are worth asking for, so an old
+    // Fold still costs exactly ONE 404 -- with the readers running together
+    // it would cost one per reader in flight.
+    result.checked++;
+    await readOne(0);
+
+    const deadline = Date.now() + (opts.budgetMs ?? INDEX_REPORT_BUDGET_MS);
+    const gate = getGate(
+      INDEX_REPORT_GATE_KEY,
+      opts.concurrency ?? gateWidthFromEnv("EASY_FOLD_INDEX_REPORT_CONCURRENCY", INDEX_REPORT_CONCURRENCY_DEFAULT),
+    );
+    await Promise.all(
+      queue.slice(1).map((entry, offset) =>
+        gate.run({}, async () => {
+          if (support[version] === false) {
+            result.checked++;
+            statusUnavailable++;
+            return;
+          }
+          if (Date.now() >= deadline) {
+            unread.push(`project:${entry.projectRef}`);
+            return;
+          }
+          result.checked++;
+          await readOne(offset + 1);
+        }),
+      ),
+    );
+    deleteGateIfIdle(INDEX_REPORT_GATE_KEY);
   }
+
+  // Said in the order the targets were listed, whatever order the readings
+  // came back in: the log is a report, not a race result.
+  for (const reading of readings) {
+    if (!reading) {
+      continue;
+    }
+    if (reading.rootMissing) {
+      result.rootMissing.push(reading.projectRef);
+    }
+    say(`project:${reading.projectRef}`, reading.fingerprint, reading.line);
+  }
+  // A project the budget left unread keeps its previous reading, so it stays
+  // silent until it is read again and has actually changed. An ERRORED
+  // project deliberately does not: dropping its fingerprint is what makes the
+  // reading speak again once Fold answers.
+  for (const key of unread) {
+    const carried = previous[key];
+    if (carried !== undefined) {
+      current[key] = carried;
+    }
+  }
+  result.skipped = unread.length;
   if (statusUnavailable > 0) {
     say(
       "server:project-status",
@@ -756,6 +894,9 @@ export async function runFoldIndexReport(opts: {
       `[fold-index] project status unavailable on this Fold (${version}) for ${statusUnavailable} project(s) -- index completeness is not reported; upgrade Fold to 0.5.54 or later`,
     );
   }
+  result.line =
+    `[fold-index] report: ${queue.length} project(s), ${result.checked} read, ${result.reported.length} changed, ` +
+    `${result.rootMissing.length} root missing, ${result.errors.length} error(s), ${result.skipped} unread`;
 
   const existing = readHealDb(mainWorkspace);
   writeHealDb(mainWorkspace, {

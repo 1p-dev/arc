@@ -344,6 +344,16 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
  * the settle debounce or the summary table: boot is over. Use it only for a
  * step that runs once per process on a delay -- a hot-path helper stays on
  * `bootTime`.
+ *
+ * READ ITS `cpu` AND `heapΔ` AS THE PROCESS'S, NOT THE STEP'S. Every span's
+ * cpu and memory figures are `process.cpuUsage()` and `heapUsed` deltas over
+ * its wall window, which attributes a step's own work only while boot runs
+ * its steps one at a time. A late step runs detached, alongside everything
+ * else the runtime is doing, so a long window of network waiting harvests all
+ * of it: `fold-heal:index-report` read as 46.9s of CPU and +285MB of heap on
+ * ai.host.example.com 0.3.188 while its own cost, measured against a fixture serving
+ * 200KB bodies, was ~0.2s of CPU and ~6MB (F1). On a late span the honest
+ * number is the wall time.
  */
 export async function bootTimeLate<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return timeAsync(name, fn, true);
