@@ -1,5 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+
+// The refusal has to be legible where the operator already looks. The durable
+// half is the connection-status card (provider-discovery-notices.test.ts); this
+// captures the other half, so a level demotion to debug is a failing test rather
+// than a silent one.
+const logMocks = vi.hoisted(() => ({
+  warn: vi.fn(),
+  debug: vi.fn(),
+}));
+
+vi.mock("../../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({
+    warn: logMocks.warn,
+    debug: logMocks.debug,
+    info: vi.fn(),
+    error: vi.fn(),
+  }),
+}));
+
 import {
   clearProviderDiscoveryBackoff,
   type DiscoverFns,
@@ -30,7 +49,11 @@ const rec = (over: Partial<ProviderRecord> & { id: string }): ProviderRecord => 
   ...over,
 });
 
-afterEach(() => resetDiscoveryCacheForTests());
+afterEach(() => {
+  resetDiscoveryCacheForTests();
+  logMocks.warn.mockReset();
+  logMocks.debug.mockReset();
+});
 
 describe("provider discovery cache", () => {
   it("returns [] before any refresh", () => {
@@ -215,6 +238,43 @@ describe("provider discovery cache", () => {
     expect(openaiCompat).toHaveBeenCalledTimes(3);
     await refreshProviderDiscovery({ discover, providers, now: 120_000 });
     expect(openaiCompat).toHaveBeenCalledTimes(3);
+  });
+
+  it("says the credential was refused at warn, naming the provider, not only at debug", async () => {
+    const { discover } = refusing();
+    await refreshProviderDiscovery({
+      discover,
+      providers: [rec({ id: "moonshot-kimi-api" })],
+      resolveApiKeys: () => ({ "moonshot-kimi-api": { apiKey: "k", profileId: "moonshot-kimi-api:default" } }),
+      now: 0,
+    });
+    const warned = logMocks.warn.mock.calls.map((call) => String(call[0]));
+    expect(warned.some((line) => line.includes("moonshot-kimi-api") && /refused/iu.test(line))).toBe(true);
+    expect(logMocks.debug).not.toHaveBeenCalled();
+  });
+
+  it("a key corrected outside the provider RPCs still resumes at the ceiling, with no restart", async () => {
+    // The operator can mend a key by a route that never reaches providers.set or
+    // providers.connect -- rotating the catalogue key, editing the vault item.
+    // Nothing then clears the back-off, so the ceiling is the guarantee: the
+    // ladder is bounded, so discovery always asks again on its own, and a
+    // gateway restart is never the way out of it.
+    const { discover, openaiCompat } = refusing();
+    const providers = [rec({ id: "kimi" })];
+    let now = 0;
+    for (let i = 0; i < 10; i++) {
+      await refreshProviderDiscovery({ discover, providers, now });
+      now += 30 * 60_000;
+    }
+    const attemptsWhileRefused = openaiCompat.mock.calls.length;
+    expect(attemptsWhileRefused).toBeGreaterThan(0);
+
+    const mended: DiscoverFns = { ollama: vi.fn(async () => []), openaiCompat: vi.fn(async () => [model("k-new")]) };
+    await refreshProviderDiscovery({ discover: mended, providers, now });
+    expect(getDiscoveredModels("kimi").map((m) => m.id)).toEqual(["k-new"]);
+    // And the ladder is gone with it: the very next refresh is not skipped.
+    await refreshProviderDiscovery({ discover: mended, providers, now: now + 1 });
+    expect(mended.openaiCompat).toHaveBeenCalledTimes(2);
   });
 
   it("does NOT back off an endpoint that simply answers an empty list", async () => {
