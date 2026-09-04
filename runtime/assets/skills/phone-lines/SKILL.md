@@ -66,7 +66,7 @@ Then offer to set one up, and say what it needs from them: an account with a tel
 
 Do not ask the operator to open a port, run a tunnel, install ngrok or Tailscale, or point DNS at anything. A line uses the tenant's own public address for both the model endpoint and the webhook, and both already exist. If `phone_line register` reports no public URL, that is an instance setting for whoever administers the instance, and nothing the operator can fix from their own machine.
 
-There is no settings page for phone lines. Asking the assistant is the whole route in, so do the work rather than describing a screen.
+Registering is the chat's work: do it rather than describing a screen. Once a line exists, the operator can see it, test it, change its settings and remove it on the Phone lines page under Admin → Connections (`/admin/phone-lines`), which also lists the calls it has taken and made.
 
 ## The `phone_line` tool
 

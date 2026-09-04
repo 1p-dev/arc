@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Phone lines, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   easy:
@@ -33,6 +33,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Voice (`/admin/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | OpenAI-compatible external model endpoint, quickstarts and operator-managed API keys |
 | Communications (`/admin/channels`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
+| Phone lines (`/admin/phone-lines`) | the `ui-phone-lines` skill | the telephone lines agents answer and call from: numbers, the URLs for the provider, test, edit, remove, and the recent calls with a link into each call's chat |
 | Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |

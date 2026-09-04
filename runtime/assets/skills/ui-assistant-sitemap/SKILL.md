@@ -26,6 +26,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`), each its own route | full | `ui-models` |
 | Admin > Image Models (`/admin/images`) | The default image-generation model | partial | `ui-images` |
 | Admin > Voice (`/admin/voice`) | Voice defaults and health; per-agent voice is on the agent page | partial | `ui-voice` |
+| Admin > Phone lines (`/admin/phone-lines`) | The telephone lines agents answer and call from, with the provider URLs, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one; a line is registered by asking the assistant | partial | `ui-phone-lines` |
 | Admin > Chat Index (`/admin/search`) | Session and full-text index diagnostics and rebuilds, with a running rebuild followed live while the page is open; behind Advanced | info | `ui-search-index` |
 | Admin > Devices (`/admin/devices`) | Paired devices: pair a new one or revoke access | info | -- |
 | Workspaces (`/workspaces`, reached from the **Files** menu row) | The file spaces agents read and write: create, browse, upload, attach cloud storage, and link through to their Fold health | partial | `ui-workspaces` |
