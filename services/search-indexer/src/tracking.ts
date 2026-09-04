@@ -710,12 +710,29 @@ function pruneOldRuns(db: Database, keepLatest: number): void {
   // that no longer exists -- the run (and any failure it records) vanishes without trace.
   // Observed live on ai.host.example.com 2026-08-17: full run 60c85088 was invisible to two
   // separate status observers and its "socket hang up" failure left no record.
+  //
+  // The keep-set is built from FINISHED rows only. Retention is a budget for the runs a
+  // reader can still look at; a running row is never a deletion candidate, so letting it
+  // sit in the keep-set spends a slot that would otherwise hold a completed run, and the
+  // window silently shrinks to 49 (or to 50 minus however many sweeps happen to be in
+  // flight). That is the whole of the CI red "expected 49 to be 50".
+  //
+  // Ties are broken by rowid, newest first. Every timestamp here is
+  // `new Date().toISOString()`, so a burst of runs shares a millisecond and the ordering
+  // key repeats; with no tiebreak SQLite may return the tied group in any order, and it
+  // returns it OLDEST-first in practice -- retention-by-recency then keeps the oldest
+  // rows and deletes the newest, which is the opposite of what it is for. rowid is the
+  // order the run rows were inserted, which for the short runs that make up a burst is
+  // also the order they completed, so it settles a tie the way the clock would have. A
+  // long sweep that both starts and finishes inside one tied millisecond would rank by
+  // its start instead; that is a run of no duration, and it is one row at the boundary.
   db.prepare(
     `DELETE FROM search_sync_runs
      WHERE status != 'running'
        AND id NOT IN (
          SELECT id FROM search_sync_runs
-         ORDER BY COALESCE(finished_at, started_at) DESC
+         WHERE status != 'running'
+         ORDER BY COALESCE(finished_at, started_at) DESC, rowid DESC
          LIMIT ?
        )`,
   ).run(keepLatest);
