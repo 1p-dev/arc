@@ -46,7 +46,7 @@ export function createTeammateMessageTool(agentId?: string, callerSessionKey?: s
               text: JSON.stringify({
                 error: "use_operator_channel",
                 message:
-                  "teammate_message no longer targets the operator. Use operator_ask (two-way, waits for reply) or operator_notify (one-way alert) instead.",
+                  "teammate_message no longer targets the operator. Use operator_notify (one-way alert), or operator_ask (two-way, waits for reply) where your tool policy includes it.",
               }),
             },
           ],
