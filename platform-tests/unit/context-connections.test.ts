@@ -199,6 +199,11 @@ function makeHarness(options: {
     // A project on this instance's own Fold: discovered the same way, but the
     // instance holds its endpoint's token, so it is listed and connectable.
     { id: "instance-project", type: "fold" as const, name: "Instance project", description: null, custom: false, resourceDerived: false, instanceEndpoint: true },
+    // A second one, so "linking B leaves A linked" can be read.
+    { id: "instance-project-2", type: "fold" as const, name: "Instance project two", description: null, custom: false, resourceDerived: false, instanceEndpoint: true },
+    // A Memory Space's index that happens to sit on this instance's own Fold:
+    // being ours does not make it an ordinary source (issue #688).
+    { id: "mem-on-instance", type: "fold" as const, name: "Space index on this instance", description: null, custom: false, resourceDerived: true, instanceEndpoint: true },
   ];
   const memberships = new Map<string, string[]>([
     ["agent:main", ["p1"]],
@@ -558,15 +563,18 @@ describe("context connections service", () => {
       membership: "all",
     }, { actor: "ui" });
 
-    // Ordered by name, so the instance project leads.
+    // Ordered by name, so the instance projects lead.
     expect(inspected.items.map((item) => item.id)).toEqual([
       "instance-project",
+      "instance-project-2",
       "source-1",
       "source-2",
       "source-3",
     ]);
     expect(inspected.items.map((item) => item.id)).not.toContain("mem-source");
     expect(inspected.items.map((item) => item.id)).not.toContain("unrelated");
+    // On our own endpoint or not, a Space's index is the Space's.
+    expect(inspected.items.map((item) => item.id)).not.toContain("mem-on-instance");
   });
 
   it("connects a project on this instance's own Fold and still refuses another server's", async () => {
@@ -1406,5 +1414,126 @@ describe("context connections tool surface", () => {
       error: "invalid_kind",
       message: "Use kind:workspaces or kind:memory_spaces.",
     });
+  });
+});
+
+/**
+ * The membership arithmetic for the sources this instance's own Fold supplies,
+ * read through the tool an agent actually calls.
+ *
+ * `setProjectSourceIds` REPLACES a project's source list, so the set handed to
+ * it has to carry every link that should survive the call. It was assembled
+ * from the links whose source is `custom`, which was the whole connectable
+ * universe until instance-Fold projects joined it. With them in the list and
+ * out of that set, a remove had nothing to remove and reported it as no change,
+ * and an ensure rebuilt the list without them. Both were read live on mai
+ * against f3152c231 (shakedown rows 3c and 3d): `fold:proof-644` could be
+ * linked and never unlinked, and linking `fold:agent-387` dropped it silently.
+ */
+describe("context_connections instance-Fold source membership", () => {
+  function toolFor(harness: Harness) {
+    return createContextConnectionsTool("main", "session", harness.service, () => "p1");
+  }
+
+  function body(result: { content: Array<{ text: string }> }): Record<string, unknown> {
+    return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  }
+
+  async function linkedSourceIds(tool: ReturnType<typeof createContextConnectionsTool>): Promise<string[]> {
+    const inspected = body(
+      await tool.execute("call", { action: "inspect", kind: "sources", membership: "linked" }),
+    ) as { items: Array<{ id: string }> };
+    return inspected.items.map((item) => item.id);
+  }
+
+  it("unlinks an instance-Fold source and says it changed", async () => {
+    const harness = makeHarness({ projectSourceIds: ["source-1", "instance-project"] });
+    const tool = toolFor(harness);
+    expect(await linkedSourceIds(tool)).toEqual(["instance-project", "source-1"]);
+
+    const result = body(
+      await tool.execute("call", {
+        action: "bulk_update",
+        source_ids: ["instance-project"],
+        membership_action: "remove",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      summary: { total: 1, updated: 1, unchanged: 0, failed: 0 },
+      results: [expect.objectContaining({ entityId: "instance-project", status: "updated" })],
+    });
+    // The write, and then the same reading the verifier took afterwards.
+    expect(harness.state.sourceWrites).toEqual([{ projectId: "p1", sourceIds: ["source-1"] }]);
+    expect(await linkedSourceIds(tool)).toEqual(["source-1"]);
+  });
+
+  it("keeps an instance-Fold source linked when a second one is linked", async () => {
+    const harness = makeHarness({ projectSourceIds: ["source-1", "instance-project"] });
+    const tool = toolFor(harness);
+
+    const result = body(
+      await tool.execute("call", {
+        action: "bulk_update",
+        source_ids: ["instance-project-2"],
+        membership_action: "ensure",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      summary: { total: 1, updated: 1, unchanged: 0, failed: 0 },
+    });
+    expect(harness.state.sourceWrites).toEqual([
+      { projectId: "p1", sourceIds: ["source-1", "instance-project", "instance-project-2"] },
+    ]);
+    expect(await linkedSourceIds(tool)).toEqual([
+      "instance-project",
+      "instance-project-2",
+      "source-1",
+    ]);
+  });
+
+  it("counts linked instance-Fold sources against the project cap", async () => {
+    const harness = makeHarness({
+      sourceLimit: 2,
+      projectSourceIds: ["source-1", "instance-project"],
+    });
+    const tool = toolFor(harness);
+
+    const result = body(
+      await tool.execute("call", {
+        action: "bulk_update",
+        source_ids: ["instance-project-2"],
+        membership_action: "ensure",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      error: "validation_failed",
+      issues: [expect.objectContaining({ code: "source_limit_exceeded" })],
+    });
+    expect(harness.state.sourceWrites).toHaveLength(0);
+  });
+
+  /** Ownership beats membership, on our own endpoint as much as anywhere else
+   *  (issue #688): a Memory Space's index is managed through the Space. */
+  it("still refuses a Memory Space's index that sits on this instance's own Fold", async () => {
+    const harness = makeHarness({ projectSourceIds: ["source-1", "instance-project"] });
+    const tool = toolFor(harness);
+
+    const result = body(
+      await tool.execute("call", {
+        action: "bulk_update",
+        source_ids: ["mem-on-instance"],
+        membership_action: "ensure",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      error: "validation_failed",
+      issues: [expect.objectContaining({ code: "resource_source_derived" })],
+    });
+    expect(harness.state.sourceWrites).toHaveLength(0);
+    expect(await linkedSourceIds(tool)).toEqual(["instance-project", "source-1"]);
   });
 });
