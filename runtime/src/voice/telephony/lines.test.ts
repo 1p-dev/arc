@@ -158,6 +158,61 @@ describe("registerPhoneLine", () => {
     expect(listApiKeys()).toHaveLength(1);
   });
 
+  it("stores the caller-chat policy and the number bindings, normalised and checked, and refuses what is not this agent's", async () => {
+    const receipt = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-1",
+      provider: "vapi",
+      callerChats: "per-call",
+      bindings: [
+        { number: "00442079460123", chat: "main" },
+        { number: "+44 7400 123999", chat: "agent:main:aa:project-x" },
+        { number: "+447400123998", chat: "per-call" },
+      ],
+    });
+    expect(receipt.line.callerChats).toBe("per-call");
+    expect(receipt.line.bindings).toEqual([
+      { number: "+442079460123", chat: "main" },
+      { number: "+447400123999", chat: "agent:main:aa:project-x" },
+      { number: "+447400123998", chat: "per-call" },
+    ]);
+    expect(getPhoneLine(receipt.line.lineId)).toEqual(receipt.line);
+
+    // update replaces the list, and clears it with an empty one; the policy can go back to the default.
+    const replaced = updatePhoneLine({
+      lineId: receipt.line.lineId,
+      bindings: [{ number: "+442079460123", chat: "per-call" }],
+      callerChats: null,
+    });
+    expect(replaced.changed).toEqual(["callerChats", "bindings"]);
+    expect(replaced.line.callerChats).toBeUndefined();
+    expect(replaced.line.bindings).toEqual([{ number: "+442079460123", chat: "per-call" }]);
+    expect(updatePhoneLine({ lineId: receipt.line.lineId, bindings: [] }).line.bindings).toBeUndefined();
+
+    const refused = (input: Record<string, unknown>) =>
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", ...input });
+    await expect(refused({ callerChats: "shared" })).rejects.toThrow(/callerChats must be one of per-caller, per-call/);
+    await expect(refused({ bindings: [{ number: "+442079460123", chat: "agent:support:main" }] })).rejects.toThrow(
+      /not one of agent "main"'s chats/,
+    );
+    await expect(refused({ bindings: [{ number: "+442079460123", chat: "somewhere" }] })).rejects.toThrow(
+      /not one of agent "main"'s chats/,
+    );
+    await expect(refused({ bindings: [{ number: "79460123", chat: "main" }] })).rejects.toThrow(
+      /bindings: "79460123" is not a telephone number/,
+    );
+    await expect(
+      refused({
+        bindings: [
+          { number: "+442079460123", chat: "main" },
+          { number: "00442079460123", chat: "per-call" },
+        ],
+      }),
+    ).rejects.toThrow(/bound twice/);
+    await expect(refused({ bindings: "main" })).rejects.toThrow(/bindings must be a list/);
+    expect(listApiKeys()).toHaveLength(1);
+  });
+
   it("keeps provider an open string and defaults mode to brain, refusing any other mode", async () => {
     const receipt = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "some-carrier" });
     expect(receipt.line.provider).toBe("some-carrier");

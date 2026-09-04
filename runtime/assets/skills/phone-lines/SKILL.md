@@ -40,9 +40,11 @@ Nothing is configured per call. Register the line once, and every call after tha
 
 ## What a call does
 
-Inbound from one of the operator's own numbers joins the agent's main chat and carries the conversation on there.
+## Where a caller's words go
 
-Any other caller gets a chat of their own, one per call, so a stranger never lands in the operator's conversation.
+Every inbound call lands in one chat, chosen in this order and no other: an outbound call's token names the chat it was prepared in; a `bindings` rule for the caller's number names its chat (`main`, `per-call`, or one of this agent's session keys); one of the operator's own numbers goes to the main chat and carries the conversation on there; otherwise the line's `callerChats` policy decides, `per-caller` (the default) giving each number one chat of its own, `agent:<agent>:telephony:<line>:direct:<number>`, that every call from that number continues, with the started and ended markers bracketing each call, or `per-call` giving every call a fresh chat; and a withheld number always gets a per-call chat. The journal names the decision on every first turn ("bound to", "per-caller chat", "per-call chat").
+
+To send a number somewhere in particular, bind it: `phone_line update` with `bindings: [{ "number": "+442079460123", "chat": "main" }]`, or a chat's session key, or `"per-call"` to opt one number out of its per-caller chat. `bindings` replaces the whole list; an empty list clears it. To change the default for everyone else, set `callerChats`. Numbers in bindings are stored in E.164 like the rest.
 
 An outbound call the agent places lands back in the chat it was placed from: run `phone_line prepare` first, which registers the call for this chat and returns a call token, and put that token in the provider's call metadata. Never put a session key or chat identifier in provider metadata; the token is the only thing that travels.
 

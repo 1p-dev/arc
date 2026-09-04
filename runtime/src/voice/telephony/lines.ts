@@ -17,16 +17,23 @@ import {
 import { type ApiKeyScope, createApiKey, listApiKeys, revokeApiKey } from "../../gateway/api-keys-store.js";
 import { webhookPublicBaseUrl } from "../../gateway/webhook-create.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { classifySessionKeyShape, normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { listRecipeActions, normalizeControlRecipe, PHONE_LINE_CONTROL_ACTIONS } from "./control.js";
 import {
   DEFAULT_PHONE_LINE_MODE,
   deletePhoneLine,
   getPhoneLine,
   insertPhoneLine,
+  isPhoneLineCallerChats,
   isPhoneLineMode,
   listPhoneLines,
   needsReregistration,
+  PHONE_LINE_BINDING_MAIN,
+  PHONE_LINE_BINDING_PER_CALL,
+  PHONE_LINE_CALLER_CHATS,
   PHONE_LINE_MODES,
+  type PhoneLineBinding,
+  type PhoneLineCallerChats,
   type PhoneLineMode,
   type PhoneLineRecord,
   REREGISTER_MESSAGE,
@@ -104,6 +111,63 @@ function cleanNumbers(value: unknown, label: string): string[] {
   return numbers;
 }
 
+/** The caller-chat policy as given, or nothing for the default. */
+function cleanCallerChats(value: unknown): PhoneLineCallerChats | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  if (!isPhoneLineCallerChats(value)) {
+    throw new Error(`callerChats must be one of ${PHONE_LINE_CALLER_CHATS.join(", ")}.`);
+  }
+  return value;
+}
+
+/**
+ * Number bindings as given: each number E.164, each chat `main`, `per-call`
+ * or a session key of this agent (another agent's chat is refused, as is
+ * a number bound twice). An empty list is no bindings.
+ */
+function cleanBindings(value: unknown, agentId: string): PhoneLineBinding[] | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(
+      'bindings must be a list of { "number": "+442079460123", "chat": "main" | "per-call" | "<session key>" }.',
+    );
+  }
+  const bindings: PhoneLineBinding[] = [];
+  for (const item of value) {
+    const record = item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
+    const rawNumber = typeof record?.number === "string" ? record.number.trim() : "";
+    const chat = typeof record?.chat === "string" ? record.chat.trim() : "";
+    if (!rawNumber || !chat) {
+      throw new Error(
+        'bindings must be a list of { "number": "+442079460123", "chat": "main" | "per-call" | "<session key>" }.',
+      );
+    }
+    const number = toE164(rawNumber);
+    if (!number) {
+      throw new Error(`bindings: "${rawNumber}" is not a telephone number in ${PHONE_NUMBER_FORM}.`);
+    }
+    if (bindings.some((binding) => binding.number === number)) {
+      throw new Error(`bindings: ${number} is bound twice; one chat per number.`);
+    }
+    const ownAgent = normalizeAgentId(agentId);
+    const isOwnChat =
+      chat === PHONE_LINE_BINDING_MAIN ||
+      chat === PHONE_LINE_BINDING_PER_CALL ||
+      (classifySessionKeyShape(chat) === "agent" && resolveAgentIdFromSessionKey(chat) === ownAgent);
+    if (!isOwnChat) {
+      throw new Error(
+        `bindings: chat "${chat}" is not one of agent "${ownAgent}"'s chats; use "${PHONE_LINE_BINDING_MAIN}", "${PHONE_LINE_BINDING_PER_CALL}" or one of its session keys.`,
+      );
+    }
+    bindings.push({ number, chat });
+  }
+  return bindings.length ? bindings : undefined;
+}
+
 /** The provider's "speak the buffered text now" token, when it has one: a short string, or nothing. */
 const FLUSH_TOKEN_MAX_CHARS = 64;
 
@@ -132,6 +196,10 @@ export type RegisterPhoneLineInput = {
   control?: unknown;
   /** The provider's flush token (Vapi: `<flush />`), written after each closed say block on the call's stream. */
   flushToken?: unknown;
+  /** Where an unbound caller's words go: `per-caller` (the default) or `per-call`. */
+  callerChats?: unknown;
+  /** Number-to-chat rules, checked before the policy. */
+  bindings?: unknown;
 };
 
 /**
@@ -188,6 +256,8 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
     );
   }
   const flushToken = cleanFlushToken(input.flushToken);
+  const callerChats = cleanCallerChats(input.callerChats);
+  const bindings = cleanBindings(input.bindings, agentId);
   const lineId = `line_${randomBytes(6).toString("hex")}`;
   const urls = phoneLineUrls(lineId);
   if (!urls) {
@@ -236,6 +306,8 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
     operatorNumbers,
     ...(control ? { control } : {}),
     ...(flushToken ? { flushToken } : {}),
+    ...(callerChats ? { callerChats } : {}),
+    ...(bindings ? { bindings } : {}),
     apiKeyId: key.record.id,
     keyPrefix: key.record.keyPrefix,
     keyVaultItemId: minted.key.ref.id,
@@ -275,6 +347,8 @@ export const PHONE_LINE_UPDATABLE_FIELDS = [
   "operatorNumbers",
   "control",
   "flushToken",
+  "callerChats",
+  "bindings",
 ] as const;
 export type PhoneLineUpdatableField = (typeof PHONE_LINE_UPDATABLE_FIELDS)[number];
 
@@ -290,6 +364,9 @@ export type UpdatePhoneLineInput = {
   operatorNumbers?: unknown;
   control?: unknown;
   flushToken?: unknown;
+  callerChats?: unknown;
+  /** Replaces the whole list; an empty list or `null` clears it. */
+  bindings?: unknown;
 };
 
 /**
@@ -352,6 +429,12 @@ export function updatePhoneLine(input: UpdatePhoneLineInput): {
   }
   if (input.flushToken !== undefined) {
     apply("flushToken", cleanFlushToken(input.flushToken));
+  }
+  if (input.callerChats !== undefined) {
+    apply("callerChats", cleanCallerChats(input.callerChats));
+  }
+  if (input.bindings !== undefined) {
+    apply("bindings", cleanBindings(input.bindings, current.agentId));
   }
   if (changed.length === 0) {
     return { line: current, changed };

@@ -405,3 +405,29 @@ describe("phone_line update", () => {
     expect(d.updatePhoneLine).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("phone_line caller chats and bindings", () => {
+  it("passes the policy and the bindings through register and update, and shows them on the line", async () => {
+    const d = deps();
+    const bindings = [{ number: "+442079460123", chat: "main" }];
+    await run(createPhoneLineTool(owner, d), {
+      action: "register",
+      provider: "vapi",
+      callerChats: "per-call",
+      bindings,
+    });
+    expect(d.registerPhoneLine).toHaveBeenCalledWith(expect.objectContaining({ callerChats: "per-call", bindings }));
+    await run(createPhoneLineTool(owner, d), { action: "update", callerChats: "per-caller", bindings: [] });
+    expect(d.updatePhoneLine).toHaveBeenCalledWith({ lineId: line.lineId, callerChats: "per-caller", bindings: [] });
+
+    const shown = await run(createPhoneLineTool(owner, d), { action: "list" });
+    const [row] = shown.lines as Array<Record<string, unknown>>;
+    // The fixture line carries neither, so the defaults show.
+    expect(row).toMatchObject({ callerChats: "per-caller", bindings: [] });
+    const bound = deps({ listPhoneLines: vi.fn(() => [{ ...line, callerChats: "per-call" as const, bindings }]) });
+    const [boundRow] = (await run(createPhoneLineTool(owner, bound), { action: "list" })).lines as Array<
+      Record<string, unknown>
+    >;
+    expect(boundRow).toMatchObject({ callerChats: "per-call", bindings });
+  });
+});

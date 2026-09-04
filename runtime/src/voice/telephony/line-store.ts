@@ -22,8 +22,8 @@ import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.j
 const log = createSubsystemLogger("phone-lines-store");
 
 // 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
-// 3 adds the flush token.
-const SCHEMA_VERSION = 3;
+// 3 adds the flush token. 4 adds the caller-chat policy and the number bindings.
+const SCHEMA_VERSION = 4;
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -32,6 +32,25 @@ export const DEFAULT_PHONE_LINE_MODE: PhoneLineMode = "brain";
 export function isPhoneLineMode(value: unknown): value is PhoneLineMode {
   return typeof value === "string" && (PHONE_LINE_MODES as readonly string[]).includes(value);
 }
+
+/**
+ * Where an unbound inbound caller's words go (operator ruling, 2026-09-04):
+ * `per-caller` gives each number one chat that every call from it continues,
+ * the way channels give each sender one chat since #437; `per-call` gives
+ * every call a chat of its own.
+ */
+export const PHONE_LINE_CALLER_CHATS = ["per-caller", "per-call"] as const;
+export type PhoneLineCallerChats = (typeof PHONE_LINE_CALLER_CHATS)[number];
+export const DEFAULT_PHONE_LINE_CALLER_CHATS: PhoneLineCallerChats = "per-caller";
+
+export function isPhoneLineCallerChats(value: unknown): value is PhoneLineCallerChats {
+  return typeof value === "string" && (PHONE_LINE_CALLER_CHATS as readonly string[]).includes(value);
+}
+
+/** One number-to-chat rule, checked before the policy: `chat` is a session key of the line's agent, `main`, or `per-call`. */
+export type PhoneLineBinding = { number: string; chat: string };
+export const PHONE_LINE_BINDING_MAIN = "main";
+export const PHONE_LINE_BINDING_PER_CALL = "per-call";
 
 export type PhoneLineRecord = {
   lineId: string;
@@ -53,6 +72,10 @@ export type PhoneLineRecord = {
    * Vapi's is `<flush />`; a provider without one leaves it unset.
    */
   flushToken?: string;
+  /** Where an unbound caller's words go; absent means the default, `per-caller`. */
+  callerChats?: PhoneLineCallerChats;
+  /** Number-to-chat rules (E.164 numbers), checked before the policy; absent means none. */
+  bindings?: PhoneLineBinding[];
   /** The api-keys row holding the line key's hash. */
   apiKeyId: string;
   keyPrefix: string;
@@ -130,6 +153,8 @@ function migrate(db: DatabaseSync): void {
       operator_numbers_json TEXT NOT NULL,
       control_json          TEXT,
       flush_token           TEXT,
+      caller_chats          TEXT,
+      bindings_json         TEXT,
       api_key_id            TEXT NOT NULL,
       key_prefix            TEXT NOT NULL,
       webhook_secret        TEXT,
@@ -181,6 +206,10 @@ function migrate(db: DatabaseSync): void {
   }
   if (current < 3) {
     addColumnIfMissing(db, "phone_lines", "flush_token", "TEXT");
+  }
+  if (current < 4) {
+    addColumnIfMissing(db, "phone_lines", "caller_chats", "TEXT");
+    addColumnIfMissing(db, "phone_lines", "bindings_json", "TEXT");
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -255,6 +284,8 @@ type PhoneLineRow = {
   operator_numbers_json: string;
   control_json: string | null;
   flush_token: string | null;
+  caller_chats: string | null;
+  bindings_json: string | null;
   api_key_id: string;
   key_prefix: string;
   webhook_secret: string | null;
@@ -284,8 +315,30 @@ function parseControl(raw: string | null): PhoneLineControlRecipe | undefined {
   }
 }
 
+function parseBindings(raw: string | null): PhoneLineBinding[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is PhoneLineBinding =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as PhoneLineBinding).number === "string" &&
+        typeof (item as PhoneLineBinding).chat === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
 function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
   const control = parseControl(row.control_json);
+  const bindings = parseBindings(row.bindings_json);
   return {
     lineId: row.line_id,
     agentId: row.agent_id,
@@ -296,6 +349,8 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
     operatorNumbers: parseStringList(row.operator_numbers_json),
     ...(control ? { control } : {}),
     ...(row.flush_token ? { flushToken: row.flush_token } : {}),
+    ...(isPhoneLineCallerChats(row.caller_chats) ? { callerChats: row.caller_chats } : {}),
+    ...(bindings.length ? { bindings } : {}),
     apiKeyId: row.api_key_id,
     keyPrefix: row.key_prefix,
     ...(row.key_vault_item_id ? { keyVaultItemId: row.key_vault_item_id } : {}),
@@ -308,8 +363,8 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
 }
 
 const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
-  flush_token, api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at,
-  updated_at`;
+  flush_token, caller_chats, bindings_json, api_key_id, key_prefix, webhook_secret, key_vault_item_id,
+  webhook_secret_vault_item_id, created_at, updated_at`;
 
 /** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
 export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
@@ -369,8 +424,9 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     s,
     `INSERT INTO phone_lines
        (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json, flush_token,
-        api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+        caller_chats, bindings_json, api_key_id, key_prefix, webhook_secret, key_vault_item_id,
+        webhook_secret_vault_item_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     record.lineId,
     record.agentId,
@@ -381,6 +437,8 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     JSON.stringify(record.operatorNumbers),
     record.control ? JSON.stringify(record.control) : null,
     record.flushToken ?? null,
+    record.callerChats ?? null,
+    record.bindings?.length ? JSON.stringify(record.bindings) : null,
     record.apiKeyId,
     record.keyPrefix,
     record.keyVaultItemId ?? null,
@@ -392,7 +450,7 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
 
 /**
  * Rewrite a line's settings in place: name, mode, numbers, operator numbers,
- * control recipe, flush token, updated at. The key, the secrets, the agent
+ * control recipe, flush token, caller-chat policy, bindings, updated at. The key, the secrets, the agent
  * and the provider stay as they are. False when no such line exists.
  */
 export function updatePhoneLineSettings(record: PhoneLineRecord): boolean {
@@ -401,7 +459,7 @@ export function updatePhoneLineSettings(record: PhoneLineRecord): boolean {
     s,
     `UPDATE phone_lines
        SET name = ?, mode = ?, numbers_json = ?, operator_numbers_json = ?, control_json = ?, flush_token = ?,
-           updated_at = ?
+           caller_chats = ?, bindings_json = ?, updated_at = ?
      WHERE line_id = ?`,
   ).run(
     record.name ?? null,
@@ -410,6 +468,8 @@ export function updatePhoneLineSettings(record: PhoneLineRecord): boolean {
     JSON.stringify(record.operatorNumbers),
     record.control ? JSON.stringify(record.control) : null,
     record.flushToken ?? null,
+    record.callerChats ?? null,
+    record.bindings?.length ? JSON.stringify(record.bindings) : null,
     record.updatedAt,
     record.lineId,
   );

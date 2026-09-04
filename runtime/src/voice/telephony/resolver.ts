@@ -27,7 +27,6 @@
 import { randomBytes } from "node:crypto";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import {
   armVoiceSessionPreparationLease,
   buildVoiceCallStartedEntry,
@@ -40,6 +39,7 @@ import {
   updateVoiceSessionMetadata,
   type VoiceSessionRecord,
 } from "../sessions.js";
+import { type CallerChatRouteKind, describeCallerChatRoute, resolveInboundCallerChat } from "./caller-chat.js";
 import { buildCallerTurn } from "./caller-turn.js";
 import { ensureTelephonyChat } from "./chat.js";
 import {
@@ -87,6 +87,12 @@ export type TelephonyTurn = {
    * oc_cron stripped for a non-owner sender); anyone else stays non-owner.
    */
   senderIsOwner: boolean;
+  /**
+   * How the chat was chosen on the first turn (caller-chat.ts): a binding, an
+   * operator number, the per-caller policy, or a per-call chat. Absent on a
+   * continuation, which found the chat by the call id.
+   */
+  route?: CallerChatRouteKind;
   /**
    * The run's message. A caller turn carries the untrusted-sender envelope and
    * then the caller's words (voice/telephony/caller-turn.ts); a greeting turn
@@ -219,6 +225,7 @@ export async function resolveTelephonyTurn(params: {
 
   let session: VoiceSessionRecord | undefined;
   let firstTurn = false;
+  let route: CallerChatRouteKind | undefined;
 
   const existing = deps.getVoiceSession({ callId });
   if (existing) {
@@ -275,21 +282,30 @@ export async function resolveTelephonyTurn(params: {
     } else {
       const direction: TelephonyCallDirection = request.direction ?? "inbound";
       const numbers = callNumbers(request, direction);
+      // Where the words go: a binding, an operator number, the line's policy,
+      // a per-call chat (caller-chat.ts). An unprepared outbound call has no
+      // caller to route by and gets a chat of its own.
+      const chat =
+        direction === "inbound"
+          ? resolveInboundCallerChat({ line, callerNumber: numbers.from, callId, mainKey: deps.mainKey })
+          : undefined;
+      const sessionKey = chat?.sessionKey ?? buildVoiceSessionKey(line.agentId, callId);
+      route = chat?.kind ?? "per-call";
+      // Authority is the operator numbers' alone: a binding to main routes,
+      // it does not authenticate.
       const matchedOperator =
         direction === "inbound" ? matchOperatorNumber(numbers.from, line.operatorNumbers) : undefined;
       const operator = matchedOperator !== undefined;
-      // One line a live call proves the authority decision with (mai, 12:09
-      // on 2026-09-04: nothing in the journal said whether the operator's
-      // number had matched).
+      // One line a live call proves both decisions with (mai, 12:09 on
+      // 2026-09-04: nothing in the journal said whether the operator's number
+      // had matched).
       log.info(
-        `telephone call ${callId}: caller ${numbers.from ?? "withheld"} ` +
+        `telephone call ${callId}: caller ${numbers.from ?? "withheld"}, ` +
+          `${chat ? describeCallerChatRoute(chat) : `unprepared outbound call, per-call chat ${sessionKey}`}; ` +
           (operator
-            ? `matched operator number ${matchedOperator}; the call runs in the main chat with the operator's authority`
-            : `matched none of ${line.operatorNumbers.length} operator number(s); the call runs in its own chat as non-owner`),
+            ? `matched operator number ${matchedOperator}, the operator's authority`
+            : `matched none of ${line.operatorNumbers.length} operator number(s), non-owner`),
       );
-      const sessionKey = operator
-        ? buildAgentMainSessionKey({ agentId: line.agentId, mainKey: deps.mainKey })
-        : buildVoiceSessionKey(line.agentId, callId);
       if (deps.hasActiveVoiceCall(sessionKey)) {
         const live = deps.getVoiceSession({ sessionKey });
         return refuse(
@@ -380,6 +396,7 @@ export async function resolveTelephonyTurn(params: {
       greeting: false,
       bargeIn,
       senderIsOwner: meta?.ownerAuthority === true,
+      ...(route ? { route } : {}),
       message: turn.body,
       words: turn.words,
       ...(turn.senderLabel ? { senderLabel: turn.senderLabel } : {}),
@@ -396,6 +413,7 @@ export async function resolveTelephonyTurn(params: {
     greeting: true,
     bargeIn,
     senderIsOwner: meta?.ownerAuthority === true,
+    ...(route ? { route } : {}),
     message: TELEPHONY_GREETING_TEXT,
   };
 }

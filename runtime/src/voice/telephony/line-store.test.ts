@@ -62,6 +62,8 @@ describe("phone line store", () => {
       name: "front desk",
       control: { url: "{{controlUrl}}", headers: { "x-t": "1" }, actions: { end: { type: "end-call" } } },
       flushToken: "<flush />",
+      callerChats: "per-call",
+      bindings: [{ number: "+442079460123", chat: "main" }],
     });
     insertPhoneLine(record);
     expect(getPhoneLine(record.lineId)).toEqual(record);

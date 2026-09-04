@@ -24,6 +24,8 @@ const line: PhoneLineRecord = {
   mode: "brain",
   numbers: ["+442079460000"],
   operatorNumbers: ["+447400123456"],
+  // The older cases below expect a per-call chat for a stranger; say so rather than rely on the default.
+  callerChats: "per-call",
   apiKeyId: "ak_1",
   keyPrefix: "ek_",
   legacyPlaintextSecret: false,
@@ -308,6 +310,91 @@ describe("resolveTelephonyTurn: first turn", () => {
       kind: "turn",
       sessionKey: "agent:main:main",
       greeting: true,
+      senderIsOwner: true,
+    });
+  });
+
+  it("gives a caller one chat per number that a second call continues, and says so in the plan", async () => {
+    // Operator ruling, 2026-09-04: the channels' stable chat per sender (#437),
+    // for callers. The fixture line is per-call; this one takes the default.
+    const perCaller: PhoneLineRecord = { ...line, callerChats: undefined };
+    const first = await resolveTelephonyTurn({
+      line: perCaller,
+      body: vapiBody({ call: { id: "vapi-c1", type: "inboundPhoneCall", customer: { number: "+447400123999" } } }),
+      deps: deps(),
+    });
+    const second = await resolveTelephonyTurn({
+      line: perCaller,
+      body: vapiBody({ call: { id: "vapi-c2", type: "inboundPhoneCall", customer: { number: "+44 7400 123 999" } } }),
+      deps: deps(),
+    });
+    const other = await resolveTelephonyTurn({
+      line: perCaller,
+      body: vapiBody({ call: { id: "vapi-c3", type: "inboundPhoneCall", customer: { number: "+447400123998" } } }),
+      deps: deps(),
+    });
+    expect(first).toMatchObject({
+      kind: "turn",
+      sessionKey: "agent:main:telephony:line_1:direct:+447400123999",
+      route: "per-caller",
+      senderIsOwner: false,
+    });
+    expect(second.kind === "turn" && second.sessionKey).toBe("agent:main:telephony:line_1:direct:+447400123999");
+    expect(other.kind === "turn" && other.sessionKey).toBe("agent:main:telephony:line_1:direct:+447400123998");
+
+    // A withheld number, and a per-call line, get a chat of the call's own.
+    const withheld = await resolveTelephonyTurn({
+      line: perCaller,
+      body: vapiBody({ call: { id: "vapi-c4", type: "inboundPhoneCall" } }),
+      deps: deps(),
+    });
+    expect(withheld).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-c4", route: "per-call" });
+    const policy = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ call: { id: "vapi-c5", type: "inboundPhoneCall", customer: { number: "+447400123999" } } }),
+      deps: deps(),
+    });
+    expect(policy).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-c5", route: "per-call" });
+  });
+
+  it("honours a binding before the policy: to main, to a named chat, or to per-call, without granting authority", async () => {
+    const bound: PhoneLineRecord = {
+      ...line,
+      callerChats: undefined,
+      bindings: [
+        { number: "+447400123999", chat: "main" },
+        { number: "+447400123998", chat: "agent:main:aa:project-x" },
+        { number: "+447400123997", chat: "per-call" },
+      ],
+    };
+    const toMain = await resolveTelephonyTurn({
+      line: bound,
+      body: vapiBody({ call: { id: "vapi-b1", type: "inboundPhoneCall", customer: { number: "+447400123999" } } }),
+      deps: deps(),
+    });
+    expect(toMain).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", route: "bound", senderIsOwner: false });
+    const named = await resolveTelephonyTurn({
+      line: bound,
+      body: vapiBody({ call: { id: "vapi-b2", type: "inboundPhoneCall", customer: { number: "+447400123998" } } }),
+      deps: deps(),
+    });
+    expect(named).toMatchObject({ kind: "turn", sessionKey: "agent:main:aa:project-x", route: "bound" });
+    const optedOut = await resolveTelephonyTurn({
+      line: bound,
+      body: vapiBody({ call: { id: "vapi-b3", type: "inboundPhoneCall", customer: { number: "+447400123997" } } }),
+      deps: deps(),
+    });
+    expect(optedOut).toMatchObject({ kind: "turn", sessionKey: "agent:main:voice:vapi-b3", route: "bound" });
+    // The operator's number still lands in main with the operator's authority.
+    const operator = await resolveTelephonyTurn({
+      line: bound,
+      body: vapiBody({ call: { id: "vapi-b4", type: "inboundPhoneCall", customer: { number: "+447400123456" } } }),
+      deps: deps(),
+    });
+    expect(operator).toMatchObject({
+      kind: "turn",
+      sessionKey: "agent:main:main",
+      route: "operator",
       senderIsOwner: true,
     });
   });

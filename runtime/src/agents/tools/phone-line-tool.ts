@@ -15,10 +15,12 @@ import {
 } from "../../voice/telephony/control.js";
 import { readTelephonyCallMetadata, TELEPHONY_TRANSPORT } from "../../voice/telephony/entries.js";
 import {
+  DEFAULT_PHONE_LINE_CALLER_CHATS,
   getPhoneLine,
   insertCall,
   listPhoneLines,
   needsReregistration,
+  PHONE_LINE_CALLER_CHATS,
   PHONE_LINE_MODES,
   type PhoneLineRecord,
   REREGISTER_MESSAGE,
@@ -47,7 +49,7 @@ const PHONE_LINE_ACTIONS = ["list", "register", "update", "remove", "test", "pre
 const PhoneLineToolSchema = Type.Object({
   action: stringEnum([...PHONE_LINE_ACTIONS], {
     description:
-      "list the registered lines; register a line for this agent (mints its key, its webhook and its receipt, shown once); update a line's settings in place (name, mode, numbers, operatorNumbers, control, flushToken; the key, the webhook secret and the provider stay); remove a line (revokes the key and the webhook); test a line's plumbing on this instance; prepare this chat for an outbound call and get the call token to put in the provider's call metadata; control the live call on this chat through the line's recipe.",
+      "list the registered lines; register a line for this agent (mints its key, its webhook and its receipt, shown once); update a line's settings in place (name, mode, numbers, operatorNumbers, control, flushToken, callerChats, bindings; the key, the webhook secret and the provider stay); remove a line (revokes the key and the webhook); test a line's plumbing on this instance; prepare this chat for an outbound call and get the call token to put in the provider's call metadata; control the live call on this chat through the line's recipe.",
   }),
   line: Type.Optional(
     Type.String({
@@ -88,6 +90,16 @@ const PhoneLineToolSchema = Type.Object({
     Type.String({
       description:
         'register, update: the provider\'s token for "speak the buffered text now", written after each spoken block so a short filler is heard before the tool call that follows it. Vapi\'s is "<flush />". Leave unset for a provider without one; update: an empty string clears it.',
+    }),
+  ),
+  callerChats: optionalStringEnum([...PHONE_LINE_CALLER_CHATS], {
+    description:
+      "register, update: where an unbound caller's words go. per-caller (the default) gives each number one chat that every call from it continues; per-call gives every call a chat of its own.",
+  }),
+  bindings: Type.Optional(
+    Type.Array(Type.Object({ number: Type.String(), chat: Type.String() }), {
+      description:
+        'register, update: number-to-chat rules checked before the policy, { "number": "+442079460123", "chat": "main" | "per-call" | "<one of this agent\'s session keys>" }; a number bound to per-call opts out of the per-caller chat. update replaces the whole list; an empty list clears it.',
     }),
   ),
   controlAction: optionalStringEnum([...PHONE_LINE_CONTROL_ACTIONS], {
@@ -167,6 +179,8 @@ function describeLine(line: PhoneLineRecord, dependencies: PhoneLineToolDependen
         }),
     controlActions: listRecipeActions(line.control),
     ...(line.flushToken ? { flushToken: line.flushToken } : {}),
+    callerChats: line.callerChats ?? DEFAULT_PHONE_LINE_CALLER_CHATS,
+    bindings: line.bindings ?? [],
     ...(urls ? { modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl } : {}),
     createdAt: new Date(line.createdAt).toISOString(),
   };
@@ -232,7 +246,7 @@ export function createPhoneLineTool(
     label: "Phone line",
     name: "phone_line",
     description:
-      "Give this agent a telephone number and drive its calls. A line is a key: register mints an ek_ key scoped to this agent plus a webhook endpoint, and returns the model URL, the key and the webhook URL to paste into a telephony provider such as Vapi (the key and the webhook secret are shown once). list, test, update and remove manage lines (update changes a line's settings in place and keeps its key); prepare registers this chat for an outbound call and returns the call token to carry in the provider's call metadata; control makes the live call on this chat speak, take an appended message, or end, through the line's stored recipe. Setup and the provider recipe are in the phone-lines skill. When no line is registered the tool says so and points there; never ask the operator for a port, a tunnel or DNS.",
+      "Give this agent a telephone number and drive its calls. A line is a key: register mints an ek_ key scoped to this agent plus a webhook endpoint, and returns the model URL, the key and the webhook URL to paste into a telephony provider such as Vapi (the key and the webhook secret are shown once). list, test, update and remove manage lines (update changes a line's settings in place and keeps its key); callerChats says where an unbound caller's words go (per-caller: one chat per number, continued on every call; per-call: a new chat each call) and bindings pin a number to main, to one of this agent's chats, or to per-call; prepare registers this chat for an outbound call and returns the call token to carry in the provider's call metadata; control makes the live call on this chat speak, take an appended message, or end, through the line's stored recipe. Setup and the provider recipe are in the phone-lines skill. When no line is registered the tool says so and points there; never ask the operator for a port, a tunnel or DNS.",
     parameters: PhoneLineToolSchema,
     execute: async (_toolCallId, rawArgs) => {
       const params = rawArgs as Record<string, unknown>;
@@ -274,6 +288,8 @@ export function createPhoneLineTool(
             operatorNumbers: params.operatorNumbers,
             control: params.control,
             flushToken: readStringParam(params, "flushToken"),
+            callerChats: params.callerChats,
+            bindings: params.bindings,
           });
           return jsonResult({
             line: describeLine(receipt.line, dependencies),
@@ -309,6 +325,12 @@ export function createPhoneLineTool(
           const flushToken = readStringParam(params, "flushToken", { allowEmpty: true });
           if (flushToken !== undefined) {
             patch.flushToken = flushToken || null;
+          }
+          if (params.callerChats !== undefined) {
+            patch.callerChats = params.callerChats;
+          }
+          if (params.bindings !== undefined) {
+            patch.bindings = params.bindings;
           }
           if (Object.keys(patch).length === 1) {
             throw new ToolInputError(
