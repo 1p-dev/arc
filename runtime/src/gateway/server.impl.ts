@@ -142,6 +142,7 @@ import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
+import { installProviderDiscoveryNotices } from "./provider-discovery-notices.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
 import {
   installResourceDiskNotices,
@@ -1431,6 +1432,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
   const credentialDegradationUnsub = minimalTestGateway ? null : installCredentialDegradationNotices();
   const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
+  const providerDiscoveryUnsub = minimalTestGateway ? null : installProviderDiscoveryNotices();
   // Subscribed before the first store read, so a store that fails to open on
   // this boot has somewhere to say so (#558).
   const storeFailureUnsub = minimalTestGateway ? null : installStoreFailureNotices();
@@ -2297,6 +2299,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     resourceDiskUnsub,
     credentialDegradationUnsub,
     providerTerminalUnsub,
+    providerDiscoveryUnsub,
     storeFailureUnsub,
     governorNoticesUnsub,
     governorPostureUnsub,

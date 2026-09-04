@@ -16,6 +16,7 @@ import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
+  clearProviderDiscoveryBackoff,
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
@@ -350,6 +351,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       // the TTL); discovery-cache then invalidates the model catalogue when it
       // lands, so the new provider's models appear within seconds.
       if (discovery) {
+        // An operator save is the manual refresh: drop any discovery back-off
+        // this provider is sitting in so the very next attempt asks again,
+        // rather than waiting out a window that only time would clear.
+        clearProviderDiscoveryBackoff(parsed.value.id);
         void refreshProviderDiscovery().catch(() => {});
       }
       // Tell connected UIs to refetch their model/provider lists (the store is
@@ -806,6 +811,10 @@ export const providersHandlers: GatewayRequestHandlers = {
         "connect",
       );
       if (discovery) {
+        // A connect writes the credential, which is exactly the event a refused
+        // key was backed off waiting for. Clear the back-off so the new key is
+        // tried at once instead of on the old ladder.
+        clearProviderDiscoveryBackoff(parsed.value.id);
         void refreshProviderDiscovery().catch(() => {});
       }
       invalidateProviderUsageSummaryCache({ profileId: `${providerId}:${label}` });

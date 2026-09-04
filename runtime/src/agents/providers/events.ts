@@ -37,3 +37,39 @@ export function emitCatalogChanged(reason: string): void {
     log.warn(`catalog-changed sink threw: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
+
+/**
+ * A discovery=true provider REFUSED the stored credential (401/403). Same one-
+ * sink shape as the catalogue signal above: the runtime wires it at boot to a
+ * `connection-status` system entry on the main session, and an unset sink is
+ * log-only so this subsystem never depends on a listener being present.
+ *
+ * Emitted ONCE per refusal episode by the discovery cache -- the moment the
+ * back-off arms -- not once per attempt. A refused key does not fix itself, so
+ * the operator needs one card naming the account, not a warning line every
+ * thirty seconds (shakedown F4).
+ */
+export type ProviderCredentialRefusedEvent = {
+  /** Providers-store row id, e.g. `moonshot-kimi-api`. */
+  providerId: string;
+  /** Auth profile whose key was sent, when one was resolved, e.g. `moonshot-kimi-api:default`. */
+  profileId?: string;
+  /** HTTP status the endpoint answered. */
+  status: number;
+};
+
+type ProviderCredentialRefusedSink = (event: ProviderCredentialRefusedEvent) => void;
+
+let credentialRefusedSink: ProviderCredentialRefusedSink | null = null;
+
+export function setProviderCredentialRefusedSink(next: ProviderCredentialRefusedSink | null): void {
+  credentialRefusedSink = next;
+}
+
+export function emitProviderCredentialRefused(event: ProviderCredentialRefusedEvent): void {
+  try {
+    credentialRefusedSink?.(event);
+  } catch (err) {
+    log.warn(`provider-credential-refused sink threw: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
