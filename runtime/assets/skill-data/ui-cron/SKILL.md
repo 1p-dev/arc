@@ -24,7 +24,7 @@ A timer row is a quick reminder, poll or callback created from one chat. Its **t
 
 The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates, lists and cancels short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it.
 
-Deleting or disabling a job stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
+Deleting or pausing a task stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
 
 If what the operator describes is more than "run this on a timer" -- it branches, calls services, or has several steps -- it may belong as a flow rather than a scheduled job. The `flow-router` skill is where that goes; steer them there instead of forcing it into cron.
 

@@ -10,16 +10,16 @@ disable-model-invocation: true
 
 # Admin → Branding and Admin → User
 
-Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the instance looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) is who the operator is here: their own name, role badge and avatar, plus the light or dark **theme**, which is browser-local and changes nothing anyone else sees.
+Two separate pages, because they answer different questions. **Branding** (`/admin/branding`) is how the installation looks to everyone: its name and description, its two brand images and the three colours. **User** (`/admin/user`) is who the operator is here: their own name, role badge and avatar, plus the light or dark **theme**, which is browser-local and changes nothing anyone else sees.
 
 They were one page with two tabs until 2026-08-17. The old `/admin/branding/user` redirects to `/admin/user`, so links already written into transcripts still land, but say **User** when telling an operator where to go. The Advanced and Development toggles, Flush Caches, Restart Runtime and the component versions are on **Admin → Runtime**, not on either.
 
 ## You can act on these
 
-- **Branding** -- the instance name, accent colour, and two separate brand images: the **display logo** (a proportional wordmark, kept at its own aspect ratio -- shown on the dashboard's branding card and used for the link-preview image; the sign-in screen is deliberately Easy's own mark and does not follow it) and the **app icon** (always cropped square -- the browser tab favicon, the apple-touch icon and the installed-app icon). Each image uploads and saves on its own, so changing one never touches the other; the image uploads themselves happen on the page. The name and colours are server-side config you can change: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your instance's name, logo and colour", not config keys.
+- **Branding** -- the instance name, accent colour, and two separate brand images: the **display logo** (a proportional wordmark, kept at its own aspect ratio -- shown on the dashboard's branding card and used for the link-preview image; the sign-in screen is deliberately Easy's own mark and does not follow it) and the **app icon** (always cropped square -- the browser tab favicon, the apple-touch icon and the installed-app icon). Each image uploads and saves on its own, so changing one never touches the other; the image uploads themselves happen on the page. The name and colours are server-side config you can change: the `config-safety` skill governs the write (state exactly what you will set, get a yes, then write). Talk to the operator about "your installation's name, logo and colour", not config keys.
 
 Branding is two sections: **Identity** (name, description, the two images and a live app preview) and **Colours** (topbar, topbar icons, accent), sharing one **Save branding**. Topbar icons only overrides the automatic black-or-white contrast choice the topbar colour makes. **Theme** now sits on the User page instead, after the profile form: it is browser-local, applies immediately and saves nothing, so it never belonged with settings that need a confirmed write.
-- **Profile and workspace user name** (the User page) -- the operator's profile and the display name they go by on this instance; same config path, same confirm-before-write rule. The theme beneath it is a browser switch, not config: you cannot set it, but you can say where it is.
+- **Profile and workspace user name** (the User page) -- the operator's profile and the display name they go by on this installation; same config path, same confirm-before-write rule. The theme beneath it is a browser switch, not config: you cannot set it, but you can say where it is.
 
 ## Related places
 

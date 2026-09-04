@@ -129,7 +129,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 ## Admin
 
-Everything the operator configures or supervises about their instance lives under `/admin`. The pages below are the ones agents send people to most often, kept here so the common case needs one skill.
+Everything the operator configures or supervises about their installation lives under `/admin`. The pages below are the ones agents send people to most often, kept here so the common case needs one skill.
 
 **The complete Admin directory is the `admin-ui-pages` skill** -- every page, every sub-tab route, and the developer-only surfaces. Load it when the page you want is not in this table, or when you need an exact sub-tab route: Admin sub-tabs are their own routes and are not guessable from the page name.
 
@@ -141,7 +141,7 @@ Everything the operator configures or supervises about their instance lives unde
 | `/admin/gateway` | Runtime | Connection details, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/resources` | Resources | Live machine health: memory, CPU, storage, pressure, browser and top processes. Where to look when something feels slow or full. |
 | `/admin/usage` | Usage | Where the spend is going: totals and breakdowns by model and agent on Overview, and the individual external API calls on its API calls tab. |
-| `/admin/branding` | Branding | The instance name, logo, app icon and colours: what everyone sees. |
+| `/admin/branding` | Branding | The installation name, logo, app icon and colours: what everyone sees. |
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |

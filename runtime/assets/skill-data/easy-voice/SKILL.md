@@ -23,6 +23,16 @@ Every agent on Easy can be spoken to. The voice experience is not a separate pro
 - Audio attached with the **paperclip** is an ordinary file: it is stored as-is and only transcribed, summarised or converted when the operator asks. Only microphone recordings are transcribed on arrival, because their transcript is the message — so attaching an interview never bills for a transcription nobody wanted.
 - **Voice message options**: the recorder cog groups Microphone, Speak back, Continue listening and Auto send (including its pause timing). The microphone choice applies straight away, even mid-recording, and is the same browser-local choice the in-call caret sets — one setting shared by calls and voice messages. Speak back uses the same setting as the main composer button, so either control updates the other. It pauses automatically during a live call and resumes afterwards; the call button is disabled while it is on.
 
+## Telephone calls
+
+An agent can also be reached on a phone line, and the call arrives as an ordinary chat.
+
+The transcript opens with a card naming the call, inbound from or outbound to the number, with the provider and line beside it, and closes with one giving the length and how it ended: the caller hung up, the agent hung up, you hung up, it ended after a silence, it ended when the runtime restarted, it was not answered, or it was ended from our side and the provider refused. That last one is not a clean end, so the line may still be up and is worth checking.
+
+While the call runs, a red banner above the composer repeats those facts with a running timer, a **Hang up** button, and a reminder that anything typed there reaches the caller only when the agent folds it into its next spoken reply. A pulsing phone badge marks the chat in the sidebar and in the open chat's own controls. Hanging up from the chat needs a runtime that supports it; where it does not, the button says so once and stays down.
+
+The caller's words appear as their own turns, headed "Caller" with the number, or "Caller" alone when it was withheld, in a warm-toned panel marked **Spoken**. The agent's spoken words wear the same panel in its own colour, and anything the agent wrote that was not read aloud sits in a dashed box marked **To you, not spoken**, so you can always tell exactly what the caller heard. Those marks appear only on a chat that has carried a telephone call; a browser call keeps its plain quote.
+
 ## Speech pipeline
 
 Voice goes through a dedicated Python service running a streaming speech-to-text → LLM → text-to-speech pipeline. Live calls use ElevenLabs by default, or OpenAI's realtime voice when both directions are set to OpenAI; voice messages recorded in chat are transcribed by a separate Groq speech-to-text service. The LLM turn runs through the same agent session as text chat, so the agent's memory and tool calls are identical. Every spoken turn — not just the first of the call — is chosen by the Model Router as the voice surface, so a voice routing rule governs the whole call; a model pinned on the call itself still wins.
@@ -31,7 +41,7 @@ Per-agent voice settings (which voice, speed, style) are stored with the agent. 
 
 ## How interrupts work
 
-Real user speech wins. If the agent is mid-sentence and the user starts speaking, the LLM call is cancelled, the partial response is remembered (so the agent knows "you were interrupted while saying X"), and the pipeline reorients around the new user input. A weak one-word interjection ("okay", "yes") while the agent is speaking is dropped rather than treated as an interruption; control words ("stop", "wait", "cancel", "no") and multi-word speech cut through at once. An accepted interruption pins one amber badge on the caller's next message — "Interrupted <agent> while saying …". This keeps voice interaction feeling natural rather than turn-based.
+Real user speech wins. If the agent is mid-sentence and the user starts speaking, the LLM call is cancelled, the partial response is remembered (so the agent knows "you were interrupted while saying X"), and the pipeline reorients around the new user input. A weak one-word interjection ("okay", "yes") while the agent is speaking is dropped rather than treated as an interruption; control words ("stop", "wait", "cancel", "no") and multi-word speech cut through at once. An accepted interruption pins one amber badge on the speaker's next message — "Interrupted <agent> while saying …". This keeps voice interaction feeling natural rather than turn-based.
 
 ## How it composes with the rest of the platform
 

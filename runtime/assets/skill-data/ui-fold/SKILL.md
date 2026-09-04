@@ -37,6 +37,8 @@ Persisted token usage is per Fold project, grouped by UTC day and retained for s
 - Memories: `/manage/memories`
 - Workspaces: `/workspaces`
 - Project Fold Sources: `/project/knowledge/fold-sources`
+
+Indexing a project here does not by itself make it searchable anywhere. The catalogue has to see it, and then a project has to connect it on its Knowledge tab, where every project indexed on this installation's own Fold is offered ready to connect with no credential; another server's Fold is registered separately and still needs its own. Say that ordering plainly when an operator asks why a freshly indexed project returns nothing.
 - Provider-wide usage: `/admin/usage`
 
 Use the `web-ui-pages` skill to build links. The old `/admin/fold` route redirects here.

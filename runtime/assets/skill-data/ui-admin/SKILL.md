@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Site, Maintenance, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Communications, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   easy:
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Admin (web UI) -- router
 
-Admin is the second menu: everything the operator configures or supervises about the instance. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. Like the main sidebar, it resizes by the draggable seam on its right edge and collapses to an icon rail from its edge tab -- both remembered in this browser, independently of the main menu; the rail shows the brand mark. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
+Admin is the second menu: everything the operator configures or supervises about the installation. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. Like the main sidebar, it resizes by the draggable seam on its right edge and collapses to an icon rail from its edge tab -- both remembered in this browser, independently of the main menu; the rail shows the brand mark. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
@@ -20,10 +20,10 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 
 | Page | Skill | For |
 |---|---|---|
-| Overview (`/admin`) | -- (info) | the Admin landing page: instance name, runtime state and version, and a directory of every Admin page |
+| Overview (`/admin`) | -- (info) | the Admin landing page: installation name, runtime state and version, and a directory of every Admin page |
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
 | Runtime (`/admin/gateway`) | the `ui-gateway` skill | the running runtime: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and component versions |
-| Branding (`/admin/branding`) | the `ui-site` skill | how the instance looks to everyone: name, logo, app icon and colours |
+| Branding (`/admin/branding`) | the `ui-site` skill | how the installation looks to everyone: name, logo, app icon and colours |
 | User (`/admin/user`) | the `ui-site` skill | the operator's own name, role and picture, and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart, and breakdowns by model and by agent, over rolling Today / 7 / 30 / 90 day windows) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
@@ -36,7 +36,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
-| API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this instance through its LLM endpoints: create with an optional expiry, revoke, and see last use |
+| API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see last use |
 | Devices (`/admin/devices`) | -- (info) | paired devices; pair a new one or revoke access |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |

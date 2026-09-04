@@ -8,7 +8,7 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Admin → Gateway (/admin/gateway)
+# Admin → Runtime (/admin/gateway)
 
 What is running and what you can do to it. Three sections, separated by rules: the connection, the component versions, and the advanced controls.
 

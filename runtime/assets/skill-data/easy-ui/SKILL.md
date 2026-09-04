@@ -19,7 +19,7 @@ When Projects is enabled, the global header's project control owns app-wide brow
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **New chat** | `/` or a single-agent `/chat/*` route | The blank conversation surface. It is hidden in **All projects**; opening a blank/start-chat route restores the last valid concrete project (or Default Project) before the page appears. Existing session-shaped chat routes remain reachable and preserve global scope. |
+| **New chat** | `/` or a single-agent `/chat/*` route | The blank conversation surface: a large greeting asking how the agent can help, with the agent's name as a click-target that opens a searchable, usage-ranked picker, and a carousel of example prompts below the composer. Clicking the centre prompt drops it into the composer without sending; clicking a side one brings it to the centre, and hovering pauses it. On a passthrough chat the greeting names the live model instead, and attachments, voice messages, speak-back and calls are hidden because passthrough has no tools to serve them. It is hidden in **All projects**; opening a blank/start-chat route restores the last valid concrete project (or Default Project) before the page appears. Existing session-shaped chat routes remain reachable and preserve global scope. |
 | **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. An alert row appears above the agents when a provider account's sign-in has died and can no longer refresh; it names the accounts and opens the Providers page to reconnect. |
 | **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Project-aware lists follow the global project dropdown; legacy `scope=all` links seed its global choice. Cards link into the specific run, flow or job. |
 
@@ -38,19 +38,19 @@ One flat list, two levels deep at most. This is the work you do with the platfor
 
 ## The Admin menu
 
-Admin owns everything you configure or supervise about the instance. It is a separate menu, not a section of the main one: entering it replaces the sidebar with a dark menu of the same shape, and **Back to Easy** returns. It is always expanded (it never collapses to an icon rail) and one group is open at a time. The site-assist chat is open by default here, with a tab on the right border to reopen it once closed.
+Admin owns everything you configure or supervise about the installation. It is a separate menu, not a section of the main one: entering it replaces the sidebar with a dark menu of the same shape, and **Back to Easy** returns. It is always expanded (it never collapses to an icon rail) and one group is open at a time. The **Help** panel is open by default here, with a tab on the right border to reopen it once closed.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Overview** | `/admin` | The Admin landing page: instance name, runtime connection state and version, then every Admin page grouped as the menu groups them. |
+| **Overview** | `/admin` | The Admin landing page: installation name, runtime connection state and version, then every Admin page grouped as the menu groups them. |
 
-**Instance**
+**Installation**
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Resources** | `/admin/resources` | Read-only live resource monitor — memory vs the machine's limit, CPU, a storage breakdown per watched mount showing what is filling it, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
-| **Runtime** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Runtime. Was the Settings > Runtime tab. |
-| **Branding** | `/admin/branding` | Instance identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
+| **Runtime** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Runtime. |
+| **Branding** | `/admin/branding` | Installation identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
 | **User** | `/admin/user` | The operator's own name, role and picture, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
 | **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
@@ -63,7 +63,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 | **Agent Models** | `/admin/models` | The Model Router. Four sub-tabs, each its own route: Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`). |
 | **Image Models** | `/admin/images` | The model used for image generation, separate from the Agent Models chain. |
 | **Voice** | `/admin/voice` | ElevenLabs health, default voice assignments per agent, voice config. |
-| **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible endpoint for external apps. The keys they authenticate with are on **API keys**, under Security. |
+| **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
 **Connections**
 
@@ -77,7 +77,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **API keys** | `/admin/api-keys` | The keys external apps use to reach this instance's LLM endpoints. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation. |
+| **API keys** | `/admin/api-keys` | The keys external apps use to reach this installation's LLM endpoints. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation. |
 | **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
 
@@ -90,7 +90,7 @@ Admin owns everything you configure or supervise about the instance. It is a sep
 | **Fold** | `/admin/fold` | Global overview across accessible Fold items: health, indexed contents, memory counts, token usage, search, pause or resume, **Index changes**, and confirmed full re-index. |
 | **Chat Index** *(Advanced)* | `/admin/search` | The sidebar's chat list cache and what agents can search, plus rebuild controls. |
 
-**Developer** — gated by the Advanced and Development toggles in Site, as before.
+**Developer** — gated by the Advanced and Development toggles on Runtime.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
@@ -119,7 +119,7 @@ Routes not in the sidebar but reachable from the UI:
 
 The chat page is the default and the one the user spends most time on.
 
-- **Chat controls** float at the top-left of the conversation and take no space from the transcript. An **information** button (the *i* icon) opens the chat's details — its title, the agent it's with, when it was created, how many agents are taking part, the last message's age, the message count, and the model — with a pencil to rename. A **more** button (vertical dots) opens rename, fork, pin / unpin, and **Hide from sidebar** or **Unhide**. When the chat has subagent chats, it also has a separate toggle to show or hide them inline. Hiding does not delete the chat, change its URL or remove it from Search.
+- **Chat controls** float at the top-left of the conversation and take no space from the transcript. An **information** button (the *i* icon) opens the chat's details — its title, the agent it's with, when it was created, how many agents are taking part, the last message's age, the message count, and the model — with a pencil to rename. A **Preview** button opens the right-hand pane on any chat that has one, and pressing it again re-opens a pane that was dragged shut. A **more** button (vertical dots) opens rename, fork, pin / unpin, and **Hide from sidebar** or **Unhide**. When the chat has subagent chats, it also has a separate toggle to show or hide them inline. Hiding does not delete the chat, change its URL or remove it from Search.
 - **Composer** at the bottom — a floating rounded pill on desktop; on a phone (and in squeezed side chats) a flat bar docked to the bottom edge. Type and send; slash commands live here (`/model` to switch model for this session, `/verbose`, etc.). Drafts persist per chat, so leaving and returning restores unsent text; sending clears it. A long text paste becomes a **Pasted text** card attached to the message instead of flooding the input — click it to preview, or its pencil moves the text into the input for editing.
 - **Model and effort chip** — in the composer's control row, a split chip appears once the chat's model resolves: the model-name zone opens the full multi-column model picker (models whose context window can't hold this conversation are disabled; picking a model from another provider or family warns once, and a second click commits), and the adjoining effort zone — shown for models with a controllable effort level — opens a small level menu, where the level the routing entry sets for this model is tagged "route" beside the catalogue's "default" (a level picked here wins over both). Beside it a **context gauge** shows how full the context window is and opens a reviewed confirmation offering **Compact now** or **New chat**; the picker's "Compaction needed" row opens the same one. The dialog weighs the cost (the summary becomes what the assistant works from, so older detail may be paraphrased) and suggests the better move where one applies: have the assistant write up what the thread taught as a skill, then start fresh.
 - **A send that fails** before it reaches the queue puts the message back in the composer, so the text is never lost to a failed attempt.
@@ -131,6 +131,7 @@ The chat page is the default and the one the user spends most time on.
 - **On a phone** — bigger touch targets; effort level, Speak back, and the context/compact control fold into a **⋮ menu** beside send; dismissing the keyboard sends the typed message; and the new-chat landing shows three big shortcuts above the composer: **Photo**, **Voice message**, and **Call**.
 - **Reply footer** — each assistant reply names the model that produced it (hover for provider and full ID) and its token usage — "in · out", plus the cache share when caching applied; hover breaks down this reply and the running total since the last compaction. A labelled divider in the thread marks a mid-conversation model switch, with the model, the provider account it runs on, and the effort level.
 - **Preview pane** on the right when `workspace_preview` or `preview_url` has been called. Refreshes automatically as files change.
+- **Compaction** shows as a single pill at the end of the transcript while it runs, so a long silence with no reply reads as work in progress rather than a frozen chat. Scrolled up, the scroll-to-end control is the way back to it.
 - **A partial from a failed attempt** shows as a fragment, not as the answer: text that arrived before an attempt failed or was aborted is marked incomplete, and it is not carried back to the model as though it had been the reply. Treat it as evidence of how far the attempt got, never as what the agent decided.
 - **When a turn is taken away** — if a reply stops because the instance restarted or was stopped, the card says which of the two it was, and promises a retry only when one is actually coming: a restart returns on its own, so "send again in a moment" is true, while a stopped instance waits for a human and the card does not pretend otherwise.
 - **Deleting or rewinding a message** — where the platform refuses, it says why and what to do instead, rather than a bare failure: a compaction boundary cannot be deleted, for instance, and the way past it is to rewind to a point before it.
@@ -139,7 +140,7 @@ The chat page is the default and the one the user spends most time on.
 - **Voice orb** — during a live call the orb pulses with audio and shows word captions. The mute button's caret opens the microphone list mid-call (current device ticked); picking one switches the live call straight away.
 - **Approval cards** — when an agent needs permission to run a command or to reach a Vault item, the request appears as a card in the chat that raised it, with its decision buttons inline; deciding it resolves the card in place and resumes that conversation. The operator is notified as well, so a request is never only in one place. Before telling anyone to go to the Vault page to approve something, look for the card — it is usually in front of them.
 - **User-prompt cards** — when an agent calls `user_prompt`, the form appears inline as a card in the thread (text / select / multi-select / file / secret fields). Answers typed into it survive the thread re-rendering around them, so a reply arriving mid-form does not clear the work. **Skip** passes over the question on screen; the **×** closes the whole card, answering skipped for every question in it. Both tell the agent, so a run waiting on the prompt is released; the × is offered only where the agent allowed skipping.
-- **Chat widget** — floating chat bubble available on any page, so the user can ask main for help without leaving the current page.
+- **Help** — a floating bubble on any page opens the Help panel, so the user can ask for help without leaving the page. Its chat always runs in the Default project, whatever project the page behind it is showing.
 
 ## Redirects
 
@@ -168,7 +169,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
 - "Connect Slack at `/admin/channels` and I can ping you there when this finishes."
 - "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
-- "Enable Advanced in `Admin → Gateway` to get the Search Index / System Logs surfaces; I can then point you at the exact session where that happened."
+- "Enable Advanced in `Admin → Runtime` to get the Chat Index / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."
 
 ## Related skills

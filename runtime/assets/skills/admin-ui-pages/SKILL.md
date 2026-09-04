@@ -8,7 +8,7 @@ metadata:
 
 # Admin page directory
 
-Every page under the **Admin** menu, which is where everything the operator configures or supervises about their instance lives. The `web-ui-pages` skill is the directory for the rest of the UI and carries the handful of Admin pages an agent sends people to most often; **this file is the complete one**.
+Every page under the **Admin** menu, which is where everything the operator configures or supervises about their installation lives. The `web-ui-pages` skill is the directory for the rest of the UI and carries the handful of Admin pages an agent sends people to most often; **this file is the complete one**.
 
 The linking rules are `web-ui-pages`': root-relative routes with a leading `/`, always as real markdown links, and an absolute URL built from the Public UI base URL on channels outside the web UI. Read that skill for the detail rather than restating it here.
 
@@ -16,11 +16,11 @@ The linking rules are `web-ui-pages`': root-relative routes with a leading `/`, 
 
 Every page below is its own route, and so is every sub-tab, so a link opens exactly the view you meant. The old `/settings/*` and `/manage/*` paths, and the bare `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` paths, redirect permanently into these and keep their sub-path. Link the `/admin/*` form.
 
-## Instance
+## Installation
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin` | Overview | The Admin landing page: instance name, runtime state and version, and a directory of every Admin page. |
+| `/admin` | Overview | The Admin landing page: installation name, runtime state and version, and a directory of every Admin page. |
 | `/admin/resources` | Resources | Live machine health: memory against the limit, CPU, a storage breakdown per disk, pressure state and history, managed browser processes and the heaviest processes. Read-only. |
 | `/admin/resources#memory` | Resources: Memory | The memory reading and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
@@ -28,7 +28,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
 | `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
-| `/admin/branding` | Branding | The instance name and description, display logo, app icon and the three colours: what everyone sees. |
+| `/admin/branding` | Branding | The installation name and description, display logo, app icon and the three colours: what everyone sees. |
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
@@ -40,7 +40,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 |-------|------|------------------------------|
 | `/admin/providers` | Providers | Connect AI providers (OAuth or API key) and manage their accounts. Drag to set the order, which decides which is tried first. Keys are held in the vault. |
 | `/admin/models` | Agent Models: Default | The models agents use when no rule matches: the first answers, the rest are fallbacks. Edits auto-save. |
-| `/admin/models/effort` | Agent Models: Effort | Instance-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
+| `/admin/models/effort` | Agent Models: Effort | Installation-wide thinking defaults, global and per-model. An explicit chat setting still wins. |
 | `/admin/models/routing` | Agent Models: Advanced Routing | First-match rules sending particular work to particular models. Rules auto-save; a non-agentic chain gets a warning. |
 | `/admin/models/simulate` | Agent Models: Simulate | Try a request without sending it and see which rule catches it and which model would answer. |
 | `/admin/images` | Image Models | The model used for image generation, separate from the agent chain. |
@@ -61,7 +61,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
-| `/admin/api-keys` | API keys | The keys external apps use to reach this instance through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
+| `/admin/api-keys` | API keys | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
 | `/admin/usage/calls` | Usage > API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. A tab of Usage, not a page of its own. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
