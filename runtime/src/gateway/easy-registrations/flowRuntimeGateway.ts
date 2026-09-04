@@ -242,6 +242,10 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
             : numberParam(params.unreferencedOlderThanMs, "unreferencedOlderThanMs"),
         keepLatestPerFlow:
           params.keepLatestPerFlow == null ? undefined : numberParam(params.keepLatestPerFlow, "keepLatestPerFlow"),
+        // An explicit "remove these builds". Validated rather than coerced: a
+        // destructive verb that quietly ignores an argument it does not
+        // understand is how mai lost its whole run history (#548).
+        buildIds: params.buildIds == null ? undefined : buildIdsParam(params.buildIds),
         dryRun: params.dryRun === true,
       }),
     };
@@ -1371,6 +1375,18 @@ function rejectUnknownParams(
 }
 function stringParam(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+function buildIdsParam(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("buildIds must be a non-empty array of build ids");
+  }
+  const ids = value.map((entry) => {
+    if (typeof entry !== "string" || !entry.trim()) {
+      throw new Error("buildIds must contain build id strings");
+    }
+    return entry.trim();
+  });
+  return ids;
 }
 function numberParam(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
