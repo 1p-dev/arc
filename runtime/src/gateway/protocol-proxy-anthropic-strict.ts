@@ -1,12 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
+import { ANTHROPIC_OAUTH_USER_AGENT } from "../agents/anthropic-oauth.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { sendJson } from "./http-common.js";
+import {
+  ANTHROPIC_OAUTH_BETAS,
+  applyOAuthSystemPreamble,
+  createAnthropicAccountWalk,
+  isSubscriptionCredential,
+  shouldTryNextAccount,
+  type AnthropicAccountAttempt,
+} from "./protocol-proxy-anthropic-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
@@ -37,10 +46,12 @@ const log = createSubsystemLogger("gateway/protocol-proxy-anthropic-strict");
  * capability, and an error wrapped in a gateway envelope defeats it even with
  * the status preserved.
  *
- * Subscription sign-ins are not served here. Eligibility
- * is API-key-backed credentials only, decided by `protocol-proxy-inference`,
- * so an instance whose only Anthropic access is a Claude subscription serves
- * nothing here and says so.
+ * Which Anthropic accounts serve it: all of them. This replaces the July 2026 rule that it carried only API-key credentials. A Claude subscription serves it, an API key serves it,
+ * and an instance with several accounts uses them in the operator's own order
+ * with the runtime's own rotation, cooldown and benching, because the choice is
+ * made by the runtime's own selector rather than by anything here
+ * (`protocol-proxy-anthropic-credentials.ts`). The reply never says which kind
+ * served; only Anthropic's own headers come back.
  */
 
 type StrictProxyOptions = {
@@ -110,7 +121,7 @@ export async function resolveStrictAnthropicModel(params: {
   if (models.length === 0) {
     throw new ProtocolRequestError(
       404,
-      "No Anthropic model on this instance has API-key-backed credentials. This endpoint never forwards subscription or OAuth credentials, so a Claude subscription alone cannot serve it.",
+      "This instance has no connected Anthropic account, so it serves no models on this endpoint. Any kind of Anthropic account serves it: a Claude subscription or an Anthropic API key.",
     );
   }
   const qualified = parseProtocolProxyModel(params.requested);
@@ -160,7 +171,16 @@ export async function resolveStrictAnthropicModel(params: {
  * The `anthropic-*` family passes unfiltered: the set changes with each
  * client release, so an allow-list of the values seen today is a guarantee to
  * break later. The caller's own credential never leaves -- the instance's
- * provider key replaces it, last, so nothing can displace it.
+ * provider credential replaces it, last, so nothing can displace it.
+ *
+ * A subscription credential is shaped last of all, because it is not a key: a
+ * token Anthropic sent as `x-api-key` earns a 401 "API key is invalid". It goes
+ * as `Authorization: Bearer` with the sign-in's headers
+ * UNIONED into whatever the caller declared -- unioned, not replaced, because
+ * dropping the caller's betas would disable a feature whose body field is still
+ * on the wire, and dropping ours would fail the gate. That is pi-ai's own
+ * shaping, read from the same constants pi-ai's Easy-side mirror holds, so this
+ * hand-built request presents itself exactly as a chat turn does.
  */
 export function upstreamHeadersFor(params: {
   req: IncomingMessage;
@@ -183,6 +203,18 @@ export function upstreamHeadersFor(params: {
   }
   if (!headers["anthropic-version"]) {
     headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;
+  }
+  if (isSubscriptionCredential(params.apiKey)) {
+    const declared = (headers["anthropic-beta"] ?? "")
+      .split(",")
+      .map((beta) => beta.trim())
+      .filter(Boolean);
+    headers["anthropic-beta"] = [...new Set([...ANTHROPIC_OAUTH_BETAS, ...declared])].join(",");
+    headers["user-agent"] = ANTHROPIC_OAUTH_USER_AGENT;
+    headers["x-app"] = "cli";
+    headers.authorization = `Bearer ${params.apiKey}`;
+    delete headers["x-api-key"];
+    return headers;
   }
   headers["x-api-key"] = params.apiKey;
   return headers;
@@ -315,6 +347,94 @@ function createForwardScope(req: IncomingMessage, res: ServerResponse) {
 
 type ForwardRoute = "messages" | "count_tokens";
 
+/** An upstream refusal, read whole so it could be classified. */
+type UpstreamRefusal = { status: number; headers: Headers; body: string };
+
+/**
+ * The bytes one account's attempt carries.
+ *
+ * `raw` when nothing needs changing, which is the normal case and the reason
+ * this endpoint exists: an unmodified body cannot be broken by a field this
+ * gateway has never heard of. A qualified model id
+ * rewrites that one field.
+ */
+function bodyForAccount(params: {
+  raw: string;
+  edited: Record<string, unknown>;
+  rewritten: boolean;
+  apiKey: string;
+  model: Model<Api>;
+}): string {
+  if (isSubscriptionCredential(params.apiKey)) {
+    const patched = applyOAuthSystemPreamble(params.edited);
+    if (patched) {
+      log.debug?.(`anthropic strict: added the OAuth system preamble for ${params.model.provider}/${params.model.id}`);
+      return JSON.stringify(patched);
+    }
+  }
+  return params.rewritten ? JSON.stringify(params.edited) : params.raw;
+}
+
+/**
+ * Try the instance's Anthropic accounts, in the runtime's own order, until one
+ * answers or none is left.
+ *
+ * Ruling 27 says every usable account is tried before a walk gives up, and this
+ * endpoint forwards the caller's body untouched, so the walk is over accounts
+ * alone: the next account for the SAME model, never a different one. Whether a
+ * refusal is worth another account is the canon reason policy's answer, not a
+ * status list kept here.
+ *
+ * The first account's refusal is what the caller sees when no sibling could be
+ * tried -- verbatim, as every refusal on this endpoint is -- and the LAST one's
+ * when siblings were tried and also refused, because that is the state the
+ * instance actually ended in.
+ */
+async function attemptAccounts(params: {
+  req: IncomingMessage;
+  scope: ReturnType<typeof createForwardScope>;
+  url: string;
+  model: Model<Api>;
+  raw: string;
+  edited: Record<string, unknown>;
+  rewritten: boolean;
+  cfg?: EasyConfig;
+}): Promise<{ response?: Response; refusal?: UpstreamRefusal }> {
+  const walk = createAnthropicAccountWalk({ provider: params.model.provider, cfg: params.cfg });
+  let refusal: UpstreamRefusal | undefined;
+  for (;;) {
+    const account: AnthropicAccountAttempt | undefined = await walk.next();
+    if (!account) {
+      return { refusal };
+    }
+    const response = await fetch(params.url, {
+      method: "POST",
+      headers: upstreamHeadersFor({ req: params.req, model: params.model, apiKey: account.apiKey }),
+      body: bodyForAccount({
+        raw: params.raw,
+        edited: params.edited,
+        rewritten: params.rewritten,
+        apiKey: account.apiKey,
+        model: params.model,
+      }),
+      signal: params.scope.signal,
+    });
+    params.scope.touch();
+    if (response.ok) {
+      return { response };
+    }
+    // An error reply is a small JSON document, never a stream, so reading it
+    // whole costs nothing and is the only way to classify it.
+    refusal = { status: response.status, headers: response.headers, body: await response.text() };
+    if (!shouldTryNextAccount(response.status, refusal.body)) {
+      return { refusal };
+    }
+    log.debug?.(
+      `anthropic strict: ${response.status} on ${params.model.provider}/${params.model.id}, trying the next account`,
+    );
+  }
+}
+
 async function forwardToUpstream(
   req: IncomingMessage,
   res: ServerResponse,
@@ -344,31 +464,56 @@ async function forwardToUpstream(
       requested: requiredString(parsed.model, "model"),
       cfg: opts.cfg,
     });
-    // The one field this endpoint ever edits, and only when the caller chose
+    // The one FIELD this endpoint ever edits, and only when the caller chose
     // the qualified spelling. A bare id leaves the bytes exactly as they came.
-    const body = target.rewritten ? JSON.stringify({ ...parsed, model: target.upstreamId }) : raw;
+    const edited = target.rewritten ? { ...parsed, model: target.upstreamId } : parsed;
     if (target.rewritten) {
       res.setHeader(PROXY_UNSUPPORTED_HEADER, "model-id-rewritten");
     }
 
     const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
     const url = `${target.resolved.model.baseUrl.replace(/\/+$/, "")}${path}`;
-    const upstream = await fetch(url, {
-      method: "POST",
-      headers: upstreamHeadersFor({ req, model: target.resolved.model, apiKey: target.resolved.apiKey }),
-      body,
-      signal: scope.signal,
+    const { response: upstream, refusal } = await attemptAccounts({
+      req,
+      scope,
+      url,
+      model: target.resolved.model,
+      raw,
+      edited,
+      rewritten: target.rewritten,
+      cfg: opts.cfg,
     });
-    scope.touch();
+    if (!upstream && !refusal) {
+      throw new ProtocolRequestError(503, "No Anthropic account on this instance could serve this request.");
+    }
 
-    res.statusCode = upstream.status;
-    for (const [name, value] of upstream.headers.entries()) {
+    const status = upstream?.status ?? refusal?.status ?? 502;
+    const headers = upstream?.headers ?? refusal?.headers;
+    res.statusCode = status;
+    for (const [name, value] of headers?.entries() ?? []) {
       if (isRelayedResponseHeader(name)) {
         res.setHeader(name, value);
       }
     }
-    const isEventStream = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
-    if (!upstream.body) {
+
+    // A refusal was read to the end to classify it, so it is relayed from the
+    // bytes we hold rather than from a stream that no longer has any.
+    if (refusal) {
+      res.end(refusal.body);
+      if (route === "messages") {
+        recordProxyCall({
+          apiKey: opts.apiKey,
+          resolved: target.resolved,
+          usage: scanner.finish(target.resolved.model),
+          outcome: "error",
+          streaming,
+          startedAt,
+        });
+      }
+      return;
+    }
+    const isEventStream = (upstream?.headers.get("content-type") ?? "").includes("text/event-stream");
+    if (!upstream?.body) {
       res.end();
       return;
     }
@@ -397,7 +542,7 @@ async function forwardToUpstream(
         apiKey: opts.apiKey,
         resolved: target.resolved,
         usage: scanner.finish(target.resolved.model),
-        outcome: upstream.ok ? "ok" : "error",
+        outcome: "ok",
         streaming,
         startedAt,
       });

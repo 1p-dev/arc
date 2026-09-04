@@ -70,7 +70,7 @@ Run these from `ui/`.
 
 ## Rebuild the skills index
 
-Both runtime build chains bake `runtime/assets/skills-index.json`, and `node scripts/build-skills-index.mjs` from `runtime/` rebuilds it on its own.
+Both runtime build chains bake `runtime/assets/skills-index.json`, and `node --import tsx scripts/build-skills-index.mjs` from `runtime/` rebuilds it on its own.
 
 The index exists so boot reads one JSON file instead of frontmatter-parsing every bundled `SKILL.md`. Each entry carries an md5 of its source file, so a warm boot skips files that have not changed, and the sync pass gets an authoritative set of what the build bundles. Workspace skills and the installation's own custom-skills directory are not indexed here: they are dynamic and stay live-scanned. See [Skills mechanism](../runtime/skills.md).
 

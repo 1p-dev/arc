@@ -39,13 +39,40 @@ function hasImmutableTransport(model: Model<Api>): boolean {
   return model.provider !== TEST_HARNESS_PROVIDER_ID && getBuiltInApiProvider(model.api) !== undefined;
 }
 
-async function resolveApiKeyBackedAuth(params: {
+/**
+ * Whether a credential kind other than a plain API key can be carried to this
+ * model's upstream.
+ *
+ * Only `anthropic-messages`, and not as a preference. pi-ai's own Anthropic client is the one built-in adapter that can send a sign-in. Every other adapter would put an OAuth token in
+ * `x-api-key` and earn a 401, so for those the credential must still be a key.
+ *
+ * Any connected Anthropic account serves Anthropic models. This is where "any type" lives, once,
+ * for every endpoint -- the strict path, the translating path and the OpenAI
+ * one all read this one list.
+ */
+function carriesNonApiKeyCredential(model: Model<Api>): boolean {
+  return model.api === "anthropic-messages";
+}
+
+/**
+ * The credential this instance would use for the model, if any is forwardable.
+ *
+ * The CHOICE is not made here and there is no second ordering: `getApiKeyForModel`
+ * is the runtime's own auth path, so the operator's configured account order,
+ * cooldown benching and round-robin apply exactly as they do to a chat turn,
+ * and an expired OAuth access token is refreshed under the global lock on the
+ * way through.
+ */
+async function resolveForwardableAuth(params: {
   model: Model<Api>;
   cfg?: EasyConfig;
   agentDir: string;
 }): Promise<ResolvedProviderAuth | undefined> {
+  const anyKind = carriesNonApiKeyCredential(params.model);
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
-  if (knownMode === "oauth" || knownMode === "token" || knownMode === "mixed" || knownMode === "aws-sdk") {
+  const refusedMode =
+    knownMode === "aws-sdk" || (!anyKind && (knownMode === "oauth" || knownMode === "token" || knownMode === "mixed"));
+  if (refusedMode) {
     return undefined;
   }
   try {
@@ -54,10 +81,16 @@ async function resolveApiKeyBackedAuth(params: {
       cfg: params.cfg,
       agentDir: params.agentDir,
       allowProviderPlugins: false,
-      apiKeyOnly: true,
+      ...(anyKind ? {} : { apiKeyOnly: true }),
     });
     const apiKey = auth.apiKey?.trim();
-    return auth.mode === "api-key" && apiKey && !isNonSecretApiKeyMarker(apiKey) ? { ...auth, apiKey } : undefined;
+    if (!apiKey || isNonSecretApiKeyMarker(apiKey)) {
+      return undefined;
+    }
+    // `aws-sdk` carries no secret at all; the other three are real bytes that
+    // can go on a request.
+    const forwardable = auth.mode === "api-key" || (anyKind && (auth.mode === "oauth" || auth.mode === "token"));
+    return forwardable ? { ...auth, apiKey } : undefined;
   } catch {
     return undefined;
   }
@@ -75,7 +108,7 @@ async function resolveEligibleModel(params: {
   if (!provider) {
     return undefined;
   }
-  const auth = await resolveApiKeyBackedAuth(params);
+  const auth = await resolveForwardableAuth(params);
   if (!auth?.apiKey) {
     return undefined;
   }
@@ -104,7 +137,7 @@ export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<Protoco
   for (const [id, model] of unique) {
     let pendingAuth = authByProvider.get(model.provider);
     if (!pendingAuth) {
-      pendingAuth = resolveApiKeyBackedAuth({ model, cfg, agentDir });
+      pendingAuth = resolveForwardableAuth({ model, cfg, agentDir });
       authByProvider.set(model.provider, pendingAuth);
     }
     const auth = await pendingAuth;

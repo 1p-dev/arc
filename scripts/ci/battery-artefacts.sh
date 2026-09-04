@@ -37,7 +37,10 @@ case "$MODE" in
     # A step of `pnpm --dir runtime build` too, so this is a cheap no-op on a
     # lane that already built the runtime -- and the only producer on one that
     # did not (tc-tests).
-    node "$ROOT/runtime/scripts/build-skills-index.mjs"
+    # `cd` into runtime because the script imports the runtime's own
+    # front-matter reader and `--import tsx` resolves from the working
+    # directory, where the repository root has no node_modules.
+    (cd "$ROOT/runtime" && node --import tsx scripts/build-skills-index.mjs)
     # easy-test's own devDependencies (typescript) are NOT installed by
     # platform-tests' `npm ci`: npm installs a file: dependency's
     # `dependencies`, not its `devDependencies`. So it gets its own install.
@@ -49,7 +52,7 @@ case "$MODE" in
     if [ ! -f "$SKILLS_INDEX" ]; then
       echo "battery-artefacts: MISSING runtime/assets/skills-index.json" >&2
       echo "  Without it platform-tests/unit/legacy-memory-style-skills.test.ts reads as a code failure." >&2
-      echo "  Recipe: node runtime/scripts/build-skills-index.mjs" >&2
+      echo "  Recipe: cd runtime && node --import tsx scripts/build-skills-index.mjs" >&2
       missing=1
     fi
     if [ ! -f "$EASY_TEST_DIST" ]; then

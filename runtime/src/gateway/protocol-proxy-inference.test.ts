@@ -65,9 +65,12 @@ describe("raw protocol model resolution", () => {
     });
   });
 
-  it("lists only immutable, API-key-backed models", async () => {
+  it("lists only immutable models whose credential can reach their upstream", async () => {
     const callable = model("openai", "gpt-test");
     const pluginApi = model("plugin", "plugin-test", "plugin-api");
+    // An OAuth credential on an api whose adapter would put it in `x-api-key`.
+    // Still refused after the 2026-09-04 ruling: "any type of connected
+    // anthropic account" is about the Anthropic WIRE, not about every provider.
     const oauth = model("anthropic", "claude-test", "openai-completions");
     mocks.getAll.mockReturnValue([callable, pluginApi, oauth]);
     mocks.resolveModelAuthMode.mockImplementation((provider: string) =>
@@ -113,6 +116,69 @@ describe("raw protocol model resolution", () => {
     await expect(
       resolveProtocolProxyModel({ requested: `${harness.provider}/${harness.id}` }),
     ).resolves.toBeUndefined();
+  });
+
+  it("lists an Anthropic-wire model held by a subscription, and asks for no key", async () => {
+    // Any connected Anthropic account serves Anthropic models. RED at the parent commit, where
+    // `apiKeyOnly` was passed unconditionally and an oauth mode was refused
+    // before the resolver was even called.
+    const claude = model("anthropic", "claude-sonnet-4-6", "anthropic-messages");
+    mocks.getAll.mockReturnValue([claude]);
+    mocks.getBuiltInApiProvider.mockImplementation((api: Api) =>
+      api === "anthropic-messages" ? { stream: vi.fn(), streamSimple: vi.fn() } : undefined,
+    );
+    mocks.resolveModelAuthMode.mockReturnValue("oauth");
+    mocks.getApiKeyForModel.mockResolvedValue({
+      apiKey: "sk-ant-oat01-subscription", // secret-scan-ok: test fixture
+      source: "profile:anthropic-sub",
+      mode: "oauth",
+    });
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    const listed = await listProtocolProxyModels();
+
+    expect(listed.map((entry) => entry.id)).toEqual(["anthropic/claude-sonnet-4-6"]);
+    expect(mocks.getApiKeyForModel).toHaveBeenCalledWith(expect.not.objectContaining({ apiKeyOnly: true }));
+  });
+
+  it("lists an Anthropic-wire model held by a setup token, and one held by a key", async () => {
+    // A mixed instance: three accounts of different kinds, one list.
+    const claude = model("anthropic", "claude-sonnet-4-6", "anthropic-messages");
+    mocks.getAll.mockReturnValue([claude]);
+    mocks.getBuiltInApiProvider.mockImplementation((api: Api) =>
+      api === "anthropic-messages" ? { stream: vi.fn(), streamSimple: vi.fn() } : undefined,
+    );
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    for (const mode of ["token", "mixed", "api-key"]) {
+      mocks.resolveModelAuthMode.mockReturnValue(mode);
+      mocks.getApiKeyForModel.mockResolvedValue({
+        apiKey: "sk-ant-oat01-setup", // secret-scan-ok: test fixture
+        source: `profile:${mode}`,
+        mode: mode === "mixed" ? "oauth" : mode,
+      });
+      await expect(listProtocolProxyModels()).resolves.toHaveLength(1);
+    }
+  });
+
+  it("still refuses an ambient credential on the Anthropic wire", async () => {
+    // The control that the widening is about credential KIND, not about
+    // skipping the filter: aws-sdk carries no forwardable secret at all, and a
+    // marker is an inert placeholder, so neither becomes a listed model.
+    const claude = model("anthropic", "claude-sonnet-4-6", "anthropic-messages");
+    mocks.getAll.mockReturnValue([claude]);
+    mocks.getBuiltInApiProvider.mockImplementation((api: Api) =>
+      api === "anthropic-messages" ? { stream: vi.fn(), streamSimple: vi.fn() } : undefined,
+    );
+    const { listProtocolProxyModels } = await import("./protocol-proxy-inference.js");
+
+    mocks.resolveModelAuthMode.mockReturnValue("aws-sdk");
+    mocks.getApiKeyForModel.mockResolvedValue({ source: "aws-sdk default chain", mode: "aws-sdk" });
+    await expect(listProtocolProxyModels()).resolves.toEqual([]);
+
+    mocks.resolveModelAuthMode.mockReturnValue("oauth");
+    mocks.getApiKeyForModel.mockResolvedValue({ apiKey: "oauth:anthropic", source: "marker", mode: "oauth" });
+    await expect(listProtocolProxyModels()).resolves.toEqual([]);
   });
 
   it("requires an exact qualified provider/model and never falls back", async () => {
