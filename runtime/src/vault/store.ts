@@ -3,7 +3,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../config/paths.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   decryptVaultRecord,
   encryptVaultRecord,
@@ -28,6 +30,7 @@ import type {
   VaultStoredItem,
   VaultStoreStatus,
   VaultUseBinding,
+  VaultUseBindingRevokedReason,
   VaultUseLimits,
   VaultUsePolicy,
   VaultUseRequest,
@@ -39,6 +42,88 @@ const SCHEMA_VERSION = 8;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
+
+const log = createSubsystemLogger("vault");
+
+/**
+ * Whether a use binding's own lifetime is enforced from its recorded timeouts.
+ *
+ * Only `command` bindings are. They are minted per exec invocation
+ * (`vault/exec-use.ts:287` calls `requestUse` once per `vault:{id}` ref in the
+ * command), settle with the process, and their ids never reach the model, so
+ * nothing holds one and letting them age out costs no working caller. This is
+ * the class the shakedown found still active twelve days on.
+ *
+ * Every other shape is held across time by something that would break:
+ *  - `http`/`structured` is the only shape a compiled Flowdown artefact can pin.
+ *    A build seals `{name, bindingId, consumer, purpose}` into `manifest.json`
+ *    or `FLOWDOWN_VAULT_BINDINGS_JSON`, and `resolveFlowVaultBindingDefinition`
+ *    (flowdown/runtime/artifact-runner.ts:555) hands that id straight to
+ *    `openUseSession` with no re-mint branch.
+ *  - `http`/`proxy` is persisted in configuration by the ACP harnesses:
+ *    `extensions/acpx/src/config.ts:107` keeps approved binding ids per harness
+ *    and `extensions/acpx/src/runtime.ts:1042` reads one for every ACP session,
+ *    indefinitely, from a single operator setup.
+ *
+ * So the exemption is not a soft edge on a security control, it is the census:
+ * expiry stays "a bounded recovery path"
+ * (engram/concepts/projects/vault-secure-exec-runtime.md:24) for the shape that
+ * is re-minted automatically, and the shapes a caller pins are reported instead
+ * of revoked. `flowdown/credential-identity.ts:148` documents the sealed form as
+ * the supported long-tail-service credential.
+ */
+function isExpiringUseBindingPolicy(policy: VaultUsePolicy): boolean {
+  return policy.protocol === "command";
+}
+
+/**
+ * The row's policy class, as `protocol` or `protocol/transport` -- the label the
+ * kept-binding notice carries so an operator can tell a flow-pinned binding
+ * (`http/structured`) from a harness-pinned one (`http/proxy`) without opening
+ * the row.
+ */
+function useBindingPolicyClass(row: UseBindingRow): string {
+  try {
+    const policy = JSON.parse(row.policy_json) as { protocol?: unknown; transport?: unknown };
+    const protocol = typeof policy.protocol === "string" ? policy.protocol : "unknown";
+    return typeof policy.transport === "string" ? `${protocol}/${policy.transport}` : protocol;
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
+ * Bindings already reported as past their recorded timeouts, so the notice is
+ * one line per binding per boot rather than one per read.
+ *
+ * On the global singleton, not the module: this file is inside the
+ * `easy/plugin-sdk/vault` graph, the plugin loader evaluates that graph a
+ * second time, and a module-scoped Set would let each graph report the same
+ * binding once.
+ */
+const KEPT_BINDING_NOTICES = Symbol.for("easy.vault.keptUseBindingTimeoutNotices");
+
+function noteKeptUseBindingPastTimeout(
+  bindingId: string,
+  policyClass: string,
+  reason: VaultUseBindingRevokedReason,
+): void {
+  const seen = resolveGlobalSingleton(KEPT_BINDING_NOTICES, () => new Set<string>());
+  if (seen.has(bindingId)) {
+    return;
+  }
+  seen.add(bindingId);
+  log.info(
+    `sealed binding ${bindingId} (${policyClass}) past its recorded ` +
+      `${reason === "expired_idle" ? "idle" : "absolute"} timeout; kept by design because a compiled flow ` +
+      "or a stored harness configuration may pin it",
+  );
+}
+
+/** Test-only: the notice set is process-wide, so a suite that varies it must clear it. */
+export function clearKeptUseBindingNoticesForTests(): void {
+  resolveGlobalSingleton(KEPT_BINDING_NOTICES, () => new Set<string>()).clear();
+}
 
 type VaultStoreOptions = {
   dbPath?: string;
@@ -158,7 +243,9 @@ type UseBindingRow = {
   absolute_timeout_ms: number;
   created_at: number;
   expires_at: number | null;
+  last_used_at: number | null;
   revoked_at: number | null;
+  revoked_reason: string | null;
 };
 
 type UseRequestRow = {
@@ -316,7 +403,9 @@ function migrate(db: DatabaseSync): void {
         absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000,
         created_at INTEGER NOT NULL,
         expires_at INTEGER,
-        revoked_at INTEGER
+        last_used_at INTEGER,
+        revoked_at INTEGER,
+        revoked_reason TEXT
       );
       CREATE TABLE IF NOT EXISTS vault_use_requests (
         id TEXT PRIMARY KEY,
@@ -475,6 +564,16 @@ function migrate(db: DatabaseSync): void {
     }
     if (!bindingColumns.some((column) => column.name === "absolute_timeout_ms")) {
       db.exec("ALTER TABLE vault_use_bindings ADD COLUMN absolute_timeout_ms INTEGER NOT NULL DEFAULT 900000");
+    }
+    // Both stay NULL for existing rows on purpose. A NULL last_used_at reads as
+    // "never used", so the idle clock runs from created_at; the effective expiry
+    // of a row written before the timeouts were enforced is computed from that
+    // row's own created_at on the first read (see #settleUseBindingRow).
+    if (!bindingColumns.some((column) => column.name === "last_used_at")) {
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN last_used_at INTEGER");
+    }
+    if (!bindingColumns.some((column) => column.name === "revoked_reason")) {
+      db.exec("ALTER TABLE vault_use_bindings ADD COLUMN revoked_reason TEXT");
     }
     const accessRequestColumns = db.prepare("PRAGMA table_info(vault_access_requests)").all() as Array<{
       name: string;
@@ -1743,6 +1842,14 @@ export class VaultStore {
     const policy = normalizeVaultUsePolicy(input.policy);
     const limits = normalizeVaultUseLimits(input.limits);
     const { idleTimeoutMs, absoluteTimeoutMs } = normalizeVaultUseTimeouts(input);
+    // The absolute timeout becomes the binding's own expiry rather than only
+    // the ceiling on sessions opened from it: a binding whose expires_at stayed
+    // NULL outlived both of its declared timeouts for ever. Sealed policies are
+    // exempt and keep exactly the expiry the caller asked for -- see
+    // #settleUseBindingRow for why.
+    const expiresAt = isExpiringUseBindingPolicy(policy)
+      ? Math.min(now + absoluteTimeoutMs, input.expiresAt ?? Number.POSITIVE_INFINITY)
+      : input.expiresAt;
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const policyEpoch = this.#bumpPolicyEpoch(item.id);
@@ -1762,15 +1869,16 @@ export class VaultStore {
         idleTimeoutMs,
         absoluteTimeoutMs,
         createdAt: now,
-        expiresAt: input.expiresAt,
+        expiresAt,
       };
       this.#db
         .prepare(
           `INSERT INTO vault_use_bindings
             (id, item_id, created_item_version, policy_epoch, revision, project_id,
              principal_type, principal_id, consumer, purpose, policy_json, limits_json,
-             idle_timeout_ms, absolute_timeout_ms, created_at, expires_at, revoked_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+             idle_timeout_ms, absolute_timeout_ms, created_at, expires_at,
+             last_used_at, revoked_at, revoked_reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
         )
         .run(
           binding.id,
@@ -1800,7 +1908,7 @@ export class VaultStore {
 
   getUseBinding(id: string): VaultUseBinding | undefined {
     const row = this.#db.prepare("SELECT * FROM vault_use_bindings WHERE id = ?").get(id) as UseBindingRow | undefined;
-    return row ? this.#bindingFromRow(row) : undefined;
+    return row ? this.#bindingFromRow(this.#settleUseBindingRow(row)) : undefined;
   }
 
   listUseBindings(options: { itemId?: string; activeOnly?: boolean } = {}): VaultUseBinding[] {
@@ -1821,7 +1929,103 @@ export class VaultStore {
          ORDER BY created_at, id`,
       )
       .all(...values) as UseBindingRow[];
-    return rows.map((row) => this.#bindingFromRow(row));
+    // The SQL above cannot see an idle timeout, and it reads a NULL expires_at
+    // as "never expires", so settle each row first and drop the ones that turn
+    // out to be dead. This is the read that decides "active".
+    const settled = rows.map((row) => this.#settleUseBindingRow(row));
+    const live = options.activeOnly ? settled.filter((row) => row.revoked_at === null) : settled;
+    return live.map((row) => this.#bindingFromRow(row));
+  }
+
+  /**
+   * Record that the broker exercised this binding, which restarts its idle clock.
+   *
+   * Callers stamp use only after a read has already found the binding active, so
+   * the `revoked_at IS NULL` guard here is the belt: a binding settled dead by
+   * that read cannot be resurrected by a late stamp.
+   */
+  touchUseBinding(id: string): void {
+    const now = this.#now();
+    this.#db
+      .prepare(
+        `UPDATE vault_use_bindings SET last_used_at = ?
+         WHERE id = ? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ?)`,
+      )
+      .run(now, id, now);
+  }
+
+  /**
+   * Turn a binding's recorded timeouts into an answer about whether it is still
+   * live, and write that answer back.
+   *
+   * `idle_timeout_ms` and `absolute_timeout_ms` were recorded on every binding
+   * from the start but only ever bounded the sessions opened from it, so a
+   * binding whose `expires_at` was NULL -- which is every binding
+   * `VaultService.requestUse` creates -- stayed active for ever. An `exec`
+   * binding created on 2026-08-23 with a 5-minute idle and 15-minute absolute
+   * timeout was still counted active twelve days later, and the only thing that
+   * noticed was the credential's delete guard.
+   *
+   * Two writes, both idempotent and both single statements so this is safe to
+   * run inside a caller's transaction:
+   *  - backfill `expires_at` to the absolute bound. A row written before this
+   *    existed gets it from its own `created_at`, so it reads at its true age.
+   *  - when the effective expiry has passed, revoke with the reason. The stamp
+   *    is the expiry instant, not now: the row then says when the authority
+   *    actually ended.
+   *
+   * `revision` moves so an outstanding session on that binding reads stale;
+   * the item's `policy_epoch` deliberately does NOT, because it is shared by
+   * every binding on the item and a lazy read must not invalidate its siblings.
+   *
+   * Only `command` bindings are enforced; see isExpiringUseBindingPolicy for
+   * the census behind that. Every other shape is held across time by a caller
+   * that would break, so it is reported here rather than revoked. Whether any
+   * live flow or harness actually pins one is a tenant reading, not a code
+   * question; until it is settled the gap is logged rather than silent.
+   */
+  #settleUseBindingRow(row: UseBindingRow): UseBindingRow {
+    if (row.revoked_at !== null) {
+      return row;
+    }
+    const absoluteAt = Math.min(row.created_at + row.absolute_timeout_ms, row.expires_at ?? Number.POSITIVE_INFINITY);
+    const idleAt = (row.last_used_at ?? row.created_at) + row.idle_timeout_ms;
+    const expiry =
+      idleAt < absoluteAt
+        ? { at: idleAt, reason: "expired_idle" as const }
+        : { at: absoluteAt, reason: "expired_absolute" as const };
+    // An unreadable policy is not a command one, so it is reported rather than
+    // revoked: #bindingFromRow parses the same column and would throw on such a
+    // row anyway, and a lifetime control must not silently revoke what it
+    // cannot read.
+    const policyClass = useBindingPolicyClass(row);
+    if (policyClass !== "command") {
+      if (expiry.at <= this.#now()) {
+        noteKeptUseBindingPastTimeout(row.id, policyClass, expiry.reason);
+      }
+      return row;
+    }
+    let settled = row;
+    if (row.expires_at !== absoluteAt) {
+      this.#db
+        .prepare("UPDATE vault_use_bindings SET expires_at = ? WHERE id = ? AND revoked_at IS NULL")
+        .run(absoluteAt, row.id);
+      settled = { ...settled, expires_at: absoluteAt };
+    }
+    if (expiry.at > this.#now()) {
+      return settled;
+    }
+    const result = this.#db
+      .prepare(
+        `UPDATE vault_use_bindings
+         SET revoked_at = ?, revoked_reason = ?, revision = revision + 1
+         WHERE id = ? AND revoked_at IS NULL`,
+      )
+      .run(expiry.at, expiry.reason, row.id);
+    if (result.changes !== 1) {
+      return this.#db.prepare("SELECT * FROM vault_use_bindings WHERE id = ?").get(row.id) as UseBindingRow;
+    }
+    return { ...settled, revoked_at: expiry.at, revoked_reason: expiry.reason, revision: settled.revision + 1 };
   }
 
   revokeUseBinding(id: string): VaultUseBinding | undefined {
@@ -2378,7 +2582,9 @@ export class VaultStore {
       absoluteTimeoutMs: row.absolute_timeout_ms,
       createdAt: row.created_at,
       expiresAt: row.expires_at ?? undefined,
+      lastUsedAt: row.last_used_at ?? undefined,
       revokedAt: row.revoked_at ?? undefined,
+      revokedReason: (row.revoked_reason as VaultUseBindingRevokedReason | null) ?? undefined,
     };
   }
 
