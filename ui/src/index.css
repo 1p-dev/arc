@@ -1532,9 +1532,9 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   min-width: 0;
   will-change: transform, opacity;
 }
-/* Each step fades and slides: in from a row below with a small overshoot,
-   out to a row above with a small wind-up. The blur is reserved for the
-   line as a whole, when it first appears and when it finally leaves. */
+/* Each step fades and slides: in from a row below, decelerating into place;
+   out to a row above, accelerating away. No overshoot. The blur is reserved
+   for the line as a whole, when it first appears and when it finally leaves. */
 @keyframes progress-line-enter {
   from { transform: translateY(100%); opacity: 0; }
   to   { transform: translateY(0);    opacity: 1; }
@@ -1552,7 +1552,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   to   { opacity: 0; filter: blur(6px); transform: scale(1.04); }
 }
 .progress-line__item--enter {
-  animation: progress-line-enter 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: progress-line-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 /* A step replacing another waits for it to leave: the exit runs 240ms and
    the entrance starts at 200ms, so the two overlap for a blink and the new
@@ -1562,7 +1562,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   animation-delay: 200ms;
 }
 .progress-line__item--exit {
-  animation: progress-line-exit 240ms cubic-bezier(0.36, 0, 0.66, -0.56) both;
+  animation: progress-line-exit 240ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
 .progress-line--appear {
