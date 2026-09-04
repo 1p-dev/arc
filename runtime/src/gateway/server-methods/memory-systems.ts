@@ -357,7 +357,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- Delete (operator-initiated; default unregisters only, `trash: true`
   //     also moves <root>/ to <workspace>/.trash/memory-systems/<slug>-<ts>/) ---
   "memory_systems.delete": async ({ params, respond }: any) => {
-    const { slug, trash } = (params ?? {}) as { slug?: string; trash?: boolean };
+    const { slug, trash, delete_fold_project } = (params ?? {}) as {
+      slug?: string;
+      trash?: boolean;
+      delete_fold_project?: boolean;
+    };
     if (!slug) {
       respond(false, { error: "missing slug" });
       return;
@@ -368,6 +372,28 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       if (!row) {
         respond(false, { message: `memory system not found: ${slug}` });
         return;
+      }
+      // The Space's Fold index is a second thing to lose and, until the
+      // operator ruling of 2026-09-04, this delete lost it silently: the row
+      // went and the project stayed on the Fold server with nothing able to
+      // reach it. The page now asks with a checkbox and always sends an
+      // explicit answer; a caller that sends none is refused rather than
+      // guessed for, so no index is deleted, or silently kept, on this
+      // handler's authority.
+      const foldChoice = delete_fold_project === true ? true : delete_fold_project === false ? false : null;
+      if (foldChoice === null) {
+        const { pendingFoldProjectForMemorySystem } = await import("../../knowledge/fold-manager.js");
+        const pending = await pendingFoldProjectForMemorySystem(row);
+        if (pending) {
+          respond(false, {
+            error: "fold_project_decision_required",
+            message: `"${slug}" has its own Fold search index (${pending.project}). Nothing was deleted. Send delete_fold_project: true to delete the index with the Space, or false to leave it on the Fold server.`,
+            fold_project: pending.project,
+            fold_project_id: pending.project_id,
+            fold_memory_count: pending.memory_count,
+          });
+          return;
+        }
       }
       // Coordinator row first, before anything on disk moves: a failure here
       // leaves the Space wholly untouched and retryable, where a failure after
@@ -397,11 +423,25 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+      // Last, immediately before the row goes -- the row is what locates the
+      // binding, and a failed trash move above leaves Space and index whole.
+      let fold_project: string | null = null;
+      let fold_project_deleted: boolean | null = null;
+      if (foldChoice === true) {
+        const { deleteFoldProjectForMemorySystem } = await import("../../knowledge/fold-manager.js");
+        const outcome = await deleteFoldProjectForMemorySystem(row);
+        fold_project = outcome.project;
+        fold_project_deleted = outcome.deleted;
+      } else if (foldChoice === false && (row.fold_project_id || row.fold_project)) {
+        fold_project = row.fold_project || row.fold_project_id;
+        fold_project_deleted = false;
+      }
+
       const ok = deleteMemorySystem(slug);
       if (ok) {
         emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
       }
-      respond(true, { ok, trashed_to });
+      respond(true, { ok, trashed_to, fold_project, fold_project_deleted });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to delete memory system" });
     }

@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
+  deleteMemorySystem: vi.fn(),
   getMemorySystem: vi.fn(),
   registerMemorySystem: vi.fn(),
   scanForMemorySystems: vi.fn(),
@@ -26,8 +27,16 @@ const store = vi.hoisted(() => ({
 }));
 const emitMemorySystemsUpdated = vi.hoisted(() => vi.fn());
 const engram = vi.hoisted(() => ({
+  deleteCoordinatedMemory: vi.fn(),
   readCoordinatedMemorySettings: vi.fn(),
   writeCoordinatedMemorySettings: vi.fn(),
+}));
+// The Fold half of a delete. Doubled here, driven for real against a database
+// in platform-tests/unit/fold-memory-heal.test.ts -- what this file pins is
+// the handler's own contract: what it asks, what it deletes, what it answers.
+const foldManager = vi.hoisted(() => ({
+  pendingFoldProjectForMemorySystem: vi.fn(),
+  deleteFoldProjectForMemorySystem: vi.fn(),
 }));
 const foldRuntime = vi.hoisted(() => ({ runtimeForMemory: vi.fn(), pause: vi.fn(), usage: vi.fn(), reindex: vi.fn() }));
 const manage = vi.hoisted(() => ({ attachFoldToDiscoveredMemorySystems: vi.fn() }));
@@ -43,6 +52,10 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
 vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/engram/coordinator-bridge.js")>()),
   ...engram,
+}));
+vi.mock("../../runtime/src/knowledge/fold-manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-manager.js")>()),
+  ...foldManager,
 }));
 vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-runtime/service.js")>()),
@@ -115,8 +128,14 @@ beforeEach(() => {
   for (const fn of Object.values(engram)) fn.mockReset();
   for (const fn of Object.values(foldRuntime)) fn.mockReset();
   manage.attachFoldToDiscoveredMemorySystems.mockReset().mockResolvedValue([]);
+  // Nothing to ask about is the state every case that is not about Fold runs in.
+  foldManager.pendingFoldProjectForMemorySystem.mockReset().mockResolvedValue(null);
+  foldManager.deleteFoldProjectForMemorySystem
+    .mockReset()
+    .mockResolvedValue({ deleted: true, project: "fp-1" });
   emitMemorySystemsUpdated.mockReset();
   store.getMemorySystem.mockReturnValue(null);
+  store.deleteMemorySystem.mockReturnValue(true);
 });
 
 afterEach(() => { vi.clearAllMocks(); });
@@ -284,6 +303,79 @@ describe("memory_systems writes announce themselves", () => {
       action: "trash_purge",
       path: "/srv/w/.trash/old",
     });
+  });
+
+  // Operator ruling, 2026-09-04: "deleting a memory space should ask whether or
+  // not to delete fold also." This handler is what the Memories page's Remove
+  // dialog calls. It used to drop the row and leave the Space's Fold project on
+  // the Fold server, reachable by nothing.
+  it("deletes nothing and asks when a bound Space's delete carries no answer", async () => {
+    store.getMemorySystem.mockReturnValue({
+      slug: "work", workspace_path: "/srv/w", system_root: "/srv/w/memories/work",
+      fold_project: "work-idx", fold_project_id: "fp-1",
+    });
+    foldManager.pendingFoldProjectForMemorySystem.mockResolvedValue({
+      project: "work-idx", project_id: "fp-1", memory_count: 1204,
+    });
+
+    const { ok, payload } = await call("memory_systems.delete", { slug: "work" });
+
+    expect(ok).toBe(false);
+    expect(payload.error).toBe("fold_project_decision_required");
+    expect(payload.fold_project).toBe("work-idx");
+    expect(payload.fold_memory_count).toBe(1204);
+    // Not the coordinator row, not the registry row, not the index: a refusal
+    // that had already half-deleted the Space would be no question at all.
+    expect(engram.deleteCoordinatedMemory).not.toHaveBeenCalled();
+    expect(store.deleteMemorySystem).not.toHaveBeenCalled();
+    expect(foldManager.deleteFoldProjectForMemorySystem).not.toHaveBeenCalled();
+  });
+
+  it("deletes the index on true and answers with what went", async () => {
+    store.getMemorySystem.mockReturnValue({
+      slug: "work", workspace_path: "/srv/w", system_root: "/srv/w/memories/work",
+      fold_project: "work-idx", fold_project_id: "fp-1",
+    });
+
+    const { ok, payload } = await call("memory_systems.delete", {
+      slug: "work", delete_fold_project: true,
+    });
+
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true, trashed_to: null, fold_project: "fp-1", fold_project_deleted: true });
+    expect(foldManager.deleteFoldProjectForMemorySystem).toHaveBeenCalledTimes(1);
+    // Asked nothing: the caller answered.
+    expect(foldManager.pendingFoldProjectForMemorySystem).not.toHaveBeenCalled();
+  });
+
+  it("keeps the index on false and names what it left behind", async () => {
+    store.getMemorySystem.mockReturnValue({
+      slug: "work", workspace_path: "/srv/w", system_root: "/srv/w/memories/work",
+      fold_project: "work-idx", fold_project_id: "fp-1",
+    });
+
+    const { ok, payload } = await call("memory_systems.delete", {
+      slug: "work", delete_fold_project: false,
+    });
+
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true, trashed_to: null, fold_project: "work-idx", fold_project_deleted: false });
+    expect(foldManager.deleteFoldProjectForMemorySystem).not.toHaveBeenCalled();
+    expect(store.deleteMemorySystem).toHaveBeenCalledWith("work");
+  });
+
+  it("asks nothing about a Space with no index of its own", async () => {
+    // The control: an unbound Space deletes exactly as it did before the ruling.
+    store.getMemorySystem.mockReturnValue({
+      slug: "plain", workspace_path: "/srv/w", system_root: "/srv/w/memories/plain",
+      fold_project: null, fold_project_id: null,
+    });
+
+    const { ok, payload } = await call("memory_systems.delete", { slug: "plain" });
+
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ ok: true, trashed_to: null, fold_project: null, fold_project_deleted: null });
+    expect(store.deleteMemorySystem).toHaveBeenCalledWith("plain");
   });
 
   it("settings_get reads through the coordinator bridge for the row's own slug", async () => {

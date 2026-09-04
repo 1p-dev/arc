@@ -145,9 +145,13 @@ describe("Memory sleep RPC coordinator delegation", () => {
     // coordinator's `engram_memory_settings` row behind for ever. The assertion
     // that matters is unchanged and is still the ORDER: the coordinator is dealt
     // with while the registry row that locates the Space still resolves.
+    // `fold_project` / `fold_project_deleted` joined the payload with the
+    // 2026-09-04 ruling that a delete must ask about the Space's Fold index.
+    // Both are null here: this fixture's row is unbound, so there was nothing
+    // to ask about and nothing to report.
     await expect(request("memory_systems.delete", { slug: "work" })).resolves.toEqual({
       ok: true,
-      payload: { ok: true, trashed_to: null },
+      payload: { ok: true, trashed_to: null, fold_project: null, fold_project_deleted: null },
     });
 
     expect(mocks.deleteCoordinated).toHaveBeenCalledWith("work");
