@@ -42,6 +42,7 @@ import {
   sidebarAgentSelectionAfterChatOpen,
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
+import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { EasySwoosh } from "@/components/EasySwoosh";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
@@ -1262,6 +1263,30 @@ export default function Dashboard() {
                       {isPassthrough ? null : <>{" "}help today?</>}
                     </span>
                   </h1>
+                  {/* Sandboxed agents are locked to the tools their sandbox
+                      block allows, so say plainly what this one can be asked
+                      for. Same gold lock the agents list and the agent page
+                      badge an avatar with, set inline here: the badge's ring
+                      and shadow exist to lift it off a photograph and only
+                      muddy it on a plain background.
+
+                      Outside the h1 so the sweep-in mask does not wipe across
+                      it, but held behind the same font gate, or it would sit
+                      on its own above an invisible greeting. */}
+                  {selected?.sandbox ? (
+                    <div
+                      className={cn(
+                        "mt-3 flex items-center justify-center gap-1.5 text-xs text-muted-foreground transition-opacity duration-300",
+                        heroFontReady ? "opacity-100" : "opacity-0",
+                      )}
+                    >
+                      <AgentAvatarLock
+                        size="sm"
+                        className="!static shrink-0 border-0 shadow-none"
+                      />
+                      <span>This is a sandboxed agent: it can only do tasks you have allowed.</span>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             )

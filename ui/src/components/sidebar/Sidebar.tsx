@@ -575,7 +575,7 @@ export default function Sidebar({
         </aside>
       ) : !overrideHidden ? <aside
         data-sidebar-navigation-scope
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] [transition-duration:90ms] ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border shadow-[4px_0_10px_-6px_rgba(13,13,18,0.10)] h-full overflow-hidden relative z-20 shrink-0 transition-[width,border] [transition-duration:90ms] ${
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
@@ -588,7 +588,7 @@ export default function Sidebar({
         {!collapsed && (
           <div
             onMouseDown={onDragStart}
-            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-primary/20"
+            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize bg-primary/0 transition-colors duration-200 hover:bg-primary/20"
           />
         )}
       </aside> : null}
