@@ -10,7 +10,7 @@ Security is the exception. If you think you have found a vulnerability, follow [
 
 ## What to do with what
 
-- **Bugs and small fixes.** Open a pull request. Link an existing issue if there is one.
+- **Bugs and small fixes.** Open a pull request. Link an existing issue if there is one. A bug report, and the reproduction in a fix, names the model that was driving the turn, because most of what an agent observes depends on it.
 - **Documentation corrections.** Open a pull request.
 - **New features and architecture changes.** Open an issue first and wait for a maintainer to agree the shape. Most features are not accepted into the core: Easy has a plugin SDK, and a feature that can live as an extension or a skill should. Work done before that conversation may be declined however good it is.
 - **Refactor-only changes.** Do not open one unless a maintainer asked for that refactor as part of a concrete fix.

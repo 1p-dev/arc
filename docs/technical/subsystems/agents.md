@@ -37,7 +37,7 @@ New agents ship with no memory system; a Memory Space is created afterwards thro
 | `coordinator` | coordinator | Plans and delegates; never executes. |
 | `engram` | engram | Reserved memory maintenance during sleep. Not dispatchable. |
 | `flowdown-compiler` | worker | Compiles accepted flows into runnable artefacts. |
-| `passthrough` | passthrough | Model relay with no prompt and no tools. Not dispatchable. |
+| `passthrough` | passthrough | Model relay with no prompt and no tools. Not dispatchable. Its chat greets with "Talk to <model>", naming the live model from the chat's own context, and the composer hides attachments, voice messages, speak-back and calls for it, as it does for a sandboxed agent, because each of those ends in a tool call (`agentSupportsComposerMedia`). |
 
 These come from `BUILTIN_PROFILES`, and `ensureCoreAgents` recreates them on every boot. A `debugger` agent is provisioned on demand. Everything else is forged.
 

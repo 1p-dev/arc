@@ -46,7 +46,7 @@ Approving an interactive pairing request is not on the Devices page: it is a com
 
 ## API keys and the LLM endpoint
 
-An API key is the only identity here that never opens a WebSocket. It authenticates plain HTTP requests to the OpenAI-compatible endpoint at `/proxy/openai/v1`, with routes `/chat/completions`, `/responses` and `/models`, presented as a bearer token or in an `x-api-key` header.
+An API key is the only identity here that never opens a WebSocket. It authenticates plain HTTP requests to the three model surfaces, the OpenAI-compatible endpoint at `/proxy/openai/v1` (`/chat/completions`, `/responses` and `/models`) and the Anthropic-format endpoints at `/proxy/anthropic` and `/proxy/anthropic-any`, presented as a bearer token or in an `x-api-key` header.
 
 The token format is an `ek_` prefix followed by 32 random bytes in base64url. Only its SHA-256 digest is stored, in the `api_keys` table of `easy.db`, alongside the first twelve characters for display, so the full key is shown once at creation and cannot be recovered. Lookup fails closed: an unknown, wrong-prefix, revoked or expired token, or any storage error, resolves to nothing.
 

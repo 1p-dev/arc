@@ -74,6 +74,10 @@ Each extra profile is a separate Chromium and costs roughly 200 MB while it runs
 
 `runtime/src/browser/chrome-mcp-sweeper.ts` runs every five minutes (`CHROME_MCP_SWEEP_INTERVAL_MS`) and never deletes a profile. It reaps ownership-proved Chromium processes whose transport has gone away; it releases inactive owned sessions past the idle failsafe, one hour by default (`DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS` in `runtime/src/browser/config.ts`, with `browser.idleFailsafe.idleHours` as the lever); and under memory pressure it releases the single longest-idle session past 30 minutes (`CHROME_MCP_PRESSURE_IDLE_MS`). That pressure tier fires only while the resource governor is enforcing and its posture is shed or halt, so an installation under its limit never sees it. Nothing is stopped without ownership proof: the command line must carry `--user-data-dir` for the resolved managed directory and the matching `--remote-debugging-port`.
 
+## The action watchdog
+
+A heavy page can wedge the browser, and before #675 nothing at the control layer bounded a route handler: the caller's transport deadline returned with a message saying the operation might still be fine while the handler ran on, and a promise that never settled kept `activeCalls` above zero so the idle sweeper could never release the browser. `runWatchedBrowserAction` now races every page action against a budget of 60 seconds, abandons an overrun, recovers the browser, and throws a named error that reaches the tool as a 504 whose text tells the agent what happened and what to try instead, word for word, past the transport wrapper's own enhancers. A reading of the managed browsers' private memory above a cap refuses the action before it runs and recovers the same way.
+
 ## What the Resources page counts
 
 Admin > Resources (`/admin/resources`) has a Browser section (`/admin/resources#browser-processes`) built from `runtime/src/browser/resource-diagnostics.ts`, cached for ten seconds and shared with the `resource_status` tool. Four tiles (Managed Chrome, Agent browser use, Owned processes, Private memory) sit above a row per profile with State, Tabs, Agent use, Idle and Processes.
