@@ -34,15 +34,19 @@ import {
 import { type WorkspaceCallerContext } from "../access.js";
 import {
   deleteWorkspaceFile,
+  deleteWorkspaceTree,
+  getWorkspaceProtection,
+  isProtectedPath,
   listWorkspaceDirectory,
   moveWorkspaceFile,
+  protectedPathsWithin,
   readWorkspaceFileBounded,
   searchWorkspace,
   writeWorkspaceFileFromPath,
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../files.js";
-import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
+import { ensureDefaultWorkspace, workspaceGet, workspaceMountList } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import {
   flowdownCompilePlanLockMessage,
@@ -671,23 +675,32 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
     name: "workspace_delete_file",
     label: "Delete Workspace File",
     description:
-      "Delete one regular file from a guarded Workspace subtree. Directories and symlinks are refused. Use only after the file's useful content has been preserved elsewhere.",
+      "Delete one regular file from a guarded Workspace subtree, or -- with recursive: true and confirm repeating the same path -- one directory and everything inside it, in a single call. Symlinks, the Workspace root and structural files (AGENTS.md, engram/ and the rest) are refused, and so is a tree that contains one. Use only after the useful content has been preserved elsewhere.",
     parameters: WorkspaceDeleteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
         workspaceId,
         basePath,
         path: relPath,
+        recursive,
+        confirm,
       } = params as {
         workspaceId: string;
         basePath?: string;
         path: string;
+        recursive?: boolean;
+        confirm?: string;
       };
       try {
         const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
-        const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref: resolved.ref, relPath }]);
+        const planLockMessage = await flowdownCompilePlanLockMessage(context, [
+          { ref: resolved.ref, relPath, subtree: recursive === true },
+        ]);
         if (planLockMessage) {
           return err("flowdown_compile_plan_locked", planLockMessage);
+        }
+        if (recursive === true) {
+          return await deleteTree({ resolved, relPath, confirm });
         }
         const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
@@ -703,10 +716,95 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           message: `File deleted: ${result.path}`,
         });
       } catch (error) {
-        return err("workspace_delete_file_failed", (error as Error).message);
+        const message = (error as Error).message;
+        if (message === "workspace_directory_root_forbidden") {
+          return err(
+            "workspace_delete_file_failed",
+            "The Workspace root itself is never deleted. Name a path inside it.",
+          );
+        }
+        if (message === "workspace_path_not_directory") {
+          return err(
+            "workspace_delete_file_failed",
+            `${relPath} is not a directory. Delete a regular file without recursive.`,
+          );
+        }
+        if (message === "workspace_path_not_file") {
+          // The refusal that sent the 2026-09-04 shakedown to the operator for a
+          // sweep it could have done itself. Name the call that works.
+          return err(
+            "workspace_delete_file_failed",
+            `${relPath} is not a regular file. If it is a directory, delete it and everything inside it in one call: recursive: true with confirm: "${relPath}".`,
+          );
+        }
+        return err("workspace_delete_file_failed", message);
       }
     },
   };
+}
+
+/**
+ * The recursive half of `workspace_delete_file`, guarded at least as tightly as
+ * the operator RPC `workspace.files.delete`: the Workspace's structural files,
+ * physical containment and the symlink refusal (both from the files layer), the
+ * guarded root refused, plus the guard a recursive delete needs and the RPC
+ * never did -- a protected entry INSIDE the tree stops the whole delete.
+ *
+ * The confirm echo is the `agent_delete` shape: one call, and the path the agent
+ * meant stated twice. A tree delete cannot be undone, and `recursive: true`
+ * carried on the wrong `path` is the way that happens.
+ */
+async function deleteTree(args: {
+  resolved: Awaited<ReturnType<typeof resolveAccessibleRef>>;
+  relPath: string;
+  confirm?: string;
+}) {
+  const { resolved, relPath, confirm } = args;
+  if (typeof confirm !== "string" || confirm.trim() !== relPath.trim()) {
+    return err(
+      "workspace_delete_confirm_required",
+      `Deleting ${relPath} removes everything inside it and cannot be undone. Repeat the exact path to confirm: confirm: "${relPath}".`,
+    );
+  }
+  // The workspace-root-relative path, resolved rather than string-joined: a
+  // protection list is matched by name, and "flows/../engram" is engram.
+  const absolute = path.resolve(resolved.ref.uri, relPath);
+  const workspaceRelative = path.relative(resolved.workspaceRoot, absolute).replace(/\\/g, "/");
+  if (!workspaceRelative) {
+    // Answered here rather than by the files layer's own root refusal, so the
+    // message names the thing the caller did instead of an error code.
+    return err("workspace_delete_file_failed", "The Workspace root itself is never deleted. Name a path inside it.");
+  }
+  const workspace = await workspaceGet(resolved.workspaceId);
+  if (!workspace) {
+    return err("workspace_delete_file_failed", "workspace_not_found_or_inaccessible");
+  }
+  const protection = getWorkspaceProtection(workspace);
+  if (isProtectedPath(protection, workspaceRelative)) {
+    return err("workspace_delete_file_failed", `"${workspaceRelative}" is protected and cannot be deleted.`);
+  }
+  const contained = protectedPathsWithin(protection, workspaceRelative);
+  if (contained.length > 0) {
+    return err(
+      "workspace_delete_file_failed",
+      `"${workspaceRelative}" contains protected ${contained.length === 1 ? "entry" : "entries"} (${contained.join(", ")}) and cannot be deleted as a tree. Delete the parts you own instead.`,
+    );
+  }
+  const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
+    deleteWorkspaceTree(resolved.ref, relPath, revalidateWorkspaceCommit),
+  );
+  const deletedPath = resolved.basePath ? `${resolved.basePath}/${result.path}` : result.path;
+  emitWorkspaceFilesUpdated(resolved.workspaceId, {
+    action: "delete",
+    path: deletedPath,
+  });
+  return ok({
+    deleted: true,
+    recursive: true,
+    path: result.path,
+    entries: result.entries,
+    message: `Directory deleted with everything inside it: ${result.path} (${result.entries} top-level ${result.entries === 1 ? "entry" : "entries"})`,
+  });
 }
 
 // ---------------------------------------------------------------------------

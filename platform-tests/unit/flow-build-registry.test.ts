@@ -393,9 +393,12 @@ describe("flow build registry", () => {
     });
 
     expect(result.cleaned.map((entry) => entry.buildId).sort()).toEqual([expired.id, failed.id].sort());
+    // Each skip now carries a `message` naming the call that removes the build
+    // anyway (the 2026-09-04 shakedown, F2), so the pin is on the pair that
+    // decides the behaviour rather than on the whole row.
     expect(result.skipped).toEqual(expect.arrayContaining([
-      { buildId: referenced.id, reason: "referenced_by_run" },
-      { buildId: retainedLatest.id, reason: "retained_latest_build" },
+      expect.objectContaining({ buildId: referenced.id, reason: "referenced_by_run" }),
+      expect.objectContaining({ buildId: retainedLatest.id, reason: "retained_latest_build" }),
     ]));
 
     expect(nodeFs.existsSync(expired.artifact.cwd!)).toBe(false);
@@ -432,10 +435,12 @@ describe("flow build registry", () => {
     });
 
     expect(result.cleaned).toHaveLength(0);
-    expect(result.skipped).toContainEqual({
-      buildId: build.id,
-      reason: "artifact_directory_outside_builds_root",
-    });
+    expect(result.skipped).toContainEqual(
+      expect.objectContaining({
+        buildId: build.id,
+        reason: "artifact_directory_outside_builds_root",
+      }),
+    );
     expect(nodeFs.existsSync(outside)).toBe(true);
     expect(getFlowBuild(build.id)?.artifactAvailable).toBe(true);
   });
