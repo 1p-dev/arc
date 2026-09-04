@@ -5,8 +5,11 @@ import type { ProgressEntry } from "./progress-entries";
 
 /** How long an agent-written note stays before the next step may replace it. */
 export const PROGRESS_NOTE_HOLD_MS = 1000;
-/** The least a tool or thinking step stays, so a burst of them still reads. */
-export const PROGRESS_STEP_HOLD_MS = 300;
+/**
+ * The least any step stays, "Thinking" included, so a burst of them still
+ * reads as activity rather than a flicker (operator ruling, 2026-09-04).
+ */
+export const PROGRESS_STEP_HOLD_MS = 500;
 /** Steps waiting behind the one on show; older ones are skipped past this. */
 const MAX_QUEUE = 6;
 /** Length of the slide-up exit; the outgoing item stays mounted this long. */
@@ -44,6 +47,6 @@ export function pickNextEntry(
 
 /** How long the entry on show must stay before the next may replace it. */
 export function progressHoldFor(entry: ProgressEntry | null): number {
-  if (!entry || entry.transient) return 0;
-  return entry.kind === "note" ? PROGRESS_NOTE_HOLD_MS : PROGRESS_STEP_HOLD_MS;
+  if (!entry) return 0;
+  return entry.kind === "note" && !entry.transient ? PROGRESS_NOTE_HOLD_MS : PROGRESS_STEP_HOLD_MS;
 }
