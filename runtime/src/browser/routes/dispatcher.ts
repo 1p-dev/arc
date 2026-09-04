@@ -10,6 +10,8 @@ type BrowserDispatchRequest = {
   query?: Record<string, unknown>;
   body?: unknown;
   signal?: AbortSignal;
+  /** The caller's own deadline, handed to the action watchdog (#675). */
+  transportTimeoutMs?: number;
 };
 
 type BrowserDispatchResponse = {
@@ -89,6 +91,7 @@ export function createBrowserRouteDispatcher(ctx: BrowserRouteContext) {
       const query = req.query ?? {};
       const body = req.body;
       const signal = req.signal;
+      const transportTimeoutMs = req.transportTimeoutMs;
 
       const match = registry.routes.find((route) => {
         if (route.method !== method) {
@@ -137,6 +140,7 @@ export function createBrowserRouteDispatcher(ctx: BrowserRouteContext) {
             query,
             body,
             signal,
+            transportTimeoutMs,
           },
           res,
         );

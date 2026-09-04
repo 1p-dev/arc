@@ -301,6 +301,7 @@ export async function fetchBrowserJson<T>(url: string, init?: RequestInit & { ti
       query,
       body,
       signal: abortCtrl.signal,
+      transportTimeoutMs: timeoutMs,
     });
 
     const result = await Promise.race([dispatchPromise, abortPromise]).finally(() => {
