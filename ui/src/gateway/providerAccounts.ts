@@ -77,13 +77,32 @@ export function isDisableStanding(
  * unusable rule being broken -- that rule governs CHOOSING surfaces, where
  * hiding an option produces "where did my model go".
  *
- * Provider-level `enabled=false` deliberately does NOT hide anything here.
- * During the D4 window that bit is not yet enforced for config/auth-connected
- * providers, so a provider marked off may still be serving, and hiding it
- * would leave the operator no way to notice ({9a2}'s fact-owner ruling, in
- * runtime/src/agents/availability-annotation.ts). Hiding is strictly stronger
- * than greying, so it waits for the truth to catch up.
+ * Provider-level intent is handled separately, by dropping the provider from
+ * `providerIds` as the payload is read -- see `providerSwitchedOff` below.
+ * This used to be deferred: during the D4 window the `enabled` bit was not
+ * enforced for config/auth-connected providers, so a provider marked off might
+ * still be serving and hiding it would have left the operator no way to
+ * notice. That window is retired (#488): route compile and run-primary
+ * admission consult the same set, so "provider off" is now simply true, and
+ * hiding follows the truth.
  */
+/**
+ * Did the operator switch this family's provider off entirely?
+ *
+ * Broader than `allAccountsOperatorDisabled`: that asks whether every account
+ * was individually switched off, this asks whether the provider itself was.
+ * Both hide, because both are the operator's own deliberate intent; automatic
+ * states like a cooldown never do.
+ */
+export function providerFamilySwitchedOff(
+  accounts: ProviderAccountsMap | null,
+  matchesFamily: (provider: string) => boolean,
+): boolean {
+  const off = accounts?.switchedOffProviders;
+  if (!off || off.length === 0) return false;
+  return off.some((provider) => matchesFamily(provider));
+}
+
 export function allAccountsOperatorDisabled(
   accounts: ProviderAccountsMap | null,
   matchesFamily: (provider: string) => boolean,
@@ -100,12 +119,23 @@ export function allAccountsOperatorDisabled(
 export type ProviderAccountsMap = {
   byProvider: Record<string, ProviderAccount>;
   byProfile: Record<string, ProviderAccount>;
-  /** Every CONFIGURED provider id from onboard.status (incl. keyless/local ones
-   *  like `ollama`/`cloud-ollama` and api-key ones like `xai`), regardless of
-   *  whether it has a parsed account. Used to decide which standing indicators
-   *  (Ollama/Grok) to show -- they should only appear where the provider is set
-   *  up on that instance. */
+  /** Every configured AND operator-enabled provider id from onboard.status
+   *  (incl. keyless/local ones like `ollama`/`cloud-ollama` and api-key ones
+   *  like `xai`), regardless of whether it has a parsed account. Used to decide
+   *  which standing indicators (Ollama/Grok) to show -- they should only appear
+   *  where the provider is set up on that instance.
+   *
+   *  A provider the operator switched off is absent: it can serve nothing, so
+   *  the header must not offer it. That is deliberately NOT the same as an
+   *  account cooldown or a failure, which keep their chips because the operator
+   *  did not choose them and needs to see them. */
   providerIds: string[];
+  /** Provider ids (lowercased) the operator switched off. The one fact behind
+   *  the `providerIds` exclusion above AND the header's per-family gate: the
+   *  Claude/ChatGPT chips are built from account rows rather than this list, so
+   *  they need the fact directly or they would keep showing a provider the two
+   *  other indicators had already dropped. Absent on an older gateway. */
+  switchedOffProviders?: string[];
   /** Per-provider account failover order from onboard.status, provider id ->
    *  ordered profile ids. The order the operator set by dragging account cards
    *  on the Providers page, and the one the fallback engine tries. Kept so the
@@ -122,6 +152,11 @@ type OnboardProvider = {
   account?: ProviderAccount;
   customName?: string;
   disabled?: OperatorAccountDisable;
+  /** The operator switched this row's whole PROVIDER off (providers store
+   *  `enabled: false`, #488). Computed runtime-side through the canon
+   *  derivation, alias normalisation included, so it is read rather than
+   *  re-derived here. Optional only for an older gateway that predates it. */
+  providerSwitchedOff?: boolean;
 };
 
 // onboard.status reads from disk (plus a cooldown-guarded backfill), so it's
@@ -158,7 +193,7 @@ export function getCachedProviderAccounts(): ProviderAccountsMap | null {
   return cache?.data ?? null;
 }
 
-const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {}, providerIds: [], accountOrder: {} };
+const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {}, providerIds: [], switchedOffProviders: [], accountOrder: {} };
 
 /** Fetch onboard.status and reduce it to per-provider AND per-profile account
  *  maps. Returns the last good cache on failure so the header never flickers an
@@ -186,12 +221,19 @@ export async function loadProviderAccounts(
         };
         const providers = payload.providers ?? [];
         const accountOrder = payload.accountOrder ?? {};
+        const switchedOff = new Set<string>();
         const byProvider: Record<string, ProviderAccount> = {};
         const byProfile: Record<string, ProviderAccount> = {};
         const providerIds: string[] = [];
         for (const p of providers) {
           // Record EVERY configured provider id (even keyless/account-less ones),
           // so the header can decide whether a standing indicator is set up here.
+          // A provider the operator switched off is dropped from providerIds
+          // rather than filtered at each call site: every header family gate
+          // asks this one list whether the provider is set up, so one exclusion
+          // here keeps the chip, the Kimi row and the token indicators from
+          // ever disagreeing about it.
+          if (p.providerSwitchedOff && p.provider) switchedOff.add(p.provider.toLowerCase());
           if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
           if (!p.account && !p.customName) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
@@ -213,7 +255,13 @@ export async function loadProviderAccounts(
             byProvider[p.provider] = account;
           }
         }
-        const data: ProviderAccountsMap = { byProvider, byProfile, providerIds, accountOrder };
+        const data: ProviderAccountsMap = {
+          byProvider,
+          byProfile,
+          providerIds: providerIds.filter((id) => !switchedOff.has(id.toLowerCase())),
+          switchedOffProviders: [...switchedOff],
+          accountOrder,
+        };
         cache = { data, fetchedAt: Date.now() };
         return data;
       },

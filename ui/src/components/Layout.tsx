@@ -13,7 +13,7 @@ import {
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { UsageBar } from "@/components/UsageBar";
-import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
+import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -584,6 +584,9 @@ export function buildHeaderChips(args: {
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const matchesFamily = (provider: string) => ids.includes(provider.toLowerCase());
+    // Two shapes of operator intent, both hiding: the whole provider switched
+    // off, or every one of its accounts switched off individually.
+    if (providerFamilySwitchedOff(accounts, matchesFamily)) return [];
     if (allAccountsOperatorDisabled(accounts, matchesFamily, now)) return [];
     const snaps = providers.filter((provider) => matchesFamily(provider.provider));
     const makeChip = (
@@ -611,14 +614,22 @@ export function buildHeaderChips(args: {
     const familyAccounts = Object.entries(accounts.byProfile).filter(
       ([, account]) => account.profileSource === "oauth" && matchesFamily(account.provider),
     );
+    // One chip per account, so the operator's intent has to be read per
+    // account too. The all-accounts check above only fires when EVERY account
+    // of the family is off, which a family spanning two provider ids rarely is
+    // -- one live `openai` key kept both switched-off `openai-codex` chips on
+    // screen. An account switched off can serve nothing, so its own chip goes.
+    const liveAccounts = familyAccounts.filter(
+      ([, account]) => !isDisableStanding(account.disabled, now),
+    );
     const configured = accounts.providerIds.some(matchesFamily);
 
     // Some older runtime snapshots had no profileId. When exactly one account
     // exists, attach that legacy snapshot to it instead of rendering a duplicate.
     const legacySnap =
-      familyAccounts.length === 1 ? snaps.find((snap) => !snap.profileId) : undefined;
+      liveAccounts.length === 1 ? snaps.find((snap) => !snap.profileId) : undefined;
     const usedSnaps = new Set<ProviderUsageSnapshot>();
-    const chips = familyAccounts.map(([profileId, account]) => {
+    const chips = liveAccounts.map(([profileId, account]) => {
       const snap = snaps.find((candidate) => candidate.profileId === profileId) ?? legacySnap ?? null;
       if (snap) usedSnaps.add(snap);
       return makeChip(snap, account, profileId);
@@ -627,7 +638,7 @@ export function buildHeaderChips(args: {
     // A configured key-based profile may have no account identity row. Preserve
     // its usage snapshot. Once account rows exist for this family they are the
     // authority, so unmatched stale profile snapshots are dropped immediately.
-    if (familyAccounts.length === 0 && configured) {
+    if (familyAccounts.length === 0 && configured) {  // deliberately not liveAccounts
       for (const snap of snaps) {
         if (!usedSnaps.has(snap)) {
           chips.push(

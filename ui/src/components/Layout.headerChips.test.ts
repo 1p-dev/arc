@@ -743,14 +743,19 @@ describe("header chips: the operator's own offs are decluttered", () => {
 
   // The case that must NOT hide: the provider can still serve on its other
   // account, so removing it from the header would hide a working provider.
-  it("keeps a provider that still has one account switched on", () => {
+  it("keeps a provider that still has one account switched on, minus the off one", () => {
     const chips = chipsFor(
       accountsWith([
         ["anthropic:default", { provider: "anthropic", disabled: { until: null, setAt: 1 } }],
         ["anthropic:work", { provider: "anthropic" }],
       ]),
     );
-    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(2);
+    // The provider stays -- it can still serve -- but only through the account
+    // that is on. A chip is per account, so the one switched off leaves with
+    // it; keeping it offered a route the operator had deliberately closed.
+    const claude = chips.filter((c) => c.family === "Claude");
+    expect(claude).toHaveLength(1);
+    expect(claude[0]?.profileId).toBe("anthropic:work");
   });
 
   // Expiry is derivation and nothing sweeps the store, so a lapsed disable
@@ -996,5 +1001,153 @@ describe("status panel freshness line", () => {
     // the first sweep has no time to show. Neither should read as an age.
     expect(headerStatusFreshness(null, undefined, now)).toBeNull();
     expect(headerStatusFreshness(chipWith({}), undefined, now)).toBeNull();
+  });
+});
+
+/**
+ * A provider the operator switched off in Settings can serve nothing, so the
+ * header must not keep offering it. Distinct from a cooldown or a failure,
+ * which keep their chips: the operator did not choose those and needs to see
+ * them.
+ */
+describe("a provider switched off by the operator leaves the header", () => {
+  const accountsWithSwitchedOff = (): ProviderAccountsMap => ({
+    byProvider: {},
+    byProfile: {
+      "anthropic:default": {
+        provider: "anthropic",
+        profileSource: "oauth",
+        email: "primary@example.com",
+        fetchedAt: 0,
+      },
+    },
+    // The provider is gone from providerIds AND named in switchedOffProviders:
+    // the header's families read one or the other, so both carry the fact.
+    providerIds: [],
+    switchedOffProviders: ["anthropic"],
+  });
+
+  it("drops a family built from its account rows", () => {
+    const chips = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: accountsWithSwitchedOff(),
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    // Claude chips come from byProfile, not providerIds, so the account row
+    // alone would otherwise still paint one.
+    expect(chips.filter((chip) => chip.family === "Claude")).toHaveLength(0);
+  });
+
+  it("drops a standing indicator whose provider was switched off", () => {
+    const idle = { hour: z(), day: z(), week: z() };
+    const chips = buildHeaderChips({
+      providers: [],
+      accounts: {
+        byProvider: {},
+        byProfile: {},
+        providerIds: [],
+        switchedOffProviders: ["xai"],
+      },
+      ollamaTokens: idle,
+      grokTokens: idle,
+    });
+
+    expect(chips.filter((chip) => chip.family === "Grok")).toHaveLength(0);
+  });
+
+  it("leaves a provider the operator has not touched", () => {
+    const chips = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: {
+        ...accountsWithSwitchedOff(),
+        providerIds: ["anthropic"],
+        switchedOffProviders: [],
+      },
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.filter((chip) => chip.family === "Claude")).toHaveLength(1);
+  });
+
+  it("shows everything when the gateway sends no such field", () => {
+    // An older gateway omits switchedOffProviders entirely; absent must mean
+    // "nothing switched off", never "hide everything".
+    const chips = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: { byProvider: {}, byProfile: {}, providerIds: ["anthropic"] },
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.filter((chip) => chip.family === "Claude")).toHaveLength(1);
+  });
+});
+
+/**
+ * Reported: both ChatGPT accounts switched off, both still in the
+ * panel. The family spans two provider ids, so one live `openai` key meant
+ * "every account is off" was false and nothing hid -- while the chips
+ * themselves are per account and were never filtered individually.
+ */
+describe("a switched-off account leaves the header even when a sibling stays", () => {
+  it("drops both switched-off ChatGPT accounts while an openai key is live", () => {
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "openai-codex:one": {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          fetchedAt: 0,
+          disabled: { until: null, setAt: 1 },
+        },
+        "openai-codex:two": {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          fetchedAt: 0,
+          disabled: { until: null, setAt: 1 },
+        },
+        "openai:key": { provider: "openai", profileSource: "oauth", fetchedAt: 0 },
+      },
+      providerIds: ["openai-codex", "openai"],
+    };
+
+    const chips = buildHeaderChips({
+      providers: [],
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chips.map((chip) => chip.profileId)).toEqual(["openai:key"]);
+  });
+
+  it("still ignores a disable that has lapsed", () => {
+    // Nothing sweeps the store, so an expired entry keeps arriving. Reading it
+    // by presence would hide an account that came back hours ago.
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "openai-codex:one": {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          fetchedAt: 0,
+          disabled: { until: 1_000, setAt: 1 },
+        },
+      },
+      providerIds: ["openai-codex"],
+    };
+
+    const chips = buildHeaderChips({
+      providers: [],
+      accounts,
+      ollamaTokens: null,
+      grokTokens: null,
+      now: 2_000_000,
+    });
+
+    expect(chips.map((chip) => chip.profileId)).toEqual(["openai-codex:one"]);
   });
 });
