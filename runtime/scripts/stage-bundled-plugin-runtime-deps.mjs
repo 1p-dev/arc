@@ -215,7 +215,10 @@ export async function stageBundledPluginRuntimeDeps(params = {}) {
   // Every target is attempted, so one broken manifest does not hide the next
   // one, and the first failure is then rethrown: a half-staged dist must never
   // reach the install step.
-  const outcomes = await runWithConcurrency(targets, resolveConcurrency(params), async (target) => {
+  const concurrency = resolveConcurrency(params);
+  // One line the host log keeps: the width this run used (a sequential host reads 1).
+  console.log(`stage-bundled-plugin-runtime-deps: ${targets.length} extension(s), concurrency ${concurrency}`);
+  const outcomes = await runWithConcurrency(targets, concurrency, async (target) => {
     try {
       await installPluginRuntimeDeps(target.pluginDir, target.pluginId, runInstall);
       return undefined;
