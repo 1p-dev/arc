@@ -238,6 +238,7 @@ describe("stageBundledPluginRuntimeDeps", () => {
     // The pin above passes `concurrency: 4`, so it says nothing about the
     // shipped default. This one is what stops the default going back to serial.
     vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("EASY_SEQUENTIAL", "");
     const repoRoot = repoRootDir();
     for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
       writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
@@ -260,6 +261,56 @@ describe("stageBundledPluginRuntimeDeps", () => {
     await stageBundledPluginRuntimeDeps({ cwd: repoRoot, runInstall: runner.runInstall, concurrency: 1 });
 
     expect(runner.peakConcurrency).toBe(1);
+  });
+
+  it("installs one at a time when the host says EASY_SEQUENTIAL", async () => {
+    // The deploy's existing "this host cannot take parallel build work" switch.
+    // host.example.com sets it (OOM history) and deploy-remote.sh forwards it to the remote.
+    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("EASY_SEQUENTIAL", "1");
+    const repoRoot = repoRootDir();
+    for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
+      writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
+    }
+    const runner = fakeInstall({ delayMs: 10 });
+
+    await stageBundledPluginRuntimeDeps({ cwd: repoRoot, runInstall: runner.runInstall });
+
+    expect(runner.calls.length).toBe(6);
+    expect(runner.peakConcurrency).toBe(1);
+  });
+
+  it("lets an explicit width beat an inherited EASY_SEQUENTIAL", async () => {
+    vi.stubEnv("EASY_SEQUENTIAL", "1");
+    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "4");
+    const repoRoot = repoRootDir();
+    for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
+      writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
+    }
+    const runner = fakeInstall({ delayMs: 20 });
+
+    await stageBundledPluginRuntimeDeps({ cwd: repoRoot, runInstall: runner.runInstall });
+
+    expect(runner.peakConcurrency).toBeGreaterThan(1);
+    expect(runner.peakConcurrency).toBeLessThanOrEqual(4);
+  });
+
+  it("reads an EMPTY EASY_SEQUENTIAL as off, which is the shape the deploy forwards", async () => {
+    // deploy-remote.sh sends `EASY_SEQUENTIAL='${EASY_SEQUENTIAL:-}'`, so the
+    // variable is present and empty on every host that has not asked for
+    // serial. Reading presence rather than a non-empty value would make every
+    // deploy serial and quietly undo this change.
+    vi.stubEnv("EASY_STAGE_DEPS_CONCURRENCY", "");
+    vi.stubEnv("EASY_SEQUENTIAL", "");
+    const repoRoot = repoRootDir();
+    for (const id of ["acpx", "discord", "email", "feishu", "slack", "telegram"]) {
+      writeDistExtension(repoRoot, id, stagedManifest(id, { [`${id}-dep`]: "^1.0.0" }));
+    }
+    const runner = fakeInstall({ delayMs: 20 });
+
+    await stageBundledPluginRuntimeDeps({ cwd: repoRoot, runInstall: runner.runInstall });
+
+    expect(runner.peakConcurrency).toBeGreaterThan(1);
   });
 
   it("keeps a failed install fatal, names the extension, and still runs its siblings", async () => {

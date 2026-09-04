@@ -126,13 +126,26 @@ export function bundledRuntimeInstallArgs() {
   return [...NPM_INSTALL_ARGS];
 }
 
+// Width, in precedence order: an explicit width wins, then the host-wide
+// EASY_SEQUENTIAL, then four.
+//
+// EASY_SEQUENTIAL is the deploy's existing "this host cannot take parallel
+// build work" switch (host.example.com sets it; it has an OOM history), and build-on-host.sh
+// tests it as NON-EMPTY (`[ -n "${EASY_SEQUENTIAL:-}" ]`). Match that exactly:
+// deploy-remote.sh forwards it to the remote as `EASY_SEQUENTIAL='${EASY_SEQUENTIAL:-}'`,
+// so on every deployed host the variable is PRESENT and usually empty. A plain
+// `in process.env` check would read that as "on" and quietly make every deploy
+// serial again.
 function resolveConcurrency(params) {
-  const raw = params.concurrency ?? process.env.EASY_STAGE_DEPS_CONCURRENCY;
-  const parsed = Number.parseInt(String(raw ?? ""), 10);
-  if (!Number.isFinite(parsed) || parsed < 1) {
-    return DEFAULT_CONCURRENCY;
+  const explicit = params.concurrency ?? process.env.EASY_STAGE_DEPS_CONCURRENCY;
+  const parsed = Number.parseInt(String(explicit ?? ""), 10);
+  if (Number.isFinite(parsed) && parsed >= 1) {
+    return Math.min(parsed, MAX_CONCURRENCY);
   }
-  return Math.min(parsed, MAX_CONCURRENCY);
+  if ((process.env.EASY_SEQUENTIAL ?? "") !== "") {
+    return 1;
+  }
+  return DEFAULT_CONCURRENCY;
 }
 
 async function runNpmInstall({ cwd }) {
