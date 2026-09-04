@@ -269,8 +269,8 @@ export default function Webhooks() {
   }, []);
 
   return (
-    <PageShell padding="p-0">
-      <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6">
+    <PageShell>
+      <div className="flex flex-col gap-6">
         <PageHeader
           icon={Webhook}
           title="Webhooks"

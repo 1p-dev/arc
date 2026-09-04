@@ -338,7 +338,7 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell padding="px-[var(--page-gutter)] py-6">
+    <PageShell>
       <div className="space-y-6">
         <PageHeader
           icon={MessageCircle}
