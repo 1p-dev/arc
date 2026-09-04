@@ -383,6 +383,77 @@ export async function clearAgentTools(
   await agentsMonitor.refresh();
 }
 
+/** One place a tool name was found: which store, and which list in it (#658). */
+export interface StaleToolNameOccurrence {
+  store: "override" | "config";
+  list: string;
+}
+
+export interface StaleToolNameAgent {
+  agentId: string;
+  group: string | null;
+  policySource: "operator-override" | "role-default" | "agent-config";
+  occurrences: StaleToolNameOccurrence[];
+  /** The name is emitted by the agent's group template or its dynamic tools:
+   *  removing it from config would not survive the next provisioning sweep. */
+  restoredByResolution: boolean;
+  restoredFrom?: "group-template" | "dynamic-tool";
+}
+
+export interface StaleToolNamePreview {
+  name: string;
+  classification: "registered" | "alias" | "unknown";
+  aliasOf?: string;
+  agents: StaleToolNameAgent[];
+  agentCount: number;
+  occurrenceCount: number;
+  removableCount: number;
+}
+
+export interface StaleToolNameResult {
+  name: string;
+  matched: number;
+  removed: Array<{ agentId: string; occurrences: StaleToolNameOccurrence[] }>;
+  skipped: Array<{ agentId: string; reason: string; group?: string | null }>;
+  failed: Array<{ agentId: string; message: string }>;
+}
+
+function staleToolNameError(
+  res: { ok: boolean; payload?: unknown; error?: { message?: string } },
+  fallback: string,
+): Error {
+  const payload = res.payload as { error?: unknown } | undefined;
+  if (payload?.error === "missing_tool_name") {
+    return new Error("Type the tool name to look for.");
+  }
+  return new Error(res.error?.message ?? fallback);
+}
+
+/** Every agent and list carrying one tool name, across both policy stores. */
+export async function previewStaleToolName(
+  gw: GatewayClient,
+  name: string,
+): Promise<StaleToolNamePreview> {
+  const res = await gw.request("agent.tools.staleName.preview", { name });
+  if (!res.ok || !res.payload) {
+    throw staleToolNameError(res, "Could not look for that tool name.");
+  }
+  return res.payload as StaleToolNamePreview;
+}
+
+/** Take that name out of every agent that carries it. */
+export async function removeStaleToolName(
+  gw: GatewayClient,
+  name: string,
+): Promise<StaleToolNameResult> {
+  const res = await gw.request("agent.tools.staleName.remove", { name });
+  if (!res.ok || !res.payload) {
+    throw staleToolNameError(res, "Could not remove that tool name.");
+  }
+  await agentsMonitor.refresh();
+  return res.payload as StaleToolNameResult;
+}
+
 export function useToolCatalogue(): {
   catalogue: ToolCatalogue | null;
   loading: boolean;

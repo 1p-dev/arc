@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw } from "lucide-react";
+import { Loader2, Plus, Minus, RotateCcw, AlertTriangle, RefreshCw, Eraser } from "lucide-react";
 import { toast } from "sonner";
 import {
   Select,
@@ -29,6 +29,7 @@ import {
   useToolCatalogue,
   type ToolInfo,
 } from "@/monitors/hooks";
+import { StaleToolNameDialog } from "./StaleToolNameDialog";
 import { ToolPickerDrawer } from "./ToolPickerDrawer";
 
 type Props = {
@@ -79,6 +80,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const [saving, setSaving] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
   const [confirmPolicyReplacement, setConfirmPolicyReplacement] = useState(false);
+  const [staleNameOpen, setStaleNameOpen] = useState(false);
 
   const hasAgentPolicy = state?.policySource === "agent-config";
   const effectiveGroup = pendingGroup ?? state?.group ?? "";
@@ -620,23 +622,38 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       </section>
 
       {/* Actions ------------------------------------------------------ */}
-      <div className="flex items-center justify-between gap-2 border-t pt-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onResetToRoleDefault}
-          disabled={saving || !state.stored}
-          title={
-            state.stored
-              ? "Remove operator override -- agent falls back to its role default"
-              : hasAgentPolicy
-                ? "This custom setup is not an operator override"
-                : "Already on the role default"
-          }
-        >
-          <RotateCcw className="mr-1 h-3.5 w-3.5" />
-          Revert to role default
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onResetToRoleDefault}
+            disabled={saving || !state.stored}
+            title={
+              state.stored
+                ? "Remove operator override -- agent falls back to its role default"
+                : hasAgentPolicy
+                  ? "This custom setup is not an operator override"
+                  : "Already on the role default"
+            }
+          >
+            <RotateCcw className="mr-1 h-3.5 w-3.5" />
+            Revert to role default
+          </Button>
+          {/* Where the startup warning points. A name a tool rename left behind
+              sits in every agent that had it, so the cleanup belongs beside the
+              per-agent controls but acts on the whole instance (#658). */}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setStaleNameOpen(true)}
+            disabled={saving}
+            title="Remove one tool name from every agent's tool policy"
+          >
+            <Eraser className="mr-1 h-3.5 w-3.5" />
+            Remove a stale tool name
+          </Button>
+        </div>
         <div className="flex gap-2">
           <Button variant="ghost" size="sm" onClick={onReset} disabled={!dirty || saving}>
             Discard
@@ -668,6 +685,11 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           setPendingAllow(next.alsoAllow);
           setPendingDeny(next.deny);
         }}
+      />
+      <StaleToolNameDialog
+        open={staleNameOpen}
+        onOpenChange={setStaleNameOpen}
+        onRemoved={() => void refetch()}
       />
       <AlertDialog open={confirmPolicyReplacement} onOpenChange={setConfirmPolicyReplacement}>
         <AlertDialogContent>

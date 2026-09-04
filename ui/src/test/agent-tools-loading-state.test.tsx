@@ -21,6 +21,9 @@ vi.mock("@/monitors/hooks", () => ({
   useToolCatalogue: () => hooks.catalogue,
   setAgentTools: vi.fn(),
   clearAgentTools: vi.fn(),
+  // #658: the panel's stale-name dialog reads these from the same module.
+  previewStaleToolName: vi.fn(),
+  removeStaleToolName: vi.fn(),
 }));
 
 import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
