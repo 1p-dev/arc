@@ -23,7 +23,11 @@ import {
   resolveFoldEndpointCredential,
   resolveFoldEndpointCredentialForUrl,
 } from "../knowledge/fold-endpoint-credentials.js";
-import { listInstanceFoldEndpoints, type FoldEndpointDescriptor } from "../knowledge/fold-instance-endpoints.js";
+import {
+  foldEndpointKey,
+  listInstanceFoldEndpoints,
+  type FoldEndpointDescriptor,
+} from "../knowledge/fold-instance-endpoints.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
@@ -31,6 +35,12 @@ import { resolveProjectResourceAccess, type EffectiveProjectResourceConnection }
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../projects/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listSharesForAgent } from "../workspaces/sandbox.js";
+import {
+  describeFoldSourceAvailabilitySweep,
+  sweepFoldSourceAvailability,
+  type FoldEndpointProjectReading,
+  type FoldSourceAvailabilitySweep,
+} from "./availability.js";
 import {
   deleteFoldSource,
   getFoldSource,
@@ -41,6 +51,7 @@ import {
   replaceProjectFoldSources,
   resolveProjectFoldSourceIds,
   type FoldSource,
+  type FoldSourceAvailability,
   type FoldSourceConfig,
   type ProjectFoldSource,
   upsertFoldSource,
@@ -50,7 +61,7 @@ import {
 // Types
 // ---------------------------------------------------------------------------
 
-export type { FoldSourceConfig };
+export type { FoldSourceAvailability, FoldSourceConfig };
 
 export type ContextSource = {
   id: string;
@@ -63,6 +74,12 @@ export type ContextSource = {
   isManual?: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Whether the row's Fold project still exists on its endpoint (#700).
+   *  Absent on a source built by hand rather than read from the store, which
+   *  reads as `ok` everywhere it is consulted. */
+  availability?: FoldSourceAvailability;
+  availabilityCheckedAt?: string | null;
+  availabilityReason?: string | null;
 };
 
 /** Resolve the durable Fold project identity from its first-class column.
@@ -909,10 +926,30 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
 // Sync -- discover sources from all Fold endpoints
 // ---------------------------------------------------------------------------
 
-async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
+/**
+ * Read one endpoint's project list, optionally upserting a source per project.
+ *
+ * The reading is returned whole -- what the endpoint listed, and whether it
+ * answered at all -- because the availability sweep (#700) is reconciling
+ * stored rows against exactly this list. Doing both from one call is what
+ * keeps a second round of `GET /projects` off the box.
+ *
+ * `listProjects()` pages; the bare route returns 20, and a 20-row reading
+ * would mark most of a real tenant's rows missing.
+ */
+async function readEndpointProjects(
+  endpoint: FoldEndpoint,
+  options: { upsert: boolean },
+): Promise<{ synced: number; reading: FoldEndpointProjectReading }> {
+  const endpointKey = foldEndpointKey(endpoint.url);
+  const unanswered = (detail: string): { synced: number; reading: FoldEndpointProjectReading } => ({
+    synced: 0,
+    reading: { endpointKey, answered: false, projectIds: new Set(), projectSlugs: new Set(), detail },
+  });
+
   const credential = await resolveFoldEndpointCredential(endpoint);
   if (!credential) {
-    return 0;
+    return unanswered("no credential for this endpoint");
   }
 
   const client = new FoldClient(endpoint.url, credential.token);
@@ -920,7 +957,16 @@ async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
 
   try {
     const { projects } = await client.listProjects();
+    const projectIds = new Set<string>();
+    const projectSlugs = new Set<string>();
     for (const p of projects) {
+      projectIds.add(p.id);
+      if (p.slug) {
+        projectSlugs.add(p.slug);
+      }
+      if (!options.upsert) {
+        continue;
+      }
       upsertSource({
         id: `fold:${p.slug}`,
         type: "fold",
@@ -937,11 +983,13 @@ async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
       });
       synced++;
     }
-  } catch {
-    // Endpoint unavailable -- skip, keep existing sources
+    return { synced, reading: { endpointKey, answered: true, projectIds, projectSlugs } };
+  } catch (error) {
+    // Endpoint unavailable -- skip, keep existing sources. The reading says so
+    // rather than reporting an empty project list, which would read as every
+    // project on this endpoint having been deleted.
+    return unanswered(error instanceof Error ? error.message : String(error));
   }
-
-  return synced;
 }
 
 function sourceCataloguesMatch(before: readonly ContextSource[], after: readonly ContextSource[]): boolean {
@@ -968,23 +1016,66 @@ export async function syncSources(): Promise<{
   sources: ContextSource[];
 }> {
   const before = listSources();
+  // Credential-resolvable endpoints only. An endpoint this instance cannot
+  // authenticate produces no reading at all, so its rows keep the state they
+  // had: some of them are manual sources carrying their own captured
+  // credential, and they search perfectly well without the endpoint's.
   const endpoints = await resolveFoldEndpoints();
   let synced = 0;
 
   // Sync from all endpoints in parallel
-  const results = await Promise.allSettled(endpoints.map((ep) => syncFromEndpoint(ep)));
+  const results = await Promise.allSettled(endpoints.map((ep) => readEndpointProjects(ep, { upsert: true })));
 
+  const readings: FoldEndpointProjectReading[] = [];
   for (const r of results) {
     if (r.status === "fulfilled") {
-      synced += r.value;
+      synced += r.value.synced;
+      readings.push(r.value.reading);
     }
   }
+  // Free: the same project lists the sync just read, reconciled against the
+  // stored rows (#700). This is the only place a catalogue sync writes them.
+  const catalogue = listFoldSources();
+  sweepFoldSourceAvailability(catalogue, readings, {
+    defaultEndpointKey: foldEndpointKey(endpoints[0]?.url),
+    protectedSourceIds: () => getContextSourceResourceSourceIds(catalogue.map(fromFoldSource)),
+  });
 
   const sources = listSources();
   if (!sourceCataloguesMatch(before, sources)) {
     emitContextConnectionsUpdated([], { reason: "fold_sources_synced" });
   }
   return { synced, sources };
+}
+
+/**
+ * Reconcile every stored source against its endpoint's live project list, and
+ * remove the rows that have been missing past the window (#700).
+ *
+ * The catalogue sweep without the catalogue write: one paged `GET /projects`
+ * per endpoint, no upserts, so it can run at boot without also discovering
+ * every project on the instance's Fold as a new source. Called from the fold
+ * heal block that already runs on every boot -- no new timer, nothing on a hot
+ * path, and a failure here degrades this surface alone.
+ */
+export async function reconcileFoldSourceAvailability(
+  options: { now?: Date; staleWindowMs?: number } = {},
+): Promise<FoldSourceAvailabilitySweep & { line: string | null }> {
+  const endpoints = await resolveFoldEndpoints();
+  const results = await Promise.allSettled(endpoints.map((ep) => readEndpointProjects(ep, { upsert: false })));
+  const readings: FoldEndpointProjectReading[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      readings.push(result.value.reading);
+    }
+  }
+  const catalogue = listFoldSources();
+  const sweep = sweepFoldSourceAvailability(catalogue, readings, {
+    ...options,
+    defaultEndpointKey: foldEndpointKey(endpoints[0]?.url),
+    protectedSourceIds: () => getContextSourceResourceSourceIds(catalogue.map(fromFoldSource)),
+  });
+  return { ...sweep, line: describeFoldSourceAvailabilitySweep(sweep) };
 }
 
 /**

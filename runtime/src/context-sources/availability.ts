@@ -1,0 +1,213 @@
+/**
+ * Whether each registered Fold source's project still exists (#700).
+ *
+ * The problem this closes: a discovered source whose Fold project was deleted
+ * is indistinguishable, from the outside, from one whose project is fine. It
+ * is offered as connectable, it links without complaint, and then every
+ * `context_search` that includes it carries a raw `Fold API POST
+ * /projects/<id>/search failed (404)` strand. Nine of ai.host.example.com's 55 rows
+ * were in that state.
+ *
+ * The shape of the answer: the state is PERSISTED on the row and maintained by
+ * the sweep that already lists every endpoint's projects. Nothing at search
+ * time probes Fold -- a reader only reads the column. Re-checking happens when
+ * the sweep runs, and a search never triggers one.
+ *
+ * The classification here is pure. `store.ts` owns the only write.
+ */
+
+import { foldEndpointKey } from "../knowledge/fold-instance-endpoints.js";
+import {
+  listMissingFoldSources,
+  removeStaleMissingFoldSources,
+  setFoldSourceAvailability,
+  type FoldSource,
+  type FoldSourceAvailability,
+  type FoldSourceAvailabilityUpdate,
+} from "./store.js";
+
+/** How long a row may stay `missing` before the sweep removes it. */
+export const FOLD_SOURCE_STALE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * What one endpoint said when the sweep asked it for its projects.
+ *
+ * `answered: false` is the whole reason this type exists rather than a bare
+ * list: an empty list from a working endpoint and silence from a broken one
+ * mean opposite things, and collapsing them is how an outage becomes a
+ * deletion.
+ */
+export type FoldEndpointProjectReading = {
+  /** `foldEndpointKey` of the endpoint's URL. */
+  endpointKey: string;
+  answered: boolean;
+  /** Fold project ids the endpoint listed. Empty when it did not answer. */
+  projectIds: ReadonlySet<string>;
+  /** Fold project slugs the endpoint listed, in the same reading. */
+  projectSlugs: ReadonlySet<string>;
+  /** Why it did not answer, in words, when it did not. */
+  detail?: string;
+};
+
+export type FoldSourceAvailabilitySweep = {
+  /** Rows whose state changed in this pass. */
+  changed: string[];
+  /** Rows removed for having been `missing` past the window. */
+  removed: string[];
+  counts: Record<FoldSourceAvailability, number>;
+};
+
+/**
+ * The endpoint a source belongs to.
+ *
+ * A legacy row carries no endpoint of its own and is served by the instance's
+ * default Fold client, so it is reconciled against the default endpoint --
+ * matching `getClientForSource`, which falls back to the same place.
+ */
+export function foldSourceEndpointKey(source: FoldSource, defaultEndpointKey: string): string {
+  const configured = source.endpointUrl ?? (source.config as { url?: unknown }).url;
+  const key = foldEndpointKey(typeof configured === "string" ? configured : null);
+  return key || defaultEndpointKey;
+}
+
+/**
+ * The refs a source can be recognised by in an endpoint's project list.
+ *
+ * Both, because the search path resolves both: a row whose stored id has gone
+ * stale but whose slug still names a live project is searched successfully
+ * through the slug (proved on ai.host.example.com, where such a row returned real
+ * 0.81-scored hits). Marking it missing would break a source that works.
+ */
+function sourceRefs(source: FoldSource): { id: string | null; slug: string | null } {
+  const config = source.config as { projectId?: unknown; slug?: unknown };
+  const id =
+    (typeof source.foldProjectId === "string" && source.foldProjectId.trim()) ||
+    (typeof config.projectId === "string" && config.projectId.trim()) ||
+    null;
+  const slug = (typeof config.slug === "string" && config.slug.trim()) || null;
+  return { id: id || null, slug: slug || null };
+}
+
+/**
+ * One row's state from one endpoint reading, or `null` when this sweep has
+ * nothing to say about it.
+ *
+ * Null is returned for a source on an endpoint the sweep did not read at all --
+ * a Fold this instance does not register, and therefore holds no credential
+ * for. Such a row keeps whatever state it had; guessing at one from a reading
+ * that never happened is the same mistake as reading an outage as a deletion.
+ */
+export function classifyFoldSourceAvailability(
+  source: FoldSource,
+  reading: FoldEndpointProjectReading | undefined,
+): FoldSourceAvailabilityUpdate | null {
+  if (!reading) {
+    return null;
+  }
+  // A source with its own captured credential is searched with THAT token, so
+  // the endpoint token's project list is not evidence about it: Fold scopes
+  // `/projects` per credential, and a project this instance's token cannot see
+  // is not a project that has gone. Judge a row only when the sweep used the
+  // same client the search would.
+  if (typeof (source.config as { credentialRef?: unknown }).credentialRef === "string") {
+    return null;
+  }
+  if (!reading.answered) {
+    return {
+      id: source.id,
+      availability: "unreachable",
+      reason: `the endpoint did not answer${reading.detail ? ` (${reading.detail})` : ""}`,
+    };
+  }
+  const { id, slug } = sourceRefs(source);
+  if (!id && !slug) {
+    // Nothing to look up. The fan-out already refuses this row by itself, and
+    // it is not evidence that anything was deleted.
+    return null;
+  }
+  if ((id && reading.projectIds.has(id)) || (slug && reading.projectSlugs.has(slug))) {
+    return { id: source.id, availability: "ok", reason: null };
+  }
+  return {
+    id: source.id,
+    availability: "missing",
+    reason: `${id ?? slug} is not in the endpoint's project list`,
+  };
+}
+
+/**
+ * Reconcile every source against the readings, then remove the rows that have
+ * been missing past the window.
+ *
+ * Cleanup runs after the write so a row that has just been re-observed as `ok`
+ * is never removed on the strength of the state it held a moment earlier.
+ */
+export function sweepFoldSourceAvailability(
+  sources: readonly FoldSource[],
+  readings: readonly FoldEndpointProjectReading[],
+  options: {
+    now?: Date;
+    staleWindowMs?: number;
+    defaultEndpointKey?: string;
+    /** Sources that back a Memory Space or a Workspace. They are marked like
+     *  any other row, and never deleted: the binding is the resource's.
+     *  Resolved lazily, and only when a row is actually due for removal. */
+    protectedSourceIds?: () => ReadonlySet<string>;
+  } = {},
+): FoldSourceAvailabilitySweep {
+  const now = options.now ?? new Date();
+  const byEndpoint = new Map(readings.map((reading) => [reading.endpointKey, reading]));
+  const defaultEndpointKey = options.defaultEndpointKey ?? "";
+  const updates: FoldSourceAvailabilityUpdate[] = [];
+  for (const source of sources) {
+    const update = classifyFoldSourceAvailability(
+      source,
+      byEndpoint.get(foldSourceEndpointKey(source, defaultEndpointKey)),
+    );
+    if (update) {
+      updates.push(update);
+    }
+  }
+  const { changed } = setFoldSourceAvailability(updates, now);
+  // Fails closed: a removal that cannot establish which rows back a resource
+  // removes nothing. The next sweep tries again, and in the meantime the rows
+  // are marked, skipped and visible, which is the whole fix already.
+  let removed: string[] = [];
+  try {
+    removed = removeStaleMissingFoldSources(
+      now,
+      options.staleWindowMs ?? FOLD_SOURCE_STALE_WINDOW_MS,
+      options.protectedSourceIds,
+    );
+  } catch {
+    removed = [];
+  }
+  const counts: Record<FoldSourceAvailability, number> = { ok: 0, missing: 0, unreachable: 0 };
+  for (const update of updates) {
+    counts[update.availability]++;
+  }
+  return { changed, removed, counts };
+}
+
+/** The one line the sweep logs, and only when it has something to say. */
+export function describeFoldSourceAvailabilitySweep(sweep: FoldSourceAvailabilitySweep): string | null {
+  if (sweep.changed.length === 0 && sweep.removed.length === 0) {
+    return null;
+  }
+  const parts = [
+    `[fold-sources] availability: ${sweep.counts.ok} ok, ${sweep.counts.missing} missing, ` +
+      `${sweep.counts.unreachable} unreachable`,
+  ];
+  if (sweep.changed.length > 0) {
+    parts.push(`changed ${sweep.changed.length} (${sweep.changed.join(", ")})`);
+  }
+  if (sweep.removed.length > 0) {
+    parts.push(`removed ${sweep.removed.length} stale (${sweep.removed.join(", ")})`);
+  }
+  return parts.join("; ");
+}
+
+/** Every row an operator-facing removal would delete right now. */
+export function listRemovableFoldSources(protectedSourceIds?: ReadonlySet<string>): FoldSource[] {
+  return listMissingFoldSources(protectedSourceIds);
+}

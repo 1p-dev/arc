@@ -119,6 +119,24 @@ export async function handleSources(agentId: string, projectId?: string): Promis
     );
   }
 
+  // A source whose Fold project has gone drops out of the connectable list
+  // above, and saying so is the point: silently shorter is how #700's nine
+  // rows would have looked to an operator who had just linked one.
+  const unavailable = sources.filter((source) => source.availability === "missing");
+  if (unavailable.length > 0) {
+    lines.push("");
+    lines.push("Unavailable -- the Fold project no longer exists on its endpoint, so these cannot be connected:");
+    for (const source of unavailable) {
+      const reason = source.availabilityReason ? ` -- ${source.availabilityReason}` : "";
+      const since = source.availabilityCheckedAt ? ` (since ${source.availabilityCheckedAt})` : "";
+      lines.push(`    ${source.id}  | ${source.name}${reason}${since}`);
+    }
+    lines.push(
+      '  Clear them with context_connections({ action: "remove_stale", kind: "sources" }), ' +
+        "or re-create the project in Fold. They are removed automatically after seven days.",
+    );
+  }
+
   lines.push("");
   lines.push("Configure standalone Fold connections for this project (legacy action names):");
   lines.push('  set_defaults    -- replace connections -> { action: "set_defaults", sourceIds: ["fold:..."] }');
@@ -386,6 +404,9 @@ export function formatSourceRejections(
     memory_read_access_denied: "no read access to the backing Memory Space",
     workspace_not_in_project: "backing Workspace is outside the current project",
     resource_source_derived: "resource-derived sources are managed through project Memory Space/Workspace links",
+    source_unavailable:
+      "its Fold project no longer exists on its endpoint; clear it with " +
+      "context_connections(action: remove_stale, kind: sources), or re-create the project in Fold",
     source_not_connected_to_project: "ordinary source is not connected to the current project",
   };
   const details = resolution.rejected

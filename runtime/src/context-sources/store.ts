@@ -15,6 +15,16 @@ export type FoldSourceConfig = {
   tokenVar: string;
 };
 
+/**
+ * Whether this source's Fold project still exists on its endpoint (#700).
+ *
+ * `missing` is only ever written for an endpoint that ANSWERED and did not
+ * list the project. An endpoint that said nothing gets `unreachable`, so a
+ * Fold outage can never be mistaken for every project having been deleted --
+ * the same distinction `fold-runtime/resolve-candidate.ts` draws live.
+ */
+export type FoldSourceAvailability = "ok" | "missing" | "unreachable";
+
 export type FoldSource = {
   id: string;
   name: string;
@@ -25,6 +35,19 @@ export type FoldSource = {
   config: FoldSourceConfig | Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+  availability: FoldSourceAvailability;
+  /** When the row ENTERED its current availability, not when it was last
+   *  checked: "missing since", which the seven-day removal measures from. */
+  availabilityCheckedAt: string | null;
+  /** The endpoint's answer, in words. Null while the row is `ok`. */
+  availabilityReason: string | null;
+};
+
+/** One row's reading, as the sweep computed it. */
+export type FoldSourceAvailabilityUpdate = {
+  id: string;
+  availability: FoldSourceAvailability;
+  reason: string | null;
 };
 
 export type FoldSourceUpsert = {
@@ -76,8 +99,12 @@ export type ProjectFoldSource = {
   createdAt: string;
 };
 
+/** A legacy row as the old store held it. It carries no availability: that
+ *  state is produced by the sweep against a live endpoint, never imported. */
+export type LegacyFoldSource = Omit<FoldSource, "availability" | "availabilityCheckedAt" | "availabilityReason">;
+
 export type LegacyFoldSourcesSnapshot = {
-  sources: readonly FoldSource[];
+  sources: readonly LegacyFoldSource[];
   projectSources: readonly ProjectFoldSource[];
 };
 
@@ -105,6 +132,9 @@ type FoldSourceRow = {
   is_manual: number;
   created_at: string;
   updated_at: string;
+  availability: string | null;
+  availability_checked_at: string | null;
+  availability_reason: string | null;
 };
 
 type ProjectFoldSourceRow = {
@@ -183,7 +213,8 @@ function identityFromUpsert(source: FoldSourceUpsert): {
 
 function selectFoldSourceSql(where = ""): string {
   return `SELECT id, name, description, config_json, endpoint_url, fold_project_id,
-                 is_manual, created_at, updated_at
+                 is_manual, created_at, updated_at,
+                 availability, availability_checked_at, availability_reason
             FROM fold_sources ${where}`;
 }
 
@@ -204,7 +235,17 @@ function rowToFoldSource(row: FoldSourceRow): FoldSource {
     config,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    availability: normalizeFoldSourceAvailability(row.availability),
+    availabilityCheckedAt: row.availability_checked_at,
+    availabilityReason: row.availability_reason,
   };
+}
+
+/** A row written before the column existed reads as `ok`, which is the same
+ *  answer the column's own default gives -- nothing changes until a sweep has
+ *  looked. An unrecognised value is treated the same way rather than trusted. */
+function normalizeFoldSourceAvailability(value: string | null | undefined): FoldSourceAvailability {
+  return value === "missing" || value === "unreachable" ? value : "ok";
 }
 
 function rowToProjectFoldSource(row: ProjectFoldSourceRow): ProjectFoldSource {
@@ -923,4 +964,116 @@ export function repairLegacyOrphanFoldSourceImports(sourceIds: readonly string[]
     removedProjectSourceCount,
     skippedModifiedSourceCount,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Availability (#700)
+// ---------------------------------------------------------------------------
+
+/**
+ * The ONE writer of the three availability columns.
+ *
+ * A row is written only when its state or its reason actually changed, and the
+ * timestamp moves only on a change of STATE, so `availability_checked_at`
+ * keeps meaning "in this state since". Sources not named in `updates` are left
+ * exactly as they are: a row on an endpoint the sweep could not read is not
+ * evidence of anything, and inventing a state for it is how an outage would
+ * turn into a deletion.
+ *
+ * `updated_at` is deliberately untouched. It is the row's own edit stamp and a
+ * sweep is not an edit; moving it would make every catalogue-diff consumer see
+ * churn on a boot where nothing about the source changed.
+ */
+export function setFoldSourceAvailability(
+  updates: readonly FoldSourceAvailabilityUpdate[],
+  now: Date = new Date(),
+): { changed: string[] } {
+  if (updates.length === 0) {
+    return { changed: [] };
+  }
+  const db = getEasyDb();
+  const read = db.prepare("SELECT availability, availability_reason FROM fold_sources WHERE id = ?");
+  const writeState = db.prepare(
+    `UPDATE fold_sources
+        SET availability = ?, availability_checked_at = ?, availability_reason = ?
+      WHERE id = ?`,
+  );
+  const writeReason = db.prepare("UPDATE fold_sources SET availability_reason = ? WHERE id = ?");
+  const stamp = now.toISOString();
+  const changed: string[] = [];
+  for (const update of updates) {
+    const row = read.get(update.id) as { availability: string | null; availability_reason: string | null } | undefined;
+    if (!row) {
+      continue;
+    }
+    const current = normalizeFoldSourceAvailability(row.availability);
+    if (current !== update.availability) {
+      writeState.run(update.availability, stamp, update.reason, update.id);
+      changed.push(update.id);
+      continue;
+    }
+    if ((row.availability_reason ?? null) !== update.reason) {
+      writeReason.run(update.reason, update.id);
+    }
+  }
+  return { changed };
+}
+
+/**
+ * Delete rows that have been `missing` for longer than `windowMs`, and their
+ * project links with them (the edge table cascades on the source).
+ *
+ * Only `missing` is ever removed. `unreachable` means we could not ask, and
+ * deleting a source because its Fold was down would be the exact failure the
+ * two states exist to prevent. A `missing` row with no timestamp is left alone
+ * too: without one there is no evidence of how long it has been that way.
+ *
+ * `protectedSourceIds` is how a row that BACKS something survives. A Memory
+ * Space's or a Workspace's Fold source is that resource's binding, not a
+ * standalone catalogue entry, and deleting the row would break the resource
+ * rather than tidy up after it -- those are repaired through the resource
+ * (`memory_system_attach_fold` and the Workspace/Fold tools), never removed
+ * from underneath it.
+ */
+export function removeStaleMissingFoldSources(
+  now: Date = new Date(),
+  windowMs: number,
+  /** Resolved only when there is something to remove: working out which rows
+   *  back a resource reads several tables, and the common pass has no
+   *  candidates at all. */
+  protectedSourceIds: () => ReadonlySet<string> = () => new Set(),
+): string[] {
+  const cutoff = new Date(now.getTime() - windowMs).toISOString();
+  const db = getEasyDb();
+  const rows = db
+    .prepare(
+      `SELECT id FROM fold_sources
+        WHERE availability = 'missing'
+          AND availability_checked_at IS NOT NULL
+          AND availability_checked_at < ?
+        ORDER BY id`,
+    )
+    .all(cutoff) as Array<{ id: string }>;
+  if (rows.length === 0) {
+    return [];
+  }
+  const protectedIds = protectedSourceIds();
+  const removable = rows.map((row) => row.id).filter((id) => !protectedIds.has(id));
+  if (removable.length === 0) {
+    return [];
+  }
+  const remove = db.prepare("DELETE FROM fold_sources WHERE id = ?");
+  for (const id of removable) {
+    remove.run(id);
+  }
+  return removable;
+}
+
+/** Every row currently `missing` that is safe to delete, for the
+ *  operator-facing removal action. Same protection as the sweep's. */
+export function listMissingFoldSources(protectedSourceIds: ReadonlySet<string> = new Set()): FoldSource[] {
+  const rows = getEasyDb()
+    .prepare(`${selectFoldSourceSql("WHERE availability = 'missing'")} ORDER BY name COLLATE NOCASE, id`)
+    .all() as FoldSourceRow[];
+  return rows.map(rowToFoldSource).filter((source) => !protectedSourceIds.has(source.id));
 }

@@ -224,11 +224,12 @@ export function contextSourceResourceScope(projectScope: ProjectContextSearchSco
 /**
  * The facts the source policy classifies a registered source by.
  *
- * Two of them are stored on the row (`isManual`, the endpoint) and one is a
- * property of this instance's configuration (whether that endpoint is one of
- * ours), so they are read together here, once per call, and handed to the
- * policy. The endpoint set is read once for the whole list rather than per
- * source: it parses `FOLD_ENDPOINTS`.
+ * Three of them are stored on the row (`isManual`, the endpoint, and whether
+ * its Fold project still exists) and one is a property of this instance's
+ * configuration (whether that endpoint is one of ours), so they are read
+ * together here, once per call, and handed to the policy. The endpoint set is
+ * read once for the whole list rather than per source: it parses
+ * `FOLD_ENDPOINTS`.
  */
 function toPolicySources(sources: readonly ContextSource[]): ContextSourcePolicySource[] {
   const instanceKeys = new Set(listInstanceFoldEndpoints().map((endpoint) => foldEndpointKey(endpoint.url)));
@@ -240,6 +241,8 @@ function toPolicySources(sources: readonly ContextSource[]): ContextSourcePolicy
       type: source.type,
       custom: source.isManual === true,
       instanceEndpoint: key !== "" && instanceKeys.has(key),
+      // Read off the row the sweep wrote (#700). No probe: this is a column.
+      ...(source.availability ? { availability: source.availability } : {}),
     };
   });
 }

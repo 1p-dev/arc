@@ -26,7 +26,7 @@ import {
   resolveProjectFoldSourceIds,
   updateManualFoldSource,
   upsertFoldSource,
-  type FoldSource,
+  type LegacyFoldSource,
 } from "./store.js";
 
 let directory = "";
@@ -42,7 +42,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function legacySource(id: string, name: string): FoldSource {
+function legacySource(id: string, name: string): LegacyFoldSource {
   const foldProjectId = `${id}-uuid`;
   return {
     id,
@@ -333,6 +333,11 @@ describe("easy.db Fold-source store", () => {
     expect(getFoldSource("fold:legacy")).toEqual({
       ...legacySource("fold:legacy", "Legacy"),
       isManual: true,
+      // An imported row has never been looked at, and reads as available:
+      // nothing about a tenant's search changes until a sweep has run (#700).
+      availability: "ok",
+      availabilityCheckedAt: null,
+      availabilityReason: null,
     });
     expect(listProjectFoldSources(DEFAULT_PROJECT_ID)).toEqual([
       {

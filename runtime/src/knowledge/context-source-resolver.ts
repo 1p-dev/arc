@@ -23,6 +23,13 @@ export type ContextSourcePolicySource = {
    * what makes a project on our own Fold connectable without a captured key.
    */
   instanceEndpoint?: boolean;
+  /**
+   * Whether the row's Fold project still exists, as the availability sweep
+   * last found it (#700). Read from the row; nothing here probes Fold. Absent
+   * means `ok`, so a caller that does not classify its sources gets the
+   * behaviour it had before the column existed.
+   */
+  availability?: "ok" | "missing" | "unreachable";
 };
 
 /** A source explicitly connected to the effective project context. */
@@ -80,6 +87,7 @@ export type ContextSourceRejectionReason =
   | "memory_read_access_denied"
   | "workspace_not_in_project"
   | "resource_source_derived"
+  | "source_unavailable"
   | "source_not_connected_to_project";
 
 export type ContextSourceRejection = {
@@ -188,6 +196,12 @@ export function memoryBindingInAutomaticScope(binding: ContextSourceMemoryBindin
  * registers -- stays out of the management list, because there is no credential
  * to open it with and no operator decision on record that it belongs here.
  *
+ * A row whose Fold project the sweep found MISSING is refused too, whatever
+ * kind it is: connecting it can only produce a 404 on every search that
+ * includes it (#700). `unreachable` is deliberately not refused -- the project
+ * is presumed to be there and the endpoint merely could not be asked, and
+ * refusing on an outage would hide half a tenant's sources for a restart.
+ *
  * This says nothing about Memory Space or Workspace sources: they are
  * classified before this is consulted and follow their resource's access,
  * ownership over membership, unchanged (issue #688).
@@ -197,12 +211,28 @@ export function sourceManageableAsProjectConnection(source: ContextSourcePolicyS
 }
 
 /**
+ * The KIND test alone: is this the sort of source a project manages, setting
+ * aside whether its Fold project is still there.
+ *
+ * The management list uses this rather than the full predicate, because a
+ * source whose project has gone has to stay VISIBLE to be acted on. Hiding it
+ * would leave the operator with a row they can neither see nor remove -- which
+ * is the state #700 was reported from, one step worse.
+ */
+export function sourceKindManageableAsProjectConnection(source: ContextSourcePolicySource): boolean {
+  return managementProvenance({ ...source, availability: "ok" }) !== null;
+}
+
+/**
  * How a management listing describes a connectable source. `instance_catalogue`
  * takes precedence because "a project on this instance's own Fold" is the more
  * specific fact and the one a caller acts on; the project relation travels
  * beside it, so "connected" is still answered.
  */
 function managementProvenance(source: ContextSourcePolicySource): "management_catalogue" | "instance_catalogue" | null {
+  if (source.availability === "missing") {
+    return null;
+  }
   if (source.instanceEndpoint === true) {
     return "instance_catalogue";
   }
@@ -383,7 +413,10 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
       if (!via) {
         rejected.push({
           sourceId,
-          reason: "source_not_manageable",
+          // Two different refusals, and the difference is the whole point: one
+          // says "not the kind of source a project manages", the other says
+          // "this source's Fold project is gone".
+          reason: source.availability === "missing" ? "source_unavailable" : "source_not_manageable",
           projectRelations: relation ? [relation] : [],
         });
         continue;
