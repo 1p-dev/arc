@@ -1,0 +1,423 @@
+// Chat export and import: the packer, the applier and the restore seam.
+//
+// The fixture is a real-shaped transcript (header, a user turn carrying an
+// attachment manifest, an assistant turn, a tool result holding a token-shaped
+// string, a model change, a thinking change, a compaction report and a closing
+// user turn), because every one of those lines is something the packer must
+// carry through untouched or deliberately rewrite.
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import {
+  closeOrchestrationDb as closeDb,
+  orchestrationDataDir as dataDir,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+  sqlParams,
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { startExport } from "../../runtime/src/backup/export.js";
+import type { ExportRecord } from "../../runtime/src/backup/registry.js";
+import {
+  applyImport,
+  createImportRecord,
+  importStagingDir,
+  onPartUploaded,
+  previewImport,
+} from "../../runtime/src/backup/import.js";
+import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.js";
+import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
+import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
+import { deleteChats, getChat } from "../../runtime/src/chat-catalog/store.js";
+import { restoreChatSession } from "../../runtime/src/sessions/session-restore.js";
+import { resolveSessionTranscriptPath } from "../../runtime/src/config/sessions/paths.js";
+import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
+import { sessionStorePathForAgent } from "../../runtime/src/sessions/session-restore.js";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+
+const AGENT_ID = "main";
+const SESSION_KEY = "agent:main:web:chat-export-sample";
+const SOURCE_SESSION_ID = "11111111-2222-3333-4444-555555555555";
+const SECRET_TOKEN = "sk-abcdefghijklmnopqrst"; // secret-scan-ok: test fixture literal
+const FIXTURE = nodePath.join(__dirname, "..", "fixtures", "transcripts", "chat-export-sample.jsonl");
+
+let directory = "";
+let workspaceRoot = "";
+let previousStateDir: string | undefined;
+let previousConfigPath: string | undefined;
+
+beforeEach(async () => {
+  directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-chat-"));
+  previousStateDir = process.env.EASY_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = nodePath.join(directory, "openclaw.json");
+  // The chat depends on its agent, so the target has to have one: without it
+  // every import is correctly refused with a missing dependency.
+  nodeFs.writeFileSync(
+    process.env.EASY_CONFIG_PATH,
+    `${JSON.stringify({ agents: { list: [{ id: AGENT_ID, name: "Main" }] } })}\n`,
+  );
+  setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
+  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+
+  workspaceRoot = nodePath.join(directory, "workspace-chat");
+  nodeFs.mkdirSync(nodePath.join(workspaceRoot, "uploads"), { recursive: true });
+  nodeFs.writeFileSync(nodePath.join(workspaceRoot, "uploads", "briefing.txt"), "the briefing bytes\n");
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+    )
+    .run(...sqlParams("workspace-chat", "chat", "Chat uploads", null, workspaceRoot, now, now));
+
+  await seedChat();
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  for (const [name, value] of [
+    ["EASY_STATE_DIR", previousStateDir],
+    ["EASY_CONFIG_PATH", previousConfigPath],
+  ] as const) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  nodeFs.rmSync(directory, { recursive: true, force: true });
+});
+
+/** Put the fixture chat on this instance through the restore seam itself. */
+async function seedChat(): Promise<Awaited<ReturnType<typeof restoreChatSession>>> {
+  return await restoreChatSession({
+    agentId: AGENT_ID,
+    sessionKey: SESSION_KEY,
+    sessionId: SOURCE_SESSION_ID,
+    sourceTranscriptPath: FIXTURE,
+    projectId: DEFAULT_PROJECT_ID,
+    title: "Briefing summary",
+    titleSource: "user",
+    cwd: workspaceRoot,
+    runtime: {
+      model: "claude-fable-5-1",
+      modelProvider: "anthropic",
+      thinkingLevel: "high",
+      totalTokens: 138,
+      // None of the following may reach an archive.
+      execHost: "mai",
+      execNode: "node-7",
+      authProfileOverride: "anthropic-primary",
+      lastAccountId: "telegram-account-1",
+      cliSessionIds: { codex: "codex-session-9" },
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: "codex-1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+      origin: { label: "Web", provider: "web", surface: "chat", accountId: "telegram-account-1" },
+    },
+    catalogue: {
+      messageCount: 5,
+      isPinned: true,
+      pinLabel: "briefing",
+      kind: "web",
+      model: "claude-fable-5-1",
+      modelProvider: "anthropic",
+      firstText: "Here is the recording, please summarise it.",
+      lastText: "Thanks, that is what I needed.",
+    },
+  });
+}
+
+function runExport(includeSecrets: boolean): Promise<ExportRecord> {
+  return new Promise((resolve, reject) => {
+    startExport({
+      selection: { chats: [SESSION_KEY] },
+      scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
+      flags: { includeDependencies: false, includeWorkspaceFiles: false, includeSecrets },
+      actor: "tester",
+      platformVersion: "test",
+      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
+      onComplete: (record) => {
+        if (record.status === "ready") {
+          resolve(record);
+        } else {
+          reject(new Error(record.error ?? "export failed"));
+        }
+      },
+    });
+  });
+}
+
+/** Copy the parts in and extract them, which is what `previewImport` does. */
+async function stageExport(record: ExportRecord): Promise<{ importId: string; staging: string }> {
+  const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
+  const importRecord = createImportRecord("tester");
+  const staging = importStagingDir(importRecord.id);
+  for (const part of nodeFs.readdirSync(exportDir).filter((name) => name.endsWith(".zip"))) {
+    const target = nodePath.join(staging, part);
+    nodeFs.copyFileSync(nodePath.join(exportDir, part), target);
+    await onPartUploaded(importRecord.id, target, part);
+  }
+  return { importId: importRecord.id, staging };
+}
+
+function bundleFrom(staging: string): { bundle: ChatBundle; dir: string } {
+  const chatsDir = nodePath.join(staging, "chats");
+  const segment = nodeFs.readdirSync(chatsDir)[0];
+  const dir = nodePath.join(chatsDir, segment);
+  return {
+    bundle: JSON.parse(nodeFs.readFileSync(nodePath.join(dir, "chat.json"), "utf-8")) as ChatBundle,
+    dir,
+  };
+}
+
+/** Wipe every trace of the chat, as a fresh target instance would look. */
+function wipeChat(): void {
+  nodeFs.rmSync(resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID), { force: true });
+  deleteChats([SESSION_KEY]);
+}
+
+describe("chat export and import", () => {
+  it("seeds through the restore seam: transcript at the canon path, runtime row, catalogue row, project", async () => {
+    const transcript = resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID);
+    expect(nodeFs.existsSync(transcript)).toBe(true);
+
+    const header = JSON.parse(nodeFs.readFileSync(transcript, "utf-8").split("\n")[0]) as Record<string, unknown>;
+    expect(header.id).toBe(SOURCE_SESSION_ID);
+    expect(header.cwd).toBe(workspaceRoot);
+    expect(header.easySessionVersion).toBe(1);
+
+    const runtime = SessionStore.get(sessionStorePathForAgent(AGENT_ID), SESSION_KEY);
+    expect(runtime?.sessionId).toBe(SOURCE_SESSION_ID);
+    expect(runtime?.sessionFile).toBeUndefined();
+
+    const record = getChat(SESSION_KEY);
+    expect(record).toMatchObject({
+      sessionId: SOURCE_SESSION_ID,
+      agentId: AGENT_ID,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Briefing summary",
+      isPinned: true,
+      messageCount: 5,
+    });
+  });
+
+  it("packs the transcript byte for byte, carries the upload, and strips machine and account identity", async () => {
+    const record = await runExport(true);
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const { bundle, dir } = bundleFrom(staging);
+
+    expect(bundle.sessionKey).toBe(SESSION_KEY);
+    expect(bundle.agentId).toBe(AGENT_ID);
+    expect(bundle.projectId).toBe(DEFAULT_PROJECT_ID);
+    expect(bundle.title).toBe("Briefing summary");
+    expect(bundle.transcript.redacted).toBe(false);
+
+    // Body below the header is unchanged.
+    const packed = nodeFs.readFileSync(nodePath.join(dir, "transcript.jsonl"), "utf-8");
+    const source = nodeFs.readFileSync(FIXTURE, "utf-8");
+    expect(packed.split("\n").slice(1).join("\n").trim()).toBe(source.split("\n").slice(1).join("\n").trim());
+
+    // The runtime fields that travel, and the ones that must not.
+    expect(bundle.runtime).toMatchObject({
+      model: "claude-fable-5-1",
+      thinkingLevel: "high",
+      origin: { label: "Web", provider: "web" },
+    });
+    const runtimeJson = JSON.stringify(bundle.runtime);
+    for (const forbidden of [
+      "execHost",
+      "execNode",
+      "authProfileOverride",
+      "lastAccountId",
+      "cliSessionIds",
+      "acp",
+      "accountId",
+      "sessionFile",
+    ]) {
+      expect(runtimeJson, `runtime carries ${forbidden}`).not.toContain(forbidden);
+    }
+
+    // The upload travels with the conversation.
+    expect(bundle.attachments).toHaveLength(1);
+    expect(bundle.attachments?.[0]).toMatchObject({ workspaceId: "workspace-chat", path: "uploads/briefing.txt" });
+    expect(nodeFs.readFileSync(nodePath.join(staging, bundle.attachments![0].archivePath!), "utf-8")).toBe(
+      "the briefing bytes\n",
+    );
+  });
+
+  it("redacts token-shaped strings in the transcript when the export runs without secrets", async () => {
+    const record = await runExport(false);
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const { bundle, dir } = bundleFrom(staging);
+    const packed = nodeFs.readFileSync(nodePath.join(dir, "transcript.jsonl"), "utf-8");
+
+    expect(bundle.transcript.redacted).toBe(true);
+    expect(packed).not.toContain(SECRET_TOKEN);
+    expect(packed).toContain("sk-abc");
+    // Everything else in the conversation survives.
+    expect(packed).toContain("Thanks, that is what I needed.");
+    expect(packed).toContain("<easy-checkpoint>");
+  });
+
+  it("round-trips into a wiped instance: file, rows, project and upload all come back", async () => {
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+
+    wipeChat();
+    nodeFs.rmSync(nodePath.join(workspaceRoot, "uploads", "briefing.txt"), { force: true });
+    expect(getChat(SESSION_KEY)).toBeNull();
+
+    const diff = await previewImport(importId);
+    expect(diff.entities.map((entity) => entity.type)).toContain("chat");
+    expect(diff.entities.find((entity) => entity.type === "chat")?.action).toBe("new");
+
+    // The agent is not in this archive, so the operator maps it to the live
+    // one. That is the ordinary cross-instance case, and the planner refuses
+    // the import until the mapping is made.
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+
+    const restored = getChat(SESSION_KEY);
+    expect(restored).toMatchObject({
+      agentId: AGENT_ID,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Briefing summary",
+      isPinned: true,
+      messageCount: 5,
+    });
+
+    const transcript = resolveSessionTranscriptPath(restored!.sessionId, AGENT_ID);
+    expect(nodeFs.existsSync(transcript)).toBe(true);
+    const lines = nodeFs.readFileSync(transcript, "utf-8").trim().split("\n");
+    const header = JSON.parse(lines[0]) as Record<string, unknown>;
+    expect(header.id).toBe(restored!.sessionId);
+    expect(lines.slice(1).join("\n")).toBe(
+      nodeFs.readFileSync(FIXTURE, "utf-8").trim().split("\n").slice(1).join("\n"),
+    );
+
+    expect(SessionStore.get(sessionStorePathForAgent(AGENT_ID), SESSION_KEY)?.sessionId).toBe(restored!.sessionId);
+    expect(nodeFs.readFileSync(nodePath.join(workspaceRoot, "uploads", "briefing.txt"), "utf-8")).toBe(
+      "the briefing bytes\n",
+    );
+  });
+
+  it("refuses to overwrite a chat that is live here, and keeps it untouched", async () => {
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+    const before = getChat(SESSION_KEY);
+
+    const diff = await previewImport(importId);
+    expect(diff.entities.find((entity) => entity.type === "chat")?.action).toBe("collision");
+
+    await expect(
+      applyImport(importId, {
+        perEntity: { [`chat:${SESSION_KEY}`]: "overwrite" },
+        missingDeps: "abort",
+        entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+      }),
+    ).rejects.toThrow("cannot be overwritten by an import");
+
+    // The live chat is exactly as it was, and its transcript is still there.
+    expect(getChat(SESSION_KEY)).toMatchObject({
+      sessionId: before!.sessionId,
+      title: before!.title,
+      messageCount: before!.messageCount,
+    });
+    expect(nodeFs.existsSync(resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID))).toBe(true);
+  });
+
+  it("skips a colliding chat by default, writing nothing", async () => {
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+
+    await previewImport(importId);
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(result.applied).toBe(0);
+    expect(getChat(SESSION_KEY)?.sessionId).toBe(SOURCE_SESSION_ID);
+  });
+
+  it("undo removes the transcript, the runtime row and the catalogue row", async () => {
+    const secondKey = "agent:main:web:chat-export-undo";
+    const restored = await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: secondKey,
+      sessionId: "99999999-8888-7777-6666-555555555555",
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Undo me",
+    });
+    expect(getChat(secondKey)).not.toBeNull();
+
+    await restored.undo();
+
+    expect(getChat(secondKey)).toBeNull();
+    expect(SessionStore.get(sessionStorePathForAgent(AGENT_ID), secondKey)).toBeUndefined();
+    expect(nodeFs.existsSync(restored.transcriptPath)).toBe(false);
+  });
+
+  it("names the agent and the linked child chats as dependencies", async () => {
+    const childKey = "agent:main:web:chat-export-child";
+    await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: childKey,
+      sessionId: "77777777-6666-5555-4444-333333333333",
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "Subagent run",
+    });
+    await SessionStore.update(sessionStorePathForAgent(AGENT_ID), SESSION_KEY, async () => ({
+      childSessionKeys: [childKey],
+    }));
+
+    const deps = await chatPacker.deps(SESSION_KEY);
+    expect(deps).toContain(`agent:${AGENT_ID}`);
+    expect(deps).toContain(`chat:${childKey}`);
+  });
+
+  it("refuses a chat outside the selected project scope", async () => {
+    await expect(
+      Promise.resolve().then(() => chatPacker.list([SESSION_KEY], { projectIds: ["some-other-project"] })),
+    ).rejects.toThrow("outside the selected project scope");
+  });
+
+  it("rewrites the agent segment of a session key and leaves other keys alone", () => {
+    expect(rewriteSessionKeyAgent("agent:main:web:abc", "research")).toBe("agent:research:web:abc");
+    expect(rewriteSessionKeyAgent("subagent:xyz", "research")).toBe("subagent:xyz");
+  });
+
+  it("keeps no runtime field that was not allow-listed", () => {
+    const portable = portableChatRuntime({
+      sessionId: "s",
+      updatedAt: 1,
+      model: "claude-opus-5",
+      execHost: "mai",
+      loadedTools: ["one"],
+      skillsSnapshot: { anything: true },
+    } as never);
+    expect(portable).toEqual({ model: "claude-opus-5" });
+  });
+});

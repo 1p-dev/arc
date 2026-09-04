@@ -14,12 +14,14 @@
 //   pack-entities.ts   jobs, Workspaces, agents
 //   pack-flows.ts      flows and flow providers
 //   pack-knowledge.ts  Memory Spaces, contact lists, scheduled tasks
+//   pack-chats.ts      chats: transcript, session rows, uploads
 //
 // The siblings export everything at top level. What is INTERNAL to this domain
 // is internal by absence from the re-export list below, which is pinned name
 // by name in export-surface.test.ts.
 
 import type { EntityType } from "./manifest.js";
+import { chatPacker } from "./pack-chats.js";
 import { agentPacker, jobPacker, workspacePacker } from "./pack-entities.js";
 import { flowPacker, flowProviderPacker } from "./pack-flows.js";
 import { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
@@ -55,6 +57,8 @@ export {
   splitFlowId,
 } from "./pack-flows.js";
 export { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
+export { CHAT_BUNDLE_VERSION, chatPacker, portableChatRuntime } from "./pack-chats.js";
+export type { ChatBundle, ChatBundleAttachment } from "./pack-chats.js";
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -72,7 +76,7 @@ const packers: Record<EntityType, EntityPacker | null> = {
   memorySystem: memorySystemPacker,
   scheduledTask: scheduledTaskPacker,
   contactList: contactListPacker,
-  chat: null,
+  chat: chatPacker,
   projects: null,
 };
 

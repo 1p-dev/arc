@@ -16,11 +16,13 @@
 //   apply-entities.ts   jobs, Workspaces, agents
 //   apply-flows.ts      flows and flow providers
 //   apply-knowledge.ts  Memory Spaces, contact lists, scheduled tasks
+//   apply-chats.ts      chats: transcript, session rows, uploads
 //
 // The siblings export everything at top level. What is INTERNAL to this domain
 // is internal by absence from the re-export list below, which is pinned name
 // by name in export-surface.test.ts.
 
+import { chatApplier } from "./apply-chats.js";
 import { agentApplier, jobApplier, workspaceApplier } from "./apply-entities.js";
 import { flowApplier, flowProviderApplier } from "./apply-flows.js";
 import { contactListApplier, memorySystemApplier, scheduledTaskApplier } from "./apply-knowledge.js";
@@ -43,6 +45,7 @@ export {
 export { agentApplier, jobApplier, workspaceApplier } from "./apply-entities.js";
 export { flowApplier, flowProviderApplier } from "./apply-flows.js";
 export { contactListApplier, memorySystemApplier, scheduledTaskApplier } from "./apply-knowledge.js";
+export { chatApplier, rewriteSessionKeyAgent } from "./apply-chats.js";
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -60,7 +63,7 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   memorySystem: memorySystemApplier,
   scheduledTask: scheduledTaskApplier,
   contactList: contactListApplier,
-  chat: null,
+  chat: chatApplier,
   projects: null,
 };
 

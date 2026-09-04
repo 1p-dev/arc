@@ -33,6 +33,7 @@ const APPLY_SURFACE = [
   "agentApplier",
   "backupSkillApplyRoot",
   "backupSystemNoteApplyRoots",
+  "chatApplier",
   "clearBackupApplyRootOverridesForTests",
   "configureSkillApplyRoot",
   "configureSystemNoteApplyRoots",
@@ -44,6 +45,7 @@ const APPLY_SURFACE = [
   "jobApplier",
   "memorySystemApplier",
   "projectSkillApplier",
+  "rewriteSessionKeyAgent",
   "scheduledTaskApplier",
   "skillApplier",
   "systemNoteApplier",
@@ -51,11 +53,13 @@ const APPLY_SURFACE = [
 ];
 
 const PACK_SURFACE = [
+  "CHAT_BUNDLE_VERSION",
   "EmptyEntityError",
   "agentPacker",
   "assertPortableFlowSourceRoot",
   "backupSkillRoots",
   "backupSystemSkillRoots",
+  "chatPacker",
   "clearBackupSkillRootOverridesForTests",
   "configureSkillRoots",
   "configureSystemSkillRoots",
@@ -68,6 +72,7 @@ const PACK_SURFACE = [
   "jobPacker",
   "listEntityCandidates",
   "memorySystemPacker",
+  "portableChatRuntime",
   "projectSkillArchiveBase",
   "projectSkillPacker",
   "scheduledTaskPacker",
@@ -121,6 +126,7 @@ describe("the backup modules' export surfaces are fixed across the splits", () =
       "memorySystem",
       "scheduledTask",
       "contactList",
+      "chat",
     ] as const) {
       expect(pack.hasPacker(type), `packer for ${type}`).toBe(true);
       expect(apply.hasApplier(type), `applier for ${type}`).toBe(true);

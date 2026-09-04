@@ -6,7 +6,7 @@
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
-import { getApplier, hasApplier } from "./apply.js";
+import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
 import { readMasterManifest } from "./import-archive.js";
 import { importStagingDir } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
@@ -110,13 +110,23 @@ export function buildPlanForApply(
       const sourceFlow = splitFlowId(entity.id);
       const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim() || sourceFlow.workspaceId;
       targetId = `${targetWorkspaceId}::${sourceFlow.flowName}`;
+    } else if (entity.type === "chat" && !requestedMap[key]) {
+      // A chat's identity carries its agent, so a chat restored onto a mapped
+      // agent needs the matching key. Deriving it here rather than in the
+      // applier keeps `entityIdMap` truthful, which is what the scheduled-task
+      // applier reads to repoint a `session:` target.
+      const sourceAgentId = entity.id.split(":")[1] ?? "";
+      const targetAgentId = requestedMap[`agent:${sourceAgentId}`]?.trim() || sourceAgentId;
+      targetId = rewriteSessionKeyAgent(entity.id, targetAgentId);
     }
     if (!targetId) {
       throw new Error(`target entity id is required: ${key}`);
     }
     if (
       targetId !== entity.id &&
-      !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill"].includes(entity.type)
+      !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill", "chat"].includes(
+        entity.type,
+      )
     ) {
       throw new Error(`copy/reference rewriting is not supported for ${key}`);
     }

@@ -1,0 +1,271 @@
+/**
+ * The sanctioned session-restore seam: put a transcript back, and make the
+ * chat that owns it real in every authority at once.
+ *
+ * Three stores own one chat, and until now only the recovery tools knew how to
+ * write all three in the right order: the transcript JSONL under the canon
+ * agents dir, the runtime row in `sessions.db` through `SessionStore`, and the
+ * catalogue row plus Project membership in `easy.db`. `oc_sessions_adopt` did
+ * it by driving the gateway over the loopback and guessing the row's fields
+ * back out of `sessions.list`, which is why the Backups workbench could never
+ * offer chat import: there was no restore an applier could call.
+ *
+ * This is that function. It is deliberately transport-free (no gateway, no
+ * RPC) so the backup applier and the recovery tool can share one owner of
+ * "put a transcript back", and it returns an undo closure so a failed import
+ * rolls the chat back out again.
+ *
+ * Invariants it keeps, from the chat-history recovery rules:
+ *   - the transcript header's `id` always equals the file's generation id;
+ *   - a generation is never written over an existing transcript file (a taken
+ *     slot mints a fresh id instead, so no live chat can be clobbered);
+ *   - the runtime row is deleted on undo only while it still holds the
+ *     generation we wrote, so a chat that moved on afterwards is left alone.
+ */
+
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { dirname } from "node:path";
+import { createInterface } from "node:readline";
+import { sessionIndexSetProjectIds } from "../chat-catalog/session-index.js";
+import { deleteChats, importChats } from "../chat-catalog/store.js";
+import type { ChatImportEntry } from "../chat-catalog/types.js";
+import { loadConfig } from "../config/config.js";
+import { resolveSessionTranscriptPath, resolveStorePath } from "../config/sessions/paths.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import type { SessionTranscriptHeader } from "../config/sessions/transcript-header.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+
+export type ChatTranscriptCopyResult = {
+  /** Generation id the restored file actually carries. */
+  sessionId: string;
+  transcriptPath: string;
+  entryLines: number;
+};
+
+export type RestoreChatSessionInput = {
+  agentId: string;
+  sessionKey: string;
+  /** Generation id from the archive. Kept when its file slot is free. */
+  sessionId: string;
+  sourceTranscriptPath: string;
+  /** Portable runtime fields. Paths, accounts and harness identity never appear here. */
+  runtime?: Partial<SessionEntry>;
+  /** Catalogue row, minus the identity fields this function owns. */
+  catalogue?: Partial<Omit<ChatImportEntry, "sessionKey" | "sessionId" | "agentId">>;
+  projectId: string;
+  title?: string | null;
+  titleSource?: "user" | "auto" | "derived" | "system";
+  /** Working directory stamped into the restored header. */
+  cwd?: string;
+  /** Parent session key for the header, already mapped to a target key. */
+  parentSession?: string | null;
+  /** Rewrite each transcript line (used to remap attachment workspace ids). */
+  transformLine?: (line: string) => string;
+  /** Override the session store path. Tests and non-default stores only. */
+  storePath?: string;
+};
+
+export type RestoreChatSessionResult = {
+  sessionKey: string;
+  /** The generation actually written, which differs from the input when minted. */
+  sessionId: string;
+  transcriptPath: string;
+  entryLines: number;
+  /** True when the archive's generation id was already taken here. */
+  mintedNewSessionId: boolean;
+  undo: () => Promise<void>;
+};
+
+export function sessionStorePathForAgent(agentId: string): string {
+  return resolveStorePath(loadConfig().session?.store, { agentId });
+}
+
+/**
+ * Copy a transcript to `targetPath`, rewriting only its header line.
+ *
+ * Streamed line by line: a transcript can be hundreds of megabytes, and no
+ * caller may materialise one. Every line below the header is passed through
+ * byte for byte unless `transformLine` rewrites it.
+ */
+export async function copyTranscriptWithHeader(params: {
+  sourcePath: string;
+  targetPath: string;
+  sessionId: string;
+  cwd?: string;
+  parentSession?: string | null;
+  transformLine?: (line: string) => string;
+}): Promise<number> {
+  await mkdir(dirname(params.targetPath), { recursive: true });
+  const input = createReadStream(params.sourcePath, { encoding: "utf-8" });
+  const output = createWriteStream(params.targetPath, { encoding: "utf-8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+
+  let headerSeen = false;
+  let lines = 0;
+  const write = async (text: string): Promise<void> => {
+    if (!output.write(text)) {
+      await once(output, "drain");
+    }
+  };
+
+  try {
+    for await (const line of reader) {
+      if (!line.trim()) {
+        continue;
+      }
+      if (!headerSeen) {
+        headerSeen = true;
+        await write(`${JSON.stringify(rewriteHeaderLine(line, params))}\n`);
+        continue;
+      }
+      lines += 1;
+      await write(`${params.transformLine ? params.transformLine(line) : line}\n`);
+    }
+  } finally {
+    reader.close();
+    output.end();
+    await once(output, "close");
+  }
+
+  if (!headerSeen) {
+    throw new Error("transcript has no session header line");
+  }
+  return lines;
+}
+
+function rewriteHeaderLine(
+  line: string,
+  params: { sessionId: string; cwd?: string; parentSession?: string | null },
+): SessionTranscriptHeader {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    throw new Error("transcript header line is not JSON");
+  }
+  if (parsed.type !== "session") {
+    throw new Error(`transcript does not start with a session header: type=${String(parsed.type)}`);
+  }
+  const header: Record<string, unknown> = { ...parsed };
+  header.id = params.sessionId;
+  header.cwd = params.cwd ?? process.cwd();
+  if (params.parentSession) {
+    header.parentSession = params.parentSession;
+  } else {
+    delete header.parentSession;
+  }
+  return header as unknown as SessionTranscriptHeader;
+}
+
+/**
+ * Restore one chat into this instance: transcript, runtime row, title,
+ * catalogue row and Project membership, in that order.
+ *
+ * The Project stamp goes through `sessionIndexSetProjectIds` rather than
+ * `assignInitialSessionProject` or `changeSessionProject`. The first refuses a
+ * chat that has already produced messages, which every restored chat has; the
+ * second appends a "this chat moved project" notice to the transcript, which
+ * would edit the conversation we are restoring. A restore is neither of those
+ * events, so it writes the membership primitive both of them use.
+ */
+export async function restoreChatSession(input: RestoreChatSessionInput): Promise<RestoreChatSessionResult> {
+  const agentId = input.agentId.trim();
+  const sessionKey = input.sessionKey.trim();
+  if (!agentId) {
+    throw new Error("restore_agent_id_required");
+  }
+  if (!sessionKey) {
+    throw new Error("restore_session_key_required");
+  }
+  if (!existsSync(input.sourceTranscriptPath)) {
+    throw new Error(`restore source transcript not found: ${input.sourceTranscriptPath}`);
+  }
+
+  // A taken generation slot is never written over: mint a fresh id and stamp
+  // it into the header, so the file and its header agree and no live chat's
+  // transcript can be replaced by an import.
+  let sessionId = input.sessionId.trim();
+  let transcriptPath = resolveSessionTranscriptPath(sessionId, agentId);
+  let mintedNewSessionId = false;
+  if (existsSync(transcriptPath)) {
+    sessionId = randomUUID();
+    transcriptPath = resolveSessionTranscriptPath(sessionId, agentId);
+    mintedNewSessionId = true;
+  }
+
+  const entryLines = await copyTranscriptWithHeader({
+    sourcePath: input.sourceTranscriptPath,
+    targetPath: transcriptPath,
+    sessionId,
+    cwd: input.cwd,
+    parentSession: input.parentSession,
+    transformLine: input.transformLine,
+  });
+
+  const storePath = input.storePath ?? sessionStorePathForAgent(agentId);
+  const now = Date.now();
+  const entry: SessionEntry = {
+    ...(input.runtime ?? {}),
+    sessionId,
+    updatedAt: now,
+  };
+  // The resolver derives the transcript path from sessionId. A stored
+  // sessionFile is the single most common drift vector, so it never survives
+  // a restore even if the archive carried one.
+  delete entry.sessionFile;
+  await SessionStore.upsert(storePath, sessionKey, entry);
+
+  if (input.title !== undefined) {
+    await SessionStore.setTitle(storePath, sessionKey, input.title, input.titleSource ?? "system", {
+      publish: false,
+    });
+  }
+
+  // Membership first, then the catalogue row: `importChats` mirrors whatever
+  // `session_projects` says, so stamping afterwards would leave the row's
+  // mirror on Default until the next reconcile.
+  sessionIndexSetProjectIds([sessionKey], input.projectId);
+
+  const timestamp = new Date(now).toISOString();
+  importChats([
+    {
+      ...(input.catalogue ?? {}),
+      sessionKey,
+      sessionId,
+      agentId,
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.titleSource ? { titleSource: input.titleSource } : {}),
+      createdAt: input.catalogue?.createdAt ?? timestamp,
+      updatedAt: input.catalogue?.updatedAt ?? timestamp,
+    },
+  ]);
+
+  // The sidebar, the search indexer and the history index all learn about a
+  // chat from this event; without it a restored chat exists but is invisible.
+  emitSessionIndexUpdated(sessionKey, {
+    action: "adopt",
+    agentId,
+    sessionId,
+    messageCount: input.catalogue?.messageCount ?? entryLines,
+  });
+
+  return {
+    sessionKey,
+    sessionId,
+    transcriptPath,
+    entryLines,
+    mintedNewSessionId,
+    undo: async () => {
+      await rm(transcriptPath, { force: true });
+      // Only while the row still holds the generation we wrote: a chat that
+      // has since been repointed elsewhere is not ours to delete.
+      await SessionStore.deleteIfSessionId(storePath, sessionKey, sessionId);
+      deleteChats([sessionKey]);
+      emitSessionIndexUpdated(sessionKey, { action: "delete", agentId, sessionId });
+    },
+  };
+}

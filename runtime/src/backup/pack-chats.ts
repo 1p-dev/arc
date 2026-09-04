@@ -1,0 +1,484 @@
+// The chat packer: a conversation as a portable entity.
+//
+// A chat is not one record. Its messages are a JSONL transcript under the
+// canon agents dir, its runtime state is a `sessions.db` row, its catalogue
+// row and Project membership are in `easy.db`, and its uploads are files in a
+// workspace. This packer writes all four into one entity, and refuses to put
+// anything machine-specific into the archive: absolute paths, provider account
+// ids, channel delivery authority and foreign coding-harness session identity
+// are stripped rather than redacted, because they mean nothing on the target.
+//
+// The transcript is streamed, never materialised. It is copied byte for byte
+// unless the export is running without secrets, in which case each line goes
+// through the same token redaction the logs use.
+
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import {
+  closeSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
+import { getChat, listChats } from "../chat-catalog/store.js";
+import type { ChatRecord } from "../chat-catalog/types.js";
+import { resolveSessionTranscriptPath } from "../config/sessions/paths.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { redactSensitiveText } from "../logging/redact.js";
+import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../sessions/chat-attachment-files.js";
+import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
+import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
+import { sessionStorePathForAgent } from "../sessions/session-restore.js";
+import { depId } from "./manifest.js";
+import { flowArchiveSegment } from "./pack-flows.js";
+import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
+import { redactSecrets } from "./redact.js";
+import { sha256Buffer } from "./zip-stream.js";
+
+/** Chats belonging to these agents are never portable. */
+const NON_PORTABLE_AGENT_IDS = new Set([PASSTHROUGH_AGENT_ID, ENGRAM_AGENT_ID]);
+
+/** Bundle format version, independent of the archive schema version. */
+export const CHAT_BUNDLE_VERSION = 1;
+
+export type ChatBundleAttachment = ChatAttachmentManifestRef & {
+  /** Where the bytes live in the archive. Absent when the file was not found. */
+  archivePath?: string;
+  missing?: boolean;
+};
+
+export type ChatBundle = {
+  bundleVersion: number;
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  /** Source Project id. Mapped through the import plan on restore. */
+  projectId: string;
+  title: string | null;
+  titleSource: ChatRecord["titleSource"];
+  /** Header fields preserved from the source transcript. */
+  header: {
+    version?: number;
+    easySessionVersion?: number;
+    timestamp?: string;
+  };
+  /** Catalogue row, minus identity and membership. */
+  catalogue: Record<string, unknown>;
+  /** Portable runtime fields, allow-listed. */
+  runtime: Record<string, unknown>;
+  links: {
+    parentSessionKey: string | null;
+    childSessionKeys: string[];
+    handoffFromSessionKey: string | null;
+  };
+  attachments: ChatBundleAttachment[];
+  transcript: {
+    path: string;
+    entryLines: number;
+    bytes: number;
+    /** True when each line was passed through token redaction. */
+    redacted: boolean;
+  };
+};
+
+/**
+ * The runtime fields that travel, by name.
+ *
+ * An allow-list, not a deny-list: `SessionEntry` gains fields regularly, and a
+ * deny-list silently exports the next one. Anything absent here is either
+ * machine-specific (paths, exec hosts), account authority (channel accounts,
+ * auth profiles), foreign harness identity (ACP, CLI session ids) or
+ * per-process state that means nothing after a move.
+ */
+const PORTABLE_RUNTIME_KEYS = [
+  "easySessionVersion",
+  "chatType",
+  "thinkingLevel",
+  "fastMode",
+  "verboseLevel",
+  "reasoningLevel",
+  "elevatedLevel",
+  "ttsAuto",
+  "responseUsage",
+  "execSecurity",
+  "execAsk",
+  "providerOverride",
+  "modelOverride",
+  "modelInitiatedBy",
+  "model",
+  "modelProvider",
+  "usageModel",
+  "usageModelProvider",
+  "queueMode",
+  "queueDebounceMs",
+  "queueCap",
+  "queueDrop",
+  "groupActivation",
+  "sendPolicy",
+  "inputTokens",
+  "outputTokens",
+  "totalTokens",
+  "totalTokensFresh",
+  "lastCallOutputTokens",
+  "estimatedCostUsd",
+  "cacheRead",
+  "cacheWrite",
+  "contextTokens",
+  "compactionCount",
+  "label",
+  "displayName",
+  "subject",
+  "todos",
+  "spawnDepth",
+  "subagentRole",
+  "subagentControlScope",
+  "subagentRoutingScope",
+  "forkedFromParent",
+  "startedAt",
+  "endedAt",
+  "runtimeMs",
+  "status",
+  "systemSent",
+] as const satisfies readonly (keyof SessionEntry)[];
+
+/** Origin fields that are user-visible conversation metadata, not authority. */
+const PORTABLE_ORIGIN_KEYS = ["label", "provider", "surface", "chatType", "from", "to"] as const;
+
+export function portableChatRuntime(entry: SessionEntry | undefined): Record<string, unknown> {
+  if (!entry) {
+    return {};
+  }
+  const source = entry as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of PORTABLE_RUNTIME_KEYS) {
+    const value = source[key];
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  if (entry.origin && typeof entry.origin === "object") {
+    const origin: Record<string, unknown> = {};
+    const sourceOrigin = entry.origin as unknown as Record<string, unknown>;
+    for (const key of PORTABLE_ORIGIN_KEYS) {
+      if (sourceOrigin[key] !== undefined) {
+        origin[key] = sourceOrigin[key];
+      }
+    }
+    if (Object.keys(origin).length > 0) {
+      out.origin = origin;
+    }
+  }
+  return out;
+}
+
+export function portableChatCatalogue(record: ChatRecord): Record<string, unknown> {
+  const {
+    sessionKey: _sessionKey,
+    sessionId: _sessionId,
+    agentId: _agentId,
+    projectId: _projectId,
+    title: _title,
+    titleSource: _titleSource,
+    titleSetByUser: _titleSetByUser,
+    titleSetByAuto: _titleSetByAuto,
+    deletedAt: _deletedAt,
+    ...portable
+  } = record;
+  return portable as unknown as Record<string, unknown>;
+}
+
+function chatAgentId(record: ChatRecord): string {
+  return record.agentId.trim();
+}
+
+function isPortableChat(record: ChatRecord): boolean {
+  return Boolean(record.sessionId.trim()) && !NON_PORTABLE_AGENT_IDS.has(chatAgentId(record));
+}
+
+/** Every active chat in the given Projects, paged (the catalogue caps a page at 500). */
+function listChatsInProjects(projectIds: readonly string[] | undefined): ChatRecord[] {
+  const scopes = projectIds && projectIds.length > 0 ? [...projectIds] : [undefined];
+  const seen = new Set<string>();
+  const out: ChatRecord[] = [];
+  for (const projectId of scopes) {
+    let skip = 0;
+    for (;;) {
+      const page = listChats({ ...(projectId ? { projectId } : {}), limit: 500, skip });
+      for (const record of page) {
+        if (seen.has(record.sessionKey) || !isPortableChat(record)) {
+          continue;
+        }
+        seen.add(record.sessionKey);
+        out.push(record);
+      }
+      if (page.length < 500) {
+        break;
+      }
+      skip += page.length;
+    }
+  }
+  return out;
+}
+
+function chatDisplayName(record: ChatRecord): string {
+  return record.title?.trim() || record.firstText?.trim()?.slice(0, 80) || record.sessionKey;
+}
+
+/**
+ * Chats are not project-graph members (their membership lives in
+ * `session_projects`, not `project_links`), so the shared scope validator
+ * cannot filter an explicit id list for them. This packer therefore enforces
+ * the export scope itself: a crafted request naming a chat outside the scope
+ * is refused rather than quietly widening the archive.
+ */
+function assertChatInScope(record: ChatRecord, projectIds: readonly string[] | undefined): void {
+  if (!projectIds || projectIds.length === 0) {
+    return;
+  }
+  if (!projectIds.includes(record.projectId)) {
+    throw new Error(`backup: chat '${record.sessionKey}' is outside the selected project scope`);
+  }
+}
+
+type TranscriptScan = {
+  entryLines: number;
+  attachments: ChatAttachmentManifestRef[];
+};
+
+/**
+ * One streaming pass over the transcript: collect the attachment references
+ * every user message carries, and (when redacting) write the redacted copy
+ * that will be appended to the archive.
+ */
+async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: string }): Promise<TranscriptScan> {
+  const input = createReadStream(params.sourcePath, { encoding: "utf-8" });
+  const reader = createInterface({ input, crlfDelay: Infinity });
+  const output = params.redactedCopyPath ? createWriteStream(params.redactedCopyPath, { encoding: "utf-8" }) : null;
+  const attachments: ChatAttachmentManifestRef[] = [];
+  const seen = new Set<string>();
+  let entryLines = 0;
+
+  const write = async (text: string): Promise<void> => {
+    if (output && !output.write(text)) {
+      await once(output, "drain");
+    }
+  };
+
+  try {
+    for await (const line of reader) {
+      if (!line.trim()) {
+        continue;
+      }
+      entryLines += 1;
+      for (const ref of attachmentRefsInLine(line)) {
+        const key = `${ref.workspaceId}:${ref.path}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          attachments.push(ref);
+        }
+      }
+      if (output) {
+        await write(`${redactSensitiveText(line, { mode: "tools" })}\n`);
+      }
+    }
+  } finally {
+    reader.close();
+    if (output) {
+      output.end();
+      await once(output, "close");
+    }
+  }
+  return { entryLines, attachments };
+}
+
+/** Pull attachment manifest refs out of one transcript line's message text. */
+export function attachmentRefsInLine(line: string): ChatAttachmentManifestRef[] {
+  if (!line.includes("<chat-attachments>")) {
+    return [];
+  }
+  let parsed: { message?: { content?: unknown } };
+  try {
+    parsed = JSON.parse(line) as { message?: { content?: unknown } };
+  } catch {
+    return [];
+  }
+  const content = parsed.message?.content;
+  const text = typeof content === "string" ? content : JSON.stringify(content ?? "");
+  return extractAttachmentManifestFromText(text).attachments;
+}
+
+function backupTempDir(): string {
+  const dir = join(dataDir(), "backups", "tmp");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export const chatPacker: EntityPacker = {
+  type: "chat",
+  list(selection, context) {
+    const projectIds = context?.projectIds;
+    if (selection === "all") {
+      return listChatsInProjects(projectIds).map((record) => ({
+        id: record.sessionKey,
+        name: chatDisplayName(record),
+      }));
+    }
+    return selection.map((sessionKey) => {
+      const record = getChat(sessionKey);
+      if (!record) {
+        return { id: sessionKey, name: sessionKey };
+      }
+      assertChatInScope(record, projectIds);
+      return { id: sessionKey, name: chatDisplayName(record) };
+    });
+  },
+  deps(id) {
+    const record = getChat(id);
+    if (!record) {
+      return [];
+    }
+    const deps = new Set<string>([depId("agent", chatAgentId(record))]);
+    // A chat travels with the subagent runs linked to it, the way Trash moves
+    // the tree: a restored parent whose children are absent shows tool calls
+    // into conversations that do not exist.
+    const runtime = SessionStore.get(sessionStorePathForAgent(chatAgentId(record)), id);
+    for (const childKey of runtime?.childSessionKeys ?? []) {
+      const child = getChat(childKey);
+      if (child && isPortableChat(child)) {
+        deps.add(depId("chat", childKey));
+      }
+    }
+    return [...deps];
+  },
+  async pack(id, ctx) {
+    const record = getChat(id);
+    if (!record) {
+      throw new Error(`chat not found: ${id}`);
+    }
+    assertChatInScope(record, ctx.projectIds);
+    const agentId = chatAgentId(record);
+    if (NON_PORTABLE_AGENT_IDS.has(agentId)) {
+      throw new Error(`chat '${id}' belongs to a system agent and is not portable`);
+    }
+
+    const transcriptPath = resolveSessionTranscriptPath(record.sessionId, agentId);
+    if (!existsSync(transcriptPath)) {
+      // Nothing failed: the conversation's messages are simply not on disk any
+      // more. The export records it and moves on rather than refusing.
+      throw new EmptyEntityError("chat", id, `chat transcript is absent: ${record.sessionId}`);
+    }
+
+    const segment = flowArchiveSegment(id);
+    const archiveTranscriptPath = `chats/${segment}/transcript.jsonl`;
+    const redact = !ctx.includeSecrets;
+    const tempPath = redact ? join(backupTempDir(), `${segment}.${randomUUID().slice(0, 8)}.jsonl`) : undefined;
+
+    let scan: TranscriptScan;
+    try {
+      scan = await scanTranscript({ sourcePath: transcriptPath, redactedCopyPath: tempPath });
+
+      const packedFrom = tempPath ?? transcriptPath;
+      const transcriptBytes = statSync(packedFrom).size;
+      await ctx.writer.appendFile(packedFrom, archiveTranscriptPath);
+
+      const attachments: ChatBundleAttachment[] = [];
+      for (const ref of scan.attachments) {
+        const absolute = await resolveChatAttachmentPath(ref);
+        if (!absolute || !existsSync(absolute)) {
+          attachments.push({ ...ref, missing: true });
+          continue;
+        }
+        const archivePath = chatAttachmentArchivePath(segment, ref);
+        await ctx.writer.appendFile(absolute, archivePath);
+        attachments.push({ ...ref, archivePath });
+      }
+
+      const runtime = SessionStore.get(sessionStorePathForAgent(agentId), id);
+      const header = readTranscriptHeaderFields(transcriptPath);
+      const bundle: ChatBundle = {
+        bundleVersion: CHAT_BUNDLE_VERSION,
+        sessionKey: id,
+        sessionId: record.sessionId,
+        agentId,
+        projectId: record.projectId,
+        title: record.title,
+        titleSource: record.titleSource,
+        header,
+        catalogue: portableChatCatalogue(record),
+        runtime: portableChatRuntime(runtime),
+        links: {
+          parentSessionKey: runtime?.parentSessionKey ?? runtime?.spawnedBy ?? null,
+          childSessionKeys: [...(runtime?.childSessionKeys ?? [])],
+          handoffFromSessionKey: record.handoffFromSessionKey,
+        },
+        attachments,
+        transcript: {
+          path: archiveTranscriptPath,
+          entryLines: scan.entryLines,
+          bytes: transcriptBytes,
+          redacted: redact,
+        },
+      };
+
+      // Nothing secret-named lives on a chat row today. The pass runs anyway so
+      // a field added later cannot leak into an archive by omission.
+      const payload = ctx.includeSecrets ? bundle : redactSecrets(bundle);
+      const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
+      const path = `chats/${segment}/chat.json`;
+      await ctx.writer.append(path, buf);
+
+      return {
+        type: "chat",
+        id,
+        name: chatDisplayName(record),
+        path,
+        sha256: sha256Buffer(buf),
+        bytes: buf.length,
+        deps: await this.deps(id, { projectIds: ctx.projectIds }),
+        partNumber: ctx.writer.openPartNumber,
+        logicalKey: id,
+      };
+    } finally {
+      if (tempPath) {
+        rmSync(tempPath, { force: true });
+      }
+    }
+  },
+};
+
+/**
+ * Read the header fields worth preserving, reading only the first block of the
+ * file. A transcript can be hundreds of megabytes and its header is the first
+ * line, so this never opens the whole thing.
+ */
+function readTranscriptHeaderFields(transcriptPath: string): ChatBundle["header"] {
+  let handle: number | undefined;
+  try {
+    handle = openSync(transcriptPath, "r");
+    const buffer = Buffer.allocUnsafe(8192);
+    const read = readSync(handle, buffer, 0, buffer.length, 0);
+    const firstLine = buffer.subarray(0, read).toString("utf-8").split("\n", 1)[0];
+    const parsed = JSON.parse(firstLine) as Record<string, unknown>;
+    return {
+      ...(typeof parsed.version === "number" ? { version: parsed.version } : {}),
+      ...(typeof parsed.easySessionVersion === "number" ? { easySessionVersion: parsed.easySessionVersion } : {}),
+      ...(typeof parsed.timestamp === "string" ? { timestamp: parsed.timestamp } : {}),
+    };
+  } catch {
+    return {};
+  } finally {
+    if (handle !== undefined) {
+      closeSync(handle);
+    }
+  }
+}
