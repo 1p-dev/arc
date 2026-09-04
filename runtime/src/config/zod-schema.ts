@@ -368,6 +368,14 @@ export const EasySchema = z
           })
           .strict()
           .optional(),
+        watchdog: z
+          .object({
+            enabled: z.boolean().optional(),
+            actionBudgetMs: z.number().int().positive().optional(),
+            memoryCapMb: z.number().int().nonnegative().optional(),
+          })
+          .strict()
+          .optional(),
         profiles: z
           .record(
             z.string().regex(/^[a-z0-9-]+$/, "Profile names must be alphanumeric with hyphens only"),
