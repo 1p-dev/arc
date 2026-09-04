@@ -208,6 +208,9 @@ describe("telephony entry readers", () => {
     ["unanswered", "unanswered"],
     ["provider-refused-hangup", "provider-refused-hangup"],
     ["provider_refused_hangup", "provider-refused-hangup"],
+    ["time-limit", "time-limit"],
+    ["max_duration", "time-limit"],
+    ["provider-ended", "provider-ended"],
   ])("normalises the outcome spelling %s", (raw, expected) => {
     expect(readCallOutcome(raw)).toBe(expected);
   });
@@ -329,6 +332,9 @@ describe("telephone call labels", () => {
     expect(describeCallOutcome("stale-at-boot")).toBe("Ended when the runtime restarted");
     expect(describeCallOutcome("unanswered")).toBe("Not answered");
     expect(describeCallOutcome("provider-refused-hangup")).toBe("Ended here; the provider refused to hang up");
+    expect(describeCallOutcome("time-limit")).toBe("Ended at the time limit");
+    expect(describeCallOutcome("provider-ended")).toBe("Ended by the provider");
+    expect(describeCallOutcome("provider-ended", "silence-timed-out")).toBe("Ended by the provider (silence-timed-out)");
     expect(describeCallOutcome(undefined)).toBeUndefined();
   });
 });
@@ -381,5 +387,23 @@ describe("a telephone call through the message converter", () => {
     expect(out[0].metadata?.custom?.system).toMatchObject({ type: "mode-change", rollupKey: "voice:call-state" });
     expect(out[1].content).toBe("Hello?");
     expect(out[1].metadata?.custom?.caller).toEqual({ number: "+44 7700 900123" });
+  });
+});
+
+describe("the provider's own reason", () => {
+  it("survives from the ended entry into the call record", () => {
+    expect(
+      readTelephonyCallEnd({
+        type: "mode-change",
+        data: { ...PHONE_END_DATA, outcome: "provider-ended", reason: "silence-timed-out" },
+      }),
+    ).toEqual({ callId: "call-1", outcome: "provider-ended", reason: "silence-timed-out" });
+    const index = indexTelephonyCalls(
+      mapRawChatMessages([
+        startedEntry(1, PHONE_START_DATA),
+        endedEntry(2, { ...PHONE_END_DATA, outcome: "provider-ended", reason: "silence-timed-out" }, T0 + 60_000),
+      ]),
+    );
+    expect(index.calls.get("call-1")).toMatchObject({ outcome: "provider-ended", reason: "silence-timed-out" });
   });
 });

@@ -30,7 +30,9 @@ export const CALL_STATE_ROLLUP_KEY = "voice:call-state";
 export type TelephonyCallDirection = "inbound" | "outbound";
 /** The runtime's TELEPHONY_OUTCOME_BY_REASON values plus TELEPHONY_OUTCOME_PROVIDER_REFUSED
  *  (runtime/src/voice/telephony/exit.ts): the last one when we ended the call on our side but
- *  the provider refused the end request, so the line may still be up. */
+ *  the provider refused the end request, so the line may still be up. `time-limit` and
+ *  `provider-ended` are the provider's own ends (outcomeForProviderReason); the ended entry's
+ *  `reason` carries the provider's wording verbatim for the second. */
 export type TelephonyCallOutcome =
   | "caller-hung-up"
   | "agent-hung-up"
@@ -38,7 +40,9 @@ export type TelephonyCallOutcome =
   | "idle"
   | "stale-at-boot"
   | "unanswered"
-  | "provider-refused-hangup";
+  | "provider-refused-hangup"
+  | "time-limit"
+  | "provider-ended";
 
 type SystemEntryLike = { type: string; data?: Record<string, unknown> };
 
@@ -67,6 +71,8 @@ export type TelephonyCallRecord = {
   ended: boolean;
   endedAt?: number;
   outcome?: TelephonyCallOutcome;
+  /** The provider's own end reason, verbatim, when the ended entry carried one. */
+  reason?: string;
 };
 
 export type TelephonyCallIndex = {
@@ -137,12 +143,17 @@ export function readTelephonyCallStart(system: SystemEntryLike): TelephonyCallSt
 /** The ended entry of a telephone call that says so itself (`transport: "telephony"`). */
 export function readTelephonyCallEnd(
   system: SystemEntryLike,
-): { callId: string; outcome?: TelephonyCallOutcome } | undefined {
+): { callId: string; outcome?: TelephonyCallOutcome; reason?: string } | undefined {
   const state = readCallStateEvent(system);
   if (!state || state.event !== "call-ended") return undefined;
   if (cleanString(system.data?.transport) !== TELEPHONY_TRANSPORT) return undefined;
   const outcome = readCallOutcome(system.data?.outcome);
-  return outcome ? { callId: state.callId, outcome } : { callId: state.callId };
+  const reason = cleanString(system.data?.reason);
+  return {
+    callId: state.callId,
+    ...(outcome ? { outcome } : {}),
+    ...(reason ? { reason } : {}),
+  };
 }
 
 /** A caller turn's identity. The number is absent when the provider withheld it. */
@@ -185,6 +196,8 @@ export function readCallOutcome(value: unknown): TelephonyCallOutcome | undefine
   if (key === "provider-refused-hangup" || key === "provider-refused" || key === "refused-hangup") {
     return "provider-refused-hangup";
   }
+  if (key === "time-limit" || key === "max-duration" || key === "duration-exceeded") return "time-limit";
+  if (key === "provider-ended" || key === "provider") return "provider-ended";
   return undefined;
 }
 
@@ -242,15 +255,18 @@ export function indexTelephonyCalls(
         ended: true,
         ...(endedAt === undefined ? {} : { endedAt }),
         ...(end.outcome ? { outcome: end.outcome } : {}),
+        ...(end.reason ? { reason: end.reason } : {}),
       });
       continue;
     }
     const outcome = readCallOutcome(system.data?.outcome);
+    const reason = cleanString(system.data?.reason);
     calls!.set(state.callId, {
       ...existing,
       ended: true,
       ...(endedAt === undefined ? {} : { endedAt }),
       ...(outcome ? { outcome } : {}),
+      ...(reason ? { reason } : {}),
     });
   }
   if (!calls) return EMPTY_TELEPHONY_CALL_INDEX;
@@ -291,8 +307,8 @@ export function formatCallDuration(ms: number): string {
   return hours > 0 ? `${hours}:${two(minutes)}:${two(seconds)}` : `${minutes}:${two(seconds)}`;
 }
 
-/** The ended card's outcome sentence; undefined when the entry carries none. */
-export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined): string | undefined {
+/** The ended card's outcome sentence; undefined when the entry carries none. `reason` is the provider's wording, shown for its own ends. */
+export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined, reason?: string): string | undefined {
   switch (outcome) {
     case "caller-hung-up":
       return "The caller hung up";
@@ -309,6 +325,10 @@ export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined): 
     case "provider-refused-hangup":
       // Never a clean end: our side hung up, the provider would not.
       return "Ended here; the provider refused to hang up";
+    case "time-limit":
+      return "Ended at the time limit";
+    case "provider-ended":
+      return reason ? `Ended by the provider (${reason})` : "Ended by the provider";
     default:
       return undefined;
   }

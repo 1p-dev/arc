@@ -170,6 +170,11 @@ export async function handlePhoneLineWebhook(params: {
     log.info(`phone-line webhook ${params.lineId}: end of call ${end.callId} handed to the waiting exit`);
     return { handled: "ended" };
   }
-  await deps.endTelephonyCall({ session, reason: "webhook", askProvider: false });
+  await deps.endTelephonyCall({
+    session,
+    reason: "webhook",
+    askProvider: false,
+    ...(end.reason ? { providerReason: end.reason } : {}),
+  });
   return { handled: "ended" };
 }

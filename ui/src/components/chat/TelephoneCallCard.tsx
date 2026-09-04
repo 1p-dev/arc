@@ -164,7 +164,7 @@ export function TelephoneCallEndedCard({ record }: { record: TelephonyCallRecord
     record.startedAt !== undefined && record.endedAt !== undefined
       ? formatCallDuration(record.endedAt - record.startedAt)
       : null;
-  const outcome = describeCallOutcome(record.outcome);
+  const outcome = describeCallOutcome(record.outcome, record.reason);
   return (
     <div
       role="status"

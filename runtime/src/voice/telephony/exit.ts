@@ -58,8 +58,46 @@ export const PROVIDER_END_CONFIRMATION_MS = 15_000;
 /** What the terminator speaks; the provider ends the call after it. */
 export const TERMINATOR_MESSAGE = "Goodbye.";
 
+/** The provider ended the call at its own time limit. */
+export const TELEPHONY_OUTCOME_TIME_LIMIT = "time-limit";
+/** The provider ended the call for a reason of its own; the ended entry carries it verbatim. */
+export const TELEPHONY_OUTCOME_PROVIDER_ENDED = "provider-ended";
+
+/**
+ * The outcome for a provider-ended call, from the words in its end reason,
+ * not one vendor's exact strings. Vapi's are the pinned examples:
+ * `customer-ended-call` is the caller; `assistant-said-end-call-phrase`,
+ * `assistant-ended-call` and `assistant-ended-call-after-message-spoken` the
+ * agent; `silence-timed-out` a silence; `exceeded-max-duration` the time
+ * limit. Anything else, and no reason at all, is the provider's own end
+ * (mai, 13:33 on 2026-09-04: a silence timeout was carded as the caller
+ * hanging up, because every webhook exit read as one).
+ */
+export function outcomeForProviderReason(reason: string | undefined): string {
+  // Separators become spaces so "caller_disconnected" and "hung-up" read as words.
+  const words = (reason ?? "").toLowerCase().replace(/[_-]+/g, " ").trim();
+  if (!words) {
+    return TELEPHONY_OUTCOME_PROVIDER_ENDED;
+  }
+  const ended = /\b(ended|end call|hung|hungup|hangup|hang up|disconnected)\b/.test(words);
+  if (/\b(customer|user|caller)\b/.test(words) && ended) {
+    return "caller-hung-up";
+  }
+  if (/\b(assistant|agent)\b/.test(words) && ended) {
+    return "agent-hung-up";
+  }
+  if (/silence/.test(words)) {
+    return "idle";
+  }
+  if (/max duration|duration exceeded|time limit/.test(words)) {
+    return TELEPHONY_OUTCOME_TIME_LIMIT;
+  }
+  return TELEPHONY_OUTCOME_PROVIDER_ENDED;
+}
+
 export const TELEPHONY_OUTCOME_BY_REASON: Record<TelephonyEndReason, string> = {
-  webhook: "caller-hung-up",
+  /** A provider end with no reason to read; `outcomeForProviderReason` decides from the reason when there is one. */
+  webhook: TELEPHONY_OUTCOME_PROVIDER_ENDED,
   hangup: "agent-hung-up",
   operator: "operator-hung-up",
   idle: "idle",
@@ -288,6 +326,8 @@ export async function endTelephonyCall(params: {
   deps?: Partial<TelephonyExitDeps>;
   /** The end-of-call confirmation window; tests shorten it. */
   providerEndWaitMs?: number;
+  /** The provider's own end reason from its event, when the webhook triggered this exit. */
+  providerReason?: string;
 }): Promise<TelephonyExitResult> {
   const deps: TelephonyExitDeps = { ...DEFAULT_DEPS, ...params.deps };
   const { session, reason } = params;
@@ -331,8 +371,14 @@ export async function endTelephonyCall(params: {
   // the phone stayed up on mai after "operator-hung-up" was recorded. A call
   // the provider ended itself, confirmed by its event, is the agent's own
   // hang-up.
-  const outcome = settled?.end === "refused" ? TELEPHONY_OUTCOME_PROVIDER_REFUSED : TELEPHONY_OUTCOME_BY_REASON[reason];
-  deps.recordVoiceCallEnded(ended, { outcome });
+  const outcome =
+    settled?.end === "refused"
+      ? TELEPHONY_OUTCOME_PROVIDER_REFUSED
+      : reason === "webhook"
+        ? outcomeForProviderReason(params.providerReason)
+        : TELEPHONY_OUTCOME_BY_REASON[reason];
+  const providerReason = params.providerReason ?? settled?.reason;
+  deps.recordVoiceCallEnded(ended, { outcome, ...(providerReason ? { providerReason } : {}) });
   log.info(
     `telephone call ${session.callId} ended (${reason}${settled ? `, provider ${settled.end}` : ""}) on ${session.sessionKey}`,
   );

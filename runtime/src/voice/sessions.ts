@@ -683,6 +683,8 @@ export function recordVoiceCallEnded(
   options?: {
     /** Why the call ended, for the card: `caller-hung-up`, `agent-hung-up`, `idle`, ... Absent for the browser's own exits. */
     outcome?: string;
+    /** The provider's own end reason, verbatim, when its end-of-call event carried one (telephony). */
+    providerReason?: string;
   },
 ): void {
   detachSurface(session.sessionKey, "voice", session.callId);
@@ -714,6 +716,7 @@ export function recordVoiceCallEnded(
         callId: session.callId,
         transport: session.transport,
         ...(options?.outcome ? { outcome: options.outcome } : {}),
+        ...(options?.providerReason ? { reason: options.providerReason } : {}),
       },
       idempotencyKey: `voice-end:${session.instanceId}`,
     });

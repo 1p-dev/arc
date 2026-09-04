@@ -117,6 +117,27 @@ describe("handlePhoneLineWebhook", () => {
     expect(endTelephonyCall).toHaveBeenCalledWith({ session: live, reason: "webhook", askProvider: false });
   });
 
+  it("hands the provider's end reason to the exit, so the card can say why the call ended", async () => {
+    const endTelephonyCall = vi.fn(async () => ({ ended: true }));
+    await handlePhoneLineWebhook({
+      line,
+      lineId: "line_1",
+      args: args({
+        headers: {},
+        bodyParsed: {
+          message: { type: "end-of-call-report", endedReason: "silence-timed-out", call: { id: "vapi-1" } },
+        },
+      }),
+      deps: { getVoiceSession: vi.fn(() => live), endTelephonyCall, readSecret: vi.fn(async () => undefined) },
+    });
+    expect(endTelephonyCall).toHaveBeenCalledWith({
+      session: live,
+      reason: "webhook",
+      askProvider: false,
+      providerReason: "silence-timed-out",
+    });
+  });
+
   it("hands an end-of-call event to an exit already waiting for it, and ends nothing itself", async () => {
     // The agent's [hangup] asked the provider to end and was refused; that
     // exit is waiting for this very event (exit.ts) and records the end with

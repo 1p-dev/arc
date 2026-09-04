@@ -332,3 +332,15 @@ describe("browser calls render exactly as before", () => {
     expect(card).not.toHaveAttribute("data-telephone-call");
   });
 });
+
+describe("the provider's own ends on the card", () => {
+  it("says the time limit, and the provider's reason when it ended the call for its own", () => {
+    const timeLimit = { ...PHONE_END, outcome: "time-limit" };
+    renderEnded(indexTelephonyCalls([raw(PHONE_START, T0), raw(timeLimit, T0 + 272_000)]), timeLimit);
+    expect(screen.getByRole("status")).toHaveTextContent("Ended at the time limit");
+    cleanup();
+    const providerEnded = { ...PHONE_END, outcome: "provider-ended", reason: "silence-timed-out" };
+    renderEnded(indexTelephonyCalls([raw(PHONE_START, T0), raw(providerEnded, T0 + 272_000)]), providerEnded);
+    expect(screen.getByRole("status")).toHaveTextContent("Ended by the provider (silence-timed-out)");
+  });
+});

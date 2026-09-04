@@ -4,8 +4,11 @@ import type { PhoneLineControlOutcome } from "./control.js";
 import {
   endTelephonyCall,
   notifyProviderEndedCall,
+  outcomeForProviderReason,
   TELEPHONY_OUTCOME_BY_REASON,
+  TELEPHONY_OUTCOME_PROVIDER_ENDED,
   TELEPHONY_OUTCOME_PROVIDER_REFUSED,
+  TELEPHONY_OUTCOME_TIME_LIMIT,
   TERMINATOR_MESSAGE,
 } from "./exit.js";
 
@@ -179,7 +182,9 @@ describe("ending a telephone call after our own [hangup]: the end protocol", () 
       providerReason: "assistant-said-end-call-phrase",
     });
     expect(posts.map((post) => post.action)).toEqual(["end"]);
-    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+    expect(recorded).toEqual([
+      { outcome: TELEPHONY_OUTCOME_BY_REASON.hangup, providerReason: "assistant-said-end-call-phrase" },
+    ]);
   });
 
   it("retries the end once when no event arrives, and its acceptance ends the call", async () => {
@@ -280,7 +285,9 @@ describe("the end protocol at mai's own timings (call 01a06b6a, 09:56)", () => {
       providerReason: "assistant-said-end-call-phrase",
     });
     expect(posts.map((post) => post.action)).toEqual(["end"]);
-    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+    expect(recorded).toEqual([
+      { outcome: TELEPHONY_OUTCOME_BY_REASON.hangup, providerReason: "assistant-said-end-call-phrase" },
+    ]);
   });
 
   it("the report never arriving: the retry, the terminator, both windows, then the refusal", async () => {
@@ -329,5 +336,57 @@ describe("the end protocol at mai's own timings (call 01a06b6a, 09:56)", () => {
     expect(result).toMatchObject({ ended: true, providerEnd: "confirmed" });
     expect(posts.map((post) => post.action)).toEqual(["end"]);
     expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+});
+
+describe("the outcome of a provider-ended call, from the words of its reason", () => {
+  // mai, 13:33 on 2026-09-04: Vapi ended the call on silence-timed-out and the
+  // card told the operator they had hung up, because every webhook exit read
+  // as caller-hung-up. Vapi's reasons are the pinned examples; the match is on
+  // words, so another provider's wording reads the same way.
+  it.each([
+    ["customer-ended-call", "caller-hung-up"],
+    ["user hung up", "caller-hung-up"],
+    ["caller_disconnected", "caller-hung-up"],
+    ["assistant-said-end-call-phrase", "agent-hung-up"],
+    ["assistant-ended-call", "agent-hung-up"],
+    ["assistant-ended-call-after-message-spoken", "agent-hung-up"],
+    ["silence-timed-out", "idle"],
+    ["exceeded-max-duration", TELEPHONY_OUTCOME_TIME_LIMIT],
+    ["max_duration_reached", TELEPHONY_OUTCOME_TIME_LIMIT],
+    ["pipeline-error-openai-llm-failed", TELEPHONY_OUTCOME_PROVIDER_ENDED],
+    ["customer-did-not-answer", TELEPHONY_OUTCOME_PROVIDER_ENDED],
+    [undefined, TELEPHONY_OUTCOME_PROVIDER_ENDED],
+  ])("reads %s as %s", (reason, outcome) => {
+    expect(outcomeForProviderReason(reason)).toBe(outcome);
+  });
+
+  it("records the mapped outcome and the raw reason on the ended entry of a webhook exit", async () => {
+    const { deps: d, recorded } = deps({ ok: true });
+    await endTelephonyCall({ session: session(), reason: "webhook", providerReason: "silence-timed-out", deps: d });
+    expect(recorded).toEqual([{ outcome: "idle", providerReason: "silence-timed-out" }]);
+    const { deps: d2, recorded: recorded2 } = deps({ ok: true });
+    await endTelephonyCall({
+      session: session(),
+      reason: "webhook",
+      providerReason: "exceeded-max-duration",
+      deps: d2,
+    });
+    expect(recorded2).toEqual([{ outcome: TELEPHONY_OUTCOME_TIME_LIMIT, providerReason: "exceeded-max-duration" }]);
+    const { deps: d3, recorded: recorded3 } = deps({ ok: true });
+    await endTelephonyCall({ session: session(), reason: "webhook", deps: d3 });
+    expect(recorded3).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_ENDED }]);
+  });
+
+  it("keeps the agent's hang-up as the outcome when the provider's event confirmed it, with the reason alongside", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE]);
+    const pending = hangUp(d, 500);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    notifyProviderEndedCall("call-1", { kind: "end-of-call-report", reason: "assistant-said-end-call-phrase" });
+    await pending;
+    expect(posts).toHaveLength(1);
+    expect(recorded).toEqual([
+      { outcome: TELEPHONY_OUTCOME_BY_REASON.hangup, providerReason: "assistant-said-end-call-phrase" },
+    ]);
   });
 });
