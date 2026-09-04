@@ -271,7 +271,11 @@ export const UserPromptCardWrapper = ({
 }) => {
   const { sendMessage } = useChatComposer();
   const gateway = useGateway();
-  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  // A read, so the scope: under All projects it is undefined and the card
+  // takes no project, which is what the vault import expects there. Reading
+  // selectedProjectId here logged a warning on every card rendered under All
+  // projects.
+  const { enabled: projectsEnabled, scopeProjectId } = useProject();
 
   // Parse the tool result if it's a JSON string
   const parsedResult = useMemo(() => {
@@ -304,7 +308,7 @@ export const UserPromptCardWrapper = ({
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
       gatewayHttpToken={gateway.token /* secret-scan-ok */}
       agentId={agentId}
-      projectId={projectsEnabled ? selectedProjectId : undefined}
+      projectId={projectsEnabled ? scopeProjectId : undefined}
     />
   );
 };
