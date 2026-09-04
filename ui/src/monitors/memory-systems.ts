@@ -297,14 +297,29 @@ export async function scanMemorySystems(
 export async function deleteMemorySystem(
   gw: GatewayClient,
   slug: string,
-  opts: { trash?: boolean } = {},
-): Promise<{ ok: boolean; trashed_to: string | null }> {
-  const res = await gw.request("memory_systems.delete", { slug, trash: opts.trash === true });
+  opts: { trash?: boolean; deleteFoldProject?: boolean } = {},
+): Promise<{ ok: boolean; trashed_to: string | null; fold_project_deleted: boolean | null }> {
+  // `delete_fold_project` is always sent, never omitted: the gateway refuses a
+  // delete that leaves the Space's Fold index undecided (operator ruling,
+  // 2026-09-04), and the dialog above has already asked.
+  const res = await gw.request("memory_systems.delete", {
+    slug,
+    trash: opts.trash === true,
+    delete_fold_project: opts.deleteFoldProject === true,
+  });
   if (!res.ok || !res.payload) {
     throw new Error(res.error?.message ?? "memory_systems.delete failed");
   }
-  const payload = res.payload as { ok: boolean; trashed_to?: string | null };
-  return { ok: payload.ok, trashed_to: payload.trashed_to ?? null };
+  const payload = res.payload as {
+    ok: boolean;
+    trashed_to?: string | null;
+    fold_project_deleted?: boolean | null;
+  };
+  return {
+    ok: payload.ok,
+    trashed_to: payload.trashed_to ?? null,
+    fold_project_deleted: payload.fold_project_deleted ?? null,
+  };
 }
 
 export interface TrashedMemorySystem {

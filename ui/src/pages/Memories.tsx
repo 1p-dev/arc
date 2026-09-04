@@ -1859,6 +1859,181 @@ function MemoryDetail({
   );
 }
 
+/**
+ * The Remove dialog for one Memory Space. Its own component because it owns
+ * three answers, not one: unregister, whether the files go to the workspace's
+ * trash, and -- since the operator ruling of 2026-09-04 -- whether the Space's
+ * Fold search index goes with it. The index used to be dropped silently: the
+ * registry row went and the project stayed on the Fold server with nothing
+ * able to reach it. Both extra boxes start unticked, and the gateway refuses a
+ * delete that leaves the Fold question unanswered, so the answer is always the
+ * operator's.
+ */
+export function RemoveSpaceDialog({
+  detail,
+  open,
+  onOpenChange,
+  onDeleted,
+}: {
+  detail: MemorySystemDetail;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDeleted: () => void;
+}) {
+  const gw = useContext(GatewayContext);
+  const foldApi = useFoldApi();
+  const [removeFiles, setRemoveFiles] = useState(false);
+  const [removeFold, setRemoveFold] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [foldMemoryCount, setFoldMemoryCount] = useState<number | null>(null);
+  const bound = Boolean(detail.fold_project);
+  // Through a ref, so the effect below depends on what should reopen the
+  // question -- a different Space, a fresh open -- and NOT on the api object's
+  // identity. An effect that clears the operator's ticks must not be able to
+  // run on an unrelated re-render.
+  const foldApiRef = useRef(foldApi);
+  foldApiRef.current = foldApi;
+
+  // Fresh answers every time it opens: a dialog that remembered last time's
+  // ticks would delete an index on a second Remove nobody meant that way.
+  useEffect(() => {
+    setRemoveFiles(false);
+    setRemoveFold(false);
+    setFoldMemoryCount(null);
+    if (!open || !bound) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const status = await foldApiRef.current.getMemoryStatus(detail.slug);
+        if (!cancelled) setFoldMemoryCount(status.memory_count ?? null);
+      } catch {
+        // The size is a courtesy; the question stands without it.
+        if (!cancelled) setFoldMemoryCount(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, bound, detail.slug]);
+
+  async function confirmRemove() {
+    setRemoving(true);
+    try {
+      const result = await deleteMemorySystem(gw, detail.slug, {
+        trash: removeFiles,
+        deleteFoldProject: removeFold,
+      });
+      const foldNote = result.fold_project_deleted ? " Its search index was deleted too." : "";
+      if (result.trashed_to) {
+        toast.success(`"${detail.slug}" unregistered.`, {
+          description: `Files moved to ${result.trashed_to}. Recoverable until .trash/ is purged.${foldNote}`,
+        });
+      } else {
+        toast.success(`"${detail.slug}" unregistered.`, {
+          description: `Files left in place (${systemRelativeDir(detail)} under the workspace). You can re-register later.${foldNote}`,
+        });
+      }
+      onOpenChange(false);
+      onDeleted();
+    } catch (e) {
+      toast.error((e as Error)?.message ?? "Delete failed");
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const confirmLabel =
+    removeFiles && removeFold
+      ? "Unregister, trash files and delete index"
+      : removeFiles
+        ? "Unregister and trash files"
+        : removeFold
+          ? "Unregister and delete index"
+          : "Unregister";
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!removing) onOpenChange(o); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Remove &quot;{detail.slug}&quot;?</DialogTitle>
+          <DialogDescription>
+            Unregistering drops this memory system from the registry. Agents will stop seeing it in
+            <code className="mx-1 text-foreground/70">context_search</code>and
+            <code className="mx-1 text-foreground/70">save_memory</code>routing. You can re-register it later
+            if the files are still on disk.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-md border bg-muted/40 px-3 py-2.5 mt-1">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <Checkbox
+              checked={removeFiles}
+              onCheckedChange={(v) => setRemoveFiles(v === true)}
+              className="mt-0.5"
+            />
+            <div className="text-sm">
+              <div className="font-medium">Also delete the files</div>
+              <div className="text-muted-foreground text-xs mt-0.5">
+                Move <code className="text-foreground/70">{systemRelativeDir(detail)}</code> into
+                <code className="mx-1 text-foreground/70">.trash/memory-systems/</code>under the workspace.
+                Recoverable until the trash is purged manually — not a permanent delete.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        {bound && (
+          <div className="rounded-md border bg-muted/40 px-3 py-2.5">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={removeFold}
+                onCheckedChange={(v) => setRemoveFold(v === true)}
+                className="mt-0.5"
+              />
+              <div className="text-sm">
+                <div className="font-medium">
+                  Also delete its Fold project
+                  {foldMemoryCount != null && ` (${foldMemoryCount.toLocaleString()} memories)`}?
+                </div>
+                <div className="text-muted-foreground text-xs mt-0.5">
+                  This cannot be undone even if the Space is restored from Trash. Leave it unticked and
+                  the index stays on the Fold server with nothing pointing at it.
+                </div>
+              </div>
+            </label>
+          </div>
+        )}
+
+        {removeFiles && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+            <div className="font-medium">Heads up</div>
+            <div className="text-xs mt-0.5 text-destructive/90">
+              All inbox entries, concept files, events, and contract files (README, READ, WRITE, access.json)
+              under this memory system will move to the workspace&apos;s <code>.trash/</code> folder. Anything an
+              agent saved here that hasn&apos;t been consolidated yet goes with it.
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="ghost" disabled={removing} onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant={removeFiles || removeFold ? "destructive" : "default"}
+            disabled={removing}
+            onClick={confirmRemove}
+          >
+            {removing ? (
+              <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Removing…</>
+            ) : (
+              <><Trash2 className="w-4 h-4 mr-2" /> {confirmLabel}</>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function MemoryDetailContent({
   detail,
   settings,
@@ -1887,8 +2062,6 @@ function MemoryDetailContent({
     "tab",
   );
   const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeFiles, setRemoveFiles] = useState(false);
-  const [removing, setRemoving] = useState(false);
 
   // Contract files (README/READ/WRITE.md) save through the workspace file API,
   // so the Edit buttons need the registered workspace backing this system.
@@ -1936,33 +2109,6 @@ function MemoryDetailContent({
       toast.error((e as Error)?.message ?? "Failed to update title");
     } finally {
       setSavingTitle(false);
-    }
-  }
-
-  function openRemoveDialog() {
-    setRemoveFiles(false);
-    setRemoveOpen(true);
-  }
-
-  async function confirmRemove() {
-    setRemoving(true);
-    try {
-      const result = await deleteMemorySystem(gw, detail.slug, { trash: removeFiles });
-      if (result.trashed_to) {
-        toast.success(`"${detail.slug}" unregistered.`, {
-          description: `Files moved to ${result.trashed_to}. Recoverable until .trash/ is purged.`,
-        });
-      } else {
-        toast.success(`"${detail.slug}" unregistered.`, {
-          description: `Files left in place (${systemRelativeDir(detail)} under the workspace). You can re-register later.`,
-        });
-      }
-      setRemoveOpen(false);
-      onDeleted();
-    } catch (e) {
-      toast.error(e?.message ?? "Delete failed");
-    } finally {
-      setRemoving(false);
     }
   }
 
@@ -2032,73 +2178,18 @@ function MemoryDetailContent({
               </div>
             </div>
           </div>
-          <Button variant="destructive" size="sm" onClick={openRemoveDialog} className="shrink-0 self-start">
+          <Button variant="destructive" size="sm" onClick={() => setRemoveOpen(true)} className="shrink-0 self-start">
             <Trash2 className="w-4 h-4 mr-2" /> Remove
           </Button>
         </div>
       </Card>
 
-      <Dialog open={removeOpen} onOpenChange={(o) => { if (!removing) setRemoveOpen(o); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove "{detail.slug}"?</DialogTitle>
-            <DialogDescription>
-              Unregistering drops this memory system from the registry. Agents will stop seeing it in
-              <code className="mx-1 text-foreground/70">context_search</code>and
-              <code className="mx-1 text-foreground/70">save_memory</code>routing. You can re-register it later
-              if the files are still on disk.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="rounded-md border bg-muted/40 px-3 py-2.5 mt-1">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={removeFiles}
-                onCheckedChange={(v) => setRemoveFiles(v === true)}
-                className="mt-0.5"
-              />
-              <div className="text-sm">
-                <div className="font-medium">Also delete the files</div>
-                <div className="text-muted-foreground text-xs mt-0.5">
-                  Move <code className="text-foreground/70">{systemRelativeDir(detail)}</code> into
-                  <code className="mx-1 text-foreground/70">.trash/memory-systems/</code>under the workspace.
-                  Recoverable until the trash is purged manually — not a permanent delete.
-                </div>
-              </div>
-            </label>
-          </div>
-
-          {removeFiles && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-              <div className="font-medium">Heads up</div>
-              <div className="text-xs mt-0.5 text-destructive/90">
-                All inbox entries, concept files, events, and contract files (README, READ, WRITE, access.json)
-                under this memory system will move to the workspace's <code>.trash/</code> folder. Anything an
-                agent saved here that hasn't been consolidated yet goes with it.
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="ghost" disabled={removing} onClick={() => setRemoveOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant={removeFiles ? "destructive" : "default"}
-              disabled={removing}
-              onClick={confirmRemove}
-            >
-              {removing ? (
-                <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Removing…</>
-              ) : removeFiles ? (
-                <><Trash2 className="w-4 h-4 mr-2" /> Unregister and trash files</>
-              ) : (
-                <><Trash2 className="w-4 h-4 mr-2" /> Unregister</>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RemoveSpaceDialog
+        detail={detail}
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+        onDeleted={onDeleted}
+      />
 
       <Tabs
         value={activeTab}
