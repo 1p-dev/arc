@@ -1323,11 +1323,12 @@ export default function Dashboard() {
                           className="pointer-events-auto text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
                         >
                           Back to agentic
-                          {/* The same footnote mark its counterpart carries:
-                              it points at the composer above, and matching the
-                              superscript keeps both links on one line so
-                              switching does not nudge the text. */}
-                          <span aria-hidden="true" className="ml-0.5 align-super text-[9px]">
+                          {/* No footnote of its own, but its counterpart's
+                              superscript grows that line box and lifts the
+                              baseline. An invisible one of the same size holds
+                              both links on one line, so switching between them
+                              does not nudge the text. */}
+                          <span aria-hidden="true" className="invisible ml-0.5 align-super text-[9px]">
                             *
                           </span>
                         </button>
