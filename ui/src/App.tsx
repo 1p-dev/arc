@@ -62,6 +62,7 @@ const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
 const AdminVoice = lazyWithRetry(() => import("./pages/admin/AdminVoice"));
+const AdminPhoneLines = lazyWithRetry(() => import("./pages/admin/AdminPhoneLines"));
 const AdminSearch = lazyWithRetry(() => import("./pages/admin/AdminSearch"));
 const AdminDevelopmentTesting = lazyWithRetry(() => import("./pages/admin/AdminDevelopmentTesting"));
 const Skills = lazyWithRetry(() => import("./pages/Skills"));
@@ -249,6 +250,7 @@ const App = () => (
                     <Route path="/admin/endpoints" element={<Endpoints />} />
                     <Route path="/admin/api-keys" element={<ApiKeys />} />
                     <Route path="/admin/channels" element={<Messaging />} />
+                    <Route path="/admin/phone-lines" element={<AdminPhoneLines />} />
                     <Route path="/admin/webhooks" element={<Webhooks />} />
                     <Route path="/admin/alerts" element={<Alerts />} />
                     <Route path="/admin/alerts/:tab" element={<Alerts />} />

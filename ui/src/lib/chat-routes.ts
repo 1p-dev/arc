@@ -53,3 +53,13 @@ export function sessionKeyFromChatPath(pathname: string): string | null {
   const route = parseChatRoute(pathname);
   return route.kind === "session" ? route.sessionKey : null;
 }
+
+/**
+ * The chat route for a session key: `/chat/` plus the key's colon segments,
+ * each URI-encoded, which is what parseChatRoute reads back (`agent:main:main`
+ * opens at `/chat/agent/main/main`). Pages that link into a chat build the
+ * path here rather than each spelling the encoding for themselves.
+ */
+export function chatPathForSessionKey(sessionKey: string): string {
+  return `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
+}
