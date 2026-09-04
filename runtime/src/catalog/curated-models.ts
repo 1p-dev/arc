@@ -1267,6 +1267,66 @@ const XAI: CuratedModel[] = [
       note: "Always-on reasoning — not adjustable.",
     },
   },
+  // image rows: NO `api`/`cost` (same shape as openai/gpt-image-1), so they
+  // never enter chat dispatch and `chat: "unsupported"` gates them out of chat
+  // selection. These are the ids the image_generate xai adapter
+  // (extensions/xai/image-generation-provider.ts) sends to
+  // api.x.ai/v1/images/generations; surfaced here so the Images selector and
+  // curatedImageGenerationChain() see xAI once it is connected. Ids and
+  // per-image prices per docs.x.ai/developers/models (read 2026-09-05); xAI
+  // recommends 2.0, so it leads. Release dates are not published there, so
+  // `releasedAt` stays absent rather than guessed.
+  {
+    id: "grok-imagine-image-2.0",
+    name: "Grok Imagine Image 2.0",
+    provider: "xai",
+    reasoning: false,
+    input: ["text"],
+    tokenUsage: "average",
+    tagline: "xAI's recommended image generation model",
+    description:
+      "grok-imagine-image-2.0: xAI's current Grok Imagine image model and the one xAI recommends, billed $0.04 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
+  },
+  {
+    id: "grok-imagine-image-quality",
+    name: "Grok Imagine Image Quality",
+    provider: "xai",
+    reasoning: false,
+    input: ["text"],
+    tokenUsage: "high",
+    tagline: "Highest-quality Grok Imagine output",
+    description:
+      "grok-imagine-image-quality: the highest-quality Grok Imagine tier, billed $0.05 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
+  },
+  {
+    id: "grok-imagine-image",
+    name: "Grok Imagine Image",
+    provider: "xai",
+    reasoning: false,
+    input: ["text"],
+    tokenUsage: "low",
+    tagline: "Cheapest Grok Imagine tier",
+    description:
+      "grok-imagine-image: the base Grok Imagine image model, billed $0.02 per image. Takes aspect ratio and 1K/2K resolution. An image-generation specialist -- it does not chat or drive agent loops.",
+    capabilities: {
+      agentic: "limited",
+      image: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
+  },
 ];
 
 // ── Google / Gemini (curated; registry dispatch when keyed) ─────────────────
@@ -2548,6 +2608,25 @@ export function curatedMediaFallbackChain(kind: "image" | "document"): string[] 
  * rows are display-only (dispatch runs through the image adapters, not the chat
  * registry).
  */
+/**
+ * The image-generation model ids the catalogue offers for one provider, in
+ * catalogue order (the first is the one an unpinned request leads with, see
+ * curatedImageGenerationChain). Image adapters that must advertise a model
+ * list read it from here rather than keeping a copy, so action="list" and the
+ * Images selector can never show two different lists for a curated provider.
+ */
+export function curatedImageModelIdsForProvider(provider: string): string[] {
+  return Object.values(CURATED)
+    .flat()
+    .filter(
+      (m) =>
+        m.provider === provider &&
+        effectiveCapabilities(m).image === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
+    )
+    .map((m) => m.id);
+}
+
 export function curatedImageGenerationChain(): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
