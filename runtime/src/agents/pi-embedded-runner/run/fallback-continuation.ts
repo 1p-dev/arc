@@ -49,14 +49,73 @@ function isActionableTurnInput(message: Record<string, unknown> | undefined): bo
   return typeof message.idempotencyKey === "string" && message.idempotencyKey.trim().length > 0;
 }
 
+/**
+ * The whole fallback-entry family for one run, from the current entry's key.
+ *
+ * Keys are `<runId>:model-fallback` and then `<runId>:model-fallback:<n>` for
+ * each further transition of the same run, so one chain can leave several.
+ * Derive the base only when it still ends in `:model-fallback`; anything else
+ * is left alone and excludes exactly the key it was given.
+ */
+function fallbackEntryKeyBase(key: string | undefined): string | undefined {
+  if (!key) {
+    return undefined;
+  }
+  if (key.endsWith(FALLBACK_ENTRY_KEY_SUFFIX)) {
+    return key;
+  }
+  const trimmed = key.replace(/:\d+$/, "");
+  return trimmed.endsWith(FALLBACK_ENTRY_KEY_SUFFIX) ? trimmed : key;
+}
+
+const FALLBACK_ENTRY_KEY_SUFFIX = ":model-fallback";
+
+/**
+ * A model-fallback entry is never the turn's input. It is recognised by its
+ * typed metadata while that survives, and by its stable key family after
+ * history sanitisation removes `openclawSystem` (the identity and the
+ * internal-system provenance are what survive the provider seam).
+ */
+function isFallbackTransitionEntry(
+  message: Record<string, unknown> | undefined,
+  fallbackKeyBase: string | undefined,
+): boolean {
+  if (!message) {
+    return false;
+  }
+  if (normalizeSystemEntryMeta(message.openclawSystem)?.type === "model-fallback") {
+    return true;
+  }
+  if (!fallbackKeyBase) {
+    return false;
+  }
+  const key = message.idempotencyKey;
+  if (typeof key !== "string") {
+    return false;
+  }
+  if (key === fallbackKeyBase) {
+    return true;
+  }
+  const ordinal = key.startsWith(`${fallbackKeyBase}:`) ? key.slice(fallbackKeyBase.length + 1) : undefined;
+  return ordinal !== undefined && ordinal.length > 0 && /^\d+$/.test(ordinal);
+}
+
+/**
+ * Is there real input in the current segment for the replacement model to act on?
+ *
+ * EVERY fallback entry of the run is excluded, not just the current one. When a
+ * first candidate fails before the user turn is persisted, the second candidate
+ * is refused here -- and the refusal writes its own fallback entry. Excluding
+ * only the current key let that entry stand in as the turn for the third
+ * candidate, which then dispatched a request carrying nothing but fallback
+ * notices (measured on mai 2026-09-04; the "empty body" of shakedown F1).
+ */
 function hasActionableCurrentTurn(params: {
   messages: readonly unknown[];
   fallbackEntryIdempotencyKey?: string;
 }): boolean {
   const records = params.messages.map(asMessageRecord);
-  const fallbackIndex = params.fallbackEntryIdempotencyKey
-    ? records.findIndex((message) => message?.idempotencyKey === params.fallbackEntryIdempotencyKey)
-    : -1;
+  const fallbackKeyBase = fallbackEntryKeyBase(params.fallbackEntryIdempotencyKey);
   let segmentStart = 0;
   for (let index = records.length - 1; index >= 0; index -= 1) {
     if (isCompletedAssistantBoundary(records[index])) {
@@ -65,7 +124,8 @@ function hasActionableCurrentTurn(params: {
     }
   }
   return records.some(
-    (message, index) => index >= segmentStart && index !== fallbackIndex && isActionableTurnInput(message),
+    (message, index) =>
+      index >= segmentStart && !isFallbackTransitionEntry(message, fallbackKeyBase) && isActionableTurnInput(message),
   );
 }
 

@@ -482,6 +482,61 @@ describe("fallback continuation", () => {
     expect(harness.continueRun).not.toHaveBeenCalled();
   });
 
+  // Measured on mai 2026-09-04 (F1). The first candidate failed before the user
+  // turn was persisted, so the SECOND candidate was refused by this guard --
+  // correctly. The THIRD then continued, because the refusal's own fallback
+  // entry counts as a user-role internal_system message with an idempotency
+  // key, and only the CURRENT entry was excluded by identity. The request that
+  // reached the model was two fallback notices and a time block: the "empty
+  // body" both shakedown witnesses reported.
+  it("refuses to continue when only earlier fallback entries stand in for the turn", async () => {
+    const harness = createHarness([]);
+    const first = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-two-fallbacks",
+      resumeFailedTurn: true,
+    });
+    const second = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: { ...transition, attempt: transition.attempt + 1, toProvider: "anthropic", toModel: "claude-opus-5" },
+      runId: "run-two-fallbacks",
+      resumeFailedTurn: true,
+    });
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+
+    await expect(continueFailedTurn(harness.session, second.idempotencyKey)).rejects.toThrow(
+      "Fallback continuation requires its typed system entry and an actionable current turn",
+    );
+    expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+
+  // Control: a real turn beside the earlier fallback entry still continues, so
+  // the exclusion narrows nothing that works today.
+  it("continues when a real user turn stands beside an earlier fallback entry", async () => {
+    const harness = createHarness([userMessage]);
+    appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-two-fallbacks-ok",
+      resumeFailedTurn: true,
+    });
+    const second = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: { ...transition, attempt: transition.attempt + 1, toProvider: "anthropic", toModel: "claude-opus-5" },
+      runId: "run-two-fallbacks-ok",
+      resumeFailedTurn: true,
+    });
+
+    await continueFailedTurn(harness.session, second.idempotencyKey);
+
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
   it("refuses to continue when the fallback entry is the only turn input", async () => {
     const harness = createHarness([]);
     const entry = appendFallbackTransitionSystemEntry({
