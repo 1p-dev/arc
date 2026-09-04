@@ -11,6 +11,7 @@ import type { WebSocketServer } from "ws";
 import { handleSlackHttpRequest } from "../../extensions/slack/api.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { handleBrowserLoginHttpRequest, handleBrowserLoginUpgrade } from "../browser/human-login.js";
+import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { CANVAS_WS_PATH } from "../canvas-host/surface.js";
 import { loadConfig } from "../config/config.js";
@@ -678,7 +679,7 @@ export function createHooksRequestHandler(
       res.statusCode = 400;
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end(
-        "Hook token must be provided via Authorization: Bearer <token> or X-OpenClaw-Token header (query parameters are not allowed).",
+        `Hook token must be provided via Authorization: Bearer <token> or the ${HOOK_TOKEN_HEADER.easy} header (${HOOK_TOKEN_HEADER.legacy} is still accepted); query parameters are not allowed.`,
       );
       return true;
     }
