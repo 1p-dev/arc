@@ -17,12 +17,31 @@ import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 const inference = vi.hoisted(() => ({ list: vi.fn() }));
 const logger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }));
+/** The accounts the walk hands out, newest case first. Set per test. */
+const accounts = vi.hoisted(() => ({ list: [] as Array<{ profileId?: string; apiKey: string; isProbe?: boolean }> }));
 
 vi.mock("./protocol-proxy-inference.js", () => ({
   listProtocolProxyModels: inference.list,
   resolveProtocolProxyModel: vi.fn(),
   runProtocolProxyModel: vi.fn(),
 }));
+// Only the SELECTION is doubled: the preamble patch, the subscription test and
+// the canon rotation verdict all run for real, because they are what these pins
+// are about. Selection itself is pinned against the real selector in
+// protocol-proxy-anthropic-credentials.test.ts.
+vi.mock("./protocol-proxy-anthropic-credentials.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./protocol-proxy-anthropic-credentials.js")>();
+  return {
+    ...actual,
+    createAnthropicAccountWalk: () => {
+      let index = 0;
+      return {
+        next: async () => (index < accounts.list.length ? { isProbe: false, ...accounts.list[index++] } : undefined),
+        attempts: () => index,
+      };
+    },
+  };
+});
 vi.mock("../logging/subsystem.js", () => ({ createSubsystemLogger: () => logger }));
 
 function anthropicModel(over: Partial<Model<"anthropic-messages">> = {}): Model<"anthropic-messages"> {
@@ -108,23 +127,42 @@ function makeRes(): FakeServerResponse {
 
 type UpstreamCall = { url: string; init: RequestInit };
 
-function stubFetch(reply: { status?: number; headers?: Record<string, string>; body: string }): {
-  calls: UpstreamCall[];
-} {
+type StubReply = { status?: number; headers?: Record<string, string>; body: string };
+
+/** The body one attempt actually sent, as text. */
+function sentBody(call: UpstreamCall | undefined): string {
+  return typeof call?.init.body === "string" ? call.init.body : "";
+}
+
+/** The headers one attempt actually sent. */
+function sentHeaders(call: UpstreamCall | undefined): Record<string, string> {
+  return (call?.init.headers ?? {}) as Record<string, string>;
+}
+
+/** One upstream reply per attempt; the last one repeats if the walk runs on. */
+function stubFetchSequence(replies: readonly StubReply[]): { calls: UpstreamCall[] } {
   const calls: UpstreamCall[] = [];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    const reply = replies[Math.min(calls.length, replies.length - 1)];
     calls.push({ url, init });
     const encoder = new TextEncoder();
     return Promise.resolve({
       ok: (reply.status ?? 200) < 400,
       status: reply.status ?? 200,
       headers: new Headers({ "content-type": "application/json", ...reply.headers }),
+      // Read whole by the forwarder only when the reply is a refusal; a 2xx is
+      // never buffered, which is what keeps a stream a stream.
+      text: () => Promise.resolve(reply.body),
       body: (async function* () {
         yield encoder.encode(reply.body);
       })(),
     } as unknown as Response);
   });
   return { calls };
+}
+
+function stubFetch(reply: StubReply): { calls: UpstreamCall[] } {
+  return stubFetchSequence([reply]);
 }
 
 async function runForward(body: unknown, headers: Record<string, string> = {}, apiKey?: { id: string; name: string }) {
@@ -155,6 +193,7 @@ beforeEach(() => {
   setEasyDbPathForTests(join(directory, "easy.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
   inference.list.mockResolvedValue([claude, openai]);
+  accounts.list = [{ apiKey: "upstream-secret" }]; // secret-scan-ok: test fixture
 });
 
 afterEach(() => {
@@ -337,9 +376,9 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("says plainly that a subscription alone cannot serve this endpoint", async () => {
-    // The eligibility filter yields no Anthropic-wire row when the only
-    // credential is OAuth, which is the July 2026 decision, not a fault.
+  it("refuses by name only when no Anthropic account of any kind is connected", async () => {
+    // Operator ruling 2026-09-04: the 404 no longer means "your Anthropic
+    // access is a subscription". It means there is no Anthropic account at all.
     inference.list.mockResolvedValue([openai]);
     const { res } = await runForward({
       model: "claude-sonnet-4-6",
@@ -347,7 +386,12 @@ describe("strict Anthropic endpoint: which models it serves", () => {
       messages: [{ role: "user", content: "hi" }],
     });
     expect(res.statusCode).toBe(404);
-    expect(String(JSON.parse(res.bodyText()).error.message)).toContain("subscription");
+    const message = String(JSON.parse(res.bodyText()).error.message);
+    expect(message).toContain("no connected Anthropic account");
+    expect(message).toContain("Claude subscription or an Anthropic API key");
+    // The reversed rule, pinned as its own absence: nothing on this endpoint
+    // says a subscription cannot serve it any more.
+    expect(message).not.toMatch(/never forwards|cannot serve|API-key-backed/);
   });
 
   it("accepts a qualified id, rewrites only that field, and says it did", async () => {
@@ -435,5 +479,246 @@ describe("strict Anthropic endpoint: token counting", () => {
     // Counting runs no inference, so it is not a call in the spend log.
     const { listUsageEvents } = await import("./usage-db/store.js");
     expect(listUsageEvents({ limit: 10 }).events).toHaveLength(0);
+  });
+});
+
+describe("strict Anthropic endpoint: which account serves, and how its credential rides", () => {
+  const OAUTH = "sk-ant-oat01-subscription"; // secret-scan-ok: test fixture
+
+  it("serves a subscription-only instance with the bearer token, not a key header", async () => {
+    // The reversed rule, end to end: the only connected account is a Claude
+    // subscription and the request is served. RED at the parent commit, where
+    // the eligibility filter yielded no row and this answered 404.
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    const headers = sentHeaders(calls[0]);
+    // A token sent as x-api-key earns "API key is invalid" from Anthropic.
+    expect(headers.authorization).toBe(`Bearer ${OAUTH}`);
+    expect(Object.keys(headers)).not.toContain("x-api-key");
+  });
+
+  it("adds every header the runtime adds when it calls Anthropic that way", async () => {
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    const { ANTHROPIC_OAUTH_BETAS, ANTHROPIC_OAUTH_USER_AGENT } = await import("../agents/anthropic-oauth.js");
+
+    await runForward(
+      { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
+      { "anthropic-beta": "interleaved-thinking-2025-05-14" },
+    );
+
+    const headers = sentHeaders(calls[0]);
+    expect(headers["user-agent"]).toBe(ANTHROPIC_OAUTH_USER_AGENT);
+    expect(headers["x-app"]).toBe("cli");
+    // Unioned, not replaced, in both directions: dropping ours fails the gate,
+    // dropping theirs turns off a feature whose body field is still on the wire.
+    const betas = headers["anthropic-beta"]?.split(",") ?? [];
+    for (const beta of ANTHROPIC_OAUTH_BETAS) {
+      expect(betas).toContain(beta);
+    }
+    expect(betas).toContain("interleaved-thinking-2025-05-14");
+  });
+
+  it("adds the Claude Code system block a subscription request cannot pass without", async () => {
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+
+    await runForward({ model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] });
+
+    const sent = JSON.parse(sentBody(calls[0])) as { system?: Array<{ text: string }>; max_tokens: number };
+    expect(sent.system?.[0]?.text).toBe(ANTHROPIC_OAUTH_PREAMBLE);
+    // Nothing else moved: this is one prepended block, not a translation.
+    expect(sent.max_tokens).toBe(64);
+  });
+
+  it("leaves the body byte for byte when the caller already sent the preamble", async () => {
+    // Claude Code sends it, so the client this endpoint exists for is unaffected.
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+    const raw = JSON.stringify({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }],
+      messages: [{ role: "user", content: "hi" }],
+      some_future_field: 1,
+    });
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+    const { handleProtocolProxyAnthropicForwardRequest } = await import("./protocol-proxy-anthropic-strict.js");
+    const res = makeRes();
+
+    await handleProtocolProxyAnthropicForwardRequest(makeReq(raw), res, {});
+    await res.settled;
+
+    expect(calls[0]?.init.body).toBe(raw);
+  });
+
+  it("leaves an API-key account exactly as it was", async () => {
+    // The control for all of the above: nothing about a key request changed.
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    await runForward(
+      { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
+      { "anthropic-beta": "interleaved-thinking-2025-05-14" },
+    );
+
+    const headers = sentHeaders(calls[0]);
+    expect(headers["x-api-key"]).toBe("upstream-secret");
+    expect(headers["anthropic-beta"]).toBe("interleaved-thinking-2025-05-14");
+    expect(Object.keys(headers)).not.toContain("authorization");
+    expect(Object.keys(headers)).not.toContain("x-app");
+    expect(JSON.parse(sentBody(calls[0])).system).toBeUndefined();
+  });
+
+  it("says nothing in the reply about which kind of account served", async () => {
+    const seen: Array<Array<[string, unknown]>> = [];
+    for (const list of [[{ apiKey: "upstream-secret" }], [{ profileId: "sub", apiKey: OAUTH }]]) {
+      accounts.list = list;
+      stubFetch({ headers: { "anthropic-ratelimit-requests-remaining": "12" }, body: MESSAGE_REPLY });
+      const { res } = await runForward({
+        model: "claude-sonnet-4-6",
+        max_tokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+      });
+      seen.push([...res.headerMap.entries()].toSorted((a, b) => a[0].localeCompare(b[0])));
+    }
+    // Byte for byte the same response headers, so nothing in the reply
+    // distinguishes a subscription-served call from a key-served one.
+    expect(seen[0]).toEqual(seen[1]);
+    expect(JSON.stringify(seen[0])).not.toMatch(/oauth|subscription|bearer|profile/i);
+  });
+
+  it("walks to the next account on a refusal that is the account's fault", async () => {
+    accounts.list = [
+      { profileId: "anthropic-first", apiKey: "sk-ant-api-first" }, // secret-scan-ok: test fixture
+      { profileId: "anthropic-second", apiKey: "sk-ant-api-second" }, // secret-scan-ok: test fixture
+    ];
+    const { calls } = stubFetchSequence([
+      { status: 429, body: '{"type":"error","error":{"type":"rate_limit_error","message":"limit reached"}}' },
+      { body: MESSAGE_REPLY },
+    ]);
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(calls).toHaveLength(2);
+    // The SAME model on the next account, never a different model: this
+    // endpoint forwards the caller's body, so a model swap would be a lie.
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://api.anthropic.example/v1/messages",
+      "https://api.anthropic.example/v1/messages",
+    ]);
+    expect(sentHeaders(calls[0])["x-api-key"]).toBe("sk-ant-api-first");
+    expect(sentHeaders(calls[1])["x-api-key"]).toBe("sk-ant-api-second");
+  });
+
+  it("spends no sibling account on a refusal that is not the account's fault", async () => {
+    // The control: #686's bare 404 is the model's verdict, and walking every
+    // account on it is how a per-model miss became a provider-wide outage.
+    accounts.list = [
+      { profileId: "anthropic-first", apiKey: "sk-ant-api-first" }, // secret-scan-ok: test fixture
+      { profileId: "anthropic-second", apiKey: "sk-ant-api-second" }, // secret-scan-ok: test fixture
+    ];
+    const { calls } = stubFetchSequence([{ status: 404, body: "Not Found" }, { body: MESSAGE_REPLY }]);
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(res.statusCode).toBe(404);
+    expect(res.bodyText()).toBe("Not Found");
+  });
+
+  it("relays the last account's refusal verbatim once every account has refused", async () => {
+    accounts.list = [
+      { profileId: "anthropic-first", apiKey: "sk-ant-api-first" }, // secret-scan-ok: test fixture
+      { profileId: "anthropic-second", apiKey: "sk-ant-api-second" }, // secret-scan-ok: test fixture
+    ];
+    const { calls } = stubFetchSequence([
+      { status: 429, headers: { "retry-after": "30" }, body: '{"type":"error","error":{"message":"first"}}' },
+      { status: 429, headers: { "retry-after": "60" }, body: '{"type":"error","error":{"message":"second"}}' },
+    ]);
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(res.statusCode).toBe(429);
+    // Verbatim, and the LAST account's: that is the state the instance is in.
+    expect(res.bodyText()).toBe('{"type":"error","error":{"message":"second"}}');
+    expect(res.getHeader("retry-after")).toBe("60");
+  });
+
+  it("answers 503 rather than a wrong-looking 200 when no account can be resolved", async () => {
+    accounts.list = [];
+    const { calls } = stubFetch({ body: MESSAGE_REPLY });
+
+    const { res } = await runForward({
+      model: "claude-sonnet-4-6",
+      max_tokens: 64,
+      messages: [{ role: "user", content: "hi" }],
+    });
+
+    expect(calls).toHaveLength(0);
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.bodyText())).toMatchObject({ type: "error" });
+  });
+
+  it("counts a subscription-served call in the spend log like any other", async () => {
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    stubFetch({ body: MESSAGE_REPLY });
+
+    await runForward(
+      { model: "claude-sonnet-4-6", max_tokens: 64, messages: [{ role: "user", content: "hi" }] },
+      {},
+      { id: "ak_sub", name: "claude-code" },
+    );
+
+    const { listUsageEvents } = await import("./usage-db/store.js");
+    expect(listUsageEvents({ limit: 10 }).events[0]).toMatchObject({
+      subjectId: "ak_sub",
+      model: "anthropic/claude-sonnet-4-6",
+      outcome: "ok",
+      inputTokens: 100,
+    });
+  });
+
+  it("counts tokens for a subscription too, with the same body edit", async () => {
+    accounts.list = [{ profileId: "anthropic-sub", apiKey: OAUTH }];
+    const { calls } = stubFetch({ body: '{"input_tokens":2095}' });
+    const { ANTHROPIC_OAUTH_PREAMBLE } = await import("../agents/anthropic-oauth.js");
+    const { handleProtocolProxyAnthropicCountTokensRequest } = await import("./protocol-proxy-anthropic-strict.js");
+    const res = makeRes();
+
+    await handleProtocolProxyAnthropicCountTokensRequest(
+      makeReq({ model: "claude-sonnet-4-6", messages: [{ role: "user", content: "hi" }] }),
+      res,
+      {},
+    );
+    await res.settled;
+
+    expect(calls[0]?.url).toBe("https://api.anthropic.example/v1/messages/count_tokens");
+    expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${OAUTH}`);
+    // The count must describe what a messages call would send, preamble and all.
+    expect(JSON.parse(sentBody(calls[0])).system[0].text).toBe(ANTHROPIC_OAUTH_PREAMBLE);
+    expect(res.bodyText()).toBe('{"input_tokens":2095}');
   });
 });
