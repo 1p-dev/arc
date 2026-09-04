@@ -35,7 +35,7 @@ artefacts=0
 identity=0
 
 case "$LANE" in
-  runtime-unit | runtime-gateway | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime)
+  runtime-unit | runtime-gateway | runtime-gateway-full-boot | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime)
     runtime=1
     ;;
   ui | ui-build | ui-dev-boot | tc-ui)

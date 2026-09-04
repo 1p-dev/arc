@@ -18,6 +18,9 @@
 #
 #   runtime-unit 21m  tests-unit 16-23m  runtime-channels 13m  runtime-agents 13m
 #   runtime-extensions 7m  runtime-gateway 5m  runtime-auto-reply 4m
+#   runtime-gateway-full-boot 9m (2026-09-04, its own measurement: the same
+#     files with EASY_TEST_MINIMAL_GATEWAY=0, back to back after the minimal
+#     lane's 5m in one lock window, so an upper bound)
 #   runtime-commands 2.5m  ui 2m  ui-build 1m  runtime-browser 1m
 #   runtime-line 0m  search-indexer/tc-* under a minute
 #
@@ -74,7 +77,12 @@ while read -r lane; do
     runtime-unit | tests-unit) t=120 ;;
     runtime-channels | runtime-agents) t=90 ;;
     runtime-extensions) t=60 ;;
-    runtime-gateway) t=45 ;;
+    # runtime-gateway kept its 45 rather than being cut to match the minimal
+    # boot: the number is a ceiling, and a lane that finishes in a fifth of it
+    # costs the battery nothing. runtime-gateway-full-boot inherits the work the
+    # old runtime-gateway did (5m local, 45 hosted) plus the two full boots its
+    # own pin adds, so it gets the same 45 with the headroom that already had.
+    runtime-gateway | runtime-gateway-full-boot) t=45 ;;
     runtime-auto-reply) t=40 ;;
     runtime-commands) t=30 ;;
     runtime-browser) t=25 ;;

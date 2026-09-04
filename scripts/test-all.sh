@@ -24,7 +24,12 @@
 # Usage:
 #   scripts/test-all.sh              # everything (~90 min; measured 86 min
 #                                    for 18 lanes on 2026-08-31. The old
-#                                    "45-60" was stale and people planned on it.)
+#                                    "45-60" was stale and people planned on it.
+#                                    19 lanes since 2026-09-04: the minimal
+#                                    gateway boot started working, so the full
+#                                    boot it stops exercising got its own lane,
+#                                    and the two together cost about what
+#                                    runtime-gateway alone used to.)
 #   scripts/test-all.sh --list       # print the lanes and exit
 #
 #   PIN-ONLY: TEST_ALL_FAKE_LANE_RC=<lane>=<rc> with TEST_ALL_ALLOW_FAKE=1 forces
@@ -160,6 +165,16 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 # file, and not being able to name a 10-minute regression cost a whole run.
 add_lane runtime-unit       runtime "pnpm test -- --reporter=verbose"
 add_lane runtime-gateway    runtime "pnpm test:gateway"
+# THE SAME FILES, booting the REAL gateway. `runtime-gateway` above gets the
+# minimal boot wherever a suite opted in (`installGatewayTestHooks`), which is
+# fast and skips about forty side systems -- the resource monitor and governor,
+# disk safeguards, notices, heartbeats, Sentry, the update check, the config
+# reloader, the engram coordinator, lifecycle hooks. Until 2026-09-04 the
+# minimal boot was dead (`VITEST === "1"` against vitest's "true"), so those
+# systems were exercised on every gateway suite by accident. Making the mode
+# work is what this lane pays back: it forces the opt-in off and boots the whole
+# thing, so nothing that was covered by the accident stops being covered.
+add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
 add_lane runtime-channels   runtime "pnpm test:channels"
 add_lane runtime-extensions runtime "pnpm test:extensions"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to

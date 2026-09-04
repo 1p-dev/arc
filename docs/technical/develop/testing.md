@@ -30,6 +30,15 @@ The fuller procedure lives in the repository's development skills: `router-testi
 | Performance | `vitest.performance-config.ts` | not a lane: experimental options folded into the base config | `pnpm test:perf:imports` |
 | Scoped | `vitest.scoped-config.ts` | not a lane: the factory the three scoped configs above are built from, and the owner of `resolveVitestIsolation` | not run directly |
 
+### The gateway tier boots twice
+
+A suite that calls `installGatewayTestHooks` asks for the **minimal** gateway boot, which skips about forty side systems -- the resource monitor and governor, disk safeguards, notices, heartbeats, Sentry, the update check, the config reloader, the engram coordinator, lifecycle hooks. Two commands, and which one you want:
+
+- `pnpm -C runtime test:gateway` -- the default, and what the `runtime-gateway` battery lane runs. Minimal wherever a suite opted in. Use it for anything about a gateway method, a handler, auth, routing, a session: the boot is not what you are testing and it costs a fifth of the wall clock.
+- `pnpm -C runtime test:gateway:full-boot` -- the same 308 files with `EASY_TEST_MINIMAL_GATEWAY=0`, so every suite boots the real gateway. Battery lane `runtime-gateway-full-boot`. Use it when you touched the boot sequence itself, anything the minimal path stubs out, or `server.impl.ts`; and read it in a battery as the lane that proves the real boot still works.
+
+The minimal mode was dead from June to 2026-09-04 (both gates compared vitest's marker against `"1"` while vitest writes `"true"`), so every gateway suite booted fully by accident. The full-boot lane exists so that fixing it did not quietly delete that coverage. `canon/test-gateway-mode.ts` owns the decision; a suite that genuinely needs a full boot opts itself out rather than widening the mode.
+
 Heavy tiers are opt-in. `OPENCLAW_TEST_SKIP_DEFAULT=1` runs only the ones you named. `OPENCLAW_TEST_PROFILE=low` is the contract profile. These developer variables keep their `OPENCLAW_TEST_` prefix by design and were left out of the environment rename.
 
 Isolation is on by default and costs about seven times the wall clock. `OPENCLAW_TEST_NO_ISOLATE=1` batches files into one fork where they share a module registry: measured on `src/agents` on 2026-08-13, the non-isolated run reported 485 failures against the isolated run's 209, so 276 of them did not exist. Use the opt-out while iterating on one file you are watching, never to judge whether the tree is healthy.
@@ -124,7 +133,7 @@ A pin that has never failed has proven nothing.
 
 ## What a change must not do
 
-- **No full suite on a shared machine without the lock.** `scripts/test-all.sh` is 18 lanes and measured 86 minutes on 2026-08-31.
+- **No full suite on a shared machine without the lock.** `scripts/test-all.sh` is 19 lanes and measured 86 minutes on 2026-08-31, when it was 18.
 - **No test against an installation in use.** `evals/` and `platform-tests/smoke/` are non-hermetic and are not run as a gate or as a suite-wide live run. A single file from them runs only as a named live proof, under the runner lock, with any receiver or port forward torn down afterwards. `npm run test:smoke` and `npm run test:e2e` in `platform-tests/` still name the quarantined directories, so they collect nothing.
 - **No `--maxWorkers` through `pnpm test`.** The runner already sets it per lane, and vitest refuses a second value during argument parsing, so the run dies in under a second having collected nothing.
 - **No bare `npx vitest run` from `runtime/`.** It loads the default config and sweeps suites the runner deliberately withholds, producing hundreds of failures that read like a broken platform.
