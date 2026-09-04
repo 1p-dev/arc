@@ -1272,6 +1272,39 @@ const googleRow = (
 // "high" is dynamic thinking). Per-model level sets + provider defaults are
 // verified in planning/models/effort-control-research.md.
 const GOOGLE: CuratedModel[] = [
+  // Added 2026-09-04, deliberately NOT `recommended`: 3.7 Flash keeps the
+  // Google default until the operator moves it. The prices are identical, so
+  // unlike a frontier tier there is no cost argument either way; the promotion
+  // is a one-flag change whenever it is wanted.
+  {
+    ...googleRow(
+      "gemini-3.8-flash",
+      "Gemini 3.8 Flash",
+      {
+        releasedAt: "2026-09-02",
+        tokenUsage: "average",
+        tagline: "Google's newest Flash generation, tuned for long-horizon agents",
+        description:
+          "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Thinking runs low, medium or high: unlike 3.7 Flash there is no minimal tier.",
+      },
+      { coding: "native", "tool-use": "native" },
+      false,
+      // The DURABLE standard rate, not the promotional one. Google's
+      // introductory pricing ($0.75/$3.75, cache $0.075) runs only to 31 Dec
+      // 2026 and then doubles to these figures, and the flat cost shape cannot
+      // express a dated tier, so the row carries the rate that outlives the
+      // promotion and the description states both. Same treatment as 3.7 Flash.
+      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
+    ),
+    // No "minimal" and no "adaptive": Google documents low, medium and high
+    // only for this model, with medium as the provider default. 3.7 Flash's
+    // ladder is deliberately NOT copied here.
+    effort: {
+      levels: ["low", "medium", "high"],
+      native: "medium",
+      default: "high",
+    },
+  },
   {
     ...googleRow(
       "gemini-3.7-flash",
@@ -1279,7 +1312,9 @@ const GOOGLE: CuratedModel[] = [
       {
         releasedAt: "2026-08-13",
         tokenUsage: "average",
-        tagline: "Google's most intelligent Flash workhorse for agentic work",
+        // "most intelligent" retired when 3.8 Flash landed; this row is still
+        // the Google default, so the copy says current rather than previous.
+        tagline: "Proven Flash workhorse for agentic work",
         description:
           "Gemini 3.7 Flash (GA 13 Aug 2026): Google's most intelligent workhorse Flash model, a clear step over 3.6 Flash on agentic workflows (30.4% vs 17.0% AutomationBench) and coding (65.3% DeepSWE v1.1). 1M-token context, 64K output, thinking, function calling and Computer Use. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026).",
       },
