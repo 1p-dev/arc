@@ -6,7 +6,6 @@ import { emitRouteEvent } from "../../agents/routing/events.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
-import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -18,6 +17,7 @@ import {
   setSessionRoute,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
+import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { loadConfig } from "../../config/config.js";
 import { ModelRoutingSchema, SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import {

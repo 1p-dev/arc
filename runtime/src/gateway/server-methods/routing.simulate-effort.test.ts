@@ -20,7 +20,8 @@ vi.mock("../../agents/model-catalog.runtime.js", async (importOriginal) => {
 
 const { setProvidersDbPathForTests } = await import("../../agents/providers/store.js");
 const { flushRouterCaches } = await import("../../agents/routing/router.js");
-const { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } = await import("../../agents/routing/store.js");
+const { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } =
+  await import("../../agents/routing/store.js");
 const { routingHandlers } = await import("./routing.js");
 
 type RespondCall = [boolean, unknown?, unknown?];
@@ -74,7 +75,9 @@ describe("routing.test reports each entry's effective thinking level", () => {
 
   it("names the entry's own level for every row that carries one, primary first", async () => {
     writeRoutingTable({
-      rules: [{ id: "tiers", when: [{ provider: "agent", value: "main" }], use: { models: [`${A}[low]`, `${B}[medium]`] } }],
+      rules: [
+        { id: "tiers", when: [{ provider: "agent", value: "main" }], use: { models: [`${A}[low]`, `${B}[medium]`] } },
+      ],
     });
     const { route, effort } = await simulate({ agentId: "main" });
     // Control: the arrangement took effect before the effort rows are trusted.
