@@ -1099,6 +1099,30 @@ export function createContextConnectionsService(
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const derivedSourceIds = new Set(sources.filter((source) => source.resourceDerived).map((source) => source.id));
 
+    /**
+     * The connected sources a project write must carry forward, and the ones
+     * the cap counts.
+     *
+     * `setProjectSourceIds` REPLACES a project's list, so every link that
+     * should survive the call has to be in the set handed to it. This was
+     * keyed on `custom`, which was the whole connectable universe until
+     * projects on this instance's own Fold joined it: with those linked and
+     * outside the set, a remove found nothing to remove and reported no
+     * change, and an ensure rebuilt the list without them. Both were read live
+     * on mai (shakedown f3152c231, rows 3c and 3d). The predicate is the
+     * resolver's own, so this cannot drift from what management offers.
+     *
+     * Resource-derived links stay out on purpose: a replace is also where a
+     * stale direct edge to a Memory Space's or a Workspace's index gets swept.
+     */
+    const connectableSourceIds = (candidateIds: readonly string[]): string[] =>
+      uniqueStrings(
+        candidateIds.filter((sourceId) => {
+          const source = sourceById.get(sourceId);
+          return source !== undefined && sourceManageableAsProjectConnection(source) && !derivedSourceIds.has(sourceId);
+        }),
+      );
+
     for (const agentId of agentIds) {
       if (agentId === deps.passthroughAgentId) {
         issues.push({
@@ -1259,9 +1283,9 @@ export function createContextConnectionsService(
 
     if (membershipAction === "ensure" && sourceIds.length > 0) {
       for (const project of targetProjects) {
-        const existing = (sourceLinksByProject.get(project.id) ?? [])
-          .map((link) => link.sourceId)
-          .filter((sourceId) => sourceById.get(sourceId)?.custom && !derivedSourceIds.has(sourceId));
+        const existing = connectableSourceIds(
+          (sourceLinksByProject.get(project.id) ?? []).map((link) => link.sourceId),
+        );
         const after = uniqueStrings([...existing, ...sourceIds]);
         if (after.length > deps.sourceLimit) {
           issues.push({
@@ -1459,11 +1483,8 @@ export function createContextConnectionsService(
         try {
           const existingLinks = sourceLinksByProject.get(projectId) ?? [];
           const effectiveExisting = new Set(existingLinks.map((link) => link.sourceId));
-          const current = uniqueStrings(
-            existingLinks
-              .filter((link) => linkMembership(link).mutable)
-              .map((link) => link.sourceId)
-              .filter((sourceId) => sourceById.get(sourceId)?.custom && !derivedSourceIds.has(sourceId)),
+          const current = connectableSourceIds(
+            existingLinks.filter((link) => linkMembership(link).mutable).map((link) => link.sourceId),
           );
           const next =
             membershipAction === "ensure"
