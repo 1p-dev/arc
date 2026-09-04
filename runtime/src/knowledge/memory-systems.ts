@@ -1053,6 +1053,10 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
  */
 export interface ScanReport {
   registered: string[];
+  /** The subset of `registered` that had no registry row before this sweep:
+   *  a discovered Space, as opposed to one this sweep merely refreshed. The
+   *  callers attach Fold to these, the way create does for a new Space. */
+  discovered: string[];
   skipped_v1_engrams: string[];
   /** Duplicate on-disk copies whose slug is already registered at a different,
    *  still-live root (e.g. an abandoned first home after a re-create). Skipped
@@ -2143,6 +2147,7 @@ function scanAgentPrimaryHome(report: ScanReport, wsPath: string, ownerAgentId: 
   try {
     registerMemorySystem({ slug, workspace_path: wsPath, system_root: systemRoot, is_legacy_engram: false });
     report.registered.push(slug);
+    report.discovered.push(slug);
     report.registered_primaries.push({ slug, owner_agent_id: ownerAgentId, path: systemRoot });
   } catch (e: any) {
     report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
@@ -2152,6 +2157,7 @@ function scanAgentPrimaryHome(report: ScanReport, wsPath: string, ownerAgentId: 
 export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
   const report: ScanReport = {
     registered: [],
+    discovered: [],
     skipped_v1_engrams: [],
     skipped_duplicates: [],
     registered_primaries: [],
@@ -2211,6 +2217,9 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
               is_legacy_engram: true,
             });
             report.registered.push(slug);
+            if (!existingForRoot) {
+              report.discovered.push(slug);
+            }
           }
         } catch (e: any) {
           report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
@@ -2243,8 +2252,20 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
           // registered root (contract files gone) still falls through, so a
           // genuinely moved system keeps self-healing.
           const existingForSlug = getMemorySystem(entry.name);
+          // The same directory under another spelling of the config home
+          // (`~/.openclaw` against `~/.easy`, a persisted row against a
+          // resolved workspace path) is the registered Space, not a copy of
+          // it: refresh it under the row's own spelling so the row keeps its
+          // spelling and its binding version. Compared raw, three Spaces on
+          // mai read as "duplicate copies" on every sweep and were never
+          // refreshed by the Memories page's Rescan (the #643 class).
+          const sameSpaceOtherSpelling =
+            !!existingForSlug &&
+            existingForSlug.system_root !== systemRoot &&
+            sameFsPath(existingForSlug.system_root, systemRoot);
           if (
             existingForSlug &&
+            !sameSpaceOtherSpelling &&
             existingForSlug.system_root !== systemRoot &&
             contractFilesPresent(existingForSlug.system_root)
           ) {
@@ -2258,11 +2279,14 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
           try {
             registerMemorySystem({
               slug: entry.name,
-              workspace_path: wsPath,
-              system_root: systemRoot,
+              workspace_path: sameSpaceOtherSpelling ? existingForSlug.workspace_path : wsPath,
+              system_root: sameSpaceOtherSpelling ? existingForSlug.system_root : systemRoot,
               is_legacy_engram: false,
             });
             report.registered.push(entry.name);
+            if (!existingForSlug) {
+              report.discovered.push(entry.name);
+            }
           } catch (e: any) {
             report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
           }

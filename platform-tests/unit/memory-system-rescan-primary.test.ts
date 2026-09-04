@@ -118,8 +118,10 @@ describe("the rescan sweep finds an agent's primary Memory Space", () => {
       { slug: "lost-mem", owner_agent_id: "lost", path: systemRoot },
     ]);
     // The slug rides `registered` too, so the rescan tool reports it as
-    // discovered exactly the way it reports a discovered shared Space.
+    // discovered exactly the way it reports a discovered shared Space -- and
+    // `discovered`, the sweep's own word for "had no row before this pass".
     expect(report.registered).toContain("lost-mem");
+    expect(report.discovered).toContain("lost-mem");
     expect(report.skipped_primaries).toEqual([]);
     expect(getMemorySystem("lost-mem")).toMatchObject({
       system_root: systemRoot,
@@ -138,6 +140,7 @@ describe("the rescan sweep finds an agent's primary Memory Space", () => {
 
     expect(second.registered_primaries).toEqual([]);
     expect(second.registered).not.toContain("lost-mem");
+    expect(second.discovered).toEqual([]);
     expect(second.skipped_primaries).toEqual([]);
   });
 
@@ -291,6 +294,53 @@ describe("the walks that were already there are unchanged", () => {
       space_kind: "shared",
     });
     expect(getMemorySystem("both-mem")?.space_kind).toBe("agent");
+
+    // Both were discoveries. A second sweep refreshes them -- they ride
+    // `registered` again -- but discovers nothing, which is what the callers
+    // key their Fold attach on.
+    expect(report.discovered).toEqual(expect.arrayContaining(["both-notes", "both-mem"]));
+    const again = scanForMemorySystems([agentWs]);
+    expect(again.registered).toContain("both-notes");
+    expect(again.discovered).toEqual([]);
+  });
+
+  it("refreshes a Space registered under another spelling of the same directory instead of calling it a copy", async () => {
+    const { scanForMemorySystems, registerMemorySystem, getMemorySystem } = await store();
+    // One directory, two spellings: the registered row names it through a
+    // symlink (mai's `~/.openclaw` -> `~/.easy`), the sweep walks the real path.
+    const realWs = path.join(stateDir, "ws-spelled-real");
+    const linkWs = path.join(stateDir, "ws-spelled-link");
+    const realRoot = path.join(realWs, "memories", "spelled");
+    writeUnregisteredSpace(realRoot, null, "# Spelled once\n\nRegistered through the link.\n");
+    fs.symlinkSync(realWs, linkWs, "dir");
+    const linkRoot = path.join(linkWs, "memories", "spelled");
+    registerMemorySystem({ slug: "spelled", workspace_path: linkWs, system_root: linkRoot });
+    const before = getMemorySystem("spelled")!;
+
+    // The README changes on disk; the sweep is what carries that into the row.
+    fs.writeFileSync(path.join(realRoot, "README.md"), "# Spelled twice\n\nRefreshed by the sweep.\n");
+    const report = scanForMemorySystems([realWs]);
+
+    // Not a duplicate copy: the same Space, refreshed under the row's own
+    // spelling, so its root and binding version stay put.
+    expect(report.skipped_duplicates).toEqual([]);
+    expect(report.registered).toContain("spelled");
+    expect(report.discovered).not.toContain("spelled");
+    const after = getMemorySystem("spelled")!;
+    expect(after.system_root).toBe(linkRoot);
+    expect(after.workspace_path).toBe(linkWs);
+    expect(after.binding_version).toBe(before.binding_version);
+    expect(after.title).toBe("Spelled twice");
+
+    // The control: a genuinely different directory holding the same slug is
+    // still a copy, still skipped, and the live row is untouched.
+    const copyWs = path.join(stateDir, "ws-spelled-copy");
+    writeUnregisteredSpace(path.join(copyWs, "memories", "spelled"), null);
+    const copy = scanForMemorySystems([copyWs]);
+    expect(copy.skipped_duplicates).toEqual([
+      { slug: "spelled", path: path.join(copyWs, "memories", "spelled"), registered_root: linkRoot },
+    ]);
+    expect(getMemorySystem("spelled")?.system_root).toBe(linkRoot);
   });
 
   it("does not visit the primary home of a workspace no agent owns", async () => {
