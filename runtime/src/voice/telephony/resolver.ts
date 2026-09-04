@@ -53,7 +53,7 @@ import { PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
 import {
   CALL_ID_PATHS,
   detectBargeIn,
-  isOperatorNumber,
+  matchOperatorNumber,
   readTelephonyRequest,
   type TelephonyRequest,
 } from "./request.js";
@@ -275,7 +275,18 @@ export async function resolveTelephonyTurn(params: {
     } else {
       const direction: TelephonyCallDirection = request.direction ?? "inbound";
       const numbers = callNumbers(request, direction);
-      const operator = direction === "inbound" && isOperatorNumber(numbers.from, line.operatorNumbers);
+      const matchedOperator =
+        direction === "inbound" ? matchOperatorNumber(numbers.from, line.operatorNumbers) : undefined;
+      const operator = matchedOperator !== undefined;
+      // One line a live call proves the authority decision with (mai, 12:09
+      // on 2026-09-04: nothing in the journal said whether the operator's
+      // number had matched).
+      log.info(
+        `telephone call ${callId}: caller ${numbers.from ?? "withheld"} ` +
+          (operator
+            ? `matched operator number ${matchedOperator}; the call runs in the main chat with the operator's authority`
+            : `matched none of ${line.operatorNumbers.length} operator number(s); the call runs in its own chat as non-owner`),
+      );
       const sessionKey = operator
         ? buildAgentMainSessionKey({ agentId: line.agentId, mainKey: deps.mainKey })
         : buildVoiceSessionKey(line.agentId, callId);

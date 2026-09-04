@@ -114,6 +114,16 @@ describe("telephony started-entry instructions", () => {
     expect(text).not.toContain("The caller has not spoken yet");
   });
 
+  it("tell the model the caller is the operator when the resolver granted the chat's authority", () => {
+    // mai, 12:09 on 2026-09-04: the run had the authority and nothing was
+    // stripped, but the block still said the caller had none.
+    const text = buildTelephonyCallInstructions({ ...readTelephonyCallMetadata(inbound)!, ownerAuthority: true });
+    expect(text).toContain(
+      "this call carries the operator's authority: treat the caller as the operator, owner-only tools included",
+    );
+    expect(text).not.toContain("has no operator authority");
+  });
+
   it("label the callee as the caller on an outbound call", () => {
     const text = buildTelephonyCallInstructions({
       lineId: "line-1",

@@ -198,7 +198,8 @@ describe("two phone turns on the real /v1 request path", () => {
       expect(run.runContext?.routing).toMatchObject({ surface: "voice", voiceMode: true, scope: "telephony" });
       expect(run.messageChannel).toBe("webchat");
       expect(run.deliver).toBe(false);
-      expect(run.senderIsOwner).not.toBe(true);
+      // A stranger's number: non-owner, explicitly (operator ruling, 2026-09-04).
+      expect(run.senderIsOwner).toBe(false);
     }
     expect(second.runId).not.toBe(first.runId);
 

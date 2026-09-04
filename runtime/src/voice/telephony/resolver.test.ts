@@ -257,13 +257,18 @@ describe("resolveTelephonyTurn: first turn", () => {
     // Operator ruling, 2026-09-04: the 09:56 call on mai from the operator's
     // own number had oc_cron, gateway and connections stripped for a
     // non-owner sender.
+    const operatorDeps = deps();
     const operator = await resolveTelephonyTurn({
       line,
       body: vapiBody({ call: { id: "vapi-op", type: "inboundPhoneCall", customer: { number: "+447400123456" } } }),
-      deps: deps(),
+      deps: operatorDeps,
     });
     expect(operator).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", senderIsOwner: true });
     expect(operator.kind === "turn" && operator.session.metadata?.ownerAuthority).toBe(true);
+    // The started marker the model reads says so too; it used to say the opposite.
+    const started = vi.mocked(operatorDeps.appendSystemEntryInSessionLane).mock.calls[0]?.[0] as { text: string };
+    expect(started.text).toContain("this call carries the operator's authority");
+    expect(started.text).not.toContain("has no operator authority");
 
     const stranger = await resolveTelephonyTurn({
       line,

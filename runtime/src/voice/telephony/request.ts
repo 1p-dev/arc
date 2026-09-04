@@ -181,5 +181,10 @@ export function callerUtteranceIdempotencyKey(callId: string, userMessageCount: 
  * matches nothing, on either side.
  */
 export function isOperatorNumber(candidate: string | undefined, operatorNumbers: string[]): boolean {
-  return operatorNumbers.some((number) => samePhoneNumber(candidate, number));
+  return matchOperatorNumber(candidate, operatorNumbers) !== undefined;
+}
+
+/** The stored operator number the caller matched, as stored, or undefined when none did. */
+export function matchOperatorNumber(candidate: string | undefined, operatorNumbers: string[]): string | undefined {
+  return operatorNumbers.find((number) => samePhoneNumber(candidate, number));
 }

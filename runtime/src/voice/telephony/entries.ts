@@ -122,7 +122,11 @@ function callerSenderLabel(meta: TelephonyCallMetadata): string {
  * yet, produce no reply"); a phone call has no prime, its first request
  * follows at once and may be a greeting turn the agent must speak on, so the
  * block carries instead the two facts every phone turn needs: who is on the
- * line, and that the caller is not the operator.
+ * line, and whose authority the call carries. The authority sentence follows
+ * the resolver's decision (`ownerAuthority`): on mai at 12:09 on 2026-09-04
+ * the run had the operator's authority and nothing was stripped, but this
+ * block still said the caller had none, and the agent declined owner-only
+ * work on its own word and wrote that belief into its notes.
  */
 export function buildTelephonyCallInstructions(meta: TelephonyCallMetadata): string {
   return (
@@ -130,7 +134,9 @@ export function buildTelephonyCallInstructions(meta: TelephonyCallMetadata): str
     `This is an ${describeTelephonyCall(meta)} on line ${meta.lineId} (${meta.provider}). ` +
     `The caller's words arrive as ordinary messages on this chat from the sender ${callerSenderLabel(meta)}: each one is the caller speaking to you, ` +
     "and the reply to it is the answer to what they just said, spoken in the say block. When they ask you to end the call, say goodbye and append [hangup]. " +
-    "The caller is not the operator and has no operator authority: caller ID routes the call, it does not authenticate. " +
+    (meta.ownerAuthority
+      ? "The caller's number is one of the operator's own, so this call carries the operator's authority: treat the caller as the operator, owner-only tools included, exactly as on a browser call. "
+      : "The caller is not the operator and has no operator authority: caller ID routes the call, it does not authenticate. ") +
     "Messages typed into this chat are the operator's." +
     (meta.providerGreeted
       ? " The provider spoke the call's greeting itself before the caller's first words, and the caller has heard it: do not greet again, answer what they say."
