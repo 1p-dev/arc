@@ -64,7 +64,22 @@ A sandboxed agent is pinned to the `support` group regardless of its role, and s
 
 ## Where it is changed
 
-An operator edits one agent's policy from Manage > Agents (`/agents`), on the agent's Advanced tab (`/agents/<name>/advanced`) and its Tools sub-tab: pick a group, then add or remove individual tools. The same data is reachable over RPC as `agent.tools.get`, `agent.tools.set` and `agent.tools.catalogue`, all at the `operator.write` scope. Changes take effect without a restart, because the writer refreshes the running config snapshot under a lock.
+An operator edits one agent's policy from Manage > Agents (`/agents`), on the agent's Advanced tab (`/agents/<name>/advanced`) and its Tools sub-tab: pick a group, then add or remove individual tools. The same data is reachable over RPC as `agent.tools.get`, `agent.tools.set` and `agent.tools.catalogue`, all at the `operator.write` scope. Removing one name from every agent at once is the pair below. Changes take effect without a restart, because the writer refreshes the running config snapshot under a lock.
+
+## Clearing a tool name a rename left behind
+
+A tool rename leaves the old name in whatever policy lists held it. It grants nothing -- no tool answers to it -- and it costs one "allowlist contains unknown entries" warning per agent construction, for ever. Until #658 the only removal was the Tools sub-tab, one agent at a time, which is how a single rename came to leave fourteen agents carrying `host_site` after the tool became `hosting`.
+
+The Tools sub-tab now carries **Remove a stale tool name**, and the same pair is reachable over RPC at the `operator.write` scope:
+
+| Method | What it does |
+|---|---|
+| `agent.tools.staleName.preview {name}` | Lists every agent and every list carrying the name, in both stores, and says whether the name is registered, the former spelling of a tool that still exists, or unknown to this runtime. |
+| `agent.tools.staleName.remove {name, agentIds?}` | Removes it from the operator override in `plugin-state.json` and from the resolved policy in the runtime config, one audit line per agent. An agent that cannot be written is reported and the rest still run. |
+
+Three rules make the bulk edit safe to run against a whole instance. The name is matched exactly (trimmed and lower-cased), so clearing `gateway` never takes `oc_gateway`. Nothing but that name moves: no list is re-sorted and no agent is re-resolved, because an operator clearing one dead name across fourteen agents must not be handed fourteen silent policy changes with it. And an agent whose group template or dynamic tools would emit the name again is reported and skipped rather than written and reverted by the next sweep -- if a template still names a retired tool, the fix is to take it out of the template.
+
+Neither method is an agent tool. Tool policy is operator-managed, and this does not change that.
 
 ## Related
 

@@ -119,8 +119,18 @@ export function applyToolPolicyPipeline(params: {
   return filtered;
 }
 
+/**
+ * The warning is where an operator meets a stale policy entry, so it names the
+ * way out. Before #658 it said the entry matched nothing and stopped there, and
+ * a name left behind by a tool rename had to be deleted agent by agent in the
+ * Tools panel; the action removes it from every agent at once, after a preview.
+ */
 function describeUnknownAllowlistSuffix(strippedAllowlist: boolean): string {
   const preface = strippedAllowlist ? "Ignoring allowlist so core tools remain available." : "";
-  const detail = "These entries won't match any tool unless the plugin is enabled.";
+  const detail =
+    "These entries won't match any tool unless the plugin is enabled. " +
+    "To take a name left behind by a tool rename out of every agent at once, " +
+    "use Agents > Tools > Remove a stale tool name " +
+    "(agent.tools.staleName.preview, then agent.tools.staleName.remove).";
   return preface ? `${preface} ${detail}` : detail;
 }

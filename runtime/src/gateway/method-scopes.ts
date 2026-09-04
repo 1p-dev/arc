@@ -499,6 +499,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent.tools.catalogue",
     "agent.tools.get",
     "agent.tools.set",
+    // The stale-name cleanup pair (#658). Both are operator surfaces on the
+    // same per-agent policy the three names above own; the preview only
+    // reads, and it stays on WRITE with them because tool policy is
+    // operator-managed and the preview enumerates every agent on the
+    // instance. Loosening it is a separate decision with its own evidence.
+    "agent.tools.staleName.preview",
+    "agent.tools.staleName.remove",
     "agents.profiles",
     "flowEditor.session.activate",
     "forge.session.activate",

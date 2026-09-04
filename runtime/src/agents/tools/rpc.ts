@@ -3,10 +3,13 @@ import { resolveEasyConfigPath } from "../../canon/paths.js";
 /**
  * Runtime RPC handlers for per-agent tool configuration.
  *
- * Exposes three methods used by the UI Tools tab on AgentDetail:
+ * Exposes five methods used by the UI Tools tab on AgentDetail:
  * - `agent.tools.get` -- read stored group + overrides + resolved config
  * - `agent.tools.set` -- write group + overrides, resolve, patch openclaw.json
  * - `agent.tools.catalogue` -- list groups + every known tool for the picker
+ * - `agent.tools.staleName.preview` -- every agent and list carrying one tool
+ *   name, for the instance-wide cleanup a rename leaves behind (#658)
+ * - `agent.tools.staleName.remove` -- take that name out of every one of them
  *
  * Config writes go through `mutateConfigFile` (locked composed read + atomic
  * write + in-process runtime snapshot refresh), so the running gateway sees
@@ -16,6 +19,7 @@ import { resolveEasyConfigPath } from "../../canon/paths.js";
  * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import type { AgentRole } from "../registry/agent-workspace-bootstrap.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
@@ -23,6 +27,8 @@ import {
   resolveAgentTools,
 } from "../registry/provision.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isKnownCoreToolId } from "../tool-catalog.js";
+import { listToolsForAgent } from "./dynamic/catalogue.js";
 import {
   getGroupTemplate,
   isKnownGroup,
@@ -31,7 +37,23 @@ import {
   type ResolvedToolConfig,
   type ToolGroup,
 } from "./policy/agent-groups.js";
-import { deleteAgentToolConfig, getAgentToolConfig, setAgentToolConfig } from "./registry/agent-tool-config.js";
+import {
+  classifyStaleToolName,
+  findToolNameInResolvedPolicy,
+  findToolNameInStoredPolicy,
+  normaliseStaleToolName,
+  removeToolNameFromResolvedPolicy,
+  removeToolNameFromStoredPolicy,
+  type ResolvedPolicyList,
+  type StoredPolicyList,
+  type ToolNameClassification,
+} from "./policy/stale-tool-name.js";
+import {
+  deleteAgentToolConfig,
+  getAgentToolConfig,
+  getAllAgentToolConfigs,
+  setAgentToolConfig,
+} from "./registry/agent-tool-config.js";
 import { listTools } from "./registry/catalog.js";
 
 type Logger = {
@@ -60,6 +82,8 @@ export function registerAgentToolsRpc(api: AgentToolsRpcHost): void {
   api.registerGatewayMethod("agent.tools.get", handleGet);
   api.registerGatewayMethod("agent.tools.set", (ctx) => handleSet(ctx, api.logger));
   api.registerGatewayMethod("agent.tools.catalogue", handleCatalogue);
+  api.registerGatewayMethod("agent.tools.staleName.preview", handleStaleNamePreview);
+  api.registerGatewayMethod("agent.tools.staleName.remove", (ctx) => handleStaleNameRemove(ctx, api.logger));
 }
 
 // ── agent.tools.get ──────────────────────────────────────────────────
@@ -214,6 +238,294 @@ function handleCatalogue(ctx: GatewayMethodContext): void {
   ctx.respond(true, { groups, tools });
 }
 
+// ── agent.tools.staleName.* ──────────────────────────────────────────
+
+/** One place a tool name was found: which store, and which list in it. */
+type StaleNameOccurrence = {
+  /** `override` is plugin-state.json's toolConfig; `config` is openclaw.json. */
+  store: "override" | "config";
+  list: ResolvedPolicyList | StoredPolicyList;
+};
+
+type StaleNameMatch = {
+  agentId: string;
+  /** The agent's group, or null for a hand-authored policy that has none. */
+  group: ToolGroup | null;
+  policySource: "operator-override" | "agent-config" | "role-default";
+  occurrences: StaleNameOccurrence[];
+  /**
+   * True when re-resolving this agent would put the name straight back: it is
+   * in the shipped group template, or it is one of the agent's dynamic tools.
+   * The apply skips these rather than writing a change the next boot sweep
+   * reverts, and the skip names the group so the fix is obvious -- for a name
+   * a rename retired, take it out of the template (#658).
+   */
+  restoredByResolution: boolean;
+  restoredFrom?: "group-template" | "dynamic-tool";
+  hasStoredOverride: boolean;
+};
+
+/**
+ * The live tool set, as the unknown-entry warning classifies against it: the
+ * catalogue (plugin tools plus the built-in mirror) and the shipped core ids
+ * (`stripPluginOnlyAllowlist` reads the same pair). Sharing the authority is
+ * what stops the preview calling a name dead that the warning does not, and
+ * the other way round.
+ */
+function registeredToolNames(): Set<string> {
+  const names = new Set<string>();
+  for (const tool of listTools()) {
+    names.add(normaliseStaleToolName(tool.name));
+  }
+  return names;
+}
+
+/** Every list of a resolved config, flattened, for a template membership test. */
+function namesInResolvedConfig(tools: ResolvedToolConfig): string[] {
+  return [
+    ...(tools.allow ?? []),
+    ...(tools.alsoAllow ?? []),
+    ...(tools.deny ?? []),
+    ...(tools.sandbox?.tools?.allow ?? []),
+    ...(tools.sandbox?.tools?.deny ?? []),
+  ].map(normaliseStaleToolName);
+}
+
+/**
+ * Walk every agent once and report where the name lives.
+ *
+ * Both stores are read, because a purge that misses either is undone: the
+ * operator override in plugin-state.json is what `resolveAgentTools` layers on
+ * the group template to rebuild `agents.list[].tools` at boot.
+ */
+async function scanAgentsForToolName(name: string): Promise<StaleNameMatch[]> {
+  const entries = await readAgentEntries();
+  const storedByAgent = getAllAgentToolConfigs();
+  const seen = new Set<string>();
+  const matches: StaleNameMatch[] = [];
+
+  const consider = (agentId: string, entry: Record<string, any> | null) => {
+    if (!agentId || seen.has(agentId)) {
+      return;
+    }
+    seen.add(agentId);
+    const stored = storedByAgent[agentId] ?? null;
+    const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
+    const isSandbox = isActiveSandboxMode(entry?.sandbox);
+    const retainedAgentPolicy = !stored && !!entry && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
+
+    const occurrences: StaleNameOccurrence[] = [
+      ...findToolNameInStoredPolicy(stored, name).map((list) => ({ store: "override" as const, list })),
+      ...findToolNameInResolvedPolicy(currentTools, name).map((list) => ({ store: "config" as const, list })),
+    ];
+    if (occurrences.length === 0) {
+      return;
+    }
+
+    // Mirror resolveAgentTools' own group choice: sandbox pins to support and
+    // beats every stored override, so a preview that reported the stored group
+    // there would answer the template question against the wrong template.
+    // For an agent with no stored group this is `inferGroupFromConfig`, the
+    // same best-effort `agent.tools.get` reports. A wrong guess costs at most a
+    // removal the next sweep restores, and a second preview says so; it cannot
+    // remove anything the resolution was not already going to hand back.
+    const group: ToolGroup | null = retainedAgentPolicy
+      ? null
+      : isSandbox
+        ? "support"
+        : (stored?.group ?? inferGroupFromConfig(currentTools));
+    let restoredFrom: StaleNameMatch["restoredFrom"];
+    if (group && namesInResolvedConfig(getGroupTemplate(group)).includes(name)) {
+      restoredFrom = "group-template";
+    } else if (group && listToolsForAgent(agentId, group).map(normaliseStaleToolName).includes(name)) {
+      restoredFrom = "dynamic-tool";
+    }
+
+    matches.push({
+      agentId,
+      group,
+      policySource: retainedAgentPolicy ? "agent-config" : stored ? "operator-override" : "role-default",
+      occurrences,
+      restoredByResolution: restoredFrom !== undefined,
+      ...(restoredFrom !== undefined && { restoredFrom }),
+      hasStoredOverride: stored !== null,
+    });
+  };
+
+  for (const entry of entries) {
+    consider(typeof entry?.id === "string" ? entry.id : "", entry);
+  }
+  // An override can outlive its agent's entry; report it so the cleanup is
+  // complete rather than leaving a name behind in a store nobody looks at.
+  for (const agentId of Object.keys(storedByAgent)) {
+    consider(agentId, null);
+  }
+  return matches.toSorted((a, b) => a.agentId.localeCompare(b.agentId));
+}
+
+function describeMatch(match: StaleNameMatch) {
+  return {
+    agentId: match.agentId,
+    group: match.group,
+    policySource: match.policySource,
+    occurrences: match.occurrences,
+    restoredByResolution: match.restoredByResolution,
+    ...(match.restoredFrom !== undefined && { restoredFrom: match.restoredFrom }),
+  };
+}
+
+async function handleStaleNamePreview(ctx: GatewayMethodContext): Promise<void> {
+  const name = normaliseStaleToolName(typeof ctx.params?.name === "string" ? ctx.params.name : "");
+  if (!name) {
+    ctx.respond(false, { error: "missing_tool_name" });
+    return;
+  }
+  const registered = registeredToolNames();
+  if (isKnownCoreToolId(name)) {
+    registered.add(name);
+  }
+  const classified: { classification: ToolNameClassification; aliasOf?: string } = classifyStaleToolName(
+    name,
+    registered,
+  );
+  const matches = await scanAgentsForToolName(name);
+  ctx.respond(true, {
+    name,
+    classification: classified.classification,
+    ...(classified.aliasOf !== undefined && { aliasOf: classified.aliasOf }),
+    agents: matches.map(describeMatch),
+    agentCount: matches.length,
+    occurrenceCount: matches.reduce((total, match) => total + match.occurrences.length, 0),
+    removableCount: matches.filter((match) => !match.restoredByResolution && match.agentId !== ENGRAM_AGENT_ID).length,
+  });
+}
+
+/**
+ * Take the name out of one agent: the operator override first, then the
+ * resolved config, each through the writer that owns it.
+ *
+ * The removal is surgical on BOTH stores rather than a purge of the override
+ * followed by `reconcileAgentTools`. Re-resolving would be the canonical write
+ * for a policy CHANGE, and it is what `agent.tools.set` does, but this is not a
+ * change of policy: it is the deletion of a name that grants nothing. An agent
+ * whose stored config has drifted from its group template -- an older
+ * `TOOL_CONFIG_VERSION`, a hand edit, a template that has moved on -- would
+ * come back from a re-resolution with a different tool surface, and an operator
+ * clearing one dead name across fourteen agents must not be handed fourteen
+ * silent policy changes with it. The sweep still reconciles them on its own
+ * schedule, exactly as it would have.
+ *
+ * That is also why a name the resolution would restore is refused upstream
+ * instead of being written and reverted, and why a hand-authored policy is
+ * edited in place: re-resolving one would replace it with the role default
+ * (#588, from the other side).
+ */
+async function removeStaleNameFromAgent(
+  match: StaleNameMatch,
+  name: string,
+): Promise<{ lists: StaleNameOccurrence[] }> {
+  let wrote = false;
+  if (match.hasStoredOverride) {
+    const stored = getAgentToolConfig(match.agentId);
+    if (!stored) {
+      throw new Error("stored tool config disappeared");
+    }
+    const pruned = removeToolNameFromStoredPolicy(stored, name);
+    if (pruned.removedFrom.length > 0) {
+      await setAgentToolConfig(match.agentId, {
+        group: stored.group,
+        alsoAllow: pruned.stored.alsoAllow,
+        deny: pruned.stored.deny,
+      });
+      wrote = true;
+    }
+  }
+
+  await mutateConfigFile(
+    (config) => {
+      const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
+      const entry = list?.find((a) => a.id === match.agentId);
+      if (!entry) {
+        return SKIP_WRITE;
+      }
+      const current = (entry.tools ?? {}) as ResolvedToolConfig;
+      const pruned = removeToolNameFromResolvedPolicy(current, name);
+      if (pruned.removedFrom.length === 0) {
+        return SKIP_WRITE;
+      }
+      entry.tools = pruned.tools;
+      wrote = true;
+      return true;
+    },
+    { label: "agent-tools-stale-name-remove" },
+  );
+  if (!wrote) {
+    // The scan found the name and neither store had it by the time we wrote:
+    // the agent's policy changed underneath us, or its entry is gone. Report
+    // it rather than counting it as removed.
+    throw new Error("the agent's tool policy changed while the removal ran; nothing was written");
+  }
+  return { lists: match.occurrences };
+}
+
+async function handleStaleNameRemove(ctx: GatewayMethodContext, logger: Logger): Promise<void> {
+  const params = (ctx.params ?? {}) as { name?: unknown; agentIds?: unknown };
+  const name = normaliseStaleToolName(typeof params.name === "string" ? params.name : "");
+  if (!name) {
+    ctx.respond(false, { error: "missing_tool_name" });
+    return;
+  }
+  const requested = Array.isArray(params.agentIds)
+    ? new Set(params.agentIds.filter((id): id is string => typeof id === "string" && id.length > 0))
+    : null;
+  if (requested?.size === 0) {
+    ctx.respond(false, { error: "empty_agent_ids" });
+    return;
+  }
+
+  const matches = (await scanAgentsForToolName(name)).filter((match) => !requested || requested.has(match.agentId));
+  const removed: Array<{ agentId: string; occurrences: StaleNameOccurrence[] }> = [];
+  const skipped: Array<{ agentId: string; reason: string; group?: ToolGroup | null }> = [];
+  const failed: Array<{ agentId: string; message: string }> = [];
+
+  // Sequential, and one agent's failure never ends the run: a bulk cleanup that
+  // stops at the first bad entry leaves the operator worse off than before,
+  // with no way to tell which agents were done.
+  for (const match of matches) {
+    if (match.agentId === ENGRAM_AGENT_ID) {
+      skipped.push({ agentId: match.agentId, reason: "protected_system_agent" });
+      logger.info(`agent.tools.staleName.remove: ${match.agentId} skipped (protected system agent)`);
+      continue;
+    }
+    if (match.restoredByResolution) {
+      skipped.push({
+        agentId: match.agentId,
+        reason: match.restoredFrom ?? "restored_by_resolution",
+        group: match.group,
+      });
+      logger.info(
+        `agent.tools.staleName.remove: ${match.agentId} skipped -- "${name}" comes from the ${match.restoredFrom ?? "resolution"} for group ${match.group ?? "none"}, so removing it would not hold`,
+      );
+      continue;
+    }
+    try {
+      const result = await removeStaleNameFromAgent(match, name);
+      removed.push({ agentId: match.agentId, occurrences: result.lists });
+      logger.info(
+        `agent.tools.staleName.remove: ${match.agentId} -- removed "${name}" from ${result.lists
+          .map((occurrence) => `${occurrence.store}.${occurrence.list}`)
+          .join(", ")}`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      failed.push({ agentId: match.agentId, message });
+      logger.warn(`agent.tools.staleName.remove: ${match.agentId} failed -- ${message}`);
+    }
+  }
+
+  ctx.respond(true, { name, matched: matches.length, removed, skipped, failed });
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 function sanitiseList(value: unknown): string[] {
@@ -223,14 +535,19 @@ function sanitiseList(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
-async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
+async function readAgentEntries(): Promise<Array<Record<string, any>>> {
   try {
     const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
-    return (config?.agents?.list ?? []).find((a: any) => a.id === agentId) ?? null;
+    const list = config?.agents?.list;
+    return Array.isArray(list) ? list : [];
   } catch {
-    return null;
+    return [];
   }
+}
+
+async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
+  return (await readAgentEntries()).find((a: any) => a.id === agentId) ?? null;
 }
 
 /**

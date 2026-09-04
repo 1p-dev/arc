@@ -43,6 +43,8 @@ const ADVERTISED = [
   "agent.tools.catalogue",
   "agent.tools.get",
   "agent.tools.set",
+  "agent.tools.staleName.preview",
+  "agent.tools.staleName.remove",
   "agent.wait",
   "agents.create",
   "agents.delete",

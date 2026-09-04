@@ -45,6 +45,30 @@ describe("tool-policy-pipeline", () => {
     expect(warnings[0]).toContain("unknown entries (wat)");
   });
 
+  // #658: the warning is where an operator meets a name a rename left behind,
+  // so it has to say how to get rid of it everywhere rather than only that it
+  // matches nothing. Both halves are named: the screen and the RPC pair.
+  test("names the instance-wide removal action in the unknown-entry warning", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "exec" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["host_site"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Agents > Tools > Remove a stale tool name");
+    expect(warnings[0]).toContain("agent.tools.staleName.preview");
+    expect(warnings[0]).toContain("agent.tools.staleName.remove");
+  });
+
   test("does not warn when known core tools are unavailable in this runtime", () => {
     const warnings: string[] = [];
     const tools = [{ name: "exec" }] as unknown as DummyTool[];
