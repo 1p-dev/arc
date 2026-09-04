@@ -990,6 +990,44 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 const CODEX_56_CONTEXT_TOKENS = 372_000;
 
 const CODEX: CuratedModel[] = [
+  // GPT-6 Astra on the ChatGPT subscription surface (operator request,
+  // 2026-09-04: the subscription is what mai runs on). Deliberately NOT
+  // `recommended`: gpt-5.6-terra keeps the codex default. This tier burns
+  // subscription credit fastest and its rollout is plan-gated and phased, so
+  // it must not become the silent default for every session.
+  //
+  // Evidence is first-party but not live. OpenAI's Help Center puts Astra on
+  // Pro, Business and Enterprise plans "in Chat, ChatGPT Work and Codex as it
+  // rolls out", and the Codex changelog adds gpt-6-astra as a configurable
+  // model (same slug as the API, not a -codex variant). The per-account
+  // authority, GET /backend-api/codex/models, was not queried: mai's OAuth
+  // profiles are vault-managed and were not resolved for a read-only probe.
+  {
+    ...codexRow("gpt-6-astra", "GPT-6 Astra", {
+      releasedAt: "2026-09-03",
+      tokenUsage: "high",
+      tagline: "GPT-6 frontier tier on the ChatGPT subscription",
+      description:
+        "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    }),
+    // The served input window on THIS surface is unverified for this model.
+    // The API serves 1.05M (922k input), but ChatGPT reserves differently:
+    // 5.5 gets 272k and 5.6 gets 372k against that same 1.05M API window. Held
+    // at the 5.6 window as the conservative floor, because under-using context
+    // costs capacity while over-stating it fails turns. Raise it only on a
+    // live /backend-api/codex/models reading for an eligible account.
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    // Mirrors the API ladder: low through max with no "off", since reasoning
+    // cannot be disabled on this model. `native` is OpenAI's conventional
+    // default rather than a documented account default. The Codex changelog
+    // confirms a Fast tier for Astra ("2x speed, increased usage").
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      native: "medium",
+      default: "high",
+      toggles: { fast: true },
+    },
+  },
   codexRow("gpt-5.5", "GPT-5.5", GPT_55_META),
   {
     ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
