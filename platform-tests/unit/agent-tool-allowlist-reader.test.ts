@@ -104,6 +104,50 @@ describe("prompt-tool policy alignment", () => {
 });
 
 describe("allowlistFromConfig reader output", () => {
+  // The layer the live defect was on. main is `profile: "full"`, and the reader
+  // deliberately does NOT expand a profile, so "full" grants nothing here: a
+  // plugin tool reaches main only through alsoAllow. operator_ask was in
+  // COORDINATOR_TOOLS alone, so main's ceiling excluded it and `tools_load`
+  // refused with `unavailable_for_agent` (live on mai, 2026-09-05) while
+  // operator_notify's description, the teammate operator-target refusal and the
+  // `operator` toolset all told main to use it.
+  //
+  // Pinned on the reader's OUTPUT, not the source array, because that is the set
+  // tools_load, tools_search and the not-found classifier actually consume.
+  it("puts two-way operator contact in the resolved main and coordinator ceilings", () => {
+    expect(readerFor("main")?.has("operator_ask")).toBe(true);
+    expect(readerFor("coordinator")?.has("operator_ask")).toBe(true);
+    // The escalation ladder stays intact: a worker asks its coordinator, which
+    // owns the operator channel for a job. Support keeps the one-way route only.
+    expect(readerFor("worker")?.has("operator_ask")).toBe(false);
+    expect(readerFor("support")?.has("operator_ask")).toBe(false);
+    // The one-way route is a floor name and reaches every ordinary role
+    // regardless -- the grant above must not be read as replacing it.
+    for (const group of ["main", "coordinator", "worker", "support"] as const) {
+      expect(readerFor(group)?.has("operator_notify")).toBe(true);
+    }
+  });
+
+  // What an operator on an existing instance has to do to receive the grant:
+  // restart, and nothing else. The boot sweep re-resolves every agent from its
+  // group template plus stored overrides and rewrites the resolved policy when
+  // it differs (provision.ts, "Main agent (default: true) is resolved like any
+  // other"), so a main carrying a pre-grant alsoAllow refreshes itself without a
+  // per-agent override and without a TOOL_CONFIG_VERSION bump -- which would
+  // wipe every operator's own alsoAllow/deny on every agent.
+  it("makes the boot sweep refresh a main policy that predates the grant", () => {
+    const customTool = "customer_runtime_tool";
+    const target = resolveTools("main", { alsoAllow: [customTool] });
+    const preGrant = {
+      ...target,
+      alsoAllow: target.alsoAllow?.filter((tool) => tool !== "operator_ask"),
+    };
+    expect(target.alsoAllow).toContain("operator_ask");
+    expect(sameResolvedConfig(preGrant, target)).toBe(false);
+    // ...and the operator's own addition survives that refresh.
+    expect(target.alsoAllow).toContain(customTool);
+  });
+
   it("keeps deny-all policies closed even when the agent has an ordinary id", () => {
     const set = allowlistFromConfig(
       {

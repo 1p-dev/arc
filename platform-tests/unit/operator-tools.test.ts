@@ -244,7 +244,7 @@ describe("operator_notify (B2)", () => {
     expect(tool.name).toBe("operator_notify");
     expect(tool.label).toBe("Notify Operator");
     expect(tool.description).toBe(
-      "Send a one-way notification to the operator across every configured channel (Telegram, Slack, in-app, etc.). Does NOT wait for a reply. Use operator_ask if a reply is needed.",
+      "Send a one-way notification to the operator across every configured channel (Telegram, Slack, in-app, etc.). Does NOT wait for a reply. Use operator_ask when a reply is needed and your tool policy includes it.",
     );
     expect(tool.parameters).toEqual({
       type: "object",

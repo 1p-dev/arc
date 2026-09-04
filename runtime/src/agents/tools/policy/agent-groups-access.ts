@@ -75,6 +75,15 @@ export const MAIN_EXTRA_TOOLS = [
   ...TOOLS_ANY_ACTIVE,
   "browser",
   "oc_message",
+  // Two-way contact with the operator. Main is the OPERATOR'S OWN agent: when
+  // the operator is not in the chat, this is how it reaches them and waits for
+  // an answer. It was granted to the coordinator alone (83dacbb) while
+  // operator_notify's description, the teammate operator-target refusal and the
+  // `operator` toolset all told main to use it, so `tools_load` refused it
+  // `unavailable_for_agent` on a live main chat (mai, 2026-09-05). The boundary
+  // is main + coordinator, the same one operator_open_chat below draws: a worker
+  // escalates through its coordinator, which owns the operator channel for a job.
+  "operator_ask",
   // Trusted internal agents may invite the operator into a guided chat.
   "operator_open_chat",
   "voice_setup",

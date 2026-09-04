@@ -218,6 +218,27 @@ describe("agent tool allowlists", () => {
       }
     });
 
+    // Two-way operator contact. Main is the operator's OWN agent: when the
+    // operator is not in the chat, this is how it reaches them and waits for an
+    // answer. It was granted to the coordinator alone (83dacbb), so main -- told
+    // about the tool by operator_notify's description, by the teammate refusal
+    // and by the `operator` toolset -- had `tools_load` refuse it
+    // `unavailable_for_agent` (live on mai, 2026-09-05).
+    //
+    // The boundary is main + coordinator, exactly as operator_open_chat above.
+    // A worker escalates to its coordinator, which owns the operator channel for
+    // a job (that is why job_request_input is in TOOLS_COORDINATOR_ONLY); a
+    // support or sandboxed agent keeps the one-way operator_notify only, so a
+    // member of the public cannot make it hold a blocking channel open on the
+    // operator.
+    it("gives two-way operator contact to main and coordinator and to no other role", () => {
+      expect(MAIN_EXTRA_TOOLS).toContain("operator_ask");
+      expect(COORDINATOR_TOOLS).toContain("operator_ask");
+      expect(WORKER_TOOLS).not.toContain("operator_ask");
+      expect(SUPPORT_TOOLS).not.toContain("operator_ask");
+      expect(SANDBOX_BUILTINS).not.toContain("operator_ask");
+    });
+
     it("limits open-chat invitations to trusted main and coordinator roles", () => {
       expect(MAIN_EXTRA_TOOLS).toContain("operator_open_chat");
       expect(COORDINATOR_TOOLS).toContain("operator_open_chat");
