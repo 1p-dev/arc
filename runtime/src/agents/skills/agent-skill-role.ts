@@ -6,16 +6,19 @@
  * (`skills-<role>/` under the config home) when building the search index and
  * resolving skills_load targets.
  *
- * Reads the config file with mtime caching so per-turn lookups are cheap. The
- * cache is its own, separate from the sandbox flag's: a writer that changes an
- * agent's sandbox block drops both. It sits on a `Symbol.for` slot for the same
- * reason the sandbox flag's does -- the plugin loader evaluates this module a
- * second time in its own registry, and one `invalidateAgentRoleCache()` has to
- * clear the cache both graphs read.
+ * Reads the config file with caching so per-turn lookups are cheap. The key is
+ * `configSourceCacheKey()`, the same one the sandbox-flag cache uses: the root
+ * config's mtime alone cannot see a files-only agent write, so a newly created
+ * agent kept resolving to the wrong skills tree until a restart. The cache is
+ * its own, separate from the sandbox flag's. It sits on a `Symbol.for` slot for
+ * the same reason the sandbox flag's does -- the plugin loader evaluates this
+ * module a second time in its own registry, and one `invalidateAgentRoleCache()`
+ * has to clear the cache both graphs read.
  */
 
 import * as fs from "node:fs";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { configSourceCacheKey } from "../../config/config-source-key.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
@@ -29,7 +32,7 @@ interface AgentEntry {
 }
 
 interface CacheState {
-  mtimeMs: number;
+  key: string;
   mainIds: Set<string>;
   coordinatorIds: Set<string>;
 }
@@ -40,19 +43,17 @@ const state = resolveGlobalSingleton<{ cache: CacheState | null }>(AGENT_SKILL_R
 
 function readAndCache(): CacheState {
   const configPath = resolveEasyConfigPath();
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(configPath);
-  } catch {
-    return { mtimeMs: 0, mainIds: new Set(), coordinatorIds: new Set() };
+  const key = configSourceCacheKey(configPath);
+  if (key === null) {
+    return { key: "", mainIds: new Set(), coordinatorIds: new Set() };
   }
-  if (state.cache && state.cache.mtimeMs === stat.mtimeMs) return state.cache;
+  if (state.cache && state.cache.key === key) return state.cache;
 
   let config: { agents?: { list?: AgentEntry[] } } = {};
   try {
     config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
   } catch {
-    return { mtimeMs: stat.mtimeMs, mainIds: new Set(), coordinatorIds: new Set() };
+    return { key, mainIds: new Set(), coordinatorIds: new Set() };
   }
 
   const mainIds = new Set<string>();
@@ -67,7 +68,7 @@ function readAndCache(): CacheState {
       coordinatorIds.add(entry.id);
     }
   }
-  state.cache = { mtimeMs: stat.mtimeMs, mainIds, coordinatorIds };
+  state.cache = { key, mainIds, coordinatorIds };
   return state.cache;
 }
 
@@ -89,7 +90,11 @@ export function resolveAgentSkillRole(agentId: string): AgentSkillRole | null {
   return "worker";
 }
 
-/** Force a cache drop (used after a config write we initiated). */
+/**
+ * Force a cache drop. Correctness does not rest on it -- the key moves on its
+ * own for every config change (see `configSourceCacheKey`) -- so this is for
+ * tests that write a fixture and want the next read to be unambiguous.
+ */
 export function invalidateAgentRoleCache(): void {
   state.cache = null;
 }

@@ -18,6 +18,7 @@ import {
   type ResolvedToolConfig,
   type ToolGroup,
 } from "../tools/policy/agent-groups.js";
+import { resolveSandboxAgentTools } from "../tools/policy/sandbox-agent-tools.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
 
@@ -112,23 +113,10 @@ export function resolveAgentTools(
   // config UI or site_admin. The support group's explicit allow/deny lists
   // are the ceiling, not the floor.
   if (isSandbox) {
-    const base = resolveTools("support");
-    // Easy's construction pipeline INTERSECTS the top-level allow
-    // (agentPolicy step) with the jail policy (the "sandbox tools.allow"
-    // step) -- see applyToolPolicyPipeline in runtime pi-tools.ts. Jail
-    // floor names missing from the top-level allow (sandbox_search,
-    // sandbox_skills_load -- in SANDBOX_BUILTINS but not SUPPORT_TOOLS)
-    // are therefore stripped at construction even though the fail-closed
-    // invoke gate (isToolReachableBySandboxAgent) permits them. Union the
-    // jail allow into the exclusive allow so construction and dispatch
-    // agree; the jail deny (serve_file) still wins in the sandbox step
-    // and the invoke gate, so this widens nothing.
-    const jailAllow = base.sandbox?.tools?.allow ?? [];
-    if (jailAllow.length > 0) {
-      base.allow = Array.from(new Set([...(base.allow ?? []), ...jailAllow])).toSorted();
-    }
-    const dynamicNames = listToolsForAgent(agentId, "support");
-    return applyDynamicTools(base, dynamicNames);
+    // The ceiling, the jail union and this agent's dynamics, in the one place
+    // that materialises them -- shared with agent_create and the live
+    // reprovision, which used to restate these steps and drop the union.
+    return resolveSandboxAgentTools(agentId);
   }
   // Engram is a reserved system agent. Its exact run-scoped wrapper surface
   // cannot be widened by stored overrides or dynamic tools.

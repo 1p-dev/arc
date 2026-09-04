@@ -1218,7 +1218,15 @@ function defaultSandboxConfig(): PromptConfig {
       skillPreload: true,
       updates: false,
     },
-    skills: { forceLoaded: ["sandbox-agent-core", "sandbox-remember"], hinted: [] },
+    // The role's declared default, not a hand-copy of its first two entries.
+    // It was the copy, and `agent_create` seeds THIS config for a jailed agent
+    // (`writePromptConfigIfMissing`) -- so a plain-created sandboxed agent had
+    // a prompt-config whose force-load block stopped at `sandbox-remember`,
+    // and `call-reply` never reached it. Only agents forged through a pack got
+    // the full set, because apply-pack.ts goes via buildForgedSkillsConfig.
+    // `getEffectiveSkillsConfig` still unions SANDBOX_REQUIRED on top, and an
+    // agent with a config already on disk keeps whatever it has.
+    skills: { forceLoaded: [...SANDBOX_FORCE], hinted: [] },
     tools: { forceLoaded: [], hinted: [] },
   };
 }

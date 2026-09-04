@@ -9,25 +9,29 @@
  *   - workspace_write_file (enforce protected paths)
  *   - the UI (lock icon)
  *
- * mtime-cached so per-turn lookups are cheap. The cache invalidates when the
- * config file's mtime changes.
+ * Cached so per-turn lookups are cheap. The key is `configSourceCacheKey()`,
+ * which moves for a root-config edit, for an agent directory appearing or
+ * disappearing, and for any config write this process commits. The root
+ * config's mtime alone was NOT enough: under files-only agent storage a create
+ * writes `<state>/agents/<id>/agent.json` and never touches openclaw.json, so a
+ * freshly forged sandboxed agent read as not-sandboxed until a restart and its
+ * first turn was built on the operator prompt. See config/config-source-key.ts.
  *
  * The cache lives on a `Symbol.for` slot rather than in a module variable
  * because the plugin loader compiles `easy/plugin-sdk/easy-agents` in a
  * registry of its own: this module is evaluated twice, and two module-scoped
- * caches would mean `invalidateSandboxCache()` -- called by the writers after a
- * config change -- clearing only the copy the writer happens to hold. The other
- * copy would keep answering from a stale set until the config mtime moved on
- * its own, which is a stale answer to "is this agent jailed".
+ * caches would mean `invalidateSandboxCache()` clearing only the copy the
+ * caller happens to hold, the other going on answering from a stale set.
  */
 
 import * as fs from "node:fs";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { configSourceCacheKey } from "../../config/config-source-key.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 interface CacheState {
-  mtimeMs: number;
+  key: string;
   sandboxedIds: Set<string>;
 }
 
@@ -39,13 +43,11 @@ const state = resolveGlobalSingleton<{ cache: CacheState | null }>(SANDBOX_FLAG_
 
 function readAndCache(): CacheState {
   const configPath = resolveEasyConfigPath();
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(configPath);
-  } catch {
-    return { mtimeMs: 0, sandboxedIds: new Set() };
+  const key = configSourceCacheKey(configPath);
+  if (key === null) {
+    return { key: "", sandboxedIds: new Set() };
   }
-  if (state.cache && state.cache.mtimeMs === stat.mtimeMs) {
+  if (state.cache && state.cache.key === key) {
     return state.cache;
   }
 
@@ -53,7 +55,7 @@ function readAndCache(): CacheState {
   try {
     config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
   } catch {
-    return { mtimeMs: stat.mtimeMs, sandboxedIds: new Set() };
+    return { key, sandboxedIds: new Set() };
   }
 
   const ids = new Set<string>();
@@ -72,7 +74,7 @@ function readAndCache(): CacheState {
       ids.add(entry.id);
     }
   }
-  state.cache = { mtimeMs: stat.mtimeMs, sandboxedIds: ids };
+  state.cache = { key, sandboxedIds: ids };
   return state.cache;
 }
 
@@ -113,7 +115,11 @@ export function listSandboxedAgents(): string[] {
   return Array.from(readAndCache().sandboxedIds).toSorted();
 }
 
-/** Force a cache drop (used after a config write we initiated). */
+/**
+ * Force a cache drop. Correctness does not rest on it -- the key moves on its
+ * own for every config change (see `configSourceCacheKey`) -- so this is for
+ * tests that write a fixture and want the next read to be unambiguous.
+ */
 export function invalidateSandboxCache(): void {
   state.cache = null;
 }

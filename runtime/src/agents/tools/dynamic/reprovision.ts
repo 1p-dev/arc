@@ -16,19 +16,21 @@
  */
 import { mutateConfigFile, SKIP_WRITE } from "../../../config/mutate.js";
 import { isActiveSandboxMode, isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
-import { applyDynamicTools, resolveTools, sameResolvedConfig } from "../policy/agent-groups.js";
-import { listToolsForAgent } from "./catalogue.js";
+import { sameResolvedConfig } from "../policy/agent-groups.js";
+import { resolveSandboxAgentTools } from "../policy/sandbox-agent-tools.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 
 /**
  * Recompute + hot-apply a single SANDBOXED agent's tool config in-process.
  *
- * Mirrors the sandbox branch of the provisioning sweep's `resolveAgentTools`,
- * restated here rather than imported so the tool layer is not coupled to the
- * provisioning file. The `support`-group pin is a hard sandbox invariant, so
- * this can never widen a jailed agent's surface -- it only lands the agent's
- * targeted `sandbox_` tools.
+ * Resolves through `resolveSandboxAgentTools`, the same function the
+ * provisioning sweep's `resolveAgentTools` uses -- it lives in the tool layer
+ * so this file need not depend on provisioning. It was restated here instead,
+ * and the restatement had dropped the jail union, so a live reprovision could
+ * narrow an agent the sweep had got right. The `support`-group pin is a hard
+ * sandbox invariant, so this can never widen a jailed agent's surface -- it
+ * only lands the agent's targeted `sandbox_` tools.
  *
  * Returns false (no-op) for a non-sandbox agent (they discover dynamic tools via
  * `tools_load`, not a fixed allowlist), an absent agent, an unchanged config, or
@@ -46,9 +48,10 @@ export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger
         if (!entry || !isActiveSandboxMode(entry.sandbox)) {
           return SKIP_WRITE;
         }
-        // Non-negotiable: the `support` group ceiling + this agent's targeted
-        // dynamic `sandbox_` tools. No stored overrides can widen a jailed agent.
-        const target = applyDynamicTools(resolveTools("support"), listToolsForAgent(agentId, "support"));
+        // Non-negotiable: the `support` group ceiling, the jail union and this
+        // agent's targeted dynamic `sandbox_` tools. No stored overrides can
+        // widen a jailed agent.
+        const target = resolveSandboxAgentTools(agentId);
         if (sameResolvedConfig(entry.tools ?? {}, target)) {
           return SKIP_WRITE;
         }

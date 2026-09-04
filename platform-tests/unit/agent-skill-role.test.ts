@@ -7,9 +7,12 @@
  * over everything else for exactly that reason, and the priority order is
  * pinned here branch by branch.
  *
- * The module keeps its own mtime cache, separate from the sandbox flag's, and
- * that separation is itself a contract: invalidating one does not invalidate
- * the other.
+ * The module keeps its own cache, separate from the sandbox flag's. Both are
+ * keyed on `configSourceCacheKey()` -- the config file's mtime AND size, the
+ * agents directory's fingerprint, and this process's config-write generation --
+ * so neither can go stale while the other moves on, and neither depends on a
+ * writer remembering to call an invalidator. The mtime alone was the key, and
+ * a files-only agent write does not move it.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -176,25 +179,48 @@ describe("the role cache", () => {
     expect(resolveAgentSkillRole("scout")).toBe("main");
   });
 
-  it("holds a cached answer while the mtime is unchanged", () => {
+  it("catches a rewrite that pins the mtime but changes the size", () => {
+    // This used to be pinned the other way round -- "holds a cached answer
+    // while the mtime is unchanged" -- and that staleness was the defect, not
+    // the contract. A files-only agent write is precisely a change the root
+    // config's mtime does not show.
     writeConfig([{ id: "scout" }], 1_000_000);
     expect(resolveAgentSkillRole("scout")).toBe("worker");
 
     writeConfig([{ id: "scout", default: true }], 1_000_000);
-    expect(resolveAgentSkillRole("scout")).toBe("worker");
+    expect(resolveAgentSkillRole("scout")).toBe("main");
   });
 
-  it("is a separate cache from the sandbox flag's", () => {
-    // Two caches, two invalidations. A caller that drops only the role cache
-    // still sees the previous sandbox answer, which is why the config writers
-    // call both.
+  it("still holds a cached answer when nothing in the key has moved", () => {
+    // `default` and `defaulX` are the same length, so this rewrite lands the
+    // same byte count at the same mtime: the key is identical and the cached
+    // answer stands. It is the only way left to observe the cache at all,
+    // which is the point -- there is no longer a shape of real config change
+    // that it can miss.
+    writeConfig([{ id: "scout", default: true }], 1_000_000);
+    expect(resolveAgentSkillRole("scout")).toBe("main");
+
+    writeConfig([{ id: "scout", defaulX: true }], 1_000_000);
+    expect(resolveAgentSkillRole("scout")).toBe("main");
+  });
+
+  it("is a separate cache from the sandbox flag's, and neither can lag the other", () => {
+    // Two caches still, but the separation is no longer observable as
+    // disagreement. This needed an explicit invalidateSandboxCache() to reach
+    // "sandbox": the role cache dropped, the sandbox cache did not, and
+    // resolveAgentSkillRole asks the sandbox cache FIRST -- so a jailed agent
+    // kept resolving to worker and drew the wrong skills tree. No production
+    // caller ever made that call.
     writeConfig([{ id: "scout" }], 1_000_000);
     expect(resolveAgentSkillRole("scout")).toBe("worker");
 
     writeConfig([{ id: "scout", sandbox: { mode: "all" } }], 1_000_000);
-    invalidateAgentRoleCache();
-    expect(resolveAgentSkillRole("scout")).toBe("worker");
+    expect(resolveAgentSkillRole("scout")).toBe("sandbox");
 
+    // Dropping one by hand leaves the other's object alone; both re-read the
+    // same sources and agree.
+    invalidateAgentRoleCache();
+    expect(resolveAgentSkillRole("scout")).toBe("sandbox");
     invalidateSandboxCache();
     expect(resolveAgentSkillRole("scout")).toBe("sandbox");
   });

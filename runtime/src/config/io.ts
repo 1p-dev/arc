@@ -38,6 +38,7 @@ import {
   rotateConfigBackups,
 } from "./backup-rotation.js";
 import { sanitizeConfigForBoot } from "./boot-sanitize.js";
+import { noteConfigSourcesChanged } from "./config-source-key.js";
 import {
   applyCompactionDefaults,
   applyContextPruningDefaults,
@@ -2964,6 +2965,14 @@ export function clearConfigCache(): void {
 // file changing -- clearing there would defeat the cache entirely.
 export function clearConfigSnapshotCache(): void {
   configSnapshotCache = null;
+  // The one in-process signal that a config write committed, and so the one
+  // place the roster-derived caches elsewhere (is this agent jailed, which
+  // skills tree does it load) can hang an invalidation that no future writer
+  // has to remember. It fires on agent-file-only commits too, which is the
+  // change neither the root document's stat nor the agents directory's mtime
+  // can see -- an in-place edit of an existing agent.json. See
+  // config/config-source-key.ts.
+  noteConfigSourcesChanged();
 }
 
 /** Carry opaque read authority only across an explicit in-process derivation. */

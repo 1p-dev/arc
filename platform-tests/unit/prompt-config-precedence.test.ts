@@ -7,6 +7,7 @@ import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   DEPRECATED_FORCE_LOADED_TOOLS,
   RETIRED_HINTED_SKILLS,
+  ROLE_FORCE_DEFAULTS,
   arePromptCataloguesHidden,
   getDefaultConfig,
   getDefaultForceLoadedSkills,
@@ -456,10 +457,15 @@ describe("the shipped default configs", () => {
     }
     // The sandbox kernel IS the prompt: no Easy base under it.
     expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("minimal");
+    // The seeded list IS the role's default list. It used to be a hand-copy of
+    // its first two entries, and `agent_create` seeds this config on disk for
+    // every plain-created jailed agent -- so `call-reply`, the sandbox's only
+    // instruction about the telephone, never reached one.
     expect(getDefaultConfig("sandbox").skills).toEqual({
-      forceLoaded: ["sandbox-agent-core", "sandbox-remember"],
+      forceLoaded: ROLE_FORCE_DEFAULTS.sandbox,
       hinted: [],
     });
+    expect(getDefaultConfig("sandbox").skills?.forceLoaded.at(-1)).toBe("call-reply");
   });
 
   it("turns every bootstrap toggle off for the reserved roles", () => {
