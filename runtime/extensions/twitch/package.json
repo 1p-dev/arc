@@ -16,6 +16,9 @@
     "install": {
       "minHostVersion": ">=2026.3.22"
     },
+    "startup": {
+      "registerChannelBeforeConfigured": true
+    },
     "channel": {
       "id": "twitch",
       "label": "Twitch",

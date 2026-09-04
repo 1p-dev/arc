@@ -6,6 +6,7 @@ import {
   collectBundledPluginMetadata,
   writeBundledPluginMetadataModule,
 } from "../../scripts/generate-bundled-plugin-metadata.mjs";
+import { normalizeChatChannelId } from "../channels/registry.js";
 import { BUNDLED_PLUGIN_METADATA, resolveBundledPluginGeneratedPath } from "./bundled-plugin-metadata.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -32,6 +33,24 @@ describe("bundled plugin metadata", () => {
     expect(discord?.source).toEqual({ source: "./index.ts", built: "index.js" });
     expect(discord?.setupSource).toEqual({ source: "./setup-entry.ts", built: "setup-entry.js" });
     expect(discord?.manifest.id).toBe("discord");
+  });
+
+  it("registers every bundled channel outside the built-in catalogue before it is configured", () => {
+    // A bundled channel whose id is not a built-in chat channel has no static
+    // setup catalogue entry, so the Messaging page can only list it while the
+    // plugin is registered. Without the startup opt-in the gateway keeps it
+    // lazy until an account exists, and the only place to create that account
+    // is the card that never appears: nostr on host.example.com, 2026-09-04, enabled and
+    // allow-listed, loaded by nothing and absent from Messaging with no log
+    // line. Email carried the flag alone; every sibling gets it here.
+    const lazyOutsideCatalogue = BUNDLED_PLUGIN_METADATA.filter((entry) => {
+      const channelId = entry.packageManifest?.channel?.id;
+      if (!channelId || normalizeChatChannelId(channelId)) {
+        return false;
+      }
+      return entry.packageManifest?.startup?.registerChannelBeforeConfigured !== true;
+    }).map((entry) => entry.dirName);
+    expect(lazyOutsideCatalogue).toEqual([]);
   });
 
   it("prefers built generated paths when present and falls back to source paths", () => {

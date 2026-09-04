@@ -25,6 +25,9 @@
       "./index.ts"
     ],
     "setupEntry": "./setup-entry.ts",
+    "startup": {
+      "registerChannelBeforeConfigured": true
+    },
     "channel": {
       "id": "feishu",
       "label": "Feishu",
