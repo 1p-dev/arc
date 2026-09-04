@@ -32,6 +32,7 @@ import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.j
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
 import { deleteChats, getChat } from "../../runtime/src/chat-catalog/store.js";
+import { trashChatMoveTree } from "../../runtime/src/trash/chat-trash.js";
 import { restoreChatSession } from "../../runtime/src/sessions/session-restore.js";
 import { resolveSessionTranscriptPath } from "../../runtime/src/config/sessions/paths.js";
 import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
@@ -358,6 +359,34 @@ describe("chat export and import", () => {
     });
     expect(result.applied).toBe(0);
     expect(getChat(SESSION_KEY)?.sessionId).toBe(SOURCE_SESSION_ID);
+  });
+
+  it("lets an import restore a chat the operator has moved to Trash", async () => {
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+
+    // The documented way to replace a chat: clear it out through Trash first.
+    // A chat in Trash is not live, so the import must no longer see a collision.
+    const live = getChat(SESSION_KEY)!;
+    trashChatMoveTree(
+      SESSION_KEY,
+      [{ key: SESSION_KEY, parentKey: null, parentRelation: null, sessionId: live.sessionId, agentId: AGENT_ID, title: live.title }],
+      () => ({
+        activeKey: SESSION_KEY,
+        members: [{ key: SESSION_KEY, sessionId: live.sessionId, agentId: AGENT_ID, childKeys: [] }],
+      }),
+    );
+
+    const diff = await previewImport(importId);
+    expect(diff.entities.find((entity) => entity.type === "chat")?.action).toBe("new");
+
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(result.applied).toBe(1);
+    expect(getChat(SESSION_KEY)?.title).toBe("Briefing summary");
   });
 
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {

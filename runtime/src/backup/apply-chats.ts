@@ -21,7 +21,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { getChat } from "../chat-catalog/store.js";
+import { listChats } from "../chat-catalog/store.js";
 import { getProject } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
@@ -90,10 +90,23 @@ function mappedSessionKey(
   return ctx.entityIdMap?.[`chat:${key}`] ?? key;
 }
 
+/**
+ * A chat exists here only while it is LIVE.
+ *
+ * `getChat` returns a row for a chat sitting in Trash as well, and treating
+ * that as a collision would make the one documented way to replace a chat --
+ * move it to Trash, then import -- refuse for exactly the chats the operator
+ * has already cleared out of the way. The active catalogue view is the same
+ * one the sidebar reads, so this agrees with what the operator can see.
+ */
+function liveChatExists(sessionKey: string): boolean {
+  return listChats({ sessionKeys: [sessionKey], limit: 1 }).length > 0;
+}
+
 export const chatApplier: EntityApplier = {
   type: "chat",
   exists(id) {
-    return getChat(id) !== null;
+    return liveChatExists(id);
   },
   async apply(entity, ctx) {
     const bundle = readJsonFromStaging<ChatBundle>(ctx.stagingDir, `chats/${flowArchiveSegment(entity.id)}/chat.json`);
@@ -103,7 +116,7 @@ export const chatApplier: EntityApplier = {
 
     const targetAgentId = mappedId(ctx, "agent", bundle.agentId) ?? bundle.agentId;
     const targetKey = ctx.targetId ?? rewriteSessionKeyAgent(entity.id, targetAgentId);
-    const existing = getChat(targetKey);
+    const existing = liveChatExists(targetKey);
     if (existing) {
       if (ctx.resolution === "skip") {
         return false;
