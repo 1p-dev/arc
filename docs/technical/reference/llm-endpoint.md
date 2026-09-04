@@ -65,7 +65,7 @@ A model name is the provider id, a single forward slash, and the provider's own 
 
 Send the name exactly as the listing gives it. Resolution is an exact match on both halves, and anything else is a 404. There is no bare-model-id fallback and no default model.
 
-The listing is not the whole catalogue. A model appears only when the runtime discovered it, when its transport is one of the built-in provider adapters, and when the provider is authenticated with a plain API key. Providers held by subscription OAuth, by a token, by a mixed mode or by an AWS SDK credential are filtered out, as is the test harness provider. That is why the model count on Admin > LLM Endpoints can be lower than the model list elsewhere in the installation; [Models, providers and routing](../subsystems/models.md) explains where the wider catalogue comes from.
+The listing is not the whole catalogue. A model appears only when the runtime discovered it, when its transport is one of the built-in provider adapters, and when the installation holds a credential that can actually be carried to that provider. For most providers that means a plain API key. Anthropic models are the exception: any connected Anthropic account serves them -- an API key, a Claude subscription or a setup token -- because the Anthropic adapter can send a sign-in. An AWS SDK credential carries no forwardable secret and is filtered out, as are the inert credential markers and the test harness provider. That is why the model count on Admin > LLM Endpoints can be lower than the model list elsewhere in the installation; [Models, providers and routing](../subsystems/models.md) explains where the wider catalogue comes from.
 
 If the catalogue cannot be loaded the route answers 503 rather than an empty list, because an empty list would read as an installation that serves nothing.
 
@@ -256,7 +256,11 @@ Model ids are the plain Anthropic ones, `claude-sonnet-4-6` and the like, exactl
 
 `POST /proxy/anthropic/v1/messages/count_tokens` is forwarded to the provider's own counting route. It runs no inference, so it bills nothing and writes no call-log row.
 
-Which models this surface serves is decided by the same eligibility filter as everything else here: the provider must be authenticated with a plain API key. An installation whose only Anthropic access is a Claude subscription serves **no** models on this surface, and says so in the 404 rather than failing obscurely. That is deliberate. Subscription credentials are never forwarded to a caller's arbitrary payload.
+Which models this surface serves is decided by the same eligibility filter as everything else here, and for Anthropic that filter takes **any** connected account: an Anthropic API key, a Claude subscription, or a setup token. An installation whose only Anthropic access is a subscription serves its Claude models here in full. The 404 means one thing only -- there is no connected Anthropic account of any kind -- and the message says so.
+
+The credential is chosen the way a chat turn's is, because it is chosen by the same code. An installation with several Anthropic accounts uses them in the order its operator configured; a benched or cooled account sorts behind a healthy one; an expired subscription token is refreshed on the way through. When an account cannot serve -- a 401, a rate limit, a billing refusal -- the request moves to the next account for the **same** model, never a different one, because the body is forwarded and a model swap would be a lie. A refusal that is not the account's fault, such as a model this account does not have, is relayed rather than walked. When every account has refused, the last refusal is what the caller sees, verbatim.
+
+The reply says nothing about which kind of account served it: only the provider's own headers come back. A subscription credential goes as a bearer token.
 
 The upstream must answer within 60 seconds. After that there is no whole-request ceiling: a started reply may go quiet for up to five minutes at a time, because a long thinking pause is normal and the provider's own SSE pings carry it. A caller who disconnects aborts the upstream call.
 
