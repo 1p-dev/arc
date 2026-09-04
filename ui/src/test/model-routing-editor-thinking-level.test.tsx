@@ -80,6 +80,22 @@ describe("ModelRoutingEditor thinking level per entry", () => {
     expect(screen.getByText(/runs at/)).toBeInTheDocument();
   });
 
+  it("names the control, so an off level is not read as the model being switched off", () => {
+    // The availability chip on the same row uses the word "Off" for the
+    // operator switching a model off; the level control must not present a
+    // bare second "Off" beside it.
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5[off]"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+      />,
+    );
+    const select = screen.getByRole("combobox") as HTMLSelectElement;
+    expect(select.value).toBe("off");
+    expect(select.previousElementSibling).toHaveTextContent("effort");
+  });
+
   it("still resolves the model behind an entry that carries a level", () => {
     render(
       <ModelRoutingEditor

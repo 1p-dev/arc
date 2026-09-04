@@ -479,7 +479,10 @@ describe("config surfaces grey an unavailable entry but keep it usable", () => {
       />,
     );
 
-    const chip = screen.getByText("Off");
+    // The row now also carries a thinking-level select whose vocabulary
+    // includes an "Off" option, so the availability chip is addressed by its
+    // own element rather than by text alone.
+    const chip = screen.getByText("Off", { selector: "span" });
     const row = chip.closest(".group");
     expect(row?.className).toContain("bg-muted/40");
     expect(row?.className).toContain("text-muted-foreground");

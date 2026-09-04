@@ -331,7 +331,10 @@ describe("models tool switching", () => {
       },
     ]);
     expect(result.config).toBeUndefined();
-    expect(result.precedence).toContain("agent-specific default");
+    // The prose names every rung of the ladder, the routing chain entry
+    // included (canon/thinking-precedence.ts).
+    expect(result.precedence).toContain("routing chain entry");
+    expect(result.precedence).toContain("per-agent default");
     expect(requests.map((request) => request.method).sort()).toEqual(["config.get", "models.list"]);
   });
 
