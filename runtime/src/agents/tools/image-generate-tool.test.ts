@@ -334,10 +334,49 @@ describe("createImageGenerateTool", () => {
     expect(text).toContain("/home/x/.openclaw/media/tool-image-generation/one.png");
     // What today's line does not say, and #594 needs it to: the path is
     // temporary, the durable copy lands under the workspace media directory,
-    // and the manifest is where to read its path.
+    // and the manifest is where the chat reads its path.
     expect(text).toMatch(/only until this reply is written/i);
     expect(text).toContain("media/generated/");
     expect(text).toMatch(/chat-attachments/i);
+    // Shakedown F6. The manifest is stamped onto the assistant message as it is
+    // written, so it does not exist while this turn runs. Sending the caller
+    // there for a path it needs NOW is the instruction that failed a delegated
+    // media probe, which had no later turn to read one in. The line must send
+    // this turn to the staging path and the manifest to the turns that can
+    // actually see it.
+    expect(text).toMatch(/use them for anything you do in this turn/i);
+    expect(text).not.toMatch(/rather than the path above/i);
+  });
+
+  it("names each generated file's type and size on the line the model reads (F6)", async () => {
+    // The shakedown's media lane wants a generated file's path, mimeType and
+    // size. All three were only ever together in the chat-attachments manifest,
+    // which the generating turn cannot read; the probe fell back to listing the
+    // media directory. All three are known right here.
+    vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "openai",
+      model: "gpt-image-1",
+      attempts: [],
+      images: [{ buffer: Buffer.from("jpg-1"), mimeType: "image/jpeg", fileName: "lighthouse.jpg" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: "/home/x/.openclaw/media/tool-image-generation/lighthouse.jpg",
+      id: "lighthouse.jpg",
+      size: 959712,
+      contentType: "image/jpeg",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+      } as never,
+    });
+    const result = await tool.execute("call-f6", { prompt: "a lighthouse" });
+    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
+
+    expect(text).toContain(
+      "Saved: /home/x/.openclaw/media/tool-image-generation/lighthouse.jpg (image/jpeg, 959712 bytes)",
+    );
   });
 
   it("rejects counts outside the supported range", async () => {
