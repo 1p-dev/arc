@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigWriteConflictError, type EasyConfig } from "../config/config.js";
 import { expectGeneratedTokenPersistedToGatewayAuth } from "../test-utils/auth-token-assertions.js";
 
@@ -45,6 +48,12 @@ describe("ensureGatewayStartupAuth", () => {
     expect(result.auth.token).toBe(result.generatedToken);
     expect(mocks.writeConfigFile).not.toHaveBeenCalled();
   }
+
+  const execFixtureDirs: string[] = [];
+
+  afterAll(async () => {
+    await Promise.all(execFixtureDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
 
   beforeEach(async () => {
     vi.restoreAllMocks();
@@ -280,6 +289,48 @@ describe("ensureGatewayStartupAuth", () => {
     expect(reasons[0]).toContain("env:default:MISSING_GW_TOKEN");
     // A password ref this config does not carry is not a failure to report.
     expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("gateway-auth password ref");
+  });
+
+  it("says WHY the gateway-auth ref could not be resolved", async () => {
+    // Naming the ref is not enough: battery-187 row 1 and fix-reload-flake both
+    // read "SecretRef is unresolved" and guessed, one at a resolver timeout and
+    // one at a deferred persist, when the truth was that the exec provider
+    // refused the command's own mode before spawning anything. The line carries
+    // the policy that refused it, never the credential.
+    if (process.platform === "win32") {
+      return;
+    }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "startup-auth-cause-"));
+    execFixtureDirs.push(dir);
+    const command = path.join(dir, "resolver.sh");
+    await fs.writeFile(command, '#!/bin/sh\nprintf \'{"protocolVersion":1,"values":{"gateway/token":"x"}}\'\n', "utf8");
+    await fs.chmod(command, 0o777);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await ensureGatewayStartupAuth({
+      cfg: {
+        gateway: {
+          auth: {
+            mode: "token",
+            token: { source: "exec", provider: "execmain", id: "gateway/token" },
+          },
+        },
+        secrets: {
+          providers: {
+            execmain: { source: "exec", command, passEnv: ["PATH"] },
+          },
+        },
+      } as unknown as EasyConfig,
+      env: { PATH: process.env.PATH ?? "" } as NodeJS.ProcessEnv,
+    });
+
+    const reasons = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.startsWith("[gateway] gateway-auth token ref could not be resolved:"));
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("secrets.providers.execmain.command");
+    expect(reasons[0]).toContain("permissions are too open");
+    expect(reasons[0]).toContain("mode=777");
   });
 
   it("replaces an unavailable native vault gateway token without blocking startup", async () => {

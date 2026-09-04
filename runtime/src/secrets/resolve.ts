@@ -22,6 +22,11 @@ import {
   resolveDefaultSecretProviderAlias,
   secretRefKey,
 } from "./ref-contract.js";
+import {
+  describeResolverStderrLine,
+  type SecretResolutionReason,
+  type SecurePathRefusal,
+} from "./resolution-reason.js";
 import { describeUnknownError, isNonEmptyString, isRecord, normalizePositiveInt } from "./shared.js";
 
 const DEFAULT_PROVIDER_CONCURRENCY = 4;
@@ -61,11 +66,24 @@ export class SecretProviderResolutionError extends Error {
   readonly source: SecretRefSource;
   readonly provider: string;
 
-  constructor(params: { source: SecretRefSource; provider: string; message: string; cause?: unknown }) {
+  /**
+   * Present only where the failure's sentence is the runtime's own words, so a
+   * caller may print it. See secrets/resolution-reason.ts.
+   */
+  readonly reason?: SecretResolutionReason;
+
+  constructor(params: {
+    source: SecretRefSource;
+    provider: string;
+    message: string;
+    cause?: unknown;
+    reason?: SecretResolutionReason;
+  }) {
     super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
     this.name = "SecretProviderResolutionError";
     this.source = params.source;
     this.provider = params.provider;
+    this.reason = params.reason;
   }
 }
 
@@ -75,12 +93,22 @@ export class SecretRefResolutionError extends Error {
   readonly provider: string;
   readonly refId: string;
 
-  constructor(params: { source: SecretRefSource; provider: string; refId: string; message: string; cause?: unknown }) {
+  readonly reason?: SecretResolutionReason;
+
+  constructor(params: {
+    source: SecretRefSource;
+    provider: string;
+    refId: string;
+    message: string;
+    cause?: unknown;
+    reason?: SecretResolutionReason;
+  }) {
     super(params.message, params.cause !== undefined ? { cause: params.cause } : undefined);
     this.name = "SecretRefResolutionError";
     this.source = params.source;
     this.provider = params.provider;
     this.refId = params.refId;
+    this.reason = params.reason;
   }
 }
 
@@ -101,6 +129,14 @@ export function describeSafeSecretResolutionError(value: unknown): string | unde
     : undefined;
 }
 
+/**
+ * The reason a resolution failed, when the resolver gave one that is safe to
+ * print. Absent for every failure whose text came from the resolver itself.
+ */
+export function secretResolutionReasonOf(value: unknown): SecretResolutionReason | undefined {
+  return isSecretResolutionError(value) ? value.reason : undefined;
+}
+
 function isSecretResolutionError(value: unknown): value is SecretProviderResolutionError | SecretRefResolutionError {
   return value instanceof SecretProviderResolutionError || value instanceof SecretRefResolutionError;
 }
@@ -110,6 +146,7 @@ function providerResolutionError(params: {
   provider: string;
   message: string;
   cause?: unknown;
+  reason?: SecretResolutionReason;
 }): SecretProviderResolutionError {
   return new SecretProviderResolutionError(params);
 }
@@ -120,6 +157,7 @@ function refResolutionError(params: {
   refId: string;
   message: string;
   cause?: unknown;
+  reason?: SecretResolutionReason;
 }): SecretRefResolutionError {
   return new SecretRefResolutionError(params);
 }
@@ -137,16 +175,46 @@ function throwUnknownProviderResolutionError(params: {
     provider: params.provider,
     message: describeUnknownError(params.err),
     cause: params.err,
+    // A path refusal is the runtime's own words and carries its own reason.
+    // Anything else reaching here is unclassified, which is the safe default.
+    reason: securePathRefusalReasonOf(params.err),
   });
+}
+
+/**
+ * The refusal `assertSecurePath` raises, with the check that fired.
+ *
+ * Its message is unchanged from the plain Error it replaces: two suites pin the
+ * sentences, and `describeSafeSecretResolutionError` matches two of them.
+ */
+class SecurePathRefusedError extends Error {
+  readonly refusal: SecurePathRefusal;
+
+  constructor(params: { refusal: SecurePathRefusal; message: string }) {
+    super(params.message);
+    this.name = "SecurePathRefusedError";
+    this.refusal = params.refusal;
+  }
+}
+
+function refusePath(refusal: SecurePathRefusal, message: string): never {
+  throw new SecurePathRefusedError({ refusal, message });
+}
+
+function securePathRefusalReasonOf(err: unknown): SecretResolutionReason | undefined {
+  if (!(err instanceof SecurePathRefusedError)) {
+    return undefined;
+  }
+  return { kind: "refused-path", refusal: err.refusal, detail: err.message };
 }
 
 async function readFileStatOrThrow(pathname: string, label: string) {
   const stat = await safeStat(pathname);
   if (!stat.ok) {
-    throw new Error(`${label} is not readable: ${pathname}`);
+    refusePath("unreadable", `${label} is not readable: ${pathname}`);
   }
   if (stat.isDir) {
-    throw new Error(`${label} must be a file: ${pathname}`);
+    refusePath("not-a-file", `${label} must be a file: ${pathname}`);
   }
   return stat;
 }
@@ -210,26 +278,26 @@ async function assertSecurePath(params: {
   allowSymlinkPath?: boolean;
 }): Promise<string> {
   if (!isAbsolutePathname(params.targetPath)) {
-    throw new Error(`${params.label} must be an absolute path.`);
+    refusePath("not-absolute", `${params.label} must be an absolute path.`);
   }
 
   let effectivePath = params.targetPath;
   let stat = await readFileStatOrThrow(effectivePath, params.label);
   if (stat.isSymlink) {
     if (!params.allowSymlinkPath) {
-      throw new Error(`${params.label} must not be a symlink: ${effectivePath}`);
+      refusePath("symlink", `${params.label} must not be a symlink: ${effectivePath}`);
     }
     try {
       effectivePath = await fs.realpath(effectivePath);
     } catch {
-      throw new Error(`${params.label} symlink target is not readable: ${params.targetPath}`);
+      refusePath("symlink-target-unreadable", `${params.label} symlink target is not readable: ${params.targetPath}`);
     }
     if (!isAbsolutePathname(effectivePath)) {
-      throw new Error(`${params.label} resolved symlink target must be an absolute path.`);
+      refusePath("symlink-target-not-absolute", `${params.label} resolved symlink target must be an absolute path.`);
     }
     stat = await readFileStatOrThrow(effectivePath, params.label);
     if (stat.isSymlink) {
-      throw new Error(`${params.label} symlink target must not be a symlink: ${effectivePath}`);
+      refusePath("symlink-target-is-symlink", `${params.label} symlink target must not be a symlink: ${effectivePath}`);
     }
   }
 
@@ -237,7 +305,7 @@ async function assertSecurePath(params: {
     const trusted = params.trustedDirs.map((entry) => resolveUserPath(entry));
     const inTrustedDir = trusted.some((dir) => isPathInside(dir, effectivePath));
     if (!inTrustedDir) {
-      throw new Error(`${params.label} is outside trustedDirs: ${effectivePath}`);
+      refusePath("outside-trusted-dirs", `${params.label} is outside trustedDirs: ${effectivePath}`);
     }
   }
   if (params.allowInsecurePath) {
@@ -246,7 +314,7 @@ async function assertSecurePath(params: {
 
   const perms = await inspectPathPermissions(effectivePath);
   if (!perms.ok) {
-    throw new Error(`${params.label} permissions could not be verified: ${effectivePath}`);
+    refusePath("permissions-unverifiable", `${params.label} permissions could not be verified: ${effectivePath}`);
   }
   const writableByOthers = perms.worldWritable || perms.groupWritable;
   const readableByOthers = perms.worldReadable || perms.groupReadable;
@@ -261,11 +329,12 @@ async function assertSecurePath(params: {
       perms.source === "posix"
         ? `mode=${formatOctal(perms.bits)}; expected owner-only mode 600`
         : `ACL=${perms.aclSummary ?? "unverified"}; expected owner-only access`;
-    throw new Error(`${params.label} permissions are too open: ${effectivePath} (${detail})`);
+    refusePath("permissions-too-open", `${params.label} permissions are too open: ${effectivePath} (${detail})`);
   }
 
   if (process.platform === "win32" && perms.source === "unknown") {
-    throw new Error(
+    refusePath(
+      "acl-unverifiable",
       `${params.label} ACL verification unavailable on Windows for ${effectivePath}. Set allowInsecurePath=true for this provider to bypass this check when the path is trusted.`,
     );
   }
@@ -273,7 +342,10 @@ async function assertSecurePath(params: {
   if (process.platform !== "win32" && typeof process.getuid === "function" && stat.uid != null) {
     const uid = process.getuid();
     if (stat.uid !== uid) {
-      throw new Error(`${params.label} must be owned by the current user (uid=${uid}): ${effectivePath}`);
+      refusePath(
+        "not-owned-by-current-user",
+        `${params.label} must be owned by the current user (uid=${uid}): ${effectivePath}`,
+      );
     }
   }
   return effectivePath;
@@ -732,24 +804,38 @@ async function resolveExecRefs(params: {
     });
   }
   if (result.termination === "timeout") {
+    const message = `Exec provider "${params.providerName}" timed out after ${timeoutMs}ms.`;
     throw providerResolutionError({
       source: "exec",
       provider: params.providerName,
-      message: `Exec provider "${params.providerName}" timed out after ${timeoutMs}ms.`,
+      message,
+      reason: { kind: "timeout", detail: message },
     });
   }
   if (result.termination === "no-output-timeout") {
+    const message = `Exec provider "${params.providerName}" produced no output for ${noOutputTimeoutMs}ms.`;
     throw providerResolutionError({
       source: "exec",
       provider: params.providerName,
-      message: `Exec provider "${params.providerName}" produced no output for ${noOutputTimeoutMs}ms.`,
+      message,
+      reason: { kind: "no-output-timeout", detail: message },
     });
   }
   if (result.code !== 0) {
+    // The exit code alone rarely says which of a resolver's paths failed, so
+    // the reason carries the child's last stderr line as well. It is bounded
+    // and redacted on the way in; the child's stdout, which is where the
+    // protocol puts values, never appears.
+    const message = `Exec provider "${params.providerName}" exited with code ${String(result.code)}.`;
     throw providerResolutionError({
       source: "exec",
       provider: params.providerName,
-      message: `Exec provider "${params.providerName}" exited with code ${String(result.code)}.`,
+      message,
+      reason: {
+        kind: "nonzero-exit",
+        detail: message,
+        stderrLine: describeResolverStderrLine(result.stderr),
+      },
     });
   }
 

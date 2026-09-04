@@ -54,7 +54,8 @@ vi.mock("../config/config.js", () => ({
   writeConfigFile: (cfg: EasyConfig, options?: ConfigWriteTestOptions) => mockWriteConfigFile(cfg, options),
 }));
 
-vi.mock("../secrets/resolve.js", () => ({
+vi.mock("../secrets/resolve.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../secrets/resolve.js")>()),
   resolveSecretRefValue: (...args: unknown[]) => mockResolveSecretRefValue(...args),
 }));
 

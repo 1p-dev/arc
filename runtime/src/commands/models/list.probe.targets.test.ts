@@ -16,7 +16,8 @@ const resolveSecretRefStringMock = vi.fn(async () => "resolved-secret");
 vi.mock("../../agents/model-catalog.js", () => ({
   loadModelCatalog: vi.fn(async () => []),
 }));
-vi.mock("../../secrets/resolve.js", () => ({
+vi.mock("../../secrets/resolve.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../secrets/resolve.js")>()),
   resolveSecretRefString: resolveSecretRefStringMock,
 }));
 

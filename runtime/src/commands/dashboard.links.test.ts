@@ -28,7 +28,8 @@ vi.mock("../infra/clipboard.js", () => ({
   copyToClipboard: copyToClipboardMock,
 }));
 
-vi.mock("../secrets/resolve.js", () => ({
+vi.mock("../secrets/resolve.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../secrets/resolve.js")>()),
   resolveSecretRefValues: resolveSecretRefValuesMock,
 }));
 
