@@ -103,6 +103,13 @@ export type BootSpan = {
   rssAfterMb: number;
   status: "ok" | "fail";
   error?: string;
+  /**
+   * Set on a span recorded after the boot profiler wound down (`bootTimeLate`).
+   * Such a span runs beside everything else the runtime does, so its cpuMs and
+   * heap deltas are the process's over the wait, not the step's own; read the
+   * wall only.
+   */
+  late?: true;
 };
 
 type RssSample = { tOffsetMs: number; rssMb: number };
@@ -318,7 +325,8 @@ function logDone(st: ProfilerState, span: BootSpan): void {
   st.logger.info?.(
     `[boot] done name=${span.name} wall=${span.wallMs}ms cpu=${span.cpuMs}ms ` +
       `rssΔ=${sign}${span.rssDeltaMb}MB heapΔ=${heapSign}${span.heapDeltaMb}MB rss=${span.rssAfterMb}MB` +
-      (span.status === "fail" ? ` status=fail` : ""),
+      (span.status === "fail" ? ` status=fail` : "") +
+      (span.late ? " late=true (cpu and heap are the process's over the wait; read the wall)" : ""),
   );
 }
 
@@ -387,6 +395,9 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
     throw err;
   } finally {
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
+    if (late) {
+      span.late = true;
+    }
     if (firstTime) {
       logDone(st, span);
     }
