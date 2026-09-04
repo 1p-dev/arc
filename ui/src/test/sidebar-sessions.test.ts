@@ -139,18 +139,39 @@ describe("sidebar session visibility", () => {
     expect(isSidebarSessionKeyVisible("agent:main:aa:chat-1")).toBe(true);
   });
 
-  it("shows Engram sleep runs while keeping passthrough sessions hidden", () => {
+  it("shows Engram sleep runs and the operator's own passthrough chats", () => {
     expect(SIDEBAR_HIDDEN_AGENTS).not.toContain("engram");
-    expect(SIDEBAR_HIDDEN_AGENTS).toContain("passthrough");
+    expect(SIDEBAR_HIDDEN_AGENTS).not.toContain("passthrough");
     expect(isSidebarSessionVisible("agent:engram:sleep:run-1", "engram")).toBe(true);
     expect(isSidebarSessionVisible("agent:engram:sleep:run-2", null)).toBe(true);
-    expect(isSidebarSessionVisible("agent:passthrough:aa:title-1", "passthrough")).toBe(false);
+    expect(isSidebarSessionVisible("agent:passthrough:aa:title-1", "passthrough")).toBe(true);
     expect(isSidebarSessionVisible("agent:main:aa:chat-1", "main")).toBe(true);
+  });
+
+  // The passthrough agent is one agent serving many callers: Fold's file
+  // summaries, the chat auto-titler, provider probes, the flowdown lint. Only
+  // `aa` is the operator's own chat surface, so the sidebar keys on the session
+  // key's SCOPE segment and not on the agent id. Every internal scope observed
+  // on a live instance is named here, so a new one is a deliberate decision.
+  it("shows an operator passthrough chat and hides every internal passthrough scope", () => {
+    expect(isSidebarSessionVisible("agent:passthrough:aa:614f32bc-40aa", "passthrough")).toBe(true);
+    for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
+      expect(isSidebarSessionVisible(`agent:passthrough:${scope}:run-1`, "passthrough")).toBe(false);
+    }
+    // A scope-less key is not the chat surface: its tail is a name, not a scope.
+    expect(isSidebarSessionVisible("agent:passthrough:blank-catalogue", "passthrough")).toBe(false);
+    // A different agent whose id merely begins with the same letters.
+    expect(isSidebarSessionVisible("agent:passthrough-audit:aa:x", "passthrough-audit")).toBe(true);
   });
 
   it("keeps the client guard aligned with the session-index query exceptions", () => {
     expect(SIDEBAR_HIDDEN_KEY_FRAGMENTS).toContain(":subagent:");
-    expect(SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS).toEqual([":subagent:a2a-", ":subagent:job-"]);
+    expect(SIDEBAR_HIDDEN_KEY_FRAGMENTS).toContain("agent:passthrough:");
+    expect(SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS).toEqual([
+      ":subagent:a2a-",
+      ":subagent:job-",
+      "agent:passthrough:aa:",
+    ]);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { GatewayClient } from "@/gateway/client";
 import type { ResponseFrame } from "@/gateway/types";
 import {
+  PASSTHROUGH_HIDDEN_KEY_FRAGMENT,
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
   SIDEBAR_HIDDEN_KEY_FRAGMENTS,
 } from "@/lib/sidebarSessions";
@@ -85,8 +86,18 @@ export type ChatTrashSelectionRoot = ChatTrashCandidate & {
   selectedKeys: string[];
 };
 
+/**
+ * Trash lists what has already been deleted, so a row nobody can see is a row
+ * nobody can restore or purge. It takes the sidebar's STRUCTURAL hides -- a
+ * subagent, a flowdown run and a cron run are not chats anywhere -- and drops
+ * the passthrough one, which exists to keep infrastructure out of a list of
+ * LIVE chats. A passthrough row only reaches Trash by a deliberate act, and it
+ * has always been listed here; that does not change with the sidebar's rule.
+ */
 export const CHAT_TRASH_VISIBILITY_PARAMS = {
-  excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+  excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS.filter(
+    (fragment) => fragment !== PASSTHROUGH_HIDDEN_KEY_FRAGMENT,
+  ),
   allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
 } as const;
 

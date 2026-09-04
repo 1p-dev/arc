@@ -1,8 +1,46 @@
-export const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
+/**
+ * Agents hidden wholesale, whatever the session key.
+ *
+ * Empty, and deliberately kept: the gateway supports the axis and Trash sends
+ * it too, so this is where a future agent-wide hide goes. `passthrough` used to
+ * live here and no longer can. That agent is one agent with many callers --
+ * Fold's file summaries, the chat auto-titler, provider probes -- plus the
+ * operator's own chats, and only the id is common to them. The key's scope
+ * segment is what separates them, so the rule moved to the fragment axis below.
+ */
+export const SIDEBAR_HIDDEN_AGENTS: string[] = [];
 
-export const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [":subagent:", ":flowdown:", ":cron:"];
+/**
+ * The passthrough agent's hide, named because it is not structural like the
+ * other three: a subagent, a flowdown run and a cron run are not chats
+ * anywhere, while a passthrough session is a chat whose caller is usually
+ * infrastructure. Trash opts out of this one by name.
+ */
+export const PASSTHROUGH_HIDDEN_KEY_FRAGMENT = "agent:passthrough:";
 
-export const SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS = [":subagent:a2a-", ":subagent:job-"];
+/** The operator's own passthrough chats, carved back out of the hide above. */
+export const PASSTHROUGH_OPERATOR_KEY_FRAGMENT = "agent:passthrough:aa:";
+
+export const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [
+  ":subagent:",
+  ":flowdown:",
+  ":cron:",
+  PASSTHROUGH_HIDDEN_KEY_FRAGMENT,
+];
+
+/**
+ * Exceptions carved out of the fragments above. `agent:passthrough:aa:` is a
+ * chat the operator started from the chat UI in passthrough mode: `aa` is the
+ * scope the browser chat surface mints and nothing internal uses it. The
+ * gateway mirror of this rule is isOperatorPassthroughSessionKey in
+ * runtime/src/agents/policy/system-agents.ts, which also keeps these chats out
+ * of the retention reaper.
+ */
+export const SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS = [
+  ":subagent:a2a-",
+  ":subagent:job-",
+  PASSTHROUGH_OPERATOR_KEY_FRAGMENT,
+];
 
 export function isSidebarSessionKeyVisible(sessionKey: string): boolean {
   const explicitlyAllowed = SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS.some((fragment) =>

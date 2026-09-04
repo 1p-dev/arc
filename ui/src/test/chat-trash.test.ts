@@ -730,3 +730,33 @@ describe("chat trash paging", () => {
     expect(request).toHaveBeenCalledTimes(6);
   });
 });
+
+/**
+ * Trash lists what has already been deleted, and a row nobody can see is a row
+ * nobody can restore or purge. It borrows the sidebar's STRUCTURAL hides -- a
+ * subagent, a flowdown run and a cron run are not chats anywhere -- but not the
+ * passthrough hide, which is about noise in a list of live chats. A passthrough
+ * row that reached Trash got there by a deliberate act, so it stays reachable.
+ */
+describe("chat trash visibility filters", () => {
+  it("keeps the structural hides, never hides passthrough, and carries the allow-list", async () => {
+    const request = vi.fn(async () => ({ ok: true, payload: { count: 0 } }));
+
+    await getChatTrashCount(gatewayWith(request));
+
+    // The whole call, so the absence of an agent filter is pinned too: Trash
+    // has never narrowed by agent and does not start now.
+    expect(request.mock.calls).toEqual([
+      [
+        "trash.count",
+        {
+          type: "chat",
+          // The structural hides only. NOT "agent:passthrough:", which the
+          // sidebar carries and Trash deliberately drops.
+          excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:"],
+          allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-", "agent:passthrough:aa:"],
+        },
+      ],
+    ]);
+  });
+});
