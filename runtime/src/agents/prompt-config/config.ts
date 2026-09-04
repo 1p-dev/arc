@@ -380,7 +380,16 @@ const SECURITY = ["nano-agent-security"];
  * the rest, but cannot remove SANDBOX_REQUIRED.
  */
 const SANDBOX_REQUIRED = ["nano-hosting", "nano-todo"];
-const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply", ...SANDBOX_REQUIRED];
+// `call-reply` is last: appending keeps every earlier position, and the
+// force-loaded block is a prompt-prefix cache key. It is loaded for sandbox
+// runs and nowhere else -- no other role has `call_say` on its surface.
+const SANDBOX_FORCE = [
+  "sandbox-agent-core",
+  "sandbox-remember",
+  "nano-silent-reply",
+  ...SANDBOX_REQUIRED,
+  "call-reply",
+];
 
 /**
  * Default force-loaded skills per agent role/id.

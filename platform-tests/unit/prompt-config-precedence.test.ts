@@ -266,6 +266,9 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-silent-reply",
         "nano-hosting",
         "nano-todo",
+        // Added 2026-09-04, last so no earlier position moves: the sandbox is
+        // the only role whose surface carries `call_say`.
+        "call-reply",
       ],
       hinted: [],
     });
