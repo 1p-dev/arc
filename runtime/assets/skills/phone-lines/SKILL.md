@@ -139,9 +139,15 @@ Register the line with `flushToken: "<flush />"` as well (a line that already ex
 {
   "assistantId": "<assistant id>",
   "phoneNumberId": "<phone number id>",
-  "customer": { "number": "+447700900000" }
+  "customer": { "number": "+447700900000" },
+  "assistantOverrides": {
+    "firstMessage": "Hello Paul, this is Mai calling for Felix about tomorrow's delivery.",
+    "firstMessageMode": "assistant-speaks-first"
+  }
 }
 ```
+
+The opening line is yours to set, on that same request: `assistantOverrides.firstMessage` is what the call opens with, and `firstMessageMode: "assistant-speaks-first"` (Vapi's default; the other values are `assistant-waits-for-user` and `assistant-speaks-first-with-model-generated-message`) has it spoken as soon as the callee answers (field names verified against docs.vapi.ai, 2026-09-04). When the operator says "call Paul and open with ...", their words are the greeting; when they give no opening, write one sentence that names you and the reason for the call. The greeting is spoken by the provider and appears in the provider's transcript, not as a turn in the chat: your first turn is the answer to whatever the callee says next. The goodbye rule holds on an outbound call too: the exact end-call phrase, last, with nothing after it.
 
 Run `phone_line prepare` first and carry the call token it returns on the outbound call as `metadata.callToken`: it arrives on every custom-LLM request at `call.metadata.callToken`, which is what routes the conversation back to the chat it started in (confirmed on a live call, 2026-09-03). Vapi's `assistantOverrides.variableValues` are substituted into the prompt and are not kept after the call, so they are not the place for it.
 
