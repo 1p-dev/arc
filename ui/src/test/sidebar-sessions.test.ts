@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  isInternalPassthroughSession,
   isSidebarSessionKeyVisible,
   isSidebarSessionVisible,
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
@@ -162,6 +163,23 @@ describe("sidebar session visibility", () => {
     expect(isSidebarSessionVisible("agent:passthrough:blank-catalogue", "passthrough")).toBe(false);
     // A different agent whose id merely begins with the same letters.
     expect(isSidebarSessionVisible("agent:passthrough-audit:aa:x", "passthrough-audit")).toBe(true);
+  });
+
+  // The dashboard's Recent chats asks this rather than isSidebarSessionVisible:
+  // it lists subagent, cron and flowdown rows today and this change is not about
+  // them. Same two constants, so there is one list of scopes in the UI.
+  it("names an internal passthrough session without the structural hides", () => {
+    expect(isInternalPassthroughSession("agent:passthrough:aa:614f32bc-40aa")).toBe(false);
+    for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
+      expect(isInternalPassthroughSession(`agent:passthrough:${scope}:run-1`)).toBe(true);
+    }
+    expect(isInternalPassthroughSession("agent:passthrough:blank-catalogue")).toBe(true);
+    expect(isInternalPassthroughSession("agent:passthrough-audit:aa:x")).toBe(false);
+    // The structural hides are NOT its business: a cron run is not a passthrough
+    // session, and this predicate must not be the one that hides it.
+    expect(isInternalPassthroughSession("agent:main:cron:job-1")).toBe(false);
+    expect(isInternalPassthroughSession("agent:general:subagent:ordinary-child")).toBe(false);
+    expect(isInternalPassthroughSession("agent:main:aa:chat-1")).toBe(false);
   });
 
   it("keeps the client guard aligned with the session-index query exceptions", () => {

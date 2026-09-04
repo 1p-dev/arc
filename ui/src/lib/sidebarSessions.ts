@@ -42,6 +42,23 @@ export const SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS = [
   PASSTHROUGH_OPERATOR_KEY_FRAGMENT,
 ];
 
+/**
+ * A passthrough session that is infrastructure rather than a person's chat.
+ *
+ * Derived from the two constants above so there is exactly one list of scopes
+ * in the UI. Surfaces that list chats but do NOT take the sidebar's structural
+ * hides -- the dashboard's Recent chats shows subagent, cron and flowdown rows
+ * today, and that is a separate question -- ask this instead of
+ * `isSidebarSessionVisible`, so the passthrough rule is shared without dragging
+ * three unrelated hides along with it.
+ */
+export function isInternalPassthroughSession(sessionKey: string): boolean {
+  return (
+    sessionKey.includes(PASSTHROUGH_HIDDEN_KEY_FRAGMENT)
+    && !sessionKey.includes(PASSTHROUGH_OPERATOR_KEY_FRAGMENT)
+  );
+}
+
 export function isSidebarSessionKeyVisible(sessionKey: string): boolean {
   const explicitlyAllowed = SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS.some((fragment) =>
     sessionKey.includes(fragment),
