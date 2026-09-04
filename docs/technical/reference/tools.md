@@ -237,7 +237,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `workspace_cloud_sync` | Trigger a sync now for one attached cloud folder (mountId) or every one in the workspace. | deferred | `workspace-cloud` | main | - |
 | `workspace_create` | Create a named workspace directory. | deferred | `workspace-manage` | coordinator, main | - |
 | `workspace_delete` | Delete a workspace by ID. Does not remove files from disk. | deferred | `workspace-manage` | coordinator, main | - |
-| `workspace_delete_file` | Delete one regular file from a guarded Workspace subtree. | deferred | `workspace-use` | coordinator, main, worker | - |
+| `workspace_delete_file` | Delete one regular file from a guarded Workspace subtree, or -- with recursive: true and confirm repeating the same path -- one directory and everything inside it, in a single call. | deferred | `workspace-use` | coordinator, main, worker | - |
 | `workspace_edit_file` | Edit an existing workspace text file by exact string replacement. | deferred | `workspace-use` | coordinator, main, worker | - |
 | `workspace_get` | Get details of one Workspace by ID, including agent ownership and Project membership. | deferred | `workspace-manage` | coordinator, main | - |
 | `workspace_list` | List accessible Workspaces, including agent ownership and Project membership. | deferred | `workspace-manage`, `workspace-use` | coordinator, main, worker | - |

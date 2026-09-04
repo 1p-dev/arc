@@ -140,7 +140,12 @@ export function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
 
 export async function flowdownCompilePlanLockMessage(
   context: WorkspaceCallerContext,
-  targets: Array<{ ref: WorkspaceRef; relPath: string }>,
+  /**
+   * `subtree` marks a target that takes everything under it (a recursive
+   * delete). Without it the lock only sees a call aimed AT plan.md, and a tree
+   * delete one level up would carry the compiler's bound context away with it.
+   */
+  targets: Array<{ ref: WorkspaceRef; relPath: string; subtree?: boolean }>,
 ): Promise<string | null> {
   if (!context.sessionKey) {
     return null;
@@ -162,7 +167,11 @@ export async function flowdownCompilePlanLockMessage(
     return null;
   }
   const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
-  if (!targets.some((target) => path.resolve(target.ref.uri, target.relPath) === planPath)) {
+  const hitsPlan = targets.some((target) => {
+    const resolved = path.resolve(target.ref.uri, target.relPath);
+    return resolved === planPath || (target.subtree === true && planPath.startsWith(`${resolved}${path.sep}`));
+  });
+  if (!hitsPlan) {
     return null;
   }
   // Naming only the lock left the last caller to work out the unlock for

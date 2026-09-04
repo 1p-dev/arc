@@ -77,13 +77,14 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 - `workspace_read_file(id, path)`
 - `workspace_write_file(id, path, content)`
 - `workspace_search(id, query, path?)` — search names + contents.
+- `workspace_delete_file(id, path)` — one file. A whole directory goes in the same call with `recursive: true` and `confirm` repeating the exact path; structural files (AGENTS.md, `engram/`), symlinks and the workspace root are refused.
 
 **Management**
 - `workspace_create(name, description?)` — new workspace. It is created in the current chat's project and there is no parameter to target another; move the chat with `project_current` first. A caller with no project context at all is refused with `project_context_required` rather than stranding a workspace it could never reach.
 - `workspace_delete(id)` — remove (cannot delete default or agent workspaces).
 - `job_workspace_repair(jobId)` — fix broken workspace links on a job.
 
-**Fallback**: for rename / move / delete-single-file, use bash on the workspace's local path (get it from `workspace_list`).
+**Fallback**: for rename / move, use bash on the workspace's local path (get it from `workspace_list`).
 
 ## The preview pane
 

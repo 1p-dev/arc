@@ -1870,8 +1870,48 @@ export async function deleteWorkspaceDirectory(
   return { path: commitSource.relative };
 }
 
-/** Delete one regular file. Directory and symlink deletion are deliberately
- * excluded from the agent-facing file tool. */
+/**
+ * Delete one directory and everything inside it.
+ *
+ * The agent-facing file tool could delete single files only while the operator
+ * RPC `workspace.files.delete` has always been recursive, so an agent could
+ * create a directory tree it had no supported way to remove: the 2026-09-04
+ * shakedown of ai.host.example.com left a 1.2 MB flow source tree and three job output
+ * directories behind for exactly that reason (finding F5), and the operator had
+ * to sweep them over the RPC.
+ *
+ * The guards are the directory ones, unchanged: physical containment, no
+ * symlinked component, never the guarded root, and the directory identity is
+ * revalidated at the commit boundary so a tree swapped underneath us is not the
+ * tree that gets removed. `force: false` keeps a vanished path an error rather
+ * than a silent success. WHAT may be deleted -- structural files, a protected
+ * subtree -- is the caller's guard, because it needs the Workspace record.
+ */
+export async function deleteWorkspaceTree(
+  ref: WorkspaceRef,
+  relativePath: string,
+  beforeCommit?: WorkspaceMutationBeforeCommit,
+): Promise<{ path: string; entries: number }> {
+  const source = await resolveSafeExistingWorkspaceDirectory(ref, relativePath);
+  if (!source.relative) {
+    throw new Error("workspace_directory_root_forbidden");
+  }
+  const entries = (await fs.readdir(source.abs)).length;
+  const expectedRoot = workspacePhysicalRootIdentity(source.root);
+  const expectedDirectory = source.identity;
+
+  await beforeCommit?.();
+  const commitSource = resolveSafeExistingWorkspaceDirectorySync(ref, relativePath, expectedRoot);
+  if (!sameDirectoryIdentity(expectedDirectory, commitSource.identity)) {
+    throw new Error("workspace_directory_changed");
+  }
+  await fs.rm(commitSource.abs, { recursive: true, force: false });
+  return { path: commitSource.relative, entries };
+}
+
+/** Delete one regular file. Symlinks and directories are refused here; a
+ * directory tree goes through `deleteWorkspaceTree`, which asks the caller's
+ * guards first. */
 export async function deleteWorkspaceFile(
   ref: WorkspaceRef,
   relativePath: string,
@@ -2163,7 +2203,7 @@ export function isProtectedPath(protection: WorkspaceProtection, relativePath: s
   if (protectedPaths.length === 0 && protectedExact.length === 0) {
     return false;
   }
-  const norm = relativePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
+  const norm = normaliseProtectionPath(relativePath);
   if (!norm) {
     return false;
   }
@@ -2179,4 +2219,52 @@ export function isProtectedPath(protection: WorkspaceProtection, relativePath: s
     }
   }
   return false;
+}
+
+/**
+ * One normalisation for both protection questions. `isProtectedPath` had this
+ * inline and answered on leading slashes, separators and case; the extra forms
+ * here ("./x", "x/", ".") can only turn a refusal ON, never off, which is the
+ * safe direction for a guard two RPC verbs and a tool share.
+ */
+function normaliseProtectionPath(relativePath: string): string {
+  return relativePath
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "")
+    .replace(/^\.$/, "")
+    .toLowerCase();
+}
+
+/**
+ * Protected entries that live INSIDE `relativePath`.
+ *
+ * `isProtectedPath` asks whether a path is itself protected, or sits under a
+ * protected entry. A RECURSIVE delete needs the opposite direction too: a tree
+ * that contains AGENTS.md or engram/ takes them with it, and nothing had to ask
+ * that question while the agent tool deleted single files only. Both entry kinds
+ * count -- an exact entry protects itself even though its children are free.
+ *
+ * Scope of the claim: every entry in both lists is top-level TODAY, so the only
+ * tree that contains one is the guarded root, which the callers refuse before
+ * they get here. This is the guard for the day an entry is nested (a
+ * `flows/plan.md`, an `engram/memory.md`), not a live refusal -- and it is
+ * cheaper to have it than to remember to add it then.
+ */
+export function protectedPathsWithin(protection: WorkspaceProtection, relativePath: string): string[] {
+  const all = [...protection.protectedPaths, ...protection.protectedExact];
+  if (all.length === 0) {
+    return [];
+  }
+  const norm = normaliseProtectionPath(relativePath);
+  if (!norm) {
+    // The guarded root contains every protected entry there is.
+    return all;
+  }
+  const prefix = `${norm}/`;
+  return all.filter((entry) => {
+    const entryNorm = normaliseProtectionPath(entry);
+    return entryNorm === norm || entryNorm.startsWith(prefix);
+  });
 }

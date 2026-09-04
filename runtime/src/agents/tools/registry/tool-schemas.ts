@@ -1286,7 +1286,7 @@ export const WorkspaceDeleteFileInput = {
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID containing the file.",
+      description: "Workspace UUID containing the file or directory.",
     },
     basePath: {
       type: "string",
@@ -1294,7 +1294,18 @@ export const WorkspaceDeleteFileInput = {
     },
     path: {
       type: "string",
-      description: "Relative path of the regular file to delete. Directories and symlinks are refused.",
+      description:
+        "Relative path to delete. A regular file by default; a directory only with recursive: true. Symlinks and the Workspace root are always refused.",
+    },
+    recursive: {
+      type: "boolean",
+      description:
+        "Delete a directory and everything inside it, in this one call. Requires confirm to repeat the same path.",
+    },
+    confirm: {
+      type: "string",
+      description:
+        "Required with recursive: true -- repeat the exact `path` value. It is the guard against a recursive delete aimed at the wrong directory.",
     },
   },
 } as const;
