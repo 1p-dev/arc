@@ -197,7 +197,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
         "gemini-3-pro-image",
       ]),
     );
-    expect(recommendedModelForProvider("google")).toBe("gemini-3.7-flash");
+    expect(recommendedModelForProvider("google")).toBe("gemini-3.8-flash");
     expect(CURATED.google.find((model) => model.id === "gemini-3.6-flash")?.cost).toEqual({
       input: 1.5,
       output: 7.5,
