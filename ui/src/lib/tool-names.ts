@@ -282,7 +282,9 @@ export const TOOL_LIST_EXPANSIONS: Record<
   tools_load: {
     keys: ["tools", "toolsets", "names"],
     label: "Loading tool",
-    item: (raw) => (raw in TOOL_DISPLAY_NAMES ? friendlyToolName(raw) : humaniseName(raw)),
+    // The display name as written ("Search the web"), never Title Cased;
+    // an unknown tool reads as words with the oc_ plumbing prefix dropped.
+    item: (raw) => TOOL_DISPLAY_NAMES[raw] ?? humaniseName(raw.replace(/^oc_/, "")),
   },
 };
 

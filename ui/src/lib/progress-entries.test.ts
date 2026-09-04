@@ -199,7 +199,8 @@ describe("labels", () => {
     expect(toolEntryLabel("web_fetch", { url: "https://www.example.com/a/" })).toBe("Fetching page · example.com/a");
     expect(toolEntryLabel("oc_sessions_history", { limit: 5 })).toBe("Reading session history");
     expect(toolEntryLabel("workspace_edit_file", { path: "/data/notes/todo.md" })).toBe("Editing file · todo.md");
-    expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create Job");
+    expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create job");
+    expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");
   });
 
   it("cleans an identifier into words, for skills people made themselves", () => {

@@ -10,7 +10,6 @@ import {
   Brain,
   Check,
   ChevronDown,
-  ChevronRight,
   FileWarning,
   Loader2,
   Sparkles,
@@ -185,7 +184,10 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
   );
 }
 
-/** A tool step: the line, opening to its detail. */
+/**
+ * A tool step: the line, opening to its detail. Every row starts at the same
+ * left edge; a row that opens says so with a chevron on the right.
+ */
 function ToolRow({ entry }: { entry: ProgressEntry }) {
   const [open, setOpen] = useState(false);
   const tool = entry.tool;
@@ -204,10 +206,6 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
           openable ? "cursor-pointer hover:text-white" : "cursor-default",
         )}
       >
-        <ChevronRight
-          className={cn(ROW_ICON, "text-gray-500 transition-transform", open && "rotate-90", !openable && "invisible")}
-          aria-hidden="true"
-        />
         <Wrench className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{entry.label}</span>
         {omission && (
@@ -217,6 +215,12 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
           </span>
         )}
         <StatusMark status={entry.status} />
+        {openable && (
+          <ChevronDown
+            className={cn(ROW_ICON, "text-gray-500 transition-transform", open && "rotate-180")}
+            aria-hidden="true"
+          />
+        )}
       </button>
       {open && tool && <ToolDetail tool={tool} status={entry.status} />}
     </div>
