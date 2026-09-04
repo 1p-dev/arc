@@ -1051,6 +1051,36 @@ async function foldProjectDeletionBlocker(
  * heal sweep only reports an unclaimed orphan, and a later re-attach at the
  * same root creates a twin rather than adopting it.
  */
+/**
+ * The catalogue row that pointed at the project goes with the project.
+ *
+ * `fold_sources` rows are discovered from the endpoint's own project list, and
+ * a Memory Space's row is held back from the availability sweep only while the
+ * Space exists: the protection is computed from the live `memory_systems` rows
+ * (`getContextSourceResourceSourceIds`), so it lapses the moment the caller
+ * drops the row. Deleting the project and leaving the row behind therefore
+ * manufactured a stale source -- the next sweep marks it `missing` and the
+ * operator is shown an orphan the platform itself made (seven of them on
+ * ai.host.example.com, 2026-09-04, one created by that run's own probe delete).
+ *
+ * Removed through `deleteSource`, the writer
+ * `context_connections action=remove_stale` uses, so the project links go with
+ * it on the same cascade. Best effort, like the delete around it: the project
+ * is already gone, and a row that cannot be removed is still marked and
+ * reported by the sweep.
+ */
+async function removeContextSourceForDeletedProject(row: MemorySystemFoldBinding): Promise<void> {
+  try {
+    const { deleteSource, resolveMemorySystemFoldSourceId } = await import("../context-sources/service.js");
+    const sourceId = resolveMemorySystemFoldSourceId(row);
+    if (sourceId) {
+      deleteSource(sourceId);
+    }
+  } catch {
+    /* the availability sweep still marks and reports the row */
+  }
+}
+
 export async function deleteFoldProjectForMemorySystem(
   row: MemorySystemFoldBinding,
 ): Promise<MemorySystemFoldProjectDeletion> {
@@ -1062,6 +1092,7 @@ export async function deleteFoldProjectForMemorySystem(
   const client = (await getFoldClient()) as NonNullable<Awaited<ReturnType<typeof getFoldClient>>>;
   try {
     await client.deleteProject(project);
+    await removeContextSourceForDeletedProject(row);
     scheduleContextSourceSync();
     return { deleted: true, project };
   } catch (err) {

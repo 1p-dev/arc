@@ -735,8 +735,23 @@ describe("agent_delete confirm lock", () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const { registerMemorySystem, getMemorySystem } =
       await import("../../runtime/src/knowledge/memory-systems.js");
+    const { getSource, upsertSource } = await import("../../runtime/src/context-sources/service.js");
     foldRuntime.configured = true;
     foldRuntime.client.deleteProject.mockResolvedValue(undefined);
+    // The catalogue rows the context-source sync would have discovered for
+    // both projects (F11). The one whose project this teardown deletes must go
+    // with it; the one whose project is kept must not be touched.
+    for (const [slug, projectId] of [
+      ["scratch-fold-engram", "fp-own"],
+      ["keeper-corpus", "fp-shared"],
+    ] as const) {
+      upsertSource({
+        id: `fold:${slug}`,
+        type: "fold",
+        name: slug,
+        config: { slug, projectId, url: "http://fold.test.invalid:3030", tokenVar: "FOLD_TOKEN" },
+      });
+    }
     writeAgentFile("scratch-fold");
     const ws = path.join(stateDir, "ws", "scratch-fold");
     // The agent's own Space, bound to its own project.
@@ -771,6 +786,11 @@ describe("agent_delete confirm lock", () => {
     expect(step?.ok).toBe(true);
     expect(step?.note).toContain("scratch-fold-engram (fold project deleted)");
     expect(step?.note).toContain("scratch-fold-shared (fold project kept: shared with memory-system:keeper-fold-engram)");
+    // The deleted project's catalogue row goes with it, so the next
+    // availability sweep has no orphan to report; the kept project's row is
+    // untouched, which is also the control that the reader still finds rows.
+    expect(getSource("fold:scratch-fold-engram")).toBeNull();
+    expect(getSource("fold:keeper-corpus")).toBeTruthy();
   });
 
   it("a Fold project Fold will not release does not fail the teardown, and the step says so", async () => {

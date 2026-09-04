@@ -996,3 +996,101 @@ describe("pendingFoldProjectForMemorySystem", () => {
     ).toEqual({ project: "kb-flaky-idx", project_id: "flaky-9", memory_count: null });
   });
 });
+
+// ---------------------------------------------------------------------------
+// deleteFoldProjectForMemorySystem: the catalogue row goes with the project
+//
+// F11, ai.host.example.com 2026-09-04. Deleting a Memory Space with
+// `delete_fold_project: true` removed the Fold project and left the
+// `fold_sources` row pointing at it. The row is protected from the
+// availability sweep only while the Space exists, so the delete manufactured a
+// stale source: seven `project_missing` rows on that tenant, one of them
+// created by the very run that found them.
+// ---------------------------------------------------------------------------
+
+describe("deleteFoldProjectForMemorySystem", () => {
+  /** A row shaped like the sync's own upsert (`readEndpointProjects`). */
+  async function seedFoldSource(slug: string, projectId: string): Promise<void> {
+    const { upsertSource } = await import("../../runtime/src/context-sources/service.js");
+    upsertSource({
+      id: `fold:${slug}`,
+      type: "fold",
+      name: slug,
+      config: { slug, projectId, url: "http://fold.test.invalid:3030", tokenVar: "FOLD_TOKEN" },
+    });
+  }
+
+  it("removes the source row that pointed at the project it deleted", async () => {
+    const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getSource } = await import("../../runtime/src/context-sources/service.js");
+    await wipeRegistry();
+    await seedFoldSource("kb-src-del", "src-del-1");
+    await seedFoldSource("kb-src-keep", "src-keep-1");
+    foldMock.deleteProject.mockResolvedValue(undefined);
+
+    // Before: both rows are readable, so the reader is known to work here.
+    expect(getSource("fold:kb-src-del")).toBeTruthy();
+    expect(getSource("fold:kb-src-keep")).toBeTruthy();
+
+    const outcome = await deleteFoldProjectForMemorySystem({
+      slug: "kb-src-del",
+      fold_project: "kb-src-del",
+      fold_project_id: "src-del-1",
+    });
+
+    expect(outcome).toEqual({ deleted: true, project: "src-del-1" });
+    expect(foldMock.deleteProject).toHaveBeenCalledWith("src-del-1");
+    expect(getSource("fold:kb-src-del")).toBeNull();
+    // The control: the same reader still finds the other row, so the null
+    // above is a reading rather than a dead query or a wiped table.
+    expect(getSource("fold:kb-src-keep")).toBeTruthy();
+  });
+
+  it("leaves the row alone when the project is not deleted", async () => {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getSource } = await import("../../runtime/src/context-sources/service.js");
+    await wipeRegistry();
+    await seedFoldSource("kb-src-shared", "src-shared-1");
+
+    // Another Space is bound to the same project, so the project is someone
+    // else's index and is kept -- and so is the row that points at it.
+    const keeperRoot = path.join(stateDir, "ws-src", "memories", "kb-src-keeper");
+    seedContractFiles(keeperRoot);
+    registerMemorySystem({
+      slug: "kb-src-keeper",
+      workspace_path: path.join(stateDir, "ws-src"),
+      system_root: keeperRoot,
+      fold_project: "kb-src-shared",
+      fold_project_id: "src-shared-1",
+    });
+
+    const outcome = await deleteFoldProjectForMemorySystem({
+      slug: "kb-src-sharer",
+      fold_project: "kb-src-shared",
+      fold_project_id: "src-shared-1",
+    });
+
+    expect(outcome.deleted).toBe(false);
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+    expect(getSource("fold:kb-src-shared")).toBeTruthy();
+  });
+
+  it("keeps the row when Fold refuses to delete the project", async () => {
+    const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getSource } = await import("../../runtime/src/context-sources/service.js");
+    await wipeRegistry();
+    await seedFoldSource("kb-src-down", "src-down-1");
+    foldMock.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+
+    const outcome = await deleteFoldProjectForMemorySystem({
+      slug: "kb-src-down",
+      fold_project: "kb-src-down",
+      fold_project_id: "src-down-1",
+    });
+
+    // The project survived, so the row still describes something real.
+    expect(outcome.deleted).toBe(false);
+    expect(getSource("fold:kb-src-down")).toBeTruthy();
+  });
+});
