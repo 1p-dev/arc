@@ -7,6 +7,12 @@ export type BrowserRequest = {
    * timeouts and (where supported) cancel long-running operations.
    */
   signal?: AbortSignal;
+  /**
+   * The deadline the in-process caller will itself give up at, in ms. The
+   * action watchdog sits just inside it so the named watchdog error is what
+   * reaches the caller rather than the transport's own timeout (#675).
+   */
+  transportTimeoutMs?: number;
 };
 
 export type BrowserResponse = {

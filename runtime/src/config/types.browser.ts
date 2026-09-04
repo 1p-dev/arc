@@ -38,6 +38,21 @@ export type BrowserIdleFailsafeConfig = {
   /** Hours before an inactive managed browser session is released. Default: 6. */
   idleHours?: number;
 };
+export type BrowserWatchdogConfig = {
+  /** Enable the page-action watchdog and its memory cap. Default: true. */
+  enabled?: boolean;
+  /**
+   * Budget for one page action when the caller supplies no deadline of its own
+   * (the HTTP control server). In-process callers are watched just inside their
+   * own transport deadline. Default: 60000.
+   */
+  actionBudgetMs?: number;
+  /**
+   * Managed-browser private memory, in MiB, above which a page action is
+   * refused and the browser is recovered. 0 disables the cap. Default: 2048.
+   */
+  memoryCapMb?: number;
+};
 export type BrowserConfig = {
   enabled?: boolean;
   /** If false, disable browser act:evaluate (arbitrary JS). Default: true */
@@ -70,6 +85,8 @@ export type BrowserConfig = {
   ssrfPolicy?: BrowserSsrFPolicyConfig;
   /** Automatic lifecycle failsafe for inactive managed browser sessions. */
   idleFailsafe?: BrowserIdleFailsafeConfig;
+  /** Watchdog for page actions that never answer, and the managed-browser memory cap. */
+  watchdog?: BrowserWatchdogConfig;
   /**
    * Additional Chrome launch arguments.
    * Useful for stealth flags, window size overrides, or custom user-agent strings.

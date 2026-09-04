@@ -9,6 +9,7 @@ import {
 import { isLoopbackHost } from "../gateway/net.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveUserPath } from "../utils.js";
+import type { BrowserWatchdogPolicy } from "./action-watchdog.js";
 import {
   DEFAULT_EASY_BROWSER_COLOR,
   DEFAULT_EASY_BROWSER_ENABLED,
@@ -20,6 +21,15 @@ import {
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 
 export const DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS = 1;
+export const DEFAULT_BROWSER_WATCHDOG_ACTION_BUDGET_MS = 60_000;
+export const DEFAULT_BROWSER_WATCHDOG_MEMORY_CAP_MB = 2048;
+
+/** The policy in force when a caller holds a config that predates the watchdog. */
+export const DEFAULT_BROWSER_WATCHDOG_POLICY: BrowserWatchdogPolicy = {
+  enabled: true,
+  actionBudgetMs: DEFAULT_BROWSER_WATCHDOG_ACTION_BUDGET_MS,
+  memoryCapBytes: DEFAULT_BROWSER_WATCHDOG_MEMORY_CAP_MB * 1024 * 1024,
+};
 
 export type ResolvedBrowserConfig = {
   enabled: boolean;
@@ -44,6 +54,11 @@ export type ResolvedBrowserConfig = {
     enabled: boolean;
     idleMs: number;
   };
+  /**
+   * Optional so the many hand-built ResolvedBrowserConfig literals in the test
+   * trees stay valid; readers fall back to DEFAULT_BROWSER_WATCHDOG_POLICY.
+   */
+  watchdog?: BrowserWatchdogPolicy;
   extraArgs: string[];
 };
 
@@ -88,6 +103,24 @@ function resolveBrowserIdleFailsafe(cfg: BrowserConfig | undefined): {
   return {
     enabled: cfg?.idleFailsafe?.enabled !== false,
     idleMs: idleHours * 60 * 60 * 1000,
+  };
+}
+
+export function resolveBrowserWatchdogPolicy(cfg: BrowserConfig | undefined): BrowserWatchdogPolicy {
+  const rawBudget = cfg?.watchdog?.actionBudgetMs;
+  const actionBudgetMs =
+    typeof rawBudget === "number" && Number.isFinite(rawBudget) && rawBudget > 0
+      ? Math.floor(rawBudget)
+      : DEFAULT_BROWSER_WATCHDOG_ACTION_BUDGET_MS;
+  const rawCapMb = cfg?.watchdog?.memoryCapMb;
+  const capMb =
+    typeof rawCapMb === "number" && Number.isFinite(rawCapMb) && rawCapMb >= 0
+      ? Math.floor(rawCapMb)
+      : DEFAULT_BROWSER_WATCHDOG_MEMORY_CAP_MB;
+  return {
+    enabled: cfg?.watchdog?.enabled !== false,
+    actionBudgetMs,
+    memoryCapBytes: capMb > 0 ? capMb * 1024 * 1024 : null,
   };
 }
 
@@ -286,6 +319,7 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
     : [];
   const ssrfPolicy = resolveBrowserSsrFPolicy(cfg);
   const idleFailsafe = resolveBrowserIdleFailsafe(cfg);
+  const watchdog = resolveBrowserWatchdogPolicy(cfg);
   return {
     enabled,
     evaluateEnabled,
@@ -306,6 +340,7 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
     profiles,
     ssrfPolicy,
     idleFailsafe,
+    watchdog,
     extraArgs,
   };
 }

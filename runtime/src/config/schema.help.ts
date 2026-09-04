@@ -235,6 +235,14 @@ export const FIELD_HELP: Record<string, string> = {
     "Enables idle and memory-pressure release of managed browser sessions (default true). Ownership-proved browsers severed from their MCP server are still reaped as crash recovery.",
   "browser.idleFailsafe.idleHours":
     "Hours of inactivity before a managed browser session is released (default 6). Positive fractional values are supported for shorter policies and controlled testing.",
+  "browser.watchdog":
+    "Bounds every page action the browser control layer runs. An action that never answers is abandoned, the tab is closed or the browser restarted, and the caller is told what happened instead of waiting.",
+  "browser.watchdog.enabled":
+    "Enables the page-action watchdog and the managed-browser memory cap (default true). Disable only when a page is expected to hold a single action open for longer than any configured budget.",
+  "browser.watchdog.actionBudgetMs":
+    "Budget in milliseconds for one page action when the caller supplies no deadline of its own, such as the HTTP control server (default 60000). In-process callers are watched just inside their own transport deadline.",
+  "browser.watchdog.memoryCapMb":
+    "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
   "browser.cdpUrl":
     "Remote CDP websocket URL used to attach to an externally managed browser instance. Use this for centralized browser hosts and keep URL access restricted to trusted network paths.",
   "browser.color":
