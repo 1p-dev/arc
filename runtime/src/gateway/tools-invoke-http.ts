@@ -463,6 +463,10 @@ export async function handleToolsInvokeHttpRequest(
       }),
       { policy: subagentPolicy, label: "subagent tools.allow" },
     ],
+    // This route never applies the owner-only filter, so an owner-only name
+    // absent here is absent for some other reason and must not be blamed on
+    // the sender.
+    ownerOnlyToolsDropped: false,
   });
 
   // Runtime HTTP-specific deny list — applies to ALL sessions via HTTP.

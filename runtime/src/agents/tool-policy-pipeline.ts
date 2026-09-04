@@ -5,8 +5,11 @@ import {
   expandPolicyWithPluginGroups,
   normalizeToolName,
   stripPluginOnlyAllowlist,
+  type AllowlistEntryVerdict,
   type ToolPolicyLike,
+  type UnmatchedAllowlistEntry,
 } from "./tool-policy.js";
+import { listTools } from "./tools/registry/catalog.js";
 
 export type ToolPolicyPipelineStep = {
   policy: ToolPolicyLike | undefined;
@@ -70,7 +73,30 @@ export function applyToolPolicyPipeline(params: {
    * after every policy intersection, but only if construction produced them.
    */
   protectedToolNames?: readonly string[];
+  /**
+   * True when this construction removed owner-only tools because the run's
+   * sender is not the owner -- `applyOwnerOnlyToolPolicy(tools, false)` ran
+   * before this pipeline. It only sharpens the warning: without it an
+   * owner-only name reads as `registered`, which is still "not stale".
+   */
+  ownerOnlyToolsDropped?: boolean;
+  /** Test seam for the tool catalogue. Production reads the real one. */
+  registeredToolNames?: () => Iterable<string>;
 }): AnyAgentTool[] {
+  // The catalogue -- the built-in mirror plus every tool the boot probe
+  // recorded -- is the authority `agent.tools.staleName.preview` classifies
+  // against. The warning reads the same one so the two cannot disagree about
+  // whether a name is dead: they did, and an operator was sent to a removal
+  // action guaranteed to skip (ai.host.example.com, 2026-09-04). Lazy and memoised:
+  // most constructions never have an unmatched entry, and this is per turn.
+  let registeredNames: ReadonlySet<string> | null = null;
+  const resolveRegisteredNames = (): ReadonlySet<string> =>
+    (registeredNames ??= new Set(
+      Array.from(params.registeredToolNames?.() ?? listTools().map((tool) => tool.name), normalizeToolName).filter(
+        Boolean,
+      ),
+    ));
+
   const coreToolNames = new Set(
     params.tools
       .filter((tool) => !params.toolMeta(tool))
@@ -91,11 +117,16 @@ export function applyToolPolicyPipeline(params: {
 
     let policy: ToolPolicyLike | undefined = step.policy;
     if (step.stripPluginOnlyAllowlist) {
-      const resolved = stripPluginOnlyAllowlist(policy, pluginGroups, coreToolNames);
-      if (resolved.unknownAllowlist.length > 0) {
-        const entries = resolved.unknownAllowlist.join(", ");
-        const suffix = describeUnknownAllowlistSuffix(resolved.strippedAllowlist);
-        params.warn(`tools: ${step.label} allowlist contains unknown entries (${entries}). ${suffix}`);
+      const resolved = stripPluginOnlyAllowlist(policy, pluginGroups, coreToolNames, {
+        registeredToolNames: resolveRegisteredNames,
+        ownerOnlyToolsDropped: params.ownerOnlyToolsDropped,
+      });
+      for (const message of describeUnmatchedAllowlist(
+        step.label,
+        resolved.unmatchedAllowlist,
+        resolved.strippedAllowlist,
+      )) {
+        params.warn(message);
       }
       policy = resolved.policy;
     }
@@ -120,17 +151,65 @@ export function applyToolPolicyPipeline(params: {
 }
 
 /**
- * The warning is where an operator meets a stale policy entry, so it names the
- * way out. Before #658 it said the entry matched nothing and stopped there, and
- * a name left behind by a tool rename had to be deleted agent by agent in the
- * Tools panel; the action removes it from every agent at once, after a preview.
+ * The warning is where an operator meets a policy entry that matched nothing,
+ * so it has to say which kind it is and only then where the way out is.
+ *
+ * Before #658 it said the entry matched nothing and stopped there, and a name
+ * left behind by a tool rename had to be deleted agent by agent in the Tools
+ * panel; the action removes it from every agent at once, after a preview. #658
+ * named the action but kept one message for every case, so a REGISTERED name
+ * absent from this construction was called "unknown" and sent to a remover
+ * that skips it by design (`skipped: group-template`). One message per verdict
+ * now, and only the stale one names the remover.
  */
-function describeUnknownAllowlistSuffix(strippedAllowlist: boolean): string {
-  const preface = strippedAllowlist ? "Ignoring allowlist so core tools remain available." : "";
-  const detail =
-    "These entries won't match any tool unless the plugin is enabled. " +
-    "To take a name left behind by a tool rename out of every agent at once, " +
-    "use Agents > Tools > Remove a stale tool name " +
-    "(agent.tools.staleName.preview, then agent.tools.staleName.remove).";
-  return preface ? `${preface} ${detail}` : detail;
+function describeUnmatchedAllowlist(
+  label: string,
+  entries: readonly UnmatchedAllowlistEntry[],
+  strippedAllowlist: boolean,
+): string[] {
+  if (entries.length === 0) {
+    return [];
+  }
+  const named = (verdict: AllowlistEntryVerdict) =>
+    entries
+      .filter((entry) => entry.verdict === verdict)
+      .map((entry) => entry.name)
+      .join(", ");
+  const parts: Array<{ head: string; detail: string }> = [];
+  const unknown = named("unknown");
+  if (unknown) {
+    parts.push({
+      head: `tools: ${label} allowlist contains unknown entries (${unknown}).`,
+      detail:
+        "Nothing in this runtime registers them. " +
+        "To take a name left behind by a tool rename out of every agent at once, " +
+        "use Agents > Tools > Remove a stale tool name " +
+        "(agent.tools.staleName.preview, then agent.tools.staleName.remove).",
+    });
+  }
+  const ownerOnly = named("owner-only");
+  if (ownerOnly) {
+    parts.push({
+      head: `tools: ${label} allowlist names owner-only tools not built for this run (${ownerOnly}).`,
+      detail:
+        "They are registered and were stripped because this run's sender is not the owner; " +
+        "they are back in an owner session. Nothing to remove.",
+    });
+  }
+  const registered = named("registered");
+  if (registered) {
+    parts.push({
+      head: `tools: ${label} allowlist names registered tools this runtime did not build (${registered}).`,
+      detail:
+        "A tool is absent here when its plugin is disabled or a gate refused it: " +
+        "enable the plugin, or take the name out of the group template. " +
+        "They are not stale, and the stale-name remover will not remove them.",
+    });
+  }
+  // The preface is about the step's policy, not about one class of entry, so
+  // it rides the first message and keeps the place it held before the split.
+  return parts.map(
+    (part, index) =>
+      `${part.head} ${index === 0 && strippedAllowlist ? "Ignoring allowlist so core tools remain available. " : ""}${part.detail}`,
+  );
 }

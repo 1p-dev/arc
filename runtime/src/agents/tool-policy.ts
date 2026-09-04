@@ -63,8 +63,52 @@ export type PluginToolGroups = {
   byPlugin: Map<string, string[]>;
 };
 
+/**
+ * Why an allowlist entry matched nothing in the tool set this construction
+ * produced. Only `unknown` is the stale case the removal action is for.
+ *
+ * The distinction exists because it was got wrong: an allowlist naming
+ * `connections`, `channel_pairing` or `fold_indexing` was reported as
+ * "unknown entries" on two tenants (2026-08-08 on one, 2026-09-04 on
+ * ai.host.example.com) and read both times as a config fault. All three are
+ * registered owner-only tools, and `applyOwnerOnlyToolPolicy` had removed
+ * them for a non-owner sender before the policy pipeline ever saw the set.
+ */
+export type AllowlistEntryVerdict =
+  /** Registered and owner-only, dropped because this sender is not the owner. */
+  | "owner-only"
+  /** Registered by this runtime, absent from THIS construction: a plugin that
+   *  is off, or a per-agent or per-run gate. Not stale, and not removable. */
+  | "registered"
+  /** Nothing in this runtime registers the name. The stale case. */
+  | "unknown";
+
+export type UnmatchedAllowlistEntry = {
+  name: string;
+  verdict: AllowlistEntryVerdict;
+};
+
+/**
+ * How to tell the three apart. Both fields are optional and both default to
+ * the least specific answer, which is why a caller that omits them degrades a
+ * message rather than misdirecting an operator: `registered` and `owner-only`
+ * both say "not stale, do not remove", so the only thing lost is the reason.
+ */
+export type AllowlistClassificationInput = {
+  /** Every tool name this runtime registers, however it is gated -- the tool
+   *  catalogue. Resolved lazily: the common step has no unmatched entry at
+   *  all, and this runs on every agent construction. */
+  registeredToolNames?: () => ReadonlySet<string>;
+  /** True when this construction removed owner-only tools because the run's
+   *  sender is not the owner (`applyOwnerOnlyToolPolicy` ran with false). */
+  ownerOnlyToolsDropped?: boolean;
+};
+
 export type AllowlistResolution = {
   policy: ToolPolicyLike | undefined;
+  /** Every entry the constructed tool set did not answer, with why. */
+  unmatchedAllowlist: UnmatchedAllowlistEntry[];
+  /** The `unknown` subset of `unmatchedAllowlist`: names nothing registers. */
   unknownAllowlist: string[];
   strippedAllowlist: boolean;
 };
@@ -151,17 +195,23 @@ export function stripPluginOnlyAllowlist(
   policy: ToolPolicyLike | undefined,
   groups: PluginToolGroups,
   coreTools: Set<string>,
+  classification: AllowlistClassificationInput = {},
 ): AllowlistResolution {
   if (!policy?.allow || policy.allow.length === 0) {
-    return { policy, unknownAllowlist: [], strippedAllowlist: false };
+    return { policy, unmatchedAllowlist: [], unknownAllowlist: [], strippedAllowlist: false };
   }
   const normalized = normalizeToolList(policy.allow);
   if (normalized.length === 0) {
-    return { policy, unknownAllowlist: [], strippedAllowlist: false };
+    return { policy, unmatchedAllowlist: [], unknownAllowlist: [], strippedAllowlist: false };
   }
   const pluginIds = new Set(groups.byPlugin.keys());
   const pluginTools = new Set(groups.all);
-  const unknownAllowlist: string[] = [];
+  const unmatched: UnmatchedAllowlistEntry[] = [];
+  let registeredNames: ReadonlySet<string> | null = null;
+  const isRegistered = (entry: string): boolean => {
+    registeredNames ??= classification.registeredToolNames?.() ?? new Set<string>();
+    return registeredNames.has(entry);
+  };
   let hasCoreEntry = false;
   for (const entry of normalized) {
     if (entry === "*") {
@@ -178,7 +228,18 @@ export function stripPluginOnlyAllowlist(
       hasCoreEntry = true;
     }
     if (!isCoreEntry && !isPluginEntry) {
-      unknownAllowlist.push(entry);
+      // Classify at the source rather than calling every one of these
+      // "unknown": a registered name is not stale, and the removal action
+      // (agent.tools.staleName.remove) skips a template-granted one by design,
+      // so pointing an operator at it for these leaves the warning firing with
+      // no explanation.
+      const registered = isRegistered(entry);
+      const verdict: AllowlistEntryVerdict = !registered
+        ? "unknown"
+        : classification.ownerOnlyToolsDropped && isOwnerOnlyToolName(entry)
+          ? "owner-only"
+          : "registered";
+      unmatched.push({ name: entry, verdict });
     }
   }
   const strippedAllowlist = !hasCoreEntry;
@@ -188,9 +249,18 @@ export function stripPluginOnlyAllowlist(
     // Note: logging happens in the caller (pi-tools/tools-invoke) after this function returns.
     // We keep this note here for future maintainers.
   }
+  const seen = new Set<string>();
+  const unmatchedAllowlist = unmatched.filter((entry) => {
+    if (seen.has(entry.name)) {
+      return false;
+    }
+    seen.add(entry.name);
+    return true;
+  });
   return {
     policy: strippedAllowlist ? { ...policy, allow: undefined } : policy,
-    unknownAllowlist: Array.from(new Set(unknownAllowlist)),
+    unmatchedAllowlist,
+    unknownAllowlist: unmatchedAllowlist.filter((e) => e.verdict === "unknown").map((e) => e.name),
     strippedAllowlist,
   };
 }

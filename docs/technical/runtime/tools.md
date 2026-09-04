@@ -70,6 +70,16 @@ An operator edits one agent's policy from Manage > Agents (`/agents`), on the ag
 
 A tool rename leaves the old name in whatever policy lists held it. It grants nothing -- no tool answers to it -- and it costs one "allowlist contains unknown entries" warning per agent construction, for ever. Until #658 the only removal was the Tools sub-tab, one agent at a time, which is how a single rename came to leave fourteen agents carrying `host_site` after the tool became `hosting`.
 
+That warning is only for the stale case. An allowlist entry that matched nothing in the tool set a run built gets one message per reason, and only this one names the removal pair:
+
+| The entry is | The message says | Remove it? |
+|---|---|---|
+| registered, owner-only, and this run's sender is not the owner | "allowlist names owner-only tools not built for this run" | No -- it is back in an owner session |
+| registered, and absent from this construction for another reason | "allowlist names registered tools this runtime did not build" | No -- enable the plugin, or take the name out of the group template |
+| registered by nothing in this runtime | "allowlist contains unknown entries" | Yes -- the pair below |
+
+The classification reads the same tool catalogue `agent.tools.staleName.preview` reads, so the warning and the preview cannot disagree about whether a name is dead. They did until 2026-09-04: three registered owner-only tools were reported as unknown on a live tenant and the suffix sent the operator to a removal that skips a template-granted name by design.
+
 The Tools sub-tab now carries **Remove a stale tool name**, and the same pair is reachable over RPC at the `operator.write` scope:
 
 | Method | What it does |

@@ -113,6 +113,145 @@ describe("tool-policy-pipeline", () => {
     expect(warnings[0]).not.toContain("apply_patch");
   });
 
+  // ---------------------------------------------------------------------
+  // The three verdicts (ai.host.example.com shakedown, F10, 2026-09-04).
+  //
+  // `agents.main.tools.allow allowlist contains unknown entries
+  // (channel_pairing, connections, fold_indexing)` fired for three REGISTERED
+  // owner-only tools, and its suffix sent the operator to
+  // `agent.tools.staleName.remove`, which answers `skipped: group-template`
+  // for every one of them. The same misreading is on record from another instance a month
+  // earlier (engram/events/2026/08/08.md), where the identical line was taken
+  // for a config fault. Only a name nothing registers is the stale case.
+  // ---------------------------------------------------------------------
+
+  test("names an owner-only tool dropped for a non-owner sender as that, not as unknown", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          // Both names are in the real tool catalogue and in the owner-only
+          // name set, so this case runs through the production wiring: no
+          // registry seam, no stubbed owner-only answer.
+          policy: { allow: ["read", "connections", "channel_pairing"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      ownerOnlyToolsDropped: true,
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("owner-only tools not built for this run (connections, channel_pairing)");
+    expect(warnings[0]).toContain("sender is not the owner");
+    expect(warnings[0]).toContain("Nothing to remove");
+    // The action that would no-op for these is never named.
+    expect(warnings[0]).not.toContain("unknown entries");
+    expect(warnings[0]).not.toContain("agent.tools.staleName.remove");
+  });
+
+  test("reads ownerOnlyToolsDropped rather than assuming it", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["read", "connections"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      // The control for the case above: same registered owner-only name, and
+      // the only thing that changed is the flag. A verdict that ignored it
+      // would keep answering "owner-only" here.
+      ownerOnlyToolsDropped: false,
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("registered tools this runtime did not build (connections)");
+    expect(warnings[0]).not.toContain("owner-only");
+  });
+
+  test("points a registered name absent from this runtime at the plugin, not at the remover", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["read", "fold_indexing"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      ownerOnlyToolsDropped: true,
+      // `fold_indexing` reaches the catalogue through the boot probe
+      // (installCoreAgentTools records every core registration), which no unit
+      // test runs. The seam supplies what boot would have.
+      registeredToolNames: () => ["fold_indexing"],
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("registered tools this runtime did not build (fold_indexing)");
+    expect(warnings[0]).toContain("enable the plugin, or take the name out of the group template");
+    expect(warnings[0]).toContain("will not remove them");
+    expect(warnings[0]).not.toContain("agent.tools.staleName.remove");
+  });
+
+  test("splits a mixed allowlist into one warning per verdict", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["read", "connections", "zz_no_such_tool"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      ownerOnlyToolsDropped: true,
+    });
+    expect(warnings).toHaveLength(2);
+    // The stale one leads, because it is the only one an operator can act on,
+    // and it is the only one that names the removal action.
+    expect(warnings[0]).toContain("unknown entries (zz_no_such_tool)");
+    expect(warnings[0]).toContain("agent.tools.staleName.remove");
+    expect(warnings[0]).not.toContain("connections");
+    expect(warnings[1]).toContain("owner-only tools not built for this run (connections)");
+    expect(warnings[1]).not.toContain("zz_no_such_tool");
+  });
+
+  test("keeps the stripped-allowlist preface on the first warning", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          // No core entry at all, so the allowlist is dropped and the operator
+          // is told the tool set was widened rather than narrowed.
+          policy: { allow: ["zz_no_such_tool"] },
+          label: "agents.main.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Ignoring allowlist so core tools remain available.");
+    expect(warnings[0]).toContain("unknown entries (zz_no_such_tool)");
+  });
+
   test("applies allowlist filtering when core tools are explicitly listed", () => {
     const tools = [{ name: "exec" }, { name: "process" }] as unknown as DummyTool[];
     const filtered = applyToolPolicyPipeline({

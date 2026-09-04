@@ -588,6 +588,11 @@ export function createEasyCodingTools(options?: {
       { policy: subagentPolicy, label: "subagent tools.allow" },
     ],
     protectedToolNames: requiredToolNames,
+    // `applyOwnerOnlyToolPolicy` above has already removed the owner-only
+    // tools for a non-owner sender, so an allowlist that names one matches
+    // nothing here. Saying so is the difference between "stale, remove it"
+    // and "registered, comes back in an owner session".
+    ownerOnlyToolsDropped: !senderIsOwner,
   });
   // Always normalize tool JSON Schemas before handing them to pi-agent/pi-ai.
   // Without this, some providers (notably OpenAI) will reject root-level union schemas.
