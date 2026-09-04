@@ -125,6 +125,7 @@ interface ChatArtifactWorkspaceProps {
   hideTranscriptScrollbar?: boolean;
   /** Hide Speak Back controls in the composer and voice recorder. */
   hideSpeakBack?: boolean;
+  hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
   /** Fires when a run completes (lifecycle:end). */
@@ -343,6 +344,7 @@ function ChatArtifactWorkspaceView({
   hideRightPanel,
   hideTranscriptScrollbar,
   hideSpeakBack,
+  hideVoiceMessage,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -386,6 +388,7 @@ function ChatArtifactWorkspaceView({
   hideRightPanel?: boolean;
   hideTranscriptScrollbar?: boolean;
   hideSpeakBack?: boolean;
+  hideVoiceMessage?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
   onPageNavigate?: (path: string) => void;
@@ -1701,6 +1704,7 @@ function ChatArtifactWorkspaceView({
                     onReplayMessage={handleReplayMessage}
                     hideAttachments={hideAttachments}
                     hideSpeakBack={hideSpeakBack}
+                    hideVoiceMessage={hideVoiceMessage}
                     hideVoiceCall={hideVoiceCall}
                   />
                 </TabsContent>
@@ -1745,6 +1749,7 @@ function ChatArtifactWorkspaceView({
                     onRewindToMessage={handleRewindToMessage}
                     hideAttachments={hideAttachments}
                     hideSpeakBack={hideSpeakBack}
+                    hideVoiceMessage={hideVoiceMessage}
                     hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
                       />
@@ -1858,6 +1863,7 @@ export default function ChatArtifactWorkspace({
   hideRightPanel,
   hideTranscriptScrollbar,
   hideSpeakBack,
+  hideVoiceMessage,
   hideVoiceCall,
   onRunComplete,
   onPageNavigate,
@@ -1987,6 +1993,7 @@ export default function ChatArtifactWorkspace({
         hideRightPanel={hideRightPanel}
         hideTranscriptScrollbar={hideTranscriptScrollbar}
         hideSpeakBack={hideSpeakBack}
+        hideVoiceMessage={hideVoiceMessage}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
         onPageNavigate={onPageNavigate}

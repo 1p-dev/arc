@@ -702,7 +702,7 @@ const RECORDER_HELP_HOVER_DELAY_MS = 500;
 const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -1235,6 +1235,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               </button>
             </>
           )}
+          {!hideVoiceMessage && (
           <button
             type="button"
             onClick={handleStartRecording}
@@ -1249,6 +1250,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             </span>
             <span className="text-[11px] font-medium">Voice message</span>
           </button>
+          )}
           {showComposerVoiceCall && onVoiceCall && (
             <button
               type="button"
@@ -1517,20 +1519,22 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       onChange={handleSpeakBackChange}
                     />
                   ) : null}
-                  <ComposerActionTooltip
-                    icon={<Mic className="h-4 w-4" />}
-                    title="Voice Message"
-                    description="Send a voice message to your agent."
-                  >
-                    <button
-                      type="button"
-                      onClick={handleStartRecording}
-                      aria-label="Record audio"
-                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:h-8 md:w-8"
+                  {!hideVoiceMessage && (
+                    <ComposerActionTooltip
+                      icon={<Mic className="h-4 w-4" />}
+                      title="Voice Message"
+                      description="Send a voice message to your agent."
                     >
-                      <Mic className="h-5 w-5 md:h-4 md:w-4" />
-                    </button>
-                  </ComposerActionTooltip>
+                      <button
+                        type="button"
+                        onClick={handleStartRecording}
+                        aria-label="Record audio"
+                        className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:h-8 md:w-8"
+                      >
+                        <Mic className="h-5 w-5 md:h-4 md:w-4" />
+                      </button>
+                    </ComposerActionTooltip>
+                  )}
                   {showComposerVoiceCall && (
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}

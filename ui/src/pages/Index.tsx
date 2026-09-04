@@ -12,10 +12,14 @@ import {
 import { isWelcomeSessionKey, WELCOME_KICKOFF } from "@/lib/welcomeSession";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession } from "@/lib/agent-detail-policy";
+import { agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession } from "@/lib/agent-detail-policy";
+import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { passthroughModelLabel } from "@/lib/passthrough-model-label";
+import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import {
   acpHarnessAgentLike,
   acpHarnessDisplayName,
@@ -463,11 +467,23 @@ function AgentNamePicker({
 }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
+  // Read from the chat's own model context, not the agent record: this
+  // component renders inside ChatModelProvider (it is handed to Thread as the
+  // welcome message), so it sees the model the composer's picker is set to,
+  // where the agent record only carries the configured default and would sit
+  // stale after a switch.
+  const chatModel = useChatModelOptional();
+  const agent = agents[selectedIndex];
+  const label =
+    passthroughModelLabel(
+      agent?.id,
+      chatModel?.effectiveModel ?? agent?.model ?? agent?.heartbeat?.model,
+    ) ?? name;
 
   // Solo-agent setups: the name isn't switchable, so render it emphasised but
   // with no affordance to open an empty list.
   if (agents.length <= 1) {
-    return <span className="text-foreground">{name}</span>;
+    return <span className="text-foreground">{label}</span>;
   }
 
   const handleSelect = (index: number) => {
@@ -486,7 +502,7 @@ function AgentNamePicker({
       className="text-foreground underline decoration-2 decoration-foreground/25 underline-offset-[6px] transition-colors hover:text-brand-icon hover:decoration-brand-icon data-[state=open]:text-brand-icon data-[state=open]:decoration-brand-icon focus:outline-none"
       title="Switch agent"
     >
-      {name}
+      {label}
     </button>
   );
 
@@ -839,6 +855,19 @@ export default function Dashboard() {
   })();
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
   const name = selected ? agentDisplayName(selected) : "Agent";
+  // Passthrough's greeting asks nothing of an agent's character: it names the
+  // model and invites you to talk to it. Only the WORDING is decided here --
+  // the model's name is resolved inside AgentNamePicker, which renders under
+  // ChatModelProvider and so tracks the composer's picker.
+  const isPassthrough = selected?.id === PASSTHROUGH_AGENT_ID;
+  // Only offered when the instance actually has a passthrough agent; going
+  // through handleAgentSelect rather than navigating means the switch is the
+  // same one the agent picker performs, freeze and chat reset included.
+  const passthroughIndex = agents.findIndex((a) => a.id === PASSTHROUGH_AGENT_ID);
+  // Attachments, voice messages, speak-back and calls all land as tool calls
+  // the agent has to answer; passthrough has no tools and a sandboxed agent is
+  // locked to the ones its sandbox block allows, never these.
+  const hideComposerMedia = !agentSupportsComposerMedia(selected);
 
   // The landing paints once the agent list is known. It used to wait for the
   // usage figures as well, because the quick-switch agent row ranked by them;
@@ -1127,7 +1156,7 @@ export default function Dashboard() {
     // h-full (not `absolute inset-0`) so the page respects main's
     // paddingBottom — otherwise an absolute child fills main's padding-box
     // and the composer ends up underneath the mobile bottom-tab nav.
-    <div className="h-full w-full flex flex-col">
+    <div className="page-backdrop h-full w-full flex flex-col bg-background">
       {selected && !newChatLandingLoading ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
@@ -1158,6 +1187,10 @@ export default function Dashboard() {
           // the normal navigate-away / new-chat / agent-switch paths.
           onVoiceSessionCreated={handleChatStarted}
           autoSendMessage={flowAutoSend ?? welcomeAutoSend ?? kickoffAutoSend}
+          hideAttachments={hideComposerMedia}
+          hideSpeakBack={hideComposerMedia}
+          hideVoiceCall={hideComposerMedia}
+          hideVoiceMessage={hideComposerMedia}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}
           historyLoadingStartedAt={openedChatLoadingStartedAt}
@@ -1211,15 +1244,15 @@ export default function Dashboard() {
                       animate={heroFontReady && playHeroIntro}
                     />
                     <span>
-                      How can{" "}
+                      {isPassthrough ? "Talk to" : "How can"}{" "}
                       <AgentNamePicker
                         agents={agents}
                         selectedIndex={safeIndex}
                         onSelect={handleAgentSelect}
                         usage={usage}
                         name={name}
-                      />{" "}
-                      help today?
+                      />
+                      {isPassthrough ? null : <>{" "}help today?</>}
                     </span>
                   </h1>
                 </div>
@@ -1240,8 +1273,42 @@ export default function Dashboard() {
                * screens via the "center on empty" math. Dashboard content lives
                * at `/dashboard`; the new-chat surface stays focused.
                */
-              <div className="w-full space-y-8 mt-6 mb-4 relative z-30">
-                <ExamplePromptBox agentId={effectiveAgentId} />
+              <div className="w-full mt-6 mb-4 relative z-30">
+                {/* Sits in the band the composer already reserves below itself
+                    (composer.tsx pads 2rem), absolutely positioned so it adds
+                    no height and the prompt row does not move. Kept OUT of the
+                    space-y wrapper below: `space-y-*` margins every child after
+                    the first, so an extra sibling in there would offset the
+                    prompt row even though this one is out of flow. */}
+                {!isPassthrough && passthroughIndex >= 0 && (
+                  <div className="pointer-events-none absolute -top-[50px] inset-x-0 mx-auto flex w-full max-w-[795px] justify-end px-3 pr-9">
+                    <Tooltip delayDuration={150}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={() => handleAgentSelect(passthroughIndex)}
+                          className="pointer-events-auto text-xs text-muted-foreground/50 transition-colors hover:text-foreground"
+                        >
+                          LLM only
+                          {/* The asterisk marks this as a footnote to the
+                              composer above it: the same box, a different
+                              thing on the other end of it. */}
+                          <span aria-hidden="true" className="ml-0.5 align-super text-[9px]">
+                            *
+                          </span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="end" arrow className="max-w-64">
+                        Talk straight to the model, with no agent around it: no
+                        tools, no workspace, no memory of your other chats. Just
+                        the model and what you type.
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                )}
+                <div className="w-full space-y-8">
+                  <ExamplePromptBox agentId={effectiveAgentId} />
+                </div>
               </div>
             ) : selected ? (
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">
@@ -1268,7 +1335,12 @@ export default function Dashboard() {
                 ? "Edit this flow..."
                 : acpChatSession && renderSessionKey
                   ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  : `Ask ${name}...`
+                  // Naming the agent here repeats the greeting directly above
+                  // it, and on an open chat the header already says who you are
+                  // talking to. The forge, flow-edit and harness placeholders
+                  // above stay, because each names a context nothing else on
+                  // screen does.
+                  : "Write here..."
           }
         />
       ) : selected ? (

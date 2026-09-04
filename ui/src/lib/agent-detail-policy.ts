@@ -1,3 +1,5 @@
+import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+
 export const ENGRAM_AGENT_ID = "engram";
 
 /** Engram is coordinator-owned and cannot be selected as an ordinary chat target. */
@@ -7,6 +9,23 @@ export function canChatWithAgent(agentId: string | null | undefined): agentId is
 
 export function filterChatCapableAgents<T extends { id: string }>(agents: readonly T[]): T[] {
   return agents.filter((agent) => canChatWithAgent(agent.id));
+}
+
+/**
+ * Whether an agent can act on anything the composer's media controls produce.
+ *
+ * Attachments, voice messages, speak-back and voice calls all end in a tool
+ * call -- reading a file, transcribing audio, speaking a reply, holding a live
+ * session. Two kinds of agent have no tools to answer with: passthrough, which
+ * is a bare relay to the model, and a sandboxed agent, which is locked to the
+ * tools its `sandbox` block allows and never these. Offering the controls there
+ * produces a message the agent cannot act on, so they are not rendered.
+ */
+export function agentSupportsComposerMedia(
+  agent: { id: string; sandbox?: boolean } | null | undefined,
+): boolean {
+  if (!agent) return true;
+  return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox;
 }
 
 /** Reserved agents may expose existing transcripts without accepting new chats. */

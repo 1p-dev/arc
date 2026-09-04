@@ -235,11 +235,37 @@ const KNOWN_ACRONYMS = /^(gpt|oss|glm|llm|api|hf|ai|m)$/i;
  *   gemma3:12b        -> Gemma 3 12B
  *   gpt-5.3-codex     -> GPT 5.3 Codex
  *   kimi-k2-thinking  -> Kimi k2 Thinking
+ *   claude-fable-5-1  -> Claude Fable 5.1
  * Used when the catalogue gives no curated name (or only a raw id-like one).
  */
+/**
+ * Rejoin a version that the hyphen split into two: "claude-fable-5-1" is Fable
+ * 5.1, not Fable 5 1.
+ *
+ * Deliberately narrow. It fires once, on the FIRST pair of short number
+ * tokens, and only when nothing numeric came before them -- so a dated
+ * snapshot id ("o1-2024-12-17") is left exactly as it was rather than being
+ * read as a release number. A run of three or more numbers is a date or a
+ * build stamp, never a version, so it is left alone too.
+ */
+function joinVersionParts(words: string[]): string[] {
+  const isShort = (w: string) => /^\d{1,2}$/.test(w);
+  const start = words.findIndex(isShort);
+  if (start < 0) return words;
+  // Anything numeric earlier means this is not the version: leave it be.
+  if (words.slice(0, start).some((w) => /\d/.test(w))) return words;
+  if (!isShort(words[start + 1] ?? "")) return words;
+  if (isShort(words[start + 2] ?? "")) return words;
+  return [
+    ...words.slice(0, start),
+    `${words[start]}.${words[start + 1]}`,
+    ...words.slice(start + 2),
+  ];
+}
+
 export function prettifyModelId(id: string): string {
   const [base, size] = id.split(":");
-  const cleaned = base
+  const words = base
     // Space between a trailing letter and a leading digit ("gemma3" -> "Gemma 3").
     .replace(/([a-z])(\d)/gi, "$1 $2")
     .replace(/-/g, " ")
@@ -252,8 +278,8 @@ export function prettifyModelId(id: string): string {
       // Pure short tokens (<= 3 letters, no digits) usually want uppercase.
       if (w.length <= 3 && !/\d/.test(w)) return w.toUpperCase();
       return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
-    })
-    .join(" ");
+    });
+  const cleaned = joinVersionParts(words).join(" ");
   return size ? `${cleaned} ${size.toUpperCase()}` : cleaned;
 }
 

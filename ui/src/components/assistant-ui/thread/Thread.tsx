@@ -280,6 +280,7 @@ interface ThreadProps {
   hideAttachments?: boolean;
   /** Hide Speak Back controls in the composer and voice recorder. */
   hideSpeakBack?: boolean;
+  hideVoiceMessage?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
 }
@@ -599,6 +600,7 @@ const Thread = ({
   onReplayMessage,
   hideAttachments,
   hideSpeakBack,
+  hideVoiceMessage,
   hideVoiceCall,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
@@ -1312,7 +1314,7 @@ const Thread = ({
             {readOnlyNotice ?? "This Engram sleep session is read-only."}
           </div>
         ) : (
-          <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+          <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
         )}
       </div>
       {!readOnly && centered && centerFooter}

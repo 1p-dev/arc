@@ -1334,6 +1334,16 @@
 @media (prefers-reduced-motion: reduce) {
   .easy-loader__bar { animation: none; transform: scaleY(0.8); opacity: 0.85; }
 }
+/* The page backdrop: two brand-tinted radial washes, top-right and
+   bottom-left. Lives here rather than in PageShell's inline style because the
+   chat surfaces want the same wash and do not use PageShell -- they run their
+   own scroller and composer chrome. */
+.page-backdrop {
+  background-image:
+    radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%),
+    radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%);
+}
+
 /* The new-chat greeting sweeping in left to right. A soft mask edge travels
    across the line, so each letter surfaces as the edge passes it -- one after
    another, in reading order -- while the text stays a single run of glyphs.

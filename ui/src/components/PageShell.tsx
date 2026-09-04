@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback, type CSSProperties, type ReactNode, type MutableRefObject } from "react";
+import { useRef, useState, useEffect, useCallback, type ReactNode, type MutableRefObject } from "react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 
 interface PageShellProps {
@@ -13,11 +13,6 @@ interface PageShellProps {
   padding?: string;
   scrollRef?: MutableRefObject<HTMLDivElement | null>;
 }
-
-const BACKDROP_STYLE: CSSProperties = {
-  backgroundImage:
-    "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%)",
-};
 
 export default function PageShell({
   pageHeader,
@@ -55,8 +50,7 @@ export default function PageShell({
     <div className="relative h-full">
     <div
       ref={setRef}
-      style={BACKDROP_STYLE}
-      className={`h-full overflow-auto scrollbar-none bg-background ${className}`}
+      className={`page-backdrop h-full overflow-auto scrollbar-none bg-background ${className}`}
     >
       {stickyHeader && (
         <div
