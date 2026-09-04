@@ -379,6 +379,16 @@ export function formatDisplacementRemedy(
   return `What you can do: ${parts.join(", or ")}.`;
 }
 
+/**
+ * The one sentence for "the whole walk failed and nothing served". Owned here
+ * because three surfaces say it: the terminal explainer's headline and lead,
+ * the no-served branch of a displacement, and the terminal failure card's
+ * title (`agents/model-fallback-failure.ts`). Without the stop, so a caller
+ * that needs the sentence form adds one and a caller that needs a title does
+ * not have to strip one.
+ */
+export const TERMINAL_WALK_HEADLINE = "No model could serve this turn";
+
 /** One clause of the WHY: a model that did not serve, and its reason in plain words. */
 export type DisplacementError = {
   ref: string;
@@ -473,7 +483,7 @@ export function explainDisplacement(params: {
   const errors = rankErrors(params.steps, params.chosenRef, params.now);
   const chain = formatChain(params.steps);
   const remedy = remedyFromErrors(errors);
-  const headline = served ? `Fallen back to ${served.ref}.` : "No model could serve this turn.";
+  const headline = served ? `Fallen back to ${served.ref}.` : `${TERMINAL_WALK_HEADLINE}.`;
   const sentences: string[] = [];
   if (params.selection === "pinned" && params.chosenRef) {
     sentences.push(`You pinned ${params.chosenRef}.`);
@@ -516,7 +526,7 @@ export function explainTerminalWalk(params: {
   const errors = rankErrors(params.steps, params.chosenRef, params.now);
   const chain = params.steps.length > 0 ? `${formatChain(params.steps)} (none served)` : "(nothing tried)";
   const remedy = remedyFromErrors(errors, { addFallback: params.fallbackConfigured === false });
-  const sentences: string[] = ["No model could serve this turn."];
+  const sentences: string[] = [`${TERMINAL_WALK_HEADLINE}.`];
   if (errors.length > 0) {
     sentences.push(`Why: ${errors.map((error) => error.text).join("; ")}.`);
   }
@@ -526,7 +536,7 @@ export function explainTerminalWalk(params: {
   }
   sentences.push(remedy);
   return {
-    headline: "No model could serve this turn.",
+    headline: `${TERMINAL_WALK_HEADLINE}.`,
     errors,
     chain,
     remedy,

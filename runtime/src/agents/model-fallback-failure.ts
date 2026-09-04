@@ -1,4 +1,10 @@
-import { type DisplacementError, explainTerminalWalk, type TraceStep } from "../canon/displacement.js";
+import {
+  type DisplacementError,
+  explainTerminalWalk,
+  TERMINAL_WALK_HEADLINE,
+  type TraceStep,
+} from "../canon/displacement.js";
+import { REASON_POLICY } from "../canon/reason-policy.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
@@ -177,6 +183,24 @@ export function resolveTerminalModelFailureReason(attempts: readonly FallbackAtt
     return first;
   }
   return "unknown";
+}
+
+/**
+ * The leading CAUSE of a walk whose reasons disagree, as a failover reason.
+ *
+ * Canon already ranks the walk's rows -- the requested model first, then
+ * dispatched failures, then incidental skips (`rankErrors`) -- and the
+ * displacement card's headline is read off that same leading row so the
+ * headline and the Why can never name different causes. This applies the rule
+ * one aggregation level up, for the terminal card.
+ *
+ * A cause row can carry a compile-time DisplacementReason (a prior-trace row
+ * for the requested model), which is not a failover verdict and has no arm and
+ * no transport status; the canon policy table is the membership test.
+ */
+function leadingCauseReason(errors: readonly DisplacementError[]): FailoverReason | undefined {
+  const reason = errors.find((error) => error.cause)?.reason;
+  return reason && Object.hasOwn(REASON_POLICY, reason) ? (reason as FailoverReason) : undefined;
 }
 
 function uniqueAttemptProviders(attempts: readonly FallbackAttempt[]): string[] {
@@ -471,6 +495,38 @@ export function presentTerminalModelFailure(params: {
       errors,
       remedy,
     };
+  }
+
+  // Every attempt WAS classified; they simply disagree, so the unanimity rule
+  // above could not pick one. That is not "we could not read it", and saying so
+  // is what sent a customer looking for a paused account that no reason in the
+  // walk had paused (#686: an Anthropic `overloaded` above a
+  // Codex `model_not_found` read as "A provider returned an error we could not
+  // read. The account is paused briefly as a precaution."). Name the real
+  // causes, in canon's own ranking, and carry the LEADING one to the transport
+  // so the status describes the failure rather than a 500 nobody can act on.
+  if (reason === "unknown" && attempts.length > 0) {
+    const everyAttemptClassified = attempts.every((attempt) => (attempt.reason ?? "unknown") !== "unknown");
+    const leading = leadingCauseReason(errors);
+    const causes = errors.filter((error) => error.cause);
+    if (everyAttemptClassified && leading && causes.length > 0) {
+      return {
+        reason: leading,
+        provider,
+        title: TERMINAL_WALK_HEADLINE,
+        message: appendHint(
+          `${causes.map((cause) => cause.text).join("; ")}. Review this agent's model chain under Settings → Models.`,
+          hint,
+        ),
+        action: { label: "Review model routing", path: "/admin/models" },
+        attempts,
+        availableProviders,
+        trace,
+        why,
+        errors,
+        remedy,
+      };
+    }
   }
 
   // The default answers `unknown` and nothing else: every classifiable reason
