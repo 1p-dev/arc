@@ -998,6 +998,59 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
 }
 
 // ---------------------------------------------------------------------------
+// Delete the Fold project a Memory Space is bound to
+// ---------------------------------------------------------------------------
+
+export type MemorySystemFoldProjectDeletion =
+  | { deleted: true; project: string }
+  | { deleted: false; reason: string; project: string | null };
+
+/**
+ * Delete the Fold project a Memory Space's row is bound to, for a caller that
+ * is about to drop the row itself (agent teardown). A binding another row or
+ * a workspace still claims is someone else's index and is left alone.
+ * Best-effort like `foldDetach`: a project Fold no longer has, Fold being
+ * down, or Fold not configured all come back as `deleted: false` with the
+ * reason, never as a throw -- the row's own deletion must not hang on it.
+ * Without this every agent deletion left the Space's project behind on the
+ * Fold server (eight of them on mai from one day's readings, 2026-09-04): the
+ * heal sweep only reports an unclaimed orphan, and a later re-attach at the
+ * same root creates a twin rather than adopting it.
+ */
+export async function deleteFoldProjectForMemorySystem(row: {
+  slug: string;
+  fold_project: string | null;
+  fold_project_id: string | null;
+}): Promise<MemorySystemFoldProjectDeletion> {
+  const project = row.fold_project_id || row.fold_project || null;
+  if (!project) {
+    return { deleted: false, reason: "not_bound", project: null };
+  }
+  if (!isFoldConfigured()) {
+    return { deleted: false, reason: "fold_not_configured", project };
+  }
+  const client = await getFoldClient();
+  if (!client) {
+    return { deleted: false, reason: "fold_not_configured", project };
+  }
+  const claim = foldProjectClaimedBy(row.fold_project_id ?? "", row.fold_project ?? "", row.slug);
+  if (claim) {
+    return { deleted: false, reason: `shared with ${claim}`, project };
+  }
+  try {
+    await client.deleteProject(project);
+    scheduleContextSourceSync();
+    return { deleted: true, project };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/\(404\)|not[_ ]?found/i.test(msg)) {
+      return { deleted: false, reason: "already gone from Fold", project };
+    }
+    return { deleted: false, reason: msg, project };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Get Fold project for a workspace
 // ---------------------------------------------------------------------------
 

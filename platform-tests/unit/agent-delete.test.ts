@@ -29,6 +29,14 @@ const configRuntime = vi.hoisted(() => ({
   writeConfigFile: vi.fn(),
   writeError: undefined as unknown,
 }));
+// Fold, off by default so every case that is not about it runs exactly as
+// before (no fixture here binds a workspace to a Fold project). The Memory
+// Space step reaches it through fold-manager's own client accessor, so the
+// double sits on fold-client.
+const foldRuntime = vi.hoisted(() => ({
+  configured: false,
+  client: { deleteProject: vi.fn(), getProject: vi.fn() },
+}));
 
 // The double sits on the STORE, not on the `easy-orchestration-db` seam that
 // re-exports it. Two paths open this database during a delete -- the plugin's
@@ -62,6 +70,13 @@ vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
 vi.mock("../../runtime/src/agents/registry/create.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/registry/create.js")>()),
   deprovisionSandboxUser: sandboxRuntime.deprovisionSandboxUser,
+}));
+
+vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-client.js")>()),
+  isFoldConfigured: () => foldRuntime.configured,
+  getFoldClient: async () => (foldRuntime.configured ? foldRuntime.client : null),
+  getFoldBaseUrl: () => (foldRuntime.configured ? "http://fold.test.invalid:3030" : null),
 }));
 
 beforeAll(() => {
@@ -102,6 +117,9 @@ beforeEach(() => {
     }),
   } as never);
   dbRuntime.openError = undefined;
+  foldRuntime.configured = false;
+  foldRuntime.client.deleteProject.mockReset();
+  foldRuntime.client.getProject.mockReset();
   sandboxRuntime.deprovisionSandboxUser.mockClear();
   configRuntime.writeError = undefined;
   configRuntime.writeConfigFile.mockReset();
@@ -694,6 +712,110 @@ describe("agent_delete confirm lock", () => {
     expect(getMemorySystem("keeper-engram")).toBeTruthy();
     expect(getMemorySystem("scratch-mem-other-engram")).toBeTruthy();
     expect(res.steps.find((s: any) => s.step === "memory_space_registrations")?.ok).toBe(true);
+  });
+
+  // A Space's Fold project went with its row only for the WORKSPACE corpus
+  // (step 2). The Memory Space step dropped the row and left the project on
+  // the Fold server, where no registry row could reach it again: eight such
+  // orphans on mai from one day's readings (2026-09-04), and a re-forged
+  // agent's next attach created a twin over the same root.
+  function seedSpace(root: string, slug: string, workspace: string, binding?: { fold_project: string; fold_project_id: string }) {
+    fs.mkdirSync(path.join(root, "system"), { recursive: true });
+    for (const file of ["README.md", "READ.md", "WRITE.md"]) {
+      fs.writeFileSync(path.join(root, file), `# ${file}\n`);
+    }
+    fs.writeFileSync(
+      path.join(root, "system", "access.json"),
+      JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
+    );
+    return { slug, workspace_path: workspace, system_root: root, is_legacy_engram: true, ...(binding ?? {}) };
+  }
+
+  it("deletes the Fold project of a Space it unregisters, and keeps one another row still claims", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { registerMemorySystem, getMemorySystem } =
+      await import("../../runtime/src/knowledge/memory-systems.js");
+    foldRuntime.configured = true;
+    foldRuntime.client.deleteProject.mockResolvedValue(undefined);
+    writeAgentFile("scratch-fold");
+    const ws = path.join(stateDir, "ws", "scratch-fold");
+    // The agent's own Space, bound to its own project.
+    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-engram", ws, {
+      fold_project: "scratch-fold-engram",
+      fold_project_id: "fp-own",
+    }));
+    // A second Space inside the workspace whose project another Space, outside
+    // the workspace, is bound to as well (the 0.2.2 shared-binding shape):
+    // someone else's index, kept.
+    registerMemorySystem(seedSpace(path.join(ws, "memories", "shared-notes"), "scratch-fold-shared", ws, {
+      fold_project: "keeper-corpus",
+      fold_project_id: "fp-shared",
+    }));
+    const keeperWs = path.join(stateDir, "ws", "keeper-fold");
+    registerMemorySystem(seedSpace(path.join(keeperWs, "fold"), "keeper-fold-engram", keeperWs, {
+      fold_project: "keeper-corpus",
+      fold_project_id: "fp-shared",
+    }));
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-fold", confirm: "scratch-fold" }),
+    );
+
+    expect(res.deleted).toBe(true);
+    expect(foldRuntime.client.deleteProject).toHaveBeenCalledTimes(1);
+    expect(foldRuntime.client.deleteProject).toHaveBeenCalledWith("fp-own");
+    expect(getMemorySystem("scratch-fold-engram")).toBeNull();
+    expect(getMemorySystem("scratch-fold-shared")).toBeNull();
+    expect(getMemorySystem("keeper-fold-engram")?.fold_project_id).toBe("fp-shared");
+    const step = res.steps.find((s: any) => s.step === "memory_space_registrations");
+    expect(step?.ok).toBe(true);
+    expect(step?.note).toContain("scratch-fold-engram (fold project deleted)");
+    expect(step?.note).toContain("scratch-fold-shared (fold project kept: shared with memory-system:keeper-fold-engram)");
+  });
+
+  it("a Fold project Fold will not release does not fail the teardown, and the step says so", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { registerMemorySystem, getMemorySystem } =
+      await import("../../runtime/src/knowledge/memory-systems.js");
+    foldRuntime.configured = true;
+    foldRuntime.client.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+    writeAgentFile("scratch-fold-down");
+    const ws = path.join(stateDir, "ws", "scratch-fold-down");
+    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-down-engram", ws, {
+      fold_project: "scratch-fold-down-engram",
+      fold_project_id: "fp-down",
+    }));
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-fold-down", confirm: "scratch-fold-down" }),
+    );
+
+    // The row still goes: a Space nothing can reach is worse than an orphan
+    // project the heal sweep will report.
+    expect(res.deleted).toBe(true);
+    expect(getMemorySystem("scratch-fold-down-engram")).toBeNull();
+    const step = res.steps.find((s: any) => s.step === "memory_space_registrations");
+    expect(step?.ok).toBe(true);
+    expect(step?.note).toContain("scratch-fold-down-engram (fold project kept: Fold API error (503): maintenance)");
+  });
+
+  it("does not reach for Fold when the Space it unregisters has no project", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    foldRuntime.configured = true;
+    writeAgentFile("scratch-fold-none");
+    const ws = path.join(stateDir, "ws", "scratch-fold-none");
+    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-none-engram", ws));
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-fold-none", confirm: "scratch-fold-none" }),
+    );
+
+    expect(res.deleted).toBe(true);
+    expect(foldRuntime.client.deleteProject).not.toHaveBeenCalled();
+    expect(res.steps.find((s: any) => s.step === "memory_space_registrations")?.note).toBe(
+      "unregistered scratch-fold-none-engram",
+    );
   });
 
   it("refuses main, core agents, and the default agent even with confirm", async () => {

@@ -297,14 +297,35 @@ export async function teardownAgentRegistration(params: {
     // that locates it. Deleting an agent is the commonest way a Memory Space
     // disappears, so skipping this is how `engram_memory_settings` orphans
     // accumulated in the first place (agency-agent#643).
+    //
+    // Its Fold project goes too, the way step 2 already deletes the workspace
+    // corpus project: the files stay on disk by contract, but the index is
+    // derived from them and a re-forged agent's create or attach rebuilds it.
+    // Left behind it was an orphan no registry row could reach -- the heal
+    // sweep reports it and a later attach at the same root creates a twin
+    // (mai, 2026-09-04: eight such projects from one day's readings). A
+    // project another row or workspace still claims is kept; so is one Fold
+    // will not release, and the step says which.
+    const { deleteFoldProjectForMemorySystem } = await import("../../knowledge/fold-manager.js");
+    const unregistered: string[] = [];
     for (const row of orphaned) {
+      let foldNote = "";
+      if (row.fold_project_id || row.fold_project) {
+        try {
+          const fold = await deleteFoldProjectForMemorySystem(row);
+          foldNote = fold.deleted ? " (fold project deleted)" : ` (fold project kept: ${fold.reason})`;
+        } catch (err) {
+          foldNote = ` (fold project kept: ${err instanceof Error ? err.message : String(err)})`;
+        }
+      }
       await deleteCoordinatedMemory(row.slug);
       deleteMemorySystem(row.slug);
+      unregistered.push(`${row.slug}${foldNote}`);
     }
     record(
       "memory_space_registrations",
       true,
-      orphaned.length ? `unregistered ${orphaned.map((row) => row.slug).join(", ")}` : "none",
+      unregistered.length ? `unregistered ${unregistered.join(", ")}` : "none",
     );
   } catch (err) {
     record("memory_space_registrations", false, String(err));
