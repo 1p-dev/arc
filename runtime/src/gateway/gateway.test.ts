@@ -28,6 +28,12 @@ let resolveConfigPath: typeof import("../config/config.js").resolveConfigPath;
 // Measured in a contended 16-file batch on 2026-09-01: boot completed at
 // +111s, blowing the 90s ceiling while the run itself was healthy.
 const GATEWAY_E2E_TIMEOUT_MS = 120_000;
+/**
+ * The warm-up boot's budget. Not a race with anything: it is the ceiling that
+ * turns a boot that never finishes into a message naming the warm-up, instead
+ * of a case that reports a timeout on an assertion it never reached.
+ */
+const WARMUP_BOOT_BUDGET_MS = 600_000;
 let gatewayTestSeq = 0;
 
 function nextGatewayId(prefix: string): string {
@@ -76,6 +82,86 @@ describe("gateway e2e", () => {
   beforeAll(async () => {
     ({ writeConfigFile, resolveConfigPath } = await import("../config/config.js"));
   });
+
+  /**
+   * Pay the process's cold-boot cost here, not inside a case with a clock on it.
+   *
+   * The FIRST full runtime boot in a worker is enormously more expensive than
+   * every later one: in release 33892370199 this file's first case timed out at
+   * 128563ms with its boot still going (`[skill-catalog] ready in 127168ms`,
+   * against 526-568ms for the same init in sibling suites in the same run),
+   * while the wizard case that ran straight afterwards -- in the same process,
+   * booting TWO gateways -- finished in 1769ms. Reproduced on a 6-core box by
+   * running the whole gateway lane under eight spinners plus a looping
+   * typecheck: this case took 199820ms and the same init reported 178456ms and
+   * 191287ms, while every other init in that run took 0.7-1.4s.
+   *
+   * Nothing about that cost belongs to what these cases assert, so a throwaway
+   * boot absorbs it, in a hook whose own budget is a hang detector. Its home is
+   * its own, and it is closed before any case runs.
+   */
+  beforeAll(async () => {
+    const envSnapshot = captureEnv([
+      "HOME",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
+      "EASY_GATEWAY_TOKEN",
+      "EASY_SKIP_CHANNELS",
+      "EASY_SKIP_GMAIL_WATCHER",
+      "EASY_SKIP_CRON",
+      "EASY_SKIP_CANVAS_HOST",
+      "EASY_SKIP_BROWSER_CONTROL_SERVER",
+    ]);
+    const warmHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-warmup-home-"));
+    process.env.HOME = warmHome;
+    process.env.EASY_STATE_DIR = path.join(warmHome, ".openclaw");
+    delete process.env.EASY_CONFIG_PATH;
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CRON = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+    const token = nextGatewayId("warmup-token");
+    process.env.EASY_GATEWAY_TOKEN = token;
+    const configDir = path.join(warmHome, ".openclaw");
+    await fs.mkdir(configDir, { recursive: true });
+    const workspaceDir = path.join(warmHome, "openclaw");
+    await fs.mkdir(workspaceDir, { recursive: true });
+    // The same config the first case boots, so whatever the one-off cost
+    // belongs to -- provider catalogue, agent provisioning, the skill trees --
+    // is genuinely absorbed and not merely a boot of a different shape.
+    const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
+    const mockProvider = buildMockOpenAiResponsesProvider(openaiBaseUrl);
+    try {
+      const started = await startGatewayWithClient({
+        cfg: {
+          agents: {
+            list: [{ id: "dev" }],
+            defaults: {
+              workspace: workspaceDir,
+              model: { primary: mockProvider.modelRef },
+              models: {
+                [mockProvider.modelRef]: { params: { transport: "sse", openaiWsWarmup: false } },
+              },
+            },
+          },
+          models: { mode: "replace", providers: { [mockProvider.providerId]: mockProvider.config } },
+          gateway: { auth: { token } },
+        },
+        configPath: path.join(configDir, "openclaw.json"),
+        token,
+        clientDisplayName: "vitest-gateway-warmup",
+      });
+      await disconnectGatewayClient(started.client);
+      await started.server.close({ reason: "gateway e2e warmup complete" });
+    } finally {
+      restore();
+      // Same retry as the cases: the boot-time skills sync is fire-and-forget
+      // and may still be copying into this home.
+      await fs.rm(warmHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
+      envSnapshot.restore();
+    }
+  }, WARMUP_BOOT_BUDGET_MS);
 
   it("accepts a gateway agent request over ws and returns a run id", { timeout: GATEWAY_E2E_TIMEOUT_MS }, async () => {
     const envSnapshot = captureEnv([
