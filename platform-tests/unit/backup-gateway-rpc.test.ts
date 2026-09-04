@@ -468,6 +468,18 @@ describe("backup.export.candidates", () => {
     expect(items.map((item) => item.id)).toContain("demo-skill");
   });
 
+  it("refuses chats under a global scope: a conversation belongs to a project", async () => {
+    const answer = await call("backup.export.candidates", {
+      type: "chat",
+      scope: { kind: "global" },
+    });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toEqual({
+      code: "candidates_failed",
+      message: "backup: chat requires a project scope",
+    });
+  });
+
   it("refuses a project entity type under a global scope with candidates_failed", async () => {
     const answer = await call("backup.export.candidates", {
       type: "job",

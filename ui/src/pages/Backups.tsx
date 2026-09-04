@@ -66,7 +66,8 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   summary:
     "The Backups page (Export / Import): move your setup in and out as zip archives -- agents (with " +
     "their skills, workspace, and optionally secrets), the shared skill library and system notes, and " +
-    "flows, jobs, workspaces, first-class Memory Spaces, Scheduled Tasks, contacts, and project membership. The Import tab merges by default and " +
+    "flows, jobs, workspaces, first-class Memory Spaces, Scheduled Tasks, contacts, whole chats with the " +
+    "files uploaded into them, and project membership. The Import tab merges by default and " +
     "shows a pre-flight before writing; an " +
     "audit log records every export and import.",
   skills: ["ui-backups"],
@@ -81,7 +82,14 @@ const BACKUPS_ASSIST_DEF = defineAssist({
       label: "What can I export?",
       prompt:
         "Explain what I can export and import here, and what travels with each kind -- agents, skills, " +
-        "flows & jobs, workspaces, Memory Spaces, and project membership.",
+        "flows & jobs, workspaces, Memory Spaces, chats, and project membership.",
+    },
+    {
+      id: "move-a-conversation",
+      label: "Take a conversation somewhere else",
+      prompt:
+        "I want to move one chat to another installation, or keep a copy of it. What comes across with " +
+        "it, what does not, and what happens if a chat with the same identity is already there?",
     },
     {
       id: "move-agent",
