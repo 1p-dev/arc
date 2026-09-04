@@ -42,6 +42,7 @@ describe("secret ref resolver", () => {
     passEnv?: string[];
     jsonOnly?: boolean;
     allowSymlinkCommand?: boolean;
+    allowInsecurePath?: boolean;
     trustedDirs?: string[];
     args?: string[];
   };
@@ -331,6 +332,44 @@ describe("secret ref resolver", () => {
         },
       }),
     ).rejects.toThrow('Exec provider "execmain" returned empty stdout.');
+  });
+
+  /**
+   * The command's own mode and owner decide whether the provider will run it,
+   * before anything is spawned. Uncovered until now, and the gap cost the
+   * v0.3.187 battery a day: `server.reload.test.ts` pointed its provider at
+   * `process.execPath`, which on a GitHub runner is the image's tool cache and
+   * not a file the job created, and every refusal read to the gateway as
+   * "SecretRef is unresolved" -- the same sentence a broken resolver produces.
+   */
+  itPosix("refuses a command anyone else can write", async () => {
+    const root = await createCaseDir("exec-mode-reject");
+    const openPath = path.join(root, "resolver-open.sh");
+    await writeSecureFile(openPath, ["#!/bin/sh", "printf 'plain-secret'"].join("\n"), 0o777);
+
+    await expect(resolveExecSecret(openPath, { jsonOnly: false })).rejects.toThrow("permissions are too open");
+  });
+
+  itPosix("runs that same command when the provider says the path is trusted", async () => {
+    const root = await createCaseDir("exec-mode-allow");
+    const openPath = path.join(root, "resolver-open.sh");
+    await writeSecureFile(openPath, ["#!/bin/sh", "printf 'plain-secret'"].join("\n"), 0o777);
+
+    const value = await resolveExecSecret(openPath, { jsonOnly: false, allowInsecurePath: true });
+    expect(value).toBe("plain-secret");
+  });
+
+  itPosix("refuses a command owned by somebody else", async () => {
+    if (process.getuid?.() === 0) {
+      // Running as root there is no "somebody else" to be refused by, and the
+      // check would pass for the wrong reason.
+      return;
+    }
+    // /bin/sh is root-owned on every POSIX box this runs on, and it is not
+    // group- or world-writable, so ownership is the only check left to fire.
+    await expect(resolveExecSecret("/bin/sh", { jsonOnly: false, allowSymlinkCommand: true })).rejects.toThrow(
+      "must be owned by the current user",
+    );
   });
 
   itPosix("rejects symlink command paths unless allowSymlinkCommand is enabled", async () => {
