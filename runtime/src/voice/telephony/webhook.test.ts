@@ -117,6 +117,28 @@ describe("handlePhoneLineWebhook", () => {
     expect(endTelephonyCall).toHaveBeenCalledWith({ session: live, reason: "webhook", askProvider: false });
   });
 
+  it("hands an end-of-call event to an exit already waiting for it, and ends nothing itself", async () => {
+    // The agent's [hangup] asked the provider to end and was refused; that
+    // exit is waiting for this very event (exit.ts) and records the end with
+    // its own reason, so the consumer must not end the call a second time.
+    const endTelephonyCall = vi.fn(async () => ({ ended: true }));
+    const notifyProviderEndedCall = vi.fn(() => true);
+    const result = await handlePhoneLineWebhook({
+      line,
+      lineId: "line_1",
+      args: endReport("vapi-1"),
+      deps: {
+        getVoiceSession: vi.fn(() => live),
+        endTelephonyCall,
+        notifyProviderEndedCall,
+        readSecret: vi.fn(async () => undefined),
+      },
+    });
+    expect(result).toEqual({ handled: "ended" });
+    expect(notifyProviderEndedCall).toHaveBeenCalledWith("vapi-1", { kind: "end-of-call-report" });
+    expect(endTelephonyCall).not.toHaveBeenCalled();
+  });
+
   it("ignores events that are not an end, and refuses an end for a call this line does not hold", async () => {
     const endTelephonyCall = vi.fn(async () => ({ ended: true }));
     const deps = { getVoiceSession: vi.fn(() => undefined), endTelephonyCall, readSecret: vi.fn(async () => "shh") };

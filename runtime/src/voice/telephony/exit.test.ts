@@ -65,6 +65,7 @@ function deps(overrides: Partial<TelephonyExitDeps> = {}): TelephonyExitDeps {
     endVoiceSession: vi.fn((lookup) => session({ callId: lookup.callId ?? "vapi-1" })),
     recordVoiceCallEnded: vi.fn(),
     endCallRecord: vi.fn(() => true),
+    getVoiceSession: vi.fn(() => undefined),
     ...overrides,
   };
 }
@@ -88,7 +89,7 @@ describe("endTelephonyCall", () => {
     expect(d.recordVoiceCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: "vapi-1" }), {
       outcome: "agent-hung-up",
     });
-    expect(result).toEqual({ ended: true, provider: { ok: true, status: 200, response: "" } });
+    expect(result).toEqual({ ended: true, provider: { ok: true, status: 200, response: "" }, providerEnd: "accepted" });
   });
 
   it("does not ask the provider on a webhook exit, and still ends and closes", async () => {
@@ -117,11 +118,20 @@ describe("endTelephonyCall", () => {
       runPhoneLineControl: vi.fn(async () => ({ ok: false as const, error: "nope", status: 500 })),
     });
     expect(
-      await endTelephonyCall({ session: session(), reason: "operator", askProvider: true, deps: refused }),
+      await endTelephonyCall({
+        session: session(),
+        reason: "operator",
+        askProvider: true,
+        deps: refused,
+        providerEndWaitMs: 5,
+      }),
     ).toEqual({
       ended: true,
       provider: { ok: false, error: "nope", status: 500 },
+      providerEnd: "refused",
     });
+    // end, then the one retry; this recipe has no say-and-end, so no terminator.
+    expect(refused.runPhoneLineControl).toHaveBeenCalledTimes(2);
     const bare = deps({ getPhoneLine: vi.fn(() => ({ ...line, control: undefined })) });
     expect(await endTelephonyCall({ session: session(), reason: "operator", askProvider: true, deps: bare })).toEqual({
       ended: true,

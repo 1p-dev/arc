@@ -164,3 +164,30 @@ describe("runPhoneLineControl", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+describe("say-and-end: the exit's terminator", () => {
+  const recipe = {
+    url: "{{controlUrl}}",
+    actions: {
+      end: { type: "end-call" },
+      "say-and-end": { type: "say", content: "{{message}}", endCallAfterSpoken: true },
+    },
+  };
+  const vars = { callId: "c1", controlUrl: "https://c/c1/control" };
+
+  it("renders the provider's say-with-end from the recipe, and needs a message like say", () => {
+    expect(renderControlRequest(recipe, "say-and-end", { ...vars, message: "Goodbye." })).toEqual({
+      ok: true,
+      request: {
+        url: "https://c/c1/control",
+        headers: {},
+        body: { type: "say", content: "Goodbye.", endCallAfterSpoken: true },
+      },
+    });
+    expect(renderControlRequest(recipe, "say-and-end", vars)).toEqual({
+      ok: false,
+      error: '"say-and-end" needs a message.',
+    });
+    expect(listRecipeActions(recipe)).toEqual(["end", "say-and-end"]);
+  });
+});

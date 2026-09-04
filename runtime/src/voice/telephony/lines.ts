@@ -441,13 +441,16 @@ export function checkPhoneLine(line: PhoneLineRecord): { ok: boolean; checks: Ph
       : "not armed in this process; a restart re-arms it, or register the line again",
   });
   const actions = listRecipeActions(line.control);
-  const missing = PHONE_LINE_CONTROL_ACTIONS.filter((action) => !actions.includes(action));
+  // say-and-end is the exit's fallback when end is refused: worth naming, not worth failing the line.
+  const missing = PHONE_LINE_CONTROL_ACTIONS.filter((action) => action !== "say-and-end" && !actions.includes(action));
   checks.push({
     check: "control recipe",
     ok: missing.length === 0,
     detail:
       missing.length === 0
-        ? `say, add-message and end are all defined`
+        ? actions.includes("say-and-end")
+          ? "say, add-message, end and say-and-end are all defined"
+          : "say, add-message and end are all defined; no say-and-end, so a refused end has no terminator to fall back on"
         : line.control
           ? `missing action(s): ${missing.join(", ")}; live control of those is unavailable`
           : "no recipe stored; live control (say, add-message, end) is unavailable",

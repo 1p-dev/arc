@@ -8,7 +8,7 @@ import type { ConsumerCallbackArgs } from "../../flowdown/ingress/subscription-c
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getVoiceSession } from "../sessions.js";
 import { readTelephonyCallMetadata } from "./entries.js";
-import { endTelephonyCall } from "./exit.js";
+import { endTelephonyCall, notifyProviderEndedCall } from "./exit.js";
 import type { PhoneLineRecord } from "./line-store.js";
 import { firstString } from "./request.js";
 import { readPhoneLineSecret } from "./secrets.js";
@@ -118,12 +118,15 @@ export function describePhoneLineWebhookBody(body: unknown): string {
 export type PhoneLineWebhookDeps = {
   getVoiceSession: typeof getVoiceSession;
   endTelephonyCall: typeof endTelephonyCall;
+  /** Hands the event to an exit already waiting for it (exit.ts); true when one was. */
+  notifyProviderEndedCall: typeof notifyProviderEndedCall;
   readSecret: typeof readPhoneLineSecret;
 };
 
 const DEFAULT_WEBHOOK_DEPS: PhoneLineWebhookDeps = {
   getVoiceSession,
   endTelephonyCall,
+  notifyProviderEndedCall,
   readSecret: readPhoneLineSecret,
 };
 
@@ -160,6 +163,12 @@ export async function handlePhoneLineWebhook(params: {
     // No live call by that id on this line: nothing to end, and an outsider
     // learns nothing from the refusal.
     return { handled: authentic ? "ignored" : "refused" };
+  }
+  if (deps.notifyProviderEndedCall(session.callId, { kind: end.kind, ...(end.reason ? { reason: end.reason } : {}) })) {
+    // An exit that asked the provider to end is waiting for exactly this
+    // event; it ends the call with its own reason.
+    log.info(`phone-line webhook ${params.lineId}: end of call ${end.callId} handed to the waiting exit`);
+    return { handled: "ended" };
   }
   await deps.endTelephonyCall({ session, reason: "webhook", askProvider: false });
   return { handled: "ended" };

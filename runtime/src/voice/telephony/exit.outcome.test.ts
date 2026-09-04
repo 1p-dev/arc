@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { VoiceSessionRecord } from "../sessions.js";
+import type { PhoneLineControlOutcome } from "./control.js";
 import {
   endTelephonyCall,
-  providerReportsCallAlreadyEnded,
+  notifyProviderEndedCall,
   TELEPHONY_OUTCOME_BY_REASON,
   TELEPHONY_OUTCOME_PROVIDER_REFUSED,
+  TERMINATOR_MESSAGE,
 } from "./exit.js";
 
 /**
@@ -68,9 +70,16 @@ describe("ending a telephone call when the provider refuses", () => {
       response: '{"message":"call is not active"}',
       error: 'The provider answered 400 to "end".',
     });
-    const result = await endTelephonyCall({ session: session(), reason: "operator", askProvider: true, deps: d });
+    const result = await endTelephonyCall({
+      session: session(),
+      reason: "operator",
+      askProvider: true,
+      deps: d,
+      providerEndWaitMs: 5,
+    });
     expect(result.ended).toBe(true);
     expect(result.provider?.ok).toBe(false);
+    expect(result.providerEnd).toBe("refused");
     expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_REFUSED }]);
   });
 
@@ -87,48 +96,143 @@ describe("ending a telephone call when the provider refuses", () => {
   });
 });
 
-describe("ending a telephone call the provider had already ended", () => {
-  // mai, 2026-09-04 00:29 (call 01a06963): Vapi ended the call on the
-  // goodbye's end-call phrase 143 ms before our end request, answered the
-  // request 400 "Not Active", and the chat recorded a refusal for a call
-  // that was down. Our own [hangup] finding the call ended is the agent's
-  // hang-up; a provider that will not end a live call is still a refusal.
-  it("records the agent's hang-up when our own [hangup] finds the call already ended", async () => {
-    const { deps: d, recorded } = deps({
-      ok: false,
-      status: 400,
-      response: '{"error":"Call `call-1` Not Active."}',
-      error: 'The provider answered 400 to "end".',
+/**
+ * mai, 2026-09-04 08:55, calls 01a06b32 and 01a06b33: Vapi ended both on the
+ * goodbye's end-call phrase within two seconds, our end request was answered
+ * 400 "Not Active" both times, and the operator's handset dropped seconds
+ * later on the first. The same 400 is what a refusal looks like, so the exit
+ * never concludes "ended" from a 4xx: it confirms through the end-of-call
+ * event, retries once, posts the terminator, and only then records a refusal.
+ */
+const NOT_ACTIVE: PhoneLineControlOutcome = {
+  ok: false,
+  error: 'The provider answered 400 to "end".',
+  status: 400,
+  response: '{"error":"Call `call-1` Not Active."}',
+};
+const ACCEPTED: PhoneLineControlOutcome = { ok: true, status: 200, response: '{"status":"ok"}' };
+const SAY_AND_END = { type: "say", content: "{{message}}", endCallAfterSpoken: true };
+
+function scripted(
+  outcomes: PhoneLineControlOutcome[],
+  options: { actions?: Record<string, unknown>; live?: VoiceSessionRecord } = {},
+) {
+  const recorded: unknown[] = [];
+  const posts: Array<{ action: string; vars: Record<string, unknown> }> = [];
+  const runPhoneLineControl = vi.fn(async (params: { action: string; vars: Record<string, unknown> }) => {
+    posts.push({ action: params.action, vars: params.vars });
+    return outcomes[Math.min(posts.length - 1, outcomes.length - 1)];
+  });
+  return {
+    recorded,
+    posts,
+    deps: {
+      getPhoneLine: () => ({
+        lineId: "line_1",
+        control: {
+          url: "{{controlUrl}}",
+          actions: options.actions ?? { end: { type: "end-call" }, "say-and-end": SAY_AND_END },
+        },
+      }),
+      runPhoneLineControl,
+      getVoiceSession: () => options.live,
+      endVoiceSession: () => session(),
+      recordVoiceCallEnded: (_ended: unknown, recordOptions: unknown) => {
+        recorded.push(recordOptions);
+      },
+      endCallRecord: () => undefined,
+    } as never,
+  };
+}
+
+const hangUp = (deps: never, providerEndWaitMs: number) =>
+  endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps, providerEndWaitMs });
+
+describe("ending a telephone call after our own [hangup]: the end protocol", () => {
+  it("takes a refused end as nothing on its own, and the provider's end-of-call event within the window as the agent's hang-up", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE]);
+    const pending = hangUp(d, 500);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(
+      notifyProviderEndedCall("call-1", { kind: "end-of-call-report", reason: "assistant-said-end-call-phrase" }),
+    ).toBe(true);
+    const result = await pending;
+    expect(result).toMatchObject({
+      ended: true,
+      providerEnd: "confirmed",
+      providerReason: "assistant-said-end-call-phrase",
     });
-    const result = await endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps: d });
-    expect(result).toMatchObject({ ended: true, providerEndedFirst: true, provider: { ok: false, status: 400 } });
+    expect(posts.map((post) => post.action)).toEqual(["end"]);
     expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
   });
 
-  it("keeps a genuine refusal of our [hangup] as the provider refusing", async () => {
-    const { deps: d, recorded } = deps({ ok: false, status: 400, response: '{"error":"Bad Request"}' });
-    const result = await endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps: d });
-    expect(result.providerEndedFirst).toBeUndefined();
+  it("retries the end once when no event arrives, and its acceptance ends the call", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE, ACCEPTED]);
+    const result = await hangUp(d, 10);
+    expect(result).toMatchObject({ ended: true, providerEnd: "accepted-on-retry", provider: ACCEPTED });
+    expect(posts.map((post) => post.action)).toEqual(["end", "end"]);
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("posts the terminator when the retry is refused too: say-and-end with one word, its acceptance ends the call", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE, NOT_ACTIVE, ACCEPTED]);
+    const result = await hangUp(d, 10);
+    expect(result).toMatchObject({ ended: true, providerEnd: "terminator" });
+    expect(posts.map((post) => post.action)).toEqual(["end", "end", "say-and-end"]);
+    expect(posts[2]?.vars).toEqual({
+      callId: "call-1",
+      controlUrl: "https://x.vapi.ai/call-1/control",
+      message: TERMINATOR_MESSAGE,
+    });
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("counts the event after the terminator as confirmation, whatever the terminator was answered", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE, NOT_ACTIVE, NOT_ACTIVE]);
+    const pending = hangUp(d, 300);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Two waits: the first passes without an event; the terminator's wait gets one.
+    const notified = await new Promise<boolean>((resolve) => {
+      const tick = setInterval(() => {
+        if (posts.length === 3) {
+          clearInterval(tick);
+          resolve(notifyProviderEndedCall("call-1", { kind: "status:ended" }));
+        }
+      }, 5);
+    });
+    expect(notified).toBe(true);
+    const result = await pending;
+    expect(result).toMatchObject({ ended: true, providerEnd: "confirmed" });
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_BY_REASON.hangup }]);
+  });
+
+  it("records the refusal only when the end, the retry, the terminator and both waits all fail", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE, NOT_ACTIVE, NOT_ACTIVE]);
+    const result = await hangUp(d, 10);
+    expect(result).toMatchObject({ ended: true, providerEnd: "refused", provider: NOT_ACTIVE });
+    expect(posts.map((post) => post.action)).toEqual(["end", "end", "say-and-end"]);
     expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_REFUSED }]);
   });
 
-  it("reads the provider's answer: a 4xx whose body says the call is not active, and nothing else", () => {
-    expect(
-      providerReportsCallAlreadyEnded({
-        ok: false,
-        error: "x",
-        status: 400,
-        response: '{"error":"Call `c` Not Active."}',
-      }),
-    ).toBe(true);
-    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 404, response: "call not active" })).toBe(
-      true,
-    );
-    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 500, response: "Not Active" })).toBe(false);
-    expect(providerReportsCallAlreadyEnded({ ok: false, error: "x", status: 400, response: "Bad Request" })).toBe(
-      false,
-    );
-    expect(providerReportsCallAlreadyEnded({ ok: false, error: "timed out" })).toBe(false);
-    expect(providerReportsCallAlreadyEnded({ ok: true, status: 200, response: "Not Active" })).toBe(false);
+  it("skips the terminator on a recipe without say-and-end, and records the refusal after the retry", async () => {
+    const { deps: d, posts, recorded } = scripted([NOT_ACTIVE], { actions: { end: { type: "end-call" } } });
+    const result = await hangUp(d, 10);
+    expect(result).toMatchObject({ ended: true, providerEnd: "refused" });
+    expect(posts.map((post) => post.action)).toEqual(["end", "end"]);
+    expect(recorded).toEqual([{ outcome: TELEPHONY_OUTCOME_PROVIDER_REFUSED }]);
+  });
+
+  it("posts to the freshest control URL the registry holds, not the one captured when the hang-up was scheduled", async () => {
+    const live = {
+      ...session(),
+      metadata: { ...session().metadata, controlUrl: "https://x.vapi.ai/call-1/control-2" },
+    };
+    const { deps: d, posts } = scripted([ACCEPTED], { live: live as VoiceSessionRecord });
+    await hangUp(d, 10);
+    expect(posts[0]?.vars.controlUrl).toBe("https://x.vapi.ai/call-1/control-2");
+  });
+
+  it("answers false to an event nobody is waiting for, so the webhook ends the call itself", () => {
+    expect(notifyProviderEndedCall("call-nobody", { kind: "end-of-call-report" })).toBe(false);
   });
 });

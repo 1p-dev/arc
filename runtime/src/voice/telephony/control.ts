@@ -6,7 +6,12 @@
  * its fetch as a parameter.
  */
 
-export const PHONE_LINE_CONTROL_ACTIONS = ["say", "add-message", "end"] as const;
+/**
+ * `say`, `add-message` and `end` drive a live call; `say-and-end` speaks
+ * `{{message}}` and ends the call after it (Vapi: `say` with
+ * `endCallAfterSpoken` true), the exit's last resort when `end` is refused.
+ */
+export const PHONE_LINE_CONTROL_ACTIONS = ["say", "add-message", "end", "say-and-end"] as const;
 export type PhoneLineControlAction = (typeof PHONE_LINE_CONTROL_ACTIONS)[number];
 
 export type PhoneLineControlRecipe = {
@@ -119,7 +124,7 @@ export function renderControlRequest(
   if (template === undefined) {
     return { ok: false, error: `The line's control recipe has no "${action}" action.` };
   }
-  if ((action === "say" || action === "add-message") && !vars.message?.trim()) {
+  if ((action === "say" || action === "add-message" || action === "say-and-end") && !vars.message?.trim()) {
     return { ok: false, error: `"${action}" needs a message.` };
   }
   const url = renderControlTemplate(recipe.url, vars) as string;

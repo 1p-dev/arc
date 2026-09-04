@@ -122,11 +122,14 @@ For the key, POST the line key and the URL to Vapi's `/credential` endpoint thro
 { "type": "say", "content": "...", "endCallAfterSpoken": false }
 { "type": "add-message", "message": { "role": "system", "content": "..." }, "triggerResponseEnabled": true }
 { "type": "end-call" }
+{ "type": "say", "content": "...", "endCallAfterSpoken": true }
 ```
+
+The fourth is the recipe's `say-and-end` action: Vapi speaks the message and ends the call after it. The bridge posts it as its last resort when `end-call` is refused; store it with the other three. A line registered before it existed takes the full recipe through `phone_line update`.
 
 Register the line with `flushToken: "<flush />"` as well (a line that already exists takes it through `phone_line update`, which keeps its key and webhook secret). Vapi gathers the model's text into chunks of at least thirty characters at punctuation before it speaks them, so a short filler in its own say block waits, unspoken, through the tool call that follows it and is heard together with the answer; the bridge writes the token after each closed say block and Vapi speaks the block at once (its flush syntax, which needs `voice.chunkPlan.enabled` left at its default of `true`).
 
-Vapi ends the call itself when the assistant speaks one of the assistant's `endCallPhrases`, so a goodbye that matches one ends the call before the bridge's `end` request arrives; that request is the fallback for a goodbye that does not match, and a `400 Not Active` answer to it means the call was already down, recorded as the agent hanging up.
+**5b. Set the assistant's `endCallPhrases` to one exact phrase: `["Bye for now"]`.** Vapi ends the call itself the moment the assistant speaks a phrase on that list, before the bridge's own `end` request arrives, so the list must hold one phrase the agent says only to hang up. A list such as `["goodbye", "bye", "that's all", "hang up"]` ends the call on any reply containing one of those words, a reply about hanging up the washing included. `channel-voice` has the agent say exactly "Bye for now." to hang up, and that goodbye is the last thing spoken, with nothing after it in the say block: the provider ends the call on the phrase and the carrier can take seconds to drop the handset, so anything said after it is cut off or leaves the caller waiting. The bridge's `end` request after the goodbye is then usually answered `400 Not Active`, because the call is already down. The bridge treats that answer as nothing on its own: it confirms the end through the end-of-call report within five seconds, retries `end` once, then posts `say-and-end`, and records a refusal only when all of that fails.
 
 **6. Place an outbound call.** `POST /call`:
 
