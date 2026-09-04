@@ -38,11 +38,30 @@ const stepMocks = vi.hoisted(() => {
   return { order, step };
 });
 
+/** Which profiler wrapper timed each span. A step delayed past the profiler's
+ *  wind-down records nothing under `bootTime`, so which wrapper the boot
+ *  sequence reached for is a fact about whether that step is observable at
+ *  all (F4, 0.3.187). */
+const spanMocks = vi.hoisted(() => ({ wrappers: [] as { wrapper: string; span: string }[] }));
+
 vi.mock("../infra/boot-profiler.js", () => ({
   setBootLogger: vi.fn(),
-  bootTimeSync: (_label: string, fn: () => unknown) => fn(),
-  bootTime: async (_label: string, fn: () => unknown) => fn(),
-  bootRun: async (_label: string, fn: () => unknown) => fn(),
+  bootTimeSync: (label: string, fn: () => unknown) => {
+    spanMocks.wrappers.push({ wrapper: "bootTimeSync", span: label });
+    return fn();
+  },
+  bootTime: async (label: string, fn: () => unknown) => {
+    spanMocks.wrappers.push({ wrapper: "bootTime", span: label });
+    return fn();
+  },
+  bootTimeLate: async (label: string, fn: () => unknown) => {
+    spanMocks.wrappers.push({ wrapper: "bootTimeLate", span: label });
+    return fn();
+  },
+  bootRun: async (label: string, fn: () => unknown) => {
+    spanMocks.wrappers.push({ wrapper: "bootRun", span: label });
+    return fn();
+  },
 }));
 vi.mock("../vault/broker-control.js", () => ({
   startVaultBrokerControl: stepMocks.step("vault-broker"),
@@ -165,14 +184,16 @@ vi.mock("../context-sources/service.js", () => ({
     repairedSourceCount: 0,
     removedProjectSourceCount: 0,
   }),
-  // Called from the fold heal block, which this suite stops at `waitForFold`.
-  // Declared anyway: a double that omits what the code imports fails as
-  // "not a function" the day the earlier step starts returning true.
+  // Called from the fold heal block. Most cases here stop at `waitForFold`;
+  // the one that lets it through drives this. The quiet sweep is the case that
+  // matters: it answers a summary line like any other run.
   reconcileFoldSourceAvailability: vi.fn(async () => ({
     changed: [],
     removed: [],
-    counts: { ok: 0, missing: 0, unreachable: 0 },
-    line: null,
+    counts: { ok: 3, missing: 0, unreachable: 0 },
+    skipped: 0,
+    endpoints: { total: 1, answered: 1 },
+    line: "[fold-sources] availability: 3 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
   })),
 }));
 vi.mock("../knowledge/fold-heal.js", () => ({
@@ -191,6 +212,7 @@ import {
   updateGateMainWorkspace,
 } from "../infra/boot-state.js";
 import { EVENT_LOOP_CHECK_MS, isEventLoopMonitorRunning, stopEventLoopMonitor } from "../infra/event-loop-monitor.js";
+import { waitForFold } from "../knowledge/fold-heal.js";
 import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
@@ -253,6 +275,7 @@ beforeEach(() => {
     toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
   });
   stepMocks.order.length = 0;
+  spanMocks.wrappers.length = 0;
   vi.clearAllMocks();
   resetBootState();
   root = mkdtempSync(join(tmpdir(), "easy-boot-test-"));
@@ -395,6 +418,61 @@ describe("runEasyBootSequence", () => {
     await bootAndSettle(cfgWithWorkspace());
     expect(isOnboardingDone()).toBe(true);
     expect(vi.mocked(checkUpdateGate)).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The delayed fold-heal block (F4 of the 0.3.187 shakedown).
+ *
+ * It waits 10s and then for the fold container, which is routinely 20-30s
+ * behind the runtime -- comfortably past the boot profiler's wind-down, where
+ * `bootTime` is a pass-through by design so the same helpers can sit on
+ * runtime hot paths. A step timed there has no start line, no done line and no
+ * span in the timing JSON: on ai.host.example.com the availability sweep marked six
+ * rows in the database and left no trace of having run.
+ */
+describe("the delayed fold-heal block", () => {
+  /** Let `waitForFold` through once, the way a boot where fold answers does. */
+  function foldAnswers(): void {
+    vi.mocked(waitForFold).mockImplementationOnce((async () => {
+      stepMocks.order.push("wait-for-fold");
+      return true;
+    }) as never);
+  }
+
+  /** Advance until the block has reached the availability sweep, bounded. */
+  async function settleFoldHeal(): Promise<void> {
+    for (let i = 0; i < 40 && !spanMocks.wrappers.some((s) => s.span === "fold-heal:source-availability"); i += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  it("times its steps with the wrapper that still records after wind-down", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+
+    const wrapperFor = (span: string) => spanMocks.wrappers.filter((s) => s.span === span).map((s) => s.wrapper);
+    expect(wrapperFor("fold-heal:binding-sweep")).toEqual(["bootTimeLate"]);
+    expect(wrapperFor("fold-heal:index-report")).toEqual(["bootTimeLate"]);
+    expect(wrapperFor("fold-heal:source-availability")).toEqual(["bootTimeLate"]);
+    // The control: a step that runs during boot proper stays on bootTime, or
+    // every hot-path caller of these helpers would start recording too.
+    expect(wrapperFor("skills-sync")).toEqual(["bootTime"]);
+  });
+
+  it("logs the availability sweep's summary on a run where nothing changed", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await bootAndSettle(cfgWithWorkspace());
+    await settleFoldHeal();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(log.info.mock.calls.flat()).toContain(
+      "[fold-sources] availability: 3 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
+    );
   });
 });
 

@@ -382,3 +382,81 @@ describe("#700 rows written before the column exists", () => {
     expect(scope.allowedSourceIds).toContain("fold:legacy");
   });
 });
+
+describe("#700 what the sweep says about itself", () => {
+  // F4 of the 0.3.187 shakedown: the summary was logged only when something
+  // had changed, so a healthy tenant logged nothing at all and a sweep that
+  // had silently stopped running read exactly like a quiet one. The line is
+  // now unconditional; only the per-source ids wait for a change.
+  it("says the counts, the endpoints and changed 0 on a run where nothing moved", async () => {
+    await syncSources();
+    const first = await reconcileFoldSourceAvailability();
+    expect(first.changed).toEqual([]);
+
+    const quiet = await reconcileFoldSourceAvailability();
+    expect(quiet.changed).toEqual([]);
+    expect(quiet.removed).toEqual([]);
+    expect(quiet.line).toBe(
+      "[fold-sources] availability: 2 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
+    );
+    // The counts add up to the table, which is what makes "2 ok" evidence
+    // that the sweep read every row rather than an unknown subset.
+    expect(quiet.counts.ok + quiet.counts.missing + quiet.counts.unreachable + quiet.skipped).toBe(
+      listFoldSources().length,
+    );
+  });
+
+  it("names the sources on the run that moved them, and stops naming them on the next", async () => {
+    await syncSources();
+    liveProjects = liveProjects.filter((project) => project.slug !== "roll-check-probe");
+
+    const changed = await reconcileFoldSourceAvailability();
+    expect(changed.line).toBe(
+      "[fold-sources] availability: 1 ok, 1 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; " +
+        "changed 1 (fold:roll-check-probe)",
+    );
+
+    // The state is unchanged on the next pass, so the counts still report the
+    // missing row while the per-source detail goes quiet.
+    const quiet = await reconcileFoldSourceAvailability();
+    expect(quiet.line).toBe(
+      "[fold-sources] availability: 1 ok, 1 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
+    );
+  });
+
+  it("says what it removed, and counts the rows it had nothing to say about", async () => {
+    await syncSources();
+    // One row already missing past the window, one row carrying its own
+    // captured credential -- which the sweep must not judge, and so must not
+    // count as ok either. The missing row is still counted as missing on the
+    // pass that removes it: the counts say what the pass classified, and
+    // `removed` says what it then deleted.
+    setFoldSourceAvailability(
+      [{ id: "fold:roll-check-probe", availability: "missing", reason: "gone" }],
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?")
+      .run(
+        JSON.stringify({ slug: "live-catalogue", url: ENDPOINT, tokenVar: "FOLD_TOKEN", credentialRef: "vault:secret" }),
+        "fold:live-catalogue",
+      );
+    liveProjects = liveProjects.filter((project) => project.slug !== "roll-check-probe");
+
+    const sweep = await reconcileFoldSourceAvailability({ now: new Date("2026-09-10T00:00:00.000Z") });
+    expect(sweep.line).toBe(
+      "[fold-sources] availability: 0 ok, 1 missing, 0 unreachable, 1 skipped; endpoints 1/1 answered; " +
+        "changed 0; removed 1 stale (fold:roll-check-probe)",
+    );
+  });
+
+  it("says how many endpoints answered, so an outage is not a quiet healthy run", async () => {
+    await syncSources();
+    endpointDown = true;
+
+    const sweep = await reconcileFoldSourceAvailability();
+    expect(sweep.endpoints).toEqual({ total: 1, answered: 0 });
+    expect(sweep.line).toContain("endpoints 0/1 answered");
+    expect(sweep.line).toContain("0 ok, 0 missing, 2 unreachable");
+  });
+});

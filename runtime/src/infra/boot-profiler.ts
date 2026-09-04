@@ -5,7 +5,9 @@
  * dominates -- workspace watcher, skills-sync, search-doc build, etc.).
  *
  * Every boot step is wrapped with `bootTime` / `bootTimeSync` (or fed via
- * `bootRecord` for code that already self-times, e.g. gateway-warmup). Each
+ * `bootRecord` for code that already self-times, e.g. gateway-warmup); a step
+ * that is delayed far enough to start after boot winds down uses
+ * `bootTimeLate`, the one wrapper that still records past that line. Each
  * span captures:
  *   - wall time   (elapsed ms)
  *   - CPU time    (process.cpuUsage() delta -- tells compile/CPU work apart
@@ -56,7 +58,24 @@ const READY_GRACE_MS = 30_000;
 const HARD_STOP_MS = 420_000;
 const MAX_SAMPLES = 8192;
 const MAX_TABLE_PRINTS = 5;
-const REPORT_PATH = nodePath.join(os.tmpdir(), "easy-boot-timing.json");
+let reportPath = nodePath.join(os.tmpdir(), "easy-boot-timing.json");
+
+/** Where the JSON report is written. Resolved through `os.tmpdir()` rather
+ *  than written as a literal: instances lay out their filesystems differently. */
+export function bootTimingReportPath(): string {
+  return reportPath;
+}
+
+/**
+ * Point the report at a scratch file. Tests only.
+ *
+ * The real path is a single fixed file that a live gateway rewrites on every
+ * boot and an operator reads to see where startup went; a test must never be
+ * the thing that last wrote it.
+ */
+export function setBootTimingReportPathForTests(path: string): void {
+  reportPath = path;
+}
 
 /**
  * Where a peak heap snapshot lands. Resolved through os.tmpdir() like the JSON
@@ -278,6 +297,14 @@ function commitSpan(st: ProfilerState, span: BootSpan): void {
   }
   st.seen.add(span.name);
   st.spans.push(span);
+  if (st.stopped) {
+    // Wind-down already wrote the report, so a span that finished after it --
+    // a late step, or one that straddled the line -- is on the record only if
+    // the file is rewritten now. No table print and no sampler: boot is over
+    // and the RSS timeline is finished.
+    writeJsonReport(st, "late-span");
+    return;
+  }
   scheduleEmit(st);
 }
 
@@ -297,13 +324,42 @@ function logDone(st: ProfilerState, span: BootSpan): void {
 
 /** Time an async boot step. Records once per unique name; re-throws errors. */
 export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  return timeAsync(name, fn, false);
+}
+
+/**
+ * Time an async boot step that may not BEGIN until after boot has wound down.
+ *
+ * `bootTime` is a pass-through once the profiler stops (30s after
+ * gateway-warmup reports ready, or the hard stop), because the same helpers
+ * sit on runtime hot paths afterwards and must add nothing. A deliberately
+ * delayed boot step -- the fold-heal block waits 10s and then for the fold
+ * container, routinely 20-30s behind -- lands on the far side of that line,
+ * and then it has no `[boot] start` line, no `[boot] done` line and no span in
+ * the JSON report. On ai.host.example.com 0.3.187 the source-availability sweep ran,
+ * marked six rows in the database and left no trace in either place, so a
+ * sweep that had silently stopped running read exactly like a healthy one.
+ *
+ * This wrapper records such a step anyway. It does not restart the sampler,
+ * the settle debounce or the summary table: boot is over. Use it only for a
+ * step that runs once per process on a delay -- a hot-path helper stays on
+ * `bootTime`.
+ */
+export async function bootTimeLate<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  return timeAsync(name, fn, true);
+}
+
+async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): Promise<T> {
   const st = getState();
   // After boot winds down the wrappers are pass-throughs -- the same helpers
   // sit on runtime hot paths (e.g. workspace reindex) and must add nothing.
   if (st.stopped) {
-    return fn();
+    if (!late) {
+      return fn();
+    }
+  } else {
+    ensureSampler(st);
   }
-  ensureSampler(st);
   const firstTime = !st.seen.has(name);
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
@@ -465,7 +521,7 @@ function emitReport(reason: string): void {
   // Cap full-table prints so a long boot with trickling background spans
   // doesn't spam journald; the JSON is always rewritten with the latest data.
   if (st.tablePrints >= MAX_TABLE_PRINTS) {
-    st.logger.info?.(`[boot] report updated (${st.spans.length} spans, reason=${reason}) -> ${REPORT_PATH}`);
+    st.logger.info?.(`[boot] report updated (${st.spans.length} spans, reason=${reason}) -> ${reportPath}`);
   } else {
     st.tablePrints++;
     logSummary(st, reason);
@@ -582,10 +638,8 @@ function writeJsonReport(st: ProfilerState, reason: string): void {
   };
   try {
     // Single fixed path, truncated + overwritten every boot. No archive.
-    fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2));
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
   } catch (err) {
-    st.logger.warn?.(`[boot] failed to write ${REPORT_PATH}: ${err instanceof Error ? err.message : String(err)}`);
+    st.logger.warn?.(`[boot] failed to write ${reportPath}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
-
-export const __reportPath = REPORT_PATH;

@@ -46,7 +46,7 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config
 import type { EasyConfig } from "../config/types.easy.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
-import { bootTime, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
+import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
 import {
   armProfilesReady,
   isOnboardingDone,
@@ -589,6 +589,10 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   //     health reading (operator, 2026-09-03, #681).
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold
   // backfill (3s) land first; sequential fold calls, never blocks boot.
+  // Timed with bootTimeLate rather than bootTime: this block starts 10s after
+  // boot plus however long the fold container takes, which is routinely past
+  // the profiler's wind-down, and a plain bootTime there records nothing --
+  // no start line, no done line, no span in the timing JSON (F4, 0.3.187).
   void (async () => {
     try {
       await new Promise((r) => setTimeout(r, 10_000));
@@ -602,13 +606,13 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       if (!(await waitForFold({ logger: log }))) {
         return;
       }
-      const sweep = await bootTime("fold-heal:binding-sweep", () =>
+      const sweep = await bootTimeLate("fold-heal:binding-sweep", () =>
         runFoldBindingHealSweep({ mainWorkspace: mainWs, logger: log }),
       );
       if (!sweep.ran && sweep.reason && sweep.reason !== "already_done") {
         log.info(`[fold-heal] binding sweep skipped (${sweep.reason})`);
       }
-      const report = await bootTime("fold-heal:index-report", () =>
+      const report = await bootTimeLate("fold-heal:index-report", () =>
         runFoldIndexReport({ mainWorkspace: mainWs, logger: log }),
       );
       if (report.errors.length > 0) {
@@ -621,10 +625,10 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       // time. A failure degrades this surface and nothing else.
       try {
         const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
-        const sweep = await bootTime("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
-        if (sweep.line) {
-          log.info(sweep.line);
-        }
+        const sweep = await bootTimeLate("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
+        // Unconditional: a quiet run that logs nothing is indistinguishable
+        // from a sweep that stopped running (F4, 0.3.187).
+        log.info(sweep.line);
       } catch (err) {
         log.warn(`[fold-sources] availability sweep failed: ${err instanceof Error ? err.message : String(err)}`);
       }

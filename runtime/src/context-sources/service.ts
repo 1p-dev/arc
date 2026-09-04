@@ -1060,7 +1060,7 @@ export async function syncSources(): Promise<{
  */
 export async function reconcileFoldSourceAvailability(
   options: { now?: Date; staleWindowMs?: number } = {},
-): Promise<FoldSourceAvailabilitySweep & { line: string | null }> {
+): Promise<FoldSourceAvailabilitySweep & { line: string }> {
   const endpoints = await resolveFoldEndpoints();
   const results = await Promise.allSettled(endpoints.map((ep) => readEndpointProjects(ep, { upsert: false })));
   const readings: FoldEndpointProjectReading[] = [];
@@ -1074,6 +1074,10 @@ export async function reconcileFoldSourceAvailability(
     ...options,
     defaultEndpointKey: foldEndpointKey(endpoints[0]?.url),
     protectedSourceIds: () => getContextSourceResourceSourceIds(catalogue.map(fromFoldSource)),
+    // Every endpoint the pass set out to read, not just the ones that produced
+    // a reading: a rejected settle drops an endpoint entirely, and the summary
+    // says so (`endpoints 1/2 answered`) rather than reading as a full pass.
+    endpointCount: endpoints.length,
   });
   return { ...sweep, line: describeFoldSourceAvailabilitySweep(sweep) };
 }

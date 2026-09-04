@@ -55,6 +55,18 @@ export type FoldSourceAvailabilitySweep = {
   /** Rows removed for having been `missing` past the window. */
   removed: string[];
   counts: Record<FoldSourceAvailability, number>;
+  /**
+   * Rows this pass had nothing to say about: an endpoint it did not read, a
+   * captured credential, no ref to look up. They are not in `counts`, so
+   * without this the counts silently fail to add up to the table.
+   */
+  skipped: number;
+  /**
+   * How many endpoints the pass asked, and how many answered. `total` counts
+   * the endpoints it set out to read, so one that produced no reading at all
+   * shows as an unanswered endpoint rather than as silence.
+   */
+  endpoints: { total: number; answered: number };
 };
 
 /**
@@ -153,6 +165,10 @@ export function sweepFoldSourceAvailability(
      *  any other row, and never deleted: the binding is the resource's.
      *  Resolved lazily, and only when a row is actually due for removal. */
     protectedSourceIds?: () => ReadonlySet<string>;
+    /** How many endpoints the caller set out to read. Defaults to the number
+     *  of readings; passing it is how an endpoint that produced no reading at
+     *  all (a credential resolution that threw) stays visible in the summary. */
+    endpointCount?: number;
   } = {},
 ): FoldSourceAvailabilitySweep {
   const now = options.now ?? new Date();
@@ -186,21 +202,34 @@ export function sweepFoldSourceAvailability(
   for (const update of updates) {
     counts[update.availability]++;
   }
-  return { changed, removed, counts };
+  return {
+    changed,
+    removed,
+    counts,
+    skipped: sources.length - updates.length,
+    endpoints: {
+      total: options.endpointCount ?? readings.length,
+      answered: readings.filter((reading) => reading.answered).length,
+    },
+  };
 }
 
-/** The one line the sweep logs, and only when it has something to say. */
-export function describeFoldSourceAvailabilitySweep(sweep: FoldSourceAvailabilitySweep): string | null {
-  if (sweep.changed.length === 0 && sweep.removed.length === 0) {
-    return null;
-  }
+/**
+ * The one line the sweep logs. Always, on every run.
+ *
+ * A quiet run used to log nothing, which made a sweep that had silently
+ * stopped running indistinguishable from a healthy one -- exactly the reading
+ * this whole surface exists to prevent, turned on the sweep itself (F4,
+ * 0.3.187). So the counts, the endpoints and `changed 0` are unconditional,
+ * and only the per-source ids are held back until something moves.
+ */
+export function describeFoldSourceAvailabilitySweep(sweep: FoldSourceAvailabilitySweep): string {
   const parts = [
     `[fold-sources] availability: ${sweep.counts.ok} ok, ${sweep.counts.missing} missing, ` +
-      `${sweep.counts.unreachable} unreachable`,
+      `${sweep.counts.unreachable} unreachable, ${sweep.skipped} skipped`,
+    `endpoints ${sweep.endpoints.answered}/${sweep.endpoints.total} answered`,
   ];
-  if (sweep.changed.length > 0) {
-    parts.push(`changed ${sweep.changed.length} (${sweep.changed.join(", ")})`);
-  }
+  parts.push(sweep.changed.length > 0 ? `changed ${sweep.changed.length} (${sweep.changed.join(", ")})` : "changed 0");
   if (sweep.removed.length > 0) {
     parts.push(`removed ${sweep.removed.length} stale (${sweep.removed.join(", ")})`);
   }

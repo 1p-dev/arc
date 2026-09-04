@@ -7,20 +7,27 @@
 // pass-through wrapping, which is what lets the same helpers sit on runtime hot
 // paths afterwards without adding anything.
 //
-// The report emit is deliberately not exercised: it writes a fixed JSON file
-// and starts wind-down timers, and neither belongs in a unit test.
+// The report emit is exercised in one place only -- the wind-down cases at the
+// bottom, which point the report at a scratch file first, because the real one
+// is the single file a live gateway rewrites on every boot.
 
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  bootEmitNow,
   bootRecord,
   bootRun,
   bootStartOffsetMs,
   bootTime,
+  bootTimeLate,
   bootTimeSync,
+  bootTimingReportPath,
   heapSnapshotPath,
   setBootLogger,
+  setBootTimingReportPathForTests,
+  type BootSpan,
 } from "./boot-profiler.js";
 
 const lines: string[] = [];
@@ -243,5 +250,81 @@ describe("heapSnapshotPath", () => {
 
   it("rounds the reading, so the name is a file name and not a float", () => {
     expect(path.basename(heapSnapshotPath(1523.7))).toBe("heap-peak-1524MB.heapsnapshot");
+  });
+});
+
+describe("after boot winds down", () => {
+  // The profiler stops 30s after gateway-warmup reports ready. Everything the
+  // runtime does from then on runs through the same wrappers, so stopping is
+  // what keeps them free -- and it is also what made a delayed boot step
+  // invisible. On ai.host.example.com 0.3.187 the `[boot] start` lines stopped at
+  // 16:17:54, the report was last written at 16:18:01, and the
+  // fold-heal:source-availability sweep ran at 16:18:11: it marked six rows in
+  // the database with no start line, no done line and no span in the JSON.
+  let dir: string;
+
+  const report = (): { spans: BootSpan[] } => JSON.parse(readFileSync(bootTimingReportPath(), "utf-8"));
+
+  beforeAll(() => {
+    // Its own profiler state, so stopping it cannot leak into a sibling file
+    // sharing this worker, and its own report file.
+    delete (globalThis as Record<string, unknown>).__easyBootProfiler;
+    dir = mkdtempSync(path.join(os.tmpdir(), "boot-profiler-"));
+    setBootTimingReportPathForTests(path.join(dir, "boot-timing.json"));
+    setBootLogger(logger);
+    // One span, then the wind-down the hard stop performs.
+    bootTimeSync(spanName("before-stop"), () => undefined);
+    bootEmitNow("hard-stop");
+  });
+
+  afterAll(() => {
+    delete (globalThis as Record<string, unknown>).__easyBootProfiler;
+    setBootTimingReportPathForTests(path.join(os.tmpdir(), "easy-boot-timing.json"));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("records nothing for a plain bootTime, which is what keeps hot paths free", async () => {
+    const name = spanName("passthrough");
+    await expect(bootTime(name, async () => "ran")).resolves.toBe("ran");
+    expect(started(name)).toEqual([]);
+    expect(done(name)).toEqual([]);
+    expect(report().spans.some((span) => span.name === name)).toBe(false);
+  });
+
+  it("records a late step: both log lines, and the span in the timing JSON", async () => {
+    const name = spanName("late");
+    await expect(bootTimeLate(name, async () => "ran")).resolves.toBe("ran");
+    expect(started(name)).toHaveLength(1);
+    expect(done(name)).toHaveLength(1);
+    const span = report().spans.find((candidate) => candidate.name === name);
+    expect(span).toBeDefined();
+    expect(span?.status).toBe("ok");
+    expect(span?.wallMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps the spans recorded before the wind-down", () => {
+    // The late write rewrites the whole report, so a bug that built it from
+    // the late span alone would erase the cold-boot picture it was added to.
+    expect(report().spans.length).toBeGreaterThan(1);
+  });
+
+  it("re-throws a late step's error and marks the span failed", async () => {
+    const name = spanName("late-throws");
+    await expect(
+      bootTimeLate(name, async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(done(name)[0]).toContain("status=fail");
+    expect(report().spans.find((span) => span.name === name)?.status).toBe("fail");
+  });
+
+  it("still records a late step only once", async () => {
+    const name = spanName("late-repeat");
+    await bootTimeLate(name, async () => undefined);
+    lines.length = 0;
+    await bootTimeLate(name, async () => undefined);
+    expect(done(name)).toEqual([]);
+    expect(report().spans.filter((span) => span.name === name)).toHaveLength(1);
   });
 });
