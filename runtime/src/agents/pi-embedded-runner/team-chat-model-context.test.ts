@@ -66,6 +66,79 @@ describe("team-chat model context", () => {
     expect(firstText(messages[0])).toBe("Second teammate message");
   });
 
+  // Shakedown 0.3.188, finding F8: a session-opening `teammate start` message
+  // arrived with no attribution while a later `send` carried it. The opener is
+  // a REPLAYED turn by the time the helper reads its own context, and the
+  // marker used to be written only onto the newest message.
+  it("attributes a replayed teammate turn from its own persisted record", () => {
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "Write the essay" }],
+        teamChat: incoming,
+        provenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
+      },
+      { role: "assistant", content: [{ type: "text", text: "on it" }] },
+      { role: "user", content: [{ type: "text", text: "How far along are you?" }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(firstText(annotated[0])).toBe('[Team chat: message from agent "main", not the operator]\n\nWrite the essay');
+    expect(firstText(annotated[2])).toBe(
+      '[Team chat: message from agent "main", not the operator]\n\nHow far along are you?',
+    );
+    expect(firstText(messages[0])).toBe("Write the essay");
+  });
+
+  it("attributes a replayed turn to ITS sender, not the current run's", () => {
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "From the researcher" }],
+        teamChat: { ...incoming, fromAgentId: "researcher" },
+      },
+      { role: "assistant", content: [{ type: "text", text: "ok" }] },
+      { role: "user", content: [{ type: "text", text: "From main" }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "researcher", not the operator]');
+    expect(firstText(annotated[2])).toContain('[Team chat: message from agent "main", not the operator]');
+  });
+
+  // The mid-turn steer writes its own attribution into its content. Marking it
+  // again gave the model the header twice.
+  it("does not mark a mid-turn envelope that already carries the header", () => {
+    const midTurn =
+      '[Mid-turn message from agent "main" \u2014 it arrived while you were working]\n\n' +
+      '[Team chat: message from agent "main", not the operator]\n\nStand down';
+    const messages = [{ role: "user", content: [{ type: "text", text: midTurn }] }] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(annotated).toBe(messages);
+    expect(firstText(annotated[0])).toBe(midTurn);
+  });
+
+  // A mid-turn USER steer says the operator spoke. Labelling it teammate speech
+  // inverts the authority signal the header exists to carry.
+  it("leaves a mid-turn user steer unattributed and spends no fallback on it", () => {
+    const userSteer = "[Mid-turn message \u2014 the user sent this while you were working]\n\nalso check the logs";
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "Write the essay" }] },
+      { role: "assistant", content: [{ type: "text", text: "on it" }] },
+      { role: "user", content: [{ type: "text", text: userSteer }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(firstText(annotated[2])).toBe(userSteer);
+    // The run's own teammate turn still gets the one fallback marker.
+    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
+  });
+
   it("applies the marker at the embedded provider boundary", async () => {
     const messages = [
       {

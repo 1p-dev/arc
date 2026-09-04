@@ -1,5 +1,95 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { buildTeamChatModelMarker, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
+
+/**
+ * Attribution for incoming teammate turns, applied to the provider copy only.
+ *
+ * The contract is `engram/events/2026/08/01.md` ("Team-chat attribution,
+ * guidance cadence and live routing repair"): the persisted text stays clean
+ * for the UI, and a provider-boundary copy is prefixed with
+ * `[Team chat: message from agent "...", not the operator]` on EVERY incoming
+ * teammate turn. Only incoming user-role teammate messages are annotated;
+ * assistant history never is.
+ *
+ * "Every incoming teammate turn" is the half this used to miss. Marking only
+ * the newest user message from the CURRENT run's record attributed a teammate
+ * message on the request that delivered it and left it bare on every request
+ * after -- the next provider call inside the same run included. An agent
+ * reading its own context therefore saw the message that opened its session as
+ * a plain, unattributed user turn, indistinguishable from operator speech,
+ * while the message it had just received carried the header (shakedown
+ * 0.3.188, finding F8). Attribution now comes from each message's own
+ * persisted `teamChat` record, so it is identical live and replayed, which
+ * also keeps the cached provider prefix byte-stable instead of moving it every
+ * request.
+ *
+ * The run's own record stays the fallback for exactly one message: a run input
+ * receives its `teamChat` stamp at persistence time, so the current turn's
+ * copy in memory carries none.
+ */
+
+/**
+ * AI-facing mid-turn steering headers (`agents/steering.ts`). A mid-turn record
+ * carries its own attribution inside its content -- the inter-session variant
+ * embeds the team-chat marker, the user variant deliberately says the operator
+ * spoke -- so it is never a candidate here. Without this, the inter-session
+ * envelope was given a second marker, and a user steer was mislabelled as
+ * teammate speech. Mirrors the same list in `shared/chat-envelope.ts`.
+ */
+const MID_TURN_HEADER_PREFIXES = ["[Mid-turn message", "[Mid-turn runtime event"];
+
+const TEAM_CHAT_MARKER_LINE =
+  /^\[Team chat: (?:message from agent "[^"\r\n]+"|message from another agent), not the operator\]$/;
+
+/** Envelope segments scanned for an existing marker; a quoting body must not suppress attribution. */
+const LEADING_ENVELOPE_SEGMENTS = 3;
+
+function isSelfAttributedMidTurnText(text: string): boolean {
+  return MID_TURN_HEADER_PREFIXES.some((prefix) => text.startsWith(prefix));
+}
+
+function hasLeadingTeamChatMarker(text: string): boolean {
+  return text.split("\n\n", LEADING_ENVELOPE_SEGMENTS).some((segment) => TEAM_CHAT_MARKER_LINE.test(segment.trim()));
+}
+
+/** The message's own persisted incoming record, when it carries one. */
+function ownIncomingTeamChatRecord(message: Record<string, unknown>): TeamChatRecord | undefined {
+  const record = normalizeTeamChatRecord(message.teamChat);
+  return record?.direction === "incoming" ? record : undefined;
+}
+
+type MessageText = { text: string; apply: (annotated: string) => AgentMessage };
+
+/** The message's leading model-visible text, with the writer that puts it back. */
+function readAnnotatableText(message: Record<string, unknown>): MessageText | undefined {
+  const content = message.content;
+  if (typeof content === "string") {
+    return { text: content, apply: (annotated) => ({ ...message, content: annotated }) as AgentMessage };
+  }
+  if (!Array.isArray(content)) {
+    return undefined;
+  }
+  const textIndex = content.findIndex(
+    (block) =>
+      block !== null &&
+      typeof block === "object" &&
+      !Array.isArray(block) &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string",
+  );
+  if (textIndex === -1) {
+    return undefined;
+  }
+  const block = content[textIndex] as Record<string, unknown>;
+  return {
+    text: block.text as string,
+    apply: (annotated) => {
+      const nextContent = content.slice();
+      nextContent[textIndex] = { ...block, text: annotated };
+      return { ...message, content: nextContent } as AgentMessage;
+    },
+  };
+}
 
 /** Add teammate attribution to the provider copy without changing session state. */
 export function annotateLatestIncomingTeamChatMessageForModel(
@@ -9,7 +99,8 @@ export function annotateLatestIncomingTeamChatMessageForModel(
   if (teamChat?.direction !== "incoming") {
     return messages;
   }
-  const marker = buildTeamChatModelMarker(teamChat);
+  let annotated: AgentMessage[] | undefined;
+  let runRecordUsed = false;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index] as unknown as Record<string, unknown>;
     if (message.role !== "user") {
@@ -19,41 +110,25 @@ export function annotateLatestIncomingTeamChatMessageForModel(
     if (provenance?.kind === "internal_system") {
       continue;
     }
-    const content = message.content;
-    if (typeof content === "string") {
-      if (content.startsWith(marker)) {
-        return messages;
-      }
-      const annotated = messages.slice();
-      annotated[index] = { ...message, content: `${marker}\n\n${content}` } as AgentMessage;
-      return annotated;
-    }
-    if (!Array.isArray(content)) {
+    const text = readAnnotatableText(message);
+    if (!text || isSelfAttributedMidTurnText(text.text)) {
       continue;
     }
-    const textIndex = content.findIndex(
-      (block) =>
-        block !== null &&
-        typeof block === "object" &&
-        !Array.isArray(block) &&
-        (block as { type?: unknown }).type === "text" &&
-        typeof (block as { text?: unknown }).text === "string",
-    );
-    if (textIndex === -1) {
+    const own = ownIncomingTeamChatRecord(message);
+    if (!own && runRecordUsed) {
       continue;
     }
-    const block = content[textIndex] as Record<string, unknown>;
-    const text = block.text as string;
-    if (text.startsWith(marker)) {
-      return messages;
+    if (hasLeadingTeamChatMarker(text.text)) {
+      continue;
     }
-    const annotatedContent = content.slice();
-    annotatedContent[textIndex] = { ...block, text: `${marker}\n\n${text}` };
-    const annotated = messages.slice();
-    annotated[index] = { ...message, content: annotatedContent } as AgentMessage;
-    return annotated;
+    const record = own ?? teamChat;
+    if (!own) {
+      runRecordUsed = true;
+    }
+    annotated ??= messages.slice();
+    annotated[index] = text.apply(`${buildTeamChatModelMarker(record)}\n\n${text.text}`);
   }
-  return messages;
+  return annotated ?? messages;
 }
 
 /** Apply teammate attribution at the provider boundary, never to session state. */
