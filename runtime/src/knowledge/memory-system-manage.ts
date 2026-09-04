@@ -757,7 +757,7 @@ export function createMemorySystemRescanTool() {
     name: "memory_system_rescan",
     label: "Rescan Memory Systems",
     description:
-      "Reconcile the memory-system registry from disk. For every registered system (or just one, via slug) it re-reads the contracts at the CURRENT system_root and re-derives the cached title and purpose from README.md, the agent-search description from complete SUMMARY.md with a legacy README fallback, plus categories, audience and access. This is the same reconciliation used by the Memories page's Rescan button. Fold bindings and paths are untouched. Unless a slug is given it also sweeps every known workspace for Memory Spaces that exist on disk but have no registry row and registers them. It is cheap and idempotent: no files are written or re-indexed. Use after editing README.md or SUMMARY.md, after a maintenance pass that touched contracts, or to verify every Memory Space on disk has a registry row.",
+      "Reconcile the memory-system registry from disk. For every registered system (or just one, via slug) it re-reads the contracts at the CURRENT system_root and re-derives the cached title and purpose from README.md, the agent-search description from complete SUMMARY.md with a legacy README fallback, plus categories, audience and access. This is the same reconciliation used by the Memories page's Rescan button. Fold bindings and paths are untouched. Unless a slug is given it also sweeps every known workspace for Memory Spaces that exist on disk but have no registry row and registers them — shared Spaces under memories/, and an agent's primary at its own workspace's memory/ (reported in discovered_primaries with its owner). A primary home whose folder disagrees with the registry is reported in skipped_primaries rather than adopted, with the reason. It is cheap and idempotent: no files are written or re-indexed. Use after editing README.md or SUMMARY.md, after a maintenance pass that touched contracts, or to verify every Memory Space on disk has a registry row.",
     parameters: {
       type: "object",
       properties: {
@@ -808,6 +808,8 @@ export function createMemorySystemRescanTool() {
         let discovered: string[] = [];
         let skipped_v1_engrams: string[] = [];
         let skipped_duplicates: { slug: string; path: string; registered_root: string }[] = [];
+        let discovered_primaries: { slug: string; owner_agent_id: string; path: string }[] = [];
+        let skipped_primaries: { path: string; owner_agent_id: string | null; reason: string }[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
           const { getOrchestrationDb: getDb } = await import("../easy-db/orchestration-store.js");
@@ -821,6 +823,11 @@ export function createMemorySystemRescanTool() {
           discovered = report.registered.filter((s) => !known.has(s));
           skipped_v1_engrams = report.skipped_v1_engrams;
           skipped_duplicates = report.skipped_duplicates;
+          // An agent primary that was missing its row (#704). Same filter as
+          // `discovered`, so a Space this sweep merely refreshed is not
+          // announced as a find.
+          discovered_primaries = report.registered_primaries.filter((p) => !known.has(p.slug));
+          skipped_primaries = report.skipped_primaries;
           for (const e of report.errors) {
             errors.push({ slug: e.path, reason: e.reason });
           }
@@ -830,7 +837,9 @@ export function createMemorySystemRescanTool() {
           scope: one ?? "all",
           refreshed: refreshed.length,
           discovered: discovered.length,
+          primaries: discovered_primaries.length,
           duplicates: skipped_duplicates.length,
+          unadopted_primaries: skipped_primaries.length,
           errors: errors.length,
         });
         emitMemorySystemsUpdated("*", { action: "scan" });
@@ -838,15 +847,23 @@ export function createMemorySystemRescanTool() {
           refreshed,
           titles_changed,
           discovered,
+          ...(discovered_primaries.length ? { discovered_primaries } : {}),
           ...(skipped_v1_engrams.length ? { skipped_v1_engrams } : {}),
           ...(skipped_duplicates.length ? { skipped_duplicates } : {}),
+          ...(skipped_primaries.length ? { skipped_primaries } : {}),
           ...(errors.length ? { errors } : {}),
           message:
             `Rescanned ${refreshed.length} system(s)` +
             (titles_changed.length ? `; ${titles_changed.length} title(s) refreshed` : "") +
             (discovered.length ? `; discovered + registered: ${discovered.join(", ")}` : "") +
+            (discovered_primaries.length
+              ? `; ${discovered_primaries.map((p) => `${p.slug} is ${p.owner_agent_id}'s primary`).join(", ")}`
+              : "") +
             (skipped_duplicates.length
               ? `; ${skipped_duplicates.length} duplicate cop(y/ies) ignored (slug already live elsewhere — see skipped_duplicates[]; delete the orphan dir to silence this)`
+              : "") +
+            (skipped_primaries.length
+              ? `; ${skipped_primaries.length} agent primary home(s) left alone because the folder and the registry disagree — see skipped_primaries[] for what each one says`
               : "") +
             (errors.length ? `; ${errors.length} error(s) — see errors[]` : "") +
             ".",

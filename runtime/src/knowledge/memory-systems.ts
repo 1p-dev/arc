@@ -1029,8 +1029,11 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
 }
 
 // ---------------------------------------------------------------------------
-// Scanner — walk known paths and reconcile the registry. Called from boot
-// + on a 1h interval. Returns the slugs touched this pass.
+// Scanner — walk known paths and reconcile the registry. Returns the slugs
+// touched this pass. Operator-triggered only: the Memories page's Rescan
+// button (`memory_systems.scan`) and the `memory_system_rescan` tool are its
+// two callers. Nothing runs it at boot or on a timer, so it is not a place to
+// put work that has to happen on its own.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1040,6 +1043,11 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
  *     to upgrade via the UI.
  *   - Walk <workspace>/memories/ for two-zone-shape memory systems (root
  *     has the four contract files).
+ *   - When the workspace belongs to an agent, check its primary home at
+ *     <workspace>/memory. That is where every agent primary lives, and it was
+ *     unswept until #704: a primary that lost its registry row (a create that
+ *     died after writing the scaffold, or the folder agent_delete leaves
+ *     behind) stayed invisible to `memory_system_rescan` while sitting on disk.
  *
  * Returns a summary of what was found.
  */
@@ -1050,6 +1058,14 @@ export interface ScanReport {
    *  still-live root (e.g. an abandoned first home after a re-create). Skipped
    *  so they can't steal the slug and flip the live system's root every sweep. */
   skipped_duplicates: { slug: string; path: string; registered_root: string }[];
+  /** Agent primaries found at <agent-ws>/memory with no registry row and
+   *  registered by this sweep. Their slugs ride `registered` as well, so a
+   *  caller reporting discoveries needs no special case. */
+  registered_primaries: { slug: string; owner_agent_id: string; path: string }[];
+  /** Contract-bearing folders at an agent's primary home that this sweep would
+   *  not adopt, each with the reason. Registering one anyway would file an
+   *  identity nobody checked -- the #702 failure with a new cause. */
+  skipped_primaries: { path: string; owner_agent_id: string | null; reason: string }[];
   errors: { path: string; reason: string }[];
 }
 
@@ -2020,13 +2036,129 @@ export function pendingWorkSnapshot(pending: PendingWork): string[] {
   ].toSorted();
 }
 
+/** The agent that owns each registered agent workspace. One query per sweep;
+ *  the primary walk needs an owner for every workspace it visits, and this is
+ *  the same authority `getAgentWorkspacePathSync` and the primary-metadata
+ *  backfill read. A path claimed by two agent rows is ambiguous, so it gets no
+ *  owner and no primary walk. */
+function agentWorkspaceRows(): Array<{ agentId: string; localPath: string }> {
+  try {
+    return getDb()
+      .prepare(
+        `SELECT agentId, localPath FROM workspaces
+          WHERE kind = 'agent' AND agentId IS NOT NULL AND agentId != ''
+            AND localPath IS NOT NULL AND localPath != ''`,
+      )
+      .all() as Array<{ agentId: string; localPath: string }>;
+  } catch {
+    return [];
+  }
+}
+
+function agentOwningWorkspace(rows: Array<{ agentId: string; localPath: string }>, wsPath: string): string | null {
+  const owners = [...new Set(rows.filter((row) => sameFsPath(row.localPath, wsPath)).map((row) => row.agentId))];
+  return owners.length === 1 ? owners[0] : null;
+}
+
+/** The slug a discovered primary is registered under: the house convention
+ *  `<agent>-mem` (the one core provisioning uses), then a numbered sibling when
+ *  a LIVE Space already holds it. A dead registered root falls through, the
+ *  same self-healing rule the memories walk applies. */
+function freePrimaryMemorySlug(ownerAgentId: string, systemRoot: string): string | null {
+  for (const candidate of [`${ownerAgentId}-mem`, `${ownerAgentId}-mem-2`]) {
+    if (!MEMORY_SYSTEM_SLUG_RE.test(candidate)) {
+      continue;
+    }
+    const held = getMemorySystem(candidate);
+    if (!held || sameFsPath(held.system_root, systemRoot) || !contractFilesPresent(held.system_root)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reconcile one agent workspace's primary home (`<agent-ws>/memory`) against
+ * the registry. Adoption is deliberately narrow, because this sweep WRITES:
+ * `registerMemorySystem` takes `space_kind` and `owner_agent_id` from the
+ * folder's own settings.json, so adopting a folder whose identity says
+ * anything else would register a shared Space at the primary home and report
+ * it as a primary -- #702's outcome with a new cause. The same agreement is
+ * what `memory_system_create` checks before it adopts (primary_root_foreign_settings).
+ */
+function scanAgentPrimaryHome(report: ScanReport, wsPath: string, ownerAgentId: string): void {
+  const systemRoot = join(wsPath, "memory");
+  if (!isDir(systemRoot) || !contractFilesPresent(systemRoot)) {
+    return;
+  }
+  const rowAtRoot = findMemorySystemBySystemRoot(systemRoot);
+  if (rowAtRoot) {
+    return; // Already registered; the rescan's refresh pass owns it.
+  }
+  const skip = (reason: string) =>
+    report.skipped_primaries.push({ path: systemRoot, owner_agent_id: ownerAgentId, reason });
+
+  if (!existsSync(join(systemRoot, "system", "settings.json"))) {
+    skip(
+      `no system/settings.json, so nothing on disk says whose Space this is, and a sweep writes no files. ` +
+        `Run memory_system_create with owner_agent "${ownerAgentId}" to adopt it.`,
+    );
+    return;
+  }
+  let identity: MemorySystemSettings;
+  try {
+    identity = readSettingsForSleep(systemRoot);
+  } catch (e: any) {
+    skip(`its system/settings.json could not be read (${e?.message ?? String(e)}), so its identity is unknown.`);
+    return;
+  }
+  if (identity.space_kind !== "agent" || identity.owner_agent_id !== ownerAgentId) {
+    skip(
+      `its own system/settings.json says it is ${identity.space_kind}` +
+        `${identity.owner_agent_id ? ` and belongs to ${identity.owner_agent_id}` : ""}, not ${ownerAgentId}'s primary. ` +
+        `Registering it would file that identity, not a primary. Move or clear the folder, or repair its settings.`,
+    );
+    return;
+  }
+  const existingPrimary = getPrimaryAgentMemorySystem(ownerAgentId);
+  if (existingPrimary) {
+    if (sameFsPath(existingPrimary.system_root, systemRoot)) {
+      return; // This folder, under another spelling of the same path.
+    }
+    // One agent, at most one primary — a partial unique index enforces it, so
+    // without this the sweep would report an opaque SQL failure instead.
+    skip(
+      `${ownerAgentId} already holds primary Memory Space "${existingPrimary.slug}" at ${existingPrimary.system_root}; ` +
+        `an agent has one primary. Resolve which of the two is the real one before adopting this folder.`,
+    );
+    return;
+  }
+  const slug = freePrimaryMemorySlug(ownerAgentId, systemRoot);
+  if (!slug) {
+    skip(
+      `no free slug for ${ownerAgentId}'s primary ("${ownerAgentId}-mem" and "-mem-2" are live Memory Spaces elsewhere).`,
+    );
+    return;
+  }
+  try {
+    registerMemorySystem({ slug, workspace_path: wsPath, system_root: systemRoot, is_legacy_engram: false });
+    report.registered.push(slug);
+    report.registered_primaries.push({ slug, owner_agent_id: ownerAgentId, path: systemRoot });
+  } catch (e: any) {
+    report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
+  }
+}
+
 export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
   const report: ScanReport = {
     registered: [],
     skipped_v1_engrams: [],
     skipped_duplicates: [],
+    registered_primaries: [],
+    skipped_primaries: [],
     errors: [],
   };
+  const agentWorkspaces = agentWorkspaceRows();
 
   for (const wsPath of workspacePaths) {
     if (!isDir(wsPath)) {
@@ -2137,6 +2269,21 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
         }
       } catch (e: any) {
         report.errors.push({ path: memoriesParent, reason: e?.message ?? String(e) });
+      }
+    }
+
+    // The agent primary at <workspace>/memory. Scoped to workspaces an agent
+    // owns: a primary follows its owner, so a workspace nobody owns has no
+    // primary home to sweep. That scoping is also why a DELETED agent's
+    // leftover folder is not swept up — agent_delete drops the workspaces row
+    // with the agent — and why forging the same id back makes it discoverable,
+    // which is the case #704 is about.
+    const ownerAgentId = agentOwningWorkspace(agentWorkspaces, wsPath);
+    if (ownerAgentId) {
+      try {
+        scanAgentPrimaryHome(report, wsPath, ownerAgentId);
+      } catch (e: any) {
+        report.errors.push({ path: join(wsPath, "memory"), reason: e?.message ?? String(e) });
       }
     }
   }

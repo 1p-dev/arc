@@ -310,10 +310,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // by a create that wrote the scaffold and failed before registering —
         // read as proof of a primary nobody could find. The request fell through
         // to the shared home, `shared_owner_not_allowed` below announced a
-        // primary that had never been registered, and the agent was stuck: the
-        // rescan cannot see that folder either (scanForMemorySystems walks
-        // `<ws>/memories/<slug>`, never `<ws>/memory`), repair_defaults only
-        // provisions the core agents, and save_memory had nothing writable.
+        // primary that had never been registered, and the agent was stuck:
+        // repair_defaults provisions the core agents only, save_memory had
+        // nothing writable, and the rescan walked straight past the folder (it
+        // sweeps an agent's primary home since #704, which recovers a lost row
+        // for a LIVE agent but never places a Space — this tool still does that).
         // Adopting the folder is what the tool does everywhere else — it never
         // overwrites a file it finds — and it matches the rest of a rebuilt
         // agent, whose workspace, ROLE.md and KNOWLEDGE already carry over.
