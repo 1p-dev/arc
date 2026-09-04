@@ -297,6 +297,14 @@ export const SANDBOX_BUILTINS = [
   // for KB reads (canonicalise + containment, symlink-escape safe).
   "sandbox_memory_search",
   "sandbox_search_get_file",
+  // Speaks on the live telephone call registered on the caller's OWN chat, and
+  // hangs up when asked. There is no line, number, chat or call to name: the
+  // session key is the run's own, so no argument reaches another call, and the
+  // provider is posted to through that line's stored recipe with its headers
+  // resolved server-side. What comes back is `ok` or the refusal, never the
+  // provider's response bytes. A jailed agent that answers the phone has to be
+  // able to answer in speech; text alone is silence on a call.
+  "call_say",
 ] as const;
 
 /**

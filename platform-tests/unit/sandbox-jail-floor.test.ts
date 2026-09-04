@@ -24,6 +24,10 @@ describe("the sandbox jail floor", () => {
   it("is exactly this list", () => {
     // Update deliberately, with a justification comment in the source.
     expect([...SANDBOX_BUILTINS].toSorted()).toEqual([
+      // Added 2026-09-04: the voice reply. Jail-safe because it names no call
+      // -- it drives the one registered on the caller's own chat and nothing
+      // else, and hands back ok or the refusal rather than the provider's body.
+      "call_say",
       "onboarding_complete",
       "oc_context_usage",
       "operator_notify",

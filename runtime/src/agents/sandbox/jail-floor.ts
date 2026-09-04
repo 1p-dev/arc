@@ -30,6 +30,7 @@ export const JAIL_FLOOR: ReadonlySet<string> = new Set([
   "sandbox_skills_load",
   "sandbox_memory_search",
   "sandbox_search_get_file",
+  "call_say",
 ]);
 
 /**

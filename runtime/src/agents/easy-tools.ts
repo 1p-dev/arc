@@ -13,6 +13,7 @@ import type { ToolFsPolicy } from "./tool-fs-policy.js";
 import { createAgentChatTool } from "./tools/agent-chat-tool.js";
 import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
+import { createCallSayTool } from "./tools/call-say-tool.js";
 import { createChannelPairingTool } from "./tools/channel-pairing-tool.js";
 import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
@@ -223,6 +224,18 @@ export function createEasyTools(
           sessionKey: options?.agentSessionKey,
           senderIsOwner: options?.senderIsOwner,
         });
+  // The voice reply: say this on the live call in THIS chat, and end it when
+  // asked. One verb over `phone_line control` with no line and no chat to name,
+  // which is what puts it on the sandbox jail floor (SANDBOX_BUILTINS). Every
+  // other agent drives its calls through `phone_line` itself and never sees it.
+  const callSayTool =
+    requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)
+      ? null
+      : createCallSayTool({
+          agentId: requesterAgentId,
+          sessionKey: options?.agentSessionKey,
+          senderIsOwner: options?.senderIsOwner,
+        });
   const channelPairingAgentIds = resolveSessionAgentIds({
     sessionKey: options?.agentSessionKey,
     config: resolvedConfig,
@@ -233,6 +246,7 @@ export function createEasyTools(
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
+    ...(callSayTool ? [callSayTool] : []),
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
       allowHostControl: options?.allowHostBrowserControl,
@@ -422,6 +436,7 @@ export function createEasyTools(
     "chat_folders",
     "session_reports",
     "phone_line",
+    "call_say",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {
