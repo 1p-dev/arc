@@ -42,7 +42,6 @@ import { sessionStorePathForAgent } from "../sessions/session-restore.js";
 import { depId } from "./manifest.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
-import { redactSecrets } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 /** Chats belonging to these agents are never portable. */
@@ -301,6 +300,40 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
   return { entryLines, attachments };
 }
 
+/**
+ * Mask token-shaped strings anywhere in the bundle, leaving every other value
+ * as it is.
+ *
+ * NOT `redactSecrets`, which replaces the whole value of any secret-NAMED key
+ * with a sentinel. A chat row is full of names that look secret and hold
+ * numbers -- `inputTokens`, `totalTokens`, `lastTurnCacheReadTokens` -- and
+ * that sweep turned every usage counter into the string "__REDACTED__", which
+ * the catalogue then refuses on import. So a no-secrets export, the default,
+ * produced an archive that could not be imported. Found on mai, not in the
+ * unit tests, because every import test until then ran with secrets on.
+ *
+ * There is nothing credential-shaped in this bundle to protect by name: the
+ * runtime fields are allow-listed and the catalogue is a fixed schema of
+ * counts, timestamps, flags and message previews. What does need protecting is
+ * the same thing the transcript needs protecting from, and it gets the same
+ * treatment: a preview holding a token would otherwise travel in clear beside
+ * a transcript that had just had it masked out.
+ */
+export function maskBundleStrings<T>(value: T): T {
+  if (typeof value === "string") {
+    return redactSensitiveText(value, { mode: "tools" }) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => maskBundleStrings(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, maskBundleStrings(item)]),
+    ) as unknown as T;
+  }
+  return value;
+}
+
 /** Pull attachment manifest refs out of one transcript line's message text. */
 export function attachmentRefsInLine(line: string): ChatAttachmentManifestRef[] {
   if (!line.includes("<chat-attachments>")) {
@@ -430,9 +463,7 @@ export const chatPacker: EntityPacker = {
         },
       };
 
-      // Nothing secret-named lives on a chat row today. The pass runs anyway so
-      // a field added later cannot leak into an archive by omission.
-      const payload = ctx.includeSecrets ? bundle : redactSecrets(bundle);
+      const payload = ctx.includeSecrets ? bundle : maskBundleStrings(bundle);
       const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
       const path = `chats/${segment}/chat.json`;
       await ctx.writer.append(path, buf);
