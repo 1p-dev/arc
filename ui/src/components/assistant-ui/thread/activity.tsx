@@ -1,18 +1,18 @@
-// Rich assistant content: reasoning, tool calls, the collapsible activity
-// group that bundles them, the carbon-style claw/cli_mirror console, and the
-// user_prompt tool-call wrapper.
+// Rich assistant content: the tool and reasoning detail panels the progress
+// log opens to, the carbon-style claw/cli_mirror console, and the user_prompt
+// tool-call wrapper. Which step is on now, and the order they happened in,
+// live in ProgressLine and ProgressLog; this module renders one step's detail.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Brain,
   Check,
-  ChevronDown,
   ChevronRight,
   FileWarning,
   Loader2,
-  PackageOpen,
   Terminal,
   Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import type {
   ReasoningGroupComponent,
@@ -22,8 +22,6 @@ import type {
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { useSubagentInline } from "@/contexts/SubagentInlineContext";
-import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
 import { ToolsLoadedCard, parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
 import {
   UserPromptCard,
@@ -34,120 +32,12 @@ import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider"
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { isToolResultOmission } from "@/lib/tool-result-omission";
+import { friendlyToolName } from "@/lib/tool-names";
+import { isClawExec } from "@/lib/progress-entries";
 import { ChatHistoryOmissionNotice } from "@/components/chat/ChatHistoryOmissionNotice";
-import { CopyablePre, expandedStore } from "./disclosure";
+import { CopyablePre } from "./disclosure";
 import { ActivityDetail } from "./ActivityDetail";
-import { InlineTurnUsage } from "./AssistantMessageFooterMetadata";
-import { formatModelLabel, maskSecrets } from "./utils";
-
-/** Derive a stable key for an ActivityGroup from its parts. */
-function activityGroupStableKey(parts: ActivityPart[]): string | null {
-  for (const p of parts) {
-    if (p.type === "tool-call" && p.toolCallId) return p.toolCallId;
-  }
-  return null;
-}
-
-/** Map raw runtime tool names to human-friendly labels. */
-const TOOL_DISPLAY_NAMES: Record<string, string> = {
-  // Easy core -- filesystem
-  read: "Read file",
-  write: "Write file",
-  edit: "Edit file",
-  apply_patch: "Apply patch",
-  // Easy core -- runtime
-  exec: "Run command",
-  bash: "Run command",
-  process: "Manage process",
-  // Easy core -- sessions (G1 fork prefixes most core tools with oc_)
-  oc_sessions_list: "List sessions",
-  oc_sessions_history: "Session history",
-  oc_sessions_send: "Send to session",
-  oc_sessions_spawn: "Spawn session",
-  oc_sessions_yield: "Yield session",
-  oc_session_status: "Session status",
-  oc_agents_list: "List agents",
-  oc_subagents: "Subagents",
-  // Easy core -- web (not prefixed in G1 fork)
-  web_search: "Search the web",
-  web_fetch: "Fetch webpage",
-  // Easy core -- browser
-  browser: "Browser",
-  // Easy core -- canvas & nodes
-  oc_canvas: "Canvas",
-  oc_nodes: "Nodes",
-  // Easy core -- other
-  oc_image: "Analyse image",
-  oc_pdf: "Read PDF",
-  oc_message: "Send message",
-  oc_cron: "Manage cron",
-  oc_tts: "Text to speech",
-  gateway: "Runtime",
-  image_generate: "Generate image",
-  memory_search: "Search memory",
-  memory_get: "Get memory",
-  // Plugin -- job management
-  job_create: "Create job",
-  job_list: "List jobs",
-  job_status: "Job status",
-  job_run: "Run job",
-  job_workspace_repair: "Repair workspace",
-  // Plugin -- run management
-  run_create: "Create run",
-  run_start: "Start run",
-  run_complete: "Complete run",
-  // Plugin -- task management
-  task_add: "Add task",
-  task_claim: "Claim task",
-  task_complete: "Complete task",
-  task_fail: "Fail task",
-  task_attach: "Attach to task",
-  task_log: "Log to task",
-  task_retry: "Retry task",
-  task_link_session: "Link session to task",
-  task_submit_plan: "Submit plan",
-  task_approve_plan: "Approve plan",
-  task_reject_plan: "Reject plan",
-  // Plugin -- team communication
-  teammate_message: "Message teammate",
-  teammate_broadcast: "Broadcast to team",
-  teammate_inbox: "Check inbox",
-  user_prompt: "Ask user",
-  // Plugin -- agent management
-  agent_create: "Create agent",
-  // Plugin -- discovery + tier management
-  context_search: "Context Search",
-  skills_search: "Skill Search",
-  skills_load: "Load Skill",
-  skills_refresh: "Refresh Skills",
-  tools_search: "Tool Search",
-  tools_load: "Load Tools",
-  tools_list: "List Tools",
-  tools_manage: "Manage Tools",
-  save_memory: "Save Memory",
-  // Plugin -- workspace management
-  workspace_create: "Create workspace",
-  workspace_list: "List workspaces",
-  workspace_get: "Get workspace",
-  workspace_delete: "Delete workspace",
-  workspace_list_files: "List workspace files",
-  workspace_read_file: "Read workspace file",
-  workspace_write_file: "Write workspace file",
-  workspace_search: "Search workspace",
-  workspace_show: "Show workspace",
-};
-
-function friendlyToolName(raw: string): string {
-  // The oc_ namespace prefix is plumbing, not meaning: "oc_agent_chat"
-  // reads as "Agent Chat", not "Oc Agent Chat". Dictionary entries are
-  // keyed on the full raw name, so strip only on the fallback path.
-  const display = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/^oc_/, "").replace(/_/g, " ");
-  // Title Case every word so dictionary entries and unknown-tool fallbacks
-  // render uniformly (e.g. "flow runs get" -> "Flow Runs Get",
-  // "Complete run" -> "Complete Run"). Only touches the first letter of each
-  // word, so existing acronyms like "PDF" stay uppercase.
-  return display.replace(/\b\w/g, (c) => c.toUpperCase());
-}
+import { maskSecrets } from "./utils";
 
 /**
  * Carbon-style console panel for claw-code (clawcode) runs. Rendered in place
@@ -167,14 +57,6 @@ function extractClawPrompt(command: string): string {
   return m ? m[2] : "";
 }
 
-/** Heuristic: is this exec call running the claw CLI? */
-function isClawExec(toolName: string, command: string): boolean {
-  if (!command) return false;
-  const isExec = toolName === "exec" || toolName === "oc_exec" || toolName.endsWith("exec");
-  if (!isExec) return false;
-  return command.includes("claw-stream") || /\bclaw\b[^\n|&;]*--model/.test(command);
-}
-
 function clawLineClass(line: string): string {
   if (line.startsWith("claw →")) return "text-cyan-300";
   if (line.startsWith("claw ✓")) return "text-emerald-400";
@@ -185,7 +67,7 @@ function clawLineClass(line: string): string {
   return "text-gray-400";
 }
 
-const ClawConsole = ({
+export const ClawConsole = ({
   command,
   result,
   isRunning,
@@ -256,15 +138,18 @@ const ClawConsole = ({
   );
 };
 
-/** Inline tool call detail (shown inside the expanded activity group). */
-const ToolCallDetail = ({
+/** One tool call's detail (a row of the progress log). */
+export const ToolCallDetail = ({
   toolName,
+  label,
   args,
   result,
   isRunning,
   isError,
 }: {
   toolName: string;
+  /** The row's words; defaults to the tool's friendly name. */
+  label?: string;
   args?: Record<string, unknown>;
   result?: unknown;
   isRunning?: boolean;
@@ -296,7 +181,7 @@ const ToolCallDetail = ({
       <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden py-0.5">
         <ChevronRight className="w-3 h-3 transition-transform group-open/tool:rotate-90" />
         <Wrench className="w-3 h-3" />
-        <span>{friendlyToolName(toolName)}</span>
+        <span className="min-w-0 truncate">{label ?? friendlyToolName(toolName)}</span>
         {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
         {isError && <span className="text-destructive text-[11px]">failed</span>}
         {omission && (
@@ -351,226 +236,22 @@ const ToolCallDetail = ({
   );
 };
 
-/** Inline reasoning detail (shown inside the expanded activity group). */
-const ReasoningDetail = ({ text }: { text: string }) => (
-  <ActivityDetail icon={Brain} label="Reasoning">
+/** One reasoning block's detail (a row of the progress log). */
+export const ReasoningDetail = ({
+  text,
+  icon = Brain,
+  label = "Reasoning",
+}: {
+  text: string;
+  icon?: LucideIcon;
+  label?: string;
+}) => (
+  <ActivityDetail icon={icon} label={label}>
     <div className="prose prose-sm dark:prose-invert max-w-none text-muted-foreground prose-p:my-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{maskSecrets(text)}</ReactMarkdown>
     </div>
   </ActivityDetail>
 );
-
-export interface ActivityPart {
-  type: "tool-call" | "reasoning";
-  toolName?: string;
-  toolCallId?: string;
-  args?: Record<string, unknown>;
-  result?: unknown;
-  isError?: boolean;
-  text?: string;
-  isRunning?: boolean;
-}
-
-/**
- * Scan an activity group for an `oc_sessions_spawn` call and return the
- * spawned subagent's `sessionKey` + `agentId` so the parent chat can render
- * its transcript inline. Looks first at the args (the canonical key passed in
- * by the parent), and falls back to parsing `childSessionKey` out of the JSON
- * result if the args version is missing.
- */
-function findSpawnedSubagent(
-  parts: ActivityPart[],
-): { sessionKey: string; agentId?: string; isRunning?: boolean } | null {
-  for (const p of parts) {
-    if (p.type !== "tool-call") continue;
-    if (p.toolName !== "oc_sessions_spawn") continue;
-    const args = (p.args ?? {}) as { sessionKey?: string; agentId?: string; label?: string };
-    let sessionKey = typeof args.sessionKey === "string" ? args.sessionKey : undefined;
-    const agentId = typeof args.agentId === "string" ? args.agentId : undefined;
-    if (!sessionKey && p.result) {
-      try {
-        const parsed =
-          typeof p.result === "string"
-            ? JSON.parse(p.result)
-            : (p.result as { childSessionKey?: string });
-        if (parsed && typeof parsed.childSessionKey === "string")
-          sessionKey = parsed.childSessionKey;
-      } catch {
-        /* ignore */
-      }
-    }
-    if (sessionKey) return { sessionKey, agentId, isRunning: p.isRunning };
-  }
-  return null;
-}
-
-export const ActivityGroup = ({
-  parts,
-  isActive,
-  model,
-  usage,
-}: {
-  parts: ActivityPart[];
-  isActive: boolean;
-  model?: string;
-  usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
-}) => {
-  const { showInline } = useSubagentInline();
-  const spawned = findSpawnedSubagent(parts);
-  const stableKey = activityGroupStableKey(parts);
-  const [expanded, setExpandedRaw] = useState(() =>
-    stableKey ? (expandedStore.get(stableKey) ?? false) : false,
-  );
-  const setExpanded = useCallback(
-    (next: boolean) => {
-      setExpandedRaw(next);
-      if (stableKey) expandedStore.set(stableKey, next);
-    },
-    [stableKey],
-  );
-
-  // Sync from store when stableKey appears or changes (e.g. first tool call
-  // ID arrives after an initial mount with no key).
-  useEffect(() => {
-    if (stableKey && expandedStore.has(stableKey)) {
-      setExpandedRaw(expandedStore.get(stableKey)!);
-    }
-  }, [stableKey]);
-
-  // cli_mirror (and claw-via-exec) runs are lifted OUT of the collapsible
-  // activity panel and rendered as standalone, always-open carbon consoles
-  // (below) so the operator sees them immediately — not buried inside the
-  // tools disclosure. Everything else stays in the activity box.
-  const isCliMirrorPart = (p: ActivityPart): boolean => {
-    if (p.type !== "tool-call") return false;
-    const cmd = typeof p.args?.command === "string" ? p.args.command : "";
-    const tn = p.toolName ?? "";
-    return tn === "cli_mirror" || tn.endsWith("cli_mirror") || isClawExec(tn, cmd);
-  };
-  const cliMirrorParts = parts.filter(isCliMirrorPart);
-  const boxParts = parts.filter((p) => !isCliMirrorPart(p));
-
-  const tools = boxParts.filter((p) => p.type === "tool-call");
-  const reasoning = boxParts.filter((p) => p.type === "reasoning");
-  const runningTools = tools.filter((t) => t.isRunning);
-  const failedTools = tools.filter((t) => t.isError);
-  const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
-  const omittedResults = tools.filter((t) => isToolResultOmission(t.result));
-  const isToolsLoadActivity = tools.length > 0 && tools.every((t) => t.toolName === "tools_load");
-  // If the group held only cli_mirror runs, drop the activity box entirely.
-  const showBox = boxParts.some(
-    (p) => p.type === "tool-call" || (p.type === "reasoning" && p.text),
-  );
-
-  // Build summary line -- collapse all tools into one deduped list
-  const summaryParts: string[] = [];
-  if (tools.length > 0) {
-    const counts = new Map<string, number>();
-    for (const t of tools) {
-      const name = friendlyToolName(t.toolName ?? "tool");
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    summaryParts.push(
-      [...counts.entries()].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · "),
-    );
-  }
-  if (failedTools.length > 0) {
-    summaryParts.push(`${failedTools.length} failed`);
-  }
-  if (omittedResults.length > 0) {
-    summaryParts.push(
-      `${omittedResults.length} result${omittedResults.length === 1 ? "" : "s"} not displayed`,
-    );
-  }
-  if (reasoning.length > 0) {
-    summaryParts.push(isActive ? "Reasoning..." : "Reasoned");
-  }
-  const summary = summaryParts.join(" · ") || (isActive ? "Working..." : "Activity");
-
-  return (
-    <div className="contents">
-      {/* Standalone, always-open carbon consoles for cli_mirror / claw runs --
-        outside the collapsible tools panel so they're immediately visible. */}
-      {cliMirrorParts.map((part, i) => (
-        <ClawConsole
-          key={part.toolCallId ?? `cli-${i}`}
-          command={
-            (typeof part.args?.command === "string" ? part.args.command : "") ||
-            (typeof part.args?.tailFile === "string" ? part.args.tailFile : "")
-          }
-          result={part.result}
-          isRunning={part.isRunning}
-        />
-      ))}
-      {showBox && (
-        <div
-          className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border-2 border-border"}`}
-        >
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            className="relative z-[1] w-full flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            {isActive ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : isToolsLoadActivity ? (
-              <PackageOpen className="w-3.5 h-3.5 shrink-0 text-muted-foreground/60" />
-            ) : (
-              <Check className="w-3.5 h-3.5 shrink-0 text-muted-foreground/50" />
-            )}
-            <span className="truncate flex-1 text-left">{summary}</span>
-            {tools.length > 0 && (
-              <span className="shrink-0 flex items-center gap-1">
-                <Wrench className="w-3 h-3" />
-                <span className="tabular-nums">{tools.length}</span>
-              </span>
-            )}
-            {expanded ? (
-              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            )}
-          </button>
-          {expanded && (
-            <div className="relative z-[1] px-3 pb-2 space-y-0.5">
-              {boxParts.map((part, i) => {
-                if (part.type === "tool-call") {
-                  return (
-                    <ToolCallDetail
-                      key={part.toolCallId ?? i}
-                      toolName={part.toolName ?? "unknown"}
-                      args={part.args}
-                      result={part.result}
-                      isRunning={part.isRunning}
-                      isError={part.isError}
-                    />
-                  );
-                }
-                if (part.type === "reasoning" && part.text) {
-                  return <ReasoningDetail key={`r-${i}`} text={part.text} />;
-                }
-                return null;
-              })}
-              {(model || usage) && (
-                <div className="flex items-center gap-2 pt-1.5 mt-1 border-t border-border text-[11px] text-muted-foreground/70">
-                  {model && <span>{formatModelLabel(model, true)}</span>}
-                  {usage && <InlineTurnUsage usage={usage} />}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      {showInline && spawned && (
-        <SubagentInlineTranscript
-          sessionKey={spawned.sessionKey}
-          agentId={spawned.agentId}
-          isRunning={spawned.isRunning || isActive}
-        />
-      )}
-    </div>
-  );
-};
 
 /* Wrapper that connects UserPromptCard to the chat sendMessage. */
 export const UserPromptCardWrapper = ({

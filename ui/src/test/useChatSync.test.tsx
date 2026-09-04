@@ -7294,3 +7294,80 @@ describe("useChatSync", () => {
     });
   });
 });
+
+describe("useChatSync progress overlay", () => {
+  it("carries the runtime's thinking stream into the overlay as a thinking block", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:thinking-stream";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-think",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-think",
+        stream: "thinking",
+        data: { text: "The user wants dates first. I should check the calendar.", delta: "" },
+      });
+    });
+
+    await waitFor(() => {
+      const overlay = result.current.messages.at(-1);
+      expect(JSON.stringify(overlay)).toContain('"thinking":"The user wants dates first. I should check the calendar."');
+    });
+  });
+
+  it("stands in the tools_load projection for a stripped result so the tools are named live", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:tools-loaded-projection";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "tool",
+        seq: 2,
+        data: { phase: "start", name: "tools_load", toolCallId: "load-1", args: { toolsets: ["job-admin"] } },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "tool",
+        seq: 3,
+        data: {
+          phase: "result",
+          name: "tools_load",
+          toolCallId: "load-1",
+          isError: false,
+          toolsLoaded: { loaded: ["job_create", "job_list"], toolsets: ["job-admin"] },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      const overlay = JSON.stringify(result.current.messages.at(-1));
+      expect(overlay).toContain("job_create");
+      expect(overlay).toContain('\\"status\\":\\"ok\\"');
+    });
+  });
+});

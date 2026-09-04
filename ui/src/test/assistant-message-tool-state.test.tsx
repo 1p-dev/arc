@@ -87,14 +87,25 @@ vi.mock("@/components/chat/TodoCard", async () => {
 });
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ActivityGroup: ({ isActive }: { isActive: boolean }) => (
-    <div data-testid="activity-group" data-active={String(isActive)} />
-  ),
+  ClawConsole: () => <div data-testid="claw-console" />,
   UserPromptCardWrapper: () => null,
+  ToolCallDetail: ({ label }: { label?: string }) => <div data-testid="tool-detail">{label}</div>,
+  ReasoningDetail: ({ text }: { text: string }) => <div data-testid="reasoning-detail">{text}</div>,
 }));
 
-vi.mock("@/components/assistant-ui/thread/disclosure", () => ({
-  ArtifactStreamingIndicator: () => null,
+vi.mock("@/components/assistant-ui/thread/disclosure", async () => {
+  const actual = await vi.importActual<typeof import("@/components/assistant-ui/thread/disclosure")>(
+    "@/components/assistant-ui/thread/disclosure",
+  );
+  return { ...actual, ArtifactStreamingIndicator: () => null };
+});
+
+vi.mock("@/contexts/SubagentInlineContext", () => ({
+  useSubagentInline: () => ({ showInline: false }),
+}));
+
+vi.mock("@/components/chat/SubagentInline", () => ({
+  SubagentInlineTranscript: () => null,
 }));
 
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
@@ -132,29 +143,98 @@ function renderRunningToolMessage(result?: unknown) {
   );
 }
 
+function currentProgressLabel(): string | null {
+  const line = screen.queryByTestId("progress-line");
+  return line?.querySelector("[data-entry-id]")?.textContent ?? null;
+}
+
 describe("assistant tool activity hand-off", () => {
   beforeEach(() => {
     testState.message = null;
     testState.threadIsRunning = true;
   });
 
-  it("settles a completed tool and moves progress to the reserved footer", () => {
+  it("says Thinking on the progress line once a tool has completed and the run goes on", () => {
     renderRunningToolMessage({ ok: true });
 
-    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "false");
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Thinking");
+    expect(screen.queryByRole("button", { name: /what happened/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
   });
 
-  it("keeps a genuinely running tool active and the footer loader hidden", () => {
+  it("names a genuinely running tool on the progress line", () => {
     renderRunningToolMessage();
 
-    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "true");
-    expect(screen.queryByRole("status", { name: "Thinking" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Thinking", hidden: true })).toBeInTheDocument();
-    expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Searching memory · status");
+    expect(screen.queryByRole("button", { name: /what happened/i })).not.toBeInTheDocument();
+  });
+
+  it("settles into a footer toggle that opens the log of what happened", () => {
+    testState.threadIsRunning = false;
+    testState.message = {
+      id: "assistant-settled",
+      content: [
+        { type: "text", text: "[*] Checking memory\nHere is the answer." },
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+          result: { ok: true },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    // The note is a step, not prose.
+    expect(screen.getByText("Here is the answer.")).toBeInTheDocument();
+    expect(screen.queryByText(/\[\*\]/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show what happened (2 steps)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    act(() => {
+      toggle.click();
+    });
+    expect(screen.getByRole("button", { name: "Hide what happened (2 steps)" })).toHaveAttribute("aria-expanded", "true");
+    const log = screen.getByRole("region", { name: "What happened" });
+    expect(log).toHaveTextContent("Checking memory");
+    expect(screen.getByTestId("tool-detail")).toHaveTextContent("Searching memory · status");
+  });
+
+  it("still shows a card for a reply made only of steps", () => {
+    testState.threadIsRunning = false;
+    testState.message = {
+      id: "assistant-steps-only",
+      content: [{
+        type: "tool-call",
+        toolCallId: "load-1",
+        toolName: "tools_load",
+        args: { tools: ["job_create"] },
+        result: { status: "ok", loaded: ["job_create"], toolsets: [] },
+      }],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("button", { name: "Show what happened (2 steps)" })).toBeInTheDocument();
   });
 
   it("keeps voice transcript and activity nodes mounted when the player is inserted", () => {
@@ -182,7 +262,7 @@ describe("assistant tool activity hand-off", () => {
     );
 
     const transcript = screen.getByText(spokenText);
-    const activity = screen.getByTestId("activity-group");
+    const line = screen.getByTestId("progress-line");
 
     act(() => {
       testState.message = {
@@ -206,7 +286,7 @@ describe("assistant tool activity hand-off", () => {
     });
 
     expect(screen.getByText(spokenText)).toBe(transcript);
-    expect(screen.getByTestId("activity-group")).toBe(activity);
+    expect(screen.getByTestId("progress-line")).toBe(line);
   });
 
   it("places the mobile sender identity above the message body", () => {

@@ -19,6 +19,22 @@ You are chatting with the user through the Easy web UI (browser-based). It is th
 - **Per-message actions** — **fork** (branch a new session), **rewind** (drop everything after), **delete**. The operator can rewrite history, so don't refer to "what you said earlier" as if it's fixed.
 - **Resizable split pane** — the right side hosts the preview pane / workspace browser / forge; the operator can drag the divider, toggle it, or switch what it shows.
 
+## Progress notes: the line under your reply while you work
+
+While you work, the web UI shows one moving line at the tail of your reply: a spinner and the step you are on. Tool calls and skill loads appear there by themselves, named in plain words. You add your own steps with a **progress note**: a line that starts with `[*]`, a few words about what you are doing right now.
+
+```
+[*] Checking your calendar
+[*] Comparing flights for October
+```
+
+- One line each, at most a short sentence. It is read at a glance while it slides past, then listed under **steps** beneath the finished reply.
+- Write it in the reply text, on its own line, right before the tool call it describes. It is taken out of the answer, so do not also narrate the same step in prose.
+- Say what the step is for the person ("Finding places to stay"), not the mechanics ("calling workspace_search").
+- Use them where a wait would otherwise be silent: before a tool call, before a longer piece of work, between phases. The reply text itself stays for the answer.
+
+The narration rules in `nano-narration` still apply: on this surface a `[*]` line *is* the narration sentence, and it replaces the prose preamble rather than adding to it.
+
 ## Messages sent while you are replying
 
 The operator can send another message while your current response is still running. Treat it as the newest instruction and address it before you finish.
