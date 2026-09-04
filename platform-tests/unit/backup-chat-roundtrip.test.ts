@@ -427,6 +427,90 @@ describe("chat export and import", () => {
     expect(JSON.stringify(bundle.catalogue)).not.toContain(SECRET_TOKEN);
   });
 
+  it("rewrites the attachment manifest inside the transcript when the workspace is remapped", async () => {
+    const secondRoot = nodePath.join(directory, "workspace-two");
+    nodeFs.mkdirSync(secondRoot, { recursive: true });
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(
+        `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+      )
+      .run(...sqlParams("workspace-two", "two", "Second workspace", null, secondRoot, now, now));
+
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+    wipeChat();
+
+    await previewImport(importId);
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: {
+        [`agent:${AGENT_ID}`]: AGENT_ID,
+        "workspace:workspace-chat": "workspace-two",
+      },
+    });
+    expect(result.applied).toBe(1);
+
+    // The upload lands in the mapped workspace...
+    expect(nodeFs.readFileSync(nodePath.join(secondRoot, "uploads", "briefing.txt"), "utf-8")).toBe(
+      "the briefing bytes\n",
+    );
+    // ...and the transcript now points at it, or the restored chat would show
+    // an attachment the agent cannot open.
+    const restored = getChat(SESSION_KEY)!;
+    const transcript = nodeFs.readFileSync(resolveSessionTranscriptPath(restored.sessionId, AGENT_ID), "utf-8");
+    expect(transcript).toContain('workspace-two');
+    expect(transcript).not.toContain('workspace-chat');
+    // Only the manifest changed: the words around it are untouched.
+    expect(transcript).toContain("Here is the recording, please summarise it.");
+  });
+
+  it("skips a chat whose transcript is gone instead of failing the whole export", async () => {
+    nodeFs.rmSync(resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID), { force: true });
+
+    const record = await runExport(true);
+    // The export's own sidecar manifest, not the staged copy: an archive with
+    // no entities has nothing for a preview to extract.
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
+    const sidecar = nodeFs.readdirSync(exportDir).find((name) => name.endsWith(".master-manifest.json"))!;
+    const manifest = JSON.parse(nodeFs.readFileSync(nodePath.join(exportDir, sidecar), "utf-8")) as {
+      entities: Array<{ type: string }>;
+      skipped?: Array<{ type: string; id: string; reason: string }>;
+    };
+
+    expect(record.status).toBe("ready");
+    expect(manifest.entities.some((entity) => entity.type === "chat")).toBe(false);
+    expect(manifest.skipped).toEqual([
+      expect.objectContaining({ type: "chat", id: SESSION_KEY, reason: expect.stringContaining("absent") }),
+    ]);
+  });
+
+  it("records an upload whose file has gone and still packs the conversation", async () => {
+    nodeFs.rmSync(nodePath.join(workspaceRoot, "uploads", "briefing.txt"), { force: true });
+
+    const record = await runExport(true);
+    const { importId, staging } = await stageExport(record);
+    await previewImport(importId);
+    const { bundle } = bundleFrom(staging);
+
+    expect(bundle.attachments).toEqual([
+      expect.objectContaining({ path: "uploads/briefing.txt", missing: true }),
+    ]);
+    expect(bundle.attachments?.[0]?.archivePath).toBeUndefined();
+
+    // The conversation still restores; only the file is unavailable.
+    wipeChat();
+    const result = await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(result.applied).toBe(1);
+    expect(getChat(SESSION_KEY)?.title).toBe("Briefing summary");
+  });
+
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {
     const secondKey = "agent:main:web:chat-export-undo";
     const restored = await restoreChatSession({
