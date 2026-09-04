@@ -110,12 +110,16 @@ describe("memory_system_create seed_files", () => {
 
 describe("rebuilding under a deleted agent's leftovers", () => {
   // agent_delete unregisters the memory system but leaves its folder on disk at
-  // <agent-ws>/memory. A same-id rebuild then finds no registry row but DOES
-  // find that folder, concludes the agent already holds an in-workspace
-  // primary, and REFUSES to create one -- so the new agent cannot be given a
-  // primary Memory Space at all until the leftover is cleared. Neither the
-  // seeds nor the readme get a chance to matter.
-  it("refuses to create the new primary while the old folder is still there", async () => {
+  // <agent-ws>/memory. A same-id rebuild finds no registry row and adopts that
+  // folder as the new agent's primary, the way the rest of the workspace --
+  // ROLE.md, KNOWLEDGE, the working files -- already carries over. Existing
+  // files are never overwritten, and the seeds still land (#702).
+  //
+  // Until 2026-09-04 the folder was read as proof of a primary instead, and the
+  // rebuild was refused with `shared_owner_not_allowed` about a Space that had
+  // never been registered. The full story is in
+  // platform-tests/unit/memory-system-first-primary.test.ts.
+  it("adopts the old folder and still writes the seeds", async () => {
     const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
     const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
@@ -135,26 +139,23 @@ describe("rebuilding under a deleted agent's leftovers", () => {
       title: "Ghost memory",
       readme: "# NEW Ghost memory\n\nFresh purpose for the rebuild.",
       seed_files: [{ name: "fresh-seed", content: "seeded on rebuild" }],
-    }) as { status?: string; error?: string; message?: string };
+    }) as { status?: string; system_root?: string };
 
-    expect(result.status).toBe("error");
-    expect(result.error).toBe("shared_owner_not_allowed");
-    expect(result.message).toContain("already has an in-workspace primary");
-    // Nothing was written: the refusal comes before any seeding.
-    expect(fs.existsSync(path.join(root, "memory", "inbox", "fresh-seed.md"))).toBe(false);
+    expect(result.status).toBe("ok");
+    expect(result.system_root).toBe(root);
+    expect(fs.readFileSync(path.join(root, "memory", "inbox", "fresh-seed.md"), "utf8"))
+      .toContain("seeded on rebuild");
+    // Existing files win, as they do on every refresh: the old README stays.
     expect(fs.readFileSync(path.join(root, "README.md"), "utf8")).toContain("OLD Ghost memory");
   });
 
-  it("succeeds once the leftover folder is cleared", async () => {
+  it("creates a primary in a workspace with no leftovers at all", async () => {
     const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
     const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-phoenix");
     const root = path.join(workspace, "memory");
-    fs.mkdirSync(path.join(root, "memory", "inbox"), { recursive: true });
-    fs.writeFileSync(path.join(root, "README.md"), "# OLD\n\nStale.\n");
     seedAgentWorkspace(getDb(), "phoenix", workspace);
-    fs.rmSync(root, { recursive: true, force: true });
 
     const result = await createMemorySystemCreateTool().execute("test", {
       slug: "phoenix-memory",

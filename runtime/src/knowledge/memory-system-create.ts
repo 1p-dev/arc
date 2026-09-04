@@ -48,6 +48,8 @@ import {
 import {
   registerMemorySystem,
   getMemorySystem,
+  getPrimaryAgentMemorySystem,
+  findMemorySystemBySystemRoot,
   contractFilesPresent,
   parseAccessJson,
   purposeFromReadme,
@@ -291,18 +293,35 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // Placement (migration-free — the registry is path-based, so new and
         // legacy systems coexist):
         //   1. an existing registry row → its current root, unconditionally.
-        //   2. explicit workspace_path → there, under `memories/<slug>`.
-        //   3. an agent's PRIMARY memory → inside the agent's OWN workspace at
-        //      `<agent-ws>/memory` (resolved from the agent's registered path),
-        //      when that agent has no in-workspace memory yet. Same home as
-        //      core-agent provisioning — that's where a forge agent's first
-        //      memory lands.
+        //   2. an agent's FIRST primary → inside the agent's OWN workspace at
+        //      `<agent-ws>/memory` (resolved from the agent's registered path).
+        //      Same home as core-agent provisioning — that's where a forge
+        //      agent's first memory lands.
+        //   3. explicit workspace_path → there, under `memories/<slug>`.
         //   4. otherwise → the shared, pinned "Memory systems" workspace.
         // `owner_agent` drives access/ownership; it only steers LOCATION for the
         // agent's first (primary) memory — extras fall through to the shared home.
+        //
+        // THE REGISTRY DECIDES whether the agent already holds a primary. The
+        // schema makes that zero-or-one (a partial unique index on
+        // space_kind='agent'), and `<agent-ws>/memory` merely reflects the row.
+        // Asking the DIRECTORY instead (`existsSync`) is what #702 was: a folder
+        // left at that path — by an agent of the same name that was deleted, or
+        // by a create that wrote the scaffold and failed before registering —
+        // read as proof of a primary nobody could find. The request fell through
+        // to the shared home, `shared_owner_not_allowed` below announced a
+        // primary that had never been registered, and the agent was stuck: the
+        // rescan cannot see that folder either (scanForMemorySystems walks
+        // `<ws>/memories/<slug>`, never `<ws>/memory`), repair_defaults only
+        // provisions the core agents, and save_memory had nothing writable.
+        // Adopting the folder is what the tool does everywhere else — it never
+        // overwrites a file it finds — and it matches the rest of a rebuilt
+        // agent, whose workspace, ROLE.md and KNOWLEDGE already carry over.
         const explicitWs =
           typeof params.workspace_path === "string" && params.workspace_path ? params.workspace_path : null;
         const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
+        const existingPrimary = ownerAgent ? getPrimaryAgentMemorySystem(ownerAgent) : null;
+        const claimingFirstPrimary = Boolean(ownerAgent) && !existingRow && !existingPrimary;
         let wsPath: string;
         let systemRoot: string;
         if (existingRow) {
@@ -319,12 +338,64 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
           wsPath = existingRow.workspace_path;
           systemRoot = existingRow.system_root;
+        } else if (claimingFirstPrimary) {
+          // A primary follows its owner, so the owner's workspace is the only
+          // home it can have. Refuse by name rather than guessing a path: an
+          // invented `<stateDir>/workspace-<id>` is how coordinator's and
+          // general's Spaces once landed outside the config home, and the same
+          // refusal in core provisioning is what caught it.
+          if (!agentWs) {
+            return err(
+              "primary_workspace_unresolved",
+              `Agent ${ownerAgent} has no registered workspace, so its primary Memory Space has no home yet. Register the agent's workspace (agent_create does this) and create the Space again.`,
+            );
+          }
+          if (explicitWs && !isSamePath(explicitWs, agentWs)) {
+            return err(
+              "primary_workspace_not_allowed",
+              `A canonical primary Memory Space lives in its owner's own workspace (${agentWs}); it cannot be placed in ${explicitWs}. Omit workspace_path, or create this as an explicitly scoped shared Memory Space without owner_agent.`,
+            );
+          }
+          wsPath = agentWs;
+          systemRoot = path.join(agentWs, "memory");
+          // The primary home already carries a DIFFERENT registered Space (an
+          // old row whose identity says shared, a legacy engram registered
+          // there). Registering a second slug over the same directory would
+          // give one tree two rows and two Fold bindings.
+          const rowAtPrimaryRoot = findMemorySystemBySystemRoot(systemRoot);
+          if (rowAtPrimaryRoot) {
+            return err(
+              "primary_root_registered_elsewhere",
+              `${agentWs}/memory is already registered as Memory Space "${rowAtPrimaryRoot.slug}". Repair or remove that registration before giving ${ownerAgent} a primary under a new slug.`,
+            );
+          }
+          // An unregistered folder is adopted, but only when its own identity
+          // agrees it is this agent's primary. registerMemorySystem reads the
+          // on-disk contracts and applySettingsToRow writes settings.json back
+          // over the row, so adopting a folder that says "shared", or that
+          // names another agent, would report a primary while the registry
+          // held something else and the owner still had nothing writable.
+          const adoptedSettingsPath = path.join(systemRoot, "system", "settings.json");
+          if (existsSync(adoptedSettingsPath)) {
+            let adopted: MemorySystemSettings;
+            try {
+              adopted = readSettingsForSleep(systemRoot);
+            } catch (error) {
+              return err(
+                "primary_settings_invalid",
+                `${systemRoot} holds an unregistered Memory Space with an unreadable settings file, so it cannot become ${ownerAgent}'s primary: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+            if (adopted.space_kind !== "agent" || adopted.owner_agent_id !== ownerAgent) {
+              return err(
+                "primary_root_foreign_settings",
+                `${systemRoot} holds an unregistered Memory Space whose own settings say it is ${adopted.space_kind}${adopted.owner_agent_id ? ` and belongs to ${adopted.owner_agent_id}` : ""}, not ${ownerAgent}'s primary. Move or clear that folder before creating ${ownerAgent}'s primary there.`,
+              );
+            }
+          }
         } else if (explicitWs) {
           wsPath = explicitWs;
           systemRoot = path.join(wsPath, "memories", slug);
-        } else if (agentWs && !existsSync(path.join(agentWs, "memory"))) {
-          wsPath = agentWs;
-          systemRoot = path.join(agentWs, "memory");
         } else {
           wsPath = (await ensureMemorySystemsWorkspace()).localPath;
           systemRoot = path.join(wsPath, "memories", slug);
@@ -368,13 +439,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         const refreshingExisting = Boolean(
           existingRow && contractFilesPresent(existingRow.system_root) && !existingSettingsMissing,
         );
-        const inferredAgentPrimary = Boolean(
-          ownerAgent &&
-          agentWs &&
-          path.resolve(wsPath) === path.resolve(agentWs) &&
-          path.resolve(systemRoot) === path.resolve(path.join(agentWs, "memory")),
-        );
-        const isAgentPrimary = existingRow ? existingRow.space_kind === "agent" : inferredAgentPrimary;
+        // Classification follows the same authority as placement: a registered
+        // row says what it is, and a first primary was placed at the owner's
+        // own `<agent-ws>/memory` a few lines above, so there is nothing left to
+        // infer from the path.
+        const isAgentPrimary = existingRow ? existingRow.space_kind === "agent" : claimingFirstPrimary;
         const primaryOwnerAgentId = existingRow?.owner_agent_id ?? (isAgentPrimary ? ownerAgent : null);
         if (isAgentPrimary && !primaryOwnerAgentId) {
           return err("primary_owner_required", "A canonical primary Memory Space requires its owning agent.");
@@ -398,9 +467,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         } else {
           if (ownerAgent) {
+            // Say which Space, because the claim is now checked. The version
+            // that named nothing sent operators looking for a primary that was
+            // never registered (#702).
             return err(
               "shared_owner_not_allowed",
-              `Agent ${ownerAgent} already has an in-workspace primary Memory Space. Omit owner_agent and create this as an explicitly scoped shared Memory Space.`,
+              existingPrimary
+                ? `Agent ${ownerAgent} already has a primary Memory Space: "${existingPrimary.slug}" at ${existingPrimary.system_root}. An agent has exactly one. Omit owner_agent and create this as an explicitly scoped shared Memory Space.`
+                : `Memory Space "${slug}" is registered as a shared Space, so it cannot take an owning agent. Omit owner_agent, or give ${ownerAgent} a primary under its own slug.`,
             );
           }
           if (connectionScope !== "project" && connectionScope !== "global") {
