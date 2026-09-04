@@ -41,6 +41,9 @@ async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
       custom: source.isManual === true,
       resourceDerived: resourceDerivedSourceIds.has(source.id),
       instanceEndpoint: key !== "" && instanceKeys.has(key),
+      availability: source.availability ?? "ok",
+      availabilityCheckedAt: source.availabilityCheckedAt ?? null,
+      availabilityReason: source.availabilityReason ?? null,
     };
   });
 }
@@ -336,6 +339,32 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
         buildProjectContextSearchScope(projectId, agentId),
         selection,
       );
+    },
+
+    async removeStaleSources() {
+      const [
+        { listRemovableFoldSources },
+        { deleteSource, getContextSourceResourceSourceIds, listSources },
+        { listFoldSourceProjectLinks },
+      ] = await Promise.all([
+        import("../context-sources/availability.js"),
+        import("../context-sources/service.js"),
+        import("../context-sources/store.js"),
+      ]);
+      // A Memory Space's or Workspace's own Fold source is that resource's
+      // binding: it is repaired through the resource, never deleted here.
+      const stale = listRemovableFoldSources(getContextSourceResourceSourceIds(listSources()));
+      const removed = stale.map((source) => ({
+        id: source.id,
+        name: source.name,
+        reason: source.availabilityReason,
+        since: source.availabilityCheckedAt,
+        projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
+      }));
+      for (const source of stale) {
+        deleteSource(source.id);
+      }
+      return removed;
     },
 
     async emitUpdated(projectIds, payload) {

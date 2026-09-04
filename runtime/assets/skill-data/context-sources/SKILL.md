@@ -36,6 +36,8 @@ Use `context_connections`:
 - `inspect` lists one `kind`: `agents`, `memory_spaces`, `workspaces`, or `sources`. Use `membership: linked|available|all`, `query`, `limit`, and the returned opaque `cursor` to page without loading the whole catalogue. On a Memory Space list, `agent_id` adds that agent's effective structural and legacy compatibility access.
 - `preview` takes `agent_id` and shows automatic, on-demand, unavailable, missing and runtime-trimmed sources in resolver order. It also reports the applied source cap, project skills, and built-in providers.
 
+Every standalone Fold source carries an `availability`, reconciled against its endpoint's live project list at startup and on every catalogue sync. `ok` is searchable and connectable. `missing` means the endpoint answered and did not list the project: the source stays visible with the endpoint's reason and the date it went that way, refuses a new connection, and is skipped by search with one line saying so rather than a 404 per query. `unreachable` means the endpoint could not be asked, which is not evidence the project is gone: nothing is removed and the next sync retries it. A search never triggers a check.
+
 Inspect reports an unbound Project default or ordinary standalone Workspace as `not_attached`, and preview does not classify it as unavailable. `source_unavailable` means Fold is attached but its discovered source cannot be resolved, which is a real search fault. A canonical Agent Workspace may report `missing_fold_binding` because Agent Workspaces have a separate automatic Fold corpus.
 
 The current chat project is the default. Pass an explicit project only when the operator clearly names a different one.
@@ -100,6 +102,7 @@ Moving a chat changes its effective context. Re-run `context_search` and reload 
 - Registered source missing from one project: inspect first, then connect the standalone source to that project.
 - Newly indexed Fold project missing from `sources`: the catalogue has not re-read the instance's Fold. Run `context_search({ action: "sync" })`, which is also what `fold_index` work leaves for you to do.
 - Explicit source refused as "connected to project X, ...; this chat is in project Y": the source IS connected, but to another project the agent belongs to, while this chat resolves to a different project (often Default, when the chat has no project assignment). This is not a platform bug. Switch the chat with `project_current`, or connect the source to this project. Never record it as a fault: the availability check is session-project-scoped while the connection listing is agent-scoped, so the two can legitimately disagree.
+- Source `missing`: its Fold project no longer exists on the endpoint. Re-create or re-index the project in Fold, or clear the row with `context_connections({ action: "remove_stale", kind: "sources" })`, which deletes every missing source and its project connections instance-wide. The startup sweep removes one on its own once it has been missing for seven days. An `unreachable` source is never removed by either.
 - Remote Fold unavailable: report the source and endpoint label. Credentials stay in the configured credential or environment reference and must never be copied into project rows or chat.
 
 ## Related skills

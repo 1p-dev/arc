@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { sourceManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
+import { sourceKindManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import {
   CONTEXT_CONNECTION_ENTITY_KINDS,
@@ -87,6 +87,13 @@ export type ConnectionSourceRecord = {
   /** The source sits on a Fold endpoint this instance registers, so it is
    *  connectable with the instance's own credential and no capture. */
   instanceEndpoint: boolean;
+  /** Whether its Fold project still exists, as the availability sweep last
+   *  found it (#700). Absent reads as `ok`, the same convention the source
+   *  policy uses, so a port that does not classify availability behaves as it
+   *  did before the column existed. */
+  availability?: "ok" | "missing" | "unreachable";
+  availabilityCheckedAt?: string | null;
+  availabilityReason?: string | null;
 };
 export type ConnectionProjectSkillRecord = {
   name: string;
@@ -154,6 +161,21 @@ export type ContextConnectionsServiceDependencies = {
     selection: ContextSourceSelection,
   ): Awaitable<ContextSourceResolution>;
   emitUpdated(projectIds: string[], payload: Record<string, unknown>): Awaitable<void>;
+  /** Delete every source row the availability sweep has found missing, and the
+   *  project links that go with it (#700). Returns what it removed. */
+  removeStaleSources(): Awaitable<ContextConnectionsRemovedSource[]>;
+};
+
+export type ContextConnectionsRemovedSource = {
+  id: string;
+  name: string;
+  reason: string | null;
+  since: string | null;
+  projectIds: string[];
+};
+
+export type ContextConnectionsRemoveStaleResult = {
+  removed: ContextConnectionsRemovedSource[];
 };
 
 export type ContextConnectionsService = {
@@ -173,6 +195,7 @@ export type ContextConnectionsService = {
     input: ContextConnectionsBulkUpdateInput,
     context: ContextConnectionsCallContext,
   ): Promise<ContextConnectionsBulkUpdateResult>;
+  removeStaleSources(context: ContextConnectionsCallContext): Promise<ContextConnectionsRemoveStaleResult>;
 };
 
 const DEFAULT_PAGE_SIZE = 30;
@@ -602,9 +625,11 @@ export function createContextConnectionsService(
       ]);
       const linksById = new Map(sourceLinks.map((link) => [link.sourceId, link]));
       items = sources
-        // The same predicate the source policy applies: added by hand, or a
-        // project on one of this instance's own Fold endpoints.
-        .filter((source) => sourceManageableAsProjectConnection(source) && !source.resourceDerived)
+        // The same KIND predicate the source policy applies: added by hand, or
+        // a project on one of this instance's own Fold endpoints. Availability
+        // is reported per row rather than filtered on, so a stale source is
+        // visible and removable instead of silently absent (#700).
+        .filter((source) => sourceKindManageableAsProjectConnection(source) && !source.resourceDerived)
         .map((source) => {
           const state = linkMembership(linksById.get(source.id));
           return {
@@ -615,7 +640,13 @@ export function createContextConnectionsService(
             sourceType: source.type,
             linked: state.linked,
             membership: state.membership,
+            // A source whose project has gone stays listed and stays mutable:
+            // seeing it and being able to unlink or remove it is the whole
+            // point of showing the state rather than hiding the row (#700).
             membershipMutable: state.mutable,
+            availability: source.availability ?? "ok",
+            ...(source.availabilityReason ? { availabilityReason: source.availabilityReason } : {}),
+            ...(source.availabilityCheckedAt ? { availabilitySince: source.availabilityCheckedAt } : {}),
           };
         });
     }
@@ -1119,7 +1150,13 @@ export function createContextConnectionsService(
       uniqueStrings(
         candidateIds.filter((sourceId) => {
           const source = sourceById.get(sourceId);
-          return source !== undefined && sourceManageableAsProjectConnection(source) && !derivedSourceIds.has(sourceId);
+          // The KIND predicate, so a link to a source whose Fold project has
+          // gone is carried forward rather than swept away as a side effect of
+          // an unrelated ensure. Removing it is a decision, not a by-product
+          // (#700).
+          return (
+            source !== undefined && sourceKindManageableAsProjectConnection(source) && !derivedSourceIds.has(sourceId)
+          );
         }),
       );
 
@@ -1205,7 +1242,25 @@ export function createContextConnectionsService(
           entityType: "source",
           entityId: sourceId,
         });
-      } else if (!sourceManageableAsProjectConnection(sourceById.get(sourceId)!)) {
+      } else if (
+        membershipAction === "ensure" &&
+        sourceById.get(sourceId)!.availability === "missing" &&
+        sourceKindManageableAsProjectConnection(sourceById.get(sourceId)!)
+      ) {
+        // Connecting it could only produce a 404 on every search. Removing it
+        // stays allowed, which is how an operator clears one (#700).
+        const source = sourceById.get(sourceId)!;
+        issues.push({
+          code: "source_unavailable",
+          message:
+            `Source ${sourceId} no longer exists on its Fold endpoint` +
+            `${source.availabilityReason ? ` (${source.availabilityReason})` : ""}` +
+            `${source.availabilityCheckedAt ? `, since ${source.availabilityCheckedAt}` : ""}. ` +
+            `Remove it with action remove_stale, or re-create the project in Fold.`,
+          entityType: "source",
+          entityId: sourceId,
+        });
+      } else if (!sourceKindManageableAsProjectConnection(sourceById.get(sourceId)!)) {
         issues.push({
           code: "source_not_custom",
           message:
@@ -1527,5 +1582,26 @@ export function createContextConnectionsService(
     return { ok: summary.failed === 0, projectIds, results, summary };
   }
 
-  return { entityProjects, inspect, preview, bulkUpdate };
+  /**
+   * Remove every source whose Fold project the sweep found missing (#700).
+   *
+   * Instance-wide rather than per project, because the row itself is
+   * instance-wide: leaving it in place for one project while removing it from
+   * another is not a state the store can hold. `unreachable` rows are never
+   * touched -- the endpoint could not be asked, which is not evidence of
+   * anything.
+   */
+  async function removeStaleSources(
+    context: ContextConnectionsCallContext,
+  ): Promise<ContextConnectionsRemoveStaleResult> {
+    const removed = await deps.removeStaleSources();
+    const projectIds = uniqueStrings(removed.flatMap((source) => source.projectIds));
+    if (removed.length > 0) {
+      await deps.emitUpdated(projectIds, { projectIds, removedSourceIds: removed.map((source) => source.id) });
+    }
+    void context;
+    return { removed };
+  }
+
+  return { entityProjects, inspect, preview, bulkUpdate, removeStaleSources };
 }

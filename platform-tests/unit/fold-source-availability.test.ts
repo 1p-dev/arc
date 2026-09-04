@@ -1,0 +1,384 @@
+/**
+ * #700 -- a discovered Fold source whose project no longer exists on the
+ * endpoint is still offered as connectable and 404s on every search.
+ *
+ * The reproduction is the issue's own fixture: two discovered sources on one
+ * endpoint, one of which vanishes from the endpoint between two sweeps. On
+ * ai.host.example.com nine of 55 rows were in that state, and linking one of them put
+ * `[fold:roll-check-probe] error: Fold API POST /projects/e1e9b993-.../search
+ * failed (404)` on every context_search the project ran.
+ *
+ * Everything here drives the real path: the real catalogue sync, the real
+ * source policy, the real fan-out provider. Only `fetch` is doubled, so the
+ * endpoint's answers are the fixture and nothing else is.
+ */
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  emitContextConnectionsUpdated: vi.fn(),
+}));
+
+import {
+  getFoldSource,
+  listFoldSources,
+  listMissingFoldSources,
+  removeStaleMissingFoldSources,
+  setFoldSourceAvailability,
+} from "../../runtime/src/context-sources/store.js";
+import {
+  listSources,
+  reconcileFoldSourceAvailability,
+  syncSources,
+} from "../../runtime/src/context-sources/service.js";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { resolveEffectiveContextSources } from "../../runtime/src/knowledge/context-source-resolver.js";
+import {
+  FOLD_SOURCE_UNREACHABLE_TRUST_MS,
+  describeUnavailableFoldSource,
+  searchFoldSource,
+} from "../../runtime/src/search/context-search-providers.js";
+import { resolveContextSearchSources } from "../../runtime/src/search/context-search-scope.js";
+
+const ENDPOINT = "https://fold.invalid";
+
+type FixtureProject = { id: string; slug: string; name: string };
+
+/** The endpoint's live project list. Removing an entry is how a project
+ *  "vanishes" between two sweeps. */
+let liveProjects: FixtureProject[];
+/** When true the endpoint answers nothing at all -- the outage case, which
+ *  must never be mistaken for every project having been deleted. */
+let endpointDown: boolean;
+
+let directory: string;
+
+function foldProject(project: FixtureProject) {
+  return {
+    id: project.id,
+    slug: project.slug,
+    name: project.name,
+    description: null,
+    provider: "local",
+    root_path: `/srv/${project.slug}`,
+    memory_count: 0,
+    include: ["**/*"],
+    exclude: [],
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "fold-source-availability-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  vi.stubEnv("FOLD_URL", ENDPOINT);
+  vi.stubEnv("FOLD_TOKEN", "test-token");
+  liveProjects = [
+    { id: "project-live", slug: "live-catalogue", name: "Live catalogue" },
+    { id: "project-gone", slug: "roll-check-probe", name: "Roll check probe" },
+  ];
+  endpointDown = false;
+
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+    if (endpointDown) {
+      throw new TypeError("fetch failed");
+    }
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.pathname === "/projects") {
+      return json({ projects: liveProjects.map(foldProject), total: liveProjects.length });
+    }
+    const single = /^\/projects\/([^/]+)$/.exec(url.pathname);
+    if (single) {
+      const ref = decodeURIComponent(single[1]);
+      const found = liveProjects.find((project) => project.id === ref || project.slug === ref);
+      return found ? json(foldProject(found)) : json({ error: { message: "Project not found" } }, 404);
+    }
+    const search = /^\/projects\/([^/]+)\/search$/.exec(url.pathname);
+    if (search) {
+      const ref = decodeURIComponent(search[1]);
+      const found = liveProjects.find((project) => project.id === ref || project.slug === ref);
+      return found ? json({ results: [] }) : json({ error: { message: "Resource not found" } }, 404);
+    }
+    return json({ error: { message: `unexpected ${url.pathname}` } }, 500);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** The policy facts the fan-out and the management list read, built the way
+ *  the runtime builds them: from the stored rows, with no probe. */
+function policySources() {
+  return listSources().map((source) => ({
+    id: source.id,
+    type: source.type,
+    custom: source.isManual === true,
+    instanceEndpoint: true,
+    availability: source.availability,
+  }));
+}
+
+describe("#700 a discovered source whose project vanished from the endpoint", () => {
+  it("is marked missing by the sweep that already lists the endpoint's projects", async () => {
+    await syncSources();
+    expect(listFoldSources().map((source) => source.id).toSorted()).toEqual([
+      "fold:live-catalogue",
+      "fold:roll-check-probe",
+    ]);
+    expect(getFoldSource("fold:roll-check-probe")?.availability).toBe("ok");
+
+    // The project is deleted on the Fold side between two sweeps.
+    liveProjects = liveProjects.filter((project) => project.slug !== "roll-check-probe");
+    await syncSources();
+
+    const gone = getFoldSource("fold:roll-check-probe");
+    expect(gone?.availability).toBe("missing");
+    expect(gone?.availabilityReason).toMatch(/not in the endpoint's project list/i);
+    expect(gone?.availabilityCheckedAt).toBeTruthy();
+    // The surviving row is untouched, which is the control that the sweep is
+    // discriminating rather than blanket-marking.
+    expect(getFoldSource("fold:live-catalogue")?.availability).toBe("ok");
+    // Nothing is deleted by the reconcile itself.
+    expect(listFoldSources()).toHaveLength(2);
+  });
+
+  it("is no longer offered as a connectable source for a project", async () => {
+    await syncSources();
+    liveProjects = liveProjects.filter((project) => project.slug !== "roll-check-probe");
+    await syncSources();
+
+    const visible = resolveEffectiveContextSources({
+      sources: policySources(),
+      memoryBindings: [],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+    expect(visible.allowedSourceIds).toEqual(["fold:live-catalogue"]);
+    expect(visible.rejected).toEqual([
+      expect.objectContaining({ sourceId: "fold:roll-check-probe", reason: "source_unavailable" }),
+    ]);
+  });
+
+  it("is skipped by the fan-out with a named line instead of a 404 per search", async () => {
+    await syncSources();
+    liveProjects = liveProjects.filter((project) => project.slug !== "roll-check-probe");
+    await syncSources();
+
+    const source = listSources().find((candidate) => candidate.id === "fold:roll-check-probe")!;
+    const fetchCallsBefore = vi.mocked(globalThis.fetch).mock.calls.length;
+    await expect(searchFoldSource(source, "anything", 5)).rejects.toMatchObject({
+      name: "SourceNotSearchedError",
+      message: expect.stringMatching(/no longer exists on its Fold endpoint/i),
+    });
+    // The point of persisting the state: the search asked Fold nothing.
+    expect(vi.mocked(globalThis.fetch).mock.calls.length).toBe(fetchCallsBefore);
+
+    // Control: the live source is still searched, so the skip is not blanket.
+    const live = listSources().find((candidate) => candidate.id === "fold:live-catalogue")!;
+    await expect(searchFoldSource(live, "anything", 5)).resolves.toEqual([]);
+    expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeGreaterThan(fetchCallsBefore);
+  });
+
+  it("does not judge a source that carries its own captured credential", async () => {
+    await syncSources();
+    // Fold scopes /projects per credential. A row searched with a captured
+    // token can name a project this instance's own token cannot see, so the
+    // endpoint's list says nothing about it.
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET config_json = ?, fold_project_id = ? WHERE id = ?")
+      .run(
+        JSON.stringify({ slug: "private", url: ENDPOINT, tokenVar: "FOLD_TOKEN", credentialRef: "vault:secret" }),
+        "not-in-the-list",
+        "fold:roll-check-probe",
+      );
+    await reconcileFoldSourceAvailability();
+    expect(getFoldSource("fold:roll-check-probe")?.availability).toBe("ok");
+
+    // Control: the same row without the captured credential is marked.
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET config_json = ? WHERE id = ?")
+      .run(
+        JSON.stringify({ slug: "private", url: ENDPOINT, tokenVar: "FOLD_TOKEN" }),
+        "fold:roll-check-probe",
+      );
+    await reconcileFoldSourceAvailability();
+    expect(getFoldSource("fold:roll-check-probe")?.availability).toBe("missing");
+  });
+
+  it("keeps working when the stored project id is stale but the slug still resolves", async () => {
+    await syncSources();
+    // F4's other half: the row's fold_project_id is not a live project, but the
+    // slug is. The search really runs, so the row is not missing. Driven
+    // through the reconcile rather than the catalogue sync, because the sync
+    // would repair the identity from the endpoint's own list first.
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET fold_project_id = ? WHERE id = ?")
+      .run("00000000-0000-4000-8000-000000000000", "fold:live-catalogue");
+    await reconcileFoldSourceAvailability();
+    expect(getFoldSource("fold:live-catalogue")?.availability).toBe("ok");
+  });
+});
+
+describe("#700 an endpoint that did not answer", () => {
+  it("marks its rows unreachable, never missing, and deletes nothing", async () => {
+    await syncSources();
+    endpointDown = true;
+    await reconcileFoldSourceAvailability();
+
+    const rows = listFoldSources();
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => row.availability === "unreachable")).toBe(true);
+    expect(rows[0]?.availabilityReason).toMatch(/endpoint did not answer/i);
+
+    // And it recovers on the next sweep that reaches the endpoint.
+    endpointDown = false;
+    await reconcileFoldSourceAvailability();
+    expect(listFoldSources().every((row) => row.availability === "ok")).toBe(true);
+  });
+});
+
+describe("#700 an unreachable reading is trusted only while it is fresh", () => {
+  it("skips a source the sweep has just watched fail, and tries a stale one anyway", async () => {
+    await syncSources();
+    const source = listSources().find((candidate) => candidate.id === "fold:live-catalogue")!;
+
+    const fresh = { ...source, availability: "unreachable" as const, availabilityReason: "the endpoint did not answer" };
+    // Fresh: one whole fan-out of requests to an endpoint we have just watched
+    // fail is worth saving.
+    expect(
+      describeUnavailableFoldSource(
+        { ...fresh, availabilityCheckedAt: new Date(Date.now() - 60_000).toISOString() },
+        Date.now(),
+      ),
+    ).toMatch(/could not be reached/i);
+    // Stale: the sweep may not run again for days, and a reader must not go on
+    // asserting an outage it stopped checking for. Try it; its own failure is
+    // the honest answer.
+    expect(
+      describeUnavailableFoldSource(
+        { ...fresh, availabilityCheckedAt: new Date(Date.now() - 2 * FOLD_SOURCE_UNREACHABLE_TRUST_MS).toISOString() },
+        Date.now(),
+      ),
+    ).toBeNull();
+    // A missing row is a durable fact about the catalogue and never expires.
+    expect(
+      describeUnavailableFoldSource(
+        {
+          ...source,
+          availability: "missing",
+          availabilityReason: "gone",
+          availabilityCheckedAt: new Date(0).toISOString(),
+        },
+        Date.now(),
+      ),
+    ).toMatch(/no longer exists/i);
+  });
+});
+
+describe("#700 stale rows are removed, on a window", () => {
+  it("keeps a row missing for less than the window and removes one past it", async () => {
+    await syncSources();
+    const now = new Date("2026-09-10T00:00:00.000Z");
+    setFoldSourceAvailability(
+      [
+        { id: "fold:roll-check-probe", availability: "missing", reason: "gone" },
+        { id: "fold:live-catalogue", availability: "missing", reason: "gone" },
+      ],
+      new Date("2026-09-01T00:00:00.000Z"),
+    );
+    // One of them is re-observed six days later, which restamps nothing --
+    // the timestamp says when the row entered the state, not when we last
+    // looked -- so both are nine days old here.
+    getEasyDb()
+      .prepare("UPDATE fold_sources SET availability_checked_at = ? WHERE id = ?")
+      .run("2026-09-05T00:00:00.000Z", "fold:live-catalogue");
+
+    const removed = removeStaleMissingFoldSources(now, 7 * 24 * 60 * 60 * 1000);
+    expect(removed).toEqual(["fold:roll-check-probe"]);
+    expect(listFoldSources().map((row) => row.id)).toEqual(["fold:live-catalogue"]);
+  });
+
+  it("never removes a row that backs a Memory Space or Workspace", async () => {
+    await syncSources();
+    setFoldSourceAvailability(
+      [{ id: "fold:roll-check-probe", availability: "missing", reason: "gone" }],
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    const now = new Date("2026-09-10T00:00:00.000Z");
+    const week = 7 * 24 * 60 * 60 * 1000;
+    // The row is a resource's binding, not a standalone catalogue entry:
+    // deleting it would break the resource rather than tidy up after it.
+    expect(removeStaleMissingFoldSources(now, week, () => new Set(["fold:roll-check-probe"]))).toEqual([]);
+    expect(listMissingFoldSources(new Set(["fold:roll-check-probe"]))).toEqual([]);
+    expect(listFoldSources()).toHaveLength(2);
+    // Control: unprotected, the same row goes.
+    expect(removeStaleMissingFoldSources(now, week)).toEqual(["fold:roll-check-probe"]);
+  });
+
+  it("never removes an unreachable row", async () => {
+    await syncSources();
+    setFoldSourceAvailability(
+      [{ id: "fold:roll-check-probe", availability: "unreachable", reason: "endpoint did not answer" }],
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    expect(removeStaleMissingFoldSources(new Date("2026-09-10T00:00:00.000Z"), 7 * 24 * 60 * 60 * 1000)).toEqual([]);
+    expect(listFoldSources()).toHaveLength(2);
+  });
+});
+
+describe("#700 rows written before the column exists", () => {
+  it("default to ok, so nothing changes until a sweep has looked", async () => {
+    // Open the store first: the one-shot legacy import refuses to run against
+    // a non-empty destination, and this case seeds the table by hand.
+    expect(listSources()).toEqual([]);
+    // The upgrade case: a row created by an older build, read by this one.
+    getEasyDb()
+      .prepare(
+        `INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at,
+                                   endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        "fold:legacy",
+        "Legacy row",
+        JSON.stringify({ slug: "legacy", url: ENDPOINT, tokenVar: "FOLD_TOKEN" }),
+        "2026-08-14T00:00:00.000Z",
+        "2026-08-14T00:00:00.000Z",
+        ENDPOINT,
+        "legacy-project",
+      );
+    const row = getFoldSource("fold:legacy");
+    expect(row?.availability).toBe("ok");
+    expect(row?.availabilityCheckedAt).toBeNull();
+
+    const scope = resolveContextSearchSources("agent-1", listSources(), undefined, {
+      kind: "management-visible",
+    });
+    expect(scope.allowedSourceIds).toContain("fold:legacy");
+  });
+});

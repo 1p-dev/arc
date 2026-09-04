@@ -87,6 +87,14 @@ export type ContextConnectionSourceItem = {
   linked: boolean;
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
+  /** Whether the source's Fold project still exists, as the availability sweep
+   *  last found it. `missing` is not connectable and is skipped by search;
+   *  `unreachable` means the endpoint could not be asked (#700). */
+  availability: "ok" | "missing" | "unreachable";
+  /** The endpoint's answer, when it is not `ok`. */
+  availabilityReason?: string;
+  /** When the source entered that state. */
+  availabilitySince?: string;
 };
 
 export type ContextConnectionInspectItem =

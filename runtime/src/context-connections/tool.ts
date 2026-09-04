@@ -150,11 +150,11 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources covers standalone Fold sources: this instance's own Fold projects and any added with fold_sources. It excludes Memory Space and Workspace bindings, and projects on a Fold server this instance does not register. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources covers standalone Fold sources: this instance's own Fold projects and any added with fold_sources. It excludes Memory Space and Workspace bindings, and projects on a Fold server this instance does not register. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id. remove_stale takes kind:sources and deletes, instance-wide, every standalone Fold source whose Fold project no longer exists on its endpoint, together with its project connections; inspect kind:sources reports that state per source as availability, with the endpoint's reason. A source marked unreachable is never removed: its endpoint could not be asked, which is not evidence its project is gone.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["inspect", "preview", "bulk_update", "unmanaged"] },
+        action: { type: "string", enum: ["inspect", "preview", "bulk_update", "unmanaged", "remove_stale"] },
         project: { type: "string", description: "Project id or exact name. Defaults to the current chat project." },
         kind: { type: "string", enum: ["agents", "memory_spaces", "workspaces", "sources"] },
         membership: { type: "string", enum: ["linked", "available", "all"] },
@@ -276,6 +276,15 @@ export function createContextConnectionsTool(
               context,
             ),
           );
+        }
+        if (action === "remove_stale") {
+          if (raw.kind !== "sources") {
+            throw new ContextConnectionsError(
+              "invalid_kind",
+              "remove_stale takes kind:sources. Only standalone Fold sources carry an availability state.",
+            );
+          }
+          return toolResult(await service.removeStaleSources(context));
         }
         if (action === "unmanaged") {
           return toolResult(

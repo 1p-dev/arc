@@ -70,6 +70,35 @@ function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
   }
 }
 
+/**
+ * Whether each source's Fold project still exists on its endpoint (#700).
+ *
+ * `ok` is the default for every existing row, so an upgraded tenant behaves
+ * exactly as before until a sweep has actually looked. `missing` means an
+ * endpoint that ANSWERED did not list the project; `unreachable` means the
+ * endpoint said nothing, which is deliberately a different state -- an outage
+ * must never read as every project having been deleted.
+ *
+ * `availability_checked_at` is stamped when a row ENTERS its state, not on
+ * every check, so it answers "missing since when" -- which is what the
+ * seven-day removal and the management list both need.
+ */
+function ensureFoldSourceAvailabilityColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(fold_sources)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "availability")) {
+    db.exec(
+      "ALTER TABLE fold_sources ADD COLUMN availability TEXT NOT NULL DEFAULT 'ok' " +
+        "CHECK (availability IN ('ok', 'missing', 'unreachable'))",
+    );
+  }
+  if (!columns.some((column) => column.name === "availability_checked_at")) {
+    db.exec("ALTER TABLE fold_sources ADD COLUMN availability_checked_at TEXT");
+  }
+  if (!columns.some((column) => column.name === "availability_reason")) {
+    db.exec("ALTER TABLE fold_sources ADD COLUMN availability_reason TEXT");
+  }
+}
+
 function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(session_index)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "lastExternalUserAt")) {
@@ -1030,7 +1059,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       updated_at      TEXT NOT NULL,
       endpoint_url    TEXT,
       fold_project_id TEXT,
-      is_manual       INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))
+      is_manual       INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1)),
+      -- #700. See ensureFoldSourceAvailabilityColumns for what the three mean.
+      availability            TEXT NOT NULL DEFAULT 'ok'
+        CHECK (availability IN ('ok', 'missing', 'unreachable')),
+      availability_checked_at TEXT,
+      availability_reason     TEXT
     );
 
     CREATE TABLE IF NOT EXISTS project_fold_sources (
@@ -1276,6 +1310,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);
   ensureFoldSourceIdentityColumns(db);
+  ensureFoldSourceAvailabilityColumns(db);
   ensureEngramTargetBindingColumns(db);
   ensureEngramFailureColumns(db);
   ensureEngramRunHistory(db);

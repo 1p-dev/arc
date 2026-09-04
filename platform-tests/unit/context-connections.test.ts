@@ -62,6 +62,7 @@ type Harness = {
   state: {
     setMembershipCalls: Array<{ entityType: string; entityId: string; projectIds: string[] }>;
     sourceWrites: Array<{ projectId: string; sourceIds: string[] }>;
+    removedStaleSources: string[];
     resourceWrites: Array<{
       action: "set" | "delete";
       entityType: "memory" | "workspace";
@@ -204,6 +205,21 @@ function makeHarness(options: {
     // A Memory Space's index that happens to sit on this instance's own Fold:
     // being ours does not make it an ordinary source (issue #688).
     { id: "mem-on-instance", type: "fold" as const, name: "Space index on this instance", description: null, custom: false, resourceDerived: true, instanceEndpoint: true },
+    // A project on this instance's own Fold that the availability sweep found
+    // gone from the endpoint's list (#700). Listed with its state, refused as
+    // a new connection, removable.
+    {
+      id: "gone-project",
+      type: "fold" as const,
+      name: "Deleted project",
+      description: null,
+      custom: false,
+      resourceDerived: false,
+      instanceEndpoint: true,
+      availability: "missing" as const,
+      availabilityReason: "e1e9b993 is not in the endpoint's project list",
+      availabilityCheckedAt: "2026-08-14T00:00:00.000Z",
+    },
   ];
   const memberships = new Map<string, string[]>([
     ["agent:main", ["p1"]],
@@ -222,6 +238,7 @@ function makeHarness(options: {
   }
   const setMembershipCalls: Harness["state"]["setMembershipCalls"] = [];
   const sourceWrites: Harness["state"]["sourceWrites"] = [];
+  const removedStaleSources: string[] = [];
   const resourceWrites: Harness["state"]["resourceWrites"] = [];
   const globalWrites: Harness["state"]["globalWrites"] = [];
   const events: Harness["state"]["events"] = [];
@@ -384,6 +401,17 @@ function makeHarness(options: {
     emitUpdated(projectIds, payload) {
       events.push({ projectIds: [...projectIds], payload });
     },
+    removeStaleSources: () => {
+      const stale = sources.filter((source) => source.availability === "missing");
+      removedStaleSources.push(...stale.map((source) => source.id));
+      return stale.map((source) => ({
+        id: source.id,
+        name: source.name,
+        reason: source.availabilityReason ?? null,
+        since: source.availabilityCheckedAt ?? null,
+        projectIds: ["p1"],
+      }));
+    },
   };
   return {
     deps,
@@ -391,6 +419,7 @@ function makeHarness(options: {
     state: {
       setMembershipCalls,
       sourceWrites,
+      removedStaleSources,
       resourceWrites,
       linkPolicies,
       globalWrites,
@@ -563,8 +592,11 @@ describe("context connections service", () => {
       membership: "all",
     }, { actor: "ui" });
 
-    // Ordered by name, so the instance projects lead.
+    // Ordered by name, so "Deleted project" leads and the instance projects
+    // follow. The stale row is LISTED: seeing it and being able to act on it
+    // is the whole point of reporting the state rather than filtering on it.
     expect(inspected.items.map((item) => item.id)).toEqual([
+      "gone-project",
       "instance-project",
       "instance-project-2",
       "source-1",
@@ -575,6 +607,67 @@ describe("context connections service", () => {
     expect(inspected.items.map((item) => item.id)).not.toContain("unrelated");
     // On our own endpoint or not, a Space's index is the Space's.
     expect(inspected.items.map((item) => item.id)).not.toContain("mem-on-instance");
+
+    // #700: the state travels with the row, with the endpoint's own words and
+    // the date it went that way, so a person can tell a deleted project from
+    // one that simply has not been searched.
+    expect(inspected.items[0]).toMatchObject({
+      id: "gone-project",
+      availability: "missing",
+      availabilityReason: "e1e9b993 is not in the endpoint's project list",
+      availabilitySince: "2026-08-14T00:00:00.000Z",
+      membershipMutable: true,
+    });
+    // A healthy row says so plainly and carries no reason.
+    expect(inspected.items[1]).toMatchObject({ id: "instance-project", availability: "ok" });
+    expect(inspected.items[1]).not.toHaveProperty("availabilityReason");
+  });
+
+  /** #700. Connecting a source whose Fold project has gone could only put a
+   *  404 on every search that included it, so ensure is refused -- while
+   *  remove stays open, which is how an operator clears one. */
+  it("refuses to connect a source whose Fold project has gone, and still lets it be removed", async () => {
+    const { service, state } = makeHarness();
+
+    await expect(service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["gone-project"],
+      membershipAction: "ensure",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      code: "validation_failed",
+      issues: [
+        expect.objectContaining({
+          code: "source_unavailable",
+          message: expect.stringContaining("no longer exists on its Fold endpoint"),
+        }),
+      ],
+    });
+    expect(state.sourceWrites).toEqual([]);
+
+    const removed = await service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["gone-project"],
+      membershipAction: "remove",
+    }, { actor: "ui" });
+    expect(removed.ok).toBe(true);
+  });
+
+  /** #700. The operator-facing clear-out: instance-wide, `missing` only. */
+  it("removes every stale source and reports what went", async () => {
+    const { service, state } = makeHarness();
+
+    const result = await service.removeStaleSources({ actor: "ui" });
+
+    expect(result.removed).toEqual([
+      {
+        id: "gone-project",
+        name: "Deleted project",
+        reason: "e1e9b993 is not in the endpoint's project list",
+        since: "2026-08-14T00:00:00.000Z",
+        projectIds: ["p1"],
+      },
+    ]);
+    expect(state.removedStaleSources).toEqual(["gone-project"]);
   });
 
   it("connects a project on this instance's own Fold and still refuses another server's", async () => {
@@ -1288,6 +1381,7 @@ describe("context connections adapters", () => {
       inspect: async () => { called = true; return {} as never; },
       preview: async () => { called = true; return {} as never; },
       bulkUpdate: async () => { called = true; return {} as never; },
+      removeStaleSources: async () => { called = true; return {} as never; },
     } as ContextConnectionsService;
     const tool = createContextConnectionsTool(caller, "session", service, () => "p1");
     const result = await tool.execute("call", { action: "inspect", kind: "agents" });
@@ -1318,8 +1412,10 @@ describe("context connections tool surface", () => {
     expect(tool.label).toBe("Context Connections");
     // 1115 -> 1205 and 2143 -> 2232 when kind:sources grew to cover this
     // instance's own Fold projects (fold-sources lane, 2026-09-03).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1205);
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2232);
+    // 1205 -> 1604 and 2232 -> 2247 when sources gained an availability state
+    // and the remove_stale action that clears the missing ones (#700).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1604);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2247);
   });
 
   it("pins the parameter surface: names, order, enums and required", () => {
@@ -1345,7 +1441,7 @@ describe("context connections tool surface", () => {
     ]);
     expect(tool.parameters.required).toEqual(["action"]);
     expect(tool.parameters.properties.action.enum)
-      .toEqual(["inspect", "preview", "bulk_update", "unmanaged"]);
+      .toEqual(["inspect", "preview", "bulk_update", "unmanaged", "remove_stale"]);
     expect(tool.parameters.properties.kind.enum)
       .toEqual(["agents", "memory_spaces", "workspaces", "sources"]);
     expect(tool.parameters.properties.membership.enum).toEqual(["linked", "available", "all"]);

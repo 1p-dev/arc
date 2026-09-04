@@ -519,6 +519,58 @@ export function foldSourceProjectRef(source: ContextSource): string {
   return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
 }
 
+/**
+ * How long a reader trusts an `unreachable` reading before trying anyway.
+ *
+ * The two states are not symmetrical. `missing` is a durable fact about the
+ * endpoint's catalogue and stays true until something changes it. `unreachable`
+ * is an observation of a moment, and the sweep that made it may not run again
+ * for days -- so a reader that honoured it indefinitely would keep asserting
+ * "the endpoint is down" long after it stopped looking, and a Fold that was
+ * briefly down during one sync would stay unsearchable until the next boot.
+ *
+ * So the skip is bounded. Inside the window it saves a whole fan-out of
+ * requests to an endpoint we have just watched fail; past it the source is
+ * tried again and its own failure is the honest answer, exactly as before this
+ * existed. The stamp moves only when the STATE changes, so a continuing outage
+ * does not keep renewing the window -- one hour of quiet per outage, then back
+ * to normal behaviour.
+ */
+export const FOLD_SOURCE_UNREACHABLE_TRUST_MS = 60 * 60 * 1000;
+
+/**
+ * Why this source is not worth asking, from the state the availability sweep
+ * persisted (#700).
+ *
+ * Reading the column rather than probing is the point: on ai.host.example.com one
+ * dangling row put a raw `Fold API POST /projects/<id>/search failed (404)`
+ * strand on EVERY context_search the project ran. One named line, decided from
+ * a column, costs nothing and says what to do about it.
+ */
+export function describeUnavailableFoldSource(source: ContextSource, now: number = Date.now()): string | null {
+  const since = source.availabilityCheckedAt ? `, since ${source.availabilityCheckedAt}` : "";
+  const reason = source.availabilityReason ? `: ${source.availabilityReason}` : "";
+  if (source.availability === "missing") {
+    return (
+      `its Fold project no longer exists on its Fold endpoint${reason}${since}. ` +
+      "Re-create or re-index it in Fold; a standalone source can be cleared with " +
+      "context_connections(action: remove_stale, kind: sources), and one backing a Memory Space or " +
+      "Workspace is repaired through that resource"
+    );
+  }
+  if (source.availability !== "unreachable") {
+    return null;
+  }
+  const observedAt = source.availabilityCheckedAt ? Date.parse(source.availabilityCheckedAt) : Number.NaN;
+  if (Number.isNaN(observedAt) || now - observedAt > FOLD_SOURCE_UNREACHABLE_TRUST_MS) {
+    return null;
+  }
+  return (
+    `its Fold endpoint could not be reached when the source catalogue was last checked${reason}${since}. ` +
+    "It is retried on the next sync, and nothing has been deleted"
+  );
+}
+
 export async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -527,11 +579,15 @@ export async function searchFoldSource(
   before?: string,
   gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
-  // Both refusals below THROW rather than return an empty array. An empty
+  // Every refusal below THROWS rather than returning an empty array. An empty
   // array from here is the answer "Fold has nothing for that query", and a
   // source that was never asked must never wear it: that is the silent drop of
   // #676, where a pinned Memory Space produced no strand, no error, and a
   // reported success. The fan-out turns these into a `not searched` line.
+  const unavailable = describeUnavailableFoldSource(source);
+  if (unavailable) {
+    throw new SourceNotSearchedError(unavailable);
+  }
   const client = await getClientForSource(source);
   if (!client) {
     throw new SourceNotSearchedError(

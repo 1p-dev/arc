@@ -614,6 +614,20 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       if (report.errors.length > 0) {
         log.info(`[fold-index] report: checked=${report.checked} errors=${report.errors.length}`);
       }
+      // Context-source availability (#700): reconcile every stored fold_source
+      // against its endpoint's live project list, and remove the rows that
+      // have been missing past the window. Rides this block's cadence -- one
+      // paged GET /projects per endpoint, no new timer, nothing at search
+      // time. A failure degrades this surface and nothing else.
+      try {
+        const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
+        const sweep = await bootTime("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
+        if (sweep.line) {
+          log.info(sweep.line);
+        }
+      } catch (err) {
+        log.warn(`[fold-sources] availability sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
       // One-time no-chunks marker heal (pre-fold-0.5.50 backlog). Waits out
       // the first minute after boot — an unattended background pass, never
       // part of startup — then paces itself project by project. Detached

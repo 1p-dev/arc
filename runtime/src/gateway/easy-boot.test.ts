@@ -165,6 +165,15 @@ vi.mock("../context-sources/service.js", () => ({
     repairedSourceCount: 0,
     removedProjectSourceCount: 0,
   }),
+  // Called from the fold heal block, which this suite stops at `waitForFold`.
+  // Declared anyway: a double that omits what the code imports fails as
+  // "not a function" the day the earlier step starts returning true.
+  reconcileFoldSourceAvailability: vi.fn(async () => ({
+    changed: [],
+    removed: [],
+    counts: { ok: 0, missing: 0, unreachable: 0 },
+    line: null,
+  })),
 }));
 vi.mock("../knowledge/fold-heal.js", () => ({
   waitForFold: stepMocks.step("wait-for-fold", false),

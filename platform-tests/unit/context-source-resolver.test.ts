@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   resolveEffectiveContextSources,
+  sourceKindManageableAsProjectConnection,
   sourceManageableAsProjectConnection,
   type ContextSourceMemoryBinding,
   type ContextSourceWorkspaceBinding,
@@ -298,6 +299,52 @@ describe("effective context source resolver", () => {
 
     expect(result.allowedSourceIds).toEqual(["fold:ordinary"]);
     expect(sourceManageableAsProjectConnection({ id: "fold:ordinary", type: "fold" })).toBe(true);
+  });
+
+  /** #700. A source whose Fold project the availability sweep found MISSING
+   *  cannot be connected, whatever kind it is: every search that included it
+   *  could only 404. The refusal is its own reason, so the message can say
+   *  which of the two things went wrong. */
+  it("refuses a source whose Fold project has gone", () => {
+    const result = resolveEffectiveContextSources({
+      sources: [
+        { id: "fold:gone", type: "fold", custom: false, instanceEndpoint: true, availability: "missing" },
+        { id: "fold:hand-added-gone", type: "fold", custom: true, availability: "missing" },
+        { id: "fold:live", type: "fold", custom: false, instanceEndpoint: true, availability: "ok" },
+      ],
+      projectScope: scope(),
+      memoryBindings: [],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+
+    expect(result.allowedSourceIds).toEqual(["fold:live"]);
+    expect(result.rejected).toEqual([
+      { sourceId: "fold:gone", reason: "source_unavailable", projectRelations: [] },
+      { sourceId: "fold:hand-added-gone", reason: "source_unavailable", projectRelations: [] },
+    ]);
+    expect(sourceManageableAsProjectConnection({ id: "fold:gone", type: "fold", availability: "missing" })).toBe(false);
+    // The KIND is still manageable -- which is what keeps the row in the
+    // management list, visible and removable, rather than silently absent.
+    expect(sourceKindManageableAsProjectConnection({ id: "fold:gone", type: "fold", availability: "missing" })).toBe(
+      true,
+    );
+  });
+
+  /** #700. `unreachable` is the outage state and must not behave like a
+   *  deletion: refusing on it would hide half a tenant's sources for a
+   *  restart, and the project is presumed to still be there. */
+  it("still offers a source whose endpoint could not be reached", () => {
+    const result = resolveEffectiveContextSources({
+      sources: [{ id: "fold:offline", type: "fold", custom: false, instanceEndpoint: true, availability: "unreachable" }],
+      projectScope: scope(),
+      memoryBindings: [],
+      workspaceBindings: [],
+      selection: { kind: "management-visible" },
+    });
+
+    expect(result.allowedSourceIds).toEqual(["fold:offline"]);
+    expect(result.rejected).toEqual([]);
   });
 
   /** Ownership beats membership stays ahead of all of it: a Space's index on
