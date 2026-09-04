@@ -16,16 +16,26 @@ const state = vi.hoisted(() => ({
   loading: false,
 }));
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
-    request: vi.fn(async (method: string) => {
-      if (method === "apikeys.list") {
-        return { ok: true, payload: { keys: [{ id: "ak_1", name: "Partner app" }] } };
-      }
-      return { ok: true, payload: {} };
-    }),
-    on: () => () => undefined,
+// ONE object for the life of the module, because the real `useGateway` returns the
+// context value and never a fresh one. A double that rebuilds itself per render changes
+// what the page does: `UsageCallsTab` lists `gw` in the deps of the effect that fetches
+// the key names, and that effect ends in `setKeys(<a new array>)`, which always renders.
+// A new `gw` every render therefore re-ran the effect after every commit and each run
+// scheduled the next, so the page refetched for as long as it stayed mounted. Nothing
+// here ever failed on it; it burned the box instead, which is how a file joins the
+// load-sensitive set. The call-count pin in the first test is what holds this shut.
+const gatewayDouble = {
+  request: vi.fn(async (method: string) => {
+    if (method === "apikeys.list") {
+      return { ok: true, payload: { keys: [{ id: "ak_1", name: "Partner app" }] } };
+    }
+    return { ok: true, payload: {} };
   }),
+  on: () => () => undefined,
+};
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => gatewayDouble,
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 
@@ -76,6 +86,7 @@ function renderTab() {
 }
 
 beforeEach(() => {
+  gatewayDouble.request.mockClear();
   state.events = [];
   state.total = 0;
   state.loading = false;
@@ -97,6 +108,13 @@ describe("Admin > Usage > API calls", () => {
     expect(text).toContain("Partner app");
     // Two lines and no more: the excerpt, then who and how much.
     expect(within(row).queryByText("Completed")).toBeNull();
+
+    // The key names are fetched once for the page, not once per render. Against the
+    // per-render double this read in the hundreds and climbed for as long as the test
+    // ran.
+    expect(gatewayDouble.request.mock.calls.map(([method]) => method)).toEqual([
+      "apikeys.list",
+    ]);
   });
 
   it("marks a failed call instead of showing it as a free completed one", async () => {

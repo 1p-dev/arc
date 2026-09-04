@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.value }));
 
+import { accessibleText } from "./accessible-name";
 import { ProjectSelector } from "@/components/ProjectSelector";
 import { HeaderMenuScrim } from "@/components/HeaderMenuScrim";
 
@@ -125,22 +126,23 @@ function renderSelector(
   );
 }
 
+// Asked for by label, not by role and name. `getByRole("button", { name })` recomputes
+// the accessible name of every button in the document on each call, and the long-list
+// tests here render 45 project rows with two buttons apiece -- measured at 1.3-2.2 s a
+// call. Each of these three controls carries the string below as its own `aria-label`,
+// so `getByLabelText` finds the same element for a DOM attribute lookup. The tests that
+// render one or two projects still ask by role and name (Client Launch, Second Project,
+// All projects), which is where the two ways of finding a control stay pinned together.
 function getPickerTrigger(projectName: string) {
-  return screen.getByRole("button", {
-    name: `Choose project. Current project: ${projectName}`,
-  });
+  return screen.getByLabelText(`Choose project. Current project: ${projectName}`);
 }
 
 function getAllProjectsTrigger() {
-  return screen.getByRole("button", {
-    name: "Choose project. Current scope: All projects",
-  });
+  return screen.getByLabelText("Choose project. Current scope: All projects");
 }
 
 function getDashboardButton(projectName: string) {
-  return screen.getByRole("button", {
-    name: `Open ${projectName} dashboard`,
-  });
+  return screen.getByLabelText(`Open ${projectName} dashboard`);
 }
 
 describe("ProjectSelector", () => {
@@ -592,33 +594,60 @@ describe("ProjectSelector", () => {
     };
     renderSelector();
 
+    // One role sweep per DOM state, then rows are picked out of it. Six
+    // `getByRole("option" | "button", { name })` calls against this 45-project list cost
+    // 1.3-2.2 s EACH on an idle box and were the whole of the test's 7.2 s; a loaded
+    // four-vCPU runner then walked it past even the 30 s ceiling this test used to
+    // carry. `getAllByRole("option")` is 129 ms and is paid three times, once per state
+    // the list is in. See src/test/accessible-name.ts.
+    let options = new Map<string, HTMLElement>();
+    const readOptions = () => {
+      // `hidden: true` skips the a11y-tree filter, which is the whole cost of a role
+      // sweep: 85 ms against 1 ms for the same twenty-one options, because the filter
+      // walks getComputedStyle up every ancestor. The filter is paid ONCE below, on the
+      // first state, which is what keeps these cheap reads honest.
+      options = new Map(
+        screen
+          .getAllByRole("option", { hidden: true })
+          .map((el) => [accessibleText(el), el as HTMLElement]),
+      );
+    };
+    const option = (name: string) => {
+      const el = options.get(name);
+      expect(el, `option named "${name}"`).toBeTruthy();
+      return el!;
+    };
+    const buttonNames = () =>
+      screen
+        .getAllByRole("button", { hidden: true })
+        .map((el) => el.getAttribute("aria-label") ?? accessibleText(el));
+
     fireEvent.click(getPickerTrigger("Project 01"));
     expect(
       await screen.findByPlaceholderText("Search projects..."),
     ).toBeInTheDocument();
+    readOptions();
+    // The one paid sweep: every option the cheap reads see is also exposed to the
+    // accessibility tree, so nothing below is asserting against a row a screen reader
+    // could not reach.
+    expect(screen.getAllByRole("option")).toHaveLength(options.size);
     expect(screen.getByText("Project 21")).toBeInTheDocument();
     expect(screen.queryByText("Project 22")).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Project 02" })).toHaveClass(
+    expect(option("Project 02")).toHaveClass(
       "cursor-pointer",
       "rounded-none",
       "w-full",
     );
-    expect(
-      screen.getByRole("option", { name: "Project 02" }).parentElement,
-    ).toHaveClass(
+    expect(option("Project 02").parentElement).toHaveClass(
       "w-full",
       "after:inset-x-3",
       "after:border-dashed",
       "after:border-border/40",
     );
-    expect(screen.getByRole("option", { name: "Project 02" })).not.toHaveAttribute(
-      "title",
-    );
-    expect(
-      screen.getByRole("button", { name: "Pin Project 02" }),
-    ).toHaveClass("cursor-pointer");
+    expect(option("Project 02")).not.toHaveAttribute("title");
+    expect(screen.getByLabelText("Pin Project 02")).toHaveClass("cursor-pointer");
     const desktopControls = screen
-      .getByRole("button", { name: "Edit Project 02" })
+      .getByLabelText("Edit Project 02")
       .closest("[data-project-row-controls]");
     expect(desktopControls).toHaveClass(
       "opacity-100",
@@ -626,11 +655,7 @@ describe("ProjectSelector", () => {
       "md:group-hover:opacity-100",
       "md:group-focus-within:opacity-100",
     );
-    expect(
-      screen
-        .getByRole("option", { name: "Project 02" })
-        .querySelector(".lucide-check"),
-    ).toBeNull();
+    expect(option("Project 02").querySelector(".lucide-check")).toBeNull();
 
     const list = screen.getByRole("listbox");
     expect(list).toHaveClass("max-h-[calc(90dvh-5.5rem)]");
@@ -647,15 +672,15 @@ describe("ProjectSelector", () => {
     await waitFor(() =>
       expect(screen.getByText("Project 21")).toBeInTheDocument(),
     );
+    readOptions();
     expect(screen.getByText("Project 41")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: longProjectName })).toHaveAttribute(
-      "title",
-      longProjectName,
-    );
+    expect(option(longProjectName)).toHaveAttribute("title", longProjectName);
     expect(screen.queryByText("Project 42")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Next project page" }),
-    ).not.toBeInTheDocument();
+    // The list reveals more rows as it is scrolled; it never paginates. Asked as "no
+    // control offers a page", because the previous form named one exact string,
+    // "Next project page", that no component in this repository has ever rendered --
+    // so it returned null whatever the picker did, and cost 205 ms to do it.
+    expect(buttonNames().filter((name) => /page|next|load more/i.test(name))).toEqual([]);
 
     fireEvent.change(screen.getByPlaceholderText("Search projects..."), {
       target: { value: "Project 45" },
@@ -666,9 +691,7 @@ describe("ProjectSelector", () => {
     expect(screen.queryByText("Project 21")).not.toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText("Search projects...");
-    const clearButton = screen.getByRole("button", {
-      name: "Clear project search",
-    });
+    const clearButton = screen.getByLabelText("Clear project search");
     expect(clearButton).toHaveClass("cursor-pointer");
     expect(clearButton.firstElementChild).toHaveClass(
       "rounded-full",
@@ -677,13 +700,10 @@ describe("ProjectSelector", () => {
     fireEvent.click(clearButton);
     expect(searchInput).toHaveValue("");
     expect(searchInput).toHaveFocus();
-    expect(
-      screen.getByRole("option", { name: /Project 02/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Clear project search" }),
-    ).not.toBeInTheDocument();
-  }, 30_000);
+    readOptions();
+    expect(option("Project 02")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Clear project search")).not.toBeInTheDocument();
+  });
 
   it("does not add search chrome to a short project list", async () => {
     renderSelector();
@@ -741,14 +761,15 @@ describe("ProjectSelector", () => {
     expect((await screen.findAllByRole("option"))[1]).toHaveTextContent(
       "Project 02",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Pin Project 20" }));
+    // By label: both controls carry these strings as their own aria-label, and asking
+    // by role and name recomputes the accessible name of all fifty buttons this
+    // 25-project list renders. Same reason as the helpers at the top of the file.
+    fireEvent.click(screen.getByLabelText("Pin Project 20"));
 
     await waitFor(() =>
       expect(screen.getAllByRole("option")[1]).toHaveTextContent("Project 20"),
     );
-    const unpinButton = screen.getByRole("button", {
-      name: "Unpin Project 20",
-    });
+    const unpinButton = screen.getByLabelText("Unpin Project 20");
     expect(unpinButton).toHaveClass("text-primary");
     expect(unpinButton).toHaveClass("w-11", "md:w-8");
     expect(unpinButton.closest('[role="option"]')).toHaveClass("pr-0");

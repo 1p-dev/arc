@@ -8,6 +8,7 @@ import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
 import { RollingNumber } from "@/components/system-resources/RollingNumber";
 import type { ResourceSnapshot } from "@/monitors/system-resources";
+import { accessibleText } from "./accessible-name";
 
 function resourceSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
   return {
@@ -171,7 +172,7 @@ describe("SystemResourcesChip", () => {
 
   it("renders memory amount and memory percentage inside the compact button", async () => {
     const gateway = new MockGatewayClient();
-    const { getByText, getByLabelText, getByRole, queryByText } = renderChip(gateway);
+    const { getByText, getByLabelText, getByRole, getAllByRole, queryByText } = renderChip(gateway);
 
     // 760,000,000 bytes -> "725M"; memory fraction 0.38 -> "38%".
     await waitFor(() => expect(getByText("725M")).toBeTruthy());
@@ -221,52 +222,56 @@ describe("SystemResourcesChip", () => {
     expect(getByText(/3 tabs · 6 processes/)).toBeTruthy();
     expect(getByText("512.0 MB protected")).toBeTruthy();
 
+    // Every row the panel offers, read off ONE role sweep and asserted as data. Twelve
+    // separate `getByRole(..., { name })` calls cost 1.35 s here (see accessibleText);
+    // this also pins that there are eleven rows and no twelfth, which nine separate
+    // href assertions never did.
+    const linkRows = () =>
+      getAllByRole("link").map(
+        (el) => [accessibleText(el), el.getAttribute("href")] as const,
+      );
+    const linkNamed = (name: string) => {
+      const hits = getAllByRole("link").filter((el) => accessibleText(el) === name);
+      expect(hits, `links named "${name}"`).toHaveLength(1);
+      return hits[0];
+    };
+
+    expect(linkRows()).toEqual([
+      ["Resources", "/admin/resources"],
+      ["Memory 724.8 MB / 1.86 GB · 38%", "/admin/resources#memory"],
+      ["CPU 12% 2 cores", "/admin/resources#cpu"],
+      ["Disk 42% used · 10.80 GB free", "/admin/resources#disk"],
+      [
+        "Managed browsers 3 tabs · 6 processes · 400.5 MB private",
+        "/admin/resources#browser-processes",
+      ],
+      [
+        "Commands 2 active · 1 queued 512.0 MB protected",
+        "/manage/active-agents/by-project?scope=all",
+      ],
+      ["Agents running 4", "/manage/active-agents/by-project?scope=all"],
+      ["Jobs 3 active", "/jobs/view/active?scope=all"],
+      ["Scheduled tasks 7 enabled", "/cron?scope=all"],
+      ["Top processes chrome 51 171.7 MB", "/admin/resources#top-processes"],
+      ["Open Resources page →", "/admin/resources"],
+    ]);
+
+    // One query through the real accessible-name algorithm, so the table above cannot
+    // quietly drift from the name a screen reader would compute.
     expect(getByRole("link", { name: /Memory 724\.8 MB \/ 1\.86 GB/ })).toHaveAttribute(
       "href",
       "/admin/resources#memory",
     );
-    expect(getByRole("link", { name: /CPU 12%/ })).toHaveAttribute(
-      "href",
-      "/admin/resources#cpu",
-    );
-    expect(getByRole("link", { name: /Disk 42% used/ })).toHaveAttribute(
-      "href",
-      "/admin/resources#disk",
-    );
-    expect(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ })).toHaveAttribute(
-      "href",
-      "/admin/resources#browser-processes",
-    );
-    expect(getByRole("link", { name: /Commands 2 active/ })).toHaveAttribute(
-      "href",
-      "/manage/active-agents/by-project?scope=all",
-    );
-    expect(getByRole("link", { name: /Agents running 4/ })).toHaveAttribute(
-      "href",
-      "/manage/active-agents/by-project?scope=all",
-    );
-    expect(getByRole("link", { name: /Jobs 3 active/ })).toHaveAttribute(
-      "href",
-      "/jobs/view/active?scope=all",
-    );
-    expect(getByRole("link", { name: /Scheduled tasks 7 enabled/ })).toHaveAttribute(
-      "href",
-      "/cron?scope=all",
-    );
-    expect(getByRole("link", { name: /Top processes chrome 51 171\.7 MB/ })).toHaveAttribute(
-      "href",
-      "/admin/resources#top-processes",
-    );
 
-    fireEvent.click(getByRole("link", { name: /Jobs 3 active/ }));
+    fireEvent.click(linkNamed("Jobs 3 active"));
     expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
 
     fireEvent.click(resourceButton);
-    fireEvent.click(getByRole("link", { name: /Scheduled tasks 7 enabled/ }));
+    fireEvent.click(linkNamed("Scheduled tasks 7 enabled"));
     expect(getByLabelText("Current route").textContent).toBe("/cron?scope=all");
 
     fireEvent.click(resourceButton);
-    fireEvent.click(getByRole("link", { name: /Managed browsers 3 tabs · 6 processes/ }));
+    fireEvent.click(linkNamed("Managed browsers 3 tabs · 6 processes · 400.5 MB private"));
     expect(getByLabelText("Current route").textContent).toBe(
       "/admin/resources#browser-processes",
     );
