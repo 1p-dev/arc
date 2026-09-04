@@ -934,6 +934,9 @@ describe("easy.db schema", () => {
       "endpoint_url",
       "fold_project_id",
       "is_manual",
+      "availability",
+      "availability_checked_at",
+      "availability_reason",
     ]);
 
     const linkColumns = db.prepare("PRAGMA table_info(project_fold_sources)").all() as Array<{
