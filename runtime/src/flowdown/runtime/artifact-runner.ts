@@ -16,7 +16,7 @@ import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/typ
 import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
 import type { FlowRun, FlowRunStatus } from "../lib/types.js";
-import { appendRuntimeEvent, applyTransition, createRun, getRun, newId } from "../store/runs.js";
+import { appendRuntimeEvent, applyTransition, createRun, FlowRunNotFoundError, getRun, newId } from "../store/runs.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
 import {
@@ -2648,13 +2648,37 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   };
 }
 
+/**
+ * Record a chunk of the artifact child's output against its run.
+ *
+ * This runs from the child's `stdout`/`stderr` `data` handler, which is the
+ * top of its own call stack: nothing above it can catch, so a throw here is an
+ * uncaught exception that takes the whole process down. `appendRuntimeEvent`
+ * throws `flow run not found` for a run the store no longer has, and a child
+ * outlives its run row easily -- it is killed asynchronously and its pipes
+ * flush afterwards, so any teardown that drops the row (a stop, a purge, a
+ * store that was closed and repointed) lands in that window. Release
+ * 33892370199 caught two of them from `platform-tests` and reported them as
+ * unhandled errors on a run that was otherwise green.
+ *
+ * Output for a run that is gone has nowhere to be written, so drop the rest of
+ * the chunk and stop: it is the only honest outcome, and it is not worth a
+ * process. Every other failure still propagates.
+ */
 function appendOutput(runId: string, kind: "artifact_stdout" | "artifact_stderr", chunk: Buffer): void {
   const text = chunk.toString("utf8");
   for (let i = 0; i < text.length; i += MAX_OUTPUT_CHUNK) {
-    appendRuntimeEvent(runId, kind, {
-      text: text.slice(i, i + MAX_OUTPUT_CHUNK),
-      truncated: false,
-    });
+    try {
+      appendRuntimeEvent(runId, kind, {
+        text: text.slice(i, i + MAX_OUTPUT_CHUNK),
+        truncated: false,
+      });
+    } catch (err) {
+      if (err instanceof FlowRunNotFoundError) {
+        return;
+      }
+      throw err;
+    }
   }
 }
 

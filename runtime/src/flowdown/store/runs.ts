@@ -890,6 +890,25 @@ export function appendEvent(
 }
 
 /**
+ * The run this append was for is not in the store.
+ *
+ * Named because one caller has to tell it apart from a real failure: the
+ * artifact runner appends the child's output from a stream `data` handler,
+ * where a throw is an uncaught exception, and a child outlives its run row
+ * whenever the row goes while its pipes are still flushing. The message is
+ * unchanged, so anything reading the text still reads the same sentence.
+ */
+export class FlowRunNotFoundError extends Error {
+  readonly runId: string;
+
+  constructor(runId: string) {
+    super(`flow run not found: ${runId}`);
+    this.name = "FlowRunNotFoundError";
+    this.runId = runId;
+  }
+}
+
+/**
  * Append a runtime-visible event and publish the coarse run update event that
  * the UI already listens for. This is for compiled-artifact runtime calls
  * such as log/status/progress that do not otherwise mutate the run snapshot.
@@ -902,7 +921,7 @@ export function appendRuntimeEvent(
 ): FlowEvent {
   const run = getRun(runId);
   if (!run) {
-    throw new Error(`flow run not found: ${runId}`);
+    throw new FlowRunNotFoundError(runId);
   }
   const event = appendEvent(runId, kind, {
     parentRunId: run.parentRunId,

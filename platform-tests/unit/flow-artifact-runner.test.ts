@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { subscribeDomainEvents } from "../../runtime/src/infra/domain-events/bus.js";
 import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
@@ -1111,13 +1112,175 @@ describe("flow artifact runner", () => {
     const events = listEvents({ runId });
     expect(events.map((event) => event.kind)).toContain("artifact_stop_requested");
   });
+
+  /**
+   * A child outlives its run row, and its pipes keep flushing.
+   *
+   * The artifact runner appends the child's stdout from a stream `data`
+   * handler, which is the top of its own call stack: nothing above it can
+   * catch. `appendRuntimeEvent` throws for a run the store no longer has, and
+   * in the runtime that lands in `installUncaughtExceptionHandler`, which does
+   * not classify it and calls `process.exit(1)` -- the gateway goes down over
+   * one late line of artifact output. Release 33892370199 caught two of these
+   * from this very file (the suite's own `afterEach` repoints the store while
+   * a stopped child is still draining) and reported them as unhandled errors.
+   *
+   * The gate file makes the second write happen strictly after the store has
+   * moved, so the case drives the real window rather than waiting for it.
+   */
+  it("drops artifact output whose run has gone instead of throwing out of the stream handler", async () => {
+    const gatePath = nodePath.join(tmpDir, "second-write.gate");
+    const donePath = nodePath.join(tmpDir, "second-write.done");
+    const scriptPath = nodePath.join(tmpDir, "late-output.cjs");
+    nodeFs.writeFileSync(
+      scriptPath,
+      [
+        "const fs = require('node:fs');",
+        `const gate = ${JSON.stringify(gatePath)};`,
+        `const done = ${JSON.stringify(donePath)};`,
+        "console.log('first-chunk');",
+        "const timer = setInterval(() => {",
+        "  if (!fs.existsSync(gate)) return;",
+        "  clearInterval(timer);",
+        "  console.log('second-chunk');",
+        "  fs.writeFileSync(done, 'ok');",
+        "  process.exit(0);",
+        "}, 10);",
+      ].join("\n"),
+    );
+
+    const api = makeApi();
+    const started = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "artifact-late-output-test",
+      artifact: { command: process.execPath, args: [scriptPath], cwd: tmpDir },
+    });
+    expect(started.ok).toBe(true);
+    const runId = started.payload.run.id;
+
+    // The first chunk proves the child is up and its stdout is wired through
+    // the runner, so the second one exercises the same handler.
+    await waitFor(
+      () => listEvents({ runId }).some((event) => event.kind === "artifact_stdout"),
+      60_000,
+      "the artifact's first stdout chunk",
+    );
+
+    // Exactly what this suite's afterEach does to a run that is still going.
+    closeDb();
+    const movedDb = nodePath.join(tmpDir, "moved.db");
+    setDbPathForTests(movedDb);
+    // The store is genuinely empty for this run now, whichever way it says so.
+    expect(getRun(runId) ?? null).toBeNull();
+
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown) => uncaught.push(error);
+    process.on("uncaughtException", onUncaught);
+    try {
+      nodeFs.writeFileSync(gatePath, "go");
+      await waitFor(() => nodeFs.existsSync(donePath), 60_000, "the child's second write");
+      // The write landed; give its pipe the turns it needs to deliver. This is
+      // a drain, not the decision: at parent the throw arrives in the first one.
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (uncaught.length > 0) break;
+      }
+      expect(uncaught.map((error) => (error instanceof Error ? error.message : String(error)))).toEqual([]);
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+
+    // Positive control on the SAME fixture: with the run still in the store,
+    // that second chunk is recorded, so the assertion above is about the guard
+    // and not about a chunk that never arrives.
+    closeDb();
+    setDbPathForTests(tmpDb);
+    const controlGate = nodePath.join(tmpDir, "control.gate");
+    const controlDone = nodePath.join(tmpDir, "control.done");
+    const controlScript = nodePath.join(tmpDir, "late-output-control.cjs");
+    nodeFs.writeFileSync(
+      controlScript,
+      nodeFs
+        .readFileSync(scriptPath, "utf8")
+        .replace(JSON.stringify(gatePath), JSON.stringify(controlGate))
+        .replace(JSON.stringify(donePath), JSON.stringify(controlDone)),
+    );
+    const controlStarted = await api.call("flow.runs.start", {
+      workspaceId: "ws_test",
+      flowName: "artifact-late-output-control",
+      artifact: { command: process.execPath, args: [controlScript], cwd: tmpDir },
+    });
+    expect(controlStarted.ok).toBe(true);
+    const controlRunId = controlStarted.payload.run.id;
+    await waitFor(
+      () => listEvents({ runId: controlRunId }).some((event) => event.kind === "artifact_stdout"),
+      60_000,
+      "the control artifact's first stdout chunk",
+    );
+    nodeFs.writeFileSync(controlGate, "go");
+    await waitFor(() => getRun(controlRunId)?.status === "completed", 60_000, "the control run to complete");
+    const controlOutput = listEvents({ runId: controlRunId })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => String(payloadOf(event).text ?? ""))
+      .join("");
+    expect(controlOutput).toContain("second-chunk");
+  });
 });
 
-async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * Wait on the store's own signal, not on a clock.
+ *
+ * Every predicate here is settled by a run transition, and `applyTransition`
+ * publishes `flow.run.updated` (or `flow.run.cancelled`) after each one, so the
+ * decision can be the event rather than the next poll tick. That matters
+ * because these runs spawn real processes: the case that spawns TWO cold node
+ * starts (the artifact, then the flowdown CLI it launches itself) took longer
+ * than the old 2000ms ceiling on a contended 4-vCPU runner and failed release
+ * 33892370199 with a bare "timed out waiting for condition", while the run
+ * underneath was healthy.
+ *
+ * The slow poll stays as a fallback for the one predicate the bus does not
+ * drive (the fake api's subagent-run counter), and the ceiling stays as a hang
+ * detector rather than a race: it is long enough that only a genuinely stuck
+ * run reaches it, and it says what it was still waiting on when it does.
+ */
+async function waitFor(predicate: () => boolean, timeoutMs = 60_000, label = "condition"): Promise<void> {
+  if (predicate()) return;
+  let unsubscribe: (() => void) | undefined;
+  let poll: NodeJS.Timeout | undefined;
+  let deadline: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const settled = () => {
+        let ok = false;
+        try {
+          ok = predicate();
+        } catch (err) {
+          reject(err);
+          return true;
+        }
+        if (ok) resolve();
+        return ok;
+      };
+      unsubscribe = subscribeDomainEvents(() => {
+        settled();
+      });
+      // Neither timer is unref'd. Both are cleared in the finally below, and an
+      // unref'd pair would leave this wait depending on some unrelated handle
+      // to keep the loop alive -- a promise nothing can settle rather than a
+      // named timeout.
+      poll = setInterval(() => {
+        settled();
+      }, 50);
+      deadline = setTimeout(() => {
+        reject(new Error(`timed out waiting for ${label} after ${timeoutMs}ms`));
+      }, timeoutMs);
+      // The transition can land between the first check and the subscribe.
+      settled();
+    });
+  } finally {
+    unsubscribe?.();
+    if (poll) clearInterval(poll);
+    if (deadline) clearTimeout(deadline);
   }
-  throw new Error("timed out waiting for condition");
 }
