@@ -56,11 +56,15 @@ describe("nostr outbound cfg threading", () => {
     };
     mocks.startNostrBus.mockResolvedValueOnce(bus as any);
 
-    const cleanup = (await nostrPlugin.gateway!.startAccount!(
-      createStartAccountContext({
-        account: buildResolvedNostrAccount(),
-      }),
-    )) as { stop: () => void };
+    const controller = new AbortController();
+    const ctx = createStartAccountContext({
+      account: buildResolvedNostrAccount(),
+      abortSignal: controller.signal,
+    });
+    const started = nostrPlugin.gateway!.startAccount!(ctx);
+    await vi.waitFor(() =>
+      expect(ctx.log?.info).toHaveBeenCalledWith(expect.stringContaining("Nostr provider started")),
+    );
 
     const cfg = createCfg();
     await nostrPlugin.outbound!.sendText!({
@@ -79,6 +83,7 @@ describe("nostr outbound cfg threading", () => {
     expect(mocks.normalizePubkey).toHaveBeenCalledWith("NPUB123");
     expect(sendDm).toHaveBeenCalledWith("normalized-npub123", "converted:|a|b|");
 
-    cleanup.stop();
+    controller.abort();
+    await started;
   });
 });

@@ -604,9 +604,12 @@ export async function startNostrBus(options: NostrBusOptions): Promise<NostrBusH
     }
   }
 
+  // One filter object, as nostr-tools 2.x declares subscribeMany(relays, filter, params).
+  // An array here reaches the relay as REQ with a list where an object belongs, and
+  // every relay answers "bad req: provided filter is not an object" (mai, 2026-09-04).
   const sub = pool.subscribeMany(
     relays,
-    [{ kinds: [4], "#p": [pk], since }] as unknown as Parameters<typeof pool.subscribeMany>[1],
+    { kinds: [4], "#p": [pk], since },
     {
       onevent: handleEvent,
       oneose: () => {

@@ -10,6 +10,7 @@ const mockState = vi.hoisted(() => ({
     oneose?: () => void;
     onclose?: (reason: string[]) => void;
   } | null,
+  subscription: null as { relays: string[]; filter: unknown } | null,
   verifyEvent: vi.fn(() => true),
   decrypt: vi.fn(() => "plaintext"),
   publishProfile: vi.fn(async () => ({
@@ -23,8 +24,8 @@ const mockState = vi.hoisted(() => ({
 vi.mock("nostr-tools", () => {
   class MockSimplePool {
     subscribeMany(
-      _relays: string[],
-      _filters: unknown,
+      relays: string[],
+      filter: unknown,
       handlers: {
         onevent: (event: Record<string, unknown>) => void | Promise<void>;
         oneose?: () => void;
@@ -32,6 +33,7 @@ vi.mock("nostr-tools", () => {
       },
     ) {
       mockState.handlers = handlers;
+      mockState.subscription = { relays, filter };
       return {
         close: vi.fn(),
       };
@@ -99,6 +101,22 @@ describe("startNostrBus inbound guards", () => {
 
   afterEach(() => {
     mockState.handlers = null;
+  });
+
+  it("subscribes with one filter object, the shape nostr-tools 2 sends as REQ", async () => {
+    // An array here reaches the relay as a list where an object belongs and every
+    // relay answers "bad req: provided filter is not an object" (mai, 2026-09-04).
+    await startNostrBus({
+      privateKey: TEST_HEX_PRIVATE_KEY,
+      onMessage: vi.fn(async () => {}),
+      authorizeSender: vi.fn(async () => "allow" as const),
+      onMetric: () => {},
+    });
+
+    const filter = mockState.subscription?.filter as Record<string, unknown> | undefined;
+    expect(Array.isArray(filter)).toBe(false);
+    expect(filter).toMatchObject({ kinds: [4], "#p": [BOT_PUBKEY] });
+    expect(typeof filter?.since).toBe("number");
   });
 
   it("checks sender authorization before verify/decrypt", async () => {
