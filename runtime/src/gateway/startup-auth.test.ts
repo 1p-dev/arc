@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import { ConfigWriteConflictError, type EasyConfig } from "../config/config.js";
 import { expectGeneratedTokenPersistedToGatewayAuth } from "../test-utils/auth-token-assertions.js";
 
 const mocks = vi.hoisted(() => ({
   writeConfigFile: vi.fn(async (_cfg: EasyConfig) => {}),
+  scheduleGatewayAuthPersistRetry: vi.fn(),
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => {
@@ -11,6 +12,18 @@ vi.mock("../config/config.js", async (importOriginal) => {
   return {
     ...actual,
     writeConfigFile: mocks.writeConfigFile,
+  };
+});
+
+// The retry itself is pinned in startup-auth-persist.test.ts, against the real
+// config transaction. What belongs here is the hand-off: a boot that cannot
+// save its credential must carry on and leave the save scheduled, never reach
+// a real write path from a unit test.
+vi.mock("./startup-auth-persist.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./startup-auth-persist.js")>();
+  return {
+    ...actual,
+    scheduleGatewayAuthPersistRetry: mocks.scheduleGatewayAuthPersistRetry,
   };
 });
 
@@ -35,7 +48,9 @@ describe("ensureGatewayStartupAuth", () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    mocks.writeConfigFile.mockClear();
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockImplementation(async (_cfg: EasyConfig) => {});
+    mocks.scheduleGatewayAuthPersistRetry.mockClear();
     vi.resetModules();
     ({ assertHooksTokenSeparateFromGatewayAuth, ensureGatewayStartupAuth } = await import("./startup-auth.js"));
   });
@@ -100,8 +115,12 @@ describe("ensureGatewayStartupAuth", () => {
 
     expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
     expect(result.persistedGeneratedToken).toBe(true);
+    expect(result.deferredAuthPersist).toBe(false);
     expect(result.auth.mode).toBe("token");
     expect(mocks.writeConfigFile).toHaveBeenCalledTimes(1);
+    // The control for the recovery cases below: a write that lands leaves
+    // nothing scheduled, so this path is byte-for-byte what it always was.
+    expect(mocks.scheduleGatewayAuthPersistRetry).not.toHaveBeenCalled();
     expectGeneratedTokenPersistedToGatewayAuth({
       generatedToken: result.generatedToken,
       authToken: result.auth.token,
@@ -368,6 +387,109 @@ describe("ensureGatewayStartupAuth", () => {
     expect(warn).toHaveBeenCalledWith(
       "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
+  });
+
+  /**
+   * #698. The startup-auth persist is a compare-and-swap against the boot
+   * read, so any other writer in the same boot -- the container reconcile,
+   * plugin auto-enable, an operator's `config set` -- makes it throw
+   * `ConfigWriteConflictError`. Nothing caught it, so the throw travelled
+   * `prepareGatewayStartupConfig` (server.impl.ts:360) out of
+   * `startOwnedGatewayServer` (:801) and the gateway did not start at all,
+   * over a write it could simply have retried.
+   */
+  it("keeps booting on the generated token when the persist loses its race", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.writeConfigFile.mockRejectedValueOnce(
+      new ConfigWriteConflictError("Config changed during write acquisition; reload the config and retry."),
+    );
+
+    const result = await ensureGatewayStartupAuth({
+      cfg: {},
+      env: {} as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(result.auth.mode).toBe("token");
+    expect(result.auth.token).toBe(result.generatedToken);
+    expect(result.persistedGeneratedToken).toBe(false);
+    expect(result.deferredAuthPersist).toBe(true);
+
+    const recovery = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.startsWith("[gateway] gateway-auth startup persist failed"));
+    expect(recovery).toHaveLength(1);
+    expect(recovery[0]).toContain("a replacement token was generated");
+    expect(recovery[0]).toContain("Config changed during write acquisition");
+    expect(recovery[0]).toContain("retried after boot");
+
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledTimes(1);
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith({
+      token: result.generatedToken,
+      clearPassword: false,
+      disableTailscaleFunnel: false,
+    });
+  });
+
+  it("keeps booting when the persist fails for any other reason", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.writeConfigFile.mockRejectedValueOnce(new Error("EACCES: permission denied, open openclaw.json"));
+
+    const result = await ensureGatewayStartupAuth({
+      cfg: {},
+      env: {} as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.auth.token).toBe(result.generatedToken);
+    expect(result.deferredAuthPersist).toBe(true);
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain("EACCES");
+  });
+
+  it("keeps booting on the environment token when the recovery persist loses its race", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.writeConfigFile.mockRejectedValueOnce(
+      new ConfigWriteConflictError("Config changed during write acquisition; reload the config and retry."),
+    );
+
+    const result = await ensureGatewayStartupAuth({
+      cfg: {
+        gateway: {
+          auth: {
+            mode: "password",
+            password: { source: "env", provider: "default", id: "MISSING_GW_PASSWORD" },
+          },
+          tailscale: { mode: "funnel" },
+        },
+        secrets: {
+          providers: {
+            default: { source: "env" },
+          },
+        },
+      },
+      env: {
+        EASY_GATEWAY_TOKEN: "existing-protected-token", // secret-scan-ok: synthetic fixture
+      } as NodeJS.ProcessEnv,
+      persist: true,
+    });
+
+    expect(result.auth.mode).toBe("token");
+    expect(result.auth.token).toBe("existing-protected-token");
+    expect(result.deferredAuthPersist).toBe(true);
+    expect(
+      warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith("[gateway] gateway-auth startup persist failed")),
+    ).toHaveLength(1);
+    // The change to save here is the removal of the ref that would not
+    // resolve: the live token came from the environment, not from this config.
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledWith({
+      token: null,
+      clearPassword: true,
+      disableTailscaleFunnel: true,
+    });
   });
 
   it("requires explicit gateway.auth.mode when token and password are both configured", async () => {

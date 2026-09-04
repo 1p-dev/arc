@@ -810,7 +810,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (authBootstrap.generatedToken) {
     if (authBootstrap.persistedGeneratedToken) {
       log.info("Gateway auth token was missing. Generated a new token and saved it to config (gateway.auth.token).");
-    } else {
+    } else if (!authBootstrap.deferredAuthPersist) {
+      // A deferred persist has already warned with the reason its write lost,
+      // and it will save this token after boot, so neither half of this line
+      // holds there (#698).
       log.warn(
         "Gateway auth token was missing. Generated a runtime token for this startup without changing config; restart will generate a different token. Persist one with `openclaw config set gateway.auth.mode token` and `openclaw config set gateway.auth.token <token>`.",
       );
