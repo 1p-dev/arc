@@ -14,17 +14,18 @@ Where the operator moves a coherent project, selected project resources or globa
 
 The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the global UI project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default Project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
 
-Each tab is a route: `/admin/backups/<tab>` (`agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import`, `audit`), with Project Bundle at `/admin/backups`. Link an operator straight to the tab they need.
+Each tab is a route: `/admin/backups/<tab>` (`agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import`, `audit`), with Project Bundle at `/admin/backups`. Link an operator straight to the tab they need.
 
 ## What each tab does
 
-- **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.
+- **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options, and chats are an option that starts off because conversations and their uploads dominate size.
 - **Agents**: pick agents within a project scope. Configuration always travels; private skills, workspace files and secrets are options.
 - **Workspaces**: export workspace records and optionally their working files. Memory Spaces are not workspace exports.
 - **Memory Spaces**: export registered systems with their contracts, settings, access rules and durable content. Their required workspace definitions are added automatically. Fold credentials never travel. A project Knowledge connection to a standalone Fold source is restored only when the target has one unambiguous matching local source.
 - **Flows & Jobs**: choose project flows and jobs. Required workspaces, agents and flow providers are added as dependencies.
 - **Scheduled Tasks**: export durable task definitions without instance delivery accounts or next-run timing state. A task needing a delivery account is restored disabled until reconnected.
 - **Contacts**: export a whole contact list with its contacts and channel addresses. Provider credentials and channel account authentication do not travel.
+- **Chats**: export whole conversations. A chat travels with its transcript, the files uploaded into it, its title, its project and the agent and subagent runs it is linked to. Its channel origin does not: a chat that arrived over a messaging channel restores as a web chat, because provider accounts stay target-owned. A chat that already exists on the target is kept, never overwritten -- to replace one, move it to Trash first and then import.
 - **Skills**: the only global export surface. It contains the shared skill library and the operator's notes on built-in skills, with no project selector.
 - **Import**: upload every archive part, choose a logical subset, map source projects and compatible dependencies, resolve clashes, review the exact server-generated plan, including project links and knowledge-source connections, then apply it.
 - **Audit log**: a record of every export and import. A Details link opens the full entry.

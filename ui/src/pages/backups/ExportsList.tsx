@@ -30,6 +30,7 @@ export type ExportCategory =
   | "projectBundle"
   | "scheduledTasks"
   | "contacts"
+  | "chats"
   | "other";
 
 /** Which tab an export belongs to, inferred from its selection. Skills and
@@ -53,6 +54,7 @@ export function categoryOf(s: Selection): ExportCategory {
   if (s.workspaces) return "workspaces";
   if (s.scheduledTasks) return "scheduledTasks";
   if (s.contactLists) return "contacts";
+  if (s.chats) return "chats";
   return "other";
 }
 

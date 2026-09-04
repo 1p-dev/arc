@@ -4,11 +4,11 @@ import { useTabRoute } from "@/lib/tab-routes";
 
 export type BackupTab =
   | "projects" | "agents" | "skills" | "flowsJobs" | "workspaces"
-  | "memorySpaces" | "scheduledTasks" | "contacts" | "imports" | "audit";
+  | "memorySpaces" | "scheduledTasks" | "contacts" | "chats" | "imports" | "audit";
 
 const BACKUP_TABS: readonly BackupTab[] = [
   "projects", "agents", "skills", "flowsJobs", "workspaces",
-  "memorySpaces", "scheduledTasks", "contacts", "imports", "audit",
+  "memorySpaces", "scheduledTasks", "contacts", "chats", "imports", "audit",
 ];
 
 /** One line per tab, saying what that export actually contains. The page used
@@ -22,6 +22,7 @@ const BACKUP_TAB_DESCRIPTIONS: Partial<Record<BackupTab, string>> = {
   memorySpaces: "What your agents remember, and the settings that shape how they file it.",
   scheduledTasks: "Work that runs on a timetable, with its schedule intact.",
   contacts: "Your address book: people, their channels and the lists they belong to.",
+  chats: "Your conversations, with the files uploaded into them. A chat brought in here keeps its title, its project and everything that was said.",
   imports: "Bring a file back in. You see exactly what it will add or change before anything is written.",
   audit: "What has been exported or imported here, and when.",
 };
@@ -49,6 +50,7 @@ import ImportsPanel from "./backups/ImportsPanel";
 import AuditPanel from "./backups/AuditPanel";
 import ProjectsPanel from "./backups/ProjectsPanel";
 import ScheduledTasksPanel from "./backups/ScheduledTasksPanel";
+import ChatsPanel from "./backups/ChatsPanel";
 import ContactsPanel from "./backups/ContactsPanel";
 
 const BACKUPS_ASSIST_DEF = defineAssist({
@@ -102,6 +104,7 @@ export default function Backups() {
     ["memorySpaces", "Memory Spaces"],
     ["scheduledTasks", "Scheduled Tasks"],
     ["contacts", "Contacts"],
+    ["chats", "Chats"],
     ["imports", "Import"],
     ["audit", "Audit Log"],
   ];
@@ -168,6 +171,9 @@ export default function Backups() {
           </TabsContent>
           <TabsContent value="contacts" className="mt-6">
             <ContactsPanel />
+          </TabsContent>
+          <TabsContent value="chats" className="mt-6">
+            <ChatsPanel />
           </TabsContent>
           <TabsContent value="imports" className="mt-6">
             <ImportsPanel />

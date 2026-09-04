@@ -10,7 +10,14 @@ import {
 import { ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
 import { ProjectScopePicker, scopeKey, useProjectExportScope } from "./ProjectScopePicker";
 
-const BUNDLE_TYPES: Array<{ type: EntityType; key: keyof Selection; label: string }> = [
+const BUNDLE_TYPES: Array<{
+  type: EntityType;
+  key: keyof Selection;
+  label: string;
+  /** Off unless the operator asks: conversations and their uploads dominate size. */
+  optional?: boolean;
+  sub?: string;
+}> = [
   { type: "projectSkill", key: "projectSkills", label: "Project Skills" },
   { type: "agent", key: "agents", label: "Agents" },
   { type: "workspace", key: "workspaces", label: "Workspaces" },
@@ -19,13 +26,20 @@ const BUNDLE_TYPES: Array<{ type: EntityType; key: keyof Selection; label: strin
   { type: "job", key: "jobs", label: "Jobs" },
   { type: "scheduledTask", key: "scheduledTasks", label: "Scheduled Tasks" },
   { type: "contactList", key: "contactLists", label: "Contact lists" },
+  {
+    type: "chat",
+    key: "chats",
+    label: "Chats",
+    optional: true,
+    sub: "conversations with their uploads; can be large",
+  },
 ];
 
 export default function ProjectsPanel() {
   const api = useBackupApi();
   const [scope, setScope] = useProjectExportScope();
   const [enabled, setEnabled] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(BUNDLE_TYPES.map(({ key }) => [key, true])),
+    Object.fromEntries(BUNDLE_TYPES.map(({ key, optional }) => [key, !optional])),
   );
   const [workspaceFiles, setWorkspaceFiles] = useState(false);
   const [agentSkills, setAgentSkills] = useState(false);
@@ -85,8 +99,12 @@ export default function ProjectsPanel() {
             <Part
               key={item.key}
               label={item.label}
-              sub={counts ? `${counts[item.key] ?? 0} in scope` : "counting…"}
-              checked={enabled[item.key] !== false}
+              sub={
+                counts
+                  ? `${counts[item.key] ?? 0} in scope${item.sub ? ` — ${item.sub}` : ""}`
+                  : "counting…"
+              }
+              checked={enabled[item.key] === true}
               onChange={(checked) => setEnabled((current) => ({ ...current, [item.key]: checked }))}
             />
           ))}
@@ -110,12 +128,6 @@ export default function ProjectsPanel() {
             sub="skills stored in each agent workspace"
             checked={agentSkills}
             onChange={setAgentSkills}
-          />
-          <Part
-            label="Chat history"
-            sub="not available until the session-store restore API is ready"
-            checked={false}
-            disabled
           />
           <Part
             label="Secrets"

@@ -49,7 +49,7 @@ An entity that packs to nothing is skipped whatever the flags say, and the Proje
 | `includeAgentSkills` | off | Adds each agent's private skills, without the rest of its tree. |
 | `includeSecrets` | off | Writes credentials and API keys into the archive in plain text. The UI marks it dangerous. |
 
-`includeDependencies` is always true from the page, and Memory Space content always travels with a selected Memory Space. Chat history is shown but cannot be ticked: `chat` has no packer in the registry, and the label says it stays unavailable until the session-store restore path exists.
+`includeDependencies` is always true from the page, and Memory Space content always travels with a selected Memory Space. Chats are a real choice, off by default because conversations and their uploads dominate archive size.
 
 With `includeSecrets` off, `isSecretPath` (`runtime/src/backup/pack-files.ts`) filters whole files by name (`.env*`, `credentials`, `*.pem`, `*.key`, `id_rsa`, `.npmrc`, `.netrc` and similar), and `redactSecrets` (`runtime/src/backup/redact.ts`) replaces the value of any secret-named key inside structured payloads with the sentinel `__REDACTED__`. On import `restoreRedacted` puts the live target value back or drops the key, so a merge never overwrites a working credential with a placeholder.
 
@@ -60,7 +60,7 @@ With `includeSecrets` off, `isSecretPath` (`runtime/src/backup/pack-files.ts`) f
 | Provider accounts and API credentials | Filtered or redacted unless the operator opts into secrets. |
 | Channel and delivery account authorisation | Delivery account ids are stripped and a task needing one is restored disabled; contact channel rows travel with `account` set to null. |
 | Knowledge source tokens | A Memory Space's Fold binding is packed as intent only and restored disconnected. |
-| Chat history | No packer exists yet. |
+| Chat routing and channel origin | A chat's transcript, uploads, title, model and thinking level travel; its channel account, delivery context, auth profile and coding-harness session identity do not, so a channel chat restores as a web chat. |
 | Bundled system skills | Only the operator's `NOTES.md` refinements travel, as `skill` or legacy `systemNote` entities. |
 | Flow run history and approval | A flow exports authored source plus the latest successful build; a flow provider is restored in `draft` state with `approvedAt` and `approvedBy` cleared, so trigger code is re-approved on the target. |
 | Memory Space transient state | Trash, caches, `.fold`, `indexes`, `scan-state.json` and `index.sqlite`. Contracts, settings and durable content travel. |
