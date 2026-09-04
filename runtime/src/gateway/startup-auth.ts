@@ -7,6 +7,7 @@ import { assertExplicitGatewayAuthModeWhenBothConfigured } from "./auth-mode-pol
 import { resolveGatewayAuth, type ResolvedGatewayAuth } from "./auth.js";
 import { hasGatewayPasswordEnvCandidate, hasGatewayTokenEnvCandidate, readGatewayTokenEnv } from "./credentials.js";
 import { resolveRequiredConfiguredSecretRefInputString } from "./resolve-configured-secret-input-string.js";
+import { type GatewayAuthPersistIntent, scheduleGatewayAuthPersistRetry } from "./startup-auth-persist.js";
 
 export function mergeGatewayAuthConfig(base?: GatewayAuthConfig, override?: GatewayAuthConfig): GatewayAuthConfig {
   const merged: GatewayAuthConfig = { ...base };
@@ -212,6 +213,38 @@ async function resolveGatewayPasswordSecretRef(
   });
 }
 
+/**
+ * Persist a startup-auth change without letting the write end the boot (#698).
+ *
+ * The write is a compare-and-swap against the boot read, so a config another
+ * boot step touched in between makes it throw `ConfigWriteConflictError`, and
+ * a gateway that dies there is worse off than one running on the credential it
+ * already holds. Same shape as the control-UI origins seeder next door: warn,
+ * carry on with the in-memory value. The retry is what this adds, because the
+ * credential, unlike a seeded origin, is how anyone reaches the gateway.
+ *
+ * Returns whether the write landed. A false return means the retry was
+ * scheduled, never that the change was dropped.
+ */
+async function persistGatewayStartupAuth(params: {
+  cfg: EasyConfig;
+  writeOptions?: ConfigWriteOptions;
+  intent: GatewayAuthPersistIntent;
+  subject: string;
+}): Promise<boolean> {
+  try {
+    await writeConfigFile(params.cfg, params.writeOptions);
+    return true;
+  } catch (err) {
+    console.warn(
+      `[gateway] gateway-auth startup persist failed (${params.subject}): ${err instanceof Error ? err.message : String(err)}. ` +
+        "The gateway is starting on the credential it holds in memory, and the persist will be retried after boot.",
+    );
+    scheduleGatewayAuthPersistRetry(params.intent);
+    return false;
+  }
+}
+
 export async function ensureGatewayStartupAuth(params: {
   cfg: EasyConfig;
   env?: NodeJS.ProcessEnv;
@@ -231,6 +264,12 @@ export async function ensureGatewayStartupAuth(params: {
   auth: ReturnType<typeof resolveGatewayAuth>;
   generatedToken?: string;
   persistedGeneratedToken: boolean;
+  /**
+   * A persist that was requested, failed, and is now scheduled for a retry off
+   * the boot path. The credential in `auth` is live either way; this says the
+   * config does not carry it yet.
+   */
+  deferredAuthPersist: boolean;
   tailscaleOverride?: GatewayTailscaleConfig;
 }> {
   assertExplicitGatewayAuthModeWhenBothConfigured(params.cfg);
@@ -299,6 +338,7 @@ export async function ensureGatewayStartupAuth(params: {
     tailscaleOverride,
   });
   if (resolved.mode !== "token" || (resolved.token?.trim().length ?? 0) > 0) {
+    let deferredAuthPersist = false;
     if (
       unavailableGatewayAuthRef &&
       resolved.mode === "token" &&
@@ -306,10 +346,21 @@ export async function ensureGatewayStartupAuth(params: {
       persistRequested &&
       !params.authOverride
     ) {
-      await writeConfigFile(cfg, params.writeOptions);
+      deferredAuthPersist = !(await persistGatewayStartupAuth({
+        cfg,
+        writeOptions: params.writeOptions,
+        // The token here came from the environment, not from this config, so
+        // the change to save is the removal of the ref that would not resolve.
+        intent: {
+          token: null,
+          clearPassword: true,
+          disableTailscaleFunnel,
+        },
+        subject: "the unresolvable gateway-auth ref was replaced",
+      }));
     }
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
-    return { cfg, auth: resolved, persistedGeneratedToken: false, tailscaleOverride };
+    return { cfg, auth: resolved, persistedGeneratedToken: false, deferredAuthPersist, tailscaleOverride };
   }
 
   const generatedToken = crypto.randomBytes(24).toString("hex");
@@ -328,8 +379,20 @@ export async function ensureGatewayStartupAuth(params: {
     persistRequested,
     resolvedAuth: resolved,
   });
+  let persistedGeneratedToken = false;
+  let deferredAuthPersist = false;
   if (persist) {
-    await writeConfigFile(nextCfg, params.writeOptions);
+    persistedGeneratedToken = await persistGatewayStartupAuth({
+      cfg: nextCfg,
+      writeOptions: params.writeOptions,
+      intent: {
+        token: generatedToken,
+        clearPassword: unavailableGatewayAuthRef,
+        disableTailscaleFunnel,
+      },
+      subject: "a replacement token was generated",
+    });
+    deferredAuthPersist = !persistedGeneratedToken;
   }
 
   const nextAuth = resolveGatewayAuthFromConfig({
@@ -343,7 +406,8 @@ export async function ensureGatewayStartupAuth(params: {
     cfg: nextCfg,
     auth: nextAuth,
     generatedToken,
-    persistedGeneratedToken: persist,
+    persistedGeneratedToken,
+    deferredAuthPersist,
     tailscaleOverride,
   };
 }

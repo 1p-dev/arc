@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EasyConfig } from "../config/config.js";
+import { ConfigWriteConflictError, type EasyConfig } from "../config/config.js";
 import { expectGeneratedTokenPersistedToGatewayAuth } from "../test-utils/auth-token-assertions.js";
 
 const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn<() => EasyConfig>(),
   writeConfigFile: vi.fn(async (_cfg: EasyConfig) => {}),
+  scheduleGatewayAuthPersistRetry: vi.fn(),
 }));
 
 vi.mock("../config/config.js", async (importOriginal) => {
@@ -13,6 +14,18 @@ vi.mock("../config/config.js", async (importOriginal) => {
     ...actual,
     loadConfig: mocks.loadConfig,
     writeConfigFile: mocks.writeConfigFile,
+  };
+});
+
+// This is the reload-time caller of ensureGatewayStartupAuth: a `browser`
+// config change plans `restart-browser-control`, which comes back through
+// here. The retry is pinned in gateway/startup-auth-persist.test.ts; keep the
+// real one out of a unit suite, where it would reach the live config file.
+vi.mock("../gateway/startup-auth-persist.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../gateway/startup-auth-persist.js")>();
+  return {
+    ...actual,
+    scheduleGatewayAuthPersistRetry: mocks.scheduleGatewayAuthPersistRetry,
   };
 });
 
@@ -49,7 +62,11 @@ describe("ensureBrowserControlAuth", () => {
     ({ ensureBrowserControlAuth } = await import("./control-auth.js"));
     vi.restoreAllMocks();
     mocks.loadConfig.mockClear();
-    mocks.writeConfigFile.mockClear();
+    // Reset, not clear: a queued `mockRejectedValueOnce` survives mockClear and
+    // would fire in whichever case ran next.
+    mocks.writeConfigFile.mockReset();
+    mocks.writeConfigFile.mockImplementation(async (_cfg: EasyConfig) => {});
+    mocks.scheduleGatewayAuthPersistRetry.mockClear();
   });
 
   it("returns existing auth and skips writes", async () => {
@@ -163,5 +180,40 @@ describe("ensureBrowserControlAuth", () => {
     expect(warn).toHaveBeenCalledWith(
       "[gateway] configured gateway-auth credential is unavailable; recovering with protected token authentication.",
     );
+    expect(mocks.scheduleGatewayAuthPersistRetry).not.toHaveBeenCalled();
+  });
+
+  it("still returns a protected token when the recovery persist loses its race", async () => {
+    // A reload takes the same path as a boot (#698): the browser control
+    // server is restarted on a `browser` config change, and if the gateway-auth
+    // ref is still unavailable it recovers again. A conflicted write must not
+    // throw out of here either, or a config change restarts the control server
+    // into an exception instead of a working one.
+    const cfg: EasyConfig = {
+      gateway: {
+        auth: {
+          mode: "token",
+          token: { source: "env", provider: "default", id: "MISSING_GW_TOKEN" },
+        },
+      },
+      browser: { enabled: true },
+      secrets: { providers: { default: { source: "env" } } },
+    };
+    mocks.loadConfig.mockReturnValue(cfg);
+    mocks.writeConfigFile.mockRejectedValueOnce(
+      new ConfigWriteConflictError("Config changed during write acquisition; reload the config and retry."),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await ensureBrowserControlAuth({ cfg, env: {} as NodeJS.ProcessEnv });
+
+    expect(result.generatedToken).toMatch(/^[0-9a-f]{48}$/);
+    expect(result.auth.token).toBe(result.generatedToken);
+    expect(mocks.scheduleGatewayAuthPersistRetry).toHaveBeenCalledTimes(1);
+    expect(
+      warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith("[gateway] gateway-auth startup persist failed")),
+    ).toHaveLength(1);
   });
 });

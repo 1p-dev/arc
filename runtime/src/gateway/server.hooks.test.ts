@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
@@ -163,6 +164,12 @@ describe("gateway server hooks", () => {
 
       const resQuery = await postHook(port, "/hooks/wake?token=hook-secret", { text: "Query auth" }, { token: null });
       expect(resQuery.status).toBe(400);
+      // The refusal is where a caller learns the header name: the Easy spelling
+      // leads and the legacy one is named as still accepted (#703).
+      const queryRefusal = await resQuery.text();
+      expect(queryRefusal).toContain(HOOK_TOKEN_HEADER.easy);
+      expect(queryRefusal).toContain(HOOK_TOKEN_HEADER.legacy);
+      expect(queryRefusal.indexOf(HOOK_TOKEN_HEADER.easy)).toBeLessThan(queryRefusal.indexOf(HOOK_TOKEN_HEADER.legacy));
 
       const resBadChannel = await postHook(port, "/hooks/agent", {
         message: "Nope",
