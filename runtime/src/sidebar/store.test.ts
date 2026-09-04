@@ -285,6 +285,32 @@ describe("sidebar chat pages", () => {
     expect(page.nextCursor).toBeNull();
   });
 
+  // The sidebar hides the passthrough agent by session-key fragment rather than
+  // by agent id, because that agent serves both Fold's file summaries and the
+  // operator's own chats and only the second belongs in a list. The allow-list
+  // is the escape hatch, and this is the query the client actually sends: the
+  // client-side mirror lives in ui/src/lib/sidebarSessions.ts.
+  it("releases an operator passthrough chat from the passthrough fragment hide", () => {
+    chat("agent:passthrough:aa:operator-chat", 9, { agentId: "passthrough" });
+    chat("agent:passthrough:openai:fold-summary", 8, { agentId: "passthrough" });
+    chat("agent:passthrough:auto-title:titler", 7, { agentId: "passthrough" });
+    chat("agent:passthrough:blank-catalogue", 6, { agentId: "passthrough" });
+    chat("agent:main:aa:ordinary", 5);
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      excludeAgentIds: [],
+      excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:", "agent:passthrough:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-", "agent:passthrough:aa:"],
+    });
+
+    expect(page.sessions.map((row) => row.sessionKey)).toEqual([
+      "agent:passthrough:aa:operator-chat",
+      "agent:main:aa:ordinary",
+    ]);
+  });
+
   it("walks a 1,000-chat folder without consuming the Recent page", () => {
     const assign: Record<string, string> = {};
     for (let index = 0; index < 1_000; index += 1) {

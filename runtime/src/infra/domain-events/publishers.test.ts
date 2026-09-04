@@ -316,6 +316,32 @@ describe("session_index.updated passthrough suppression", () => {
     emitSessionIndexUpdated("agent:passthrough-audit:main", { action: "message" });
     expect(bus.published).toHaveLength(1);
   });
+
+  // The operator's own passthrough chats are the one caller of that agent a
+  // user can see, so they must drive the sidebar like any other chat. The
+  // suppression exists for the callers a user cannot see, and keying it on the
+  // `aa` scope keeps Fold's bursts silent while the operator's chat is live.
+  it("publishes for the operator's own passthrough chat", () => {
+    emitSessionIndexUpdated("agent:passthrough:aa:614f32bc-40aa", {
+      action: "session_start",
+      agentId: "passthrough",
+    });
+    expect(bus.published).toHaveLength(1);
+    expect(only()).toMatchObject({
+      type: "session_index.updated",
+      entityId: "agent:passthrough:aa:614f32bc-40aa",
+    });
+  });
+
+  it("keeps every other passthrough scope silent", () => {
+    for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
+      emitSessionIndexUpdated(`agent:passthrough:${scope}:run-1`, { action: "message" });
+    }
+    // A scope-less key (`agent:passthrough:<name>`) is not the chat surface:
+    // its tail is a name, so it stays suppressed.
+    emitSessionIndexUpdated("agent:passthrough:blank-catalogue", { action: "message" });
+    expect(bus.published).toEqual([]);
+  });
 });
 
 describe("chat compaction publishers", () => {

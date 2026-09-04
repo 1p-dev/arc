@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { relativeWithin } from "../canon/paths.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/io.js";
@@ -212,6 +213,25 @@ function entryTimestamp(entry: ReaperSessionEntry | undefined): number {
 
 function isPassthroughSessionKey(sessionKey: string): boolean {
   return sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
+}
+
+/**
+ * Whether this sweep may take the key at all.
+ *
+ * The namespace check above is the safety assertion every proof and identity
+ * guard below uses, and it stays exactly as broad as it was. This is the
+ * narrower question the two candidate collectors ask: an `agent:passthrough:aa:`
+ * key is a chat the operator started from the chat UI, it is listed in the
+ * sidebar and it is never expired (operator ruling, 2026-09-04). Everything
+ * else the agent serves -- Fold's file summaries, the auto-titler, provider
+ * probes, the flowdown lint, the flow runtime, and any scope-less key -- expires
+ * on the usual schedule.
+ *
+ * A quarantine an older build already opened is still drained: the transcript
+ * has been moved aside by then and the drain finishes what it started.
+ */
+function isReapableSessionKey(sessionKey: string): boolean {
+  return isPassthroughSessionKey(sessionKey) && !isOperatorPassthroughSessionKey(sessionKey);
 }
 
 /**
@@ -1444,7 +1464,7 @@ export async function reapPassthroughSessionsOnce(
       storeRowsRemaining -= page.scanned;
       let reachedFreshRows = false;
       for (const corrupt of page.corruptRows) {
-        if (!isPassthroughSessionKey(corrupt.sessionKey)) {
+        if (!isReapableSessionKey(corrupt.sessionKey)) {
           continue;
         }
         if (corrupt.updatedAt >= cutoff) {
@@ -1463,7 +1483,7 @@ export async function reapPassthroughSessionsOnce(
         });
       }
       for (const { sessionKey, entry } of rows) {
-        if (!isPassthroughSessionKey(sessionKey)) {
+        if (!isReapableSessionKey(sessionKey)) {
           continue;
         }
         const timestampMs = toEpochMs(entry.updatedAt);
@@ -1511,7 +1531,7 @@ export async function reapPassthroughSessionsOnce(
         }
         if (
           row.agentId !== PASSTHROUGH_AGENT_ID ||
-          !isPassthroughSessionKey(row.sessionKey) ||
+          !isReapableSessionKey(row.sessionKey) ||
           candidates.has(row.sessionKey)
         ) {
           continue;

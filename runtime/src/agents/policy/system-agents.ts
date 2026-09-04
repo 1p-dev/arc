@@ -17,3 +17,40 @@ export function isSystemAgentTag(tag: string): boolean {
 export function isRequiredSystemAgentId(agentId: string): boolean {
   return REQUIRED_SYSTEM_AGENT_IDS.includes(agentId as (typeof REQUIRED_SYSTEM_AGENT_IDS)[number]);
 }
+
+/**
+ * The scope segment the browser chat surface mints, and nothing else does.
+ *
+ * `agent:<id>:<scope>:<rest>` -- the scope says WHAT KIND of run this is, which
+ * is the only thing that separates the passthrough agent's callers from one
+ * another (see the `scope` routing dimension in agents/routing/providers.ts).
+ * The UI mints `aa` for every chat a person starts; Fold's file summaries use
+ * `openai`, the chat auto-titler `auto-title`, provider probes `test`, the
+ * flowdown lint `prepared-task`, the file summariser `summarise-file` and the
+ * flow runtime `flow-runtime`.
+ */
+export const PASSTHROUGH_OPERATOR_SCOPE = "aa";
+
+/**
+ * A passthrough session a person started and can see, as opposed to the
+ * infrastructure that shares the agent.
+ *
+ * The agent id cannot answer this: one agent serves both. Retention and the
+ * session-index feed both key on this predicate so the operator's own chats are
+ * never reaped and always drive the sidebar, while everything else keeps the
+ * behaviour it had (operator ruling, 2026-09-04).
+ *
+ * Exact about case and shape, like `isRequiredSystemAgentId` beside it: a key is
+ * a key, not operator-typed text. A scope-less `agent:passthrough:<name>` has an
+ * id in its tail rather than a scope and stays reapable.
+ */
+export function isOperatorPassthroughSessionKey(sessionKey: string): boolean {
+  const parts = sessionKey.split(":");
+  return (
+    parts.length >= 4 &&
+    parts[0] === "agent" &&
+    parts[1] === PASSTHROUGH_AGENT_ID &&
+    parts[2] === PASSTHROUGH_OPERATOR_SCOPE &&
+    parts[3] !== ""
+  );
+}

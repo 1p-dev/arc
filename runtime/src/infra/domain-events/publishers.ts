@@ -1,4 +1,4 @@
-import { PASSTHROUGH_AGENT_ID } from "../../agents/policy/system-agents.js";
+import { isOperatorPassthroughSessionKey, PASSTHROUGH_AGENT_ID } from "../../agents/policy/system-agents.js";
 import { publishDomainEvent } from "./bus.js";
 import type { DomainEvent } from "./types.js";
 
@@ -6,10 +6,18 @@ import type { DomainEvent } from "./types.js";
  * Sessions owned by the internal passthrough agent. Fold's file summaries run
  * through the runtime's /v1/chat/completions as passthrough, and one reindex
  * burst produced ~70 of them in seven minutes. They are infrastructure rather
- * than a teammate: `sessions.ts` already hides them from every list, so nothing
- * a user can see changes when they mutate.
+ * than a teammate: the sidebar hides them from every list, so nothing a user can
+ * see changes when they mutate.
+ *
+ * The exception is the `aa` scope -- a chat the operator started from the chat
+ * UI in passthrough mode. That one IS listed and IS opened, so it drives these
+ * consumers like any other chat.
  */
 const PASSTHROUGH_SESSION_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:`;
+
+function isInternalPassthroughSessionKey(sessionKey: string): boolean {
+  return sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX) && !isOperatorPassthroughSessionKey(sessionKey);
+}
 
 function now(): string {
   return new Date().toISOString();
@@ -125,11 +133,12 @@ export function emitWorkspaceFilesUpdated(workspaceId: string, payload?: Record<
 export function emitSessionIndexUpdated(sessionKey: string, payload?: Record<string, unknown>): void {
   // Every consumer of this event reacts to a session a user can see: the
   // sidebar refetches its whole list, and the search indexer reingests the
-  // transcript. A passthrough run drives both for a session that is never
-  // listed and never opened, so the work is pure waste and, in bulk, floods
-  // every connected client. The bulk repair key "*" is not a session key and
-  // is deliberately unaffected.
-  if (sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)) {
+  // transcript. An INTERNAL passthrough run drives both for a session that is
+  // never listed and never opened, so the work is pure waste and, in bulk,
+  // floods every connected client. The operator's own passthrough chat is
+  // listed and opened, so it publishes. The bulk repair key "*" is not a
+  // session key and is deliberately unaffected.
+  if (isInternalPassthroughSessionKey(sessionKey)) {
     return;
   }
   dispatch({

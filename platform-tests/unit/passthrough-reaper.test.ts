@@ -2279,3 +2279,178 @@ describe("passthrough reaping through a symlinked state directory", () => {
     },
   );
 });
+
+/**
+ * The operator's own passthrough chats are exempt from retention.
+ *
+ * The passthrough agent is one agent with many callers. Fold's file summaries
+ * (`agent:passthrough:openai:*`), the chat auto-titler, the provider probes and
+ * the flowdown lint are infrastructure and expire on schedule. A chat the
+ * operator started from the chat UI in passthrough mode is a chat, and deleting
+ * it permanently after three days is data loss; the operator ruled on 2026-09-04
+ * that those stay. The scope segment of the session key is what separates them.
+ *
+ * Each case runs BOTH arms against fixtures identical in every respect but the
+ * scope, so a surviving row cannot be surviving because the fixture was never
+ * reapable: the internal arm going is the control.
+ */
+describe("operator passthrough chats are exempt from retention", () => {
+  const OPERATOR_KEY = "agent:passthrough:aa:614f32bc-40aa-48d3-8e45-c5082352b5d0";
+  const INTERNAL_KEY = "agent:passthrough:openai:fold-summary";
+
+  it("spares the aa scope in the store scan and removes the internal twin", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    chatCatalogOverrideActive = true;
+    const operatorId = "operator-generation";
+    const internalId = "internal-generation";
+    const operatorFile = transcript(path.join(directory, `${operatorId}.jsonl`), operatorId);
+    const internalFile = transcript(path.join(directory, `${internalId}.jsonl`), internalId);
+    const updatedAt = new Date(EXPIRED_AT).toISOString();
+    const db = getChatCatalogDb();
+    for (const [key, sessionId] of [
+      [OPERATOR_KEY, operatorId],
+      [INTERNAL_KEY, internalId],
+    ] as const) {
+      db.prepare(
+        `INSERT INTO session_index
+           (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, ?, 'passthrough', ?, ?)`,
+      ).run(key, sessionId, updatedAt, updatedAt);
+    }
+    const state = harness({
+      directory,
+      storeRows: [
+        [OPERATOR_KEY, { sessionId: operatorId, updatedAt: EXPIRED_AT, sessionFile: operatorFile }],
+        [INTERNAL_KEY, { sessionId: internalId, updatedAt: EXPIRED_AT, sessionFile: internalFile }],
+      ],
+      proofByKey: new Map([
+        [
+          OPERATOR_KEY,
+          proof({
+            key: OPERATOR_KEY,
+            currentId: operatorId,
+            generations: [{ sessionId: operatorId, variants: [{ path: operatorFile, kind: "live" }] }],
+          }),
+        ],
+        [
+          INTERNAL_KEY,
+          proof({
+            key: INTERNAL_KEY,
+            currentId: internalId,
+            generations: [{ sessionId: internalId, variants: [{ path: internalFile, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+    const {
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    // Control: the internal twin is gone from all three surfaces, so both
+    // fixtures were genuinely past the cutoff and genuinely proven deletable.
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(state.store.has(INTERNAL_KEY)).toBe(false);
+    expect(existsSync(internalFile)).toBe(false);
+    expect(db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(INTERNAL_KEY)).toBeUndefined();
+
+    // Subject: the operator's chat is untouched on all three.
+    expect(state.store.get(OPERATOR_KEY)).toMatchObject({ sessionId: operatorId });
+    expect(existsSync(operatorFile)).toBe(true);
+    expect(
+      db.prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?").get(OPERATOR_KEY),
+    ).toMatchObject({ sessionId: operatorId });
+  });
+
+  it("spares the aa scope in the catalogue scan and removes the internal twin", async () => {
+    const directory = createDirectoryTree();
+    const root = path.dirname(path.dirname(path.dirname(directory)));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    orchestrationDbOverrideActive = true;
+    setChatCatalogDbPathForTests(path.join(root, "easy.db"));
+    chatCatalogOverrideActive = true;
+    const updatedAt = new Date(EXPIRED_AT).toISOString();
+    const db = getChatCatalogDb();
+    for (const key of [OPERATOR_KEY, INTERNAL_KEY]) {
+      db.prepare(
+        `INSERT INTO session_index
+           (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, '', 'passthrough', ?, ?)`,
+      ).run(key, updatedAt, updatedAt);
+    }
+    const state = harness({
+      directory,
+      catalogueRows: [
+        { sessionKey: OPERATOR_KEY, sessionId: "", agentId: "passthrough", updatedAt },
+        { sessionKey: INTERNAL_KEY, sessionId: "", agentId: "passthrough", updatedAt },
+      ],
+      proofByKey: new Map(),
+    });
+    const {
+      captureMetadataIdentity: _useDefaultIdentityGuard,
+      deleteMetadataExact: _useDefaultMetadataDelete,
+      ...overrides
+    } = state.dependencies;
+
+    const result = await reapPassthroughSessionsOnce(state.log, overrides);
+
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(INTERNAL_KEY)).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?").get(OPERATOR_KEY)).toBeDefined();
+  });
+
+  it("spares the aa scope among corrupt store rows and retires the internal twin", async () => {
+    const directory = createDirectoryTree();
+    const operatorId = "corrupt-operator-generation";
+    const internalId = "corrupt-internal-generation";
+    const operatorFile = transcript(path.join(directory, `${operatorId}.jsonl`), operatorId);
+    const internalFile = transcript(path.join(directory, `${internalId}.jsonl`), internalId);
+    const updatedAt = new Date(EXPIRED_AT).toISOString();
+    const state = harness({
+      directory,
+      corruptStoreRows: [
+        [OPERATOR_KEY, { updatedAt: EXPIRED_AT, identity: "corrupt-operator-v1" }],
+        [INTERNAL_KEY, { updatedAt: EXPIRED_AT, identity: "corrupt-internal-v1" }],
+      ],
+      catalogueRows: [
+        { sessionKey: OPERATOR_KEY, sessionId: operatorId, agentId: "passthrough", updatedAt },
+        { sessionKey: INTERNAL_KEY, sessionId: internalId, agentId: "passthrough", updatedAt },
+      ],
+      proofByKey: new Map([
+        [
+          OPERATOR_KEY,
+          proof({
+            key: OPERATOR_KEY,
+            currentId: operatorId,
+            lineageStatus: "ambiguous",
+            generations: [{ sessionId: operatorId, variants: [{ path: operatorFile, kind: "live" }] }],
+          }),
+        ],
+        [
+          INTERNAL_KEY,
+          proof({
+            key: INTERNAL_KEY,
+            currentId: internalId,
+            lineageStatus: "ambiguous",
+            generations: [{ sessionId: internalId, variants: [{ path: internalFile, kind: "live" }] }],
+          }),
+        ],
+      ]),
+    });
+
+    const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+    expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+    expect(state.corruptStore.has(INTERNAL_KEY)).toBe(false);
+    expect(state.corruptStore.has(OPERATOR_KEY)).toBe(true);
+    expect(state.metadataDeletes.map(([key]) => key)).toEqual([INTERNAL_KEY]);
+    expect(existsSync(operatorFile)).toBe(true);
+  });
+});

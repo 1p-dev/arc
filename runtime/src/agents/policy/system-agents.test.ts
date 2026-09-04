@@ -8,9 +8,11 @@
 import { describe, expect, it } from "vitest";
 import {
   ENGRAM_AGENT_ID,
+  isOperatorPassthroughSessionKey,
   isRequiredSystemAgentId,
   isSystemAgentTag,
   PASSTHROUGH_AGENT_ID,
+  PASSTHROUGH_OPERATOR_SCOPE,
   REQUIRED_SYSTEM_AGENT_IDS,
   SYSTEM_AGENT_TAG,
 } from "./system-agents.js";
@@ -75,5 +77,52 @@ describe("isRequiredSystemAgentId", () => {
     expect(isRequiredSystemAgentId("Engram")).toBe(false);
     expect(isRequiredSystemAgentId(" engram")).toBe(false);
     expect(isRequiredSystemAgentId("engram ")).toBe(false);
+  });
+});
+
+// The passthrough agent is one agent with many callers, so its id says nothing
+// about whether a session is a person's chat. The session key's SCOPE segment
+// does: `aa` is the browser chat surface and nothing else mints it, while Fold
+// (`openai`), the auto-titler, provider probes, the flowdown lint and the flow
+// runtime each have their own. This predicate is what keeps the operator's own
+// chats out of the retention reaper and inside the sidebar's live feed.
+describe("isOperatorPassthroughSessionKey", () => {
+  it("names the scope the browser chat surface mints", () => {
+    expect(PASSTHROUGH_OPERATOR_SCOPE).toBe("aa");
+  });
+
+  it("accepts a chat started from the chat UI in passthrough mode", () => {
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:aa:614f32bc-40aa-48d3-8e45-c5082352b5d0")).toBe(true);
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:aa:welcome")).toBe(true);
+    // A rest with its own colons is still one rest.
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:aa:probe-1:retry-2")).toBe(true);
+  });
+
+  it("rejects every internal caller of the same agent", () => {
+    for (const scope of ["openai", "auto-title", "test", "prepared-task", "summarise-file", "flow-runtime"]) {
+      expect(isOperatorPassthroughSessionKey(`agent:passthrough:${scope}:run-1`)).toBe(false);
+    }
+  });
+
+  it("rejects a scope-less key, whose tail is a name and not a scope", () => {
+    // The reaper's own fixtures are shaped this way, and they must stay
+    // reapable: `agent:passthrough:aa` ends in an id that happens to read `aa`.
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:blank-catalogue")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:aa")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:aa:")).toBe(false);
+  });
+
+  it("rejects another agent, including one whose id starts with the same letters", () => {
+    expect(isOperatorPassthroughSessionKey("agent:main:aa:chat-1")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("agent:passthrough-audit:aa:x")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("agent:passthroughx:aa:x")).toBe(false);
+  });
+
+  it("is exact about case and shape, like the id check beside it", () => {
+    expect(isOperatorPassthroughSessionKey("agent:passthrough:AA:x")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("AGENT:PASSTHROUGH:AA:X")).toBe(false);
+    expect(isOperatorPassthroughSessionKey(" agent:passthrough:aa:x")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("passthrough:aa:x")).toBe(false);
+    expect(isOperatorPassthroughSessionKey("")).toBe(false);
   });
 });
