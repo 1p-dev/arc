@@ -111,7 +111,8 @@ export function ProgressLine({
       className={cn(
         // w-full: the line sits in a flex row and would otherwise shrink to
         // its spinner, leaving the stage 0px wide and the label clipped.
-        "progress-line flex h-full w-full min-w-0 items-center gap-2 text-xs text-muted-foreground",
+        // text-base: the same size as the reply's own text (operator ruling).
+        "progress-line flex h-full w-full min-w-0 items-center gap-2 text-base text-muted-foreground",
         dissolving && "progress-line--dissolve",
         className,
       )}
