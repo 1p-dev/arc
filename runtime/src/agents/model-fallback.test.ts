@@ -175,9 +175,14 @@ describe("run-level fallback failure event", () => {
       // cannot stop this check running (it did stop one, 2026-08-22).
       expect(message).not.toContain("All models failed");
       expect(message).toContain("Settings → Models");
-      // Copy: an unclassified failure reads as a provider fault, not as the
-      // customer's misconfiguration (operator ruling 2026-08-25).
-      expect(message).toContain("returned an error we could not read");
+      // Copy: both attempts WERE classified, they merely disagree, so the card
+      // names the real causes -- which is what this case's own live hit was
+      // about (#686; the 2026-08-25 ruling's unreadable-error copy still stands
+      // for a genuinely unclassified attempt, pinned in
+      // model-fallback-failure.mixed-causes.test.ts).
+      expect(message).toContain("xai/grok-4.5: model not found");
+      expect(message).toContain("openai/gpt-5.2: rate-limited");
+      expect(message).not.toContain("returned an error we could not read");
       const rawError = errorEvents[0]?.data?.rawError;
       expect(typeof rawError).toBe("string");
       expect(rawError).toContain("All models failed (2)");
@@ -186,9 +191,12 @@ describe("run-level fallback failure event", () => {
       expect(rawError).toContain("openai/gpt-5.2");
       expect(rawError).toContain("rate limit");
       expect(errorEvents[0]?.data?.modelFailure).toMatchObject({
-        reason: "unknown",
+        // The LEADING cause -- the requested model's own reason, from canon's
+        // ranking -- so the transport status describes the failure instead of a
+        // 500 nobody can act on (#686).
+        reason: "model_not_found",
         // Two providers attempted, so no single provider is named.
-        title: "A provider returned an error we could not read",
+        title: "No model could serve this turn",
         attempts: [
           { provider: "xai", model: "grok-4.5", reason: "model_not_found" },
           { provider: "openai", model: "gpt-5.2", reason: "rate_limit" },
