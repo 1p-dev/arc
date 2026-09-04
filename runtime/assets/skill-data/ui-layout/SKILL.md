@@ -34,7 +34,7 @@ The left navigation, grouped:
 - **Top rows** -- New chat and Dashboard.
 - **Automations** -- a group that is also a link: Active (`/automations`), Flows (`/manage/flows`), Jobs (`/jobs`) and Scheduled (`/cron`).
 - **Manage** -- Agents, Active Agents, Project, Memories, Files (the workspace list, `/workspaces`) and Contacts.
-- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Voice, LLM Endpoints), Connections (Communications, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
+- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Voice, LLM Endpoints), Communications (Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
 
 Only one section opens at a time -- opening one collapses the rest.
 

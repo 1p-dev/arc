@@ -539,7 +539,7 @@ export default function Alerts() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                        {/* Communications offers the same button on the same
+                        {/* Messaging offers the same button on the same
                             channels, so both pages read one list. */}
                         {enabled && canTestOperatorChannel(spec.id) && (
                           <button

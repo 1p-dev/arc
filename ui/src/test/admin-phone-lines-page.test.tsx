@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Admin > Connections > Phone lines, rendered against a gateway double that
+ * Admin > Communications > Phone lines, rendered against a gateway double that
  * answers the runtime's phoneLine.* methods from fixtures. The cases worth
  * guarding are the silent ones: a URL that cannot be copied, a call whose
  * outcome reads as nothing, a page that never asks for its next cursor, a
@@ -123,7 +123,6 @@ const CALLS_PAGE_1 = {
       endedAt: h.FIXED_NOW - 25 * 3_600_000 + 272_000,
       durationMs: 272_000,
       outcome: "operator-hung-up",
-      endReason: "operator",
       sessionKey: "agent:main:main",
       live: false,
     },
@@ -139,7 +138,7 @@ const CALLS_PAGE_1 = {
       endedAt: new Date(2026, 7, 30, 9, 6, 5).getTime(),
       durationMs: 65_000,
       outcome: "provider-ended",
-      endReason: "webhook",
+      providerReason: "twilio-connection-failed",
       sessionKey: "agent:main:telephony:line_aaaaaaaaaaaa:direct:+447700900003",
       live: false,
     },
@@ -161,7 +160,6 @@ const CALLS_PAGE_2 = {
       endedAt: new Date(2025, 11, 24, 18, 3, 0).getTime(),
       durationMs: 180_000,
       outcome: "idle",
-      endReason: "idle",
       sessionKey: "agent:main:telephony:line_aaaaaaaaaaaa:direct:+447700900004",
       live: false,
     },
@@ -242,7 +240,7 @@ afterEach(() => {
 });
 
 describe("the page's place in Admin", () => {
-  it("sits under Connections beside Communications, with its route and its title", () => {
+  it("sits under Communications beside Messaging, with its route and its title", () => {
     const connections = ADMIN_NAV.find((node) => node.key === "admin-connections");
     const keys = (connections?.children ?? []).map((child) => child.key);
     expect(keys.indexOf("admin-phone-lines")).toBe(keys.indexOf("admin-channels") + 1);
@@ -437,7 +435,7 @@ describe("the calls", () => {
     const webhook = rows[2];
     expect(within(webhook).getByText("30 Aug 09:05")).toBeInTheDocument();
     expect(within(webhook).getByText("1:05")).toBeInTheDocument();
-    expect(webhook).toHaveTextContent("Ended by the provider");
+    expect(webhook).toHaveTextContent("Ended by the provider (twilio-connection-failed)");
 
     fireEvent.click(within(live).getByRole("button", { name: /hang up/i }));
     await waitFor(() => expect(requestsFor("phoneLine.end")).toEqual([{ sessionKey: LIVE_SESSION_KEY }]));

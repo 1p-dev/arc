@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Messaging (/admin/channels)
 
-A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh, test and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
+In the sidebar: Admin → Communications → Messaging. A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh, test and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
 
 ## Acting on this page
 

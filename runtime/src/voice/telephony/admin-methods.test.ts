@@ -256,7 +256,7 @@ describe("phoneLine.calls", () => {
     expect(empty.ok).toBe(true);
   });
 
-  it("describes each call: the line's name, the numbers, the duration, the card's outcome word, the chat, and whether it is live", async () => {
+  it("describes each call: the line's name, the numbers, the duration, the outcome and provider reason as stored, the chat, and whether it is live", async () => {
     insertCall(
       call({
         id: "call_live",
@@ -278,9 +278,9 @@ describe("phoneLine.calls", () => {
         lastTurnAt: 2_000,
       }),
     );
-    endCallRecord({ providerCallId: "vapi-done" }, "operator", 61_000);
+    endCallRecord({ providerCallId: "vapi-done" }, "operator-hung-up", 61_000);
     insertCall(call({ id: "call_webhook", providerCallId: "vapi-webhook", startedAt: 500, lastTurnAt: 600 }));
-    endCallRecord({ providerCallId: "vapi-webhook" }, "webhook", 900);
+    endCallRecord({ providerCallId: "vapi-webhook" }, "idle", 900, "silence-timed-out");
     insertCall(
       call({ id: "call_prepared", providerCallId: undefined, callToken: "ct_secret", startedAt: 100, lastTurnAt: 100 }),
     );
@@ -327,11 +327,13 @@ describe("phoneLine.calls", () => {
       endedAt: 61_000,
       durationMs: 60_000,
       outcome: "operator-hung-up",
-      endReason: "operator",
       live: false,
     });
-    expect(calls[3]).toMatchObject({ outcome: "provider-ended", endReason: "webhook", durationMs: 400 });
-    expect(calls[4]).toMatchObject({ outcome: "unanswered", endReason: "unanswered" });
+    expect(calls[2]).not.toHaveProperty("providerReason");
+    // The row carries the resolved outcome and the provider's reason, the ended entry's own facts, untouched.
+    expect(calls[3]).toMatchObject({ outcome: "idle", providerReason: "silence-timed-out", durationMs: 400 });
+    expect(calls[4]).toMatchObject({ outcome: "unanswered" });
+    expect(calls[4]).not.toHaveProperty("providerReason");
     // The prepare token is a routing identifier; it stays in the store.
     expect(JSON.stringify(payload)).not.toContain("ct_secret");
 

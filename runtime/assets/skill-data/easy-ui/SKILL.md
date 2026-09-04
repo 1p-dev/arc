@@ -65,11 +65,11 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Voice** | `/admin/voice` | ElevenLabs health, default voice assignments per agent, voice config. |
 | **LLM Endpoints** | `/admin/endpoints` | Private OpenAI-compatible and Anthropic-compatible endpoints for external apps. The keys they authenticate with are on **API keys**, under Security. |
 
-**Connections**
+**Communications**
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Communications** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Messaging** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
 | **Alerts** | `/admin/alerts` | Operator alert rules — how the platform reaches the operator. Its tabs are routes: `/admin/alerts/channels`, `/admin/alerts/history`. |

@@ -1,5 +1,5 @@
 /**
- * Phone lines as the Admin > Communications page sees them: the shapes the
+ * Phone lines as the Admin > Phone lines page sees them: the shapes the
  * runtime's `phoneLine.list`, `phoneLine.calls`, `phoneLine.update`,
  * `phoneLine.test` and `phoneLine.remove` answer (runtime/src/voice/telephony/
  * admin-methods.ts), read defensively off the wire, and the pure helpers the
@@ -65,8 +65,10 @@ export type PhoneCallSummary = {
   lastTurnAt?: number;
   endedAt?: number;
   durationMs?: number;
+  /** How the call ended, the same word the chat's ended entry carries. */
   outcome?: string;
-  endReason?: string;
+  /** The provider's own end reason, verbatim, when it gave one. */
+  providerReason?: string;
   sessionKey: string;
   live: boolean;
 };
@@ -169,7 +171,7 @@ function readCall(value: unknown): PhoneCallSummary | undefined {
   const endedAt = cleanNumber(value.endedAt);
   const durationMs = cleanNumber(value.durationMs);
   const outcome = cleanString(value.outcome);
-  const endReason = cleanString(value.endReason);
+  const providerReason = cleanString(value.providerReason);
   return {
     id,
     ...(providerCallId ? { providerCallId } : {}),
@@ -184,7 +186,7 @@ function readCall(value: unknown): PhoneCallSummary | undefined {
     ...(endedAt === undefined ? {} : { endedAt }),
     ...(durationMs === undefined ? {} : { durationMs }),
     ...(outcome ? { outcome } : {}),
-    ...(endReason ? { endReason } : {}),
+    ...(providerReason ? { providerReason } : {}),
     sessionKey,
     live: value.live === true,
   };
@@ -250,9 +252,11 @@ export function describePhoneCall(call: Pick<PhoneCallSummary, "direction" | "fr
  * what the row can honestly say instead: in progress while the registry
  * holds it, "Not ended yet" for an open row the registry has let go of.
  */
-export function describePhoneCallOutcome(call: Pick<PhoneCallSummary, "live" | "endedAt" | "outcome">): string {
+export function describePhoneCallOutcome(
+  call: Pick<PhoneCallSummary, "live" | "endedAt" | "outcome" | "providerReason">,
+): string {
   if (call.live) return "In progress";
-  const outcome = describeCallOutcome(readCallOutcome(call.outcome));
+  const outcome = describeCallOutcome(readCallOutcome(call.outcome), call.providerReason);
   if (outcome) return outcome;
   return call.endedAt === undefined ? "Not ended yet" : "Ended";
 }
