@@ -50,3 +50,4 @@ Boundary examples:
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
 - Set up or change voice, or place a call → `voice-setup`.
+- Anything about the web UI -- what a page does, where a setting lives, which surface covers it → `ui-assistant-sitemap` (the coverage map; each row names the `ui-*` skill for that area). Routes and deep links → `web-ui-pages`.
