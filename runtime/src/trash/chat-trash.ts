@@ -353,6 +353,26 @@ function indexedChat(sessionKey: string): IndexedChatSnapshot | null {
   return row ?? null;
 }
 
+/**
+ * The generation live at this key right now, catalogue first and the runtime
+ * store second, or "" when neither knows one. Both are consulted because a
+ * chat can be adopted into the runtime store before the catalogue row catches
+ * up, and either one naming a different generation than a stored Trash record
+ * means that record no longer describes this chat.
+ */
+function liveChatGenerationId(item: TrashChatTreeItem): string {
+  const indexed = indexedChat(item.key)?.sessionId?.trim();
+  if (indexed) {
+    return indexed;
+  }
+  const agentId = item.agentId?.trim() || deriveAgentId(item.key);
+  try {
+    return runtimeChat(agentId, item.key)?.sessionId?.trim() || "";
+  } catch {
+    return "";
+  }
+}
+
 function projectIdForChat(sessionKey: string, fallback = DEFAULT_PROJECT_ID): string {
   const row = getDb()
     .prepare("SELECT project_id AS projectId FROM session_projects WHERE session_key = ?")
@@ -545,6 +565,27 @@ export function trashChatMoveTreeResult(
     const existing = getTrashItem(CHAT_TRASH_TYPE, item.key);
     if (existing) {
       if (item.sessionId && item.sessionId !== existing.snapshot.currentSessionId) {
+        throw new Error(`trash_generation_conflict:${item.key}`);
+      }
+      // The caller does not have to supply a generation, and `trash.move` does
+      // not, so the stored record was reused on the caller's word alone. When a
+      // DIFFERENT generation is live at this key the record describes something
+      // else: the active catalogue hides a chat only while the snapshot's
+      // generation matches the live one, so reusing it hid nothing while this
+      // function answered "moved". A chat import reaches that state easily,
+      // because it mints a fresh generation whenever the old transcript file is
+      // still on disk, so Trash, import, Trash again left a chat that could not
+      // be trashed and a record that could not be restored.
+      //
+      // Refusing rather than re-pointing the record: the proof is captured from
+      // one generation and its reset predecessors, and an imported generation is
+      // not a predecessor of the trashed one. Moving the snapshot onto it would
+      // drop the older generation from the record while its transcript stayed on
+      // disk, and the purge that later ran from the refreshed record would leave
+      // that transcript orphaned for good.
+      const capturedSessionId = existing.snapshot.currentSessionId.trim();
+      const liveSessionId = liveChatGenerationId(item);
+      if (liveSessionId && liveSessionId !== capturedSessionId) {
         throw new Error(`trash_generation_conflict:${item.key}`);
       }
       prepared.push({ input: existing, title: existing.title, existing: true });

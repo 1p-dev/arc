@@ -511,6 +511,50 @@ describe("chat export and import", () => {
     expect(getChat(SESSION_KEY)?.title).toBe("Briefing summary");
   });
 
+  it("refuses a re-trash whose Trash record names a different generation", async () => {
+    // The sequence a chat import creates: Trash a chat, bring it back from an
+    // archive (a fresh generation, because the old transcript is still on
+    // disk), then Trash it again. The stored record still describes the old
+    // generation, and the active catalogue hides a chat only while the two
+    // match -- so reusing that record used to answer "moved" while hiding
+    // nothing, leaving a chat nobody could trash.
+    const live = getChat(SESSION_KEY)!;
+    const trash = (sessionId: string) =>
+      trashChatMoveTree(
+        SESSION_KEY,
+        [{ key: SESSION_KEY, parentKey: null, parentRelation: null, sessionId, agentId: AGENT_ID, title: null }],
+        () => ({
+          activeKey: SESSION_KEY,
+          members: [{ key: SESSION_KEY, sessionId, agentId: AGENT_ID, childKeys: [] }],
+        }),
+      );
+    trash(live.sessionId);
+
+    const record = await runExport(true);
+    const { importId } = await stageExport(record);
+    await previewImport(importId);
+    await applyImport(importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    const restored = getChat(SESSION_KEY)!;
+    expect(restored.sessionId).not.toBe(live.sessionId);
+
+    // Trashing again must refuse rather than reuse the stale record. An
+    // unsupplied generation is the case that used to slip through, because
+    // `trash.move` sends none of its own.
+    expect(() =>
+      trashChatMoveTree(SESSION_KEY, [], () => ({
+        activeKey: SESSION_KEY,
+        members: [{ key: SESSION_KEY, sessionId: restored.sessionId, agentId: AGENT_ID, childKeys: [] }],
+      })),
+    ).toThrow(/trash_generation_conflict/);
+
+    // And the chat is still there to be dealt with, not silently half-hidden.
+    expect(getChat(SESSION_KEY)?.sessionId).toBe(restored.sessionId);
+  });
+
   it("undo removes the transcript, the runtime row and the catalogue row", async () => {
     const secondKey = "agent:main:web:chat-export-undo";
     const restored = await restoreChatSession({
