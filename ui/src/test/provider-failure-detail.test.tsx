@@ -39,6 +39,8 @@ const state = vi.hoisted(() => {
       { profileId: string; provider: string; label: string; reason: string; until: number }
     >,
     probeIssue: undefined as Record<string, unknown> | undefined,
+    /** Standing operator disable on the account row, as onboard.status sends it. */
+    rowDisabled: undefined as { until: number | null; setAt: number } | undefined,
     gateway: {
       status: "connected",
       request,
@@ -309,13 +311,20 @@ describe("providers: two routes to one rate limit", () => {
     state.listeners.clear();
     state.issues = [];
     state.cooldowns = {};
+    state.rowDisabled = undefined;
     state.request.mockImplementation(async (method: string) => {
       if (method === "onboard.status") {
         return {
           ok: true,
           payload: {
             providers: [
-              { id: PROFILE_ID, provider: "openai-codex", source: "profile", type: "oauth" },
+              {
+                id: PROFILE_ID,
+                provider: "openai-codex",
+                source: "profile",
+                type: "oauth",
+                ...(state.rowDisabled ? { disabled: state.rowDisabled } : {}),
+              },
             ],
           },
         };
@@ -324,6 +333,29 @@ describe("providers: two routes to one rate limit", () => {
       if (method === "routing.flagships") return { ok: true, payload: { flagships: {} } };
       return { ok: true, payload: {} };
     });
+  });
+
+  // Reported: both ChatGPT accounts switched off, both still wearing a
+  // red "usage limit reached" badge. Operator intent outranks failure
+  // bookkeeping for what a row REPORTS, and a limit it hit before being turned
+  // off is stale the moment it stops serving -- showing both invites the
+  // reading that the switch did not take.
+  it("says only that the account is off, not what it hit before", async () => {
+    state.issues = [busyIssue({ reason: "rate_limit", title: "ChatGPT usage limit reached" })];
+    state.rowDisabled = { until: null, setAt: 1 };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(screen.queryByText("ChatGPT usage limit reached")).not.toBeInTheDocument();
+  });
+
+  it("shows the limit again once the account is switched back on", async () => {
+    state.issues = [busyIssue({ reason: "rate_limit", title: "ChatGPT usage limit reached" })];
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("ChatGPT usage limit reached")).toBeInTheDocument();
   });
 
   // providers.health reports a rate limit with no `until`; cooldowns.list

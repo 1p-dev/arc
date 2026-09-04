@@ -1255,7 +1255,15 @@ export function ProvidersSection({
             // said. Do not paper over the missing time by copying the
             // cooldown's `until` onto the issue line -- the issue path genuinely
             // does not know it, and a surface must not invent what it was not told.
-            const accountIssue = signedOutAccounts[p.id] ? undefined : accountIssues[p.id];
+            // The precedence noted above, applied: operator intent outranks the
+            // failure bookkeeping, so a row the operator switched off says only
+            // that. A limit it hit before being turned off is stale the moment
+            // it stops serving, and reporting both invites the reading that the
+            // switch failed to take.
+            const accountIssue =
+              signedOutAccounts[p.id] || operatorDisabled || providerSwitchedOff
+                ? undefined
+                : accountIssues[p.id];
             const cooldownSaysIt =
               !!cooldowns[p.id] &&
               !operatorDisabled &&
@@ -1624,7 +1632,7 @@ export function ProvidersSection({
                               {disablingAccount === p.id ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />
                               ) : (
-                                <Ban className="w-4 h-4" />
+                                <Power className="w-4 h-4" strokeWidth={2.75} />
                               )}
                             </button>
                           </PopoverTrigger>
