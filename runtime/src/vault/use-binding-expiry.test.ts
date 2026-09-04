@@ -455,6 +455,33 @@ describe("vault use binding lifetime", () => {
       expect(opened.session.expiresAt).toBe(T0 + TWELVE_DAYS_MS + ABSOLUTE_MS);
     });
 
+    it("lets a google-workspace connection binding still open a session twelve days on", async () => {
+      // The bulk of the http rows on a live tenant -- the mai census of
+      // 2026-09-05 found 92 active http bindings and every one carried this
+      // consumer. They are minted per use, not pinned: connections/service.ts
+      // `prepareUse` calls `requestUse` from a connectionRef resolved at use
+      // time, once per exec invocation (bash-tools.exec.ts:904) and once per
+      // flow run (artifact-runner.ts:573). So they would survive expiry too --
+      // but they are http, so they are kept, and this pins the shape the census
+      // actually meets rather than only the two that pin an id.
+      const { service, itemId } = await seedItem();
+      await service.grantItem(mainContext(), {
+        itemId,
+        principalType: "agent",
+        principalId: "worker-a",
+        actions: ["discover", "use"],
+      });
+      const binding = addBinding(itemId, { policy: sealedPolicy, consumer: "google-workspace" });
+      const context = workerContext({ consumer: "google-workspace" });
+
+      setClock(T0 + TWELVE_DAYS_MS);
+      const opened = await service.openUseSession(context, { bindingId: binding.id });
+      await expect(service.authorizeUseSession(opened.capability, context)).resolves.toMatchObject({
+        binding: { id: binding.id, consumer: "google-workspace" },
+      });
+      expect(store.getUseBinding(binding.id)).toMatchObject({ revokedAt: undefined });
+    });
+
     it("still revokes a kept binding on request, and records that reason", async () => {
       const { itemId } = await seedItem();
       const binding = addBinding(itemId, { policy: sealedPolicy });
