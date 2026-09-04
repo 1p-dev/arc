@@ -1,6 +1,6 @@
 ---
 name: agent-delete
-description: "Remove an agent safely and completely -- the confirm-locked agent_delete tool, the follow-ups it deliberately leaves to you (team roster, channel bindings, cron jobs, on-disk data), how to confirm a sandbox deprovision by absence, and the leftover that makes a same-id rebuild fail. Load from agent-router when asked to delete, remove or retire an agent."
+description: "Remove an agent safely and completely -- the confirm-locked agent_delete tool, the follow-ups it deliberately leaves to you (team roster, channel bindings, cron jobs, on-disk data), how to confirm a sandbox deprovision by absence, and what a same-id rebuild inherits from the agent you removed. Load from agent-router when asked to delete, remove or retire an agent."
 metadata:
   easy:
     emoji: "\U0001F5D1"
@@ -55,11 +55,17 @@ of the passwd entry you just looked up, and let `sandbox-agent` resolve its own
 key directory rather than naming one.
 
 **Recreating an agent under a name you just deleted.** Deletion leaves the
-workspace and memory systems on disk on purpose, and the old Space folder still
-sits at `<agent-ws>/memory`. `memory_system_create` reads that folder as proof
-the agent already holds a primary, so the rebuild is REFUSED --
-`shared_owner_not_allowed`, "already has an in-workspace primary Memory Space",
-before any file is written. It is not a seeding or naming problem and a fresh
-slug does not dodge it: clear the leftover Space first (trash it, or delete the
-workspace), then create.
+workspace and the memory systems on disk on purpose, so a rebuild under the same
+id inherits them -- the working files, and the Memory Space still sitting at
+`<agent-ws>/memory`. `memory_system_create` adopts that Space as the new agent's
+primary and registers it, which is usually what you want: the old material
+survives the rebuild.
+
+It also means existing files win, the same as any refresh: wherever the previous
+life already wrote a README, a contract or a note, yours is skipped, so the
+`readme` and `title` you passed do not take. Check `wrote` and `skipped` in the
+result and tell the operator what the new agent actually inherited. `seed_files`
+still land in `memory/inbox/`. If the new agent should start clean, clear the old
+Space (or delete the workspace) BEFORE you create -- and ask the operator first,
+because that material is theirs.
 
