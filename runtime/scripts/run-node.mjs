@@ -257,9 +257,14 @@ const runEasy = async (deps) => {
   return res.exitCode ?? 1;
 };
 
-const syncRuntimeArtifacts = (deps) => {
+// Awaited: runRuntimePostBuild became async on 2026-09-04 when the bundled
+// extensions' dependency staging started installing concurrently. A sync call
+// would return a promise this try/catch cannot see, so a staging failure would
+// escape as an unhandled rejection and the runner would start on a half-built
+// dist.
+const syncRuntimeArtifacts = async (deps) => {
   try {
-    runRuntimePostBuild({ cwd: deps.cwd });
+    await runRuntimePostBuild({ cwd: deps.cwd });
   } catch (error) {
     logRunner(`Failed to write runtime build artifacts: ${error?.message ?? "unknown error"}`, deps);
     return false;
@@ -302,7 +307,7 @@ export async function runNodeMain(params = {}) {
   deps.configFiles = runNodeConfigFiles.map((filePath) => path.join(deps.cwd, filePath));
 
   if (!shouldBuild(deps)) {
-    if (!syncRuntimeArtifacts(deps)) {
+    if (!(await syncRuntimeArtifacts(deps))) {
       return 1;
     }
     return await runEasy(deps);
@@ -326,7 +331,7 @@ export async function runNodeMain(params = {}) {
   if (buildRes.exitCode !== 0 && buildRes.exitCode !== null) {
     return buildRes.exitCode;
   }
-  if (!syncRuntimeArtifacts(deps)) {
+  if (!(await syncRuntimeArtifacts(deps))) {
     return 1;
   }
   writeBuildStamp(deps);

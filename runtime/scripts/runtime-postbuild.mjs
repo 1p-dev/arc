@@ -5,14 +5,16 @@ import { stageBundledPluginRuntimeDeps } from "./stage-bundled-plugin-runtime-de
 import { stageBundledPluginRuntime } from "./stage-bundled-plugin-runtime.mjs";
 import { writeOfficialChannelCatalog } from "./write-official-channel-catalog.mjs";
 
-export function runRuntimePostBuild(params = {}) {
+// Async since 2026-09-04: staging the bundled extensions' runtime dependencies
+// runs its installs concurrently, so this step and its callers await.
+export async function runRuntimePostBuild(params = {}) {
   copyPluginSdkRootAlias(params);
   copyBundledPluginMetadata(params);
   writeOfficialChannelCatalog(params);
-  stageBundledPluginRuntimeDeps(params);
+  await stageBundledPluginRuntimeDeps(params);
   stageBundledPluginRuntime(params);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  runRuntimePostBuild();
+  await runRuntimePostBuild();
 }

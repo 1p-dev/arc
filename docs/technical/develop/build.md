@@ -57,6 +57,8 @@ Expect these results:
 
 `dist-runtime/` is rebuilt on every build and touched at no other time, so a checkout last built before an extension was added keeps answering with the older set. If a script, a development runtime or a test run reports an extension list you do not recognise, rebuild or delete `runtime/dist-runtime`.
 
+Staging those runtime dependencies used to dominate a production build: six opted-in extensions (`openclaw.bundle.stageRuntimeDependencies`), one `npm install` each, in series, about twenty minutes of a twenty-five minute bare-metal deploy. Almost all of it was `npm audit`, which installs nothing and which nobody reads during a deploy: measured on one extension with an empty npm cache both times, the old flag set took 424 seconds and the same install with `--no-audit --no-fund` took 6.6 seconds. `runtime/scripts/stage-bundled-plugin-runtime-deps.mjs` passes those two flags and installs at most four extensions at a time; `EASY_STAGE_DEPS_CONCURRENCY=<n>` changes the width, and `1` restores the old serial behaviour. Resolution is untouched -- same ranges, same flags, same resolved trees -- and a failed install is still fatal, so a half-staged `dist` never reaches the install step.
+
 The checked-in `runtime/package.json` version is the sentinel `0.0.0` and no build modifies it. Version stamping happens on the staged copy inside the image build, so version churn never lands in a commit.
 
 ## Build the UI

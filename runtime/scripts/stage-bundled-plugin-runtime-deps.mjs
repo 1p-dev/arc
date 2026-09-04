@@ -1,7 +1,44 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+
+// A bundled extension's runtime dependencies are installed into
+// dist/extensions/<id>/node_modules, because the bundle deliberately leaves
+// them external (tsdown.config.ts `deps.neverBundle`) and the loader resolves
+// them from that directory at runtime. Six extensions opt in
+// (`openclaw.bundle.stageRuntimeDependencies`), and this step was ~20 minutes
+// of a ~25 minute bare-metal deploy on 2026-09-04.
+//
+// Almost all of it was `npm audit`. Measured on one extension (slack, 101
+// packages, empty npm cache both times): the old flag set took 424s and the
+// same install with `--no-audit --no-fund` took 6.6s. The audit call installs
+// no bytes and nobody reads its output in a deploy, so it is off, and the
+// installs that remain run four at a time. Nothing else changed: same flags,
+// same ranges, same resolution, same trees.
+//
+// Deliberately NOT here:
+//   - `--prefer-offline`: worth 1.8s per extension against a warm cache and it
+//     resolves from possibly stale cached metadata, which would let a host that
+//     builds often drift from a fresh image build. Not worth it against a step
+//     that now costs seconds.
+//   - a content cache of the resolved trees keyed by manifest hash: it cannot
+//     live in dist (tsdown clears dist on every build), and outside dist it
+//     makes a long-lived host ship a tree the image build would resolve
+//     differently. npm's own cache is the reuse layer.
+const NPM_INSTALL_ARGS = [
+  "install",
+  "--omit=dev",
+  "--silent",
+  "--ignore-scripts",
+  "--legacy-peer-deps",
+  "--package-lock=false",
+  "--no-audit",
+  "--no-fund",
+];
+
+const DEFAULT_CONCURRENCY = 4;
+const MAX_CONCURRENCY = 8;
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -83,39 +120,102 @@ export function sanitizeBundledManifestForRuntimeInstall(pluginDir) {
   }
 }
 
-function installPluginRuntimeDeps(pluginDir, pluginId) {
-  sanitizeBundledManifestForRuntimeInstall(pluginDir);
-  const result = spawnSync(
-    "npm",
-    ["install", "--omit=dev", "--silent", "--ignore-scripts", "--legacy-peer-deps", "--package-lock=false"],
-    {
-      cwd: pluginDir,
-      encoding: "utf8",
-      stdio: "pipe",
-      shell: process.platform === "win32",
-    },
-  );
-  if (result.status === 0) {
-    return;
-  }
-  const output = [result.stderr, result.stdout].filter(Boolean).join("\n").trim();
-  throw new Error(`failed to stage bundled runtime deps for ${pluginId}: ${output || "npm install failed"}`);
+// Exported for the flag pin in test/stage-bundled-plugin-runtime-deps.test.ts.
+// Re-enabling the audit costs twenty minutes a deploy, and it costs it silently.
+export function bundledRuntimeInstallArgs() {
+  return [...NPM_INSTALL_ARGS];
 }
 
-export function stageBundledPluginRuntimeDeps(params = {}) {
+function resolveConcurrency(params) {
+  const raw = params.concurrency ?? process.env.EASY_STAGE_DEPS_CONCURRENCY;
+  const parsed = Number.parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return DEFAULT_CONCURRENCY;
+  }
+  return Math.min(parsed, MAX_CONCURRENCY);
+}
+
+async function runNpmInstall({ cwd }) {
+  return await new Promise((resolve) => {
+    const child = spawn("npm", NPM_INSTALL_ARGS, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32",
+    });
+    let output = "";
+    const collect = (chunk) => {
+      output += chunk;
+    };
+    child.stdout?.on("data", collect);
+    child.stderr?.on("data", collect);
+    child.on("error", (error) => {
+      resolve({ ok: false, output: `${output}\n${error?.message ?? error}`.trim() });
+    });
+    child.on("close", (code) => {
+      resolve({ ok: code === 0, output: output.trim() });
+    });
+  });
+}
+
+async function installPluginRuntimeDeps(pluginDir, pluginId, runInstall) {
+  sanitizeBundledManifestForRuntimeInstall(pluginDir);
+  const result = await runInstall({ cwd: pluginDir, pluginId });
+  if (result?.ok) {
+    return;
+  }
+  throw new Error(`failed to stage bundled runtime deps for ${pluginId}: ${result?.output || "npm install failed"}`);
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) {
+        return;
+      }
+      results[index] = await worker(items[index]);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+export async function stageBundledPluginRuntimeDeps(params = {}) {
   const repoRoot = params.cwd ?? params.repoRoot ?? process.cwd();
+  const runInstall = params.runInstall ?? runNpmInstall;
+  const targets = [];
+
   for (const pluginDir of listBundledPluginRuntimeDirs(repoRoot)) {
-    const pluginId = path.basename(pluginDir);
     const packageJson = readJson(path.join(pluginDir, "package.json"));
-    const nodeModulesDir = path.join(pluginDir, "node_modules");
-    removePathIfExists(nodeModulesDir);
+    // Every extension's node_modules goes, staged or not: a tree left by an
+    // earlier build must not ship beside a manifest that no longer declares it.
+    removePathIfExists(path.join(pluginDir, "node_modules"));
     if (!hasRuntimeDeps(packageJson) || !shouldStageRuntimeDeps(packageJson)) {
       continue;
     }
-    installPluginRuntimeDeps(pluginDir, pluginId);
+    targets.push({ pluginDir, pluginId: path.basename(pluginDir) });
+  }
+
+  // Every target is attempted, so one broken manifest does not hide the next
+  // one, and the first failure is then rethrown: a half-staged dist must never
+  // reach the install step.
+  const outcomes = await runWithConcurrency(targets, resolveConcurrency(params), async (target) => {
+    try {
+      await installPluginRuntimeDeps(target.pluginDir, target.pluginId, runInstall);
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  });
+  const failure = outcomes.find(Boolean);
+  if (failure) {
+    throw failure;
   }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  stageBundledPluginRuntimeDeps();
+  await stageBundledPluginRuntimeDeps();
 }
