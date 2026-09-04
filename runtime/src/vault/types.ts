@@ -212,6 +212,12 @@ export interface VaultUseLimits {
   maxConcurrentRequests: number;
 }
 
+/**
+ * Why a use binding aged out. Absent on a binding revoked on request, which is
+ * what a null reason has always meant on the row.
+ */
+export type VaultUseBindingRevokedReason = "expired_absolute" | "expired_idle";
+
 /** Persistent authorization for how one granted item may be exercised. */
 export interface VaultUseBinding {
   id: string;
@@ -229,8 +235,18 @@ export interface VaultUseBinding {
   idleTimeoutMs: number;
   absoluteTimeoutMs: number;
   createdAt: number;
+  /**
+   * When the binding's own authority ends. For the classes whose lifetime is
+   * enforced (`command`) this is written at creation as
+   * `min(createdAt + absoluteTimeoutMs, any caller-supplied expiry)`; for the
+   * rest it stays whatever the caller asked for, usually nothing.
+   */
   expiresAt?: number;
+  /** When the broker last exercised this binding. Absent means it never has. */
+  lastUsedAt?: number;
   revokedAt?: number;
+  /** Set only when the binding aged out of its own timeouts, never on an explicit revoke. */
+  revokedReason?: VaultUseBindingRevokedReason;
 }
 
 export type VaultUseRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";

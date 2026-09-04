@@ -1059,19 +1059,24 @@ export class VaultService {
     const timeouts = normalizeVaultUseTimeouts(input);
     const principalType = "agent" as const;
     const principalId = context.agentId ?? context.principalId;
-    const candidate = this.#store
-      .listUseBindings({ itemId: item.id, activeOnly: true })
-      .find(
-        (binding) =>
-          vaultPrincipalMatches(binding, context) &&
-          binding.projectId === context.projectId &&
-          binding.consumer === context.consumer &&
-          binding.purpose === context.purpose &&
-          samePolicy(binding.policy, policy) &&
-          sameLimits(binding.limits, limits) &&
-          binding.idleTimeoutMs === timeouts.idleTimeoutMs &&
-          binding.absoluteTimeoutMs === timeouts.absoluteTimeoutMs,
-      );
+    const candidate = this.#store.listUseBindings({ itemId: item.id, activeOnly: true }).find(
+      (binding) =>
+        vaultPrincipalMatches(binding, context) &&
+        binding.projectId === context.projectId &&
+        binding.consumer === context.consumer &&
+        binding.purpose === context.purpose &&
+        samePolicy(binding.policy, policy) &&
+        sameLimits(binding.limits, limits) &&
+        binding.idleTimeoutMs === timeouts.idleTimeoutMs &&
+        binding.absoluteTimeoutMs === timeouts.absoluteTimeoutMs &&
+        // A binding that can no longer grant the full absolute timeout is not
+        // reused: `openUseSession` clamps the session by the binding's
+        // remaining life, so reusing an aged one would hand a long background
+        // command a session shorter than the one it gets today. Minting is a
+        // single row, and the caller cannot tell the difference. Bindings with
+        // no expiry (every shape but `command`) are unaffected and still reuse.
+        (binding.expiresAt === undefined || binding.expiresAt - Date.now() >= timeouts.absoluteTimeoutMs),
+    );
     if (candidate) {
       this.#audit(context, "use_request", "allowed", item.id, "already_granted");
       return { status: "already-granted", binding: candidate };
@@ -1138,6 +1143,9 @@ export class VaultService {
       absoluteTimeoutMs,
       idleTimeoutMs,
     });
+    // Opening a session is the broker taking up the binding: it restarts the
+    // binding's idle clock, exactly as each later authorization does.
+    this.#store.touchUseBinding(binding.id);
     this.#audit(context, "session_open", "allowed", item.id, opened.session.id);
     return { ...opened, binding };
   }
@@ -1161,6 +1169,9 @@ export class VaultService {
       this.#deny(context, "session_authorize", item.id, "session_stale");
     }
     const material = await this.#store.getMaterial(item.id, session.itemVersion);
+    // The broker authorizing a request is the binding's use: stamp it after the
+    // checks above have already found the binding active, never before.
+    this.#store.touchUseBinding(binding.id);
     this.#audit(context, "session_authorize", "allowed", item.id, session.id);
     return { binding, session, material };
   }
