@@ -3,7 +3,6 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import * as modelSelection from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -169,7 +168,6 @@ async function runStoredOverrideAndExpectModel(params: {
 
 describe("runCronIsolatedAgentTurn", () => {
   beforeEach(() => {
-    vi.spyOn(modelSelection, "resolveThinkingDefault").mockReturnValue("off");
     vi.mocked(runEmbeddedPiAgent).mockClear();
     vi.mocked(loadModelCatalog).mockResolvedValue([]);
   });
@@ -522,16 +520,37 @@ describe("runCronIsolatedAgentTurn", () => {
   });
 
   it("passes through the resolved default thinking level", async () => {
+    // Driven through config rather than a double: cron resolves the level per
+    // attempt through the one ladder now (agents/thinking-resolution.ts), so a
+    // stub of the old per-model helper no longer intercepts anything. Config
+    // values keep this stable across catalogue changes, which a literal level
+    // would not.
     await withTempHome(async (home) => {
-      vi.mocked(modelSelection.resolveThinkingDefault).mockReturnValueOnce("low");
-
       await runCronTurn(home, {
+        cfgOverrides: { agents: { defaults: { thinkingDefault: "low" } } },
         jobPayload: DEFAULT_AGENT_TURN_PAYLOAD,
         mockTexts: ["done"],
       });
+      expect(vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0]?.thinkLevel).toBe("low");
+    });
+  });
 
-      const callArgs = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
-      expect(callArgs?.thinkLevel).toBe("low");
+  it("prefers the per-model default over the global one", async () => {
+    // The rung below the routing chain entry and above the global default.
+    await withTempHome(async (home) => {
+      await runCronTurn(home, {
+        cfgOverrides: {
+          agents: {
+            defaults: {
+              thinkingDefault: "low",
+              models: { [PLATFORM_DEFAULT_REF]: { params: { thinking: "medium" } } },
+            },
+          },
+        },
+        jobPayload: DEFAULT_AGENT_TURN_PAYLOAD,
+        mockTexts: ["done"],
+      });
+      expect(vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0]?.thinkLevel).toBe("medium");
     });
   });
 
