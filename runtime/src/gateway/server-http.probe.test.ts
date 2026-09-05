@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { describe, expect, it, vi } from "vitest";
 import {
   AUTH_TOKEN,
   AUTH_NONE,
@@ -153,15 +154,18 @@ describe("gateway probe endpoints", () => {
     });
   });
 
-  // Shakedown F9. A readiness probe is the one request whose latency IS its
-  // answer: kubectl fails it on a timeout and takes the pod out of service. The
-  // stage list is awaited one entry at a time, so every stage the probe sits
-  // behind is another point at which its answer waits on whatever else the
-  // event loop is doing -- and the probe used to sit behind ALL of them,
-  // including every plugin route and the Control UI's filesystem reads. These
-  // pin that no other stage runs first.
+  // Shakedown F9, corrected. A readiness probe is the one request whose latency
+  // IS its answer: kubectl fails it on a timeout and takes the pod out of
+  // service. It used to be answered LAST, behind the Control UI's asset
+  // resolution and its filesystem reads.
+  //
+  // The first attempt at this put the probe stage first outright, and broke the
+  // contract these pin instead: a plugin may mount a route on a probe path and
+  // it must win (server.plugin-http-auth.test.ts owns that direction). So the
+  // position is exactly one place -- after the plugin stages, before the Control
+  // UI -- and that is what is pinned here, by position and not by absence.
   for (const path of ["/healthz", "/ready", "/readyz"]) {
-    it(`answers ${path} before any other request stage runs`, async () => {
+    it(`answers ${path} after the plugin stages and before the Control UI`, async () => {
       const getReadiness: ReadinessChecker = () => ({ ready: true, failing: [], uptimeMs: 1_000 });
       const stagesRun: string[] = [];
       const record = (name: string) => async () => {
@@ -170,31 +174,68 @@ describe("gateway probe endpoints", () => {
       };
 
       await withGatewayServer({
-        prefix: `probe-first-${path.replace(/\W+/gu, "")}`,
+        prefix: `probe-order-${path.replace(/\W+/gu, "")}`,
         resolvedAuth: AUTH_NONE,
         overrides: {
           getReadiness,
-          handleConnectionRequest: record("connections"),
           handlePluginRequest: record("plugins"),
+          controlUiEnabled: true,
+          controlUiBasePath: "",
+          controlUiRoot: { kind: "missing" as const },
         },
         run: async (server) => {
           const req = createRequest({ path });
-          const { res } = createResponse();
+          const { res, getBody } = createResponse();
           await dispatchRequest(server, req, res);
 
+          // The plugin handler was offered the path and declined, so the probe
+          // answers -- and the Control UI never sees it, which is the part that
+          // costs a probe its filesystem reads.
+          expect(stagesRun).toEqual(["plugins"]);
           expect(res.statusCode).toBe(200);
-          expect(stagesRun).toEqual([]);
+          expect(getBody()).not.toContain("Control UI assets not found");
         },
       });
     });
   }
 
-  it("still reaches the later stages for a path the probes do not own", async () => {
-    // The control that the recorder above is live: without it, "no stage ran"
-    // is what a dead handler reports for every path.
+  it("lets a plugin route on a probe path win, and then answers nothing itself", async () => {
+    // The direction the first attempt broke, pinned here too so this file cannot
+    // be read as licence to move the stage earlier again.
+    const handlePluginRequest = vi.fn(async (req: IncomingMessage, res: ServerResponse) => {
+      if (new URL(req.url ?? "/", "http://localhost").pathname !== "/healthz") {
+        return false;
+      }
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(JSON.stringify({ ok: true, route: "plugin-health" }));
+      return true;
+    });
+
+    await withGatewayServer({
+      prefix: "probe-order-plugin-wins",
+      resolvedAuth: AUTH_NONE,
+      overrides: {
+        getReadiness: () => ({ ready: true, failing: [], uptimeMs: 1_000 }),
+        handlePluginRequest,
+      },
+      run: async (server) => {
+        const req = createRequest({ path: "/healthz" });
+        const { res, getBody } = createResponse();
+        await dispatchRequest(server, req, res);
+
+        expect(handlePluginRequest).toHaveBeenCalledTimes(1);
+        expect(getBody()).toBe(JSON.stringify({ ok: true, route: "plugin-health" }));
+      },
+    });
+  });
+
+  it("still reaches the earlier stages for a path the probes do not own", async () => {
+    // The control that the recorder above is live: without it, a stage list that
+    // never ran and a stage list that ran and declined look identical.
     const stagesRun: string[] = [];
     await withGatewayServer({
-      prefix: "probe-first-control",
+      prefix: "probe-order-control",
       resolvedAuth: AUTH_NONE,
       overrides: {
         getReadiness: () => ({ ready: true, failing: [], uptimeMs: 1_000 }),

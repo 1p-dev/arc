@@ -1083,32 +1083,6 @@ export function createGatewayHttpServer(opts: {
       const mattermostSlashCallbackPaths = resolveMattermostSlashCallbackPaths(configSnapshot);
       const pluginPathContext = handlePluginRequest ? resolvePluginRoutePathContext(requestPath) : null;
       const requestStages: GatewayHttpRequestStage[] = [
-        // FIRST, deliberately. Kubernetes readiness and liveness probes are the
-        // only requests whose LATENCY is their answer: a probe that arrives
-        // while the event loop is busy is failed on a timeout, and a failed
-        // readiness probe takes the pod out of service (the full shakedown on
-        // ai.host.example.com saw exactly that at six concurrent turns, alongside a
-        // 3.7-second event-loop block). This stage list is awaited one entry at
-        // a time, so every stage ahead of the probe is another point at which
-        // its answer waits behind turn work -- and the stages it used to sit
-        // behind included every plugin route and the Control UI's filesystem
-        // reads. The four probe paths are reserved gateway paths: the Control UI
-        // router already excludes them (control-ui-routing.ts), and nothing else
-        // in the tree serves them, so answering them here takes them from
-        // nobody.
-        {
-          name: "gateway-probes",
-          run: () =>
-            handleGatewayProbeRequest(
-              req,
-              res,
-              requestPath,
-              resolvedAuth,
-              trustedProxies,
-              allowRealIpFallback,
-              getReadiness,
-            ),
-        },
         ...(handleConnectionRequest
           ? [
               {
@@ -1263,6 +1237,40 @@ export function createGatewayHttpServer(opts: {
           rateLimiter,
         }),
       );
+
+      // Probes answer here: after every stage that can legitimately claim one of
+      // their paths, and before the Control UI, which cannot.
+      //
+      // A readiness probe is the one request whose latency is its answer --
+      // kubectl fails it on a timeout and takes the pod out of service, which the
+      // full shakedown on ai.host.example.com saw at six concurrent turns. Sitting last
+      // meant a probe waited on the Control UI's asset resolution and its
+      // filesystem reads before being answered, and that is the expensive part of
+      // this walk. control-ui-routing.ts already excludes the four probe paths from
+      // the SPA, so moving ahead of those two stages takes nothing from them.
+      //
+      // It goes no earlier than this, and the reason is a correction to an earlier
+      // attempt that put it first. `handlePluginRequest` is an opaque handler, not
+      // a table this code can consult, so the only way to learn whether a plugin
+      // has mounted a route on a probe path is to offer it the path and see -- and
+      // a plugin route mounted on `/healthz` must win, which
+      // server.plugin-http-auth.test.ts pins from both the plain and the
+      // root-mounted-Control-UI direction. The same reasoning covers every injected
+      // handler ahead of the plugin stages: their claim on a path is theirs to make,
+      // not this stage's to pre-empt.
+      requestStages.push({
+        name: "gateway-probes",
+        run: () =>
+          handleGatewayProbeRequest(
+            req,
+            res,
+            requestPath,
+            resolvedAuth,
+            trustedProxies,
+            allowRealIpFallback,
+            getReadiness,
+          ),
+      });
 
       if (controlUiEnabled) {
         requestStages.push({
