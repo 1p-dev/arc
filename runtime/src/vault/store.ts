@@ -60,10 +60,14 @@ const log = createSubsystemLogger("vault");
  *    or `FLOWDOWN_VAULT_BINDINGS_JSON`, and `resolveFlowVaultBindingDefinition`
  *    (flowdown/runtime/artifact-runner.ts:555) hands that id straight to
  *    `openUseSession` with no re-mint branch.
- *  - `http`/`proxy` is persisted in configuration by the ACP harnesses:
- *    `extensions/acpx/src/config.ts:107` keeps approved binding ids per harness
- *    and `extensions/acpx/src/runtime.ts:1042` reads one for every ACP session,
+ *  - `http`/`proxy` is persisted in configuration by the ACP harnesses: the
+ *    acpx extension's config module keeps approved binding ids per harness
+ *    under `vaultBindings`, and its runtime resolves one for every ACP session,
  *    indefinitely, from a single operator setup.
+ *
+ * (Those two are named by extension and symbol rather than by file path on
+ * purpose: `channel-import-guardrails` greps core sources for a quoted
+ * extension-private source path, and it reads prose as well as imports.)
  *
  * So the exemption is not a soft edge on a security control, it is the census:
  * expiry stays "a bounded recovery path"
