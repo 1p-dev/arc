@@ -139,6 +139,52 @@ describe("team-chat model context", () => {
     expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
   });
 
+  // Shakedown 0.3.193, N5: five team-chat messages "delivered with an empty
+  // body" in five sessions. Nothing was delivered. The runtime appends a hidden
+  // `openclaw.reply_time_context` custom record at pi's steering seam, so it is
+  // the newest user message of every provider payload; `convertToLlm` rebuilds
+  // it as a bare user message, and the run-record fallback marked THAT -- so the model read
+  // a fresh teammate message whose whole body was a timestamp, while the
+  // teammate's real turn lost its marker for the same request.
+  it("never attributes the runtime's hidden time context to a teammate", () => {
+    const inboundContext = "[system] time: 10:10:13pm 5/Sep/2026 UTC [/system]";
+    const body = "Heads up: job 703e15c2 was cancelled mid-flight.";
+    const replyTime = "[system] time: 10:12:09pm 5/Sep/2026 UTC [/system]";
+    const messages = [
+      // The inbound-context record the runtime writes before the turn.
+      { role: "user", content: [{ type: "text", text: inboundContext }] },
+      // The teammate turn that started this run; its in-memory copy is stamped
+      // only at persistence time, which is why the fallback exists at all.
+      { role: "user", content: [{ type: "text", text: body }] },
+      { role: "assistant", content: [{ type: "text", text: "Noted." }] },
+      // Appended at the steering seam immediately before the SECOND request.
+      { role: "user", content: [{ type: "text", text: replyTime }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(firstText(annotated[3])).toBe(replyTime);
+    expect(firstText(annotated[0])).toBe(inboundContext);
+    expect(firstText(annotated[1])).toBe('[Team chat: message from agent "main", not the operator]\n\n' + body);
+  });
+
+  // The inbound-context record carries the sender envelope beside the time.
+  it("never attributes an inbound-context record carrying sender metadata", () => {
+    const inbound =
+      "[system] time: 10:14:44pm 5/Sep/2026 UTC [/system]\n\n" +
+      'Sender (untrusted metadata):\n```json\n{\n  "label": "cli",\n  "id": "cli"\n}\n```';
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "Teammate asked for the report" }] },
+      { role: "assistant", content: [{ type: "text", text: "writing it" }] },
+      { role: "user", content: [{ type: "text", text: inbound }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+
+    expect(firstText(annotated[2])).toBe(inbound);
+    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
+  });
+
   it("applies the marker at the embedded provider boundary", async () => {
     const messages = [
       {

@@ -38,6 +38,28 @@ import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord 
  */
 const MID_TURN_HEADER_PREFIXES = ["[Mid-turn message", "[Mid-turn runtime event"];
 
+/**
+ * Runtime-injected context records reach the provider as bare user messages.
+ * `openclaw.reply_time_context` and `openclaw.inbound_context` are written as
+ * `role: "custom"` records, and pi-coding-agent's `convertToLlm` rebuilds every
+ * custom record as `{ role: "user", content, timestamp }` -- customType,
+ * details and provenance are all gone by the time a stream wrapper sees one.
+ * The reply-time record is appended at pi's steering seam immediately before
+ * the provider call, so inside a team-chat turn it is the NEWEST user message
+ * on every request, and the run-record fallback below landed on it: the model
+ * was handed `[Team chat: message from agent "X", not the operator]` with
+ * nothing under it but `[system] time: ...`, while the teammate's real turn
+ * lost its marker on the same request. Five agents read that as a teammate
+ * message delivered with an empty body (shakedown 0.3.193, N5), and nothing
+ * was persisted, because the marker is provider-copy-only.
+ *
+ * Attribution needs something to attribute: a candidate whose whole
+ * model-visible text is runtime context carries nobody's speech, so it is
+ * never marked and never spends the run's one fallback.
+ */
+const AGENT_TIME_CONTEXT_BLOCK = /\[system\] time: [^\r\n]*?\[\/system\]/g;
+const SENDER_METADATA_BLOCK = /Sender \(untrusted metadata\):\s*```json[\s\S]*?```/g;
+
 const TEAM_CHAT_MARKER_LINE =
   /^\[Team chat: (?:message from agent "[^"\r\n]+"|message from another agent), not the operator\]$/;
 
@@ -46,6 +68,11 @@ const LEADING_ENVELOPE_SEGMENTS = 3;
 
 function isSelfAttributedMidTurnText(text: string): boolean {
   return MID_TURN_HEADER_PREFIXES.some((prefix) => text.startsWith(prefix));
+}
+
+/** True when the text is only runtime context (or nothing) once its blocks are removed. */
+function carriesNoAttributableSpeech(text: string): boolean {
+  return text.replace(AGENT_TIME_CONTEXT_BLOCK, "").replace(SENDER_METADATA_BLOCK, "").trim().length === 0;
 }
 
 function hasLeadingTeamChatMarker(text: string): boolean {
@@ -111,7 +138,7 @@ export function annotateLatestIncomingTeamChatMessageForModel(
       continue;
     }
     const text = readAnnotatableText(message);
-    if (!text || isSelfAttributedMidTurnText(text.text)) {
+    if (!text || isSelfAttributedMidTurnText(text.text) || carriesNoAttributableSpeech(text.text)) {
       continue;
     }
     const own = ownIncomingTeamChatRecord(message);
