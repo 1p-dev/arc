@@ -1,0 +1,175 @@
+/**
+ * Whether an `exec` call runs elevated, as one pure function.
+ *
+ * The v0.3.193 shakedown recorded elevation availability changing inside a
+ * single session with no config write and no restart (N1). The driver's first
+ * two `exec` calls, neither carrying an `elevated` key, were logged by the
+ * runtime at 21:41:03.979Z and 21:42:06.727Z as `[exec] elevated command` -- a
+ * line that sits AFTER the availability gate. Minutes later the same session,
+ * and a second independent caller, were refused with
+ * `Failing gates: enabled (tools.elevated.enabled / ...)`. Nothing had been
+ * written: `openclaw.json` still carried its previous day's mtime and the pod
+ * had not restarted. The gate named two config keys, both of which were
+ * correct, so the driver went looking in the config and found nothing wrong.
+ *
+ * The decision was never the config's alone. It reads `ExecToolDefaults.elevated`,
+ * a per-run snapshot, and that field is OPTIONAL. The auto-reply path resolves
+ * it (`get-reply-run.ts` builds `bashElevated` from `resolveElevatedPermissions`,
+ * which is a pure function of the config, the agent and the sender). Other
+ * entry points do not: `commands/agent.ts` -- the live agent-run handler for the
+ * `agent` RPC, the CLI, HTTP ingress and the plugin SDK -- and
+ * `cron/isolated-agent/run.ts` call the embedded runner with no `bashElevated`
+ * at all. A run started that way reaches exec with the field undefined, which
+ * `!elevatedDefaults?.enabled` cannot tell apart from "an operator turned
+ * tools.elevated.enabled off".
+ *
+ * So the answer flips with the entry point, and the message blames the config.
+ * Two halves, and this module fixes the second: the decision is one pure
+ * function of the resolution the run carries and the call's own arguments, and
+ * "this run carried no elevation resolution" is its own answer, in its own
+ * words, instead of an accusation against keys that are set correctly. Widening
+ * the resolution to the other entry points is a privilege change and is not
+ * made here.
+ *
+ * Fails closed either way: an unresolved run cannot elevate.
+ */
+import type { ExecElevatedDefaults } from "./bash-tools.exec-types.js";
+
+export type ExecElevatedMode = "off" | "ask" | "full";
+
+export type ExecElevationDecision = {
+  /** The mode the command runs under. `off` means an ordinary unelevated run. */
+  mode: ExecElevatedMode;
+  /** `mode !== "off"`, named because every caller asks it that way. */
+  elevated: boolean;
+  /**
+   * An inherited default was dropped because the command is vault- or
+   * connection-backed. Only an INHERITED default is ever dropped; an explicit
+   * `elevated: true` is refused further down instead (858c85136).
+   */
+  droppedForConnectedCommand: boolean;
+  /**
+   * Why the call cannot have the elevation it explicitly asked for. Present
+   * only when the caller asked; an inherited default that cannot apply is
+   * silently not applied, exactly as before.
+   */
+  refusal?: string;
+};
+
+export type ExecElevationInputs = {
+  /** The elevation this RUN carries. `undefined` = the run resolved none. */
+  defaults: ExecElevatedDefaults | undefined;
+  /** `params.elevated` as the caller passed it: a boolean, or absent. */
+  requested: boolean | undefined;
+  /** A vault reference, vaultBinding, connectionRef or vaultImport is in play. */
+  isolatedConnectionRequested: boolean;
+  /** Reported in the refusal so an operator can tell the two runtimes apart. */
+  sandboxed: boolean;
+  messageProvider?: string;
+  sessionKey?: string;
+};
+
+const FIX_IT_KEYS = [
+  "Fix-it keys:",
+  "- tools.elevated.enabled",
+  "- tools.elevated.allowFrom.<provider>",
+  "- agents.list[].tools.elevated.enabled",
+  "- agents.list[].tools.elevated.allowFrom.<provider>",
+];
+
+/** The mode an agent's configured `defaultLevel` maps to, ignoring the gates. */
+function defaultMode(defaults: ExecElevatedDefaults | undefined): ExecElevatedMode {
+  switch (defaults?.defaultLevel) {
+    case "full":
+      return "full";
+    case "ask":
+    case "on":
+      return "ask";
+    default:
+      return "off";
+  }
+}
+
+function contextLine(inputs: ExecElevationInputs): string | undefined {
+  const parts: string[] = [];
+  const provider = inputs.messageProvider?.trim();
+  const sessionKey = inputs.sessionKey?.trim();
+  if (provider) {
+    parts.push(`provider=${provider}`);
+  }
+  if (sessionKey) {
+    parts.push(`session=${sessionKey}`);
+  }
+  return parts.length > 0 ? `Context: ${parts.join(" ")}` : undefined;
+}
+
+function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled" | "allowFrom"): string {
+  const runtime = inputs.sandboxed ? "sandboxed" : "direct";
+  const head = `elevated is not available right now (runtime=${runtime}).`;
+  if (gate === "unresolved") {
+    // NOT a config fault, and saying so is the whole point: the run that
+    // reached here never resolved elevation, so the config keys are innocent
+    // and reading them is a dead end. Naming the entry point is what turns an
+    // unreproducible flip into a one-line diagnosis.
+    return [
+      head,
+      "Failing gates: unresolved (this run carried no elevation decision)",
+      contextLine(inputs),
+      "This turn reached exec through a path that does not resolve elevation -- a scheduled run, a spawned subagent, or an agent-RPC / CLI / HTTP turn. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  const gates =
+    gate === "enabled"
+      ? "enabled (tools.elevated.enabled / agents.list[].tools.elevated.enabled)"
+      : "allowFrom (tools.elevated.allowFrom.<provider> / agents.list[].tools.elevated.allowFrom.<provider>)";
+  return [head, `Failing gates: ${gates}`, contextLine(inputs), ...FIX_IT_KEYS].filter(Boolean).join("\n");
+}
+
+/**
+ * The whole decision, from the run's elevation resolution and the call.
+ *
+ * Order matters and is the pre-existing order: the mode is settled first, an
+ * inherited default is dropped for a connected command second, and the gates
+ * are consulted only for what is left. That keeps an inherited default that
+ * cannot apply silent, which is what it has always been.
+ */
+export function resolveExecElevation(inputs: ExecElevationInputs): ExecElevationDecision {
+  const { defaults } = inputs;
+  const configuredMode = defaultMode(defaults);
+  const gatesPass = Boolean(defaults?.enabled && defaults.allowed);
+  const askedOnTheCall = typeof inputs.requested === "boolean";
+  // An explicit request takes the configured LEVEL but not the gates -- the
+  // gates are checked below, and only for a request that survives the drop.
+  const requestedMode: ExecElevatedMode = askedOnTheCall
+    ? inputs.requested
+      ? configuredMode === "full"
+        ? "full"
+        : "ask"
+      : "off"
+    : gatesPass
+      ? configuredMode
+      : "off";
+
+  // A connected command runs under the disjoint secure principal, which
+  // elevation cannot share. An agent's `defaults.elevated` is not a request,
+  // though: left to apply, it made every vault- or connection-backed command
+  // that agent issued unrunnable (858c85136).
+  const droppedForConnectedCommand =
+    inputs.isolatedConnectionRequested && !askedOnTheCall && requestedMode !== "off";
+  const mode: ExecElevatedMode = droppedForConnectedCommand ? "off" : requestedMode;
+  if (mode === "off") {
+    return { mode, elevated: false, droppedForConnectedCommand };
+  }
+  if (!defaults) {
+    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "unresolved") };
+  }
+  if (!defaults.enabled) {
+    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "enabled") };
+  }
+  if (!defaults.allowed) {
+    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "allowFrom") };
+  }
+  return { mode, elevated: true, droppedForConnectedCommand };
+}
