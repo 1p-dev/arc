@@ -6,11 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 import { WebSocket } from "ws";
 import { MINIMAL_TEST_GATEWAY_ENV, requestMinimalTestGateway } from "../canon/test-gateway-mode.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
-import {
-  clearSessionStoreCacheForTest,
-  resolveMainSessionKeyFromConfig,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { resolveMainSessionKeyFromConfig, saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -193,13 +189,32 @@ export async function writeSessionStore(params: {
           });
     store[storeKey] = entry;
   }
-  // Runtime suites often reuse the same store path across tests while writing the
-  // file directly; clear the in-process cache so handlers reload the seeded state.
-  clearSessionStoreCacheForTest();
-  await persistTestSessionConfig();
+  // Seed the AUTHORITATIVE store, never the legacy import.
+  //
+  // Writing `sessions.json` and leaving the one-time legacy import to publish it is
+  // a destructive, one-shot handover: `ensureSessionStoreMigrated` renames the file
+  // to `.premigration.bak` the moment anything reads the path. Any concurrent read
+  // therefore consumed the seed -- a still-settling run from the previous test
+  // reaches `loadSessionEntry`, which resolves the store from LIVE config and so
+  // lands on the store the current test has just published -- and the
+  // `clearSessionStoreCacheForTest()` that used to follow the write then closed the
+  // `:memory:` SQLite authority holding the imported rows. The handler answered
+  // `session not found` (v0.3.193 tag battery, run 33989770615: `sessions.steer`
+  // accepts dashboard follow-up messages). `rpcReq` below already carries the same
+  // warning for the same reason.
+  //
+  // `saveSessionStore` writes the rows straight into SQLite, so the seed is
+  // published by the call that returns it and no reader can consume it.
+  const seedJson = JSON.stringify(store, null, 2);
   await fs.mkdir(path.dirname(storePath), { recursive: true });
-  await fs.writeFile(storePath, JSON.stringify(store, null, 2), "utf-8");
-  clearSessionStoreCacheForTest();
+  await saveSessionStore(storePath, store as Record<string, SessionEntry>, { skipMaintenance: true });
+  // Keep the legacy file: it is the fallback the importer restores from if a suite
+  // closes the database later. The migration marker `saveSessionStore` just wrote
+  // keeps it inert until then.
+  await fs.writeFile(storePath, seedJson, "utf-8");
+  // Publish the path last, so that by the time the config names this store it
+  // already holds the entries.
+  await persistTestSessionConfig();
 }
 
 async function setupGatewayTestHome() {
