@@ -253,6 +253,45 @@ describe("assistant-images before_message_write", () => {
     expect(warns.some((w) => w.includes("No workspace id found"))).toBe(true);
   });
 
+  // ── v0.3.190 shakedown, Media lane N1/N3 ──────────────────────────────────
+
+  it("leaves a file the tool already staged where it is, so the returned path survives the turn", () => {
+    // image_generate now writes straight into media/generated/ and hands that
+    // path back. The hook must recognise the file is home and not move it: the
+    // move used to fire on the assistant message CARRYING the caller's next tool
+    // call, which is why a path read in the same turn was always ENOENT.
+    const alreadyHome = path.join(destDir, "staged-in-place---fff.jpg");
+    fs.writeFileSync(alreadyHome, "jpeg-bytes-staged");
+
+    write(toolResultMsg([alreadyHome]));
+    const res = write(assistantMsg("Here it is."));
+
+    expect(fs.existsSync(alreadyHome)).toBe(true);
+    expect(res.message.content[0].text).toContain('"path":"media/generated/staged-in-place---fff.jpg"');
+    // Nothing was relocated, so nothing is warned about.
+    expect(warns.some((w) => w.includes("relocating tool media"))).toBe(false);
+  });
+
+  it("warns when a staged file is gone before delivery, instead of failing silently (N3)", () => {
+    // The shakedown could not find this class of failure in the pod log at all.
+    // A relocation that works is ordinary and stays at debug; a file that has
+    // vanished between the tool naming it and the reply being written is the
+    // case a caller sees as ENOENT, so it says so.
+    const staged = path.join(stagingDir, "vanished---ggg.jpg");
+    write(toolResultMsg([staged]));
+    const res = write(assistantMsg("Here it is."));
+
+    const warned = warns.find((w) => w.includes("Failed to move"));
+    expect(warned).toBeDefined();
+    expect(warned).toContain(staged);
+    // The consequence, not just the errno: this is the line the shakedown
+    // needed in the pod log and did not have.
+    expect(warned).toContain("ENOENT");
+    expect(warned).toContain("not in the manifest");
+    // And it is not smuggled into the manifest as if it existed.
+    expect(res).toBeUndefined();
+  });
+
   it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {
     // The 2026-07-10 mai incident: a timer armed by image N's toolResult fired
     // between image N+1's caching and its assistant message, deleting the whole

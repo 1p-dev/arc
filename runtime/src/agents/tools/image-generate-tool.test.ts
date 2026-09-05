@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as imageGenerationRuntime from "../../image-generation/runtime.js";
 import * as imageOps from "../../media/image-ops.js";
@@ -5,6 +8,7 @@ import * as mediaStore from "../../media/store.js";
 import * as webMedia from "../../media/web-media.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
+import * as generatedMediaDestination from "../../sessions/generated-media-destination.js";
 import { createImageGenerateTool, resolveImageGenerationModelConfigForTool } from "./image-generate-tool.js";
 import * as modelConfigHelpers from "./model-config.helpers.js";
 
@@ -297,22 +301,84 @@ describe("createImageGenerateTool", () => {
     expect(text).not.toContain("MEDIA:");
   });
 
-  it("says the saved paths do not survive the turn, and where to read the file instead (#594)", async () => {
-    // The path this tool prints is a staging path. When the next assistant
-    // message is written, the plugin's before_message_write hook renames
-    // tool-generated media into <workspace>/media/generated/ under the same
-    // filename, so an agent that reads the printed path back in its next
-    // message gets "file not found" -- deterministically, because the move
-    // happens on the write of the very message carrying the call. That is
-    // #594. The tool cannot name the destination as fact (the resolver is in
-    // the plugin package, and the hook returns without moving when no
-    // workspace id resolves), so it must say that the path is temporary and
-    // where the durable one appears.
+  it("stages the file where the chat keeps it and returns THAT path (in-turn survival)", async () => {
+    // The v0.3.190 shakedown, twice, in two agents: the path this tool
+    // returned was a media-store path that the before_message_write hook moved
+    // into <workspace>/media/generated/ when the next assistant message was
+    // written -- the very message carrying the caller's next tool call. So a
+    // caller that read the returned path in the same turn got ENOENT, every
+    // time. The file is now written where it will stay, and the returned path
+    // points at it.
+    const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), "image-generate-stage-"));
+    const store = nodePath.join(tmp, "store");
+    const workspaceDir = nodePath.join(tmp, "workspace");
+    const dir = nodePath.join(workspaceDir, "media", "generated");
+    fs.mkdirSync(store, { recursive: true });
+    const storePath = nodePath.join(store, "lighthouse.jpg");
+    fs.writeFileSync(storePath, "jpeg-bytes");
+
+    vi.spyOn(generatedMediaDestination, "resolveGeneratedMediaDestination").mockReturnValue({
+      workspaceDir,
+      workspaceId: "ws-testing",
+      dir,
+      relativeDir: "media/generated",
+    });
     vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "openai",
       model: "gpt-image-1",
       attempts: [],
-      images: [{ buffer: Buffer.from("png-1"), mimeType: "image/png", fileName: "one.png" }],
+      images: [{ buffer: Buffer.from("jpg"), mimeType: "image/jpeg", fileName: "lighthouse.jpg" }],
+    });
+    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
+      path: storePath,
+      id: "lighthouse.jpg",
+      size: 959712,
+      contentType: "image/jpeg",
+    });
+
+    const tool = createImageGenerateTool({
+      config: {
+        agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
+      } as never,
+      sessionKey: "agent:researcher:subagent:a2a-1",
+      agentId: "researcher",
+    });
+    const result = (await tool.execute("call-stage", { prompt: "a lighthouse" })) as {
+      content?: Array<{ text?: string }>;
+      details?: Record<string, unknown>;
+    };
+
+    const staged = nodePath.join(dir, "lighthouse.jpg");
+    // The file is where the tool says it is, and nowhere else.
+    expect(fs.existsSync(staged)).toBe(true);
+    expect(fs.existsSync(storePath)).toBe(false);
+
+    const files = (result.details as { files?: Array<Record<string, unknown>> }).files ?? [];
+    expect(files).toEqual([
+      {
+        path: staged,
+        fileName: "lighthouse.jpg",
+        mimeType: "image/jpeg",
+        size: 959712,
+        workspaceId: "ws-testing",
+        workspacePath: "media/generated/lighthouse.jpg",
+      },
+    ]);
+    expect((result.details as { paths?: string[] }).paths).toEqual([staged]);
+
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it("returns path, mimeType and size as data on the line the model reads (N2)", async () => {
+    // The lane's method needs three fields. They were only ever available by
+    // parsing an English sentence, or from the chat-attachments manifest, which
+    // does not exist while the generating turn is running.
+    vi.spyOn(generatedMediaDestination, "resolveGeneratedMediaDestination").mockReturnValue(null);
+    vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
+      provider: "openai",
+      model: "gpt-image-1",
+      attempts: [],
+      images: [{ buffer: Buffer.from("png"), mimeType: "image/png", fileName: "one.png" }],
     });
     vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
       path: "/home/x/.openclaw/media/tool-image-generation/one.png",
@@ -326,59 +392,21 @@ describe("createImageGenerateTool", () => {
         agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
       } as never,
     });
-    const result = await tool.execute("call-594", { prompt: "a red circle" });
+    const result = await tool.execute("call-n2", { prompt: "a red circle" });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
-    // The staging path is still named: it is where the file is when the tool
-    // returns, and the agent may act on it within this turn.
-    expect(text).toContain("/home/x/.openclaw/media/tool-image-generation/one.png");
-    // What today's line does not say, and #594 needs it to: the path is
-    // temporary, the durable copy lands under the workspace media directory,
-    // and the manifest is where the chat reads its path.
-    expect(text).toMatch(/only until this reply is written/i);
-    expect(text).toContain("media/generated/");
-    expect(text).toMatch(/chat-attachments/i);
-    // Shakedown F6. The manifest is stamped onto the assistant message as it is
-    // written, so it does not exist while this turn runs. Sending the caller
-    // there for a path it needs NOW is the instruction that failed a delegated
-    // media probe, which had no later turn to read one in. The line must send
-    // this turn to the staging path and the manifest to the turns that can
-    // actually see it.
-    expect(text).toMatch(/use them for anything you do in this turn/i);
-    expect(text).not.toMatch(/rather than the path above/i);
+    const savedLine = text.split("\n").find((line) => line.startsWith("Saved: "));
+    expect(savedLine).toBeDefined();
+    expect(JSON.parse(savedLine!.slice("Saved: ".length))).toEqual({
+      path: "/home/x/.openclaw/media/tool-image-generation/one.png",
+      fileName: "one.png",
+      mimeType: "image/png",
+      size: 5,
+    });
+    // With no workspace resolved the file stays in the media store, and the
+    // sentence says which case the caller is in rather than promising either.
+    expect(text).toMatch(/media-store path/i);
   });
-
-  it("names each generated file's type and size on the line the model reads (F6)", async () => {
-    // The shakedown's media lane wants a generated file's path, mimeType and
-    // size. All three were only ever together in the chat-attachments manifest,
-    // which the generating turn cannot read; the probe fell back to listing the
-    // media directory. All three are known right here.
-    vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
-      provider: "openai",
-      model: "gpt-image-1",
-      attempts: [],
-      images: [{ buffer: Buffer.from("jpg-1"), mimeType: "image/jpeg", fileName: "lighthouse.jpg" }],
-    });
-    vi.spyOn(mediaStore, "saveMediaBuffer").mockResolvedValue({
-      path: "/home/x/.openclaw/media/tool-image-generation/lighthouse.jpg",
-      id: "lighthouse.jpg",
-      size: 959712,
-      contentType: "image/jpeg",
-    });
-
-    const tool = createImageGenerateTool({
-      config: {
-        agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
-      } as never,
-    });
-    const result = await tool.execute("call-f6", { prompt: "a lighthouse" });
-    const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
-
-    expect(text).toContain(
-      "Saved: /home/x/.openclaw/media/tool-image-generation/lighthouse.jpg (image/jpeg, 959712 bytes)",
-    );
-  });
-
   it("rejects counts outside the supported range", async () => {
     const tool = createImageGenerateTool({
       config: {

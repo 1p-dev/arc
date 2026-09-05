@@ -6,8 +6,6 @@ import {
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../agents/memory/turn-failures.js";
-import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
-import { resolveSessionProjectWorkspace } from "../agents/session-project-workspace.js";
 import {
   getInlineLoopStop,
   matchNotFoundTool,
@@ -15,13 +13,13 @@ import {
   resetFailureLoop,
 } from "../agents/tools/policy/failure-loop-tracker.js";
 import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-found.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 // Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
 // except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { type SavedAssistantImage, detectAssistantImages, saveAssistantImages } from "./assistant-images.js";
+import { resolveGeneratedMediaDestination, resolveGeneratedMediaDir } from "./generated-media-destination.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -172,14 +170,19 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     }
 
     const agentId = ctx.agentId ?? "main";
-    const projectWorkspace = resolveSessionProjectWorkspace(sessionKey);
-    const workspaceDir =
-      projectWorkspace?.workspaceDir ??
-      resolveAgentWorkspaceDirSync(agentId, {
-        runtimeWorkspaceDir: ctx.workspaceDir,
-        config: ctx.config ?? api.config,
-      });
-    const mediaDir = nodePath.join(workspaceDir, "media", "generated");
+    // Native image blocks are saved straight into the same directory the tool
+    // path writes to, resolved by the one resolver, so both arrive already home.
+    const saveTo = resolveGeneratedMediaDir({
+      sessionKey,
+      agentId,
+      runtimeWorkspaceDir: ctx.workspaceDir,
+      config: ctx.config ?? api.config,
+    });
+    if (!saveTo) {
+      api.logger.warn(`[image] no workspace directory for session ${sessionKey} (agent ${agentId})`);
+      return;
+    }
+    const mediaDir = saveTo.dir;
 
     try {
       const saved = await saveAssistantImages({
@@ -364,19 +367,22 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     }
 
     const agentId = ctx.agentId ?? "main";
-    const projectWorkspace = resolveSessionProjectWorkspace(sessionKey);
-    const workspaceDir =
-      projectWorkspace?.workspaceDir ??
-      resolveAgentWorkspaceDirSync(agentId, {
-        runtimeWorkspaceDir: ctx.workspaceDir,
-        config: ctx.config ?? api.config,
-      });
-    const wsId = projectWorkspace?.workspaceId ?? resolveWorkspaceIdForLocalPathSync(workspaceDir);
-    if (!wsId) {
-      api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
+    // Same resolver `image_generate` writes through, so the file it already
+    // staged is already here and the move below is a no-op rather than a
+    // relocation out from under whoever holds the path.
+    const destination = resolveGeneratedMediaDestination({
+      sessionKey,
+      agentId,
+      runtimeWorkspaceDir: ctx.workspaceDir,
+      config: ctx.config ?? api.config,
+    });
+    if (!destination) {
+      api.logger.warn(`[image] No workspace id found for session ${sessionKey} (agent ${agentId})`);
       return;
     }
-    const destDir = nodePath.join(workspaceDir, "media", "generated");
+    const workspaceDir = destination.workspaceDir;
+    const wsId = destination.workspaceId;
+    const destDir = destination.dir;
     try {
       fs.mkdirSync(destDir, { recursive: true });
     } catch {}
@@ -462,14 +468,21 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         try {
           const filename = nodePath.basename(mediaPath);
           const destPath = nodePath.join(destDir, filename);
-          try {
-            fs.renameSync(mediaPath, destPath);
-          } catch (renameErr: any) {
-            if (renameErr?.code !== "EXDEV") {
-              throw renameErr;
+          if (mediaPath !== destPath) {
+            // The tool staged somewhere else, so the path it handed its caller
+            // stops being true here. That is ordinary for a sandboxed run or an
+            // unregistered workspace and needs no line; the catch below is the
+            // one that matters, and it fires both when the move fails and when
+            // the file has already gone (rename throws ENOENT).
+            try {
+              fs.renameSync(mediaPath, destPath);
+            } catch (renameErr: any) {
+              if (renameErr?.code !== "EXDEV") {
+                throw renameErr;
+              }
+              fs.copyFileSync(mediaPath, destPath);
+              fs.unlinkSync(mediaPath);
             }
-            fs.copyFileSync(mediaPath, destPath);
-            fs.unlinkSync(mediaPath);
           }
           const stat = fs.statSync(destPath);
           const mimeType = mediaPath.endsWith(".png") ? "image/png" : "image/jpeg";
@@ -481,7 +494,10 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
             size: stat.size,
           });
         } catch (err: any) {
-          api.logger.warn(`[image] Failed to move ${mediaPath}: ${err.message}`);
+          api.logger.warn(
+            `[image] Failed to move ${mediaPath}: ${err.message}; ` +
+              "a caller given that path gets ENOENT, and it is not in the manifest",
+          );
         }
       }
     }

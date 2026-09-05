@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as nodePath from "node:path";
 import { Type } from "@sinclair/typebox";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
@@ -24,10 +26,12 @@ import type {
   ImageGenerationResolution,
   ImageGenerationSourceImage,
 } from "../../image-generation/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getImageMetadata } from "../../media/image-ops.js";
 import { saveMediaBuffer } from "../../media/store.js";
 import { loadWebMedia } from "../../media/web-media.js";
 import { getProviderEnvVars } from "../../secrets/provider-env-vars.js";
+import { resolveGeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { resolveUserPath } from "../../utils.js";
 import { ToolInputError, readNumberParam, readStringParam } from "./common.js";
 import { decodeDataUrl } from "./image-tool.helpers.js";
@@ -50,6 +54,8 @@ import {
   type SandboxFsBridge,
   type ToolFsPolicy,
 } from "./tool-runtime.helpers.js";
+
+const log = createSubsystemLogger("agents/image-generate");
 
 const DEFAULT_COUNT = 1;
 const MAX_COUNT = IMAGE_GENERATION_MAX_COUNT;
@@ -482,6 +488,10 @@ export function createImageGenerateTool(options?: {
   workspaceDir?: string;
   sandbox?: ImageGenerateSandboxConfig;
   fsPolicy?: ToolFsPolicy;
+  /** The session this tool set belongs to, so a generated file can be staged
+   *  where the chat will keep it rather than somewhere it is moved from. */
+  sessionKey?: string;
+  agentId?: string;
 }): AnyAgentTool {
   const cfg = options?.config ?? loadConfig();
   const imageGenerationModelConfig = resolveImageGenerationModelConfigForTool({
@@ -744,56 +754,116 @@ export function createImageGenerateTool(options?: {
         ),
       );
 
+      // Stage each file where the chat will keep it, BEFORE returning its path.
+      //
+      // The path this tool returns used to be a media-store path that the
+      // before_message_write hook moved into `<workspace>/media/generated/`
+      // when the next assistant message was written -- which is the very
+      // message carrying the caller's next tool call, so a caller that read the
+      // returned path in the same turn got ENOENT every time. Two agents hit it
+      // in the v0.3.190 shakedown. The move itself is required: the design
+      // record (`engram/concepts/problems/assistant-media-rendering.md`) wants
+      // the file under the workspace before the assistant message is persisted,
+      // or the manifest names a file the UI cannot rebuild a URL for. Writing it
+      // there now satisfies that and leaves the hook nothing to move, so the
+      // path stays true for the rest of the turn and afterwards.
+      //
+      // Sandboxed runs keep the old placement: their workspace is a copy, and
+      // staging into it would put the file somewhere the chat does not read.
+      const destination = sandboxConfig
+        ? null
+        : resolveGeneratedMediaDestination({
+            sessionKey: options?.sessionKey,
+            agentId: options?.agentId,
+            runtimeWorkspaceDir: options?.workspaceDir,
+            config: effectiveCfg,
+          });
+      const stagedImages = savedImages.map((image) => {
+        if (!destination) {
+          return {
+            ...image,
+            workspaceId: undefined as string | undefined,
+            workspacePath: undefined as string | undefined,
+          };
+        }
+        const fileName = nodePath.basename(image.path);
+        const target = nodePath.join(destination.dir, fileName);
+        if (target === image.path) {
+          return {
+            ...image,
+            workspaceId: destination.workspaceId,
+            workspacePath: `${destination.relativeDir}/${fileName}`,
+          };
+        }
+        try {
+          fs.mkdirSync(destination.dir, { recursive: true });
+          try {
+            fs.renameSync(image.path, target);
+          } catch (renameErr) {
+            if ((renameErr as NodeJS.ErrnoException)?.code !== "EXDEV") {
+              throw renameErr;
+            }
+            fs.copyFileSync(image.path, target);
+            fs.unlinkSync(image.path);
+          }
+          return {
+            ...image,
+            path: target,
+            workspaceId: destination.workspaceId,
+            workspacePath: `${destination.relativeDir}/${fileName}`,
+          };
+        } catch (err) {
+          // Fail open to the media-store path, and SAY SO: a silent fallback
+          // here is exactly what made the original defect invisible in the log.
+          log.warn(
+            `image_generate could not stage ${image.path} into ${destination.dir}: ${String(err)}; ` +
+              "returning the media-store path, which the attachment hook will move when this reply is written",
+          );
+          return {
+            ...image,
+            workspaceId: undefined as string | undefined,
+            workspacePath: undefined as string | undefined,
+          };
+        }
+      });
+
       const revisedPrompts = result.images
         .map((image) => image.revisedPrompt?.trim())
         .filter((entry): entry is string => Boolean(entry));
       const lines = [
-        `Generated ${savedImages.length} image${savedImages.length === 1 ? "" : "s"} with ${result.provider}/${result.model}.`,
+        `Generated ${stagedImages.length} image${stagedImages.length === 1 ? "" : "s"} with ${result.provider}/${result.model}.`,
       ];
-      // Name the files in the text the model actually reads. The paths are in
-      // `details` too, but the model never sees those, so without this an agent
-      // that has just generated an image cannot pass it to oc_image, show it, or
-      // clean it up -- the artefact exists with no identifier it can use.
-      // Plain paths, deliberately: absolute `MEDIA:` tokens are blocked, and
-      // delivery already runs through details.media.mediaUrls.
-      // Shakedown F6: the size and the type ride the line too. A caller that
-      // wants a generated file's path, mimeType and size had only one place to
-      // read all three -- the `<chat-attachments>` manifest -- and that manifest
-      // is stamped onto the assistant message as it is WRITTEN, so the agent
-      // that just called this tool cannot see it in this turn. A delegated
-      // helper, which usually has no later turn, could never see it at all, and
-      // fell back to listing the media directory and guessing. Everything the
-      // manifest would have told it is known here, so say it here.
-      for (const image of savedImages) {
-        const facts = [image.contentType, `${image.size} bytes`].filter(Boolean).join(", ");
-        lines.push(`Saved: ${image.path} (${facts})`);
-      }
-      if (savedImages.length > 0) {
-        // #594: these paths are where the files are RIGHT NOW, and they do not
-        // survive the turn. When the next assistant message is written, the
-        // before_message_write hook (sessions/assistant-images-hooks.ts)
-        // renames tool-generated media into `<workspace>/media/generated/`,
-        // keeping the filename, and lists it in that reply's
-        // `<chat-attachments>` manifest. An agent that read the line above and
-        // passed it to oc_image in its next message got "file not found" every
-        // time -- the move happens on the write of the very message carrying
-        // the call, so it is not a race it could win.
-        //
-        // The sentence names the move rather than the destination, for two
-        // reasons. The destination is resolved by the plugin's
-        // resolveAgentWorkspaceDirSync, which this package cannot import; and,
-        // more importantly, the move is CONDITIONAL -- that hook returns
-        // without moving anything when no workspace id resolves, which leaves
-        // the file exactly where the line above says. Naming the destination as
-        // fact would swap one sentence that is sometimes false for another.
-        //
-        // What it must NOT do is send the caller to the manifest for a path it
-        // needs now: the manifest is written onto the assistant message on its
-        // way to disk, so it does not exist while this turn is still running
-        // (shakedown F6). The paths above are live for the rest of this turn --
-        // that is the one instruction that is true when the agent needs it.
+      // Name the files in the text the model actually reads, as DATA rather
+      // than prose. `details` carries the same fields for the UI and for
+      // /tools/invoke, but the model never sees `details`, and a shakedown
+      // probe that needed a path, a mimeType and a size had to parse an
+      // English sentence to get them. One JSON object per file, on its own
+      // line, is readable by both.
+      for (const image of stagedImages) {
         lines.push(
-          "Those paths hold the files only until this reply is written: use them for anything you do in this turn, including reading one back. When this reply is written they are attached to the chat and moved under the workspace's media/generated/ directory, under the same filenames, and that reply's chat-attachments manifest names the workspace they went to -- which is what a LATER turn, or the person reading the chat, uses.",
+          `Saved: ${JSON.stringify({
+            path: image.path,
+            fileName: nodePath.basename(image.path),
+            mimeType: image.contentType,
+            size: image.size,
+            ...(image.workspaceId ? { workspaceId: image.workspaceId } : {}),
+            ...(image.workspacePath ? { workspacePath: image.workspacePath } : {}),
+          })}`,
+        );
+      }
+      if (stagedImages.length > 0) {
+        // The path above is where the file IS and where it stays. It is
+        // already under the workspace's media/generated/ directory, so the
+        // attachment hook has nothing to move when this reply is written and
+        // the caller can read it back in this turn or any later one. When no
+        // workspace resolves (a sandboxed run, an unregistered workspace)
+        // there is no workspaceId on the line and the file stays in the media
+        // store, which the hook will move on the next assistant message --
+        // the one case where the path is good for this turn only.
+        lines.push(
+          stagedImages.every((image) => image.workspaceId)
+            ? "Those paths are final: the files are already in the workspace's media/generated/ directory and are attached to this chat when the reply is written. Read one back with the path exactly as given."
+            : "A line with no workspaceId is a media-store path: the file is there for the rest of this turn, and is moved under the workspace's media/generated/ directory, under the same filename, when the next reply is written.",
         );
       }
       for (const revised of revisedPrompts) {
@@ -805,11 +875,21 @@ export function createImageGenerateTool(options?: {
         details: {
           provider: result.provider,
           model: result.model,
-          count: savedImages.length,
+          count: stagedImages.length,
           media: {
-            mediaUrls: savedImages.map((image) => image.path),
+            mediaUrls: stagedImages.map((image) => image.path),
           },
-          paths: savedImages.map((image) => image.path),
+          paths: stagedImages.map((image) => image.path),
+          // Structured beside the prose, so a programmatic caller never parses
+          // the sentence above (shakedown v0.3.190, media lane N2).
+          files: stagedImages.map((image) => ({
+            path: image.path,
+            fileName: nodePath.basename(image.path),
+            mimeType: image.contentType,
+            size: image.size,
+            ...(image.workspaceId ? { workspaceId: image.workspaceId } : {}),
+            ...(image.workspacePath ? { workspacePath: image.workspacePath } : {}),
+          })),
           ...(imageInputs.length === 1
             ? {
                 image: loadedReferenceImages[0]?.resolvedImage,

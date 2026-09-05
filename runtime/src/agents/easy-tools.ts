@@ -150,6 +150,10 @@ export function createEasyTools(
     workspaceDir,
     sandbox,
     fsPolicy: options?.fsPolicy,
+    // Lets the tool stage a generated file where the chat will keep it, so the
+    // path it returns is still true when the caller reads it back this turn.
+    sessionKey: options?.agentSessionKey,
+    agentId: options?.requesterAgentIdOverride,
   });
   const pdfTool = options?.agentDir?.trim()
     ? createPdfTool({
