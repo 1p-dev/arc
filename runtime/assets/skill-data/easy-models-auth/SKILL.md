@@ -50,7 +50,7 @@ The **Model picker** in the chat composer is the fastest way to browse. Search b
 
 ## Reasoning models
 
-For models that emit reasoning content (thinking blocks, `<think>` tags), the platform extracts and displays reasoning in a collapsible activity group in the UI. The final answer is what the user sees; the reasoning is there if they want it.
+For models that emit reasoning content (thinking blocks, `<think>` tags), the platform extracts the reasoning and shows it in the web UI: the sentence it is on appears on the reply's progress line while the reply runs, and the whole of it is kept in the progress log the **steps** chevron opens afterwards. The final answer is what the user sees; the reasoning is there if they want it.
 
 ## Credential testing
 
