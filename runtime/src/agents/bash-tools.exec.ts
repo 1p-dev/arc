@@ -52,6 +52,7 @@ import { getVaultInstallationProfile } from "../vault/installation-profile.js";
 import type { VaultRef } from "../vault/types.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 import { markBackgrounded } from "./bash-process-registry.js";
+import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
@@ -84,7 +85,6 @@ import {
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
-import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult } from "./tools/common.js";

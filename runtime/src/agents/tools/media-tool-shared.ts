@@ -130,9 +130,7 @@ export function resolveMediaToolLocalRoots(
   // subsystem, and creating someone else's directory is not ours to do.
   ensureMediaLocalRoots();
   const roots = getDefaultLocalRoots();
-  return Array.from(
-    new Set([...roots, workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))),
-  );
+  return Array.from(new Set([...roots, workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))));
 }
 
 export function createProtectedMediaSourceReadFile(params: {

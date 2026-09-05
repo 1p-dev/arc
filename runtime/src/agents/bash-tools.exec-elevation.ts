@@ -156,8 +156,7 @@ export function resolveExecElevation(inputs: ExecElevationInputs): ExecElevation
   // elevation cannot share. An agent's `defaults.elevated` is not a request,
   // though: left to apply, it made every vault- or connection-backed command
   // that agent issued unrunnable (858c85136).
-  const droppedForConnectedCommand =
-    inputs.isolatedConnectionRequested && !askedOnTheCall && requestedMode !== "off";
+  const droppedForConnectedCommand = inputs.isolatedConnectionRequested && !askedOnTheCall && requestedMode !== "off";
   const mode: ExecElevatedMode = droppedForConnectedCommand ? "off" : requestedMode;
   if (mode === "off") {
     return { mode, elevated: false, droppedForConnectedCommand };
