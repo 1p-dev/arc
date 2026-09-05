@@ -1,6 +1,7 @@
 import {
   sessionIndexGet,
   sessionIndexSetProjectIds,
+  sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
 import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
@@ -70,7 +71,9 @@ function projectChangeNoticeText(previousProjectName: string | null, projectName
  * user message or starts an agent turn.
  */
 export async function changeSessionProjects(sessionKeys: string[], projectId: string): Promise<SessionProjectChange[]> {
-  const assignments = sessionIndexSetProjectIds(sessionKeys, projectId);
+  // Async caller, so the wait for a competing writer's lock is awaited rather
+  // than spun on the event-loop thread. See sessionIndexSetProjectIdsAsync.
+  const assignments = await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
   const changed: SessionProjectChange[] = [];
 
   for (const assignment of assignments) {
