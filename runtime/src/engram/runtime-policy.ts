@@ -47,6 +47,18 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   "job-completion",
   "job-cancelled",
   "exec-event",
+  // An approved command finished and the chat that asked for it resumes. The
+  // only exec-approval entry that STARTS a turn is that followup -- the
+  // `requested` and `resolved` entries are transcript appends -- and it exists
+  // so the agent can carry on the work the approval gate interrupted. Tool-free
+  // it could only narrate: on ai.host.example.com (0.3.193, 21:52:36.807Z) a scheduled
+  // cron run parked on an approval, was granted allow-once, and its resumed
+  // turn arrived with all twelve of its role tools stripped, so the second half
+  // of its task was never attempted and a chat with nobody to type into it had
+  // no other way back. The followup's own "Do not run it again" is the guard
+  // rail for the command already run; the approval gate is the enforcement for
+  // any retry.
+  "exec-approval",
   // The operator approved or denied a Vault access request. The turn exists so
   // the agent can retry the operation the missing grant blocked, so a tool-free
   // turn would be an agent that can only acknowledge the grant it just got.

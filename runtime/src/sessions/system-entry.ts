@@ -88,7 +88,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "timer-callback", // a scheduled callback injected into its originating chat
   "browser-handback", // a person returned a managed browser profile to the agent
   "browser-control-request", // an operator requested input control of a visible browser
-  "exec-approval", // a command approval was requested, resolved or completed
+  // A command approval was requested, resolved or completed. The requested and
+  // resolved entries are passive transcript appends; the completion followup is
+  // delivered back into the requesting chat so the agent can finish the work the
+  // approval gate interrupted, which is why it is listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "exec-approval",
   // A Vault access request was raised or decided. The requested entry is
   // passive; the decision is delivered back into the requesting chat so the
   // agent can retry the operation the missing grant blocked, which is why it

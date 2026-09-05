@@ -97,6 +97,15 @@ describe("Engram runtime policy", () => {
       "job-completion",
       "job-cancelled",
       "exec-event",
+      // The only exec-approval entry that STARTS a turn is the followup an
+      // approved command's completion delivers, and it resumes the chat that
+      // asked. Tool-free, the agent could only narrate: on ai.host.example.com
+      // (0.3.193, 21:52:36.807Z) a scheduled cron run parked on an approval,
+      // was granted allow-once, and its resumed turn had all twelve of its
+      // role tools stripped, so the second half of its task was never
+      // attempted. Same contract as `exec-event` beside it and
+      // `vault-approval` below.
+      "exec-approval",
       "notification-event",
       "cli-watchdog",
       "acp-progress",
@@ -175,13 +184,7 @@ describe("Engram runtime policy", () => {
         admission: undefined,
       }),
     ).toBeUndefined();
-    for (const inputType of [
-      "system-notice",
-      "mode-change",
-      "resource-pressure",
-      "exec-approval",
-      "compaction-warning",
-    ] as const) {
+    for (const inputType of ["system-notice", "mode-change", "resource-pressure", "compaction-warning"] as const) {
       expect(
         resolveSystemEntryToolDisable({
           agentId: "main",
