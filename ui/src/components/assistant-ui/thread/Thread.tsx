@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
-import FlowingRope from "@/components/FlowingRope";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useThreadReveal } from "./useThreadReveal";
@@ -21,7 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
+import { ThreadRibbonBand } from "./RibbonBand";
 import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompactionBannerVisible } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
@@ -102,7 +101,6 @@ function AssistantMessageRow() {
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
-const MOBILE_RIBBON_OFFSET_PX = 0;
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -1124,6 +1122,10 @@ const Thread = ({
     }
   }, [loadOlder]);
 
+  // The colour ribbons run while the agent is working, and while the voice bot
+  // is speaking. One flag, two placements (desktop band / phone band).
+  const ribbonsActive = Boolean(threadIsRunning || (voiceMode && voiceResponseActive));
+
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
@@ -1258,25 +1260,11 @@ const Thread = ({
         )}
       </div>
 
-      <div
-        className="absolute left-0 right-0 pointer-events-none z-0"
-        style={{
-          bottom: isMobile
-            ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
-            : "env(safe-area-inset-bottom, 0px)",
-          height: "200px",
-          transform: !isMobile
-            ? undefined
-            : keyboardOpen
-              ? `translateY(calc(${MOBILE_RIBBON_OFFSET_PX}px + ${BOTTOM_TAB_BAR_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px)))`
-              : `translateY(${MOBILE_RIBBON_OFFSET_PX}px)`,
-          transition: isMobile
-            ? "transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1)"
-            : undefined,
-        }}
-      >
-        <FlowingRope active={threadIsRunning || (voiceMode && voiceResponseActive)} />
-      </div>
+      {/* Desktop keeps the ribbons hanging off the bottom of the thread root.
+          The phone band lives with the composer instead (below), so it needs no
+          hand-tuned offset and no keyboard transform: it is positioned by the
+          composer and follows it. */}
+      {!isMobile && <ThreadRibbonBand active={ribbonsActive} placement="thread-bottom" />}
       <div className="relative">
         <ThreadNavigationPills
           viewportRef={viewportRef}
@@ -1295,6 +1283,12 @@ const Thread = ({
           <div
             ref={aboveComposerRef}
             className={cn(
+              // The phone's ribbon band lives in this same slot and comes after
+              // the slider in tree order, so on mobile the slider needs a layer
+              // of its own to stay in front of the ribbons. z-40, not z-10: the
+              // layer must keep outranking the composer root's z-30, or the
+              // collapsed count pill loses the overhang it is drawn for.
+              isMobile && "relative z-40",
               sidebarHidden || squeezed || isMobile
                 ? "px-0 w-full"
                 : compact
@@ -1323,7 +1317,9 @@ const Thread = ({
         {!readOnly && runtimeSessionKey ? (
           <LiveTelephoneCallBanner
             sessionKey={runtimeSessionKey}
-            className={compact ? "max-w-full" : "max-w-[795px]"}
+            // A layer on mobile for the same reason as the agent slider above:
+            // the phone's ribbon band comes after the banner in tree order.
+            className={cn(isMobile && "relative z-10", compact ? "max-w-full" : "max-w-[795px]")}
           />
         ) : null}
         {readOnly ? (
@@ -1331,7 +1327,14 @@ const Thread = ({
             {readOnlyNotice ?? "This Engram sleep session is read-only."}
           </div>
         ) : (
-          <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+          // The wrapper hugs the composer and is what the phone's ribbon band is
+          // positioned against: `bottom: calc(100% - 64px)` there reads as "the
+          // composer's own height, less the drop". Positioned only on mobile, so
+          // the desktop slot's painting order is untouched.
+          <div className={isMobile ? "relative" : undefined}>
+            {isMobile && <ThreadRibbonBand active={ribbonsActive} placement="above-composer" />}
+            <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
+          </div>
         )}
       </div>
       {!readOnly && centered && centerFooter}
