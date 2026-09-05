@@ -30,11 +30,11 @@ beforeEach(() => {
   previousStateDir = process.env.EASY_STATE_DIR;
   process.env.EASY_STATE_DIR = tmpDir;
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
-  delete (globalThis as Record<string, unknown>)[REAPER_STATE];
+  delete (globalThis as Record<symbol, unknown>)[REAPER_STATE];
 });
 
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[REAPER_STATE];
+  delete (globalThis as Record<symbol, unknown>)[REAPER_STATE];
   vi.useRealTimers();
   vi.resetModules();
   closeDb();
