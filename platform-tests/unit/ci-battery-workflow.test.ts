@@ -15,8 +15,9 @@
  *
  *   2. A LANE RUN WITHOUT ITS BUILD ARTEFACTS. Two build outputs are
  *      gitignored, so a fresh checkout has neither, and neither absence says
- *      "you forgot to build me" -- tc-tests reads ~43 type errors against its
- *      baseline of 23 (a false +20 regression) and legacy-memory-style-skills
+ *      "you forgot to build me" -- tc-tests reads ~20 type errors it would not
+ *      otherwise have (a false regression against its baseline, which was 23
+ *      when this was written and is 0 now) and legacy-memory-style-skills
  *      reads as a code failure (TODO.md, 2026-09-03). So the two lanes that
  *      need them build them AND verify them, and this suite drives that
  *      verifier from both sides: a tree without them must REFUSE, naming each
@@ -438,9 +439,11 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
   });
 
   it("passes a known-red typecheck whose VERDICT is clean", () => {
-    // tc-tests exits 1 every single run: its package carries 23 pre-existing
-    // errors. Only crossing that baseline is a failure, and test-all.sh is
-    // what decides -- so its exit code, not the tsc line, is the row's.
+    // A typecheck lane with a non-zero baseline exits 1 every run. Only
+    // crossing that baseline is a failure, and test-all.sh is what decides --
+    // so its exit code, not the tsc line, is the row's. tc-tests was the lane
+    // this was written for, at 23; it is at 0 now, and the stub keeps the
+    // known-red path exercised for the next lane that needs it.
     const dir = stubTree(
       "=== tc-tests exit=1 known-red, unchanged (23 pre-existing) ===\nRESULT: all lanes clean",
       0,
@@ -624,7 +627,7 @@ describe("the artefact verifier refuses a tree that would report false numbers",
     expect(refused.out).toContain("easy-test run build");
     // The two consequences, in the message, because a silent refusal teaches
     // nothing: this is the TODO.md item the verifier exists to close.
-    expect(refused.out).toContain("baseline of 23");
+    expect(refused.out).toContain("a false regression against its baseline");
   });
 
   it("passes once both are present -- the control that it can pass at all", () => {

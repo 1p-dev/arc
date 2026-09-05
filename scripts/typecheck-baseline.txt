@@ -104,4 +104,33 @@ tc-searchidx=0
 # passthrough-reaper fixtures, tools-manage undefined-narrowing, three
 # TS7016 vendor modules without declarations, and flow-runtime-gateway's
 # source-kind pin.
-tc-tests=23
+#
+# 2026-09-06: 23 -> 0. The debt above is paid; nothing was suppressed and no
+# @types package was installed, because none of the four untyped modules has
+# one. Four causes, in the order they were worth the most:
+#
+#   * 7 of the 23 were this lane's own include list, not code. runtime declares
+#     snowball-stemmers, the two qrcode-terminal vendor subpaths, @lydell/node-pty
+#     and pdfjs-dist's legacy build in `runtime/src/types/*.d.ts`, and includes
+#     them through `src/**/*`. An ambient declaration is reached by being
+#     INCLUDED, never by being imported, so this lane followed the imports into
+#     those sources and did not see the declarations that make them legal.
+#     `platform-tests/tsconfig.json` now includes that directory, which is the
+#     same fifth alignment as `paths`, `lib`, `allowJs` and useDefineForClassFields.
+#   * 3 were a runtime type that omitted a value the platform writes:
+#     `FlowRunTrigger["kind"]` had no "validation", which every acceptance smoke
+#     run persists and three gateway readers decide on. The writer only got past
+#     runtime's own check on an `as any` in artifact-runner.
+#   * 1 was a dependency slot that could not be doubled: passthrough-reaper's
+#     `lstat: typeof fs.lstat` carried three bigint overloads where its seven
+#     sibling slots each carry one signature, and a function value has to satisfy
+#     every overload to be assignable.
+#   * 12 were test fixtures and doubles standing for shapes that had moved on --
+#     a compaction report fixture still naming the `reportEntryId` and custom
+#     entry type dropped on 2026-08-04, a duplicated key in a vi.mock factory, a
+#     title double whose `current` inferred as `null`, and `PromptConfig.tools`
+#     read without its optional step.
+#
+# The line is kept rather than deleted so the history above stays readable;
+# absence would mean the same 0.
+tc-tests=0
