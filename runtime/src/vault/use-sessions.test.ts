@@ -101,6 +101,66 @@ describe("VaultUseSessionStore", () => {
     expect(() => absoluteStore.authorize(absolute.capability, binding)).toThrow("expired");
   });
 
+  /**
+   * The binding's own expiry is a ceiling the session is stamped against, not a
+   * duration measured by the caller and applied here: the caller measures at one
+   * instant and `open` stamps at a later one, and the millisecond between them is
+   * what the broker refused as `registration_denied` on the 0.3.192 shakedown
+   * (`vault use session outlives its binding`,
+   * services/vault/internal/contract/types.go).
+   */
+  it("never stamps a session past the binding's own expiry", () => {
+    const store = new VaultUseSessionStore({ now: () => 1_000 });
+
+    const opened = store.open({
+      ...binding,
+      bindingId: "binding-1",
+      itemId: "item-1",
+      itemVersion: 1,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 8_000,
+      bindingExpiresAt: 4_000,
+    });
+
+    expect(opened.session.expiresAt).toBe(4_000);
+    expect(opened.session.idleExpiresAt).toBe(4_000);
+    // A ceiling further away than the timeout leaves the timeout in charge, so
+    // the clamp is a bound and not a replacement.
+    const roomy = store.open({
+      ...binding,
+      bindingId: "binding-2",
+      itemId: "item-2",
+      itemVersion: 1,
+      policyEpoch: 1,
+      bindingRevision: 1,
+      absoluteTimeoutMs: 10_000,
+      idleTimeoutMs: 2_000,
+      bindingExpiresAt: 90_000,
+    });
+    expect(roomy.session.expiresAt).toBe(11_000);
+    expect(roomy.session.idleExpiresAt).toBe(3_000);
+  });
+
+  it("refuses to open a session on a binding whose expiry has already passed", () => {
+    const store = new VaultUseSessionStore({ now: () => 1_000 });
+
+    expect(() =>
+      store.open({
+        ...binding,
+        bindingId: "binding-1",
+        itemId: "item-1",
+        itemVersion: 1,
+        policyEpoch: 1,
+        bindingRevision: 1,
+        absoluteTimeoutMs: 10_000,
+        idleTimeoutMs: 2_000,
+        bindingExpiresAt: 1_000,
+      }),
+    ).toThrow("expired");
+  });
+
   it("invalidates sessions by item or binding without exposing capabilities", () => {
     const store = new VaultUseSessionStore({ now: () => 1_000 });
     const first = store.open({
