@@ -5,7 +5,7 @@
 // opening to labelled ARGS and RESULT sections. The claw console keeps its
 // panel in the message body, so its row here carries no second copy.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Brain,
   Check,
@@ -190,6 +190,19 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
  */
 function ToolRow({ entry }: { entry: ProgressEntry }) {
   const [open, setOpen] = useState(false);
+  // The detail slides: it mounts collapsed and opens on the next frame, and
+  // once opened it stays mounted so the slide shut can play.
+  const [slidOpen, setSlidOpen] = useState(false);
+  const [everOpened, setEverOpened] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setSlidOpen(false);
+      return;
+    }
+    setEverOpened(true);
+    const frame = requestAnimationFrame(() => setSlidOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const tool = entry.tool;
   const omission = tool && isToolResultOmission(tool.result);
   const openable = Boolean(tool);
@@ -224,7 +237,13 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
         )}
         <StatusMark status={entry.status} />
       </button>
-      {open && tool && <ToolDetail tool={tool} status={entry.status} />}
+      {tool && everOpened && (
+        <AnimatedCollapse open={slidOpen}>
+          <div aria-hidden={!open} {...(open ? {} : { inert: "" })}>
+            <ToolDetail tool={tool} status={entry.status} />
+          </div>
+        </AnimatedCollapse>
+      )}
     </div>
   );
 }
@@ -249,6 +268,18 @@ export function ProgressLog({
   onClose?: () => void;
 }) {
   const count = entries.length;
+  // The panel always slides: it mounts collapsed and opens on the next
+  // frame when asked to be open, and it stays mounted while closed so the
+  // slide shut can play. Closed, it is empty height and inert.
+  const [slidOpen, setSlidOpen] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setSlidOpen(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setSlidOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const header = (
     <>
       <Terminal className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
@@ -262,12 +293,13 @@ export function ProgressLog({
   );
   const headerClass = "flex w-full items-center gap-2 border-b border-white/10 px-3 py-1.5 text-left text-xs font-medium";
   return (
-    <AnimatedCollapse open={open}>
+    <AnimatedCollapse open={slidOpen}>
       <div
         id={id}
         role="region"
         aria-label="What happened"
-        hidden={!open}
+        aria-hidden={!open}
+        {...(open ? {} : { inert: "" })}
         className="mb-2 overflow-hidden rounded-lg border border-black/40 shadow-sm"
         style={{ background: CONSOLE_BG }}
       >

@@ -6,6 +6,7 @@
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
   TeamChatMessageCard,
@@ -19,6 +20,7 @@ import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
 import { TodoCard } from "@/components/chat/TodoCard";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useGatewayStatus } from "@/gateway/hooks";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -32,7 +34,12 @@ import {
   splitProgressNotes,
   type ProgressEntry,
 } from "@/lib/progress-entries";
-import { ArtifactStreamingContext, CompactLayoutContext, LatestTodoCallContext } from "./contexts";
+import {
+  ArtifactStreamingContext,
+  CompactLayoutContext,
+  CurrentReplyContext,
+  LatestTodoCallContext,
+} from "./contexts";
 import { ClawConsole, UserPromptCardWrapper } from "./activity";
 import { useStableToggle } from "./disclosure";
 import {
@@ -46,7 +53,7 @@ import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, User
 import { SmartText } from "./smart-text";
 import { isA2AControlMessage } from "./a2a-control";
 import { ArtifactStreamingIndicator } from "./disclosure";
-import { PROGRESS_DISSOLVE_MS } from "@/lib/progress-queue";
+import { PROGRESS_DISSOLVE_MS } from "@/lib/progress-line-motion";
 import { ProgressLine } from "./ProgressLine";
 import { ProgressLog, ProgressLogToggle } from "./ProgressLog";
 import {
@@ -89,12 +96,19 @@ function readSpawnedSubagent(
 
 function useMessageSegments(message: MessageState) {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
-  // Only the genuinely-last message may be considered "running", and only
-  // while the thread itself is running. assistant-ui's message auto-status can
-  // occasionally lag behind the thread state after a missed/late lifecycle
-  // edge; without this guard the ribbons stop but the last assistant bubble can
-  // keep showing the progress line forever.
-  const isRunning = threadIsRunning && message.status?.type === "running" && message.isLast === true;
+  const currentReplyId = useContext(CurrentReplyContext);
+  // The reply the thread is producing is "running": the current reply as the
+  // thread identifies it (the latest assistant message not superseded by a
+  // human turn, which holds across the runtime's own injected rows), or,
+  // where the thread does not say, the genuinely-last message with
+  // assistant-ui's running status. Only while the thread itself is running:
+  // its auto-status can lag a missed lifecycle edge, and without this guard
+  // the last bubble could keep its progress line forever.
+  const isCurrentReply =
+    currentReplyId !== null
+      ? message.id === currentReplyId
+      : message.status?.type === "running" && message.isLast === true;
+  const isRunning = threadIsRunning && isCurrentReply;
   const content = Array.isArray(message.content) ? message.content : [];
 
   const segments: Segment[] = [];
@@ -208,7 +222,7 @@ function useMessageSegments(message: MessageState) {
     }
   }
 
-  return { segments, isRunning: !!isRunning, content };
+  return { segments, isRunning: !!isRunning, threadIsRunning, content };
 }
 
 const MODEL_DIRECTIVE_ACK_RE = /^Model (set to|reset to default)\s.+\.\s*$/;
@@ -239,7 +253,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const squeezed = useContext(CompactLayoutContext);
   const latestTodoCallKey = useContext(LatestTodoCallContext);
   const { showInline: showSubagentsInline } = useSubagentInline();
-  const { segments, isRunning, content } = useMessageSegments(message);
+  const { segments, isRunning, threadIsRunning, content } = useMessageSegments(message);
   const [confirmedEmptyTodoCallKey, setConfirmedEmptyTodoCallKey] = useState<string | null>(null);
   const visibleSegments = latestTodoCallKey
     ? segments.filter(
@@ -256,18 +270,38 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // The steps behind this reply, in order: what the progress line shows while
   // it runs and what the progress log opens to afterwards. One derivation
   // from the same parts, so the two never disagree.
+  // A gateway restart or a dropped socket mid-run: the line says "Gateway
+  // interrupted" until the connection is back, and the chat's own reconnect
+  // repair decides whether the run is still going (operator ruling).
+  const { status: gatewayStatus } = useGatewayStatus();
+  const interrupted = isRunning && gatewayStatus !== "connected";
   const progressEntries = useMemo<ProgressEntry[]>(
-    () => buildProgressEntries(content, { isRunning }),
-    [content, isRunning],
+    () => buildProgressEntries(content, { isRunning, interrupted }),
+    [content, isRunning, interrupted],
   );
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
-  // The line runs until the answer itself starts arriving, then closes at
-  // once, whatever steps it still had queued; a later step brings it back.
+  // No more progress once the answer has started: the line blurs away the
+  // moment the reply's own text is streaming, whatever it still had queued.
+  // If the agent then resumes with more calls (a multi-step answer), the
+  // line starts again from that point with a fresh queue. Operator rulings.
   const lineActive = isRunning && !isAnswerStreaming(progressEntries);
-  // Keep the line mounted long enough after it closes to blur away.
-  const lineMounted = useLinger(lineActive, PROGRESS_DISSOLVE_MS);
+  // This card is being replaced while the run goes on (the streamed overlay
+  // giving way to durable rows, a tools-load continuation): its line leaves
+  // at once and the next card's line continues the same sequence.
+  const handingOff = threadIsRunning && !isRunning;
+  // Otherwise keep the line mounted long enough after it closes to blur away.
+  const lineMounted = useLinger(lineActive, handingOff ? 0 : PROGRESS_DISSOLVE_MS);
+  // Debug trail: which input decides whether this card carries the line.
+  const answerStreaming = isAnswerStreaming(progressEntries);
+  const lastEntry = progressEntries[progressEntries.length - 1];
+  const lastEntryTrace = lastEntry ? `${lastEntry.id}/${lastEntry.status}` : "none";
+  useEffect(() => {
+    if (!chatDebug.enabled) return;
+    chatDebug.log("state", "progress:card", undefined,
+      `id=${message.id} last=${message.isLast === true} thread=${threadIsRunning} running=${isRunning} line=${lineActive} writing=${answerStreaming} tail=${lastEntryTrace} parts=${content.length} gateway=${gatewayStatus}`);
+  }, [message.id, message.isLast, threadIsRunning, isRunning, lineActive, answerStreaming, lastEntryTrace, content.length, gatewayStatus]);
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or
@@ -286,7 +320,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // block included. Same hooks-safe deferred bail as isModelDirectiveAck.
   const isA2AControl = isA2AControlMessage(message.content);
 
-  const { agentName } = useChatComposer();
+  const { agentName, sessionKey } = useChatComposer();
   const agents = useAgentList();
   const senderAgent = useMemo(() => {
     const aid = (message.metadata?.custom as Record<string, unknown> | undefined)?.agentId as string | undefined
@@ -439,6 +473,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
   };
 
   const showLog = logEntries.length > 0;
+  // The footer settles the moment the line closes: when the answer starts
+  // streaming, the time and the steps toggle are already known, and the
+  // model and usage join them when the final row lands. The actions menu
+  // waits for the run to end.
+  const footerSettled = !lineActive;
 
   return (
     <div className="flex items-start gap-3">
@@ -528,19 +567,20 @@ export const AssistantMessage = memo(function AssistantMessage() {
             bubble mounts, holding everything that comes and goes at the end
             of a message: the progress line while this message is the running
             tail, the log toggle + time + model + usage row once it settles.
-            The two are absolute layers that cross-fade INSIDE the box; nothing
-            here may add or remove height, because the thread is bottom-pinned
-            and any footer resize bounces the whole chat above it. */}
+            The two are absolute layers that cross-fade INSIDE the box over
+            150 ms (operator ruling); nothing here may add or remove height,
+            because the thread is bottom-pinned and any footer resize bounces
+            the whole chat above it. */}
         <div className="relative h-[30px] -mt-2 mb-1">
           <span
-            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-200 ${
-              isRunning ? "opacity-0 pointer-events-none" : "opacity-100"
+            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
+              footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           >
-            {/* Children unmount while running: hiding them with opacity alone
-                would leave invisible but keyboard-focusable buttons in the tab
-                order (the axe aria-hidden-focus violation). */}
-            {!isRunning && (
+            {/* Children unmount while the line runs: hiding them with opacity
+                alone would leave invisible but keyboard-focusable buttons in
+                the tab order (the axe aria-hidden-focus violation). */}
+            {footerSettled && (
               <Fragment>
                 <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
                   <MessageTime date={message.createdAt} />
@@ -558,24 +598,36 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     usage={msgUsage}
                     usageAccounting={msgUsageAccounting}
                   />
-                  <MessageOverflowMenu />
+                  {!isRunning && <MessageOverflowMenu />}
                 </span>
               </Fragment>
             )}
           </span>
           <span
-            aria-hidden={!isRunning}
-            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-200 ${
-              isRunning ? "opacity-100" : "opacity-0"
+            aria-hidden={!lineActive}
+            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-150 ${
+              lineActive ? "opacity-100" : "opacity-0"
             }`}
           >
             {/* Mounted only while this message runs (plus the blur-away): the
                 spinner is an infinite animation, and every settled message in
                 the thread would otherwise pay for it forever. */}
-            {lineMounted && <ProgressLine entries={progressEntries} active={lineActive} />}
+            {lineMounted && (
+              <ProgressLine
+                entries={progressEntries}
+                active={lineActive}
+                sequenceKey={sessionKey}
+                handoff={handingOff}
+                onOpenLog={showLog ? toggleLog : undefined}
+                hidden={logOpen}
+              />
+            )}
           </span>
         </div>
-        {showLog && !isRunning && (
+        {/* The log opens from the settled footer, or from a click on the
+            running line, in which case it grows as the steps land. It stays
+            mounted so opening and closing both slide. */}
+        {showLog && (
           <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
         )}
       </MessagePrimitive.Root>

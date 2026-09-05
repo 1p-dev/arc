@@ -1,0 +1,612 @@
+// How the progress line moves, in one place. A controller runs a strict
+// sequence for each change of step: the words on show leave (rising and
+// fading), only then do the words change, then the new words arrive (rising
+// into place), then they rest for their hold. Nothing overlaps and nothing
+// waits half-visible. The controller knows no DOM: it drives a `ProgressStage`
+// the component implements with the Web Animations API, so the sequence can
+// be tested with a recording stage and fake timers.
+
+import { chatDebug } from "./chat-debug";
+import { PROGRESS_THINKING_ID, type ProgressEntry } from "./progress-entries";
+import { backlogToSkip, countQueued, pickNextEntry, progressHoldFor } from "./progress-queue";
+
+/**
+ * Debug trail for the live look: `__chatDebug.enable()` in the console, then
+ * every decision the sequence takes prints as a `state` event labelled
+ * `progress:*` with the step ids involved.
+ */
+function trace(label: string, summary: string, data?: unknown): void {
+  chatDebug.log("state", `progress:${label}`, data === undefined ? undefined : { data }, summary);
+}
+
+const idOf = (entry: ProgressEntry | null | undefined) => entry?.id ?? "-";
+
+/**
+ * Every timing of the line's motion, at real speed. `speed` multiplies the
+ * motions (never the holds between steps, which live in progress-queue.ts,
+ * nor the ripple's wait).
+ */
+export const PROGRESS_MOTION = {
+  /** The words arrive: a spinner's height of rise, decelerating into place. */
+  enterMs: 380,
+  /** The words leave: the same rise, accelerating away. */
+  exitMs: 300,
+  /** How far the words travel, in CSS pixels. */
+  travelPx: 12,
+  /** The whole line blurring in on first appearance. */
+  appearMs: 280,
+  /** The whole line blurring out when the reply lands. */
+  dissolveMs: 220,
+  /**
+   * A step still on show this long after it landed starts the ripple: a
+   * wave of opacity across its letters, left to right, to say the run is
+   * alive while nothing new arrives (operator ruling, 2026-09-05). A wait,
+   * not a motion: never scaled by `speed`.
+   */
+  rippleAfterMs: 2000,
+  /** One letter's dip and recovery within the ripple. */
+  rippleDipMs: 400,
+  /** The delay from one letter's dip to the next: with the dip above, about
+   *  eight letters are in the wave at once. */
+  rippleStaggerMs: 55,
+  /** The rest after the last letter recovers before the next wave. */
+  ripplePauseMs: 2000,
+  /** How far a letter dips. */
+  rippleDipOpacity: 0.35,
+  /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
+  speed: 1,
+} as const;
+
+/**
+ * The ways the line says it is thinking. The first time round it says
+ * "Thinking"; each later time it picks one of the others at random, never
+ * the one it said last (operator ruling, 2026-09-05).
+ */
+export const THINKING_PHRASES = [
+  "Thinking",
+  "Still thinking",
+  "Working it out",
+  "Considering the next step",
+  "Mulling it over",
+] as const;
+
+/** Marks the words while the ripple runs (the stage animates the letters). */
+export const RIPPLE_CLASS = "progress-line__words--ripple";
+const LETTER_CLASS = "progress-line__letter";
+
+/**
+ * Write a label into the words element one letter per span, each carrying
+ * its index for the ripple's stagger. Spaces stay plain text so the line
+ * wraps and truncates as text does.
+ */
+export function writeLetters(el: HTMLElement, label: string): void {
+  el.replaceChildren();
+  let index = 0;
+  for (const char of label) {
+    if (char === " ") {
+      el.append(" ");
+      continue;
+    }
+    const letter = document.createElement("span");
+    letter.className = LETTER_CLASS;
+    letter.style.setProperty("--i", String(index));
+    letter.textContent = char;
+    el.append(letter);
+    index += 1;
+  }
+}
+
+/**
+ * One wave of the ripple across the letters of `el`: each letter dips and
+ * recovers once, each a little after the one before. Resolves when the last
+ * letter has recovered. Letters without Web Animations, or a reader who
+ * asked for no motion, get no wave and resolve at once.
+ */
+function rippleOnce(el: HTMLElement): Promise<void> {
+  const letters = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+  if (letters.length === 0 || typeof letters[0].animate !== "function" || prefersReducedMotion()) {
+    return Promise.resolve();
+  }
+  const { rippleDipMs, rippleStaggerMs, rippleDipOpacity } = PROGRESS_MOTION;
+  const waves = letters.map((letter, index) =>
+    letter
+      .animate([{ opacity: 1 }, { opacity: rippleDipOpacity }, { opacity: 1 }], {
+        duration: rippleDipMs,
+        delay: index * rippleStaggerMs,
+        easing: "ease-in-out",
+      })
+      .finished.then(
+        () => undefined,
+        () => undefined,
+      ),
+  );
+  return Promise.all(waves).then(() => undefined);
+}
+
+/** The words arrive from, and leave to, fully invisible: the fade is meant
+ *  to be seen (operator ruling, 2026-09-05: "more dramatic"). */
+export const EDGE_OPACITY = 0;
+
+/** A duration at the current speed. */
+export function scaled(ms: number): number {
+  return Math.round(ms * PROGRESS_MOTION.speed);
+}
+
+/** How long the line stays mounted after it closes, for the blur-out. */
+export const PROGRESS_DISSOLVE_MS = scaled(PROGRESS_MOTION.dissolveMs);
+
+/**
+ * The CSS custom properties the line's own blur-in and blur-out read, so
+ * index.css never carries a number of its own.
+ */
+export function progressMotionStyle(): Record<string, string> {
+  return {
+    "--progress-appear-ms": `${scaled(PROGRESS_MOTION.appearMs)}ms`,
+    "--progress-dissolve-ms": `${scaled(PROGRESS_MOTION.dissolveMs)}ms`,
+  };
+}
+
+/** What the controller drives. The component implements it against the DOM. */
+export interface ProgressStage {
+  /** The words to show next (written before they enter; refreshed in place while on show). */
+  setEntry(entry: ProgressEntry | null): void;
+  /** The words at rest, as they are, without motion. */
+  settle(): void;
+  /** The words hidden, without motion. */
+  hide(): void;
+  /** The words rise into place. */
+  enter(): Promise<void>;
+  /** The words rise away. */
+  exit(): Promise<void>;
+}
+
+type State = "empty" | "entering" | "resting" | "exiting";
+
+export type ProgressLineControllerOptions = {
+  /** The hold for a step, given how many steps wait behind it. */
+  holdFor?: (entry: ProgressEntry, queued: number) => number;
+  now?: () => number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+  /** A number in [0, 1); tests pass their own. */
+  random?: () => number;
+};
+
+/**
+ * Chooses what the line shows next and sequences the motion. Feed it the
+ * latest entries with `offer`; it shows every step in order, each for its
+ * hold, and always finishes one motion before starting the next.
+ */
+export class ProgressLineController {
+  private state: State = "empty";
+  private current: ProgressEntry | null = null;
+  /** Every step this sequence has shown, so a late arrival gets its turn once. */
+  private readonly shownIds = new Set<string>();
+  /** The thinking phrase in use; "Thinking" first, then a random other. */
+  private thinkingPhrase: string | null = null;
+  private readonly random: () => number;
+  private restedAt = 0;
+  private latest: readonly ProgressEntry[] = [];
+  private holdTimer: unknown = null;
+  private stopped = false;
+  private stage: ProgressStage;
+  private readonly holdFor: (entry: ProgressEntry, queued: number) => number;
+  private readonly now: () => number;
+  private readonly schedule: (fn: () => void, ms: number) => unknown;
+  private readonly unschedule: (handle: unknown) => void;
+
+  constructor(stage: ProgressStage, options: ProgressLineControllerOptions = {}) {
+    this.stage = stage;
+    this.holdFor = options.holdFor ?? progressHoldFor;
+    this.now = options.now ?? (() => Date.now());
+    this.random = options.random ?? Math.random;
+    this.schedule = options.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
+    this.unschedule = options.clearTimeout ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  }
+
+  /** The step on show, if any. */
+  get shown(): ProgressEntry | null {
+    return this.current;
+  }
+
+  /** True once stopped; a stopped controller ignores everything. */
+  get isStopped(): boolean {
+    return this.stopped;
+  }
+
+  /** Whether this stage is the one the sequence is running on now. */
+  isOn(stage: ProgressStage): boolean {
+    return this.stage === stage;
+  }
+
+  /**
+   * Continue on another stage: the card under the line was replaced (the
+   * streamed overlay giving way to the durable row) and a new element hosts
+   * the same sequence. The words on show settle on the new stage at once;
+   * a motion cut short on the old one resolves and the sequence goes on.
+   */
+  attach(stage: ProgressStage): void {
+    this.stage = stage;
+    trace("attach", `state=${this.state} current=${idOf(this.current)}`);
+    if (!this.current) return;
+    stage.setEntry(this.current);
+    // Words that were leaving must not snap back to rest on the new stage:
+    // the exit was cut short, so they stay hidden and the next words arrive
+    // as they would have. Any other state is the words at rest.
+    if (this.state === "exiting") {
+      stage.hide();
+    } else {
+      stage.settle();
+    }
+  }
+
+  /** The latest entries; the controller re-reads them after every motion. */
+  offer(entries: readonly ProgressEntry[]): void {
+    this.latest = entries;
+    this.evaluate();
+  }
+
+  /** Stop everything; the stage is left as it is for the caller to dissolve. */
+  stop(): void {
+    if (!this.stopped) trace("stop", `state=${this.state} current=${idOf(this.current)}`);
+    this.stopped = true;
+    this.clearHold();
+  }
+
+  /** The words a step shows: the thinking tail wears the phrase in use. */
+  private present(entry: ProgressEntry): ProgressEntry {
+    if (entry.id === PROGRESS_THINKING_ID && this.thinkingPhrase) {
+      return entry.label === this.thinkingPhrase ? entry : { ...entry, label: this.thinkingPhrase };
+    }
+    return entry;
+  }
+
+  /** The thinking tail comes round again: choose its next phrase. */
+  private nextThinkingPhrase(): void {
+    if (this.thinkingPhrase === null) {
+      this.thinkingPhrase = THINKING_PHRASES[0];
+      return;
+    }
+    const others = THINKING_PHRASES.filter((phrase) => phrase !== this.thinkingPhrase);
+    this.thinkingPhrase = others[Math.floor(this.random() * others.length)] ?? THINKING_PHRASES[0];
+  }
+
+  private clearHold(): void {
+    if (this.holdTimer !== null) {
+      this.unschedule(this.holdTimer);
+      this.holdTimer = null;
+    }
+  }
+
+  private evaluate(): void {
+    if (this.stopped) return;
+    // A motion in flight re-evaluates when it lands.
+    if (this.state === "entering" || this.state === "exiting") return;
+
+    this.skipBacklog();
+    const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);
+    if (!next) {
+      trace("evaluate", `nothing to show; state=${this.state} current=${idOf(this.current)}`);
+      return;
+    }
+
+    if (this.current && next.id === this.current.id) {
+      // Same step, newer words (a note still arriving, a thought moving on):
+      // refresh in place, no motion. A fresh copy with the same words is
+      // nothing to do; the stage keeps its ripple.
+      const shown = this.present(next);
+      if (shown.label !== this.current.label || shown.status !== this.current.status) {
+        this.current = shown;
+        this.stage.setEntry(shown);
+        trace("refresh", `${shown.id} "${shown.label}"`);
+      }
+      return;
+    }
+
+    if (this.state === "resting" && this.current) {
+      // A backlog shortens the hold; re-read on every offer, so a queue that
+      // forms while the words rest cuts the rest short.
+      const queued = this.queued();
+      const remaining = this.holdFor(this.current, queued) - (this.now() - this.restedAt);
+      if (remaining > 0) {
+        trace("hold", `${idOf(this.current)} for ${remaining}ms more (queued=${queued}), then ${next.id}`);
+        this.clearHold();
+        this.holdTimer = this.schedule(() => {
+          this.holdTimer = null;
+          this.evaluate();
+        }, remaining);
+        return;
+      }
+      trace("swap", `${idOf(this.current)} -> ${next.id}`);
+      void this.swap();
+      return;
+    }
+
+    trace("first", `${next.id} "${next.label}" (state=${this.state})`);
+    void this.arrive(next);
+  }
+
+  private async swap(): Promise<void> {
+    this.state = "exiting";
+    this.clearHold();
+    await this.stage.exit();
+    if (this.stopped) {
+      trace("exit-done", "stopped meanwhile; nothing arrives");
+      return;
+    }
+    // The world may have moved on while the words were leaving: pick again.
+    this.skipBacklog();
+    const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);
+    trace("exit-done", `next=${idOf(next)}`);
+    if (!next || next.id === this.current?.id) {
+      // Nothing newer after all: bring the same words back.
+      await this.arrive(this.current ?? next);
+      return;
+    }
+    await this.arrive(next);
+  }
+
+  /**
+   * A queue over its limit loses its oldest steps: they count as shown and
+   * never get a turn, so the line catches the run up (operator ruling).
+   */
+  private skipBacklog(): void {
+    const skipped = backlogToSkip(this.latest, this.shownIds, this.current?.id ?? null);
+    if (skipped.length === 0) return;
+    for (const entry of skipped) this.shownIds.add(entry.id);
+    trace("skip", `${skipped.length} step(s) never shown: ${skipped.map((entry) => entry.id).join(", ")}`);
+  }
+
+  private async arrive(entry: ProgressEntry | null): Promise<void> {
+    if (!entry) {
+      this.state = "empty";
+      return;
+    }
+    this.state = "entering";
+    if (!this.current) {
+      // The first step on a line: everything before it is history, not queue.
+      for (const earlier of this.latest) this.shownIds.add(earlier.id);
+    }
+    if (entry.id === PROGRESS_THINKING_ID) this.nextThinkingPhrase();
+    entry = this.present(entry);
+    this.current = entry;
+    this.shownIds.add(entry.id);
+    this.stage.setEntry(entry);
+    trace("arrive", `${entry.id} "${entry.label}"`);
+    await this.stage.enter();
+    if (this.stopped) {
+      trace("enter-done", `${entry.id} but stopped meanwhile`);
+      return;
+    }
+    this.state = "resting";
+    this.restedAt = this.now();
+    trace("rest", `${entry.id} holds ${this.holdFor(entry, this.queued())}ms (queued=${this.queued()})`);
+    this.evaluate();
+  }
+
+  /** How many steps wait behind the one on show. */
+  private queued(): number {
+    return countQueued(this.latest, this.shownIds, this.current?.id ?? null);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The DOM stage
+// ---------------------------------------------------------------------------
+
+type Animatable = HTMLElement & {
+  animate?: (keyframes: Keyframe[], options: KeyframeAnimationOptions) => Animation;
+};
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    : false;
+}
+
+/** Write a keyframe's end state straight onto the element. */
+function land(el: HTMLElement, keyframes: Keyframe[]): void {
+  const last = keyframes[keyframes.length - 1] ?? {};
+  for (const [key, value] of Object.entries(last)) {
+    if (key === "offset" || key === "easing" || key === "composite") continue;
+    el.style.setProperty(key, String(value));
+  }
+}
+
+function play(el: Animatable, keyframes: Keyframe[], options: KeyframeAnimationOptions): Promise<void> {
+  // No Web Animations (jsdom), or the reader asked for none: land at once.
+  if (typeof el.animate !== "function" || prefersReducedMotion()) {
+    land(el, keyframes);
+    return Promise.resolve();
+  }
+  const animation = el.animate(keyframes, { fill: "both", ...options });
+  return animation.finished.then(
+    () => {
+      // Keep the end state on the element and release the animation.
+      land(el, keyframes);
+      animation.cancel();
+    },
+    () => undefined, // cancelled: whoever cancelled it owns the next state
+  );
+}
+
+/**
+ * A stage over one element: it holds the words, and rises them in and out.
+ * The element's own style carries the resting state between motions.
+ */
+export function createDomStage(
+  el: Animatable,
+  write: (entry: ProgressEntry | null) => void,
+): ProgressStage & { cancel(): void } {
+  const travel = PROGRESS_MOTION.travelPx;
+  const run = (keyframes: Keyframe[], options: KeyframeAnimationOptions) => play(el, keyframes, options);
+  // The ripple starts a while after the words land, runs wave after wave
+  // with a rest between, and stops the moment the words change or leave.
+  let rippleTimer: ReturnType<typeof setTimeout> | null = null;
+  let rippling = false;
+  /** The words are at rest (landed or settled): new words re-arm the ripple. */
+  let atRest = false;
+  let shownLabel: string | null = null;
+  const stopRipple = () => {
+    if (rippleTimer !== null) {
+      clearTimeout(rippleTimer);
+      rippleTimer = null;
+    }
+    rippling = false;
+    el.classList.remove(RIPPLE_CLASS);
+    for (const letter of el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`)) {
+      if (typeof letter.getAnimations === "function") {
+        for (const animation of letter.getAnimations()) animation.cancel();
+      }
+    }
+  };
+  const wave = () => {
+    if (!rippling) return;
+    void rippleOnce(el).then(() => {
+      if (!rippling) return;
+      rippleTimer = setTimeout(() => {
+        rippleTimer = null;
+        wave();
+      }, PROGRESS_MOTION.ripplePauseMs);
+    });
+  };
+  const armRipple = () => {
+    stopRipple();
+    rippleTimer = setTimeout(() => {
+      rippleTimer = null;
+      rippling = true;
+      el.classList.add(RIPPLE_CLASS);
+      wave();
+    }, PROGRESS_MOTION.rippleAfterMs);
+  };
+  return {
+    setEntry(entry) {
+      const label = entry?.label ?? "";
+      if (label === shownLabel) return;
+      shownLabel = label;
+      stopRipple();
+      write(entry);
+      if (atRest) armRipple();
+    },
+    settle() {
+      atRest = true;
+      el.style.opacity = "1";
+      el.style.transform = "translateY(0)";
+      armRipple();
+    },
+    hide() {
+      atRest = false;
+      stopRipple();
+      el.style.opacity = "0";
+      el.style.transform = "translateY(0)";
+    },
+    enter() {
+      atRest = false;
+      el.style.opacity = "0";
+      el.style.transform = `translateY(${travel}px)`;
+      // The words rise decelerating into place; the fade runs a step behind
+      // the rise (a linear ramp against the eased motion), so they are seen
+      // rising and still gain visibly as they settle, full the instant they
+      // land, never still fading at rest. The middle ground between a fade
+      // that hid the rise and one that finished in the first third
+      // (operator rulings, 2026-09-05).
+      const move = run(
+        [{ transform: `translateY(${travel}px)` }, { transform: "translateY(0)" }],
+        { duration: scaled(PROGRESS_MOTION.enterMs), easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+      const fade = run(
+        [{ opacity: 0 }, { opacity: 0.55, offset: 0.4 }, { opacity: 1 }],
+        { duration: scaled(PROGRESS_MOTION.enterMs), easing: "linear" },
+      );
+      return Promise.all([move, fade]).then(() => {
+        atRest = true;
+        armRipple();
+      });
+    },
+    exit() {
+      atRest = false;
+      stopRipple();
+      const move = run(
+        [{ transform: "translateY(0)" }, { transform: `translateY(${-travel}px)` }],
+        { duration: scaled(PROGRESS_MOTION.exitMs), easing: "cubic-bezier(0.4, 0, 1, 1)" },
+      );
+      // Visible through the first part of the rise, then a full fade to
+      // nothing well before the top: the words are gone as they leave.
+      const fade = run(
+        [{ opacity: 1 }, { opacity: 0.85, offset: 0.3 }, { opacity: EDGE_OPACITY }],
+        { duration: scaled(PROGRESS_MOTION.exitMs), easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+      );
+      return Promise.all([move, fade]).then(() => {
+        // Gone, until the next words arrive.
+        el.style.opacity = "0";
+      });
+    },
+    cancel() {
+      stopRipple();
+      if (typeof el.getAnimations === "function") {
+        for (const animation of el.getAnimations()) animation.cancel();
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The running sequences, by chat
+// ---------------------------------------------------------------------------
+
+const sequences = new Map<string, ProgressLineController>();
+
+/**
+ * The sequence for a chat, continued on this stage if one is running,
+ * otherwise started. A line that remounts (its card replaced under it) gets
+ * the running sequence back rather than a new one starting over it.
+ */
+export function acquireSequence(
+  key: string,
+  stage: ProgressStage,
+): { controller: ProgressLineController; continued: boolean } {
+  const running = sequences.get(key);
+  if (running && !running.isStopped) {
+    trace("acquire", `continued (${key.slice(-8)})`);
+    running.attach(stage);
+    return { controller: running, continued: true };
+  }
+  trace("acquire", `new (${key.slice(-8)}); previous=${running ? "stopped" : "none"}`);
+  const controller = new ProgressLineController(stage);
+  sequences.set(key, controller);
+  return { controller, continued: false };
+}
+
+/** A fresh sequence for the chat, replacing whatever was running. */
+export function restartSequence(key: string, stage: ProgressStage): ProgressLineController {
+  trace("restart", `fresh sequence (${key.slice(-8)})`);
+  sequences.get(key)?.stop();
+  const controller = new ProgressLineController(stage);
+  sequences.set(key, controller);
+  return controller;
+}
+
+/**
+ * End the chat's sequence, if this controller is still it and, when a stage
+ * is given, if the sequence is still on that stage: a line whose card was
+ * replaced under it must not stop the sequence its successor took over.
+ */
+export function releaseSequence(
+  key: string,
+  controller: ProgressLineController,
+  stage?: ProgressStage,
+): void {
+  if (stage && !controller.isOn(stage)) {
+    trace("release", "skipped: a successor holds the sequence");
+    return;
+  }
+  trace("release", `ended (${key.slice(-8)})`);
+  controller.stop();
+  if (sequences.get(key) === controller) sequences.delete(key);
+}
+
+/** Drop every running sequence. Tests only: a hand-off keeps them by design. */
+export function resetSequencesForTest(): void {
+  for (const controller of sequences.values()) controller.stop();
+  sequences.clear();
+}

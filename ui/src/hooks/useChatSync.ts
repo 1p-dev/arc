@@ -1801,7 +1801,10 @@ interface PushedTranscriptMessage {
 }
 
 /**
- * Build an in-progress assistant message from streaming state.
+ * Build an in-progress assistant message from streaming state. The text is
+ * the current API message's (the runtime starts a fresh buffer after each
+ * tool call; earlier messages reach the card as durable rows), so it goes
+ * first and the run's tools follow it.
  */
 function buildStreamingMessage(
   text: string,

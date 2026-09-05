@@ -19,6 +19,8 @@ function loadedToolLabel(name: string): string {
 export const PROGRESS_NOTE_MARKER = "[*]";
 
 const NOTE_LINE_RE = /^\s*\[\*\]\s?(.*)$/;
+/** A marker still arriving: "[" or "[*" alone on the last line. */
+const NOTE_MARKER_PREFIX_RE = /^\s*\[\*?$/;
 
 export type ProgressNoteSplit = {
   /** The prose with every note line removed. */
@@ -34,21 +36,24 @@ export type ProgressNoteSplit = {
 
 /** Split progress notes out of assistant text. */
 export function splitProgressNotes(raw: string): ProgressNoteSplit {
-  if (!raw.includes(PROGRESS_NOTE_MARKER)) {
-    return { text: raw, notes: [], trailingNote: null };
-  }
   const lines = raw.split("\n");
   const kept: string[] = [];
   const notes: string[] = [];
   let trailingNote: string | null = null;
   lines.forEach((line, index) => {
+    const isLast = index === lines.length - 1;
+    if (isLast && NOTE_MARKER_PREFIX_RE.test(line)) {
+      // The marker's first characters, still streaming: a note about to
+      // start, never prose.
+      trailingNote = "";
+      return;
+    }
     const match = NOTE_LINE_RE.exec(line);
     if (!match) {
       kept.push(line);
       return;
     }
     const note = match[1].trim();
-    const isLast = index === lines.length - 1;
     if (isLast) {
       trailingNote = note;
       return;
@@ -285,14 +290,14 @@ function argsRecord(args: unknown): Record<string, unknown> | undefined {
  */
 export function buildProgressEntries(
   parts: readonly ProgressSourcePart[],
-  options: { isRunning: boolean },
+  options: { isRunning: boolean; interrupted?: boolean },
 ): ProgressEntry[] {
-  const { isRunning } = options;
+  const { isRunning, interrupted = false } = options;
   const entries: ProgressEntry[] = [];
   let noteIndex = 0;
   let thinkingIndex = 0;
   let lastKind: "text" | "tool" | "reasoning" | "other" = "other";
-  let lastTextHadProse = false;
+  let lastProse = "";
 
   for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
     const part = parts[partIndex];
@@ -305,9 +310,10 @@ export function buildProgressEntries(
       }
       if (split.trailingNote !== null) {
         const partial = isRunning && isLastPart;
-        // A marker with nothing after it yet is a note still arriving; once the
-        // run is over an empty marker is nothing at all.
-        if (split.trailingNote || partial) {
+        // A note with words is a step, even mid-arrival. A marker with no
+        // words yet is not one: the line says "Thinking" until the words
+        // start; once the run is over an empty marker is nothing at all.
+        if (split.trailingNote) {
           entries.push({
             id: `note:${noteIndex}`,
             kind: "note",
@@ -319,7 +325,7 @@ export function buildProgressEntries(
         }
       }
       lastKind = "text";
-      lastTextHadProse = split.text.trim().length > 0;
+      lastProse = split.text;
       continue;
     }
     if (part.type === "tool-call") {
@@ -395,12 +401,28 @@ export function buildProgressEntries(
     lastKind = "other";
   }
 
-  if (isRunning) {
+  numberRepeats(entries);
+
+  if (isRunning && interrupted) {
+    // The socket to the gateway is down mid-run: the line says so over
+    // whatever the run was showing, and goes back to the run's own steps
+    // when the connection returns (the chat repairs itself on reconnect).
+    entries.push({
+      id: PROGRESS_INTERRUPTED_ID,
+      kind: "thinking",
+      label: PROGRESS_INTERRUPTED_LABEL,
+      status: "failed",
+      transient: true,
+    });
+  } else if (isRunning) {
     const last = entries[entries.length - 1];
     if (!last || last.status !== "running") {
-      const writing = lastKind === "text" && lastTextHadProse;
+      // Any prose after the steps is the answer: a sentence of narration
+      // without the marker is text, and the model is taught the marker
+      // (operator ruling, 2026-09-05: no guessing in the UI).
+      const writing = lastKind === "text" && lastProse.trim().length > 0;
       entries.push({
-        id: writing ? PROGRESS_WRITING_ID : "tail:thinking",
+        id: writing ? PROGRESS_WRITING_ID : PROGRESS_THINKING_ID,
         kind: "thinking",
         label: writing ? "Writing" : "Thinking",
         status: "running",
@@ -412,8 +434,27 @@ export function buildProgressEntries(
   return entries;
 }
 
+/**
+ * A step that reads the same as an earlier one gets its number: "Generating
+ * image", then "Generating image (#2)", "(#3)". The line and the log both
+ * show it, since both read these entries (operator ruling, 2026-09-05).
+ */
+function numberRepeats(entries: ProgressEntry[]): void {
+  const seen = new Map<string, number>();
+  for (const entry of entries) {
+    const count = (seen.get(entry.label) ?? 0) + 1;
+    seen.set(entry.label, count);
+    if (count > 1) entry.label = `${entry.label} (#${count})`;
+  }
+}
+
 /** The transient tail that says the answer itself is now streaming. */
 export const PROGRESS_WRITING_ID = "tail:writing";
+/** The transient tail shown while the run has nothing more specific to say. */
+export const PROGRESS_THINKING_ID = "tail:thinking";
+/** The transient tail shown while the gateway connection is down mid-run. */
+export const PROGRESS_INTERRUPTED_ID = "tail:interrupted";
+export const PROGRESS_INTERRUPTED_LABEL = "Gateway interrupted";
 
 /**
  * True while the reply's own text is arriving after its steps: the moment

@@ -25,6 +25,13 @@ export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
  *  other form of the chat (full-screen desktop, mobile) untouched. */
 export const CompactLayoutContext = createContext(false);
 
+/** The id of the reply the thread is currently producing (the latest
+ *  assistant message not superseded by a newer human turn), or null. The
+ *  progress line keys its "running" on this rather than on being the last
+ *  message, because a run carries on across the runtime's own injected rows
+ *  (a tools-loaded continuation) that sit after the reply for a moment. */
+export const CurrentReplyContext = createContext<string | null>(null);
+
 /** Identity of the latest todo tool call in the loaded transcript. Older todo
  *  calls remain in history but suppress their visual cards. null keeps
  *  standalone message renderers backwards-compatible. */

@@ -628,3 +628,17 @@ describe("thread navigation", () => {
     detach();
   });
 });
+
+describe("findCurrentAssistantReplyId", () => {
+  it("returns the latest assistant reply, or null once a newer human turn follows", () => {
+    expect(findCurrentAssistantReplyId([{ id: "u1", role: "user" }, { id: "a1", role: "assistant" }])).toBe("a1");
+    expect(findCurrentAssistantReplyId([{ id: "a1", role: "assistant" }, { id: "u2", role: "user" }])).toBeNull();
+  });
+
+  it("keeps the reply current across a runtime-injected continuation row", () => {
+    const marker = { id: "m1", role: "user", content: [{ type: "text", text: '[[oc:tools-loaded]] {"tools":["job_create"]}' }] };
+    expect(findCurrentAssistantReplyId([{ id: "a1", role: "assistant" }, marker])).toBe("a1");
+    const human = { id: "u2", role: "user", content: [{ type: "text", text: "and now?" }] };
+    expect(findCurrentAssistantReplyId([{ id: "a1", role: "assistant" }, marker, human])).toBeNull();
+  });
+});

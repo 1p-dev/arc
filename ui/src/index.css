@@ -1518,70 +1518,41 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 
 
 /* Progress line -- the one-line "what the agent is on now" at the tail of a
-   running reply (components/assistant-ui/thread/ProgressLine.tsx). Steps
-   slide up into place and slide up out; the whole line blurs away when the
-   run ends. Transform and opacity only while it lives; the blur is a
-   one-shot 220ms exit on a single small element. The spinner (lucide's arc
-   under Tailwind's animate-spin) unmounts with the line, so nothing here
-   animates on an idle page. */
-.progress-line__item {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  will-change: transform, opacity;
-}
-/* Each step fades and slides a short way: in from just below its final
-   place, decelerating; out to just above it, accelerating. The travel is
-   half the spinner's height (--progress-travel), and the stage is taller
-   than the text by that much above and below, so the words are never
-   clipped on the way. No overshoot. The blur is reserved for the line as a
-   whole, when it first appears and when it finally leaves. */
-.progress-line { --progress-travel: 0.5rem; }
-@keyframes progress-line-enter {
-  from { transform: translateY(var(--progress-travel)); opacity: 0; }
-  to   { transform: translateY(0);                      opacity: 1; }
-}
-@keyframes progress-line-exit {
-  from { transform: translateY(0);                                 opacity: 1; }
-  to   { transform: translateY(calc(-1 * var(--progress-travel))); opacity: 0; }
-}
+   running reply (components/assistant-ui/thread/ProgressLine.tsx). The
+   steps rise and fade under lib/progress-line-motion.ts (Web Animations,
+   one sequence at a time); only the line as a whole is animated here: it
+   blurs in when it first appears and blurs out when the reply lands, over
+   the durations the component sets from PROGRESS_MOTION (--progress-appear-ms,
+   --progress-dissolve-ms), so the numbers have one home. The spinner
+   (lucide's arc under Tailwind's animate-spin) unmounts with the line, so
+   nothing here animates on an idle page. */
+.progress-line { --progress-appear-ms: 280ms; --progress-dissolve-ms: 220ms; }
+/* Opacity and blur only: a scale here grows from the centre, which reads as
+   the words sliding left as they appear. */
 @keyframes progress-line-appear {
-  from { opacity: 0; filter: blur(6px); transform: scale(0.98); }
-  to   { opacity: 1; filter: blur(0);   transform: scale(1); }
+  from { opacity: 0; filter: blur(6px); }
+  to   { opacity: 1; filter: blur(0); }
 }
+/* The line leaves the way a step does, upward, blurring as it goes. */
 @keyframes progress-line-dissolve {
-  from { opacity: 1; filter: blur(0);   transform: scale(1); }
-  to   { opacity: 0; filter: blur(6px); transform: scale(1.04); }
-}
-.progress-line__item--enter {
-  animation: progress-line-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-/* A step replacing another waits for it to leave: the exit runs 240ms and
-   the entrance starts at 200ms, so the two overlap for a blink and the new
-   words never sit on top of the old. The first step on an empty line has no
-   wait. During the wait the item is at opacity 0 just below its place. */
-.progress-line__item--enter-after-exit {
-  animation-delay: 200ms;
-}
-.progress-line__item--exit {
-  animation: progress-line-exit 240ms cubic-bezier(0.4, 0, 1, 1) both;
-  pointer-events: none;
+  from { opacity: 1; filter: blur(0);   transform: translateY(0); }
+  to   { opacity: 0; filter: blur(6px); transform: translateY(-0.75rem); }
 }
 .progress-line--appear {
-  animation: progress-line-appear 280ms ease-out both;
+  animation: progress-line-appear var(--progress-appear-ms) ease-out both;
 }
 .progress-line--dissolve {
-  animation: progress-line-dissolve 220ms ease-out both;
+  animation: progress-line-dissolve var(--progress-dissolve-ms) ease-out both;
   pointer-events: none;
 }
+/* The ripple: a step that has sat for a while says the run is alive with a
+   wave of opacity across its letters, left to right, wave after wave with a
+   rest between. The stage runs it with Web Animations (opacity only, so it
+   composites) from PROGRESS_MOTION's numbers; the letters only need to be
+   boxes of their own. */
+.progress-line__letter { display: inline-block; }
 @media (prefers-reduced-motion: reduce) {
-  .progress-line__item--enter,
-  .progress-line__item--exit,
   .progress-line--appear,
   .progress-line--dissolve { animation: none; }
-  .progress-line__item--enter-after-exit { animation-delay: 0s; }
-  .progress-line__item--exit { opacity: 0; }
   .progress-line--dissolve { opacity: 0; }
 }

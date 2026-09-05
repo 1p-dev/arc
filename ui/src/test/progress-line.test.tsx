@@ -6,8 +6,16 @@ import { ProgressLine } from "@/components/assistant-ui/thread/ProgressLine";
 import type { ProgressEntry } from "@/lib/progress-entries";
 import {
   PROGRESS_DISSOLVE_MS,
+  ProgressLineController,
+  acquireSequence,
+  releaseSequence,
+  resetSequencesForTest,
+  type ProgressStage,
+} from "@/lib/progress-line-motion";
+import {
   PROGRESS_HOLD_LONG_MS,
   PROGRESS_HOLD_SHORT_MS,
+  backlogToSkip,
   pickNextEntry,
   progressHoldFor,
 } from "@/lib/progress-queue";
@@ -28,36 +36,53 @@ const thinking: ProgressEntry = {
   transient: true,
 };
 
-function shownLabel(): string | null {
-  const line = screen.queryByTestId("progress-line");
-  if (!line) return null;
-  const current = line.querySelector<HTMLElement>("[data-entry-id]");
-  return current?.textContent ?? null;
-}
+/** Resolve the promise jobs queued so far (no timers). */
+const flush = () =>
+  act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 
 describe("pickNextEntry", () => {
-  it("starts at the newest step, then shows the steps in order, one at a time", () => {
+  const seen = (...ids: string[]) => new Set(ids);
+
+  it("starts at the newest step, then shows the unshown steps in order", () => {
     const entries = [tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C")];
-    expect(pickNextEntry(entries, null)?.id).toBe("c");
-    expect(pickNextEntry(entries, "a")?.id).toBe("b");
-    expect(pickNextEntry(entries, "c")?.id).toBe("c");
-    expect(pickNextEntry(entries, "gone")?.id).toBe("c");
+    expect(pickNextEntry(entries, seen(), null)?.id).toBe("c");
+    expect(pickNextEntry(entries, seen("a"), "a")?.id).toBe("b");
+    expect(pickNextEntry(entries, seen("a", "b", "c"), "c")?.id).toBe("c");
   });
 
-  it("only shows a transient tail when it is the newest thing", () => {
-    expect(pickNextEntry([tool("a", "A", "done"), thinking], "a")?.id).toBe("tail:thinking");
-    expect(pickNextEntry([thinking, tool("a", "A")], "tail:thinking")?.id).toBe("a");
+  it("gives a late arrival that lands before the step on show its turn", () => {
+    const thought: ProgressEntry = { id: "thinking:0", kind: "thinking", label: "Planning the search", status: "done" };
+    const entries = [note("n0", "Note"), thought, tool("a", "A")];
+    expect(pickNextEntry(entries, seen("n0", "a"), "a")?.id).toBe("thinking:0");
   });
 
-  it("skips the oldest tool steps when far behind, but never a note", () => {
+  it("only shows a transient tail when it is the newest thing, and lets it come round again", () => {
+    expect(pickNextEntry([tool("a", "A", "done"), thinking], seen("a"), "a")?.id).toBe("tail:thinking");
+    expect(pickNextEntry([thinking, tool("a", "A")], seen("tail:thinking"), "tail:thinking")?.id).toBe("a");
+    // Shown before, but newest again after another tool: due again.
+    expect(pickNextEntry([tool("a", "A", "done"), tool("b", "B", "done"), thinking], seen("a", "b", "tail:thinking"), "b")?.id).toBe("tail:thinking");
+    // Already on show: nothing to do.
+    expect(pickNextEntry([tool("a", "A", "done"), thinking], seen("a", "tail:thinking"), "tail:thinking")?.id).toBe("tail:thinking");
+  });
+
+  it("drops the queue and says Writing once the answer is streaming", () => {
+    const writing: ProgressEntry = { id: "tail:writing", kind: "thinking", label: "Writing", status: "running", transient: true };
+    const entries = [tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C", "done"), writing];
+    expect(pickNextEntry(entries, seen("a"), "a")?.id).toBe("tail:writing");
+  });
+
+  it("shows every step in order even when far behind", () => {
     const entries = [
       note("n0", "First note"),
       ...Array.from({ length: 9 }, (_, i) => tool(`t${i}`, `Tool ${i}`, "done")),
       tool("t9", "Tool 9"),
     ];
-    expect(pickNextEntry(entries, "n0")?.id).toBe("t4");
-    const withLateNote = [...entries.slice(0, 5), note("n1", "Late note"), ...entries.slice(5)];
-    expect(pickNextEntry(withLateNote, "n0")?.id).toBe("n1");
+    expect(pickNextEntry(entries, seen("n0"), "n0")?.id).toBe("t0");
+    expect(pickNextEntry(entries, seen("n0", "t0", "t1", "t2", "t3"), "t3")?.id).toBe("t4");
   });
 });
 
@@ -75,7 +100,48 @@ describe("progressHoldFor", () => {
   });
 });
 
-describe("ProgressLine", () => {
+/** A stage that records the sequence and lets the test land each motion. */
+function recordingStage() {
+  const log: string[] = [];
+  const pending: (() => void)[] = [];
+  const stage: ProgressStage = {
+    setEntry(entry) {
+      log.push(`set:${entry?.label ?? ""}`);
+    },
+    settle() {
+      log.push("settle");
+    },
+    hide() {
+      log.push("hide");
+    },
+    enter() {
+      log.push("enter");
+      return new Promise<void>((resolve) => {
+        pending.push(() => {
+          log.push("entered");
+          resolve();
+        });
+      });
+    },
+    exit() {
+      log.push("exit");
+      return new Promise<void>((resolve) => {
+        pending.push(() => {
+          log.push("exited");
+          resolve();
+        });
+      });
+    },
+  };
+  const land = async () => {
+    const next = pending.shift();
+    next?.();
+    await flush();
+  };
+  return { stage, log, land, inFlight: () => pending.length };
+}
+
+describe("ProgressLineController", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -83,86 +149,524 @@ describe("ProgressLine", () => {
     vi.useRealTimers();
   });
 
-  it("shows the first step at once, with a live region and a spinner", () => {
-    render(<ProgressLine entries={[thinking]} active />);
+  it("shows the first step: words, then the entrance", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "Reading file · a.md")]);
+    expect(log).toEqual(["set:Reading file · a.md", "enter"]);
+    await land();
+    expect(log).toEqual(["set:Reading file · a.md", "enter", "entered"]);
+    expect(controller.shown?.id).toBe("a");
+  });
+
+  it("finishes the exit before the words change, and changes the words before the entrance", async () => {
+    const { stage, log, land, inFlight } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "Reading file · a.md")]);
+    await land();
+    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "Searching the web")]);
+    // Still inside the hold: nothing moves yet.
+    expect(log.slice(3)).toEqual([]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    expect(log.slice(3)).toEqual(["exit"]);
+    // The words do not change and nothing enters while the exit is in flight.
+    expect(inFlight()).toBe(1);
+    await land();
+    expect(log.slice(3)).toEqual(["exit", "exited", "set:Searching the web", "enter"]);
+    await land();
+    expect(log.slice(3)).toEqual(["exit", "exited", "set:Searching the web", "enter", "entered"]);
+  });
+
+  it("holds a long sentence for its full time before leaving", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    const long = note("n0", "Comparing every flight and hotel for the whole of October, then pricing them");
+    controller.offer([long]);
+    await land();
+    controller.offer([long, tool("a", "Reading file · a.md")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_LONG_MS - 1);
+    });
+    expect(log.filter((line) => line === "exit")).toHaveLength(0);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(log.filter((line) => line === "exit")).toHaveLength(1);
+  });
+
+  it("refreshes a step's words in place while it is still arriving", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    const partial = (label: string): ProgressEntry => ({ id: "note:0", kind: "note", label, status: "running", partial: true });
+    controller.offer([partial("Comparing fli")]);
+    await land();
+    controller.offer([partial("Comparing flights")]);
+    expect(log.slice(3)).toEqual(["set:Comparing flights"]);
+  });
+
+  it("shows a thought that arrives late, before the step on show", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "A")]);
+    await land();
+    const thought: ProgressEntry = { id: "thinking:0", kind: "thinking", label: "Planning the search", status: "done" };
+    controller.offer([thought, tool("a", "A")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    await land();
+    expect(log.slice(-2)).toEqual(["set:Planning the search", "enter"]);
+  });
+
+  it("says Thinking first, then another phrase each time round, never the same twice running", async () => {
+    const { stage, log, land } = recordingStage();
+    // random() = 0 picks the first phrase other than the one in use.
+    const controller = new ProgressLineController(stage, { random: () => 0 });
+    const round = async (id: string) => {
+      controller.offer([tool(id, id)]);
+      act(() => {
+        vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+      });
+      await land(); // the thinking tail leaves
+      await land(); // the tool arrives
+      controller.offer([tool(id, id, "done"), thinking]);
+      act(() => {
+        vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+      });
+      await land(); // the tool leaves
+      await land(); // the tail arrives
+    };
+    controller.offer([thinking]);
+    await land();
+    expect(controller.shown?.label).toBe("Thinking");
+    await round("a");
+    expect(controller.shown?.label).toBe("Still thinking");
+    await round("b");
+    // "Still thinking" is in use, so the first other phrase is "Thinking".
+    expect(controller.shown?.label).toBe("Thinking");
+    // A fresh copy of the tail from the next render keeps the phrase in use.
+    controller.offer([tool("b", "b", "done"), { ...thinking }]);
+    expect(controller.shown?.label).toBe("Thinking");
+    expect(log.filter((line) => line === "set:Thinking")).toHaveLength(2);
+  });
+
+  it("re-reads the entries after an exit and shows what is next then", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "A")]);
+    await land();
+    controller.offer([tool("a", "A", "done"), tool("b", "B")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    expect(log.at(-1)).toBe("exit");
+    // While A leaves, B completes and C starts. B is still next in order.
+    controller.offer([tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C")]);
+    await land();
+    expect(log.slice(-2)).toEqual(["set:B", "enter"]);
+    await land();
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    await land();
+    expect(log.slice(-2)).toEqual(["set:C", "enter"]);
+  });
+
+  it("does nothing more once stopped", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "A")]);
+    await land();
+    controller.stop();
+    controller.offer([tool("a", "A", "done"), tool("b", "B")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_LONG_MS);
+    });
+    expect(log.filter((line) => line === "exit")).toHaveLength(0);
+  });
+});
+
+describe("the ripple", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("starts on words that have sat for a while and stops the moment they change", async () => {
+    const { createDomStage, PROGRESS_MOTION, RIPPLE_CLASS, writeLetters } = await import("@/lib/progress-line-motion");
+    const el = document.createElement("span");
+    const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
+    stage.setEntry(tool("a", "Reading file"));
+    await stage.enter();
+    expect(el.textContent).toBe("Reading file");
+    expect(el.querySelectorAll(".progress-line__letter")).toHaveLength(11);
+    expect(el.querySelectorAll(".progress-line__letter")[3].getAttribute("style")).toContain("--i: 3");
+    expect(el).not.toHaveClass(RIPPLE_CLASS);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.rippleAfterMs);
+    });
+    expect(el).toHaveClass(RIPPLE_CLASS);
+    // A fresh copy of the same words changes nothing: the ripple goes on.
+    stage.setEntry(tool("a", "Reading file", "done"));
+    expect(el).toHaveClass(RIPPLE_CLASS);
+    // New words while at rest: the ripple stops and re-arms for them.
+    stage.setEntry(tool("b", "Searching"));
+    expect(el).not.toHaveClass(RIPPLE_CLASS);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.rippleAfterMs);
+    });
+    expect(el).toHaveClass(RIPPLE_CLASS);
+    // Words that leave take the ripple with them.
+    await stage.exit();
+    expect(el).not.toHaveClass(RIPPLE_CLASS);
+  });
+});
+
+describe("ProgressLineController hand-off", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps leaving words hidden on the new stage and lets the next arrive", async () => {
+    const first = recordingStage();
+    const controller = new ProgressLineController(first.stage);
+    controller.offer([note("n0", "Checking your calendar")]);
+    await first.land();
+    controller.offer([note("n0", "Checking your calendar"), tool("a", "Searching memory")]);
+    act(() => {
+      vi.advanceTimersByTime(progressHoldFor(note("n0", "Checking your calendar")));
+    });
+    expect(first.log.at(-1)).toBe("exit");
+    // The card is replaced while the note is leaving.
+    const second = recordingStage();
+    controller.attach(second.stage);
+    expect(second.log).toEqual(["set:Checking your calendar", "hide"]);
+    // The cut-short exit resolves; the next words arrive on the new stage.
+    await first.land();
+    expect(second.log.slice(2)).toEqual(["set:Searching memory", "enter"]);
+  });
+});
+
+describe("sequence registry", () => {
+  it("continues a running sequence on a new stage, with the words settled at once", async () => {
+    const first = recordingStage();
+    const { controller, continued } = acquireSequence("chat-1", first.stage);
+    expect(continued).toBe(false);
+    controller.offer([tool("a", "A")]);
+    await first.land();
+    const second = recordingStage();
+    const again = acquireSequence("chat-1", second.stage);
+    expect(again.continued).toBe(true);
+    expect(again.controller).toBe(controller);
+    expect(second.log).toEqual(["set:A", "settle"]);
+    releaseSequence("chat-1", controller);
+    const fresh = acquireSequence("chat-1", recordingStage().stage);
+    expect(fresh.continued).toBe(false);
+    expect(fresh.controller).not.toBe(controller);
+    releaseSequence("chat-1", fresh.controller);
+  });
+});
+
+describe("ProgressLine", () => {
+  let key = 0;
+  let sequenceKey = "chat-0";
+  beforeEach(() => {
+    vi.useFakeTimers();
+    key += 1;
+    sequenceKey = `chat-${key}`;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetSequencesForTest();
+  });
+
+  function words(): HTMLElement | null {
+    return screen.queryByTestId("progress-line")?.querySelector(".progress-line__words") ?? null;
+  }
+
+  it("shows the first step at once, with a live region, a spinner and one set of words", async () => {
+    render(<ProgressLine entries={[thinking]} active sequenceKey={sequenceKey} />);
+    await flush();
     const line = screen.getByRole("status");
     expect(line).toHaveAttribute("aria-live", "polite");
     expect(line.querySelector(".progress-line__spinner")).not.toBeNull();
-    expect(shownLabel()).toBe("Thinking");
-    // The line as a whole blurs in once; the steps only slide and fade.
-    expect(line).toHaveClass("progress-line--appear");
+    expect(words()?.textContent).toBe("Thinking");
+    expect(words()?.dataset.entryId).toBe("tail:thinking");
+    expect(line.querySelectorAll(".progress-line__words")).toHaveLength(1);
     // The line is a flex child of the footer layer. Without w-full it shrinks
     // to its spinner and the stage is 0px wide, which clips every label
     // (measured in headless Chromium on 2026-09-04: stage 0px, then 578px).
     expect(line).toHaveClass("w-full");
   });
 
-  it("swaps a short step for the next one after the short hold", () => {
-    const { rerender } = render(<ProgressLine entries={[tool("a", "Reading file · a.md")]} active />);
-    expect(shownLabel()).toBe("Reading file · a.md");
-
-    rerender(<ProgressLine entries={[tool("a", "Reading file · a.md", "done"), tool("b", "Searching the web")]} active />);
-    expect(shownLabel()).toBe("Reading file · a.md");
-    act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
-    });
-    expect(shownLabel()).toBe("Reading file · a.md");
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(shownLabel()).toBe("Searching the web");
-    // The outgoing step is still mounted, sliding out, and the incoming one
-    // waits for it (the after-exit class delays its entrance).
-    expect(screen.getByText("Reading file · a.md").closest(".progress-line__item--exit")).not.toBeNull();
-    expect(screen.getByText("Searching the web").closest("[data-entry-id]")).toHaveClass(
-      "progress-line__item--enter-after-exit",
-    );
-  });
-
-  it("brings the first step in with no wait", () => {
-    render(<ProgressLine entries={[tool("a", "Reading file · a.md")]} active />);
-    expect(screen.getByText("Reading file · a.md").closest("[data-entry-id]")).not.toHaveClass(
-      "progress-line__item--enter-after-exit",
-    );
-  });
-
-  it("holds a long sentence for its full time before the next step", () => {
-    const long = note("n0", "Comparing every flight and hotel for the whole of October, then pricing them");
-    const { rerender } = render(<ProgressLine entries={[long]} active />);
-    expect(shownLabel()).toBe(long.label);
-
+  it("swaps the words only after the hold, in the one element", async () => {
+    const { rerender } = render(<ProgressLine entries={[tool("a", "Reading file · a.md")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    expect(words()?.textContent).toBe("Reading file · a.md");
+    rerender(<ProgressLine entries={[tool("a", "Reading file · a.md", "done"), tool("b", "Searching the web")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    expect(words()?.textContent).toBe("Reading file · a.md");
     act(() => {
       vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
     });
-    rerender(<ProgressLine entries={[long, tool("a", "Reading file · a.md")]} active />);
-    expect(shownLabel()).toBe(long.label);
-
-    act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_LONG_MS - PROGRESS_HOLD_SHORT_MS - 1);
-    });
-    expect(shownLabel()).toBe(long.label);
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(shownLabel()).toBe("Reading file · a.md");
+    await flush();
+    expect(words()?.textContent).toBe("Searching the web");
   });
 
-  it("refreshes a step's words in place while it is still arriving", () => {
-    const partial = (label: string): ProgressEntry => ({ id: "note:0", kind: "note", label, status: "running", partial: true });
-    const { rerender } = render(<ProgressLine entries={[partial("Comparing fli")]} active />);
-    const before = screen.getByTestId("progress-line").querySelector("[data-entry-id]");
-    rerender(<ProgressLine entries={[partial("Comparing flights")]} active />);
-    expect(shownLabel()).toBe("Comparing flights");
-    expect(screen.getByTestId("progress-line").querySelector("[data-entry-id]")).toBe(before);
+  it("starts again from the newest step when it comes back mid-blur, dropping the old queue", async () => {
+    const { rerender } = render(<ProgressLine entries={[tool("a", "A")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    expect(words()?.textContent).toBe("A");
+    rerender(<ProgressLine entries={[tool("a", "A", "done"), tool("b", "B", "done")]} active={false} sequenceKey={sequenceKey} />);
+    expect(screen.getByTestId("progress-line")).toHaveClass("progress-line--dissolve");
+    // The agent resumes with more calls before the blur has finished.
+    rerender(
+      <ProgressLine
+        entries={[tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C", "done"), tool("d", "D")]}
+        active
+        sequenceKey={sequenceKey}
+      />,
+    );
+    await flush();
+    expect(screen.getByTestId("progress-line")).not.toHaveClass("progress-line--dissolve");
+    // Back live as a new phase of work: it blurs in again and starts from
+    // the newest step, the old queue dropped.
+    expect(screen.getByTestId("progress-line")).toHaveClass("progress-line--appear");
+    expect(words()?.textContent).toBe("D");
   });
 
-  it("blurs away when the run ends, even mid-hold, and then unmounts", () => {
-    const { rerender } = render(<ProgressLine entries={[note("n0", "Comparing flights")]} active />);
-    rerender(<ProgressLine entries={[note("n0", "Comparing flights")]} active={false} />);
+  it("carries on the running sequence when its card is replaced under it", async () => {
+    const first = render(<ProgressLine entries={[tool("a", "A")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    expect(screen.getByTestId("progress-line")).toHaveClass("progress-line--appear");
+    // Sit for a while with nothing new: no re-render, like waiting on a tool.
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    first.unmount();
+    // The replacement card brings two new steps. A restarted sequence would
+    // jump to the newest (C); the continued one takes B next, after A.
+    render(
+      <ProgressLine
+        entries={[tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C")]}
+        active
+        sequenceKey={sequenceKey}
+      />,
+    );
+    await flush();
+    const line = screen.getByTestId("progress-line");
+    expect(line).not.toHaveClass("progress-line--appear");
+    expect(words()?.textContent).toBe("B");
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    await flush();
+    expect(words()?.textContent).toBe("C");
+  });
+
+  it("a line that mounts a frame early just continues the running sequence, no restart, no blur", async () => {
+    const first = render(<ProgressLine entries={[tool("a", "A")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    first.unmount();
+    // The replacement card's line mounts before its message is marked running.
+    const { rerender } = render(
+      <ProgressLine entries={[tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C")]} active={false} sequenceKey={sequenceKey} />,
+    );
+    rerender(
+      <ProgressLine entries={[tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C")]} active sequenceKey={sequenceKey} />,
+    );
+    await flush();
+    const line = screen.getByTestId("progress-line");
+    expect(line).not.toHaveClass("progress-line--appear");
+    // Continued, not restarted: A stays for its hold, then B, not C.
+    expect(words()?.textContent).toBe("A");
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    await flush();
+    expect(words()?.textContent).toBe("B");
+  });
+
+  it("a hand-off blip (inactive then active again on the same line) restarts nothing", async () => {
+    const { rerender } = render(<ProgressLine entries={[note("n0", "Repeating the sequence")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    expect(words()?.textContent).toBe("Repeating the sequence");
+    // For one frame the card is not the last message while the thread runs.
+    rerender(
+      <ProgressLine
+        entries={[note("n0", "Repeating the sequence"), tool("a", "Searching memory")]}
+        active={false}
+        handoff
+        sequenceKey={sequenceKey}
+      />,
+    );
+    rerender(
+      <ProgressLine
+        entries={[note("n0", "Repeating the sequence"), tool("a", "Searching memory")]}
+        active
+        sequenceKey={sequenceKey}
+      />,
+    );
+    await flush();
+    const line = screen.getByTestId("progress-line");
+    expect(line).not.toHaveClass("progress-line--dissolve");
+    // Still the note, for its hold; the tool queues behind it as before.
+    expect(words()?.textContent).toBe("Repeating the sequence");
+    act(() => {
+      vi.advanceTimersByTime(progressHoldFor(note("n0", "Repeating the sequence")));
+    });
+    await flush();
+    expect(words()?.textContent).toBe("Searching memory");
+  });
+
+  it("blurs away when the run ends, even mid-hold, and then unmounts", async () => {
+    const { rerender } = render(<ProgressLine entries={[note("n0", "Comparing flights")]} active sequenceKey={sequenceKey} />);
+    await flush();
+    rerender(<ProgressLine entries={[note("n0", "Comparing flights")]} active={false} sequenceKey={sequenceKey} />);
     expect(screen.getByTestId("progress-line")).toHaveClass("progress-line--dissolve");
     act(() => {
       vi.advanceTimersByTime(PROGRESS_DISSOLVE_MS);
     });
     expect(screen.queryByTestId("progress-line")).toBeNull();
+  });
+});
+
+describe("a gateway interruption on the line", () => {
+  const seen = (...ids: string[]) => new Set(ids);
+  const interrupted: ProgressEntry = {
+    id: "tail:interrupted",
+    kind: "thinking",
+    label: "Gateway interrupted",
+    status: "failed",
+    transient: true,
+  };
+
+  it("pre-empts every queued step, and gives way to the run's own tail when the connection is back", () => {
+    const entries = [tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C", "done"), interrupted];
+    expect(pickNextEntry(entries, seen("a"), "a")?.id).toBe("tail:interrupted");
+    const restored = [tool("a", "A", "done"), tool("b", "B", "done"), tool("c", "C", "done"), thinking];
+    expect(pickNextEntry(restored, seen("a", "tail:interrupted"), "tail:interrupted")?.id).toBe("b");
+    expect(pickNextEntry([tool("a", "A", "done"), thinking], seen("a", "tail:interrupted"), "tail:interrupted")?.id).toBe(
+      "tail:thinking",
+    );
+  });
+});
+
+describe("a backlog of steps", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("halves the hold from a queue of two", () => {
+    const entry = note("n", "Comparing every flight and hotel for the whole of October, then pricing them");
+    expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS);
+    expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 2);
+    expect(progressHoldFor(thinking, 5)).toBe(PROGRESS_HOLD_SHORT_MS / 2);
+  });
+
+  it("cuts a rest short when a queue forms behind the words on show", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "Reading file · a.md")]);
+    await land();
+    // Two steps queue behind the one on show: the hold is now half.
+    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2 - 1);
+    });
+    expect(log.slice(3)).toEqual([]);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(log.slice(3)).toEqual(["exit"]);
+  });
+
+  it("holds the full time again once the queue has drained", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "Reading file · a.md")]);
+    await land();
+    controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+    });
+    expect(log.slice(3)).toEqual([]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+    });
+    expect(log.slice(3)).toEqual(["exit"]);
+  });
+});
+
+describe("skipping a deep backlog", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("drops the oldest queued steps beyond the limit, and never more than that", () => {
+    const seen = (...ids: string[]) => new Set(ids);
+    const burst = [
+      tool("a", "A", "done"),
+      tool("b", "B"),
+      tool("c", "C"),
+      tool("d", "D"),
+      tool("e", "E"),
+      tool("f", "F"),
+    ];
+    // Five wait behind A: everything but the last two goes.
+    expect(backlogToSkip(burst, seen("a"), "a").map((entry) => entry.id)).toEqual(["b", "c", "d"]);
+    // Three wait: the oldest goes, two stay.
+    expect(backlogToSkip(burst.slice(0, 4), seen("a"), "a").map((entry) => entry.id)).toEqual(["b"]);
+    // Two wait: within the limit, nothing is skipped (the holds halve instead).
+    expect(backlogToSkip(burst.slice(0, 3), seen("a"), "a")).toEqual([]);
+    // A transient tail is never queued, so it never counts.
+    expect(backlogToSkip([...burst.slice(0, 3), thinking], seen("a"), "a")).toEqual([]);
+  });
+
+  it("shows the newest steps of a burst and lets the skipped ones go for good", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage);
+    controller.offer([tool("a", "A")]);
+    await land();
+    controller.offer([
+      tool("a", "A", "done"),
+      tool("b", "B"),
+      tool("c", "C"),
+      tool("d", "D"),
+      tool("e", "E"),
+      tool("f", "F"),
+    ]);
+    // B, C and D are skipped at once; two remain, so the hold is halved.
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+    });
+    expect(log.at(-1)).toBe("exit");
+    await land();
+    expect(controller.shown?.id).toBe("e");
+    await land();
+    // One left: the full hold, and the skipped steps never come back.
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS - 1);
+    });
+    expect(log.at(-1)).toBe("entered");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    await land();
+    await land();
+    expect(controller.shown?.id).toBe("f");
   });
 });

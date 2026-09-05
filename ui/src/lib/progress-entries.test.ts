@@ -39,6 +39,14 @@ describe("splitProgressNotes", () => {
     expect(splitProgressNotes("[*] ").trailingNote).toBe("");
   });
 
+  it("treats the marker's first characters, still streaming, as a note and never prose", () => {
+    expect(splitProgressNotes("[")).toEqual({ text: "", notes: [], trailingNote: "" });
+    expect(splitProgressNotes("[*")).toEqual({ text: "", notes: [], trailingNote: "" });
+    expect(splitProgressNotes("Done.\n[*")).toEqual({ text: "Done.", notes: [], trailingNote: "" });
+    // A bracket with more after it is ordinary text.
+    expect(splitProgressNotes("[link](x)").text).toBe("[link](x)");
+  });
+
   it("does not create triple blank lines where a note was removed", () => {
     const split = splitProgressNotes("First.\n\n[*] step\n\nSecond.");
     expect(split.text).toBe("First.\n\nSecond.");
@@ -96,7 +104,7 @@ describe("buildProgressEntries", () => {
     expect(entries[0].status).toBe("done");
   });
 
-  it("says Writing while prose streams after the steps", () => {
+  it("says Writing as soon as any prose streams after the steps", () => {
     const entries = buildProgressEntries(
       [
         { type: "tool-call", toolCallId: "call-4", toolName: "read", args: {}, result: "x" },
@@ -106,6 +114,16 @@ describe("buildProgressEntries", () => {
     );
     expect(entries[entries.length - 1]).toMatchObject({ id: "tail:writing", label: "Writing", transient: true });
     expect(isAnswerStreaming(entries)).toBe(true);
+    // A sentence of narration without the marker is prose too: it is the
+    // model that is taught the marker, not the UI that guesses.
+    const unmarked = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "call-4", toolName: "read", args: {}, result: "x" },
+        { type: "text", text: "Repeating the text–tool–text test again." },
+      ],
+      { isRunning: true },
+    );
+    expect(isAnswerStreaming(unmarked)).toBe(true);
   });
 
   it("does not count a partial note, a running tool or the Thinking tail as the answer", () => {
@@ -123,6 +141,13 @@ describe("buildProgressEntries", () => {
     expect(entries).toEqual([
       { id: "note:0", kind: "note", label: "Comparing fli", status: "running", partial: true },
     ]);
+  });
+
+  it("says Thinking, not an empty step, while a note's marker has no words yet", () => {
+    for (const text of ["[", "[*", "[*]", "[*] "]) {
+      const entries = buildProgressEntries([{ type: "text", text }], { isRunning: true });
+      expect(entries.map((entry) => entry.label)).toEqual(["Thinking"]);
+    }
   });
 
   it("keeps the same note id as the partial line completes", () => {
@@ -152,6 +177,22 @@ describe("buildProgressEntries", () => {
       { isRunning: true },
     );
     expect(entries.map((entry) => entry.status)).toEqual(["failed", "done", "running"]);
+  });
+
+  it("numbers a step that reads the same as an earlier one", () => {
+    const image = (id: string) => ({ type: "tool-call", toolCallId: id, toolName: "image_generate", args: {}, result: "ok" });
+    const entries = buildProgressEntries(
+      [image("i1"), { type: "text", text: "[*] Checking\n" }, image("i2"), image("i3"), { type: "text", text: "[*] Checking\n" }],
+      { isRunning: false },
+    );
+    expect(entries.map((entry) => entry.label)).toEqual([
+      "Generating image",
+      "Checking",
+      "Generating image (#2)",
+      "Generating image (#3)",
+      "Checking (#2)",
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:i1", "note:0", "tool:i2", "tool:i3", "note:1"]);
   });
 
   it("leaves user prompts and todo cards to the message body", () => {
@@ -236,5 +277,44 @@ describe("labels", () => {
     );
     expect(latestReasoningLine("")).toBe("");
     expect(latestReasoningLine("One thought.")).toBe("One thought.");
+  });
+});
+
+describe("a gateway interruption", () => {
+  const runningTool = {
+    type: "tool-call" as const,
+    toolCallId: "tool-1",
+    toolName: "context_search",
+    args: { query: "status" },
+  };
+
+  it("says Gateway interrupted over whatever the run was showing", () => {
+    const entries = buildProgressEntries([runningTool], { isRunning: true, interrupted: true });
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:tool-1", "tail:interrupted"]);
+    expect(entries[entries.length - 1]).toMatchObject({
+      label: "Gateway interrupted",
+      status: "failed",
+      transient: true,
+    });
+  });
+
+  it("reopens the line when the answer was streaming, and closes it again once the connection is back", () => {
+    const parts = [
+      { ...runningTool, result: { ok: true } },
+      { type: "text" as const, text: "Here is the answer, already on its way." },
+    ];
+    const interrupted = buildProgressEntries(parts, { isRunning: true, interrupted: true });
+    expect(isAnswerStreaming(interrupted)).toBe(false);
+    expect(interrupted[interrupted.length - 1]?.id).toBe("tail:interrupted");
+    const restored = buildProgressEntries(parts, { isRunning: true, interrupted: false });
+    expect(isAnswerStreaming(restored)).toBe(true);
+  });
+
+  it("is nothing once the run is over", () => {
+    const entries = buildProgressEntries([{ ...runningTool, result: { ok: true } }], {
+      isRunning: false,
+      interrupted: true,
+    });
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:tool-1"]);
   });
 });
