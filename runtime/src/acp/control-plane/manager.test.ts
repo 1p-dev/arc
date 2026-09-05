@@ -1761,7 +1761,16 @@ describe("AcpSessionManager", () => {
     const manager = new AcpSessionManager();
     const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
 
-    expect(result).toEqual({ checked: 1, resolved: 1, failed: 0 });
+    expect(result).toMatchObject({
+      checked: 1,
+      resolved: 1,
+      failed: 0,
+      unresolved: 0,
+      abandoned: 0,
+      skipped: 0,
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.pendingByAgent).toEqual({ codex: 1 });
     expect(currentMeta.identity?.state).toBe("resolved");
     expect(currentMeta.identity?.acpxRecordId).toBe("acpx-record-1");
     expect(currentMeta.identity?.acpxSessionId).toBe("acpx-session-1");
@@ -1803,9 +1812,167 @@ describe("AcpSessionManager", () => {
     const manager = new AcpSessionManager();
     const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
 
-    expect(result).toEqual({ checked: 0, resolved: 0, failed: 0 });
+    expect(result).toMatchObject({
+      checked: 0,
+      resolved: 0,
+      failed: 0,
+      unresolved: 0,
+      abandoned: 0,
+      skipped: 0,
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.pendingByAgent).toEqual({});
     expect(runtimeState.getStatus).not.toHaveBeenCalled();
     expect(runtimeState.ensureSession).not.toHaveBeenCalled();
+  });
+
+  describe("startup identity reconcile reporting and give-up rule", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const sessionKey = "agent:claude:acp:session-9";
+
+    function seedPendingSession(identity: SessionAcpMeta["identity"], lastActivityAt: number) {
+      let currentMeta: SessionAcpMeta = {
+        ...readySessionMeta({ agent: "claude", lastActivityAt }),
+        ...(identity ? { identity } : {}),
+      };
+      hoisted.listAcpSessionEntriesMock.mockResolvedValue([
+        {
+          cfg: baseCfg,
+          storePath: "/tmp/sessions-acp.json",
+          sessionKey,
+          storeSessionKey: sessionKey,
+          entry: { sessionId: "session-9", updatedAt: lastActivityAt, acp: currentMeta },
+          acp: currentMeta,
+        },
+      ]);
+      hoisted.readAcpSessionEntryMock.mockImplementation(() => ({
+        sessionKey,
+        storeSessionKey: sessionKey,
+        acp: currentMeta,
+      }));
+      hoisted.upsertAcpSessionMetaMock.mockImplementation(async (paramsUnknown: unknown) => {
+        const params = paramsUnknown as {
+          mutate: (
+            current: SessionAcpMeta | undefined,
+            entry: { acp?: SessionAcpMeta } | undefined,
+          ) => SessionAcpMeta | null | undefined;
+        };
+        const next = params.mutate(currentMeta, { acp: currentMeta });
+        if (next) {
+          currentMeta = next;
+        }
+        return { sessionId: "session-9", updatedAt: Date.now(), acp: currentMeta };
+      });
+      return () => currentMeta;
+    }
+
+    it("names the reason and the session instead of a bare failure count", async () => {
+      // The mai shape: the acpx backend is registered but not yet healthy when
+      // the sweep runs, so every pending session fails at the same gate.
+      const runtimeState = createRuntime();
+      hoisted.requireAcpRuntimeBackendMock.mockImplementation(() => {
+        throw new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "ACP runtime backend is currently unavailable.");
+      });
+      const readMeta = seedPendingSession(
+        { state: "pending", source: "ensure", acpxRecordId: "record-9", lastUpdatedAt: Date.now() },
+        Date.now(),
+      );
+
+      const manager = new AcpSessionManager();
+      const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
+
+      expect(result).toMatchObject({ checked: 1, resolved: 0, failed: 1, abandoned: 0, skipped: 0 });
+      expect(result.failures).toEqual([{ reason: "backend_unavailable", count: 1, sessionKeys: [sessionKey] }]);
+      expect(result.pendingByAgent).toEqual({ claude: 1 });
+      expect(runtimeState.ensureSession).not.toHaveBeenCalled();
+      // A live session is recorded but not given up on: the reason says nothing
+      // about the session.
+      expect(readMeta().identity?.reconcile).toMatchObject({
+        attempts: 1,
+        lastReason: "backend_unavailable",
+      });
+      expect(readMeta().identity?.reconcile?.abandonedAt).toBeUndefined();
+      expect(readMeta().identity?.state).toBe("pending");
+    });
+
+    it("gives up on a pending identity that has been idle past the bound", async () => {
+      hoisted.requireAcpRuntimeBackendMock.mockImplementation(() => {
+        throw new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "ACP runtime backend is currently unavailable.");
+      });
+      const idleAt = Date.now() - 40 * DAY_MS;
+      const readMeta = seedPendingSession(
+        { state: "pending", source: "ensure", acpxRecordId: "record-9", lastUpdatedAt: idleAt },
+        idleAt,
+      );
+
+      const manager = new AcpSessionManager();
+      const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
+
+      expect(result).toMatchObject({ checked: 1, failed: 1, abandoned: 1, skipped: 0 });
+      expect(result.oldestPendingAt).toBe(idleAt);
+      expect(readMeta().identity?.reconcile?.abandonedAt).toBeGreaterThan(0);
+      expect(readMeta().identity?.reconcile?.lastReason).toBe("backend_unavailable");
+      // Still pending, so a real turn resolves it as it always did.
+      expect(readMeta().identity?.state).toBe("pending");
+      expect(readMeta().lastActivityAt).toBe(idleAt);
+    });
+
+    it("skips an identity an earlier boot gave up on, and spawns nothing for it", async () => {
+      const runtimeState = createRuntime();
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+      const idleAt = Date.now() - 40 * DAY_MS;
+      seedPendingSession(
+        {
+          state: "pending",
+          source: "ensure",
+          lastUpdatedAt: idleAt,
+          reconcile: {
+            attempts: 1,
+            lastReason: "backend_unavailable",
+            lastAttemptAt: idleAt,
+            firstFailedAt: idleAt,
+            abandonedAt: idleAt,
+          },
+        },
+        idleAt,
+      );
+
+      const manager = new AcpSessionManager();
+      const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
+
+      expect(result).toMatchObject({ checked: 1, resolved: 0, failed: 0, abandoned: 0, skipped: 1 });
+      expect(result.failures).toEqual([]);
+      expect(result.pendingByAgent).toEqual({ claude: 1 });
+      expect(runtimeState.ensureSession).not.toHaveBeenCalled();
+      expect(hoisted.upsertAcpSessionMetaMock).not.toHaveBeenCalled();
+    });
+
+    it("records an attempt that finishes without a stable session id", async () => {
+      const runtimeState = createRuntime();
+      runtimeState.getStatus.mockResolvedValue({ summary: "status=alive", details: { status: "alive" } });
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+      const readMeta = seedPendingSession(
+        { state: "pending", source: "ensure", acpxRecordId: "record-9", lastUpdatedAt: Date.now() },
+        Date.now(),
+      );
+
+      const manager = new AcpSessionManager();
+      const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
+
+      expect(result).toMatchObject({ checked: 1, resolved: 0, failed: 0, unresolved: 1 });
+      expect(result.failures).toEqual([{ reason: "runtime_unresolved", count: 1, sessionKeys: [sessionKey] }]);
+      expect(readMeta().identity?.reconcile?.lastReason).toBe("runtime_unresolved");
+    });
+
+    it("reports a failed session scan instead of dropping it into verbose logging", async () => {
+      hoisted.listAcpSessionEntriesMock.mockRejectedValue(new Error("sessions store unreadable"));
+
+      const manager = new AcpSessionManager();
+      const result = await manager.reconcilePendingSessionIdentities({ cfg: baseCfg });
+
+      expect(result).toMatchObject({ checked: 0, failed: 1 });
+      expect(result.failures).toEqual([{ reason: "runtime_error", count: 1, sessionKeys: [] }]);
+    });
   });
 
   it("preserves existing ACP session identifiers when ensure returns none", async () => {

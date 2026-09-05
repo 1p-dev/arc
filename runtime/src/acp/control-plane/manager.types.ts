@@ -1,6 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
 import type {
   SessionAcpIdentity,
+  SessionAcpIdentityReconcile,
   AcpSessionRuntimeOptions,
   SessionAcpMeta,
   SessionEntry,
@@ -17,6 +18,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
 
 export type AcpSessionResolution =
   | {
@@ -107,11 +109,7 @@ export type AcpManagerObservabilitySnapshot = {
   errorsByCode: Record<string, number>;
 };
 
-export type AcpStartupIdentityReconcileResult = {
-  checked: number;
-  resolved: number;
-  failed: number;
-};
+export type AcpStartupIdentityReconcileResult = AcpIdentityReconcileSummary;
 
 export type ActiveTurnState = {
   runtime: AcpRuntime;
@@ -141,4 +139,4 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   requireRuntimeBackend: requireAcpRuntimeBackend,
 };
 
-export type { AcpSessionRuntimeOptions, SessionAcpMeta, SessionEntry };
+export type { AcpSessionRuntimeOptions, SessionAcpIdentityReconcile, SessionAcpMeta, SessionEntry };

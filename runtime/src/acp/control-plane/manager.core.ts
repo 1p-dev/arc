@@ -9,6 +9,7 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
+  applySessionIdentityReconcile,
   createIdentityFromEnsure,
   identityEquals,
   isSessionIdentityPending,
@@ -16,6 +17,7 @@ import {
   resolveRuntimeResumeSessionId,
   resolveRuntimeHandleIdentifiersFromIdentity,
   resolveSessionIdentityFromMeta,
+  resolveSessionIdentityReconcile,
 } from "../runtime/session-identity.js";
 import type {
   AcpRuntime,
@@ -24,6 +26,14 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import {
+  ACP_IDENTITY_RECONCILE_SUMMARY_KEY_LIMIT,
+  type AcpIdentityReconcileFailureGroup,
+  type AcpIdentityReconcileReason,
+  classifyAcpIdentityReconcileFailure,
+  resolveAcpIdentityLastActiveAt,
+  resolveAcpIdentityReconcileOutcome,
+} from "./identity-reconcile-policy.js";
 import { reconcileManagerRuntimeSessionIdentifiers } from "./manager.identity-reconcile.js";
 import { applyManagerRuntimeControls, resolveManagerRuntimeCapabilities } from "./manager.runtime-controls.js";
 import {
@@ -39,6 +49,7 @@ import {
   type AcpStartupIdentityReconcileResult,
   type ActiveTurnState,
   DEFAULT_DEPS,
+  type SessionAcpIdentityReconcile,
   type SessionAcpMeta,
   type SessionEntry,
   type TurnLatencyStats,
@@ -166,10 +177,39 @@ export class AcpSessionManager {
     };
   }
 
+  /**
+   * Walk every ACP session whose identity is still pending and try to resolve it
+   * against its runtime. Two things beyond the walk matter here: every failure
+   * carries a named reason into the result (the boot log used to say `failed=11`
+   * and nothing else), and an identity the sweep has given up on is skipped
+   * rather than re-attempted forever. Giving up is startup-only bookkeeping --
+   * the identity stays `pending`, so a real turn still resolves the session.
+   */
   async reconcilePendingSessionIdentities(params: { cfg: EasyConfig }): Promise<AcpStartupIdentityReconcileResult> {
-    let checked = 0;
-    let resolved = 0;
-    let failed = 0;
+    const now = Date.now();
+    const result: AcpStartupIdentityReconcileResult = {
+      checked: 0,
+      resolved: 0,
+      failed: 0,
+      unresolved: 0,
+      abandoned: 0,
+      skipped: 0,
+      failures: [],
+      pendingByAgent: {},
+    };
+    const failuresByReason = new Map<AcpIdentityReconcileReason, AcpIdentityReconcileFailureGroup>();
+    const noteFailure = (reason: AcpIdentityReconcileReason, sessionKey?: string) => {
+      const group = failuresByReason.get(reason) ?? { reason, count: 0, sessionKeys: [] };
+      group.count += 1;
+      if (sessionKey && group.sessionKeys.length < ACP_IDENTITY_RECONCILE_SUMMARY_KEY_LIMIT) {
+        group.sessionKeys.push(sessionKey);
+      }
+      failuresByReason.set(reason, group);
+    };
+    const finish = (): AcpStartupIdentityReconcileResult => ({
+      ...result,
+      failures: [...failuresByReason.values()].toSorted((a, b) => a.reason.localeCompare(b.reason)),
+    });
 
     let acpSessions: Awaited<ReturnType<AcpSessionManagerDeps["listAcpSessions"]>>;
     try {
@@ -177,54 +217,151 @@ export class AcpSessionManager {
         cfg: params.cfg,
       });
     } catch (error) {
-      logVerbose(`acp-manager: startup identity scan failed: ${String(error)}`);
-      return { checked, resolved, failed: failed + 1 };
+      const reason = classifyAcpIdentityReconcileFailure(error);
+      logVerbose(`acp-manager: startup identity scan failed (${reason}): ${String(error)}`);
+      result.failed += 1;
+      noteFailure(reason);
+      return finish();
     }
 
     for (const session of acpSessions) {
       if (!session.acp || !session.sessionKey) {
         continue;
       }
-      const currentIdentity = resolveSessionIdentityFromMeta(session.acp);
+      const meta = session.acp;
+      const currentIdentity = resolveSessionIdentityFromMeta(meta);
       if (!isSessionIdentityPending(currentIdentity)) {
         continue;
       }
 
-      checked += 1;
+      result.checked += 1;
+      const agent = meta.agent?.trim() || resolveAcpAgentFromSessionKey(session.sessionKey, "main");
+      result.pendingByAgent[agent] = (result.pendingByAgent[agent] ?? 0) + 1;
+      const lastActiveAt = resolveAcpIdentityLastActiveAt(meta);
+      if (
+        lastActiveAt !== undefined &&
+        (result.oldestPendingAt === undefined || lastActiveAt < result.oldestPendingAt)
+      ) {
+        result.oldestPendingAt = lastActiveAt;
+      }
+
+      const previous = resolveSessionIdentityReconcile(currentIdentity);
+      if (previous?.abandonedAt !== undefined) {
+        // Given up on by an earlier boot: no runtime is spawned for it again.
+        result.skipped += 1;
+        continue;
+      }
+
+      let reason: AcpIdentityReconcileReason | null = null;
       try {
-        const becameResolved = await this.withSessionActor(session.sessionKey, async () => {
-          const resolution = this.resolveSession({
-            cfg: params.cfg,
-            sessionKey: session.sessionKey,
-          });
-          if (resolution.kind !== "ready") {
-            return false;
-          }
-          const { runtime, handle, meta } = await this.ensureRuntimeHandle({
-            cfg: params.cfg,
-            sessionKey: session.sessionKey,
-            meta: resolution.meta,
-          });
-          const reconciled = await this.reconcileRuntimeSessionIdentifiers({
-            cfg: params.cfg,
-            sessionKey: session.sessionKey,
-            runtime,
-            handle,
-            meta,
-            failOnStatusError: false,
-          });
-          return !isSessionIdentityPending(resolveSessionIdentityFromMeta(reconciled.meta));
-        });
-        if (becameResolved) {
-          resolved += 1;
+        const attempt = await this.withSessionActor(
+          session.sessionKey,
+          async (): Promise<{ resolved: boolean; reason?: AcpIdentityReconcileReason }> => {
+            const resolution = this.resolveSession({
+              cfg: params.cfg,
+              sessionKey: session.sessionKey,
+            });
+            if (resolution.kind !== "ready") {
+              return { resolved: false, reason: "session_meta_missing" };
+            }
+            const {
+              runtime,
+              handle,
+              meta: ensuredMeta,
+            } = await this.ensureRuntimeHandle({
+              cfg: params.cfg,
+              sessionKey: session.sessionKey,
+              meta: resolution.meta,
+            });
+            const reconciled = await this.reconcileRuntimeSessionIdentifiers({
+              cfg: params.cfg,
+              sessionKey: session.sessionKey,
+              runtime,
+              handle,
+              meta: ensuredMeta,
+              failOnStatusError: false,
+            });
+            if (!isSessionIdentityPending(resolveSessionIdentityFromMeta(reconciled.meta))) {
+              return { resolved: true };
+            }
+            return { resolved: false, reason: "runtime_unresolved" };
+          },
+        );
+        if (attempt.resolved) {
+          result.resolved += 1;
+        } else {
+          result.unresolved += 1;
+          reason = attempt.reason ?? "runtime_unresolved";
         }
       } catch (error) {
-        failed += 1;
-        logVerbose(`acp-manager: startup identity reconcile failed for ${session.sessionKey}: ${String(error)}`);
+        result.failed += 1;
+        reason = classifyAcpIdentityReconcileFailure(error);
+        logVerbose(
+          `acp-manager: startup identity reconcile failed for ${session.sessionKey} (${reason}): ${String(error)}`,
+        );
       }
+
+      if (!reason) {
+        continue;
+      }
+      noteFailure(reason, session.sessionKey);
+      const outcome = resolveAcpIdentityReconcileOutcome({
+        reason,
+        previous,
+        lastActiveAt,
+        now,
+      });
+      if (outcome.abandonedBy) {
+        result.abandoned += 1;
+        logVerbose(
+          `acp-manager: startup identity reconcile abandoned ${session.sessionKey} (${reason}, by ${outcome.abandonedBy})`,
+        );
+      }
+      await this.persistIdentityReconcileRecord({
+        cfg: params.cfg,
+        sessionKey: session.sessionKey,
+        record: outcome.record,
+        now,
+      });
     }
 
-    return { checked, resolved, failed };
+    return finish();
+  }
+
+  /**
+   * Persist the sweep's bookkeeping and nothing else: the rest of the metadata
+   * is spread through untouched so `lastActivityAt` -- the idle clock the
+   * give-up rule reads -- is not bumped by a failed attempt.
+   */
+  private async persistIdentityReconcileRecord(params: {
+    cfg: EasyConfig;
+    sessionKey: string;
+    record: SessionAcpIdentityReconcile;
+    now: number;
+  }): Promise<void> {
+    await this.writeSessionMeta({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      mutate: (current, entry) => {
+        const base = current ?? entry?.acp;
+        if (!base) {
+          return undefined;
+        }
+        const identity = resolveSessionIdentityFromMeta(base);
+        if (!isSessionIdentityPending(identity)) {
+          // Resolved between the attempt and this write; leave it alone.
+          return undefined;
+        }
+        return {
+          ...base,
+          identity: applySessionIdentityReconcile({
+            identity,
+            reconcile: params.record,
+            now: params.now,
+          }),
+        };
+      },
+    });
   }
 
   async initializeSession(input: AcpInitializeSessionInput): Promise<{

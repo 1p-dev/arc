@@ -33,6 +33,26 @@ export type SessionAcpIdentitySource = "ensure" | "status" | "event";
 
 export type SessionAcpIdentityState = "pending" | "resolved";
 
+/**
+ * Bookkeeping for the gateway's startup identity reconcile sweep. Absent until
+ * a sweep fails to resolve the identity, and cleared the moment the identity
+ * resolves. `abandonedAt` is the terminal marker: later sweeps skip the session
+ * entirely rather than re-spawning a runtime for it every boot. The identity
+ * itself stays `pending`, so a real turn still resolves the session normally.
+ */
+export type SessionAcpIdentityReconcile = {
+  /** Consecutive startup sweeps that failed to resolve this identity. */
+  attempts: number;
+  /** Reason code of the most recent failure. */
+  lastReason: string;
+  /** Timestamp (ms) of the most recent failed sweep. */
+  lastAttemptAt: number;
+  /** Timestamp (ms) of the first failed sweep in the current run of failures. */
+  firstFailedAt: number;
+  /** Timestamp (ms) at which the sweep gave up on this identity. */
+  abandonedAt?: number;
+};
+
 export type SessionAcpIdentity = {
   state: SessionAcpIdentityState;
   acpxRecordId?: string;
@@ -40,6 +60,7 @@ export type SessionAcpIdentity = {
   agentSessionId?: string;
   source: SessionAcpIdentitySource;
   lastUpdatedAt: number;
+  reconcile?: SessionAcpIdentityReconcile;
 };
 
 export type SessionAcpMeta = {
