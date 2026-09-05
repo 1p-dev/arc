@@ -1270,7 +1270,7 @@ export function UserPromptCard({
       }
       className={cn(
         "relative my-2 rounded-lg border overflow-hidden transition-colors duration-200",
-        submitted ? "border-border bg-muted/20" : "border-primary/30 bg-card",
+        submitted ? "border-border/70 bg-muted/20" : "border-border/70 bg-card",
       )}
     >
       {/* Close. Only when the prompt allows skipping: an agent that marked a
@@ -1291,12 +1291,12 @@ export function UserPromptCard({
 
       {/* Header */}
       {(isPaginated ? currentField : args.title || args.description) && (
-        <div className="px-4 pt-3 pb-1 pr-10">
+        <div className="px-4 pt-3 pb-2 pr-10">
           {(isPaginated ? currentField?.label : args.title) && (
             <div className="flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-primary" aria-hidden="true" />
+              <MessageSquare className="w-[18px] h-[18px] text-primary" aria-hidden="true" />
               <h4
-                className="text-sm font-semibold"
+                className="text-base font-semibold"
                 aria-live={isPaginated ? "polite" : undefined}
               >
                 {isPaginated ? currentField?.label : args.title}
@@ -1304,12 +1304,12 @@ export function UserPromptCard({
             </div>
           )}
           {args.description && (!isPaginated || currentPage === 0) && (
-            <MarkdownText text={args.description} className="text-xs text-muted-foreground mt-1" />
+            <MarkdownText text={args.description} className="text-sm text-muted-foreground mt-3" />
           )}
           {isPaginated && currentField?.description && (
             <MarkdownText
               text={currentField.description}
-              className="text-xs text-muted-foreground mt-1"
+              className="text-sm text-muted-foreground mt-3"
             />
           )}
         </div>
