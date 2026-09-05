@@ -429,6 +429,15 @@ export type EntryWindowResult =
 // Constants
 // ---------------------------------------------------------------------------
 
+/** One shared empty list for every "there is nothing here" reset.
+ *
+ * A fresh `[]` is a state CHANGE to React (`Object.is([], [])` is false), so
+ * clearing a list that is already empty re-rendered the chat, re-ran the
+ * transcript merge and re-converted the thread for nothing -- invisibly, on an
+ * empty chat, as fast as whatever asked for the reset. One constant makes the
+ * repeat a genuine no-op and leaves the first, real clear exactly as it was. */
+const NO_MESSAGES: RawChatMessage[] = [];
+
 // Backstop heartbeat interval. Targeted WebSocket events carry durable message
 // bodies, while the session-index feed signals structural mutations. Reconnects
 // reconcile immediately, so this cursor request is only a safety net for a
@@ -3262,9 +3271,9 @@ export function useChatSync(
   // previous session). The combined view falls back to serverMessages alone.
   useLayoutEffect(() => {
     earlyChatOpenClaimRef.current = null;
-    setOlderMessages([]);
-    navigationMessagesRef.current = [];
-    setNavigationMessages([]);
+    setOlderMessages(NO_MESSAGES);
+    navigationMessagesRef.current = NO_MESSAGES;
+    setNavigationMessages(NO_MESSAGES);
     entryWindowFlightsRef.current.clear();
     entryWindowRequestSequenceRef.current += 1;
     setSessionModelFallback(null);
@@ -3416,12 +3425,12 @@ export function useChatSync(
         // longer touch the bounded recent window after an oversized delta.
         // Keeping them would reintroduce rewritten rows or strand an unloaded
         // gap that loadOlder could no longer reach.
-        olderMessagesRef.current = [];
-        setOlderMessages([]);
+        olderMessagesRef.current = NO_MESSAGES;
+        setOlderMessages(NO_MESSAGES);
       }
       if ((structuralReset || discardOlderPages) && navigationMessagesRef.current.length > 0) {
-        navigationMessagesRef.current = [];
-        setNavigationMessages([]);
+        navigationMessagesRef.current = NO_MESSAGES;
+        setNavigationMessages(NO_MESSAGES);
       }
       if (result.cursor) {
         lastPushedTranscriptSeqRef.current =
@@ -3494,8 +3503,12 @@ export function useChatSync(
           previousCursor.sessionId === result.cursor.sessionId &&
           previousCursor.rev === result.cursor.rev,
         );
+        // An empty page onto an empty list needs no revision proof: there is
+        // no content for a rewrite to have edited in place, so keeping `prev`
+        // cannot hide one -- and a fresh `[]` here re-merged the transcript
+        // and re-converted the thread on every open of an empty chat.
         if (
-          sameRevision &&
+          (sameRevision || msgs.length === 0) &&
           msgs.length === prev.length &&
           msgs.every((m, i) => m.messageId === prev[i]?.messageId)
         ) {
@@ -6676,12 +6689,20 @@ export function useChatSync(
     const base = combineHistoryWindows(olderMessages, navigationMessages, serverMessages);
     const strip = stripRef.current;
     if (!strip) return base;
-    return base.map((msg) => {
+    // Return `base` itself when the transform changed nothing. `map` always
+    // allocates, and a new array here is a new array for every memo below it:
+    // the timeline, the merge, the render window and the whole conversion to
+    // thread messages. Keeping the reference makes a re-run of this memo cost
+    // nothing downstream when the transcript did not actually change.
+    let stripped = false;
+    const transformedRows = base.map((msg) => {
       if (msg.role !== "assistant") return msg;
       // String content
       if (typeof msg.content === "string") {
         const transformed = strip(msg.content);
-        return transformed === msg.content ? msg : { ...msg, content: transformed };
+        if (transformed === msg.content) return msg;
+        stripped = true;
+        return { ...msg, content: transformed };
       }
       // Array content -- transform text blocks
       if (Array.isArray(msg.content)) {
@@ -6696,10 +6717,13 @@ export function useChatSync(
           }
           return block;
         });
-        return changed ? { ...msg, content: blocks } : msg;
+        if (!changed) return msg;
+        stripped = true;
+        return { ...msg, content: blocks };
       }
       return msg;
     });
+    return stripped ? transformedRows : base;
   }, [serverMessages, olderMessages, navigationMessages]);
 
   const timelineServer = useMemo(
@@ -6918,8 +6942,8 @@ export function useChatSync(
     entryWindowRequestSequenceRef.current += 1;
     entryWindowFlightsRef.current.clear();
     if (navigationMessagesRef.current.length === 0) return;
-    navigationMessagesRef.current = [];
-    setNavigationMessages([]);
+    navigationMessagesRef.current = NO_MESSAGES;
+    setNavigationMessages(NO_MESSAGES);
   }, []);
 
   const loadEntryWindow = useCallback((target: EntryWindowTarget): Promise<EntryWindowResult> => {
@@ -6934,8 +6958,13 @@ export function useChatSync(
 
     const requestSequence = entryWindowRequestSequenceRef.current + 1;
     entryWindowRequestSequenceRef.current = requestSequence;
-    navigationMessagesRef.current = [];
-    setNavigationMessages([]);
+    // The previous window goes before the new one is asked for. When there is
+    // no window to drop this must stay a no-op: a fresh `[]` here re-merged
+    // the whole transcript on every request.
+    if (navigationMessagesRef.current.length > 0) {
+      navigationMessagesRef.current = NO_MESSAGES;
+      setNavigationMessages(NO_MESSAGES);
+    }
     const promise: Promise<EntryWindowResult> = (async (): Promise<EntryWindowResult> => {
       try {
         const cursorAtStart = historyCursorRef.current;
