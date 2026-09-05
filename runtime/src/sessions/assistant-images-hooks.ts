@@ -3,6 +3,7 @@ import * as nodePath from "path";
 import {
   consumeSuccessHint,
   detectToolFailure,
+  memoryPromptsEnabled,
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../agents/memory/turn-failures.js";
@@ -288,11 +289,17 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         // unchanged; we just don't tack on the direct save-the-lesson hint --
         // there's nothing learnable. See EXPLORATORY_ERROR_CODES and
         // UNKNOWN_TOOL_ERROR_REGEX in turn-failures.ts.
+        //
+        // A session whose working mode says it leaves nothing behind switches
+        // these off (metadata.easy.memoryPrompts: false on a loaded skill). The
+        // loop-break STOP is NOT one of them: it tells the agent to stop
+        // retrying, has nothing to do with memory, and stays.
+        const savePromptsOn = memoryPromptsEnabled(sessionKey);
         if (loopStop) {
           prefix = loopStop;
-        } else if (failure && !failure.exploratory) {
+        } else if (savePromptsOn && failure && !failure.exploratory) {
           prefix = TOOL_FAILURE_INLINE_HINT;
-        } else if (!failure && consumeSuccessHint(sessionKey)) {
+        } else if (savePromptsOn && !failure && consumeSuccessHint(sessionKey)) {
           // Fires ONCE per failure cluster: the first success after a
           // recorded failure. Subsequent successes stay quiet until the
           // next failure re-arms the hint.

@@ -35,6 +35,8 @@ interface FailureStore {
   /** Sessions where the success-after-failure hint has already been shown
    *  for the current failure cluster. Reset on each new recorded failure. */
   hintShown: Set<string>;
+  /** Sessions that have switched the save-the-lesson prompts off. */
+  promptsOff: Set<string>;
 }
 
 /**
@@ -53,6 +55,7 @@ interface FailureStore {
 const store = resolveGlobalSingleton<FailureStore>(Symbol.for("easy.agents.memory.turn-failures"), () => ({
   map: new Map(),
   hintShown: new Set(),
+  promptsOff: new Set(),
 }));
 
 function prune(records: FailureRecord[]): FailureRecord[] {
@@ -499,6 +502,41 @@ export function clearFailures(sessionKey: string): void {
   store.hintShown.delete(sessionKey);
 }
 
+/**
+ * Switch the save-the-lesson prompts off for one session.
+ *
+ * These prompts are a mechanical safety net, and they work: they fire after
+ * every non-exploratory tool failure and they are persuasive. That is the
+ * problem for a session that has been told to leave nothing behind. The
+ * v0.3.193 shakedown was the third run running where an agent under an explicit
+ * no-memory brief wrote a durable skill note, and each time the mechanism was
+ * the same -- a runtime prompt arriving at the moment of failure beats a line
+ * read at the start.
+ *
+ * A skill that owns a session's working mode declares
+ * `metadata.easy.memoryPrompts: false`, and loading it lands here. Prose
+ * against a prompt is a losing argument; a flag is not.
+ *
+ * Session-scoped and in memory, like the failure ledger itself: a session that
+ * outlives a restart is asked afresh, which is the same bargain the rest of
+ * this module makes.
+ */
+export function setMemoryPromptsEnabled(sessionKey: string, enabled: boolean): void {
+  if (!sessionKey) {
+    return;
+  }
+  if (enabled) {
+    store.promptsOff.delete(sessionKey);
+    return;
+  }
+  store.promptsOff.add(sessionKey);
+}
+
+/** Whether this session still receives the save-the-lesson prompts. */
+export function memoryPromptsEnabled(sessionKey: string): boolean {
+  return !sessionKey || !store.promptsOff.has(sessionKey);
+}
+
 /** A successful call that directly persisted a correction to an existing skill. */
 export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
   if (!params || typeof params !== "object") {
@@ -520,6 +558,9 @@ export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
  * Returns empty string if no failures.
  */
 export function buildFailuresWarning(sessionKey: string): string {
+  if (!memoryPromptsEnabled(sessionKey)) {
+    return "";
+  }
   const failures = getRecentFailures(sessionKey);
   if (failures.length === 0) {
     return "";
