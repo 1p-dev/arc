@@ -48,7 +48,17 @@
       "openclaw/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
     }
   },
-  "include": ["**/*.test.ts", "**/*.ts", "types/**/*.d.ts"],
+  // runtime's ambient module declarations. This lane follows imports straight
+  // into runtime sources, and four of the packages they bind ship no types of
+  // their own: runtime declares them in src/types/ and includes that directory
+  // through `src/**/*`. An ambient declaration is reached by being included,
+  // never by being imported, so without this line the same sources that are
+  // clean in runtime raise six TS7016 here (snowball-stemmers, the two
+  // qrcode-terminal vendor subpaths, @lydell/node-pty) plus one TS2353 --
+  // pdf-extract's `disableWorker`, which runtime's pdfjs declaration carries
+  // and the published pdfjs types do not. There is no @types package to install
+  // for any of them.
+  "include": ["**/*.test.ts", "**/*.ts", "types/**/*.d.ts", "../runtime/src/types/*.d.ts"],
   "exclude": [
     "node_modules",
     "legacy/**",
