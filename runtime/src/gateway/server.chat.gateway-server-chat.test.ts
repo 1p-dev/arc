@@ -190,6 +190,22 @@ describe("gateway server chat", () => {
     };
   };
 
+  // A dashboard send leaves a run behind: the chat path acks on delivery and the
+  // run's tail (the transcript media rewrite, the inbound-turn persistence)
+  // continues afterwards, resolving its paths from LIVE config. A test that
+  // returns without settling its run therefore writes into the NEXT test's
+  // fixture -- a transcript landing in a directory being removed (ENOTEMPTY) and,
+  // before `writeSessionStore` seeded the authoritative store, a read that
+  // consumed the next test's seed. `agent.wait` is the product's own terminal
+  // signal and answers from the cached snapshot when the run is already done.
+  const settleSessionRun = async (runId: string) => {
+    const res = await rpcReq(ws, "agent.wait", { runId, timeoutMs: 5_000 });
+    expect(res.ok, JSON.stringify(res.error)).toBe(true);
+    // Never a sleep: an expired wait means the run was never seen and the pin
+    // has quietly become a five-second pause.
+    expect(res.payload?.waitExpired ?? false).toBe(false);
+  };
+
   test("sessions.send accepts dashboard messages for existing sessions", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-send-"));
     testState.sessionStorePath = path.join(dir, "sessions.json");
@@ -213,6 +229,7 @@ describe("gateway server chat", () => {
       expect(res.ok, JSON.stringify(res.error)).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-send-1");
       expect(res.payload).not.toHaveProperty("messageSeq");
+      await settleSessionRun("idem-sessions-send-1");
     } finally {
       testState.sessionStorePath = undefined;
       await fs.rm(dir, { recursive: true, force: true });
@@ -242,6 +259,7 @@ describe("gateway server chat", () => {
       expect(res.ok, JSON.stringify(res.error)).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-steer-1");
       expect(res.payload).not.toHaveProperty("messageSeq");
+      await settleSessionRun("idem-sessions-steer-1");
     } finally {
       testState.sessionStorePath = undefined;
       await fs.rm(dir, { recursive: true, force: true });
@@ -280,6 +298,7 @@ describe("gateway server chat", () => {
       } else {
         expect(abortRes.payload?.abortedRunId).toBeNull();
       }
+      await settleSessionRun("idem-sessions-abort-1");
     } finally {
       testState.sessionStorePath = undefined;
       await fs.rm(dir, { recursive: true, force: true });
