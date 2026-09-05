@@ -5,7 +5,7 @@ import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { describe, expect, it, vi } from "vitest";
-import type { TeamChatRecord } from "../../sessions/team-chat.js";
+import { buildTeamChatTranscriptMessage, type TeamChatRecord } from "../../sessions/team-chat.js";
 import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
 import { installAgentReplyTimeContext } from "./run/reply-time-context.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
@@ -87,6 +87,10 @@ function completedStream(text: string) {
   stream.push({ type: "done", reason: "stop", message });
   stream.end();
   return stream;
+}
+
+function raw(message: unknown): Record<string, unknown> {
+  return message as Record<string, unknown>;
 }
 
 function textOf(message: unknown): string {
@@ -173,6 +177,132 @@ describe("team-chat attribution against the real pi payload", () => {
       // The inbound-context record is not teammate speech either.
       const inbound = delivered.find((message) => textOf(message) === inboundContext);
       expect(inbound).toBeDefined();
+    } finally {
+      remove();
+      session.dispose();
+    }
+  });
+
+  /**
+   * The identity evidence the proper fix rests on, read at the real boundary.
+   *
+   * pi builds the provider payload in two steps
+   * (`pi-agent-core/dist/agent-loop.js:180-189`): `transformContext(messages)`
+   * and then `convertToLlm(messages)`. The SDK's `transformContext` is the
+   * extension runner's `emitContext`, whose first statement is
+   * `structuredClone(messages)`
+   * (`pi-coding-agent/dist/core/extensions/runner.js:746`), so NO payload
+   * message is the object the agent holds -- identity has to be carried in the
+   * data. `convertToLlm` then returns `user` records untouched and rebuilds a
+   * `custom` record as `{ role: "user", content, timestamp: m.timestamp }`
+   * (`pi-coding-agent/dist/core/messages.js:88-95`), so `customType`,
+   * `details` and `provenance` are gone and `timestamp` is the only field of a
+   * custom record that reaches the model side.
+   *
+   * What that leaves for attribution: a persisted teammate turn carries its own
+   * `teamChat` record all the way to the payload, and the current run's input
+   * carries nothing at all, because the record is applied to the PERSISTED copy
+   * only (`applyTeamChatToPersistedMessage`). That absence is the whole reason
+   * the annotator has a fallback.
+   */
+  it("carries timestamps and own records through the adapter, and the run input carries neither", async () => {
+    const contexts: Parameters<StreamFn>[1][] = [];
+    const streamFn = vi.fn<StreamFn>((_model, context) => {
+      contexts.push(context);
+      return completedStream("noted");
+    });
+    const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: process.cwd(),
+      agentDir: process.cwd(),
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+    });
+    const sessionManager = SessionManager.inMemory("team-chat-model-context-identity");
+    const { session } = await createAgentSession({
+      cwd: process.cwd(),
+      modelRuntime: (await createTestModelRuntime(testModel)).runtime,
+      model: testModel,
+      tools: [],
+      resourceLoader,
+      sessionManager,
+      settingsManager,
+    });
+    session.agent.streamFunction = streamFn;
+
+    const replayedAt = minuteStart - 5_000;
+    session.agent.state.messages.push(
+      buildTeamChatTranscriptMessage({ message: "earlier teammate turn", teamChat: incoming }, replayedAt),
+    );
+    await session.sendCustomMessage(
+      {
+        customType: "openclaw.inbound_context",
+        content: inboundContext,
+        display: false,
+        details: { source: "request_context" },
+      },
+      { triggerTurn: false },
+    );
+    const replyTimeAt = minuteStart + 20_000;
+    const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => replyTimeAt });
+
+    try {
+      await session.prompt(BODY);
+      expect(streamFn).toHaveBeenCalledOnce();
+      const delivered = (contexts[0]?.messages ?? []) as AgentMessage[];
+      const state = session.agent.state.messages;
+
+      // The payload is the state up to the assistant reply, in the same order:
+      // the replayed teammate turn, the inbound-context record, the run input,
+      // the reply-time record.
+      expect(delivered).toHaveLength(4);
+      expect(state.slice(0, 4).map((message) => raw(message).role)).toEqual(["user", "custom", "user", "custom"]);
+      expect(delivered.map((message) => raw(message).role)).toEqual(["user", "user", "user", "user"]);
+
+      // 1. Every timestamp survives the adapter byte for byte, custom records
+      //    included -- the reply-time record's is the exact number our own
+      //    installer chose.
+      expect(delivered.map((message) => raw(message).timestamp)).toEqual(
+        state.slice(0, 4).map((message) => raw(message).timestamp),
+      );
+      expect(raw(delivered[3]).timestamp).toBe(replyTimeAt);
+      expect(raw(delivered[0]).timestamp).toBe(replayedAt);
+
+      // 2. No payload message is the object the agent holds: `emitContext`
+      //    deep-clones before any extension runs, so `===` proves nothing and
+      //    identity must travel as data.
+      delivered.forEach((message, index) => {
+        expect(message).not.toBe(state[index]);
+      });
+
+      // 3. A user message's own record survives whole. This is what F8's
+      //    per-message attribution reads.
+      expect(raw(delivered[0]).teamChat).toEqual(incoming);
+
+      // 4. A custom record arrives stripped: customType, details and
+      //    provenance are gone, so a runtime-injected context record is
+      //    indistinguishable from a user turn by anything except its timestamp.
+      for (const index of [1, 3]) {
+        expect(raw(delivered[index]).customType).toBeUndefined();
+        expect(raw(delivered[index]).details).toBeUndefined();
+        expect(raw(delivered[index]).provenance).toBeUndefined();
+        expect(raw(delivered[index]).teamChat).toBeUndefined();
+      }
+      expect(raw(state[1]).details).toEqual({ source: "request_context" });
+      expect(raw(state[3]).details).toEqual({ source: "reply_time" });
+
+      // 5. The gap: the run's own input reaches the model with NO record, in
+      //    memory or in the payload. `applyTeamChatToPersistedMessage` stamps
+      //    the persisted copy, never pi's, and a `TeamChatRecord` carries no
+      //    timestamp of its own -- so the run's record has nothing to be
+      //    matched to the run input BY.
+      expect(raw(state[2]).teamChat).toBeUndefined();
+      expect(raw(delivered[2]).teamChat).toBeUndefined();
+      expect(textOf(delivered[2])).toBe(BODY);
+      expect(Object.hasOwn(incoming as unknown as Record<string, unknown>, "timestamp")).toBe(false);
     } finally {
       remove();
       session.dispose();
