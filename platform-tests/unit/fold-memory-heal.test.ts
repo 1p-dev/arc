@@ -1094,3 +1094,83 @@ describe("deleteFoldProjectForMemorySystem", () => {
     expect(getSource("fold:kb-src-down")).toBeTruthy();
   });
 });
+
+// ---------------------------------------------------------------------------
+// foldDetach: the workspace corpus row goes with the workspace corpus project
+//
+// The same defect as F11, one path over. Agent teardown deletes a Fold project
+// in two places: step 6 through `deleteFoldProjectForMemorySystem` (the Space's
+// project, fixed by F11) and step 2 through `foldDetach` (the agent's
+// workspace-corpus project, which is slugged by the workspace/agent id). Step 2
+// deleted the project and left the `fold_sources` row pointing at it; the row
+// is held back from the availability sweep only while a `workspaces` row still
+// carries the project id, so the protection lapsed when teardown dropped that
+// row and the delete manufactured a stale source. Read on mai after
+// `agent_delete mtest189-helper`: `fold:mtest189-helper` still in
+// orchestration.db with the step reporting ok.
+// ---------------------------------------------------------------------------
+
+describe("foldDetach", () => {
+  /** A row shaped like the catalogue sync's own upsert (`readEndpointProjects`). */
+  async function seedFoldSource(slug: string, projectId: string): Promise<void> {
+    const { upsertSource } = await import("../../runtime/src/context-sources/service.js");
+    upsertSource({
+      id: `fold:${slug}`,
+      type: "fold",
+      name: slug,
+      config: { slug, projectId, url: "http://fold.test.invalid:3030", tokenVar: "FOLD_TOKEN" },
+    });
+  }
+
+  async function readWorkspaceBinding(id: string): Promise<string | null | undefined> {
+    const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const row = getDb()
+      .prepare("SELECT foldProjectId FROM workspaces WHERE id = ?")
+      .get(...sqlParams(id)) as { foldProjectId?: string | null } | undefined;
+    return row?.foldProjectId ?? null;
+  }
+
+  it("removes the catalogue row that pointed at the project it deleted", async () => {
+    const { foldDetach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getSource } = await import("../../runtime/src/context-sources/service.js");
+    await wipeRegistry();
+    await seedWorkspace("ws-detach", path.join(stateDir, "ws-detach"), "wsp-del-1", "fold");
+    await seedFoldSource("ws-detach-corpus", "wsp-del-1");
+    await seedFoldSource("ws-detach-keeper", "wsp-keep-1");
+    foldMock.deleteProject.mockResolvedValue(undefined);
+
+    // Before: both rows are readable, so the reader is known to work here.
+    expect(getSource("fold:ws-detach-corpus")).toBeTruthy();
+    expect(getSource("fold:ws-detach-keeper")).toBeTruthy();
+
+    const out = await foldDetach("ws-detach");
+
+    expect(out.detached).toBe(true);
+    expect(out.projectDeleted).toBe(true);
+    expect(foldMock.deleteProject).toHaveBeenCalledWith("wsp-del-1");
+    expect(getSource("fold:ws-detach-corpus")).toBeNull();
+    // The control: the same reader still finds the other row, so the null
+    // above is a reading rather than a dead query or a wiped table.
+    expect(getSource("fold:ws-detach-keeper")).toBeTruthy();
+    expect(await readWorkspaceBinding("ws-detach")).toBeNull();
+  });
+
+  it("keeps the row when Fold refuses to delete the project, and still clears the binding", async () => {
+    const { foldDetach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getSource } = await import("../../runtime/src/context-sources/service.js");
+    await wipeRegistry();
+    await seedWorkspace("ws-detach-down", path.join(stateDir, "ws-detach-down"), "wsp-down-1", "fold");
+    await seedFoldSource("ws-detach-down-corpus", "wsp-down-1");
+    foldMock.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+
+    const out = await foldDetach("ws-detach-down");
+
+    // The project survived, so the row still describes something real. The
+    // local clear is unchanged: detach has always cleared the columns whatever
+    // Fold said, and a workspace deletion must not hang on Fold being up.
+    expect(out.projectDeleted).toBe(false);
+    expect(out.reason).toContain("503");
+    expect(getSource("fold:ws-detach-down-corpus")).toBeTruthy();
+    expect(await readWorkspaceBinding("ws-detach-down")).toBeNull();
+  });
+});

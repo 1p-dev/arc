@@ -965,7 +965,18 @@ export async function ensureFoldAttachedForAgentWorkspaces(
 // Detach Fold from a workspace (delete project + clear ID)
 // ---------------------------------------------------------------------------
 
-export async function foldDetach(workspaceId: string): Promise<{ detached: true }> {
+export type FoldWorkspaceDetach = {
+  detached: true;
+  /** Whether Fold actually removed the project. The binding is cleared either
+   *  way -- a workspace deletion must not hang on Fold being up -- so this is
+   *  the only thing that says whether a project was left behind, and agent
+   *  teardown's `fold_detach` step reports it. */
+  projectDeleted: boolean;
+  /** Why Fold did not remove it, in words, when it did not. */
+  reason?: string;
+};
+
+export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDetach> {
   const client = await getFoldClient();
   if (!client) {
     throw new Error("fold_not_configured");
@@ -982,10 +993,19 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
     throw new Error("fold_not_attached");
   }
 
+  let projectDeleted = false;
+  let reason: string | undefined;
   try {
-    await client.deleteProject(row.foldProjectId);
-  } catch {
+    // The same path the Memory Space delete takes, so the catalogue row that
+    // pointed at this project goes with it. A workspace corpus project is
+    // slugged by the workspace/agent id, so the row it leaves behind is
+    // `fold:<agentId>` -- the one an agent teardown was still leaving on mai
+    // after F11 fixed the Space half.
+    await deleteFoldProjectAndSourceRow(client, { fold_project: null, fold_project_id: row.foldProjectId });
+    projectDeleted = true;
+  } catch (err) {
     // If the project was already deleted on Fold, just clear locally
+    reason = err instanceof Error ? err.message : String(err);
   }
 
   const now = new Date().toISOString();
@@ -994,7 +1014,7 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
     workspaceId,
   );
 
-  return { detached: true };
+  return reason === undefined ? { detached: true, projectDeleted } : { detached: true, projectDeleted, reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,10 +1025,15 @@ export type MemorySystemFoldProjectDeletion =
   | { deleted: true; project: string }
   | { deleted: false; reason: string; project: string | null };
 
-type MemorySystemFoldBinding = {
-  slug: string;
+/** A Fold project as its owner records it: the immutable id, and the slug.
+ *  Both, because the catalogue resolves either. */
+type FoldProjectRef = {
   fold_project: string | null;
   fold_project_id: string | null;
+};
+
+type MemorySystemFoldBinding = FoldProjectRef & {
+  slug: string;
 };
 
 /**
@@ -1061,7 +1086,10 @@ async function foldProjectDeletionBlocker(
  * drops the row. Deleting the project and leaving the row behind therefore
  * manufactured a stale source -- the next sweep marks it `missing` and the
  * operator is shown an orphan the platform itself made (seven of them on
- * ai.host.example.com, 2026-09-04, one created by that run's own probe delete).
+ * ai.host.example.com, 2026-09-04, one created by that run's own probe delete). A
+ * workspace corpus row is the same shape with a different keeper -- the live
+ * `workspaces` row carrying the project id -- and lapses the same way when
+ * agent teardown drops it.
  *
  * Removed through `deleteSource`, the writer
  * `context_connections action=remove_stale` uses, so the project links go with
@@ -1069,16 +1097,40 @@ async function foldProjectDeletionBlocker(
  * is already gone, and a row that cannot be removed is still marked and
  * reported by the sweep.
  */
-async function removeContextSourceForDeletedProject(row: MemorySystemFoldBinding): Promise<void> {
+async function removeContextSourceForDeletedProject(ref: FoldProjectRef): Promise<void> {
   try {
     const { deleteSource, resolveMemorySystemFoldSourceId } = await import("../context-sources/service.js");
-    const sourceId = resolveMemorySystemFoldSourceId(row);
+    // The resolver is named for its first caller but reads a project
+    // reference, not a Space: the immutable id first, then the `fold:<slug>`
+    // row. A workspace corpus binding carries only the id, and that is the
+    // half the catalogue matches on anyway.
+    const sourceId = resolveMemorySystemFoldSourceId(ref);
     if (sourceId) {
       deleteSource(sourceId);
     }
   } catch {
     /* the availability sweep still marks and reports the row */
   }
+}
+
+/**
+ * Delete a Fold project on purpose, and take its catalogue row with it.
+ *
+ * The ONE path for both deletes -- the Memory Space's project below and the
+ * workspace corpus project in `foldDetach` -- because leaving the row behind
+ * is the same defect either way, and it was fixed on one path only (F11,
+ * 311f13c89) while agent teardown went on manufacturing stale sources through
+ * the other. Throws exactly what Fold threw: the row goes only when the
+ * project actually went, and a caller that keeps the project keeps a row that
+ * still describes something real.
+ */
+async function deleteFoldProjectAndSourceRow(
+  client: NonNullable<Awaited<ReturnType<typeof getFoldClient>>>,
+  ref: FoldProjectRef,
+): Promise<void> {
+  await client.deleteProject((ref.fold_project_id || ref.fold_project) as string);
+  await removeContextSourceForDeletedProject(ref);
+  scheduleContextSourceSync();
 }
 
 export async function deleteFoldProjectForMemorySystem(
@@ -1091,9 +1143,7 @@ export async function deleteFoldProjectForMemorySystem(
   const project = (row.fold_project_id || row.fold_project) as string;
   const client = (await getFoldClient()) as NonNullable<Awaited<ReturnType<typeof getFoldClient>>>;
   try {
-    await client.deleteProject(project);
-    await removeContextSourceForDeletedProject(row);
-    scheduleContextSourceSync();
+    await deleteFoldProjectAndSourceRow(client, row);
     return { deleted: true, project };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
