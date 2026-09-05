@@ -137,7 +137,8 @@ import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/pos
 import { createTestHarnessContextWrapper } from "../../test-harness/stream-wrapper.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
-import { isOwnerOnlyToolName, normalizeToolName } from "../../tool-policy.js";
+import { normalizeToolName } from "../../tool-policy.js";
+import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnAllowList } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
@@ -2070,16 +2071,23 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
             (denySet.size ? ` deny=${denySet.size}` : ""),
         );
-        if (droppedFromAllow.length > 0) {
-          const ownerOnly = droppedFromAllow.filter((n) => params.senderIsOwner !== true && isOwnerOnlyToolName(n));
-          const reason = ownerOnly.length
-            ? ` (owner-only, stripped for non-owner sender: ${ownerOnly.join(", ")})`
-            : " (not in the live tool set: unregistered, sandbox-stripped, or policy-clamped)";
-          log.warn(
-            `tiered-tools-visibility: ${droppedFromAllow.length} loaded/role tool(s) requested but NOT dispatchable this run` +
-              `${reason} -> [${droppedFromAllow.join(", ")}]. They will return "Tool not found" if called. ` +
-              `agent=${sessionAgentId} session=${params.sessionKey}`,
-          );
+        // The reason has to name the real one: when the attempt built no tools
+        // at all (a tool-free typed turn, a model with no tool support) every
+        // name drops by construction, and reporting that as a registry fault --
+        // or as the owner-only strip, when an owner-only name happens to sit in
+        // the list -- sent two lanes into the tool-loading desync history for a
+        // defect that was not there (ai.host.example.com 0.3.193, N2).
+        const dropLog = buildTurnAllowDropLog({
+          dropped: droppedFromAllow,
+          senderIsOwner: params.senderIsOwner,
+          toolsEnabled,
+          agentId: sessionAgentId,
+          sessionKey: params.sessionKey,
+        });
+        if (dropLog?.level === "warn") {
+          log.warn(dropLog.message);
+        } else if (dropLog) {
+          log.debug(dropLog.message);
         }
         return filtered;
       }
