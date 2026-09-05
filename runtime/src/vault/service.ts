@@ -1142,6 +1142,10 @@ export class VaultService {
       bindingRevision: binding.revision,
       absoluteTimeoutMs,
       idleTimeoutMs,
+      // The TTL above is measured against the clock read on the line that
+      // computed it; the binding's expiry goes down as well so the session is
+      // stamped against the store's own, later read and cannot land past it.
+      bindingExpiresAt: binding.expiresAt,
     });
     // Opening a session is the broker taking up the binding: it restarts the
     // binding's idle clock, exactly as each later authorization does.

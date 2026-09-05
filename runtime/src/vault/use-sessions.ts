@@ -22,6 +22,17 @@ export interface VaultUseSessionOpenInput extends VaultUseSessionBinding {
   bindingRevision: number;
   absoluteTimeoutMs: number;
   idleTimeoutMs: number;
+  /**
+   * The binding's own expiry, when it has one. It is a ceiling the session is
+   * stamped against here rather than a remaining life the caller measured: the
+   * caller reads its clock, this reads its own a moment later, and a session
+   * stamped from the caller's reading lands past the binding whenever the
+   * millisecond turns in between. The broker refuses exactly that registration
+   * (`vault use session outlives its binding`,
+   * services/vault/internal/contract/types.go), which is how a first `easy-vault`
+   * run could be denied and the identical one after it succeed.
+   */
+  bindingExpiresAt?: number;
 }
 
 export interface OpenedVaultUseSession {
@@ -120,8 +131,15 @@ export class VaultUseSessionStore {
       );
     }
 
+    if (input.bindingExpiresAt !== undefined && !Number.isSafeInteger(input.bindingExpiresAt)) {
+      throw new Error("Vault use session binding expiry is invalid");
+    }
+
     const now = this.#now();
-    const expiresAt = now + input.absoluteTimeoutMs;
+    const expiresAt = Math.min(now + input.absoluteTimeoutMs, input.bindingExpiresAt ?? Number.POSITIVE_INFINITY);
+    if (expiresAt <= now) {
+      throw new Error("Vault use session binding has expired");
+    }
     const capability = `vault-session:${randomBytes(32).toString("base64url")}`; // secret-scan-ok
     const record: SessionRecord = {
       ...input,
