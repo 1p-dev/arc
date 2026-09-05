@@ -1,3 +1,8 @@
+import {
+  type AcpIdentityReconcileSummary,
+  formatAcpIdentityReconcileSummary,
+  resolveAcpIdentityReconcileLogLevel,
+} from "../acp/control-plane/identity-reconcile-policy.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
@@ -51,13 +56,36 @@ async function prewarmConfiguredPrimaryModel(params: {
   }
 }
 
+/**
+ * One line per boot for the ACP startup identity sweep. It used to be a bare
+ * `checked/resolved/failed` warn with every reason dropped into logVerbose, so
+ * eleven identical failures on mai said nothing about what failed or why.
+ */
+function reportAcpIdentityReconcile(params: {
+  log: { warn: (msg: string) => void; info?: (msg: string) => void };
+  result: AcpIdentityReconcileSummary;
+}): void {
+  if (params.result.checked === 0 && params.result.failed === 0) {
+    return;
+  }
+  const line = formatAcpIdentityReconcileSummary({
+    rendererVersion: ACP_SESSION_IDENTITY_RENDERER_VERSION,
+    result: params.result,
+  });
+  if (resolveAcpIdentityReconcileLogLevel(params.result) === "warn") {
+    params.log.warn(line);
+    return;
+  }
+  (params.log.info ?? params.log.warn)(line);
+}
+
 export async function startGatewaySidecars(params: {
   cfg: ReturnType<typeof loadConfig>;
   pluginRegistry: ReturnType<typeof loadEasyPlugins>;
   defaultWorkspaceDir: string;
   deps: CliDeps;
   startChannels: () => Promise<void>;
-  log: { warn: (msg: string) => void };
+  log: { warn: (msg: string) => void; info?: (msg: string) => void };
   logHooks: {
     info: (msg: string) => void;
     warn: (msg: string) => void;
@@ -211,12 +239,7 @@ export async function startGatewaySidecars(params: {
     void getAcpSessionManager()
       .reconcilePendingSessionIdentities({ cfg: params.cfg })
       .then((result) => {
-        if (result.checked === 0) {
-          return;
-        }
-        params.log.warn(
-          `acp startup identity reconcile (renderer=${ACP_SESSION_IDENTITY_RENDERER_VERSION}): checked=${result.checked} resolved=${result.resolved} failed=${result.failed}`,
-        );
+        reportAcpIdentityReconcile({ log: params.log, result });
       })
       .catch((err) => {
         params.log.warn(`acp startup identity reconcile failed: ${String(err)}`);
@@ -238,4 +261,5 @@ export async function startGatewaySidecars(params: {
 
 export const __testing = {
   prewarmConfiguredPrimaryModel,
+  reportAcpIdentityReconcile,
 };

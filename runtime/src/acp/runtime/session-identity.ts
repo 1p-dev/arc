@@ -1,4 +1,9 @@
-import type { SessionAcpIdentity, SessionAcpIdentitySource, SessionAcpMeta } from "../../config/sessions/types.js";
+import type {
+  SessionAcpIdentity,
+  SessionAcpIdentityReconcile,
+  SessionAcpIdentitySource,
+  SessionAcpMeta,
+} from "../../config/sessions/types.js";
 import type { AcpRuntimeHandle, AcpRuntimeStatus } from "./types.js";
 
 function normalizeText(value: unknown): string | undefined {
@@ -23,6 +28,33 @@ function normalizeIdentitySource(value: unknown): SessionAcpIdentitySource | und
   return value;
 }
 
+function normalizeTimestamp(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function normalizeReconcile(
+  reconcile: SessionAcpIdentityReconcile | undefined,
+): SessionAcpIdentityReconcile | undefined {
+  if (!reconcile) {
+    return undefined;
+  }
+  const lastReason = normalizeText(reconcile.lastReason);
+  const lastAttemptAt = normalizeTimestamp(reconcile.lastAttemptAt);
+  const firstFailedAt = normalizeTimestamp(reconcile.firstFailedAt);
+  const abandonedAt = normalizeTimestamp(reconcile.abandonedAt);
+  const attempts = normalizeTimestamp(reconcile.attempts);
+  if (!lastReason || lastAttemptAt === undefined || attempts === undefined) {
+    return undefined;
+  }
+  return {
+    attempts: Math.max(0, Math.floor(attempts)),
+    lastReason,
+    lastAttemptAt,
+    firstFailedAt: firstFailedAt ?? lastAttemptAt,
+    ...(abandonedAt === undefined ? {} : { abandonedAt }),
+  };
+}
+
 function normalizeIdentity(identity: SessionAcpIdentity | undefined): SessionAcpIdentity | undefined {
   if (!identity) {
     return undefined;
@@ -32,12 +64,10 @@ function normalizeIdentity(identity: SessionAcpIdentity | undefined): SessionAcp
   const acpxRecordId = normalizeText(identity.acpxRecordId);
   const acpxSessionId = normalizeText(identity.acpxSessionId);
   const agentSessionId = normalizeText(identity.agentSessionId);
-  const lastUpdatedAt =
-    typeof identity.lastUpdatedAt === "number" && Number.isFinite(identity.lastUpdatedAt)
-      ? identity.lastUpdatedAt
-      : undefined;
+  const lastUpdatedAt = normalizeTimestamp(identity.lastUpdatedAt);
+  const reconcile = normalizeReconcile(identity.reconcile);
   const hasAnyId = Boolean(acpxRecordId || acpxSessionId || agentSessionId);
-  if (!state && !source && !hasAnyId && lastUpdatedAt === undefined) {
+  if (!state && !source && !hasAnyId && lastUpdatedAt === undefined && !reconcile) {
     return undefined;
   }
   const resolved = Boolean(acpxSessionId || agentSessionId);
@@ -49,6 +79,9 @@ function normalizeIdentity(identity: SessionAcpIdentity | undefined): SessionAcp
     ...(agentSessionId ? { agentSessionId } : {}),
     source: source ?? "status",
     lastUpdatedAt: lastUpdatedAt ?? Date.now(),
+    // A resolved identity carries no reconcile bookkeeping: the sweep is done
+    // with it, so the record is dropped rather than left to age.
+    ...(reconcile && normalizedState !== "resolved" ? { reconcile } : {}),
   };
 }
 
@@ -135,8 +168,40 @@ export function mergeSessionIdentity(params: {
     ...(nextAgentSessionId ? { agentSessionId: nextAgentSessionId } : {}),
     source: nextSource,
     lastUpdatedAt: params.now,
+    // Startup-sweep bookkeeping survives a merge that leaves the identity
+    // pending and is dropped the moment it resolves.
+    ...(nextState !== "resolved" && current.reconcile ? { reconcile: current.reconcile } : {}),
   };
   return next;
+}
+
+export function resolveSessionIdentityReconcile(
+  identity: SessionAcpIdentity | undefined,
+): SessionAcpIdentityReconcile | undefined {
+  return normalizeIdentity(identity)?.reconcile;
+}
+
+/**
+ * Attach startup-sweep bookkeeping to a pending identity, synthesising the
+ * identity when the session has none at all (legacy metadata). The state is
+ * left `pending` on purpose: only the startup sweep reads the record, so every
+ * other consumer -- rendering, dispatch -- behaves exactly as before.
+ */
+export function applySessionIdentityReconcile(params: {
+  identity: SessionAcpIdentity | undefined;
+  reconcile: SessionAcpIdentityReconcile;
+  now: number;
+}): SessionAcpIdentity {
+  const current = normalizeIdentity(params.identity);
+  return {
+    state: "pending",
+    ...(current?.acpxRecordId ? { acpxRecordId: current.acpxRecordId } : {}),
+    ...(current?.acpxSessionId ? { acpxSessionId: current.acpxSessionId } : {}),
+    ...(current?.agentSessionId ? { agentSessionId: current.agentSessionId } : {}),
+    source: current?.source ?? "status",
+    lastUpdatedAt: current?.lastUpdatedAt ?? params.now,
+    reconcile: params.reconcile,
+  };
 }
 
 export function createIdentityFromEnsure(params: {
