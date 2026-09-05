@@ -348,7 +348,15 @@ export interface FlowWaitState {
 }
 
 export interface FlowRunTrigger {
-  kind: "manual" | "flow" | "agent" | "trigger" | "cron" | "event" | "webhook" | "poller";
+  /**
+   * "validation" is the acceptance smoke's own kind. `runAcceptanceSmokeAttempt`
+   * writes `{ kind: "validation", ref: "flow.build.acceptance_smoke" }` on every
+   * smoke run, and three readers -- flowRuntimeGateway's `isAcceptanceSmokeRun`
+   * and the two ask gates in runtime/asks.ts -- decide on it. It is persisted in
+   * the `flow_runs.triggeredBy` column and parsed back as this type, so a union
+   * without it described a set of values the platform does not have.
+   */
+  kind: "manual" | "flow" | "agent" | "trigger" | "cron" | "event" | "webhook" | "poller" | "validation";
   ref: string;
 }
 

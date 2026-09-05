@@ -99,6 +99,6 @@ describe("type-checks run typescript 7.0.2, not the tsdown preview", () => {
     // own. With its real dependencies it is 0 under both compilers.
     const baseline = readFileSync(path.join(REPO, "scripts/typecheck-baseline.txt"), "utf8");
     expect(baseline).toMatch(/All five lanes run typescript 7\.0\.2/);
-    expect(baseline).toMatch(/tc-tests=23/);
+    expect(baseline).toMatch(/tc-tests=0/);
   });
 });

@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Type-only, so it is erased before vi.hoisted lifts the factory above the
+// imports: the two title doubles stand for functions that answer
+// SessionTitleWriteResult, whose `current` is a record OR null. Inferred from
+// the default implementation alone it was `null`, and a case that set a real
+// title was assigning a record to `null`.
+import type { SessionTitleWriteResult } from "../../runtime/src/sessions/session-title-authority.js";
 
 const mocks = vi.hoisted(() => ({
   sessionIndexAddTokens: vi.fn(),
@@ -8,8 +14,14 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnMessage: vi.fn(),
   sessionIndexOnStart: vi.fn(),
   sessionIndexSetModelProvider: vi.fn(),
-  setAuthoritativeSessionTitle: vi.fn(async () => ({ state: "changed", current: null })),
-  reconcileAuthoritativeSessionTitle: vi.fn(async () => ({ state: "unchanged", current: null })),
+  setAuthoritativeSessionTitle: vi.fn(async (): Promise<SessionTitleWriteResult> => ({
+    state: "changed",
+    current: null,
+  })),
+  reconcileAuthoritativeSessionTitle: vi.fn(async (): Promise<SessionTitleWriteResult> => ({
+    state: "unchanged",
+    current: null,
+  })),
   recordSessionCompactionPolicy: vi.fn(),
   invalidateContextUsageCache: vi.fn(),
   loadSessionMeta: vi.fn(),
@@ -61,7 +73,6 @@ vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   recordSurfaceChange: vi.fn(),
   buildSurfaceContext: vi.fn(() => undefined),
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
-  hasDynamicSurface: vi.fn(() => false),
 }));
 
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({

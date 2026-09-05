@@ -9,6 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import type { Stats } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
@@ -169,7 +170,15 @@ export type PassthroughReaperDependencies = {
   dropHistoryIndexes: typeof dropCapturedChatTrashHistoryIndexes;
   unlink: (filePath: string) => Promise<void>;
   rename: (from: string, to: string) => Promise<void>;
-  lstat: typeof fs.lstat;
+  /**
+   * One signature, like every other slot here. `typeof fs.lstat` carries the
+   * three bigint overloads, and a function value can only satisfy an overloaded
+   * type by matching all of them, so the slot could not be doubled without a
+   * cast: the failure-injection case in passthrough-reaper.test.ts was
+   * unassignable by construction. The reaper calls it with a path and nothing
+   * else, and `fs.lstat` still assigns to this.
+   */
+  lstat: (filePath: string) => Promise<Stats>;
   realpath: (filePath: string) => Promise<string>;
   listDirectory: (directory: string) => Promise<string[]>;
   readTextFile: (filePath: string) => Promise<string>;

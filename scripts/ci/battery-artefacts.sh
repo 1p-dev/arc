@@ -13,11 +13,13 @@
 #   runtime/assets/skills-index.json      absent -> platform-tests/unit/
 #                                         legacy-memory-style-skills.test.ts
 #                                         reads as a code failure
-#   platform-tests/easy-test/dist         absent -> tc-tests reports ~43 type
-#                                         errors against its baseline of 23,
-#                                         which looks like a real +20 regression
-#                                         (it happened on 2026-09-03 after the
-#                                         easy-test rename)
+#   platform-tests/easy-test/dist         absent -> tc-tests reports ~20 type
+#                                         errors it does not otherwise have,
+#                                         which looks like a real regression
+#                                         against its baseline (it happened on
+#                                         2026-09-03 after the easy-test rename,
+#                                         when that baseline was 23; it is 0 now,
+#                                         so the same absence reads as +20)
 #
 # `verify` is the half that matters: building without checking leaves the same
 # false number one failed build step away. It turns a missing artefact into an
@@ -57,7 +59,8 @@ case "$MODE" in
     fi
     if [ ! -f "$EASY_TEST_DIST" ]; then
       echo "battery-artefacts: MISSING platform-tests/easy-test/dist" >&2
-      echo "  Without it tc-tests reads ~43 type errors against its baseline of 23 -- a false +20." >&2
+      echo "  Without it tc-tests reads ~20 type errors it does not otherwise have --" >&2
+      echo "  a false regression against its baseline." >&2
       echo "  Recipe: npm --prefix platform-tests/easy-test ci && npm --prefix platform-tests/easy-test run build" >&2
       missing=1
     fi

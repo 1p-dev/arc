@@ -2021,14 +2021,18 @@ describe("passthrough permanent retention reaper", () => {
     const key = "agent:passthrough:report-cleanup";
     const sessionId = "report-cleanup-generation";
     const snapshot = proof({ key, currentId: sessionId, lineageStatus: "current_absent" });
+    // Reports are derived from native compaction entries, so the record carries
+    // no reportEntryId, and its covered range is nullable throughout: turn
+    // numbers are absent unless the entry's own details carry them.
     const report: CompactionReportRecord = {
       sessionKey: key,
       operationId: "report-cleanup-operation",
-      reportEntryId: "report-cleanup-entry",
       compactionEntryId: "report-cleanup-compaction",
       coveredRange: {
         firstEntryId: "report-cleanup-first",
         lastEntryId: "report-cleanup-last",
+        firstTurnNo: null,
+        lastTurnNo: null,
         fromTs: 1_000,
         toTs: 2_000,
       },
