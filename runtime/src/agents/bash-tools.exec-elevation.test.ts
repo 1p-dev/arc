@@ -1,0 +1,154 @@
+/**
+ * The exec elevation decision, pinned as the pure function it now is.
+ *
+ * N1 of the v0.3.193 shakedown: elevation availability changed inside one
+ * session with no config write and no restart. Two `exec` calls with no
+ * `elevated` key were logged `[exec] elevated command`; minutes later the same
+ * session was refused with `Failing gates: enabled`, naming two config keys that
+ * were both set correctly.
+ *
+ * The hidden third input is the per-run `ExecToolDefaults.elevated` snapshot,
+ * which some entry points resolve and others leave undefined. These pin the
+ * flip itself -- one config, two runs, two answers -- and pin that the
+ * unresolved run now says which of the two it is.
+ */
+import { describe, expect, it } from "vitest";
+import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
+import type { ExecElevatedDefaults } from "./bash-tools.exec-types.js";
+
+const RESOLVED_ON: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "on" };
+const RESOLVED_FULL: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "full" };
+const RESOLVED_OFF_LEVEL: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "off" };
+const DISABLED: ExecElevatedDefaults = { enabled: false, allowed: false, defaultLevel: "on" };
+const NOT_ALLOWED: ExecElevatedDefaults = { enabled: true, allowed: false, defaultLevel: "on" };
+
+function decide(overrides: Partial<Parameters<typeof resolveExecElevation>[0]>) {
+  return resolveExecElevation({
+    defaults: RESOLVED_ON,
+    requested: undefined,
+    isolatedConnectionRequested: false,
+    sandboxed: false,
+    messageProvider: "webchat",
+    sessionKey: "agent:main:dashboard:abc",
+    ...overrides,
+  });
+}
+
+describe("resolveExecElevation -- the flip", () => {
+  it("answers the same call two ways for the same config, and says which run it was", () => {
+    // The shakedown's two moments, side by side. Left: a turn whose run
+    // resolved elevation. Right: the identical call on a run that resolved
+    // none, which is what an agent-RPC, CLI, HTTP or scheduled turn reaches
+    // exec with. This asymmetry is the finding.
+    const resolvedRun = decide({ defaults: RESOLVED_ON });
+    const unresolvedRun = decide({ defaults: undefined });
+
+    expect(resolvedRun.elevated).toBe(true);
+    expect(unresolvedRun.elevated).toBe(false);
+    // Fails closed, which is the safe direction and always was.
+    expect(unresolvedRun.refusal).toBeUndefined();
+  });
+
+  it("names the run, not the config, when an explicit request meets an unresolved run", () => {
+    // The old message said `Failing gates: enabled (tools.elevated.enabled /
+    // agents.list[].tools.elevated.enabled)` here. Both keys were correct on
+    // the instance, so the driver read the config, found nothing, and could not
+    // diagnose it. BEHAVIOUR: this refusal text changes.
+    const refusal = decide({ defaults: undefined, requested: true }).refusal ?? "";
+
+    expect(refusal).toContain("elevated is not available right now (runtime=direct)");
+    expect(refusal).toContain("Failing gates: unresolved");
+    expect(refusal).toContain("this run carried no elevation decision");
+    expect(refusal).toContain("Context: provider=webchat session=agent:main:dashboard:abc");
+    // The accusation the config did not deserve.
+    expect(refusal).not.toContain("tools.elevated.enabled");
+  });
+
+  it("still blames the config when the config is what refused", () => {
+    // The control for the pin above: an operator who turned elevation off is
+    // told exactly that, with the keys, as before.
+    const disabled = decide({ defaults: DISABLED, requested: true }).refusal ?? "";
+    expect(disabled).toContain("Failing gates: enabled (tools.elevated.enabled");
+    expect(disabled).toContain("- tools.elevated.allowFrom.<provider>");
+    expect(disabled).not.toContain("unresolved");
+
+    const notAllowed = decide({ defaults: NOT_ALLOWED, requested: true }).refusal ?? "";
+    expect(notAllowed).toContain("Failing gates: allowFrom (tools.elevated.allowFrom.<provider>");
+    expect(notAllowed).not.toContain("unresolved");
+  });
+
+  it("reports the sandboxed runtime in the refusal", () => {
+    expect(decide({ defaults: undefined, requested: true, sandboxed: true }).refusal).toContain("runtime=sandboxed");
+  });
+});
+
+describe("resolveExecElevation -- the modes", () => {
+  it("takes an inherited default only when the gates pass", () => {
+    expect(decide({ defaults: RESOLVED_ON }).mode).toBe("ask");
+    expect(decide({ defaults: RESOLVED_FULL }).mode).toBe("full");
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL }).mode).toBe("off");
+    // Gated: an inherited default that cannot apply is silently not applied.
+    expect(decide({ defaults: DISABLED }).mode).toBe("off");
+    expect(decide({ defaults: DISABLED }).refusal).toBeUndefined();
+    expect(decide({ defaults: NOT_ALLOWED }).mode).toBe("off");
+    expect(decide({ defaults: NOT_ALLOWED }).refusal).toBeUndefined();
+  });
+
+  it("takes the configured level, never a higher one, for an explicit request", () => {
+    expect(decide({ defaults: RESOLVED_ON, requested: true }).mode).toBe("ask");
+    expect(decide({ defaults: RESOLVED_FULL, requested: true }).mode).toBe("full");
+    // `full` is the only level that bypasses approvals, so an agent whose
+    // default level is off or ask cannot reach it by asking.
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL, requested: true }).mode).toBe("ask");
+  });
+
+  it("honours an explicit opt-out over any default", () => {
+    const optedOut = decide({ defaults: RESOLVED_FULL, requested: false });
+    expect(optedOut.mode).toBe("off");
+    expect(optedOut.elevated).toBe(false);
+    expect(optedOut.refusal).toBeUndefined();
+  });
+});
+
+describe("resolveExecElevation -- connected commands", () => {
+  it("drops an inherited default for a vault- or connection-backed command", () => {
+    // 858c85136: an inherited default is not a request, and left to apply it
+    // made every connected command that agent issued unrunnable.
+    const decision = decide({ defaults: RESOLVED_ON, isolatedConnectionRequested: true });
+    expect(decision).toMatchObject({ mode: "off", elevated: false, droppedForConnectedCommand: true });
+    expect(decision.refusal).toBeUndefined();
+  });
+
+  it("does not report a drop when there was no elevation to drop", () => {
+    // The control: `droppedForConnectedCommand` drives an operator log line, so
+    // it must not fire for an agent that was never going to be elevated.
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(
+      false,
+    );
+    expect(decide({ defaults: undefined, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(false);
+    expect(decide({ defaults: DISABLED, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(false);
+  });
+
+  it("keeps an EXPLICIT request through the drop, so the guard downstream can name it", () => {
+    // Only the inherited default is dropped. An explicit `elevated: true` on a
+    // connected command survives here and is refused further down with the
+    // message that names elevation as the cause.
+    expect(decide({ defaults: RESOLVED_ON, requested: true, isolatedConnectionRequested: true })).toMatchObject({
+      mode: "ask",
+      elevated: true,
+      droppedForConnectedCommand: false,
+    });
+  });
+
+  it("is a pure function -- same inputs, same answer, however often it is asked", () => {
+    const inputs = {
+      defaults: RESOLVED_ON,
+      requested: undefined,
+      isolatedConnectionRequested: false,
+      sandboxed: false,
+      messageProvider: "webchat",
+      sessionKey: "agent:main:dashboard:abc",
+    } as const;
+    expect(resolveExecElevation({ ...inputs })).toEqual(resolveExecElevation({ ...inputs }));
+  });
+});

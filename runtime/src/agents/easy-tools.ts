@@ -141,6 +141,10 @@ export function createEasyTools(
         workspaceDir,
         sandbox,
         fsPolicy: options?.fsPolicy,
+        // The same session image_generate stages through, so the path one tool
+        // returns is a path the other accepts (N7, v0.3.193 shakedown).
+        sessionKey: options?.agentSessionKey,
+        agentId: options?.requesterAgentIdOverride,
         modelHasVision: options?.modelHasVision,
       })
     : null;
@@ -162,6 +166,8 @@ export function createEasyTools(
         workspaceDir,
         sandbox,
         fsPolicy: options?.fsPolicy,
+        sessionKey: options?.agentSessionKey,
+        agentId: options?.requesterAgentIdOverride,
       })
     : null;
   const webSearchTool = createWebSearchTool({

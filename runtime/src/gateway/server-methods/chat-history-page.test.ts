@@ -14,10 +14,12 @@ vi.mock("../session-utils.js", () => ({
   resolveSessionTranscriptCandidates: mocks.resolveSessionTranscriptCandidates,
 }));
 
-vi.mock("../chat-history-index.js", () => ({
+vi.mock("../chat-history-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../chat-history-index.js")>()),
   readHistoryPage: mocks.readHistoryPage,
 }));
 
+import { missingHistoryRev } from "../chat-history-index.js";
 import { chatHistoryPageHandlers } from "./chat-history-page.js";
 
 let directory: string;
@@ -234,6 +236,70 @@ describe("chat.history.page", () => {
         code: "INVALID_REQUEST",
         details: { reason: "session_not_found" },
       }),
+    );
+  });
+
+  it("pages a session whose transcript has not been written yet as EMPTY, not as an invalid request", async () => {
+    // N9, v0.3.193 shakedown: four `INVALID_REQUEST: Could not locate transcript
+    // file.` answers from chat.history.page in one run (21:45:22Z and
+    // 21:45:32Z), with sessions.messages.open -- which reads through this same
+    // function -- refusing alongside them. The sessions were real and had just
+    // been created; a transcript file does not exist until the first assistant
+    // reply lands (engram/concepts/problems/new-chat-transcript-deferral.md), so
+    // opening a brand-new chat asks for a file that is not there yet.
+    //
+    // A session with no transcript has an EMPTY history, not an invalid request,
+    // and the HTTP reader already answers exactly that
+    // (sessions-history-http.ts:paginateSessionMessages). Two readers of one
+    // fact, disagreeing.
+    const respond = vi.fn();
+    mocks.resolveSessionTranscriptCandidates.mockReturnValue([path.join(directory, "not-written-yet.jsonl")]);
+
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
+
+    expect(mocks.readHistoryPage).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        sessionId: "session-one",
+        messages: [],
+        hasMore: false,
+        totalCount: 0,
+        latestSeq: 0,
+        oldestSeq: null,
+        lineage: null,
+        throughSeq: 0,
+        resetRequired: false,
+      }),
+    );
+  });
+
+  it("gives the empty page the one revision the indexer compares against", async () => {
+    // The rev has a single owner precisely because two spellings of "this
+    // session has no transcript" made every such session re-read forever
+    // (#522). The empty page borrows that owner rather than inventing a value.
+    const respond = vi.fn();
+    mocks.resolveSessionTranscriptCandidates.mockReturnValue([path.join(directory, "not-written-yet.jsonl")]);
+
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
+
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ rev: missingHistoryRev("session-one") }));
+  });
+
+  it("still refuses when there is no session at all -- the control", async () => {
+    // The empty page is for a session that exists and has written nothing. A
+    // sessionKey that resolves to no session is still a caller error, and this
+    // is what proves the change above is not simply "never refuse".
+    const respond = vi.fn();
+    mocks.loadSessionEntry.mockReturnValue({ storePath: undefined, entry: undefined });
+
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:missing" }, respond));
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ code: "INVALID_REQUEST", details: { reason: "session_not_found" } }),
     );
   });
 

@@ -52,6 +52,7 @@ import { getVaultInstallationProfile } from "../vault/installation-profile.js";
 import type { VaultRef } from "../vault/types.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 import { markBackgrounded } from "./bash-process-registry.js";
+import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
@@ -460,78 +461,23 @@ export function createExecTool(
           ? 0
           : clampWithDefault(params.yieldMs ?? defaultBackgroundMs, defaultBackgroundMs, 10, 120_000)
         : null;
-      const elevatedDefaults = defaults?.elevated;
-      const elevatedAllowed = Boolean(elevatedDefaults?.enabled && elevatedDefaults.allowed);
-      const elevatedDefaultMode =
-        elevatedDefaults?.defaultLevel === "full"
-          ? "full"
-          : elevatedDefaults?.defaultLevel === "ask"
-            ? "ask"
-            : elevatedDefaults?.defaultLevel === "on"
-              ? "ask"
-              : "off";
-      const effectiveDefaultMode = elevatedAllowed ? elevatedDefaultMode : "off";
-      const elevatedOnTheCall = typeof params.elevated === "boolean";
-      const requestedElevatedMode = elevatedOnTheCall
-        ? params.elevated
-          ? elevatedDefaultMode === "full"
-            ? "full"
-            : "ask"
-          : "off"
-        : effectiveDefaultMode;
-      // A connected command runs under the disjoint secure principal, which
-      // elevation cannot share, so the guard below refuses the two together. An
-      // agent's `defaults.elevated` is not a request, though: left to apply, it
-      // made every vault- or connection-backed command that agent issued
-      // unrunnable, refused with a message about command shape for something the
-      // caller never asked for (0.3.192 shakedown). This is the 2026-07-19
-      // default-host failure again -- a default resolved without regard to the
-      // connected shape -- and it gets the same answer: reconcile the default,
-      // keep the explicit request authoritative.
-      //
-      // Dropping the elevation only ever removes privilege. `security: "full"`
-      // and the approval bypass go with it, the isolated identity is untouched,
-      // and no call changes behaviour that did not already throw here.
-      const elevationDroppedForConnectedCommand =
-        isolatedConnectionRequested && !elevatedOnTheCall && requestedElevatedMode !== "off";
-      const elevatedMode = elevationDroppedForConnectedCommand ? "off" : requestedElevatedMode;
-      const elevatedRequested = elevatedMode !== "off";
-      if (elevatedRequested) {
-        if (!elevatedDefaults?.enabled || !elevatedDefaults.allowed) {
-          const runtime = defaults?.sandbox ? "sandboxed" : "direct";
-          const gates: string[] = [];
-          const contextParts: string[] = [];
-          const provider = defaults?.messageProvider?.trim();
-          const sessionKey = defaults?.sessionKey?.trim();
-          if (provider) {
-            contextParts.push(`provider=${provider}`);
-          }
-          if (sessionKey) {
-            contextParts.push(`session=${sessionKey}`);
-          }
-          if (!elevatedDefaults?.enabled) {
-            gates.push("enabled (tools.elevated.enabled / agents.list[].tools.elevated.enabled)");
-          } else {
-            gates.push(
-              "allowFrom (tools.elevated.allowFrom.<provider> / agents.list[].tools.elevated.allowFrom.<provider>)",
-            );
-          }
-          throw new Error(
-            [
-              `elevated is not available right now (runtime=${runtime}).`,
-              `Failing gates: ${gates.join(", ")}`,
-              contextParts.length > 0 ? `Context: ${contextParts.join(" ")}` : undefined,
-              "Fix-it keys:",
-              "- tools.elevated.enabled",
-              "- tools.elevated.allowFrom.<provider>",
-              "- agents.list[].tools.elevated.enabled",
-              "- agents.list[].tools.elevated.allowFrom.<provider>",
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          );
-        }
+      // One pure function of the elevation this RUN resolved and this call's own
+      // arguments -- see bash-tools.exec-elevation.ts for why it is a module of
+      // its own and what the v0.3.193 shakedown saw when it was not (N1).
+      const elevation = resolveExecElevation({
+        defaults: defaults?.elevated,
+        requested: params.elevated,
+        isolatedConnectionRequested,
+        sandboxed: Boolean(defaults?.sandbox),
+        messageProvider: defaults?.messageProvider,
+        sessionKey: defaults?.sessionKey,
+      });
+      if (elevation.refusal) {
+        throw new Error(elevation.refusal);
       }
+      const elevationDroppedForConnectedCommand = elevation.droppedForConnectedCommand;
+      const elevatedMode = elevation.mode;
+      const elevatedRequested = elevation.elevated;
       if (elevatedRequested) {
         logInfo(`exec: elevated command ${truncateMiddle(params.command, 120)}`);
       } else if (elevationDroppedForConnectedCommand) {

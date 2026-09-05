@@ -5,6 +5,7 @@ metadata:
   easy:
     emoji: "🧨"
     always: false
+    memoryPrompts: false
 tier: deferred
 tags: [testing, qa, regression, smoke-test, shakedown, platform, developer, verification, soak]
 disable-model-invocation: true
@@ -40,7 +41,7 @@ This runs against a live instance with real data on it. Hard stops, not preferen
 - **Never touch real credentials.** Create your own test entries and delete them. Never revoke, rotate or overwrite an operator secret, and never print a secret value into the report.
 - **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A runtime restart is a probe only when the operator agrees to it in that same message.
 - **Never fill the disk or deliberately OOM the container.** Overload probes exist, but they overload one turn's context, not the machine.
-- **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. A run generates exactly the kind of confident, wrong, single-pass "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. Every helper gets this as `no-notes`, loaded first thing, and a helper that writes memory invalidates its own session. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes. Sweep for violations at the end rather than trusting the instruction: the one that actually happened here was written before anyone was told not to. A run driven from outside over RPC has no brief and no `no-notes` load, so every `chat.send` to a tenant agent states the rule itself, every message; a single message without it is a memory write.
+- **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. A run generates exactly the kind of confident, wrong, single-pass "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. Every helper gets this as `no-notes`, loaded first thing, and a helper that writes memory invalidates its own session. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes. Sweep for violations at the end rather than trusting the instruction: the one that actually happened here was written before anyone was told not to. A run driven from outside over RPC has no brief and no `no-notes` load, so every `chat.send` to a tenant agent states the rule itself, every message; a single message without it is a memory write. Loading this skill, or `no-notes`, switches the runtime's own save-the-lesson prompts off for that session -- the prompt arrives at the moment of a failed tool call and is far more persuasive than a line read at the start, which is how the three runs before this one each lost a note.
 - **Everything you create carries the run tag and gets deleted.** See Step 6.
 
 ## Run tag

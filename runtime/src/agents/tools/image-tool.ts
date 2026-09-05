@@ -256,6 +256,9 @@ export function createImageTool(options?: {
   workspaceDir?: string;
   sandbox?: ImageSandboxConfig;
   fsPolicy?: ToolFsPolicy;
+  /** The session whose generated media this tool must be able to read back. */
+  sessionKey?: string;
+  agentId?: string;
   /** If true, the model has native vision capability and images in the prompt are auto-injected */
   modelHasVision?: boolean;
 }): AnyAgentTool | null {
@@ -277,6 +280,10 @@ export function createImageTool(options?: {
 
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
+    sessionKey: options?.sessionKey,
+    agentId: options?.agentId,
+    config: options?.config,
+    sandboxed: Boolean(options?.sandbox),
   });
 
   // If model has native vision, images in the prompt are auto-injected

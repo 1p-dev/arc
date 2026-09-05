@@ -6,6 +6,7 @@ metadata:
   easy:
     emoji: "🧼"
     always: false
+    memoryPrompts: false
 disable-model-invocation: true
 ---
 
@@ -21,6 +22,8 @@ Nothing about this session, its subject, or what you learned doing it gets writt
 - No skill `NOTES.md`, and no edits to any skill.
 - No writes to a memory system, and nothing into an Engram inbox or equivalent.
 - No note to your future self anywhere.
+
+Loading this skill also switches off the runtime's own save-the-lesson prompts for this session, so a failed tool call no longer arrives with an instruction to distil and save the correction. Nothing is asking you to write memory here; if something does, it is worth mentioning in your reply.
 
 **This overrides the note-saving invitation you just read.** Every skill loads behind a standard preamble offering `save_memory({ skill: "...", lesson: "..." })` as the way to record what you learn. That is the normal instruction for normal sessions, it arrives a few lines above this one, and here it does not apply. Take this skill as the more specific rule: for this session the answer to "should I save this lesson?" is no, however well it fits the preamble's invitation.
 

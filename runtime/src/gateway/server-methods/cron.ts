@@ -173,7 +173,12 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const job = await context.cron.add(jobCreate);
-    context.logGateway.info("cron: job created", { jobId: job.id, schedule: jobCreate.schedule });
+    // The jobId rides the MESSAGE, not only the structured field: the operator
+    // log renders the message alone, so three `cron: job created` lines about
+    // three different jobs were indistinguishable from three about one. That is
+    // how the v0.3.193 shakedown read a run's adds and updates as a single
+    // mislabelled action (N10, which does not otherwise reproduce).
+    context.logGateway.info(`cron: job created ${job.id}`, { jobId: job.id, schedule: jobCreate.schedule });
     respond(true, job, undefined);
   },
   "cron.update": async ({ params, respond, context }) => {
@@ -229,7 +234,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
     }
     const job = await context.cron.update(jobId, patch);
-    context.logGateway.info("cron: job updated", { jobId });
+    context.logGateway.info(`cron: job updated ${jobId}`, { jobId });
     respond(true, job, undefined);
   },
   "cron.remove": async ({ params, respond, context }) => {
@@ -252,7 +257,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     const result = await context.cron.remove(jobId);
     if (result.removed) {
-      context.logGateway.info("cron: job removed", { jobId });
+      context.logGateway.info(`cron: job removed ${jobId}`, { jobId });
     }
     respond(true, result, undefined);
   },

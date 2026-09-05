@@ -209,4 +209,59 @@ describe("exec elevation and an isolated connection", () => {
     expect(infoLines()).toContainEqual(expect.stringContaining("exec: elevated command"));
     expect(infoLines()).not.toContainEqual(expect.stringContaining("unelevated"));
   });
+
+  it("tells a run that resolved no elevation that the run is why, not the config (N1)", async () => {
+    // The v0.3.193 flip, through the real tool. `elevated` is OPTIONAL on
+    // ExecToolDefaults, and commands/agent.ts -- the live handler for the agent
+    // RPC, the CLI, HTTP ingress and the plugin SDK -- and the scheduled runner
+    // both build a run without it. Reaching exec that way used to answer
+    // `Failing gates: enabled (tools.elevated.enabled / ...)`, two keys that
+    // were set correctly on the instance, which is why the shakedown could not
+    // diagnose the same session answering two ways minutes apart.
+    const tool = createExecTool({
+      host: "gateway",
+      security: "allowlist",
+      ask: "off",
+      agentId: "worker-a",
+      cwd: process.cwd(),
+      allowBackground: false,
+      messageProvider: "webchat",
+      sessionKey: "agent:main:dashboard:23ddf091",
+      // No `elevated` -- the run resolved none.
+    });
+
+    await expect(tool.execute("unresolved-elevated", { command: ORDINARY_COMMAND, elevated: true })).rejects.toThrow(
+      /Failing gates: unresolved/u,
+    );
+    await expect(tool.execute("unresolved-elevated", { command: ORDINARY_COMMAND, elevated: true })).rejects.toThrow(
+      /Context: provider=webchat session=agent:main:dashboard:23ddf091/u,
+    );
+    await expect(
+      tool.execute("unresolved-elevated", { command: ORDINARY_COMMAND, elevated: true }),
+    ).rejects.not.toThrow(/tools\.elevated\.enabled/u);
+    expect(runtimeMocks.prepareAgentExecRuntime).not.toHaveBeenCalled();
+  });
+
+  it("runs unelevated, and silently, on that same unresolved run when nothing asked (N1)", async () => {
+    // The other half of the flip, and the reason it fails closed safely: with
+    // no elevation resolved there is no inherited default to apply, so an
+    // ordinary command runs unelevated with no refusal and no elevated log line.
+    //
+    // The allowlist refusal IS the proof: the sibling test above, whose run
+    // resolved `defaultLevel: "full"`, reaches the runtime sentinel because
+    // elevation forces security to full and bypasses the allowlist. The same
+    // command on an unresolved run is stopped by the allowlist instead.
+    const tool = createExecTool({
+      host: "gateway",
+      security: "allowlist",
+      ask: "off",
+      agentId: "worker-a",
+      cwd: process.cwd(),
+      allowBackground: false,
+    });
+
+    await expect(tool.execute("unresolved-plain", { command: ORDINARY_COMMAND })).rejects.toThrow(/allowlist/u);
+    await expect(tool.execute("unresolved-plain", { command: ORDINARY_COMMAND })).rejects.not.toThrow(/elevated/u);
+    expect(infoLines()).not.toContainEqual(expect.stringContaining("exec: elevated command"));
+  });
 });
