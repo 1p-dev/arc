@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { readHistoryPage } from "../chat-history-index.js";
+import { missingHistoryRev, readHistoryPage } from "../chat-history-index.js";
 import {
   ErrorCodes,
   type ErrorShape,
@@ -22,7 +22,15 @@ type ResolvedHistorySource = {
 
 type HistorySourceErrorCode = "session_not_found" | "transcript_not_found";
 
-type HistorySourceResolution = { source: ResolvedHistorySource } | { error: HistorySourceErrorCode; message: string };
+type HistorySourceFailure = {
+  error: HistorySourceErrorCode;
+  message: string;
+  /** Present for `transcript_not_found`: the session is real, its file is not. */
+  sessionId?: string;
+  easySessionVersion?: number;
+};
+
+type HistorySourceResolution = { source: ResolvedHistorySource } | HistorySourceFailure;
 
 export type ChatHistoryPageParams = {
   sessionKey: string;
@@ -90,16 +98,6 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     return { error: "session_not_found", message: `No session for ${sessionKey}` };
   }
 
-  const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
-    fs.existsSync(candidate),
-  );
-  if (!filePath) {
-    return {
-      error: "transcript_not_found",
-      message: "Could not locate transcript file.",
-    };
-  }
-
   const rawEasySessionVersion = (entry as { easySessionVersion?: unknown } | undefined)?.easySessionVersion;
   const easySessionVersion =
     typeof rawEasySessionVersion === "number" &&
@@ -107,6 +105,20 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     rawEasySessionVersion > 0
       ? rawEasySessionVersion
       : undefined;
+
+  const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile).find((candidate) =>
+    fs.existsSync(candidate),
+  );
+  if (!filePath) {
+    // The session is real; its transcript is not written yet. Carry the id so
+    // the caller can answer an empty page for it rather than a refusal.
+    return {
+      error: "transcript_not_found",
+      message: "Could not locate transcript file.",
+      sessionId,
+      ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
+    };
+  }
 
   return {
     source: {
@@ -125,10 +137,44 @@ function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistory
   );
 }
 
-function sourceErrorShape(resolution: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>): ErrorShape {
+function sourceErrorShape(resolution: HistorySourceFailure): ErrorShape {
   return errorShape(ErrorCodes.INVALID_REQUEST, resolution.message, {
     details: { reason: resolution.error },
   });
+}
+
+/**
+ * The page of a session that exists and has written nothing.
+ *
+ * A transcript file does not appear until the first assistant reply lands, so
+ * every freshly created chat spends its opening moments with a session row and
+ * no file (`engram/concepts/problems/new-chat-transcript-deferral.md`). Reading
+ * one used to answer `INVALID_REQUEST: Could not locate transcript file.` --
+ * four of them in the v0.3.193 shakedown, plus the `sessions.messages.open`
+ * calls that read through this same function -- for the ordinary act of opening
+ * a new chat.
+ *
+ * The HTTP reader already answers this as an empty page
+ * (`sessions-history-http.ts`), so the refusal was two readers of one fact
+ * disagreeing rather than a contract. The revision comes from the one owner
+ * both readers share: the indexer compares the two for equality, and two
+ * spellings of "no transcript" made every such session re-read forever (#522).
+ */
+function emptyHistoryPage(sessionKey: string, resolution: HistorySourceFailure & { sessionId: string }) {
+  return {
+    sessionKey,
+    sessionId: resolution.sessionId,
+    messages: [],
+    hasMore: false,
+    oldestSeq: null,
+    totalCount: 0,
+    latestSeq: 0,
+    lineage: null,
+    throughSeq: 0,
+    rev: missingHistoryRev(resolution.sessionId),
+    resetRequired: false,
+    ...(resolution.easySessionVersion !== undefined ? { easySessionVersion: resolution.easySessionVersion } : {}),
+  } satisfies ChatHistoryPagePayload;
 }
 
 /** Read one stable bounded page without yielding the runtime event loop. */
@@ -145,7 +191,7 @@ export function readChatHistoryPage({
   aroundTs,
   turnRange,
 }: ChatHistoryPageParams): ChatHistoryPageReadResult {
-  let lastResolutionError: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }> | undefined;
+  let lastResolutionError: HistorySourceFailure | undefined;
   let sourceChangedDuringRead = false;
 
   for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
@@ -239,6 +285,12 @@ export function readChatHistoryPage({
   }
 
   if (!sourceChangedDuringRead && lastResolutionError) {
+    if (lastResolutionError.error === "transcript_not_found" && lastResolutionError.sessionId) {
+      return {
+        ok: true,
+        payload: emptyHistoryPage(sessionKey, { ...lastResolutionError, sessionId: lastResolutionError.sessionId }),
+      };
+    }
     return { ok: false, error: sourceErrorShape(lastResolutionError) };
   }
 
