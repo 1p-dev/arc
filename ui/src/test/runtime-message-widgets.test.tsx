@@ -4,8 +4,9 @@ import type { ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ActivityGroup } from "@/components/assistant-ui/thread/activity";
+import { ProgressLog } from "@/components/assistant-ui/thread/ProgressLog";
 import { expandedStore } from "@/components/assistant-ui/thread/disclosure";
+import { buildProgressEntries } from "@/lib/progress-entries";
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
@@ -285,55 +286,65 @@ describe("internal runtime message widgets", () => {
     expect(screen.queryByRole("button", { name: "Open task" })).not.toBeInTheDocument();
   });
 
-  it("shows tools_load as a standard activity detail instead of raw JSON", () => {
-    render(
-      <ActivityGroup
-        isActive={false}
-        parts={[{
-          type: "tool-call",
-          toolCallId: "tool-load-task-link",
-          toolName: "tools_load",
-          args: { tools: ["task_link_session"] },
-          result: TOOLS_LOAD_RESULT,
-          isRunning: false,
-          isError: false,
-        }]}
-      />,
+  it("shows tools_load in the progress log as a standard activity detail instead of raw JSON", () => {
+    const entries = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "tool-load-task-link",
+        toolName: "tools_load",
+        args: { tools: ["task_link_session"] },
+        result: TOOLS_LOAD_RESULT,
+        isError: false,
+      }],
+      { isRunning: false },
     );
-
-    fireEvent.click(screen.getByRole("button", { name: /Load Tools/i }));
+    render(<ProgressLog entries={entries} open id="log-tools-load" />);
+    // The call expands into "Loading tool" (from its args) and "Loaded tool"
+    // (from its result); the last of them carries the call's detail.
+    expect(screen.getByText("Loading tool · Link session to task")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Loaded tool · Link session to task/ }));
 
     expect(screen.getByText("Tools loaded")).toBeInTheDocument();
-    expect(screen.getByText(/task_link_session/)).toBeInTheDocument();
+    expect(screen.getAllByText(/task_link_session/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
   });
 
-  it("shows an oversized result marker inside its tool panel", () => {
-    render(
-      <ActivityGroup
-        isActive={false}
-        parts={[{
-          type: "tool-call",
-          toolCallId: "load-large-skill",
-          toolName: "skills_load",
-          args: { names: ["large-skill"] },
-          result: {
-            type: "tool-result-omission",
-            reason: "oversized",
-            bytes: 172_460,
-          },
-          isRunning: false,
-          isError: false,
-        }]}
-      />,
+  it("shows a thought as the thinking itself, quoted, in italics, with its markdown", () => {
+    const entries = buildProgressEntries(
+      [{ type: "reasoning", text: "**Planning** the boundary searches first." }],
+      { isRunning: false },
     );
+    render(<ProgressLog entries={entries} open id="log-thought" />);
 
-    const activityToggle = screen.getByRole("button", {
-      name: /Load Skill.*1 result not displayed/i,
-    });
-    fireEvent.click(activityToggle);
+    const thought = screen.getByTestId("progress-thought");
+    expect(thought).toHaveClass("italic");
+    expect(thought.textContent).toBe("\u201cPlanning the boundary searches first.\u201d");
+    expect(thought.querySelector("strong")).toHaveTextContent("Planning");
+    expect(screen.queryByText("Thought")).not.toBeInTheDocument();
+  });
 
+  it("shows an oversized result marker inside its tool panel", () => {
+    const entries = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "load-large-skill",
+        toolName: "skills_load",
+        args: { names: ["large-skill"] },
+        result: {
+          type: "tool-result-omission",
+          reason: "oversized",
+          bytes: 172_460,
+        },
+        isError: false,
+      }],
+      { isRunning: false },
+    );
+    render(<ProgressLog entries={entries} open id="log-large-skill" />);
+
+    const row = screen.getByRole("button", { name: /Using skill · Large skill/ });
+    expect(row).toHaveTextContent("result not displayed");
+    fireEvent.click(row);
     expect(screen.getByRole("note")).toHaveTextContent("Large result not displayed");
     expect(screen.getByRole("note")).toHaveTextContent("168.4 KB");
     expect(screen.getByRole("note")).toHaveTextContent("still stored in the session transcript");

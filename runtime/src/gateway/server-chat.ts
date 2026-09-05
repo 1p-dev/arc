@@ -102,6 +102,60 @@ function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessag
   return messages;
 }
 
+/**
+ * What a `tools_load` actually attached, kept on the live tool frame at every
+ * verbosity. Ordinary results are stripped below full verbosity, and the
+ * chat's progress line wants the real tool names the moment the call returns,
+ * not after the durable row lands. Same shape the UI's tools-loaded card reads.
+ */
+function readToolsLoadedSummary(data: Record<string, unknown>): { loaded: string[]; toolsets: string[] } | null {
+  const toolName = typeof data.name === "string" ? data.name.trim().toLowerCase() : "";
+  if (toolName !== "tools_load") {
+    return null;
+  }
+  for (const source of [data.result, data.partialResult]) {
+    const record = readToolResultRecord(source);
+    if (!record || record.status !== "ok") {
+      continue;
+    }
+    const strings = (value: unknown) =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    return { loaded: strings(record.loaded), toolsets: strings(record.toolsets) };
+  }
+  return null;
+}
+
+/** A tool result as its JSON object, whether it arrived parsed or as text. */
+function readToolResultRecord(source: unknown): Record<string, unknown> | null {
+  if (typeof source === "string") {
+    try {
+      const parsed: unknown = JSON.parse(source);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (source && typeof source === "object" && !Array.isArray(source)) {
+    const record = source as Record<string, unknown>;
+    // Pi wraps a tool's JSON as a text content block.
+    const content = record.content;
+    if (Array.isArray(content) && record.status === undefined) {
+      const text = content.find(
+        (block): block is { type: "text"; text: string } =>
+          Boolean(block) &&
+          typeof block === "object" &&
+          (block as { type?: unknown }).type === "text" &&
+          typeof (block as { text?: unknown }).text === "string",
+      );
+      return text ? readToolResultRecord(text.text) : null;
+    }
+    return record;
+  }
+  return null;
+}
+
 function resolveSentryAckMaxChars(): number {
   try {
     const cfg = loadConfig();
@@ -886,11 +940,16 @@ export function createAgentEventHandler({
     const isToolEvent = evt.stream === "tool";
     const toolVerbose = isToolEvent ? resolveToolVerboseLevel(evt.runId, sessionKey) : "off";
     const teamChatMessages = isToolEvent ? readTeamChatToolMessages(evt.data) : [];
+    const toolsLoaded = isToolEvent ? readToolsLoadedSummary(evt.data) : null;
     const toolAgentPayload =
-      isToolEvent && teamChatMessages.length > 0
+      isToolEvent && (teamChatMessages.length > 0 || toolsLoaded)
         ? {
             ...agentPayload,
-            data: { ...agentPayload.data, teamChatMessages },
+            data: {
+              ...agentPayload.data,
+              ...(teamChatMessages.length > 0 ? { teamChatMessages } : {}),
+              ...(toolsLoaded ? { toolsLoaded } : {}),
+            },
           }
         : agentPayload;
     // Build tool payload: strip result/partialResult unless verbose=full

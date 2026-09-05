@@ -1,0 +1,320 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildProgressEntries,
+  isAnswerStreaming,
+  latestReasoningLine,
+  progressLogEntries,
+  splitProgressNotes,
+  toolEntryLabel,
+} from "./progress-entries";
+import { humaniseName } from "./tool-names";
+
+describe("splitProgressNotes", () => {
+  it("leaves text without the marker untouched", () => {
+    expect(splitProgressNotes("Plain answer.\n\nSecond paragraph.")).toEqual({
+      text: "Plain answer.\n\nSecond paragraph.",
+      notes: [],
+      trailingNote: null,
+    });
+  });
+
+  it("lifts complete note lines out of the prose in order", () => {
+    const split = splitProgressNotes(
+      "[*] Checking your calendar\nHere is what I found.\n[*] Comparing flights\n\nThe cheapest is Tuesday.\n",
+    );
+    expect(split.notes).toEqual(["Checking your calendar", "Comparing flights"]);
+    expect(split.text).toBe("Here is what I found.\n\nThe cheapest is Tuesday.");
+    expect(split.trailingNote).toBeNull();
+  });
+
+  it("reports a note on the last line separately, because it may still be arriving", () => {
+    const split = splitProgressNotes("[*] Done.\n[*] Finding places to st");
+    expect(split.notes).toEqual(["Done."]);
+    expect(split.trailingNote).toBe("Finding places to st");
+    expect(split.text).toBe("");
+  });
+
+  it("treats a bare marker on the last line as an empty trailing note", () => {
+    expect(splitProgressNotes("[*]").trailingNote).toBe("");
+    expect(splitProgressNotes("[*] ").trailingNote).toBe("");
+  });
+
+  it("treats the marker's first characters, still streaming, as a note and never prose", () => {
+    expect(splitProgressNotes("[")).toEqual({ text: "", notes: [], trailingNote: "" });
+    expect(splitProgressNotes("[*")).toEqual({ text: "", notes: [], trailingNote: "" });
+    expect(splitProgressNotes("Done.\n[*")).toEqual({ text: "Done.", notes: [], trailingNote: "" });
+    // A bracket with more after it is ordinary text.
+    expect(splitProgressNotes("[link](x)").text).toBe("[link](x)");
+  });
+
+  it("does not create triple blank lines where a note was removed", () => {
+    const split = splitProgressNotes("First.\n\n[*] step\n\nSecond.");
+    expect(split.text).toBe("First.\n\nSecond.");
+  });
+});
+
+describe("buildProgressEntries", () => {
+  it("orders notes, tools and reasoning as the transcript has them", () => {
+    const entries = buildProgressEntries(
+      [
+        { type: "reasoning", text: "The user wants a trip plan. I should check dates first." },
+        { type: "text", text: "[*] Checking your calendar\n" },
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "read",
+          args: { path: "/calendar/october.ics" },
+          result: "ok",
+        },
+        { type: "text", text: "You are free those dates." },
+      ],
+      { isRunning: false },
+    );
+    expect(entries.map((entry) => [entry.kind, entry.label, entry.status])).toEqual([
+      ["thinking", "I should check dates first.", "done"],
+      ["note", "Checking your calendar", "done"],
+      ["tool", "Reading file · october.ics", "done"],
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(["thinking:0", "note:0", "tool:call-1"]);
+  });
+
+  it("marks a running tool and adds nothing transient while it runs", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "call-2", toolName: "web_search", args: { query: "flights Tokyo" } }],
+      { isRunning: true },
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ kind: "tool", status: "running", label: "Searching the web · flights Tokyo" });
+  });
+
+  it("says Thinking while a running message has nothing else to show", () => {
+    const entries = buildProgressEntries([], { isRunning: true });
+    expect(entries).toEqual([
+      { id: "tail:thinking", kind: "thinking", label: "Thinking", status: "running", transient: true },
+    ]);
+    expect(progressLogEntries(entries)).toEqual([]);
+  });
+
+  it("says Thinking after a tool completes while the run continues", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "call-3", toolName: "read", args: { path: "a.md" }, result: "" }],
+      { isRunning: true },
+    );
+    expect(entries.map((entry) => entry.label)).toEqual(["Reading file · a.md", "Thinking"]);
+    expect(entries[0].status).toBe("done");
+  });
+
+  it("says Writing as soon as any prose streams after the steps", () => {
+    const entries = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "call-4", toolName: "read", args: {}, result: "x" },
+        { type: "text", text: "Here is the plan" },
+      ],
+      { isRunning: true },
+    );
+    expect(entries[entries.length - 1]).toMatchObject({ id: "tail:writing", label: "Writing", transient: true });
+    expect(isAnswerStreaming(entries)).toBe(true);
+    // A sentence of narration without the marker is prose too: it is the
+    // model that is taught the marker, not the UI that guesses.
+    const unmarked = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "call-4", toolName: "read", args: {}, result: "x" },
+        { type: "text", text: "Repeating the text–tool–text test again." },
+      ],
+      { isRunning: true },
+    );
+    expect(isAnswerStreaming(unmarked)).toBe(true);
+  });
+
+  it("does not count a partial note, a running tool or the Thinking tail as the answer", () => {
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "text", text: "[*] Comparing fli" }], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "tool-call", toolCallId: "t", toolName: "read" }], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([], { isRunning: true }))).toBe(false);
+    expect(isAnswerStreaming(buildProgressEntries([{ type: "text", text: "Done." }], { isRunning: false }))).toBe(false);
+  });
+
+  it("keeps a trailing note as a partial running entry while streaming", () => {
+    const entries = buildProgressEntries(
+      [{ type: "text", text: "[*] Comparing fli" }],
+      { isRunning: true },
+    );
+    expect(entries).toEqual([
+      { id: "note:0", kind: "note", label: "Comparing fli", status: "running", partial: true },
+    ]);
+  });
+
+  it("says Thinking, not an empty step, while a note's marker has no words yet", () => {
+    for (const text of ["[", "[*", "[*]", "[*] "]) {
+      const entries = buildProgressEntries([{ type: "text", text }], { isRunning: true });
+      expect(entries.map((entry) => entry.label)).toEqual(["Thinking"]);
+    }
+  });
+
+  it("keeps the same note id as the partial line completes", () => {
+    const before = buildProgressEntries([{ type: "text", text: "[*] Comparing fli" }], { isRunning: true });
+    const after = buildProgressEntries(
+      [{ type: "text", text: "[*] Comparing flights\n" }, { type: "tool-call", toolCallId: "c", toolName: "web_search" }],
+      { isRunning: true },
+    );
+    expect(after[0].id).toBe(before[0].id);
+    expect(after[0]).toMatchObject({ label: "Comparing flights", status: "done" });
+    expect(after[0].partial).toBeFalsy();
+  });
+
+  it("settles a trailing note once the run is over, and drops an empty marker", () => {
+    expect(buildProgressEntries([{ type: "text", text: "[*] Last step" }], { isRunning: false })).toEqual([
+      { id: "note:0", kind: "note", label: "Last step", status: "done", partial: false },
+    ]);
+    expect(buildProgressEntries([{ type: "text", text: "[*]" }], { isRunning: false })).toEqual([]);
+  });
+
+  it("marks a failed tool and treats an empty result as complete", () => {
+    const entries = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "f", toolName: "exec", args: { command: "npm test" }, isError: true, result: "boom" },
+        { type: "tool-call", toolCallId: "e", toolName: "exec", args: { command: "true" }, result: "" },
+      ],
+      { isRunning: true },
+    );
+    expect(entries.map((entry) => entry.status)).toEqual(["failed", "done", "running"]);
+  });
+
+  it("numbers a step that reads the same as an earlier one", () => {
+    const image = (id: string) => ({ type: "tool-call", toolCallId: id, toolName: "image_generate", args: {}, result: "ok" });
+    const entries = buildProgressEntries(
+      [image("i1"), { type: "text", text: "[*] Checking\n" }, image("i2"), image("i3"), { type: "text", text: "[*] Checking\n" }],
+      { isRunning: false },
+    );
+    expect(entries.map((entry) => entry.label)).toEqual([
+      "Generating image",
+      "Checking",
+      "Generating image (#2)",
+      "Generating image (#3)",
+      "Checking (#2)",
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:i1", "note:0", "tool:i2", "tool:i3", "note:1"]);
+  });
+
+  it("leaves user prompts and todo cards to the message body", () => {
+    const entries = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "p", toolName: "user_prompt", args: {} },
+        { type: "tool-call", toolCallId: "t", toolName: "todo", args: {}, result: {} },
+      ],
+      { isRunning: false },
+    );
+    expect(entries).toEqual([]);
+  });
+
+  it("expands a skills_load into one step per skill, detail on the last", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "s1", toolName: "skills_load", args: { names: ["easy-workspaces", "nano-loop", "writing-style"] } }],
+      { isRunning: true },
+    );
+    expect(entries.map((entry) => entry.label)).toEqual([
+      "Using skill · Easy workspaces",
+      "Using skill · Nano loop",
+      "Using skill · Writing style",
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:s1:0", "tool:s1:1", "tool:s1:2"]);
+    expect(entries.every((entry) => entry.status === "running" && entry.expandedFrom === "tool:s1")).toBe(true);
+    expect(entries.slice(0, 2).every((entry) => entry.tool === undefined)).toBe(true);
+    expect(entries[2].tool?.toolName).toBe("skills_load");
+  });
+
+  it("keeps a single-item list as one step with the item in the label", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "t1", toolName: "tools_load", args: { toolsets: ["job-admin"] }, result: "" }],
+      { isRunning: false },
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: "tool:t1", label: "Loading tool · Job admin", status: "done" });
+    expect(entries[0].tool?.toolName).toBe("tools_load");
+  });
+
+  it("flags a claw console tool so the log does not repeat its panel", () => {
+    const entries = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "c", toolName: "cli_mirror", args: { command: "claw-stream ..." }, result: "" }],
+      { isRunning: false },
+    );
+    expect(entries[0].tool?.inlineDetail).toBe(true);
+    expect(entries[0].label).toBe("Running claw · claw-stream ...");
+  });
+});
+
+describe("labels", () => {
+  it("puts the one useful argument beside the verb", () => {
+    expect(toolEntryLabel("skills_load", { names: ["my_custom_skill"] })).toBe("Using skill · My custom skill");
+    expect(toolEntryLabel("exec", { command: "pnpm build\n&& echo done" })).toBe("Running command · pnpm build");
+    expect(toolEntryLabel("web_fetch", { url: "https://www.example.com/a/" })).toBe("Fetching page · example.com/a");
+    expect(toolEntryLabel("oc_sessions_history", { limit: 5 })).toBe("Reading session history");
+    expect(toolEntryLabel("workspace_edit_file", { path: "/data/notes/todo.md" })).toBe("Editing file · todo.md");
+    expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create job");
+    expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");
+  });
+
+  it("cleans an identifier into words, for skills people made themselves", () => {
+    expect(humaniseName("easy-workspaces")).toBe("Easy workspaces");
+    expect(humaniseName("my_custom_skill")).toBe("My custom skill");
+    expect(humaniseName("Deal-Desk_v2")).toBe("Deal Desk v2");
+    expect(humaniseName("notes.md")).toBe("Notes");
+  });
+
+  it("reads an unknown tool name as plain words, never Title Case", () => {
+    expect(toolEntryLabel("workspace_cloud_mkdir", {})).toBe("Workspace cloud mkdir");
+    expect(toolEntryLabel("oc_flush_model_caches", {})).toBe("Flush model caches");
+  });
+
+  it("clips a long hint to one line", () => {
+    const label = toolEntryLabel("web_search", { query: "x".repeat(200) });
+    expect(label.length).toBeLessThanOrEqual(100);
+    expect(label.endsWith("…")).toBe(true);
+  });
+
+  it("takes the latest sentence of a reasoning stream as one plain line", () => {
+    expect(latestReasoningLine("**Plan**\n\nFirst I read the file. Then I check the dates")).toBe(
+      "Then I check the dates",
+    );
+    expect(latestReasoningLine("")).toBe("");
+    expect(latestReasoningLine("One thought.")).toBe("One thought.");
+  });
+});
+
+describe("a gateway interruption", () => {
+  const runningTool = {
+    type: "tool-call" as const,
+    toolCallId: "tool-1",
+    toolName: "context_search",
+    args: { query: "status" },
+  };
+
+  it("says Gateway interrupted over whatever the run was showing", () => {
+    const entries = buildProgressEntries([runningTool], { isRunning: true, interrupted: true });
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:tool-1", "tail:interrupted"]);
+    expect(entries[entries.length - 1]).toMatchObject({
+      label: "Gateway interrupted",
+      status: "failed",
+      transient: true,
+    });
+  });
+
+  it("reopens the line when the answer was streaming, and closes it again once the connection is back", () => {
+    const parts = [
+      { ...runningTool, result: { ok: true } },
+      { type: "text" as const, text: "Here is the answer, already on its way." },
+    ];
+    const interrupted = buildProgressEntries(parts, { isRunning: true, interrupted: true });
+    expect(isAnswerStreaming(interrupted)).toBe(false);
+    expect(interrupted[interrupted.length - 1]?.id).toBe("tail:interrupted");
+    const restored = buildProgressEntries(parts, { isRunning: true, interrupted: false });
+    expect(isAnswerStreaming(restored)).toBe(true);
+  });
+
+  it("is nothing once the run is over", () => {
+    const entries = buildProgressEntries([{ ...runningTool, result: { ok: true } }], {
+      isRunning: false,
+      interrupted: true,
+    });
+    expect(entries.map((entry) => entry.id)).toEqual(["tool:tool-1"]);
+  });
+});

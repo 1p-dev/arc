@@ -57,6 +57,26 @@ interface ThreadNavigationGestureForwardingOptions {
 interface ThreadNavigationMessage {
   id: string;
   role: string;
+  content?: unknown;
+}
+
+/**
+ * A user row the runtime injected to carry a run on (the tools-loaded
+ * continuation and its kin, all `[[oc:...]]`-prefixed) is plumbing, not a
+ * new human turn: the reply before it is still the current one.
+ */
+function isRuntimeContinuationRow(message: ThreadNavigationMessage): boolean {
+  if (message.role !== "user") return false;
+  const content = message.content;
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .map((part) => (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string" ? (part as { text: string }).text : ""))
+            .join("")
+        : "";
+  return text.trimStart().startsWith("[[oc:");
 }
 
 interface ThreadEntryNavigationMessage {
@@ -258,14 +278,16 @@ export function scheduleThreadMessageCentering({
 }
 
 /** Returns the latest assistant reply only when no newer user turn supersedes
- * it. Trailing system notices belong to the surrounding turn and are skipped. */
+ * it. Trailing system notices, and the user rows the runtime injects to carry
+ * a run on, belong to the surrounding turn and are skipped. */
 export function findCurrentAssistantReplyId(
   messages: readonly ThreadNavigationMessage[],
 ): string | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message?.role === "user") return null;
-    if (message?.role === "assistant") return message.id;
+    if (!message) continue;
+    if (message.role === "user" && !isRuntimeContinuationRow(message)) return null;
+    if (message.role === "assistant") return message.id;
   }
   return null;
 }

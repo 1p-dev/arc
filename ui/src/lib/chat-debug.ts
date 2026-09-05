@@ -155,6 +155,20 @@ class ChatDebugger {
     return idx === -1 ? [] : this._events.slice(idx);
   }
 
+  /**
+   * A slice of the buffer as JSON lines, for pasting: `copy(__chatDebug.dump(2870, 3080))`
+   * from the console. `match` is a regular expression over label, category and
+   * summary (`"progress|lifecycle|merge"`); the payloads are left out.
+   */
+  dump(fromSeq = 0, toSeq = Number.POSITIVE_INFINITY, match?: string): string {
+    const re = match ? new RegExp(match) : null;
+    return this._events
+      .filter((e) => e.seq >= fromSeq && e.seq <= toSeq)
+      .filter((e) => !re || re.test(e.label) || re.test(e.category) || re.test(e.summary))
+      .map(({ data: _data, ...rest }) => JSON.stringify(rest))
+      .join("\n");
+  }
+
   clear() {
     this._events = [];
     this._seq = 0;

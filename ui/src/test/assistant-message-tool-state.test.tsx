@@ -5,12 +5,14 @@ import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
-import { LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
+import { resetSequencesForTest } from "@/lib/progress-line-motion";
+import { CurrentReplyContext, LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
 const testState = vi.hoisted(() => ({
   message: null as Record<string, unknown> | null,
   threadIsRunning: true,
+  gatewayStatus: "connected",
   listeners: new Set<() => void>(),
   emitMessageChange() {
     for (const listener of this.listeners) listener();
@@ -42,7 +44,11 @@ vi.mock("@assistant-ui/store", () => ({
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
-  useChatComposer: () => ({ agentName: "main" }),
+  useChatComposer: () => ({ agentName: "main", sessionKey: "agent:main:aa:test" }),
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGatewayStatus: () => ({ status: testState.gatewayStatus, error: null }),
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -87,14 +93,25 @@ vi.mock("@/components/chat/TodoCard", async () => {
 });
 
 vi.mock("@/components/assistant-ui/thread/activity", () => ({
-  ActivityGroup: ({ isActive }: { isActive: boolean }) => (
-    <div data-testid="activity-group" data-active={String(isActive)} />
-  ),
+  ClawConsole: () => <div data-testid="claw-console" />,
   UserPromptCardWrapper: () => null,
+  ToolCallDetail: ({ label }: { label?: string }) => <div data-testid="tool-detail">{label}</div>,
+  ReasoningDetail: ({ text }: { text: string }) => <div data-testid="reasoning-detail">{text}</div>,
 }));
 
-vi.mock("@/components/assistant-ui/thread/disclosure", () => ({
-  ArtifactStreamingIndicator: () => null,
+vi.mock("@/components/assistant-ui/thread/disclosure", async () => {
+  const actual = await vi.importActual<typeof import("@/components/assistant-ui/thread/disclosure")>(
+    "@/components/assistant-ui/thread/disclosure",
+  );
+  return { ...actual, ArtifactStreamingIndicator: () => null };
+});
+
+vi.mock("@/contexts/SubagentInlineContext", () => ({
+  useSubagentInline: () => ({ showInline: false }),
+}));
+
+vi.mock("@/components/chat/SubagentInline", () => ({
+  SubagentInlineTranscript: () => null,
 }));
 
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
@@ -112,6 +129,8 @@ vi.mock("@/components/assistant-ui/thread/smart-text", () => ({
 
 function renderRunningToolMessage(result?: unknown) {
   testState.message = {
+    // Distinct per test: the log's open state is remembered by message id.
+    id: `assistant-running-${result === undefined ? "live" : "done"}`,
     content: [{
       type: "tool-call",
       toolCallId: "tool-1",
@@ -132,29 +151,187 @@ function renderRunningToolMessage(result?: unknown) {
   );
 }
 
+function currentProgressLabel(): string | null {
+  const line = screen.queryByTestId("progress-line");
+  return line?.querySelector(".progress-line__words")?.textContent ?? null;
+}
+
 describe("assistant tool activity hand-off", () => {
   beforeEach(() => {
     testState.message = null;
     testState.threadIsRunning = true;
+    resetSequencesForTest();
   });
 
-  it("settles a completed tool and moves progress to the reserved footer", () => {
+  it("says Thinking on the progress line once a tool has completed and the run goes on", () => {
     renderRunningToolMessage({ ok: true });
 
-    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "false");
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Thinking");
+    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
     expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
   });
 
-  it("keeps a genuinely running tool active and the footer loader hidden", () => {
+  it("names a genuinely running tool on the progress line, and the line opens the log", () => {
     renderRunningToolMessage();
 
-    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "true");
-    expect(screen.queryByRole("status", { name: "Thinking" })).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Thinking", hidden: true })).toBeInTheDocument();
-    expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Searching memory · status");
+    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
+    act(() => {
+      screen.getByRole("button", { name: "Show what happened" }).click();
+    });
+    expect(screen.getByRole("region", { name: "What happened" })).toHaveTextContent("Searching memory · status");
+    // With the log open the line is hidden (the log is live and ahead of it)
+    // but keeps its place, ready for when the log closes.
+    expect(screen.getByTestId("progress-line")).toHaveClass("invisible");
+    act(() => {
+      screen.getByRole("button", { name: "Hide what happened" }).click();
+    });
+    expect(screen.getByTestId("progress-line")).not.toHaveClass("invisible");
+  });
+
+  it("closes the progress line the moment the answer starts streaming", () => {
+    testState.message = {
+      id: "assistant-streaming",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+          result: { ok: true },
+        },
+        {
+          type: "text",
+          text: "Here is what I found: the status page lists three open incidents, two of them from this morning, and the third one has been quiet since last week.",
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Here is what I found/)).toBeInTheDocument();
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+    // The footer settles at the same moment: the steps toggle is there,
+    // the actions menu waits for the run to end.
+    expect(screen.getByRole("button", { name: "Show what happened (1 step)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the line on a reply the thread still calls current, even when it is not the last message", () => {
+    testState.message = {
+      id: "assistant-current",
+      content: [{
+        type: "tool-call",
+        toolCallId: "load-1",
+        toolName: "tools_load",
+        args: { tools: ["job_create"] },
+        result: { status: "ok", loaded: ["job_create"], toolsets: [] },
+      }],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      // A runtime continuation row sits after it, so it is not last and has
+      // no running status of its own.
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <CurrentReplyContext.Provider value="assistant-current">
+          <AssistantMessage />
+        </CurrentReplyContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("progress-line")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /what happened \(/i })).not.toBeInTheDocument();
+  });
+
+  it("settles into a footer toggle that opens the log of what happened", () => {
+    testState.threadIsRunning = false;
+    testState.message = {
+      id: "assistant-settled",
+      content: [
+        { type: "text", text: "[*] Checking memory\nHere is the answer." },
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+          result: { ok: true },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    // The note is a step, not prose.
+    expect(screen.getByText("Here is the answer.")).toBeInTheDocument();
+    expect(screen.queryByText(/\[\*\]/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show what happened (2 steps)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // The toggle reads after the time, before the model and usage (operator,
+    // 2026-09-04); the actions menu closes the row.
+    const actions = screen.getByRole("button", { name: "Message actions" });
+    expect(toggle.parentElement).toBe(actions.parentElement);
+    expect(toggle.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => {
+      toggle.click();
+    });
+    expect(screen.getByRole("button", { name: "Hide what happened (2 steps)" })).toHaveAttribute("aria-expanded", "true");
+    const log = screen.getByRole("region", { name: "What happened" });
+    expect(log).toHaveTextContent("Checking memory");
+    expect(screen.getByRole("button", { name: /Searching memory · status/ })).toBeInTheDocument();
+
+    // The panel's own header closes it too.
+    act(() => {
+      screen.getByRole("button", { name: "Hide what happened" }).click();
+    });
+    expect(screen.getByRole("button", { name: "Show what happened (2 steps)" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("still shows a card for a reply made only of steps", () => {
+    testState.threadIsRunning = false;
+    testState.message = {
+      id: "assistant-steps-only",
+      content: [{
+        type: "tool-call",
+        toolCallId: "load-1",
+        toolName: "tools_load",
+        args: { tools: ["job_create"] },
+        result: { status: "ok", loaded: ["job_create"], toolsets: [] },
+      }],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("button", { name: "Show what happened (2 steps)" })).toBeInTheDocument();
   });
 
   it("keeps voice transcript and activity nodes mounted when the player is inserted", () => {
@@ -182,7 +359,7 @@ describe("assistant tool activity hand-off", () => {
     );
 
     const transcript = screen.getByText(spokenText);
-    const activity = screen.getByTestId("activity-group");
+    const line = screen.getByTestId("progress-line");
 
     act(() => {
       testState.message = {
@@ -206,7 +383,7 @@ describe("assistant tool activity hand-off", () => {
     });
 
     expect(screen.getByText(spokenText)).toBe(transcript);
-    expect(screen.getByTestId("activity-group")).toBe(activity);
+    expect(screen.getByTestId("progress-line")).toBe(line);
   });
 
   it("places the mobile sender identity above the message body", () => {
@@ -340,5 +517,37 @@ describe("assistant tool activity hand-off", () => {
 
     expect(screen.queryByTestId("todo-card")).not.toBeInTheDocument();
     expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
+  });
+});
+
+describe("a gateway interruption mid-run", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("says Gateway interrupted on the line while the socket is down", () => {
+    testState.gatewayStatus = "reconnecting";
+    renderRunningToolMessage();
+
+    expect(currentProgressLabel()).toBe("Gateway interrupted");
+    const words = screen.getByTestId("progress-line").querySelector(".progress-line__words");
+    expect(words).toHaveClass("text-destructive");
+    // Never a step of the record: the log has only what the run did.
+    act(() => {
+      screen.getByRole("button", { name: "Show what happened" }).click();
+    });
+    expect(screen.getByRole("region", { name: "What happened" })).not.toHaveTextContent("Gateway interrupted");
+  });
+
+  it("shows nothing of the sort once the reply has settled", () => {
+    testState.gatewayStatus = "reconnecting";
+    testState.threadIsRunning = false;
+    renderRunningToolMessage({ ok: true });
+
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gateway interrupted")).not.toBeInTheDocument();
   });
 });

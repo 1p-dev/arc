@@ -1255,6 +1255,49 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
+  it("keeps what a tools_load attached on the stripped tool frame", () => {
+    const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
+      resolveSessionKeyForRun: () => "session-1",
+    });
+
+    registerAgentRunContext("run-tools-load", { sessionKey: "session-1", verboseLevel: "off" });
+    toolEventRecipients.add("run-tools-load", "conn-1");
+
+    handler({
+      runId: "run-tools-load",
+      seq: 1,
+      stream: "tool",
+      ts: Date.now(),
+      data: {
+        phase: "result",
+        name: "tools_load",
+        toolCallId: "t5",
+        result: {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "ok",
+                loaded: ["job_create", "job_list"],
+                toolsets: ["job-admin"],
+                message: "Now available: ...",
+              }),
+            },
+          ],
+        },
+      },
+    });
+
+    expect(broadcastToConnIds).toHaveBeenCalledTimes(1);
+    const payload = broadcastToConnIds.mock.calls[0]?.[1] as { data?: Record<string, unknown> };
+    expect(payload.data?.result).toBeUndefined();
+    expect(payload.data?.toolsLoaded).toEqual({
+      loaded: ["job_create", "job_list"],
+      toolsets: ["job-admin"],
+    });
+    resetAgentRunContextForTest();
+  });
+
   it("keeps tool output when verbose is full", () => {
     const { broadcastToConnIds, toolEventRecipients, handler } = createHarness({
       resolveSessionKeyForRun: () => "session-1",

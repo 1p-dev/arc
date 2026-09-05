@@ -9,6 +9,9 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+
+/** Where the panel's filter text is kept between reloads. */
+const FILTER_STORAGE_KEY = "chatDebug.filter";
 import { chatDebug, type DebugEvent } from "@/lib/chat-debug";
 
 const PANEL_HEIGHT = 280;
@@ -66,7 +69,23 @@ export function ChatDebugPanel() {
   const [visible, setVisible] = useState(chatDebug.enabled);
   const [collapsed, setCollapsed] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [filter, setFilter] = useState("");
+  // The filter is remembered across reloads: a debugging session usually
+  // watches one family of events, and retyping it on every reload got old.
+  const [filter, setFilter] = useState(() => {
+    try {
+      return localStorage.getItem(FILTER_STORAGE_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  useEffect(() => {
+    try {
+      if (filter) localStorage.setItem(FILTER_STORAGE_KEY, filter);
+      else localStorage.removeItem(FILTER_STORAGE_KEY);
+    } catch {
+      /* storage unavailable: the filter lives for this page only */
+    }
+  }, [filter]);
   const [panelHeight, setPanelHeight] = useState(PANEL_HEIGHT);
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoScrollRef = useRef(true);

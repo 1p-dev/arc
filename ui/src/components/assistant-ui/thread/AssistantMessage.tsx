@@ -1,9 +1,12 @@
-// Assistant message rendering: splits content into text / activity / media /
-// tool-call segments and renders each, with thinking + artifact indicators.
+// Assistant message rendering: splits content into text / media / card
+// segments and renders each; the steps the agent took (notes, tools,
+// reasoning) leave the flow and show on the progress line while the reply
+// runs, then behind the progress log in the footer once it settles.
 
-import { Fragment, memo, useContext, useMemo, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useId, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
   TeamChatMessageCard,
@@ -13,15 +16,32 @@ import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
 import { TodoCard } from "@/components/chat/TodoCard";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useGatewayStatus } from "@/gateway/hooks";
+import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
-import { ArtifactStreamingContext, CompactLayoutContext, LatestTodoCallContext } from "./contexts";
-import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
+import {
+  buildProgressEntries,
+  isAnswerStreaming,
+  isConsoleTool,
+  progressLogEntries,
+  splitProgressNotes,
+  type ProgressEntry,
+} from "@/lib/progress-entries";
+import {
+  ArtifactStreamingContext,
+  CompactLayoutContext,
+  CurrentReplyContext,
+  LatestTodoCallContext,
+} from "./contexts";
+import { ClawConsole, UserPromptCardWrapper } from "./activity";
+import { useStableToggle } from "./disclosure";
 import {
   extractAudioParts,
   extractFileParts,
@@ -33,33 +53,66 @@ import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, User
 import { SmartText } from "./smart-text";
 import { isA2AControlMessage } from "./a2a-control";
 import { ArtifactStreamingIndicator } from "./disclosure";
-import { EasyLoader } from "@/components/EasyLoader";
+import { PROGRESS_DISSOLVE_MS } from "@/lib/progress-line-motion";
+import { ProgressLine } from "./ProgressLine";
+import { ProgressLog, ProgressLogToggle } from "./ProgressLog";
 import {
   AssistantMessageFooterMetadata,
   type AssistantMessageUsage,
   type AssistantMessageUsageAccounting,
 } from "./AssistantMessageFooterMetadata";
 
+type Segment =
+  | { kind: "text"; key: string; text: string }
+  | { kind: "media"; key: string; parts: UserContentPart[] }
+  | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
+  | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+  | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
+  | { kind: "team-reply"; key: string; sessionKey: string; reply: string }
+  | { kind: "subagent"; key: string; sessionKey: string; agentId?: string; isRunning: boolean };
+
+/**
+ * The spawned helper's `sessionKey` + `agentId`, from the spawn call's args
+ * (the canonical key passed in by the parent) or, failing that, from the
+ * `childSessionKey` in its JSON result.
+ */
+function readSpawnedSubagent(
+  args: Record<string, unknown>,
+  result: unknown,
+): { sessionKey: string; agentId?: string } | null {
+  let sessionKey = typeof args.sessionKey === "string" ? args.sessionKey : undefined;
+  const agentId = typeof args.agentId === "string" ? args.agentId : undefined;
+  if (!sessionKey && result) {
+    try {
+      const parsed =
+        typeof result === "string" ? JSON.parse(result) : (result as { childSessionKey?: string });
+      if (parsed && typeof parsed.childSessionKey === "string") sessionKey = parsed.childSessionKey;
+    } catch {
+      /* ignore */
+    }
+  }
+  return sessionKey ? { sessionKey, agentId } : null;
+}
+
 function useMessageSegments(message: MessageState) {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
-  // Only the genuinely-last message may be considered "running", and only
-  // while the thread itself is running. assistant-ui's message auto-status can
-  // occasionally lag behind the thread state after a missed/late lifecycle
-  // edge; without this guard the ribbons stop but the last assistant bubble can
-  // keep showing the thinking indicator forever.
-  const isRunning = threadIsRunning && message.status?.type === "running" && message.isLast === true;
+  const currentReplyId = useContext(CurrentReplyContext);
+  // The reply the thread is producing is "running": the current reply as the
+  // thread identifies it (the latest assistant message not superseded by a
+  // human turn, which holds across the runtime's own injected rows), or,
+  // where the thread does not say, the genuinely-last message with
+  // assistant-ui's running status. Only while the thread itself is running:
+  // its auto-status can lag a missed lifecycle edge, and without this guard
+  // the last bubble could keep its progress line forever.
+  const isCurrentReply =
+    currentReplyId !== null
+      ? message.id === currentReplyId
+      : message.status?.type === "running" && message.isLast === true;
+  const isRunning = threadIsRunning && isCurrentReply;
   const content = Array.isArray(message.content) ? message.content : [];
-
-  type Segment =
-    | { kind: "text"; key: string; text: string }
-    | { kind: "activity"; key: string; parts: ActivityPart[] }
-    | { kind: "media"; key: string; parts: UserContentPart[] }
-    | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
-    | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
   let proseTextIndex = 0;
-  let activityIndex = 0;
   let mediaIndex = 0;
   let todoIndex = 0;
   let promptIndex = 0;
@@ -67,21 +120,25 @@ function useMessageSegments(message: MessageState) {
 
   for (const part of content) {
     if (part.type === "text" && part.text.length > 0) {
-      const audioSource = audioSayResultSource(part.text);
+      // Progress notes ("[*] Checking your calendar") are steps, not prose:
+      // they show on the progress line and in the log, never in the answer.
+      const text = splitProgressNotes(part.text).text;
+      if (!text) continue;
+      const audioSource = audioSayResultSource(text);
       if (audioSource) {
         const occurrence = audioSourceOccurrences.get(audioSource) ?? 0;
         audioSourceOccurrences.set(audioSource, occurrence + 1);
         segments.push({
           kind: "text",
           key: `audio-say:${audioSource}:${occurrence}`,
-          text: part.text,
+          text,
         });
       } else {
         // Key prose independently from generated player markup. The live
         // overlay can present text before a tool while the durable transcript
         // later presents tool, player, then the same text. A visual-position
         // key remounts that text on every hand-off; its prose ordinal does not.
-        segments.push({ kind: "text", key: `text:${proseTextIndex}`, text: part.text });
+        segments.push({ kind: "text", key: `text:${proseTextIndex}`, text });
         proseTextIndex += 1;
       }
     } else if (
@@ -121,47 +178,51 @@ function useMessageSegments(message: MessageState) {
       });
       todoIndex += 1;
     } else if (part.type === "tool-call") {
-      const actPart: ActivityPart = {
-        type: "tool-call",
-        toolName: part.toolName,
-        toolCallId: part.toolCallId,
-        args: part.args as Record<string, unknown> | undefined,
-        result: part.result,
-        isError: part.isError,
-        isRunning: part.result === undefined && !part.isError && isRunning,
-      };
-      const last = segments[segments.length - 1];
-      if (last?.kind === "activity") {
-        last.parts.push(actPart);
-      } else {
+      const args = (part.args ?? {}) as Record<string, unknown>;
+      const toolRunning = part.result === undefined && !part.isError && isRunning;
+      const key = part.toolCallId ?? `tool:${segments.length}`;
+      // claw / cli_mirror runs keep their always-open carbon console in the
+      // body, where the operator can watch it, rather than behind the log.
+      if (isConsoleTool(part.toolName, args)) {
         segments.push({
-          kind: "activity",
-          key: `activity:${activityIndex}`,
-          parts: [actPart],
+          kind: "console",
+          key: `console:${key}`,
+          command:
+            (typeof args.command === "string" ? args.command : "") ||
+            (typeof args.tailFile === "string" ? args.tailFile : ""),
+          result: part.result,
+          isRunning: toolRunning,
         });
-        activityIndex += 1;
       }
-    } else if (part.type === "reasoning" && part.text) {
-      const actPart: ActivityPart = {
-        type: "reasoning",
-        text: part.text,
-        isRunning: part.status?.type === "running",
-      };
-      const last = segments[segments.length - 1];
-      if (last?.kind === "activity") {
-        last.parts.push(actPart);
-      } else {
+      if (part.toolName === "oc_sessions_spawn") {
+        const spawned = readSpawnedSubagent(args, part.result);
+        if (spawned) {
+          segments.push({
+            kind: "subagent",
+            key: `subagent:${key}`,
+            sessionKey: spawned.sessionKey,
+            agentId: spawned.agentId,
+            isRunning: toolRunning,
+          });
+        }
+      }
+      // Teammate replies that came back inside sessions_send tool results
+      // exist ONLY in that JSON -- surface each as a team-chat message so the
+      // operator sees the reply even when the agent never quotes it (e.g. the
+      // relay turn died in a runtime restart).
+      const reply = extractTeammateReplyFromToolResult(part.toolName, part.result);
+      if (reply) {
         segments.push({
-          kind: "activity",
-          key: `activity:${activityIndex}`,
-          parts: [actPart],
+          kind: "team-reply",
+          key: `team-reply:${key}`,
+          sessionKey: reply.sessionKey,
+          reply: reply.reply,
         });
-        activityIndex += 1;
       }
     }
   }
 
-  return { segments, isRunning: !!isRunning };
+  return { segments, isRunning: !!isRunning, threadIsRunning, content };
 }
 
 const MODEL_DIRECTIVE_ACK_RE = /^Model (set to|reset to default)\s.+\.\s*$/;
@@ -174,12 +235,25 @@ function audioSayResultSource(text: string): string | null {
   return match?.[1] ?? match?.[2] ?? match?.[3] ?? "pending";
 }
 
+/** True while `flag` is true and for `ms` after it falls, so an exit can play. */
+function useLinger(flag: boolean, ms: number): boolean {
+  const [lingering, setLingering] = useState(flag);
+  if (flag && !lingering) setLingering(true);
+  useEffect(() => {
+    if (flag) return;
+    const timer = setTimeout(() => setLingering(false), ms);
+    return () => clearTimeout(timer);
+  }, [flag, ms]);
+  return flag || lingering;
+}
+
 export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const squeezed = useContext(CompactLayoutContext);
   const latestTodoCallKey = useContext(LatestTodoCallContext);
-  const { segments, isRunning } = useMessageSegments(message);
+  const { showInline: showSubagentsInline } = useSubagentInline();
+  const { segments, isRunning, threadIsRunning, content } = useMessageSegments(message);
   const [confirmedEmptyTodoCallKey, setConfirmedEmptyTodoCallKey] = useState<string | null>(null);
   const visibleSegments = latestTodoCallKey
     ? segments.filter(
@@ -192,6 +266,42 @@ export const AssistantMessage = memo(function AssistantMessage() {
         (segment) =>
           segment.kind !== "todo" || segment.renderKey !== confirmedEmptyTodoCallKey,
       );
+
+  // The steps behind this reply, in order: what the progress line shows while
+  // it runs and what the progress log opens to afterwards. One derivation
+  // from the same parts, so the two never disagree.
+  // A gateway restart or a dropped socket mid-run: the line says "Gateway
+  // interrupted" until the connection is back, and the chat's own reconnect
+  // repair decides whether the run is still going (operator ruling).
+  const { status: gatewayStatus } = useGatewayStatus();
+  const interrupted = isRunning && gatewayStatus !== "connected";
+  const progressEntries = useMemo<ProgressEntry[]>(
+    () => buildProgressEntries(content, { isRunning, interrupted }),
+    [content, isRunning, interrupted],
+  );
+  const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
+  const logId = useId();
+  const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
+  // No more progress once the answer has started: the line blurs away the
+  // moment the reply's own text is streaming, whatever it still had queued.
+  // If the agent then resumes with more calls (a multi-step answer), the
+  // line starts again from that point with a fresh queue. Operator rulings.
+  const lineActive = isRunning && !isAnswerStreaming(progressEntries);
+  // This card is being replaced while the run goes on (the streamed overlay
+  // giving way to durable rows, a tools-load continuation): its line leaves
+  // at once and the next card's line continues the same sequence.
+  const handingOff = threadIsRunning && !isRunning;
+  // Otherwise keep the line mounted long enough after it closes to blur away.
+  const lineMounted = useLinger(lineActive, handingOff ? 0 : PROGRESS_DISSOLVE_MS);
+  // Debug trail: which input decides whether this card carries the line.
+  const answerStreaming = isAnswerStreaming(progressEntries);
+  const lastEntry = progressEntries[progressEntries.length - 1];
+  const lastEntryTrace = lastEntry ? `${lastEntry.id}/${lastEntry.status}` : "none";
+  useEffect(() => {
+    if (!chatDebug.enabled) return;
+    chatDebug.log("state", "progress:card", undefined,
+      `id=${message.id} last=${message.isLast === true} thread=${threadIsRunning} running=${isRunning} line=${lineActive} writing=${answerStreaming} tail=${lastEntryTrace} parts=${content.length} gateway=${gatewayStatus}`);
+  }, [message.id, message.isLast, threadIsRunning, isRunning, lineActive, answerStreaming, lastEntryTrace, content.length, gatewayStatus]);
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or
@@ -210,7 +320,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // block included. Same hooks-safe deferred bail as isModelDirectiveAck.
   const isA2AControl = isA2AControlMessage(message.content);
 
-  const { agentName } = useChatComposer();
+  const { agentName, sessionKey } = useChatComposer();
   const agents = useAgentList();
   const senderAgent = useMemo(() => {
     const aid = (message.metadata?.custom as Record<string, unknown> | undefined)?.agentId as string | undefined
@@ -245,7 +355,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     </button>
   );
-  const hasAnyContent = visibleSegments.length > 0;
+  // A reply made only of steps (a tools_load, say) still has a card: its
+  // footer holds the log.
+  const hasAnyContent = visibleSegments.length > 0 || logEntries.length > 0;
 
   const isLast = message.isLast;
   // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
@@ -268,18 +380,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
     | undefined;
   const failedAttempt = customMeta?.failedAttempt as { reason?: "error" | "aborted" } | undefined;
 
-  const lastSegment = visibleSegments[visibleSegments.length - 1];
-  const lastActivityHasRunningPart =
-    lastSegment?.kind === "activity" && lastSegment.parts.some((part) => part.isRunning);
-
-  // The activity ribbon, compaction widget, and artifact card each animate
-  // their own running state. Once the last activity finishes, move progress
-  // into the already-reserved footer slot while the model continues. Opacity
-  // only: the footer box must never change height.
-  const showFooterEqualizer =
-    isRunning && !showArtifactIndicator &&
-    (lastSegment?.kind !== "activity" || !lastActivityHasRunningPart);
-
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck || isA2AControl) return null;
   if (teamChat && teamChatText) {
@@ -301,35 +401,20 @@ export const AssistantMessage = memo(function AssistantMessage() {
     if (seg.kind === "text") {
       return <SmartText text={seg.text} />;
     }
-    if (seg.kind === "activity") {
-      const anyRunning = seg.parts.some((p) => p.isRunning);
-      // Teammate replies that came back inside sessions_send tool
-      // results exist ONLY in that JSON -- surface each as a
-      // team-chat message under the pills so the operator sees the
-      // reply even when the agent never quotes it (e.g. the relay
-      // turn died in a runtime restart).
-      const teammateReplies = seg.parts.flatMap((p) => {
-        if (p.type !== "tool-call") return [];
-        const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
-        return parsed ? [parsed] : [];
-      });
+    if (seg.kind === "console") {
+      return <ClawConsole command={seg.command} result={seg.result} isRunning={seg.isRunning} />;
+    }
+    if (seg.kind === "team-reply") {
+      return <TeamChatMessageCard embedded sourceSessionKey={seg.sessionKey} text={seg.reply} />;
+    }
+    if (seg.kind === "subagent") {
+      if (!showSubagentsInline) return null;
       return (
-        <Fragment>
-          <ActivityGroup
-            parts={seg.parts}
-            isActive={anyRunning}
-            model={msgModel}
-            usage={msgUsage}
-          />
-          {teammateReplies.map((r, j) => (
-            <TeamChatMessageCard
-              key={`${seg.key}-reply-${j}`}
-              embedded
-              sourceSessionKey={r.sessionKey}
-              text={r.reply}
-            />
-          ))}
-        </Fragment>
+        <SubagentInlineTranscript
+          sessionKey={seg.sessionKey}
+          agentId={seg.agentId}
+          isRunning={seg.isRunning || isRunning}
+        />
       );
     }
     if (seg.kind === "user-prompt") {
@@ -387,6 +472,13 @@ export const AssistantMessage = memo(function AssistantMessage() {
     return null;
   };
 
+  const showLog = logEntries.length > 0;
+  // The footer settles the moment the line closes: when the answer starts
+  // streaming, the time and the steps toggle are already known, and the
+  // model and usage join them when the final row lands. The actions menu
+  // waits for the run to end.
+  const footerSettled = !lineActive;
+
   return (
     <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
@@ -399,7 +491,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       <MessagePrimitive.Root className="group group/message-copy relative flex-1 min-w-0">
         {!isRunning && (
           <MessageCopyButton
-            text={extractMessageText(message.content)}
+            text={splitProgressNotes(extractMessageText(message.content)).text}
             className="absolute right-0 top-[10px] z-10 bg-transparent shadow-none"
           />
         )}
@@ -473,47 +565,71 @@ export const AssistantMessage = memo(function AssistantMessage() {
         </div>
         {/* Footer slot -- a fixed-height box reserved from the moment the
             bubble mounts, holding everything that comes and goes at the end
-            of a message: the thinking equalizer while this message is the
-            running tail, the time+model+usage row once it settles. The two are
-            absolute layers that cross-fade INSIDE the box; nothing here may
-            add or remove height, because the thread is bottom-pinned and any
-            footer resize bounces the whole chat above it. */}
+            of a message: the progress line while this message is the running
+            tail, the log toggle + time + model + usage row once it settles.
+            The two are absolute layers that cross-fade INSIDE the box over
+            150 ms (operator ruling); nothing here may add or remove height,
+            because the thread is bottom-pinned and any footer resize bounces
+            the whole chat above it. */}
         <div className="relative h-[30px] -mt-2 mb-1">
           <span
-            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-200 ${
-              isRunning ? "opacity-0 pointer-events-none" : "opacity-100"
+            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
+              footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           >
-            {/* Children unmount while running: hiding them with opacity alone
-                would leave invisible but keyboard-focusable buttons in the tab
-                order (the axe aria-hidden-focus violation). */}
-            {!isRunning && (
-              <>
+            {/* Children unmount while the line runs: hiding them with opacity
+                alone would leave invisible but keyboard-focusable buttons in
+                the tab order (the axe aria-hidden-focus violation). */}
+            {footerSettled && (
+              <Fragment>
                 <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
                   <MessageTime date={message.createdAt} />
+                  {showLog && (
+                    <ProgressLogToggle
+                      count={logEntries.length}
+                      open={logOpen}
+                      onToggle={toggleLog}
+                      controlsId={logId}
+                    />
+                  )}
                   <AssistantMessageFooterMetadata
                     model={msgModel}
                     provider={msgProvider}
                     usage={msgUsage}
                     usageAccounting={msgUsageAccounting}
                   />
-                  <MessageOverflowMenu />
+                  {!isRunning && <MessageOverflowMenu />}
                 </span>
-              </>
+              </Fragment>
             )}
           </span>
           <span
-            aria-hidden={!showFooterEqualizer}
-            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-200 ${
-              showFooterEqualizer ? "opacity-100" : "opacity-0"
+            aria-hidden={!lineActive}
+            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-150 ${
+              lineActive ? "opacity-100" : "opacity-0"
             }`}
           >
-            {/* Mounted only while this message runs: an opacity-hidden
-                EasyLoader keeps its infinite bar animations compositing, and
-                every settled message in the thread would pay that forever. */}
-            {isRunning && <EasyLoader size={18} className="easy-loader--thick" label="Thinking" />}
+            {/* Mounted only while this message runs (plus the blur-away): the
+                spinner is an infinite animation, and every settled message in
+                the thread would otherwise pay for it forever. */}
+            {lineMounted && (
+              <ProgressLine
+                entries={progressEntries}
+                active={lineActive}
+                sequenceKey={sessionKey}
+                handoff={handingOff}
+                onOpenLog={showLog ? toggleLog : undefined}
+                hidden={logOpen}
+              />
+            )}
           </span>
         </div>
+        {/* The log opens from the settled footer, or from a click on the
+            running line, in which case it grows as the steps land. It stays
+            mounted so opening and closing both slide. */}
+        {showLog && (
+          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
+        )}
       </MessagePrimitive.Root>
     </div>
   );

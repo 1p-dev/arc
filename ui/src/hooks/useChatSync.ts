@@ -85,6 +85,9 @@ interface AgentEventPayload {
     /** Validated descriptors retained by the runtime when ordinary tool
      *  result details are hidden at non-full verbosity. */
     teamChatMessages?: unknown[];
+    /** What a `tools_load` attached, retained the same way, so the progress
+     *  line can name each tool as soon as the call returns. */
+    toolsLoaded?: { loaded?: string[]; toolsets?: string[] };
     /** Lifecycle `error` frames: attempt-level failover error while the
      *  runtime's model-fallback loop retries under the same runId -- not the
      *  run's outcome. */
@@ -1798,15 +1801,24 @@ interface PushedTranscriptMessage {
 }
 
 /**
- * Build an in-progress assistant message from streaming state.
+ * Build an in-progress assistant message from streaming state. The text is
+ * the current API message's (the runtime starts a fresh buffer after each
+ * tool call; earlier messages reach the card as durable rows), so it goes
+ * first and the run's tools follow it.
  */
 function buildStreamingMessage(
   text: string,
   tools: ActiveTool[],
   createdAt = new Date(),
+  reasoning = "",
 ): RawChatMessage {
   const blocks: ChatContentBlock[] = [];
 
+  // Reasoning streams ahead of the answer, so it leads the overlay the way a
+  // durable thinking block leads its assistant row.
+  if (reasoning) {
+    blocks.push({ type: "thinking", thinking: reasoning });
+  }
   if (text) {
     blocks.push({ type: "text", text });
   }
@@ -2689,8 +2701,11 @@ export function useChatSync(
   const streamTextRef = useRef("");           // Full target text from runtime
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
+  // The model's reasoning so far, from the runtime's `thinking` stream (sent
+  // only when the session's reasoning level is "stream").
+  const streamReasoningRef = useRef("");
   const liveToolFramesRef = useRef<Set<string>>(new Set());
-  const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0 });
+  const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 });
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const cancelledRunIdsRef = useRef<Set<string>>(new Set());
@@ -2823,7 +2838,8 @@ export function useChatSync(
     streamTextRef.current = "";
     displayedTextRef.current = "";
     streamToolsRef.current = [];
-    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+    streamReasoningRef.current = "";
+    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 };
   }, []);
 
   const acknowledgePendingSendsFromMessages = useCallback((
@@ -4478,12 +4494,20 @@ export function useChatSync(
 
     const toolCount = streamToolsRef.current.length;
     const toolsDone = streamToolsRef.current.filter((t) => t.done).length;
-    if (!forceUpdate && effectiveText === last.text && toolCount === last.toolCount && toolsDone === last.toolsDone) {
+    const reasoningLen = streamReasoningRef.current.length;
+    if (
+      !forceUpdate &&
+      effectiveText === last.text &&
+      toolCount === last.toolCount &&
+      toolsDone === last.toolsDone &&
+      reasoningLen === last.reasoningLen
+    ) {
       return; // identical output -- skip re-render
     }
     last.text = effectiveText;
     last.toolCount = toolCount;
     last.toolsDone = toolsDone;
+    last.reasoningLen = reasoningLen;
 
     // One visual reply must keep one arrival timestamp. Tool start/result
     // events rebuild the overlay, but treating each rebuild as newly created
@@ -4494,6 +4518,7 @@ export function useChatSync(
         effectiveText,
         streamToolsRef.current,
         previous?.createdAt,
+        streamReasoningRef.current,
       ),
     );
   }, []);
@@ -4558,7 +4583,15 @@ export function useChatSync(
           `${name} [${toolCallId.slice(-6)}] synthesized (start missed)`);
       }
       tool.done = true;
-      tool.result = result ?? tool.result;
+      // Below full verbosity the runtime strips the result but keeps what a
+      // tools_load attached; stand that in so the line and the log can name
+      // the tools now rather than after the durable row.
+      const toolsLoaded = payload.data.toolsLoaded;
+      const standIn =
+        result === undefined && toolsLoaded
+          ? { status: "ok", loaded: toolsLoaded.loaded ?? [], toolsets: toolsLoaded.toolsets ?? [] }
+          : undefined;
+      tool.result = result ?? standIn ?? tool.result;
       tool.isError = Boolean(payload.data.isError);
       chatDebug.log("state", "tool-done", { sessionKey, runId: payload.runId },
         `${name} [${toolCallId.slice(-6)}] isError=${tool.isError}`);
@@ -4693,6 +4726,14 @@ export function useChatSync(
         startAnimation();
       }
 
+      // The runtime streams reasoning as its own lane; the overlay carries it
+      // as a thinking block so the progress line can say what the model is
+      // thinking about and the log can open to it.
+      if (p.stream === "thinking" && typeof p.data?.text === "string" && p.data.text) {
+        streamReasoningRef.current = p.data.text;
+        emitStreamingMsg(displayedTextRef.current);
+      }
+
       if (p.stream === "tool") ingestLiveToolEvent(p);
 
       if (p.stream === "lifecycle") {
@@ -4755,7 +4796,7 @@ export function useChatSync(
           displayedTextRef.current = streamTextRef.current;
           // On run end, reset the monotonic guard so the final transformed
           // text is authoritative (artifact blocks are fully stripped).
-          lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+          lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0, reasoningLen: 0 };
           emitStreamingMsg(displayedTextRef.current, true);
 
           // Terminal failures are durable typed transcript entries written by
@@ -6691,9 +6732,15 @@ export function useChatSync(
       .join("");
     const streamToolUseBlocks = streamBlocks.filter((b) => b.type === "tool_use");
     const streamToolResultBlocks = streamBlocks.filter((b) => b.type === "tool_result");
+    // Streamed reasoning is content too: before the first token of the answer
+    // it is the only thing the progress line has to say.
+    const streamThinking = streamBlocks
+      .filter((b) => b.type === "thinking" && b.thinking)
+      .map((b) => b.thinking)
+      .join("");
 
-    // If the overlay is empty (no text, no tools), skip it entirely
-    if (!streamText && streamToolUseBlocks.length === 0) {
+    // If the overlay is empty (no text, no tools, no reasoning), skip it entirely
+    if (!streamText && streamToolUseBlocks.length === 0 && !streamThinking) {
       chatDebug.log("state", "merge:empty-overlay", undefined,
         `server=${timelineServer.length} (overlay empty)`);
       return timelineServer;
@@ -6743,6 +6790,7 @@ export function useChatSync(
       // Collect text from ALL server assistant messages (merged later by
       // convertToThreadMessages) to properly dedup the overlay.
       let allAssistantText = "";
+      let allAssistantThinking = "";
       const allToolCallIds = new Set<string>();
       const allToolResultIds = new Set<string>();
       for (const msg of timelineServer) {
@@ -6758,6 +6806,9 @@ export function useChatSync(
           if (msg.role === "assistant" && b.type === "text" && b.text) {
             allAssistantText += b.text;
           }
+          if (msg.role === "assistant" && b.type === "thinking" && b.thinking) {
+            allAssistantThinking += b.thinking;
+          }
           if ((b.type === "tool_use" || b.type === "toolCall") && b.id) {
             allToolCallIds.add(b.id);
           }
@@ -6771,13 +6822,15 @@ export function useChatSync(
       // Keep the completed live result until the result row itself is present;
       // seeing only the call does not mean the whole overlay is contained.
       const textContained = !streamText || (allAssistantText && allAssistantText.includes(streamText));
+      const thinkingContained =
+        !streamThinking || (allAssistantThinking && allAssistantThinking.includes(streamThinking));
       const toolCallsContained = streamToolUseBlocks.every(
         (b) => b.id && allToolCallIds.has(b.id),
       );
       const toolResultsContained = streamToolResultBlocks.every(
         (b) => b.tool_use_id && allToolResultIds.has(b.tool_use_id),
       );
-      if (textContained && toolCallsContained && toolResultsContained) {
+      if (textContained && thinkingContained && toolCallsContained && toolResultsContained) {
         chatDebug.log("state", "merge:dedup", undefined,
           `server=${timelineServer.length} (overlay fully contained)`);
         return timelineServer;
@@ -6796,6 +6849,9 @@ export function useChatSync(
         }
         if (block.type === "text") {
           if (block.text && allAssistantText && allAssistantText.includes(block.text)) continue;
+        }
+        if (block.type === "thinking") {
+          if (block.thinking && allAssistantThinking && allAssistantThinking.includes(block.thinking)) continue;
         }
         newBlocks.push(block);
       }

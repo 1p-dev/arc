@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
+import { chatDebug } from "@/lib/chat-debug";
 import { useAuiState } from "@assistant-ui/store";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react";
@@ -25,7 +26,9 @@ import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompacti
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
-import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
+  CurrentReplyContext,
+} from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
@@ -622,6 +625,19 @@ const Thread = ({
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
+  const threadTailTrace = useAuiState((s) =>
+    chatDebug.enabled
+      ? s.thread.messages
+          .slice(-3)
+          .map((m) => `${m.role}:${m.id}${m.role === "user" ? `(${JSON.stringify(m.content.map((p) => (p.type === "text" ? p.text.slice(0, 24) : p.type)).join("|"))})` : ""}`)
+          .join(" ")
+      : "",
+  );
+  useEffect(() => {
+    if (!chatDebug.enabled) return;
+    chatDebug.log("state", "progress:reply", undefined,
+      `current=${latestAssistantMessageId} tail=[${threadTailTrace}]`);
+  }, [latestAssistantMessageId, threadTailTrace]);
   const latestTodoCallKey = useAuiState((s) =>
     findLatestTodoCallRenderKey(s.thread.messages),
   );
@@ -1113,6 +1129,7 @@ const Thread = ({
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
+    <CurrentReplyContext.Provider value={latestAssistantMessageId}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
@@ -1354,6 +1371,7 @@ const Thread = ({
     </ThreadPrimitive.Root>
     </NowProvider>
     </HiddenSystemNoticesContext.Provider>
+    </CurrentReplyContext.Provider>
     </LatestTodoCallContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
