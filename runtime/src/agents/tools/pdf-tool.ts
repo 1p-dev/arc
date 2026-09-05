@@ -272,6 +272,9 @@ export function createPdfTool(options?: {
   workspaceDir?: string;
   sandbox?: PdfSandboxConfig;
   fsPolicy?: ToolFsPolicy;
+  /** The session whose generated media this tool must be able to read back. */
+  sessionKey?: string;
+  agentId?: string;
 }): AnyAgentTool | null {
   const agentDir = options?.agentDir?.trim();
   if (!agentDir) {
@@ -300,6 +303,10 @@ export function createPdfTool(options?: {
 
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
+    sessionKey: options?.sessionKey,
+    agentId: options?.agentId,
+    config: options?.config,
+    sandboxed: Boolean(options?.sandbox),
   });
 
   const description =

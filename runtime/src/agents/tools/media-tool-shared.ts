@@ -4,6 +4,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
+import { resolveGeneratedMediaDir } from "../../sessions/generated-media-destination.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
@@ -62,13 +63,66 @@ function applyAgentDefaultModelConfig(
   };
 }
 
+/**
+ * Where the session's generated media lands, from the resolver that puts it
+ * there.
+ *
+ * A session that belongs to a project works in that PROJECT'S workspace, not
+ * the agent's own (#598/#615), and `image_generate` stages a generated file
+ * through `resolveGeneratedMediaDestination`, which honours that. The media
+ * tools built their accepted roots from the tool's `workspaceDir` -- the AGENT
+ * workspace -- plus the default local roots, and a project workspace lives
+ * under the config home, so it was in neither. Under a workspace-only fs policy
+ * the accepted roots are the agent workspace alone. One tool therefore wrote
+ * where the other would not read, and the v0.3.193 shakedown got
+ * `local_media_path_not_allowed` for `image_generate`'s own absolute path (N7).
+ *
+ * Acceptance now comes from the same resolver as the write, with the same
+ * arguments, so the two cannot drift. It widens nothing on its own: with no
+ * project workspace the resolver falls straight back to `runtimeWorkspaceDir`,
+ * which is already a root.
+ *
+ * Two cases add nothing. No session key means no project to resolve and no
+ * business guessing one. A sandboxed run works in a COPY of the workspace and
+ * `image_generate` deliberately does not stage into the real one there, so
+ * acceptance follows the writer and stays with the copy.
+ */
+function resolveSessionGeneratedMediaRoot(
+  workspaceDirRaw: string | undefined,
+  options?: { sessionKey?: string; agentId?: string; config?: EasyConfig; sandboxed?: boolean },
+): string | undefined {
+  const sessionKey = options?.sessionKey?.trim();
+  if (!sessionKey || options?.sandboxed) {
+    return undefined;
+  }
+  try {
+    return resolveGeneratedMediaDir({
+      sessionKey,
+      agentId: options?.agentId,
+      runtimeWorkspaceDir: workspaceDirRaw,
+      config: options?.config,
+    })?.workspaceDir;
+  } catch {
+    // Resolving a destination must never cost the tool its ordinary roots.
+    return undefined;
+  }
+}
+
 export function resolveMediaToolLocalRoots(
   workspaceDirRaw: string | undefined,
-  options?: { workspaceOnly?: boolean },
+  options?: {
+    workspaceOnly?: boolean;
+    /** The session whose generated media the tools have to agree about. */
+    sessionKey?: string;
+    agentId?: string;
+    config?: EasyConfig;
+    sandboxed?: boolean;
+  },
 ): string[] {
   const workspaceDir = normalizeWorkspaceDir(workspaceDirRaw);
+  const sessionRoot = normalizeWorkspaceDir(resolveSessionGeneratedMediaRoot(workspaceDirRaw, options));
   if (options?.workspaceOnly) {
-    return workspaceDir ? [workspaceDir] : [];
+    return Array.from(new Set([workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))));
   }
   // Make the roots we are about to authorize real, so the guidance built from
   // them names directories that are on this instance (#429). Only the four this
@@ -76,10 +130,9 @@ export function resolveMediaToolLocalRoots(
   // subsystem, and creating someone else's directory is not ours to do.
   ensureMediaLocalRoots();
   const roots = getDefaultLocalRoots();
-  if (!workspaceDir) {
-    return [...roots];
-  }
-  return Array.from(new Set([...roots, workspaceDir]));
+  return Array.from(
+    new Set([...roots, workspaceDir, sessionRoot].filter((entry): entry is string => Boolean(entry))),
+  );
 }
 
 export function createProtectedMediaSourceReadFile(params: {

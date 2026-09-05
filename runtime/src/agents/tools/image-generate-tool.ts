@@ -510,6 +510,10 @@ export function createImageGenerateTool(options?: {
     : cfg;
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
+    sessionKey: options?.sessionKey,
+    agentId: options?.agentId,
+    config: options?.config,
+    sandboxed: Boolean(options?.sandbox),
   });
   const sandboxConfig =
     options?.sandbox && options.sandbox.root.trim()
