@@ -290,9 +290,19 @@ function argsRecord(args: unknown): Record<string, unknown> | undefined {
  */
 export function buildProgressEntries(
   parts: readonly ProgressSourcePart[],
-  options: { isRunning: boolean; interrupted?: boolean },
+  options: {
+    isRunning: boolean;
+    interrupted?: boolean;
+    /**
+     * The message's text is all durable, none of it still arriving: prose at
+     * the tail is then a finished answer, and a run that goes on past it
+     * (yielded commands, a wait the parts cannot show) reads "In progress"
+     * rather than closing the line as if the answer were still being written.
+     */
+    answerComplete?: boolean;
+  },
 ): ProgressEntry[] {
-  const { isRunning, interrupted = false } = options;
+  const { isRunning, interrupted = false, answerComplete = false } = options;
   const entries: ProgressEntry[] = [];
   let noteIndex = 0;
   let thinkingIndex = 0;
@@ -421,10 +431,11 @@ export function buildProgressEntries(
       // without the marker is text, and the model is taught the marker
       // (operator ruling, 2026-09-05: no guessing in the UI).
       const writing = lastKind === "text" && lastProse.trim().length > 0;
+      const inProgress = writing && answerComplete;
       entries.push({
-        id: writing ? PROGRESS_WRITING_ID : PROGRESS_THINKING_ID,
+        id: inProgress ? PROGRESS_IN_PROGRESS_ID : writing ? PROGRESS_WRITING_ID : PROGRESS_THINKING_ID,
         kind: "thinking",
-        label: writing ? "Writing" : "Thinking",
+        label: inProgress ? PROGRESS_IN_PROGRESS_LABEL : writing ? "Writing" : "Thinking",
         status: "running",
         transient: true,
       });
@@ -452,6 +463,12 @@ function numberRepeats(entries: ProgressEntry[]): void {
 export const PROGRESS_WRITING_ID = "tail:writing";
 /** The transient tail shown while the run has nothing more specific to say. */
 export const PROGRESS_THINKING_ID = "tail:thinking";
+/**
+ * The transient tail shown while the run goes on past a finished answer with
+ * nothing the parts can show (operator ruling, 2026-09-05).
+ */
+export const PROGRESS_IN_PROGRESS_ID = "tail:in-progress";
+export const PROGRESS_IN_PROGRESS_LABEL = "In progress";
 /** The transient tail shown while the gateway connection is down mid-run. */
 export const PROGRESS_INTERRUPTED_ID = "tail:interrupted";
 export const PROGRESS_INTERRUPTED_LABEL = "Gateway interrupted";

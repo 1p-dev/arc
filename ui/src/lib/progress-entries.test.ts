@@ -318,3 +318,39 @@ describe("a gateway interruption", () => {
     expect(entries.map((entry) => entry.id)).toEqual(["tool:tool-1"]);
   });
 });
+
+describe("a finished answer under a run that goes on", () => {
+  const doneTool = {
+    type: "tool-call" as const,
+    toolCallId: "tool-1",
+    toolName: "context_search",
+    args: { query: "status" },
+    result: { ok: true },
+  };
+  const answer = { type: "text" as const, text: "Triage complete on 20 of 49 unread." };
+
+  it("says In progress once the answer's text is all durable and the run has not ended", () => {
+    const entries = buildProgressEntries([doneTool, answer], { isRunning: true, answerComplete: true });
+    expect(entries[entries.length - 1]).toMatchObject({
+      id: "tail:in-progress",
+      label: "In progress",
+      transient: true,
+    });
+    expect(isAnswerStreaming(entries)).toBe(false);
+  });
+
+  it("still says Writing while the text is the live overlay's", () => {
+    const entries = buildProgressEntries([doneTool, answer], { isRunning: true, answerComplete: false });
+    expect(entries[entries.length - 1]?.id).toBe("tail:writing");
+    expect(isAnswerStreaming(entries)).toBe(true);
+  });
+
+  it("is nothing once the run is over, and gives way to a running tool", () => {
+    expect(buildProgressEntries([doneTool, answer], { isRunning: false, answerComplete: true }).map((e) => e.id)).toEqual([
+      "tool:tool-1",
+    ]);
+    const running = { ...doneTool, toolCallId: "tool-2", result: undefined };
+    const entries = buildProgressEntries([answer, running], { isRunning: true, answerComplete: true });
+    expect(entries[entries.length - 1]?.id).toBe("tool:tool-2");
+  });
+});

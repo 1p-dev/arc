@@ -3,7 +3,7 @@
 // reasoning) leave the flow and show on the progress line while the reply
 // runs, then behind the progress log in the footer once it settles.
 
-import { Fragment, memo, useContext, useEffect, useId, useMemo, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { chatDebug } from "@/lib/chat-debug";
@@ -27,6 +27,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import {
+  PROGRESS_IN_PROGRESS_ID,
   buildProgressEntries,
   isAnswerStreaming,
   isConsoleTool,
@@ -34,6 +35,7 @@ import {
   splitProgressNotes,
   type ProgressEntry,
 } from "@/lib/progress-entries";
+import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import {
   ArtifactStreamingContext,
   CompactLayoutContext,
@@ -235,6 +237,20 @@ function audioSayResultSource(text: string): string | null {
   return match?.[1] ?? match?.[2] ?? match?.[3] ?? "pending";
 }
 
+/** True once `flag` has held true for `ms` without a break; false the moment it falls. */
+function useHeld(flag: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!flag) {
+      setHeld(false);
+      return;
+    }
+    const timer = setTimeout(() => setHeld(true), ms);
+    return () => clearTimeout(timer);
+  }, [flag, ms]);
+  return flag && held;
+}
+
 /** True while `flag` is true and for `ms` after it falls, so an exit can play. */
 function useLinger(flag: boolean, ms: number): boolean {
   const [lingering, setLingering] = useState(flag);
@@ -275,10 +291,16 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // repair decides whether the run is still going (operator ruling).
   const { status: gatewayStatus } = useGatewayStatus();
   const interrupted = isRunning && gatewayStatus !== "connected";
+  // The card's tail is the live overlay while the answer streams; once the
+  // durable rows hold everything the answer is complete, and a run that goes
+  // on past it reads "In progress".
+  const liveTail = (message.metadata?.custom as { liveTail?: unknown } | undefined)?.liveTail === true;
   const progressEntries = useMemo<ProgressEntry[]>(
-    () => buildProgressEntries(content, { isRunning, interrupted }),
-    [content, isRunning, interrupted],
+    () => buildProgressEntries(content, { isRunning, interrupted, answerComplete: !liveTail }),
+    [content, isRunning, interrupted, liveTail],
   );
+  const answerStreaming = isAnswerStreaming(progressEntries);
+  const lastEntry = progressEntries[progressEntries.length - 1];
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
@@ -286,7 +308,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // moment the reply's own text is streaming, whatever it still had queued.
   // If the agent then resumes with more calls (a multi-step answer), the
   // line starts again from that point with a fresh queue. Operator rulings.
-  const lineActive = isRunning && !isAnswerStreaming(progressEntries);
+  // "In progress" waits a grace: the durable row of a reply's last message
+  // lands a moment before the run's end frame, and that moment must not
+  // flash the line. A line already on show goes straight to it.
+  const inProgressTail = lastEntry?.id === PROGRESS_IN_PROGRESS_ID;
+  const inProgressHeld = useHeld(isRunning && inProgressTail, PROGRESS_IN_PROGRESS_GRACE_MS);
+  const lineWasActiveRef = useRef(false);
+  const lineActive =
+    isRunning && !answerStreaming && (!inProgressTail || inProgressHeld || lineWasActiveRef.current);
+  useEffect(() => {
+    lineWasActiveRef.current = lineActive;
+  });
   // This card is being replaced while the run goes on (the streamed overlay
   // giving way to durable rows, a tools-load continuation): its line leaves
   // at once and the next card's line continues the same sequence.
@@ -294,14 +326,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // Otherwise keep the line mounted long enough after it closes to blur away.
   const lineMounted = useLinger(lineActive, handingOff ? 0 : PROGRESS_DISSOLVE_MS);
   // Debug trail: which input decides whether this card carries the line.
-  const answerStreaming = isAnswerStreaming(progressEntries);
-  const lastEntry = progressEntries[progressEntries.length - 1];
   const lastEntryTrace = lastEntry ? `${lastEntry.id}/${lastEntry.status}` : "none";
   useEffect(() => {
     if (!chatDebug.enabled) return;
     chatDebug.log("state", "progress:card", undefined,
-      `id=${message.id} last=${message.isLast === true} thread=${threadIsRunning} running=${isRunning} line=${lineActive} writing=${answerStreaming} tail=${lastEntryTrace} parts=${content.length} gateway=${gatewayStatus}`);
-  }, [message.id, message.isLast, threadIsRunning, isRunning, lineActive, answerStreaming, lastEntryTrace, content.length, gatewayStatus]);
+      `id=${message.id} last=${message.isLast === true} thread=${threadIsRunning} running=${isRunning} line=${lineActive} writing=${answerStreaming} live=${liveTail} tail=${lastEntryTrace} parts=${content.length} gateway=${gatewayStatus}`);
+  }, [message.id, message.isLast, threadIsRunning, isRunning, lineActive, answerStreaming, liveTail, lastEntryTrace, content.length, gatewayStatus]);
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
   // here but DO NOT return yet -- every hook below must run on every render, or

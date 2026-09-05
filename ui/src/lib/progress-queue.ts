@@ -32,6 +32,13 @@ export const PROGRESS_BACKLOG_HOLD_FACTOR = 0.5;
  */
 export const PROGRESS_QUEUE_LIMIT = 2;
 /**
+ * How long a finished answer must have sat under a run that goes on before
+ * the line comes back saying "In progress": the durable row of a reply's
+ * last message lands a moment before the run's end frame, and that moment
+ * must not flash the line.
+ */
+export const PROGRESS_IN_PROGRESS_GRACE_MS = 1000;
+/**
  * Which entry the line shows next: every step it has not shown yet, in order,
  * each taking its turn (operator ruling: the activity is the point, so a
  * burst of steps plays out even if the line runs behind the run). "Not shown

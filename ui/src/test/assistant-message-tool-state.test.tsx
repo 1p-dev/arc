@@ -3,9 +3,10 @@
 import type { ReactNode } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
+import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import { CurrentReplyContext, LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
@@ -549,5 +550,80 @@ describe("a gateway interruption mid-run", () => {
 
     expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
     expect(screen.queryByText("Gateway interrupted")).not.toBeInTheDocument();
+  });
+});
+
+describe("a finished answer while the run goes on", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function renderAnsweredMessage(liveTail: boolean) {
+    testState.message = {
+      id: `assistant-answered-${liveTail ? "live" : "durable"}`,
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+          result: { ok: true },
+        },
+        { type: "text", text: "Triage complete on 20 of 49 unread. The rest can wait for the morning." },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main", ...(liveTail ? { liveTail: true } : {}) } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+  }
+
+  it("keeps the line closed while the answer is the live overlay's", () => {
+    renderAnsweredMessage(true);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+  });
+
+  it("says In progress after a grace once the answer is durable and the run has not ended", () => {
+    renderAnsweredMessage(false);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_IN_PROGRESS_GRACE_MS - 1);
+    });
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(currentProgressLabel()).toBe("In progress");
+    // Never a step of the record.
+    expect(screen.queryByText("In progress", { selector: "[role=region] *" })).not.toBeInTheDocument();
+  });
+
+  it("never flashes it when the run ends within the grace", () => {
+    renderAnsweredMessage(false);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    testState.threadIsRunning = false;
+    act(() => {
+      // A fresh snapshot, so the store re-renders the card with the run over.
+      testState.message = { ...testState.message };
+      testState.emitMessageChange();
+      vi.advanceTimersByTime(PROGRESS_IN_PROGRESS_GRACE_MS);
+    });
+    expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
   });
 });

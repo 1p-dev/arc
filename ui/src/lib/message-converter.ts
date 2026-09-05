@@ -122,6 +122,13 @@ export type RawChatMessage = {
    */
   failedAttempt?: { reason: "error" | "aborted" };
   /**
+   * The tail of this row is the live streaming overlay, so its last text may
+   * still be arriving. Absent once the durable rows hold everything: the
+   * progress line reads a complete answer under a run that goes on as "In
+   * progress" rather than as the answer still being written.
+   */
+  liveTail?: boolean;
+  /**
    * Transcript sequence number(s) from `__openclaw.seq`.
    * Single value for unmerged messages; multiple when tool-result pairing or
    * consecutive-assistant merging collapses several raw messages into one.
@@ -1682,6 +1689,7 @@ function convertMessage(
   if (msg.usage) custom.usage = msg.usage;
   if (msg.usageAccounting) custom.usageAccounting = msg.usageAccounting;
   if (msg.failedAttempt) custom.failedAttempt = msg.failedAttempt;
+  if (msg.liveTail) custom.liveTail = true;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   addTranscriptMetadata(custom, msg);
   if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
@@ -1788,6 +1796,9 @@ function fingerprint(
       ? "team:legacy:"
       : "";
   const reply = msg.replyToMessage ? "reply:" : "";
+  // The live-tail flag participates so the card re-converts the moment the
+  // durable rows take over from the overlay.
+  const live = msg.liveTail ? "live:" : "";
   // A caller turn first seen without its label re-converts once the stamped row lands.
   const caller = msg.caller ? `caller:${msg.caller.number ?? ""}:` : "";
   const provider = msg.provider ?? "";
@@ -1846,7 +1857,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${caller}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {

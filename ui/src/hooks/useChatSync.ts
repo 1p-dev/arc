@@ -1857,6 +1857,7 @@ function buildStreamingMessage(
     role: "assistant",
     content: blocks,
     createdAt,
+    liveTail: true,
   };
 }
 
@@ -6890,6 +6891,9 @@ export function useChatSync(
         ...last,
         content: [...lastBlocks, ...newBlocks],
         createdAt: streamingMessage.createdAt ?? last.createdAt,
+        // The overlay is this card's tail now; a dedup later drops the flag
+        // with the overlay, and the card reads as durable again.
+        liveTail: true,
       };
 
       chatDebug.log("state", "merge:into-last", undefined,
