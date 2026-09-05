@@ -2,7 +2,14 @@ import net, { type Socket } from "node:net";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultService } from "./runtime.js";
 import { type VaultOpenedUseSession, VaultService } from "./service.js";
-import { type VaultAuthorizationContext, type VaultUseBinding, type VaultUseSession } from "./types.js";
+import {
+  type VaultAuthorizationContext,
+  type VaultPrincipalType,
+  type VaultUseBinding,
+  type VaultUseLimits,
+  type VaultUsePolicy,
+  type VaultUseSession,
+} from "./types.js";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const PROTOCOL_VERSION = 1;
@@ -47,11 +54,175 @@ type BrokerAuthorizationRequest = {
   purpose: string;
 };
 
+/**
+ * ── The broker contract is exact ──────────────────────────────────────────────
+ *
+ * The broker decodes every control frame with `DisallowUnknownFields`
+ * (`services/vault/internal/protocol/frame.go`, `DecodeJSON`), so a field its Go
+ * struct does not name is not spare data it ignores: it refuses the whole frame
+ * and the control channel drops. Serialising an internal object onto that socket
+ * therefore makes every new field a protocol change.
+ *
+ * That is exactly what happened on the 0.3.189 candidate. F13 (cfb77ade7) gave
+ * `VaultUseBinding` a `lastUsedAt` and a `revokedReason` and stamped `lastUsedAt`
+ * on every open and authorization; `register` was dumping the whole binding, so
+ * the second registration of any binding carried a name
+ * `contract.UseBinding` does not have and every scheduled exec using a vault
+ * reference died on `registration_invalid`. No broker in the fleet had changed.
+ *
+ * So each frame is built here from the contract's own field list, and an internal
+ * field added upstream stops at this boundary instead of reaching the socket.
+ * `broker-contract.test.ts` reads the Go source and pins the two shapes together.
+ *
+ * `policy` and `limits` deliberately pass through whole rather than being picked:
+ * they are the authority the broker enforces, so a field added there must fail
+ * the pin loudly rather than be dropped on the wire, which would quietly weaken
+ * enforcement with nothing anywhere to notice.
+ */
+
+/** Mirrors `contract.UseSession` (services/vault/internal/contract/types.go). */
+type BrokerUseSession = {
+  id: string;
+  bindingId: string;
+  itemId: string;
+  itemVersion: number;
+  policyEpoch: number;
+  bindingRevision: number;
+  principalId: string;
+  runtimeIdentity: string;
+  agentId?: string;
+  projectId?: string;
+  consumer: string;
+  purpose: string;
+  createdAt: number;
+  lastUsedAt: number;
+  idleExpiresAt: number;
+  expiresAt: number;
+};
+
+/** Mirrors `contract.UseBinding` (services/vault/internal/contract/types.go). */
+type BrokerUseBinding = {
+  id: string;
+  itemId: string;
+  createdItemVersion: number;
+  policyEpoch: number;
+  revision: number;
+  projectId?: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  consumer: string;
+  purpose: string;
+  policy: VaultUsePolicy;
+  limits: VaultUseLimits;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+  createdAt: number;
+  expiresAt?: number;
+  revokedAt?: number;
+};
+
+/** Mirrors `contract.BrokerSessionRegistration`. */
 type BrokerRegistration = {
-  session: VaultUseSession;
-  binding: VaultUseBinding;
+  session: BrokerUseSession;
+  binding: BrokerUseBinding;
   runtimeUid: number;
 };
+
+/** Mirrors `wire.ControlHello` (services/vault/internal/wire/messages.go). */
+type BrokerControlHello = {
+  role: string;
+  protocolVersion: number;
+};
+
+/** Mirrors `contract.RevokeRequest`. */
+type BrokerRevokeRequest = {
+  scope: "session" | "binding" | "item";
+  id: string;
+};
+
+/** Mirrors `wire.AuthorizationResult`. */
+type BrokerAuthorizationResult = {
+  allowed: boolean;
+  sessionId: string;
+  itemVersion: number;
+  policyEpoch: number;
+  bindingRevision: number;
+  denialCode?: string;
+};
+
+export function toBrokerUseSession(session: VaultUseSession): BrokerUseSession {
+  return {
+    id: session.id,
+    bindingId: session.bindingId,
+    itemId: session.itemId,
+    itemVersion: session.itemVersion,
+    policyEpoch: session.policyEpoch,
+    bindingRevision: session.bindingRevision,
+    principalId: session.principalId,
+    runtimeIdentity: session.runtimeIdentity,
+    agentId: session.agentId,
+    projectId: session.projectId,
+    consumer: session.consumer,
+    purpose: session.purpose,
+    createdAt: session.createdAt,
+    lastUsedAt: session.lastUsedAt,
+    idleExpiresAt: session.idleExpiresAt,
+    expiresAt: session.expiresAt,
+  };
+}
+
+export function toBrokerUseBinding(binding: VaultUseBinding): BrokerUseBinding {
+  return {
+    id: binding.id,
+    itemId: binding.itemId,
+    createdItemVersion: binding.createdItemVersion,
+    policyEpoch: binding.policyEpoch,
+    revision: binding.revision,
+    projectId: binding.projectId,
+    principalType: binding.principalType,
+    principalId: binding.principalId,
+    consumer: binding.consumer,
+    purpose: binding.purpose,
+    policy: binding.policy,
+    limits: binding.limits,
+    idleTimeoutMs: binding.idleTimeoutMs,
+    absoluteTimeoutMs: binding.absoluteTimeoutMs,
+    createdAt: binding.createdAt,
+    expiresAt: binding.expiresAt,
+    revokedAt: binding.revokedAt,
+  };
+}
+
+export function toBrokerRegistration(
+  session: VaultUseSession,
+  binding: VaultUseBinding,
+  uid: number,
+): BrokerRegistration {
+  return {
+    session: toBrokerUseSession(session),
+    binding: toBrokerUseBinding(binding),
+    runtimeUid: uid,
+  };
+}
+
+export function toBrokerControlHello(): BrokerControlHello {
+  return { role: "gateway", protocolVersion: PROTOCOL_VERSION };
+}
+
+export function toBrokerRevokeRequest(scope: BrokerRevokeRequest["scope"], id: string): BrokerRevokeRequest {
+  return { scope, id };
+}
+
+export function toBrokerAuthorizationResult(result: BrokerAuthorizationResult): BrokerAuthorizationResult {
+  return {
+    allowed: result.allowed,
+    sessionId: result.sessionId,
+    itemVersion: result.itemVersion,
+    policyEpoch: result.policyEpoch,
+    bindingRevision: result.bindingRevision,
+    denialCode: result.denialCode,
+  };
+}
 
 type PendingReply = {
   resolve: (value: BrokerAck) => void;
@@ -91,6 +262,29 @@ export type VaultBrokerMaterialProjector = (input: VaultBrokerMaterialProjection
 
 function parseJson<T>(payload: Buffer): T {
   return JSON.parse(payload.toString("utf8")) as T;
+}
+
+/**
+ * A refusal the broker itself sent. `message` is unchanged from what the client
+ * has always thrown; the code rides alongside it so a log line can name the
+ * broker's own reason (`registration_invalid`) rather than only its prose. The
+ * class deliberately does not set `name`, so callers matching on `Error` or on
+ * the message read exactly what they read before.
+ */
+class VaultBrokerRefusal extends Error {
+  readonly code: string | undefined;
+
+  constructor(message: string, code: string | undefined) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function refusalReason(error: unknown): string {
+  if (error instanceof VaultBrokerRefusal && error.code) {
+    return `${error.code}: ${error.message}`;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 function encodeFrame(kind: number, streamId: bigint, payload: Uint8Array): Buffer {
@@ -213,11 +407,7 @@ export class VaultBrokerControlClient {
       throw new Error("Vault broker use requires Linux runtime isolation");
     }
     const uid = runtimeUid(opened.session.runtimeIdentity);
-    const registration: BrokerRegistration = {
-      session: opened.session,
-      binding: opened.binding,
-      runtimeUid: uid,
-    };
+    const registration = toBrokerRegistration(opened.session, opened.binding, uid);
     const registered: RegisteredContext = {
       context: { ...context },
       session: { ...opened.session },
@@ -233,12 +423,16 @@ export class VaultBrokerControlClient {
       );
     } catch (error) {
       this.#registered.delete(opened.session.id);
+      // Never silent again. When the broker refused this frame on the 0.3.189
+      // candidate the only trace anywhere was the broker's own journal on the
+      // box; the gateway logged nothing and the exec simply failed.
+      this.#logger?.error?.(`[vault] easy-vault broker refused the registerSession frame (${refusalReason(error)})`);
       throw error;
     }
   }
 
   async revoke(scope: "session" | "binding" | "item", id: string): Promise<number> {
-    const result = await this.#request(KIND.revokeSession, { scope, id });
+    const result = await this.#request(KIND.revokeSession, toBrokerRevokeRequest(scope, id));
     if (scope === "session") {
       this.#registered.delete(id);
     }
@@ -319,14 +513,7 @@ export class VaultBrokerControlClient {
     socket.on("error", () => socket.destroy());
     socket.on("close", () => this.#onClose(socket));
     try {
-      const hello = await this.#request(
-        KIND.controlHello,
-        {
-          role: "gateway",
-          protocolVersion: PROTOCOL_VERSION,
-        },
-        false,
-      );
+      const hello = await this.#request(KIND.controlHello, toBrokerControlHello(), false);
       if (!hello.ok) {
         throw new Error("Vault broker rejected the control connection");
       }
@@ -411,7 +598,10 @@ export class VaultBrokerControlClient {
       }
       if (frame.kind === KIND.error) {
         const detail = parseJson<BrokerError>(frame.payload);
-        this.#rejectPending(frame.streamId, new Error(detail.message || detail.code || "Vault broker request failed"));
+        this.#rejectPending(
+          frame.streamId,
+          new VaultBrokerRefusal(detail.message || detail.code || "Vault broker request failed", detail.code),
+        );
         return;
       }
       if (frame.kind === KIND.authorizeRequest) {
@@ -466,25 +656,33 @@ export class VaultBrokerControlClient {
         throw new Error("Vault broker authorization material is empty");
       }
       await this.#writeFrames([
-        encodeJsonFrame(KIND.authorizeResult, streamId, {
-          allowed: true,
-          sessionId: authorized.session.id,
-          itemVersion: authorized.session.itemVersion,
-          policyEpoch: authorized.session.policyEpoch,
-          bindingRevision: authorized.session.bindingRevision,
-        }),
+        encodeJsonFrame(
+          KIND.authorizeResult,
+          streamId,
+          toBrokerAuthorizationResult({
+            allowed: true,
+            sessionId: authorized.session.id,
+            itemVersion: authorized.session.itemVersion,
+            policyEpoch: authorized.session.policyEpoch,
+            bindingRevision: authorized.session.bindingRevision,
+          }),
+        ),
         encodeFrame(KIND.secret, streamId, material),
       ]);
     } catch {
       await this.#writeFrames([
-        encodeJsonFrame(KIND.authorizeResult, streamId, {
-          allowed: false,
-          sessionId: request.sessionId,
-          itemVersion: request.itemVersion,
-          policyEpoch: request.policyEpoch,
-          bindingRevision: request.bindingRevision,
-          denialCode: "authorization_denied",
-        }),
+        encodeJsonFrame(
+          KIND.authorizeResult,
+          streamId,
+          toBrokerAuthorizationResult({
+            allowed: false,
+            sessionId: request.sessionId,
+            itemVersion: request.itemVersion,
+            policyEpoch: request.policyEpoch,
+            bindingRevision: request.bindingRevision,
+            denialCode: "authorization_denied",
+          }),
+        ),
       ]).catch(() => undefined);
     } finally {
       capability.fill(0);
