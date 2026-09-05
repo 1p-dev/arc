@@ -471,14 +471,30 @@ export function createExecTool(
               ? "ask"
               : "off";
       const effectiveDefaultMode = elevatedAllowed ? elevatedDefaultMode : "off";
-      const elevatedMode =
-        typeof params.elevated === "boolean"
-          ? params.elevated
-            ? elevatedDefaultMode === "full"
-              ? "full"
-              : "ask"
-            : "off"
-          : effectiveDefaultMode;
+      const elevatedOnTheCall = typeof params.elevated === "boolean";
+      const requestedElevatedMode = elevatedOnTheCall
+        ? params.elevated
+          ? elevatedDefaultMode === "full"
+            ? "full"
+            : "ask"
+          : "off"
+        : effectiveDefaultMode;
+      // A connected command runs under the disjoint secure principal, which
+      // elevation cannot share, so the guard below refuses the two together. An
+      // agent's `defaults.elevated` is not a request, though: left to apply, it
+      // made every vault- or connection-backed command that agent issued
+      // unrunnable, refused with a message about command shape for something the
+      // caller never asked for (0.3.192 shakedown). This is the 2026-07-19
+      // default-host failure again -- a default resolved without regard to the
+      // connected shape -- and it gets the same answer: reconcile the default,
+      // keep the explicit request authoritative.
+      //
+      // Dropping the elevation only ever removes privilege. `security: "full"`
+      // and the approval bypass go with it, the isolated identity is untouched,
+      // and no call changes behaviour that did not already throw here.
+      const elevationDroppedForConnectedCommand =
+        isolatedConnectionRequested && !elevatedOnTheCall && requestedElevatedMode !== "off";
+      const elevatedMode = elevationDroppedForConnectedCommand ? "off" : requestedElevatedMode;
       const elevatedRequested = elevatedMode !== "off";
       if (elevatedRequested) {
         if (!elevatedDefaults?.enabled || !elevatedDefaults.allowed) {
@@ -518,6 +534,13 @@ export function createExecTool(
       }
       if (elevatedRequested) {
         logInfo(`exec: elevated command ${truncateMiddle(params.command, 120)}`);
+      } else if (elevationDroppedForConnectedCommand) {
+        logInfo(
+          `exec: running unelevated under the isolated runtime identity; this agent's default elevation does not apply to a connected command: ${truncateMiddle(
+            params.command,
+            120,
+          )}`,
+        );
       }
       const configuredHost = defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
       let host: ExecHost = requestedHost ?? configuredHost;
@@ -822,8 +845,13 @@ export function createExecTool(
         await vaultReleasePromise;
       };
       if (isolatedConnectionRequested && (sandbox || host !== "gateway" || elevatedRequested)) {
+        // An inherited default is dropped above, so elevation reaching here can
+        // only be an explicit `elevated: true`. Name that, rather than leaving a
+        // refusal about command shape to answer for it.
         throw new Error(
-          "Connected tool use requires an ordinary local gateway command under an isolated runtime identity.",
+          elevatedRequested
+            ? "Connected tool use requires an ordinary local gateway command under an isolated runtime identity. This call passed elevated: true, and a vault- or connection-backed command runs unelevated under that identity. Drop the elevated parameter, or pass elevated: false, and run it again."
+            : "Connected tool use requires an ordinary local gateway command under an isolated runtime identity.",
         );
       }
       if (!sandbox && host === "gateway" && agentId) {
