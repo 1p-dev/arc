@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildGoogleDriveSetupSessionKey,
+  resetGoogleWorkspaceDriveRuntimeForTests,
+  resolveGoogleWorkspaceDriveFs,
+} from "../workspaces/google-workspace-drive.js";
+import {
   clearGatewayConnectionRuntime,
   getGatewayConnectionRuntime,
   initializeGatewayConnectionService,
@@ -98,5 +103,83 @@ describe("gateway connection runtime", () => {
       }),
     ).not.toThrow();
     expect(getGatewayConnectionRuntime()).toBeUndefined();
+  });
+});
+
+/**
+ * The Google Workspace Drive bridge learns its runtime AT BOOT, not on an
+ * operator click.
+ *
+ * The boot-started workspace-sync daemon polls every minute
+ * (`events/workspace-sync.ts`) and reaches `resolveGoogleWorkspaceDriveFs` for
+ * a memory-only rclone command; the first poll lands a minute after boot, long
+ * before anyone opens the Workspaces page. While the Drive candidate store was
+ * fed only by the `workspace.googleDrive.connect` handler, every one of those
+ * passes failed with "Google Workspace Drive runtime is unavailable" for the
+ * whole life of the process -- about 1,400 log lines a day on mai from
+ * 2026-08-30 19:58Z, with a healthy Drive connection sitting behind it.
+ *
+ * The plugin used to register `api.runtime.connections` from `register()`,
+ * which is a late-binding proxy over the connections slot, so a boot-time
+ * registration worked before the slot was filled. This is the runtime's
+ * equivalent: the moment a gateway connection runtime exists, the bridge has
+ * it.
+ */
+describe("the Google Workspace Drive bridge at boot", () => {
+  const DRIVE_REMOTE = {
+    id: "remote-1",
+    remoteName: "gdrive-global-logical",
+    provider: "gdrive" as const,
+    connectionRefId: "vault-item-1",
+    connectionProjectId: "project-a",
+    createdAt: "2026-09-05T00:00:00.000Z",
+  };
+
+  afterEach(() => {
+    clearGatewayConnectionRuntime();
+    resetGoogleWorkspaceDriveRuntimeForTests();
+  });
+
+  it("resolves a credential request made after boot with no connect RPC having run", async () => {
+    const expected = runtime();
+
+    initializeGatewayConnectionService({
+      dependencies: { deliver: vi.fn() as never },
+      createService: () => service(expected),
+    });
+
+    const resolved = await resolveGoogleWorkspaceDriveFs(DRIVE_REMOTE, "Folder A");
+
+    expect(expected.googleWorkspaceDriveCredentials).toHaveBeenCalledWith({
+      connectionId: "vault-item-1",
+      caller: {
+        sessionKey: buildGoogleDriveSetupSessionKey("project-a"),
+        agentId: "main",
+        projectId: "project-a",
+      },
+    });
+    expect(resolved.memoryOnlyConfig).toBe(true);
+    expect(resolved.fs.startsWith(":drive,")).toBe(true);
+    expect(resolved.fs.endsWith(":Folder A")).toBe(true);
+  });
+
+  it("is unavailable when no gateway connection service was initialised (the control)", async () => {
+    await expect(resolveGoogleWorkspaceDriveFs(DRIVE_REMOTE, "Folder A")).rejects.toThrow(
+      "Google Workspace Drive runtime is unavailable",
+    );
+  });
+
+  it("registers nothing when the connection service fails to start", async () => {
+    initializeGatewayConnectionService({
+      dependencies: { deliver: vi.fn() as never },
+      logger: { warn: vi.fn() },
+      createService() {
+        throw new Error("database unavailable");
+      },
+    });
+
+    await expect(resolveGoogleWorkspaceDriveFs(DRIVE_REMOTE, "Folder A")).rejects.toThrow(
+      "Google Workspace Drive runtime is unavailable",
+    );
   });
 });
