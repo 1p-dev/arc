@@ -3687,12 +3687,13 @@ describe("agentCommand", () => {
     });
   });
   describe("telephone turn defaults (routing scope telephony)", () => {
-    // A telephone caller's turn arrives as a queued system turn whose routing
-    // declares the voice surface and the "telephony" scope. Beside the voice
-    // route precedence the browser call gets, the runner applies three defaults
-    // for that scope: the provider's cheapest chat model when no voice route
-    // exists, thinking as low as the model allows, and no rows left behind by a
-    // turn the provider abandoned before any reply (voice/telephony/routing-scope.ts).
+    // A telephone caller's turn arrives as an ordinary turn whose routing
+    // declares the voice surface and the "telephony" scope. Its model and its
+    // thinking come from routing and the chat's settings like any other turn
+    // (operator ruling, 2026-09-05: nothing telephony-specific in the runtime);
+    // a voice-specific route still overrides the chat's sticky model, and the
+    // scope still keys the discard of a turn the provider abandoned before any
+    // reply (voice/telephony/routing-scope.ts).
     afterEach(() => {
       resetModelFallbackFixture();
       resetVoiceRoutingSessionsForTests();
@@ -3710,7 +3711,7 @@ describe("agentCommand", () => {
     };
     const telephony = { routing: { surface: "voice", voiceMode: true, scope: "telephony" } };
 
-    it("runs the provider's cheapest chat model, thinking off, discarding an abandoned turn, when no voice route exists", async () => {
+    it("runs the routed model with the chat's own thinking, discarding an abandoned turn, when no voice route exists", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         const sessionKey = "agent:main:voice:tel-1";
@@ -3719,15 +3720,18 @@ describe("agentCommand", () => {
         mockConfig(home, store, { models: allowed });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
 
+        await agentCommand({ message: "plain chat turn", sessionKey: "agent:main:main" }, runtime);
+        const plain = getLastEmbeddedCall();
         await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-haiku-4-5-20251001");
+        // The default chain's model, not a cheaper pick, and the same thinking a plain turn on it gets.
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
         const call = getLastEmbeddedCall();
-        expect(call?.thinkLevel).toBe("off");
+        expect(call?.thinkLevel).toBe(plain?.thinkLevel);
         expect(call?.discardAbortedTurnWithoutReply).toBe(true);
       });
     });
 
-    it("takes the voice route's model when the operator set one, still thinking off", async () => {
+    it("takes the voice route's model when the operator set one, thinking as a browser voice turn on that route does", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         const sessionKey = "agent:main:voice:tel-2";
@@ -3738,6 +3742,43 @@ describe("agentCommand", () => {
               id: "voice-calls",
               when: [{ provider: "surface", value: "voice" }],
               use: { models: ["anthropic/claude-sonnet-4-6"] },
+            },
+          ],
+          default: { models: ["anthropic/claude-opus-4-5"] },
+        });
+        mockConfig(home, store, { models: allowed });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
+
+        // The control is a browser voice turn on the same route and model: the
+        // phone turn must think exactly as it does, nothing forcing off.
+        await agentCommand(
+          {
+            message: "browser turn",
+            sessionKey: "agent:main:voice:browser-2",
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        const browser = getLastEmbeddedCall();
+        await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        expect(getLastEmbeddedCall()?.thinkLevel).toBe(browser?.thinkLevel);
+        expect(getLastEmbeddedCall()?.thinkLevel).not.toBe("off");
+      });
+    });
+
+    it("takes the level written on the route's entry, which is how an operator turns thinking off on calls", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:tel-3";
+        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        writeRoutingTable({
+          rules: [
+            {
+              id: "phone-calls",
+              when: [{ provider: "scope", value: "telephony" }],
+              use: { models: ["anthropic/claude-sonnet-4-6[off]"] },
             },
           ],
           default: { models: ["anthropic/claude-opus-4-5"] },
