@@ -178,8 +178,9 @@ export function ProgressLine({
       className={cn(
         // w-full: the line sits in a flex row and would otherwise shrink to
         // its spinner, leaving the stage 0px wide and the label clipped.
-        // text-base: the same size as the reply's own text (operator ruling).
-        "progress-line relative flex h-full w-full min-w-0 items-center gap-2 text-base text-muted-foreground",
+        // text-sm: a step smaller than the reply's own text (operator ruling,
+        // 2026-09-05, after a round at the body size).
+        "progress-line relative flex h-full w-full min-w-0 items-center gap-2 text-sm text-muted-foreground",
         onOpenLog && !hidden && "pointer-events-auto",
         hidden && "invisible",
         // Blur in on first appearance, blur out at the end; the steps in
