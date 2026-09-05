@@ -974,7 +974,14 @@ type ToolCallPart = {
   readonly result?: unknown;
   readonly isError?: boolean;
 };
-type ContentPart = TextPart | ImagePart | FilePart | AudioPart | ReasoningPart | ToolCallPart;
+/**
+ * Set on the first part of each further API message merged into one card
+ * (the runtime stores each model turn as its own row; the card shows a reply
+ * as one). The renderer draws a light rule before the next visible content.
+ */
+type MessageStart = { readonly messageStart?: true };
+type ContentPart = (TextPart | ImagePart | FilePart | AudioPart | ReasoningPart | ToolCallPart) &
+  MessageStart;
 
 type AudioSayPresentation = {
   readonly toolCallId: string;
@@ -1332,8 +1339,19 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   // Collect tool-call parts by ID so we can attach results
   const toolCallMap = new Map<string, ToolCallPart>();
   const audioSay = collectAudioSayPresentations(blocks);
+  // A block that starts a further message passes that on to the first part
+  // it produced; a tool call's map entry follows the copy so its result
+  // still attaches.
+  const markStart = (index: number) => {
+    const part = parts[index];
+    if (!part || part.messageStart) return;
+    const marked: ContentPart = { ...part, messageStart: true };
+    parts[index] = marked;
+    if (marked.type === "tool-call") toolCallMap.set(marked.toolCallId, marked);
+  };
 
   for (const block of blocks) {
+    const before = parts.length;
     switch (block.type) {
       case "text": {
         const rawText = block.text ?? "";
@@ -1447,6 +1465,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       default:
         break;
     }
+    if (block.messageStart === true && parts.length > before) markStart(before);
   }
 
   if (audioSay.presentations.length > 0) {
@@ -2402,6 +2421,11 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     const msgBlocks: ChatContentBlock[] =
       typeof msg.content === "string" ? [{ type: "text", text: msg.content }] : [...msg.content];
 
+    // The join is kept: the first block of the row that comes in starts a
+    // further message of the same reply, and the card draws a rule there.
+    if (prevBlocks.length > 0 && msgBlocks.length > 0) {
+      msgBlocks[0] = { ...msgBlocks[0], messageStart: true };
+    }
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],

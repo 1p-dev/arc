@@ -6886,6 +6886,9 @@ export function useChatSync(
           `server=${timelineServer.length} (all overlay blocks already in server)`);
         return timelineServer;
       }
+      // The overlay is a further message of the same reply: the card draws
+      // a rule where it joins, the same place the durable row will join.
+      if (lastBlocks.length > 0) newBlocks[0] = { ...newBlocks[0], messageStart: true };
 
       const merged: RawChatMessage = {
         ...last,

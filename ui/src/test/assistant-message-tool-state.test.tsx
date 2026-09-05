@@ -627,3 +627,57 @@ describe("a finished answer while the run goes on", () => {
     expect(screen.queryByTestId("progress-line")).not.toBeInTheDocument();
   });
 });
+
+describe("a rule between the messages of one reply", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = false;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  function renderParts(parts: Record<string, unknown>[], id: string) {
+    testState.message = {
+      id,
+      content: parts,
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "complete", reason: "stop" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+  }
+
+  const search = (toolCallId: string, extra: Record<string, unknown> = {}) => ({
+    type: "tool-call",
+    toolCallId,
+    toolName: "context_search",
+    args: { query: "status" },
+    result: { ok: true },
+    ...extra,
+  });
+
+  it("draws one light rule before the next visible content of a further message", () => {
+    renderParts(
+      [
+        { type: "text", text: "Hey Frank." },
+        search("tool-1", { messageStart: true }),
+        { type: "text", text: "Here is what I found.", messageStart: true },
+      ],
+      "assistant-two-messages",
+    );
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+  });
+
+  it("draws none for a reply of one message, nor before a message of steps alone", () => {
+    renderParts(
+      [{ type: "text", text: "Hey Frank." }, search("tool-1"), search("tool-2", { messageStart: true })],
+      "assistant-one-message",
+    );
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+});

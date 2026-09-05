@@ -66,6 +66,8 @@ import {
 
 type Segment =
   | { kind: "text"; key: string; text: string }
+  /** A light rule between two messages of the same reply (operator, 2026-09-05). */
+  | { kind: "divider"; key: string }
   | { kind: "media"; key: string; parts: UserContentPart[] }
   | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
   | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
@@ -118,9 +120,23 @@ function useMessageSegments(message: MessageState) {
   let mediaIndex = 0;
   let todoIndex = 0;
   let promptIndex = 0;
+  let dividerIndex = 0;
   const audioSourceOccurrences = new Map<string, number>();
+  // A further message of the same reply is separated from what is already
+  // on screen by a light rule, drawn before its first visible content (a
+  // message of steps alone puts nothing on screen and draws none).
+  let dividerPending = false;
+  const push = (segment: Segment) => {
+    if (dividerPending) {
+      segments.push({ kind: "divider", key: `divider:${dividerIndex}` });
+      dividerIndex += 1;
+      dividerPending = false;
+    }
+    segments.push(segment);
+  };
 
   for (const part of content) {
+    if ((part as { messageStart?: true }).messageStart && segments.length > 0) dividerPending = true;
     if (part.type === "text" && part.text.length > 0) {
       // Progress notes ("[*] Checking your calendar") are steps, not prose:
       // they show on the progress line and in the log, never in the answer.
@@ -130,7 +146,7 @@ function useMessageSegments(message: MessageState) {
       if (audioSource) {
         const occurrence = audioSourceOccurrences.get(audioSource) ?? 0;
         audioSourceOccurrences.set(audioSource, occurrence + 1);
-        segments.push({
+        push({
           kind: "text",
           key: `audio-say:${audioSource}:${occurrence}`,
           text,
@@ -140,7 +156,7 @@ function useMessageSegments(message: MessageState) {
         // overlay can present text before a tool while the durable transcript
         // later presents tool, player, then the same text. A visual-position
         // key remounts that text on every hand-off; its prose ordinal does not.
-        segments.push({ kind: "text", key: `text:${proseTextIndex}`, text });
+        push({ kind: "text", key: `text:${proseTextIndex}`, text });
         proseTextIndex += 1;
       }
     } else if (
@@ -149,10 +165,10 @@ function useMessageSegments(message: MessageState) {
       (part.type === "audio" && typeof part.url === "string")
     ) {
       const last = segments[segments.length - 1];
-      if (last?.kind === "media") {
+      if (last?.kind === "media" && !dividerPending) {
         last.parts.push(part as UserContentPart);
       } else {
-        segments.push({
+        push({
           kind: "media",
           key: `media:${mediaIndex}`,
           parts: [part as UserContentPart],
@@ -161,7 +177,7 @@ function useMessageSegments(message: MessageState) {
       }
     } else if (part.type === "tool-call" && part.toolName === "user_prompt") {
       // user_prompt tool calls get their own segment for inline form rendering
-      segments.push({
+      push({
         kind: "user-prompt",
         key: `user-prompt:${part.toolCallId ?? promptIndex}`,
         toolCallId: part.toolCallId,
@@ -171,7 +187,7 @@ function useMessageSegments(message: MessageState) {
       });
       promptIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "todo") {
-      segments.push({
+      push({
         kind: "todo",
         key: `todo:${part.toolCallId ?? todoIndex}`,
         renderKey: todoCallRenderKey(message.id, part.toolCallId, todoIndex),
@@ -186,7 +202,7 @@ function useMessageSegments(message: MessageState) {
       // claw / cli_mirror runs keep their always-open carbon console in the
       // body, where the operator can watch it, rather than behind the log.
       if (isConsoleTool(part.toolName, args)) {
-        segments.push({
+        push({
           kind: "console",
           key: `console:${key}`,
           command:
@@ -199,7 +215,7 @@ function useMessageSegments(message: MessageState) {
       if (part.toolName === "oc_sessions_spawn") {
         const spawned = readSpawnedSubagent(args, part.result);
         if (spawned) {
-          segments.push({
+          push({
             kind: "subagent",
             key: `subagent:${key}`,
             sessionKey: spawned.sessionKey,
@@ -214,7 +230,7 @@ function useMessageSegments(message: MessageState) {
       // relay turn died in a runtime restart).
       const reply = extractTeammateReplyFromToolResult(part.toolName, part.result);
       if (reply) {
-        segments.push({
+        push({
           kind: "team-reply",
           key: `team-reply:${key}`,
           sessionKey: reply.sessionKey,
@@ -235,6 +251,16 @@ function audioSayResultSource(text: string): string | null {
   if (!AUDIO_SAY_RESULT_TAG_RE.test(text)) return null;
   const match = AUDIO_SOURCE_ATTRIBUTE_RE.exec(text);
   return match?.[1] ?? match?.[2] ?? match?.[3] ?? "pending";
+}
+
+/** A rule only ever sits between two visible things: one left at the end, or
+ *  before another rule, by a segment filtered out after it goes. */
+function withoutDanglingDividers(segments: Segment[]): Segment[] {
+  return segments.filter(
+    (segment, index) =>
+      segment.kind !== "divider" ||
+      (index < segments.length - 1 && segments[index + 1].kind !== "divider"),
+  );
 }
 
 /** True once `flag` has held true for `ms` without a break; false the moment it falls. */
@@ -271,17 +297,19 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const { showInline: showSubagentsInline } = useSubagentInline();
   const { segments, isRunning, threadIsRunning, content } = useMessageSegments(message);
   const [confirmedEmptyTodoCallKey, setConfirmedEmptyTodoCallKey] = useState<string | null>(null);
-  const visibleSegments = latestTodoCallKey
-    ? segments.filter(
-        (segment) =>
-          segment.kind !== "todo" ||
-          (segment.renderKey === latestTodoCallKey &&
-            segment.renderKey !== confirmedEmptyTodoCallKey),
-      )
-    : segments.filter(
-        (segment) =>
-          segment.kind !== "todo" || segment.renderKey !== confirmedEmptyTodoCallKey,
-      );
+  const visibleSegments = withoutDanglingDividers(
+    latestTodoCallKey
+      ? segments.filter(
+          (segment) =>
+            segment.kind !== "todo" ||
+            (segment.renderKey === latestTodoCallKey &&
+              segment.renderKey !== confirmedEmptyTodoCallKey),
+        )
+      : segments.filter(
+          (segment) =>
+            segment.kind !== "todo" || segment.renderKey !== confirmedEmptyTodoCallKey,
+        ),
+  );
 
   // The steps behind this reply, in order: what the progress line shows while
   // it runs and what the progress log opens to afterwards. One derivation
@@ -430,6 +458,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const renderSegment = (seg: (typeof visibleSegments)[number]) => {
     if (seg.kind === "text") {
       return <SmartText text={seg.text} />;
+    }
+    if (seg.kind === "divider") {
+      return <hr className="my-3 border-0 border-t border-border/60" />;
     }
     if (seg.kind === "console") {
       return <ClawConsole command={seg.command} result={seg.result} isRunning={seg.isRunning} />;
