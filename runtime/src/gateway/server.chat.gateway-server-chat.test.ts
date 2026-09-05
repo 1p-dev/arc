@@ -623,9 +623,17 @@ describe("gateway server chat", () => {
       const messages = (historyRes.payload?.messages ?? []) as Array<{
         role?: string;
         content?: unknown;
+        text?: unknown;
       }>;
       expect(messages.map((message) => message.role)).toEqual(["user"]);
-      expect(JSON.stringify(messages)).not.toContain("323");
+      // Scope the search to the turn's own text. Serialising the whole entry
+      // also searched the envelope, which carries a random `__openclaw.id` and
+      // millisecond timestamps -- an id such as "dd132378" contains "323" and
+      // failed this on its own, once in thirty runs under load.
+      const transcriptText = JSON.stringify(
+        messages.map((message) => ({ role: message.role, content: message.content, text: message.text })),
+      );
+      expect(transcriptText).not.toContain("323");
     });
   });
 
