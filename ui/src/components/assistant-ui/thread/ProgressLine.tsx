@@ -14,6 +14,7 @@ import { Loader2 } from "lucide-react";
 import { chatDebug } from "@/lib/chat-debug";
 import { cn } from "@/lib/utils";
 import type { ProgressEntry } from "@/lib/progress-entries";
+import { progressLineWording } from "@/lib/progress-line-wording";
 import {
   PROGRESS_DISSOLVE_MS,
   acquireSequence,
@@ -93,7 +94,8 @@ export function ProgressLine({
     const el = wordsRef.current;
     if (!mounted || !el) return;
     const stage = createDomStage(el, (entry) => {
-      writeLetters(el, entry?.label ?? "");
+      // The line's wording for the step; the log keeps the real name.
+      writeLetters(el, progressLineWording(entry?.label ?? ""));
       el.dataset.entryId = entry?.id ?? "";
       el.dataset.kind = entry?.kind ?? "";
       setShown(entry);

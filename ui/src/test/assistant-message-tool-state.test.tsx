@@ -681,3 +681,42 @@ describe("a rule between the messages of one reply", () => {
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
   });
 });
+
+describe("the line's wording for the old file names", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("reads easy.json on the line while the log keeps openclaw.json", () => {
+    testState.message = {
+      id: "assistant-old-name",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "workspace_read_file",
+          args: { path: "~/.openclaw/openclaw.json" },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(currentProgressLabel()).toBe("Reading file · easy.json");
+    act(() => {
+      screen.getByRole("button", { name: "Show what happened" }).click();
+    });
+    const log = screen.getByRole("region", { name: "What happened" });
+    expect(log).toHaveTextContent("Reading file · openclaw.json");
+    expect(log).not.toHaveTextContent("easy.json");
+  });
+});
