@@ -36,6 +36,7 @@ import {
   resetInterruptedSemanticLints,
 } from "./orchestration-schema.js";
 import { resolveOrchestrationDbPath } from "./orchestration-store-path.js";
+import { runSqliteWrite } from "./write-slot.js";
 
 export { resolveOrchestrationDbPath } from "./orchestration-store-path.js";
 
@@ -315,11 +316,21 @@ export function getOrchestrationDb(): DatabaseSync {
   // default for WAL (FULL is overkill; it doubles fsync cost without a
   // survivability gain for this workload). With one connection per process
   // the historical write convoy is gone, but the pragmas stay: WAL is still
-  // required, and busy_timeout is cheap insurance against any other process
-  // holding this file (the container preflight, an operator's sqlite3).
+  // required, and busy_timeout remains the floor for every writer that cannot
+  // reach `runOrchestrationWrite` -- another process CAN hold this file (the
+  // container preflight, a CLI invocation, a sandboxed runtime principal).
+  //
+  // It is not, however, "cheap insurance", which is what this comment used to
+  // claim. The pragma's wait is a sleep-retry loop on the event-loop thread:
+  // measured, a contended `BEGIN IMMEDIATE` here spends the full five seconds
+  // and blocks the loop for 4856 ms of them before throwing anyway. That is
+  // abnormality N3 of the 0.3.193 shakedown. Any write that can be reached
+  // from an async caller should go through `runOrchestrationWrite`, which
+  // waits for the same lock without stopping the loop; see
+  // `easy-db/write-slot.ts` for the mechanism and the measurements.
   try {
     conn.exec("PRAGMA journal_mode = WAL");
-    conn.exec("PRAGMA busy_timeout = 5000");
+    conn.exec(`PRAGMA busy_timeout = ${ORCHESTRATION_BUSY_TIMEOUT_MS}`);
     conn.exec("PRAGMA synchronous = NORMAL");
   } catch (err) {
     // Pragmas are advisory. If any fail (read-only filesystem, unsupported
@@ -336,6 +347,32 @@ export function getOrchestrationDb(): DatabaseSync {
 
   state.connection = { conn, path: p };
   return conn;
+}
+
+/**
+ * The connection's `busy_timeout`, and so the default budget an asynchronous
+ * writer waits before it gives up: the tolerance for contention is the same
+ * either way, only the blocking differs.
+ */
+export const ORCHESTRATION_BUSY_TIMEOUT_MS = 5_000;
+
+/**
+ * Run a write against the orchestration store without parking the event loop
+ * on a competing writer's lock.
+ *
+ * Use this from any `async` caller. `run` is retried after a busy failure, so
+ * it must take the write lock as its first act -- `BEGIN IMMEDIATE`, or a
+ * single statement -- and must not have written anything by the time it can
+ * fail busy. Synchronous callers keep the pragma's blocking wait; the two
+ * agree on when they give up.
+ */
+export function runOrchestrationWrite<T>(run: () => T, opts?: { budgetMs?: number }): Promise<T> {
+  return runSqliteWrite({
+    db: getOrchestrationDb(),
+    busyTimeoutMs: ORCHESTRATION_BUSY_TIMEOUT_MS,
+    budgetMs: opts?.budgetMs,
+    run,
+  });
 }
 
 export function closeOrchestrationDb(): void {

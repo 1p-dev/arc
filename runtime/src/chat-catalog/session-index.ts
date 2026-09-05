@@ -1,3 +1,4 @@
+import { runEasyDbWrite } from "../easy-db/database.js";
 import { sqlParams } from "../easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
 import {
@@ -820,6 +821,29 @@ export function sessionIndexSetProjectIds(
     throw error;
   }
   return assignments;
+}
+
+/**
+ * The same assignment, waiting out a competing writer on the event loop's
+ * terms rather than inside SQLite's blocking `busy_timeout`.
+ *
+ * `session_index.setProject` is the RPC the 0.3.193 shakedown log attributes
+ * two of its longest event-loop blocks to directly -- 4607 ms and 7454 ms of
+ * response time, each exactly spanning a `[event-loop] blocked` warning, on a
+ * handler that does no work of its own worth milliseconds. The time was spent
+ * in the pragma's sleep-retry loop with the process stopped around it. Every
+ * caller that can `await` should use this; the synchronous export stays for
+ * the ones that cannot.
+ *
+ * Retry-safe: the body takes the write lock with `BEGIN IMMEDIATE` and rolls
+ * both stores back on failure, so an attempt that loses the race has changed
+ * nothing, and the assignment it recomputes is idempotent.
+ */
+export function sessionIndexSetProjectIdsAsync(
+  sessionKeyValues: string[],
+  projectIdValue: string,
+): Promise<SessionProjectAssignment[]> {
+  return runEasyDbWrite(() => sessionIndexSetProjectIds(sessionKeyValues, projectIdValue));
 }
 
 export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {
