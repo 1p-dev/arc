@@ -95,19 +95,14 @@ describe("resolveAttemptThinking", () => {
       level: "high",
       source: "session",
     });
-    expect(resolveAttemptThinking({ ...base, route, session: "high", telephony: "off" })).toMatchObject({
-      level: "off",
-      source: "telephony",
-    });
-    expect(
-      resolveAttemptThinking({ ...base, route, session: "high", telephony: "off", explicit: "low" }),
-    ).toMatchObject({
+    expect(resolveAttemptThinking({ ...base, route, session: "high", explicit: "low" })).toMatchObject({
       level: "low",
       source: "explicit",
     });
-    expect(
-      resolveAttemptThinking({ ...base, route, session: "high", telephony: "off", explicit: "low", once: "medium" }),
-    ).toMatchObject({ level: "medium", source: "once" });
+    expect(resolveAttemptThinking({ ...base, route, session: "high", explicit: "low", once: "medium" })).toMatchObject({
+      level: "medium",
+      source: "once",
+    });
   });
 
   it("clamps to what the model supports and says what was asked for", () => {
@@ -128,7 +123,6 @@ describe("resolveAttemptThinking", () => {
     const rungs = [
       { inputs: { once: "xhigh" as const }, source: "once" },
       { inputs: { explicit: "xhigh" as const }, source: "explicit" },
-      { inputs: { telephony: "xhigh" as const }, source: "telephony" },
       { inputs: { session: "xhigh" as const }, source: "session" },
       { inputs: { route: { source: "rule", thinking: { [KEY]: "xhigh" as const } } }, source: "entry" },
       {

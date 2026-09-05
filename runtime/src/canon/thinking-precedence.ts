@@ -2,7 +2,7 @@
  * Canon fact: the order in which the sources of a turn's thinking level are
  * consulted.
  *
- * Nine sources can name a level for one attempt at one model. Before
+ * Eight sources can name a level for one attempt at one model. Before
  * 2026-09-03 three hand-written ladders disagreed about them: the main runner
  * ignored the per-agent default, the messaging path put it above the per-model
  * default, and the skills documented it below the global one. This module is
@@ -14,9 +14,6 @@
  *
  *   once            a one-off level on the command; never persisted
  *   explicit        the level on the command itself; persists to the session
- *   telephony       the phone turn's forced-off, above the chat's own level so a
- *                   caller never inherits "high" from the chat (O1); the
- *                   telephony lane removes it once a route can carry a level
  *   session         the chat's own level: the composer chip, /think, new-chat
  *                   overrides. Always beats a routing entry (R3)
  *   entry           the level written on the chain entry that names the model
@@ -37,7 +34,6 @@ import type { ThinkLevel } from "../agents/model-selection.js";
 export const THINKING_SOURCES = [
   "once",
   "explicit",
-  "telephony",
   "session",
   "entry",
   "agent-default",
@@ -51,7 +47,6 @@ export type ThinkingSource = (typeof THINKING_SOURCES)[number];
 export type ThinkingPrecedenceInputs = {
   once?: ThinkLevel;
   explicit?: ThinkLevel;
-  telephony?: ThinkLevel;
   session?: ThinkLevel;
   entry?: ThinkLevel;
   agentDefault?: ThinkLevel;
@@ -64,7 +59,6 @@ export type ThinkingPrecedenceInputs = {
 const INPUT_FOR_SOURCE: Record<ThinkingSource, keyof ThinkingPrecedenceInputs> = {
   once: "once",
   explicit: "explicit",
-  telephony: "telephony",
   session: "session",
   entry: "entry",
   "agent-default": "agentDefault",

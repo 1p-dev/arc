@@ -15,8 +15,7 @@
  * the fallback that replaces it may legitimately run at different levels. The
  * lookup is by the attempted model's key, which is what makes the level
  * survive fallback and sticky promotion, and what makes a model that is not in
- * the chain (a `/model` pin, telephony's cheapest-model pick) fall through to
- * the defaults.
+ * the chain (a `/model` pin) fall through to the defaults.
  *
  * This reports and never throws. Whether an explicit level the model cannot
  * express is an error (the interactive CLI) or a clamp with a notice (every
@@ -54,8 +53,6 @@ export type AttemptThinkingParams = {
   explicit?: ThinkLevel;
   /** The chat's own level. */
   session?: ThinkLevel;
-  /** The phone turn's forced level. */
-  telephony?: ThinkLevel;
 };
 
 /**
@@ -63,10 +60,7 @@ export type AttemptThinkingParams = {
  * gathers once per turn and hands to every attempt (the messaging path
  * carries them on its queued run object).
  */
-export type AttemptThinkingInputs = Pick<
-  AttemptThinkingParams,
-  "route" | "agentId" | "once" | "explicit" | "session" | "telephony"
->;
+export type AttemptThinkingInputs = Pick<AttemptThinkingParams, "route" | "agentId" | "once" | "explicit" | "session">;
 
 export type AttemptThinking = {
   /** The level to dispatch, after the clamp. */
@@ -106,7 +100,6 @@ export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptTh
   const chosen = resolveThinkingPrecedence({
     once: params.once,
     explicit: params.explicit,
-    telephony: params.telephony,
     session: params.session,
     entry,
     agentDefault: agentThinkingDefault(params.cfg, params.agentId),

@@ -3692,7 +3692,7 @@ describe("agentCommand", () => {
     // route precedence the browser call gets, the runner applies three defaults
     // for that scope: the provider's cheapest chat model when no voice route
     // exists, thinking as low as the model allows, and no rows left behind by a
-    // turn the provider abandoned before any reply (voice/telephony/model.ts).
+    // turn the provider abandoned before any reply (voice/telephony/routing-scope.ts).
     afterEach(() => {
       resetModelFallbackFixture();
       resetVoiceRoutingSessionsForTests();

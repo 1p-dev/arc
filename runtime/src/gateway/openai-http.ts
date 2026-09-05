@@ -28,8 +28,8 @@ import { defaultRuntime } from "../runtime.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
-import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/model.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
+import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/routing-scope.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
@@ -519,7 +519,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
  * they say (operator ruling, 2026-09-04). The model, the thinking level and
  * the abandoned-turn discard are the runner's, keyed on the "telephony"
  * routing scope this run declares (commands/agent.ts,
- * voice/telephony/model.ts), so the request body's `model` is ignored on
+ * voice/telephony/routing-scope.ts), so the request body's `model` is ignored on
  * this path.
  */
 function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resolveOpenAiRequestExecutionContext> {

@@ -16,7 +16,6 @@ import {
 const FULL: Required<ThinkingPrecedenceInputs> = {
   once: "max",
   explicit: "xhigh",
-  telephony: "off",
   session: "high",
   entry: "medium",
   agentDefault: "low",
@@ -28,7 +27,6 @@ const FULL: Required<ThinkingPrecedenceInputs> = {
 const ORDER: Array<{ source: ThinkingSource; input: keyof ThinkingPrecedenceInputs }> = [
   { source: "once", input: "once" },
   { source: "explicit", input: "explicit" },
-  { source: "telephony", input: "telephony" },
   { source: "session", input: "session" },
   { source: "entry", input: "entry" },
   { source: "agent-default", input: "agentDefault" },
@@ -62,14 +60,10 @@ describe("resolveThinkingPrecedence", () => {
     expect(resolveThinkingPrecedence({ catalogue: "low" })).toEqual({ level: "low", source: "catalogue" });
   });
 
-  it("keeps the chat's own level above the entry (R3) and telephony above the chat (O1)", () => {
+  it("keeps the chat's own level above the entry (R3)", () => {
     expect(resolveThinkingPrecedence({ session: "high", entry: "low", catalogue: "high" })).toEqual({
       level: "high",
       source: "session",
-    });
-    expect(resolveThinkingPrecedence({ telephony: "off", session: "high", entry: "low", catalogue: "high" })).toEqual({
-      level: "off",
-      source: "telephony",
     });
   });
 

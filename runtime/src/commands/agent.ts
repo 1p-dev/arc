@@ -168,7 +168,7 @@ import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
-import { isTelephonyRoutingScope, telephonyModelForRoute } from "../voice/telephony/model.js";
+import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
@@ -1350,17 +1350,11 @@ async function agentCommandInternalAdmitted(
     }
 
     // The session-level inputs of the thinking ladder (canon/thinking-precedence.ts).
-    // A telephone turn thinks as little as its model allows: its forced "off"
-    // sits above the chat's own level, so a caller never inherits "high" from
-    // the chat, and below an explicit level on the command. The clamp below
-    // turns "off" into the model's lowest level where reasoning cannot be
-    // switched off, and the session's own level is untouched because it never
-    // matched this value. The level itself is resolved per attempt, once the
-    // model being tried is known (thinkingFor, below).
-    const telephonyThinkLevel: ThinkLevel | undefined = isTelephonyRoutingScope(opts.runContext?.routing?.scope)
-      ? "off"
-      : undefined;
-    const sessionLevelThinking = thinkOnce ?? thinkOverride ?? telephonyThinkLevel ?? persistedThinking;
+    // A telephone turn carries nothing of its own here: it thinks as routing
+    // and the chat's settings say, like every other turn (operator ruling,
+    // 2026-09-05). The level itself is resolved per attempt, once the model
+    // being tried is known (thinkingFor, below).
+    const sessionLevelThinking = thinkOnce ?? thinkOverride ?? persistedThinking;
     const resolvedVerboseLevel =
       verboseOverride ?? persistedVerbose ?? (agentCfg?.verboseDefault as VerboseLevel | undefined);
 
@@ -1502,15 +1496,14 @@ async function agentCommandInternalAdmitted(
     };
     const route = resolveRoute({ cfg, context: routingContext });
     // A telephone turn (scope "telephony", carried on its routing) takes the
-    // voice route when one exists and otherwise the provider's cheapest chat
-    // model, and either way bypasses the chat's sticky model the way a voice
-    // route does: a caller waits on every token (voice/telephony/model.ts).
-    const telephonyTurn = isTelephonyRoutingScope(routingContext.scope);
-    const telephonyModel = telephonyTurn ? telephonyModelForRoute(route) : undefined;
-    const voiceRouteOverridesSessionModel = route.voiceSpecific === true || telephonyModel !== undefined;
+    // model routing resolves, the voice route when the operator set one and
+    // otherwise the chat's own, with no pick of its own (operator ruling,
+    // 2026-09-05). A rule on the telephony scope is how calls get a faster or
+    // cheaper model.
+    const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
     const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
-      telephonyModel?.provider ?? route.primary.provider,
-      telephonyModel?.model ?? route.primary.model,
+      route.primary.provider,
+      route.primary.model,
     );
     let provider = defaultProvider;
     let model = defaultModel;
@@ -1821,7 +1814,6 @@ async function agentCommandInternalAdmitted(
         agentId: sessionAgentId,
         once: thinkOnce,
         explicit: thinkOverride,
-        telephony: telephonyThinkLevel,
         session: persistedThinking,
       });
     const primaryThinking = thinkingFor(provider, model);
