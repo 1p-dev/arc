@@ -209,19 +209,35 @@ export async function teardownAgentRegistration(params: {
         foldProjectId: string | null;
       }>;
       const { isFoldConfigured } = await import("../../knowledge/fold-client.js");
-      if (isFoldConfigured()) {
+      // The step used to record `ok` outside this work entirely, so a detach
+      // that deleted nothing and one that threw on every workspace both read
+      // exactly like a clean run -- which is how a Fold project left on the
+      // server, and the catalogue row left pointing at it, survived a teardown
+      // that "reported its fold step ok" (mai, 2026-09-04). It still never
+      // fails the teardown; it says what it did, in step 6's own words.
+      const bound = wsRows.filter((ws): ws is { id: string; foldProjectId: string } => Boolean(ws.foldProjectId));
+      if (bound.length === 0) {
+        record("fold_detach", true, "none");
+      } else if (!isFoldConfigured()) {
+        record("fold_detach", true, bound.map((ws) => `${ws.id} (fold project kept: fold_not_configured)`).join(", "));
+      } else {
         const { foldDetach } = await import("../../knowledge/fold-manager.js");
-        for (const ws of wsRows) {
-          if (ws.foldProjectId) {
-            try {
-              await foldDetach(ws.id);
-            } catch {
-              /* non-critical */
-            }
+        const notes: string[] = [];
+        for (const ws of bound) {
+          try {
+            const outcome = await foldDetach(ws.id);
+            notes.push(
+              outcome.projectDeleted
+                ? `${ws.id} (fold project deleted)`
+                : `${ws.id} (fold project kept: ${outcome.reason ?? "unknown"})`,
+            );
+          } catch (err) {
+            /* non-critical: the workspace row goes either way */
+            notes.push(`${ws.id} (fold project kept: ${err instanceof Error ? err.message : String(err)})`);
           }
         }
+        record("fold_detach", true, notes.join(", "));
       }
-      record("fold_detach", true);
     } catch (err) {
       record("fold_detach", false, String(err));
     }

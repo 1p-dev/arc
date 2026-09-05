@@ -793,6 +793,120 @@ describe("agent_delete confirm lock", () => {
     expect(getSource("fold:keeper-corpus")).toBeTruthy();
   });
 
+  // The other half of the same defect (mai, 2026-09-04). Teardown deletes a
+  // Fold project in two places, and F11 fixed one: step 2 deletes the agent's
+  // WORKSPACE-CORPUS project through `foldDetach`, which took the project and
+  // left the `fold_sources` row pointing at it. That row is held back from the
+  // availability sweep only while a `workspaces` row still carries the project
+  // id, so the protection lapsed when the same teardown dropped that row --
+  // and `agent_delete mtest189-helper` left `fold:mtest189-helper` behind with
+  // its fold step reporting ok. Both projects and BOTH rows now go.
+  it("takes the catalogue row of both Fold projects it deletes: the workspace corpus and the Space", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { getSource, upsertSource } = await import("../../runtime/src/context-sources/service.js");
+    foldRuntime.configured = true;
+    foldRuntime.client.deleteProject.mockResolvedValue(undefined);
+    writeAgentFile("scratch-both");
+    const ws = path.join(stateDir, "ws", "scratch-both");
+    fs.mkdirSync(ws, { recursive: true });
+
+    // The agent workspace as `foldAttach` leaves it: a corpus project slugged
+    // by the workspace/agent id, indexing <workspace>/fold.
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT OR REPLACE INTO workspaces
+         (id, slug, name, localPath, isDefault, createdAt, updatedAt, agentId, kind, foldProjectId, foldSubdir)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'agent', ?, 'fold')`,
+    ).run("ws-scratch-both", "scratch-both", "scratch-both", ws, now, now, "scratch-both", "fp-corpus");
+
+    // Its primary Space, bound to a project of its own.
+    registerMemorySystem(seedSpace(path.join(ws, "memories", "scratch-both-mem"), "scratch-both-mem", ws, {
+      fold_project: "scratch-both-mem",
+      fold_project_id: "fp-space",
+    }));
+
+    // What the catalogue sync discovered for each, plus a row neither delete
+    // touches -- the control that the reader still finds rows afterwards.
+    for (const [slug, projectId] of [
+      ["scratch-both", "fp-corpus"],
+      ["scratch-both-mem", "fp-space"],
+      ["unrelated-corpus", "fp-unrelated"],
+    ] as const) {
+      upsertSource({
+        id: `fold:${slug}`,
+        type: "fold",
+        name: slug,
+        config: { slug, projectId, url: "http://fold.test.invalid:3030", tokenVar: "FOLD_TOKEN" },
+      });
+    }
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-both", confirm: "scratch-both" }),
+    );
+
+    expect(res.deleted).toBe(true);
+    const deleted = foldRuntime.client.deleteProject.mock.calls.map((call: any[]) => call[0]);
+    expect(deleted).toEqual(["fp-corpus", "fp-space"]);
+    expect(getSource("fold:scratch-both")).toBeNull();
+    expect(getSource("fold:scratch-both-mem")).toBeNull();
+    // And the step says which, instead of the bare `ok` that made a teardown
+    // leaving a project behind indistinguishable from a clean one.
+    const detach = res.steps.find((s: any) => s.step === "fold_detach");
+    expect(detach?.ok).toBe(true);
+    expect(detach?.note).toBe("ws-scratch-both (fold project deleted)");
+  });
+
+  it("says so when Fold will not release the workspace corpus project, and keeps its row", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { getSource, upsertSource } = await import("../../runtime/src/context-sources/service.js");
+    foldRuntime.configured = true;
+    foldRuntime.client.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+    writeAgentFile("scratch-corpus-down");
+    const ws = path.join(stateDir, "ws", "scratch-corpus-down");
+    fs.mkdirSync(ws, { recursive: true });
+    const db = getDb();
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT OR REPLACE INTO workspaces
+         (id, slug, name, localPath, isDefault, createdAt, updatedAt, agentId, kind, foldProjectId, foldSubdir)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'agent', ?, 'fold')`,
+    ).run(
+      "ws-scratch-corpus-down",
+      "scratch-corpus-down",
+      "scratch-corpus-down",
+      ws,
+      now,
+      now,
+      "scratch-corpus-down",
+      "fp-corpus-down",
+    );
+    upsertSource({
+      id: "fold:scratch-corpus-down",
+      type: "fold",
+      name: "scratch-corpus-down",
+      config: {
+        slug: "scratch-corpus-down",
+        projectId: "fp-corpus-down",
+        url: "http://fold.test.invalid:3030",
+        tokenVar: "FOLD_TOKEN",
+      },
+    });
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-corpus-down", confirm: "scratch-corpus-down" }),
+    );
+
+    // Never a failed teardown: the agent goes, and the note carries the loss.
+    expect(res.deleted).toBe(true);
+    const detach = res.steps.find((s: any) => s.step === "fold_detach");
+    expect(detach?.ok).toBe(true);
+    expect(detach?.note).toBe("ws-scratch-corpus-down (fold project kept: Fold API error (503): maintenance)");
+    // The project survived, so the row still describes something real.
+    expect(getSource("fold:scratch-corpus-down")).toBeTruthy();
+  });
+
   it("a Fold project Fold will not release does not fail the teardown, and the step says so", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const { registerMemorySystem, getMemorySystem } =
