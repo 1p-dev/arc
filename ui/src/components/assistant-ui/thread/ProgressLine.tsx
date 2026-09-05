@@ -181,8 +181,11 @@ export function ProgressLine({
         // w-full: the line sits in a flex row and would otherwise shrink to
         // its spinner, leaving the stage 0px wide and the label clipped.
         // text-sm: a step smaller than the reply's own text (operator ruling,
-        // 2026-09-05, after a round at the body size).
-        "progress-line relative flex h-full w-full min-w-0 items-center gap-2 text-sm text-muted-foreground",
+        // 2026-09-05, after a round at the body size). font-mono: the face
+        // of the console log, so the line reads as activity rather than as
+        // prose (operator, 2026-09-06: "can we change its font?"). One class
+        // to change either.
+        "progress-line relative flex h-full w-full min-w-0 items-center gap-2 font-mono text-sm text-muted-foreground",
         onOpenLog && !hidden && "pointer-events-auto",
         hidden && "invisible",
         // Blur in on first appearance, blur out at the end; the steps in

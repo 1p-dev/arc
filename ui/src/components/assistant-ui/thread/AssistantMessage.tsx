@@ -666,7 +666,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
           </span>
           <span
             aria-hidden={!lineActive}
-            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-150 ${
+            // The line sits 8 px lower in the slot than the settled row, a
+            // little air between it and the text above (operator ruling,
+            // 2026-09-06); the slot itself keeps its height.
+            className={`absolute inset-x-0 top-2 -bottom-2 flex items-center pointer-events-none transition-opacity duration-150 ${
               lineActive ? "opacity-100" : "opacity-0"
             }`}
           >
