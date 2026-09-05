@@ -9,7 +9,6 @@ import {
   type ChatTrashProofSnapshotV1,
 } from "easy/plugin-sdk/chat-catalog";
 import {
-  COMPACTION_REPORT_CUSTOM_TYPE,
   getCompactionReport,
   repairSessionReports,
   resetCompactionReportsStoreForTest,
@@ -344,17 +343,19 @@ function writeReportTranscript(
   sessionId: string,
   report: CompactionReportRecord,
 ): void {
+  // The shape `parseCompactionReportEntry` accepts: a NATIVE compaction entry,
+  // whose id is the compaction entry id, whose summary is the report body and
+  // whose details carry the operation id and the covered range. The fixture used
+  // to write the retired custom entry, naming a `reportEntryId` and a
+  // `COMPACTION_REPORT_CUSTOM_TYPE` that the record and the store had both lost.
   const reportEntry = {
-    type: "custom",
-    id: report.reportEntryId,
-    parentId: report.compactionEntryId,
+    type: "compaction",
+    id: report.compactionEntryId,
     timestamp: report.createdAt,
-    customType: COMPACTION_REPORT_CUSTOM_TYPE,
-    data: {
+    summary: report.report,
+    details: {
       operationId: report.operationId,
-      compactionEntryId: report.compactionEntryId,
       coveredRange: report.coveredRange,
-      report: report.report,
     },
   };
   nodeFs.writeFileSync(

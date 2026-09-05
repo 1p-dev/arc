@@ -34,7 +34,7 @@ describe("tools_manage", () => {
 
     expect(result.status).toBe("ok");
     const saved = await readPromptConfig(workspace);
-    expect(saved?.tools.forceLoaded).toEqual(
+    expect(saved?.tools?.forceLoaded).toEqual(
       [...getDefaultForceLoadedTools("main"), "web_search"].sort(),
     );
     expect(getEffectiveToolsConfig(saved!, "main").forceLoaded).toEqual(
@@ -43,8 +43,12 @@ describe("tools_manage", () => {
   });
 
   it("keeps an existing explicit force list explicit", async () => {
+    // `tools` is optional on PromptConfig -- a config read off disk may not
+    // carry one -- so the explicit list is written as a whole block. The main
+    // default's is `{ forceLoaded: [], hinted: [] }`, so this is the same
+    // config the mutation used to produce.
     const config = getDefaultConfig("main");
-    config.tools.forceLoaded = ["read"];
+    config.tools = { forceLoaded: ["read"], hinted: [] };
     await writePromptConfig(workspace, config);
 
     const result = await createToolsManageTool(workspace, "main").execute(
@@ -54,7 +58,7 @@ describe("tools_manage", () => {
 
     expect(result.status).toBe("ok");
     const saved = await readPromptConfig(workspace);
-    expect(saved?.tools.forceLoaded).toEqual(["read", "web_search"]);
+    expect(saved?.tools?.forceLoaded).toEqual(["read", "web_search"]);
   });
 
   it("can remove a role-default tool and reset to defaults", async () => {
@@ -63,8 +67,8 @@ describe("tools_manage", () => {
     const removed = await tool.execute("call", { action: "remove", tool: "exec" });
     expect(removed.status).toBe("ok");
     const overridden = await readPromptConfig(workspace);
-    expect(overridden?.tools.forceLoaded).not.toContain("exec");
-    expect(overridden?.tools.forceLoaded).toContain("tools_search");
+    expect(overridden?.tools?.forceLoaded).not.toContain("exec");
+    expect(overridden?.tools?.forceLoaded).toContain("tools_search");
 
     const reset = await tool.execute("call", { action: "reset" });
     expect(reset.status).toBe("ok");
