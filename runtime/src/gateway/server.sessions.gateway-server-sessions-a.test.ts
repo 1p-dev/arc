@@ -386,7 +386,7 @@ describe("gateway server sessions", () => {
     registerSessionCreateAgent("ops-agent");
     const { ws } = await openClient();
     const key = "agent:ops-agent:dashboard:blank-catalogue";
-    recordExternalUserActivity({ sessionKey: key, agentId: "ops-agent" });
+    await recordExternalUserActivity({ sessionKey: key, agentId: "ops-agent" });
     expect(getChat(key)?.sessionId).toBe("");
 
     const created = await rpcReq<{ sessionId?: string }>(ws, "sessions.create", {

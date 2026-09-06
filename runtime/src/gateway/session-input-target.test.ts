@@ -65,7 +65,7 @@ describe("session input target creation", () => {
   }
 
   it("binds one matching Store, transcript, and catalogue generation across retries", async () => {
-    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     expect(getChat(SESSION_KEY)?.sessionId).toBe("");
 
     const [first, retry] = await Promise.all([
@@ -95,7 +95,7 @@ describe("session input target creation", () => {
 
   it("does not materialize a catalogue row for an unregistered agent", async () => {
     const ghostKey = "agent:ghost:aa:stale-catalogue-row";
-    recordExternalUserActivity({ sessionKey: ghostKey, agentId: "ghost" });
+    await recordExternalUserActivity({ sessionKey: ghostKey, agentId: "ghost" });
 
     await expect(ensureSessionInputTarget({ sessionKey: ghostKey })).rejects.toThrow(
       'session input target unknown agent id "ghost"',
@@ -121,7 +121,7 @@ describe("session input target creation", () => {
   });
 
   it("does not resurrect a tombstoned catalogue row", async () => {
-    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     updateChat(SESSION_KEY, {
       sessionId: "deleted-session-generation",
       deletedAt: "2026-08-11T08:00:00.000Z",
@@ -138,7 +138,7 @@ describe("session input target creation", () => {
 
   it("preserves a pre-existing Store generation when Trash blocks rebinding", async () => {
     const sessionId = "existing-session-generation";
-    recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey: SESSION_KEY, agentId: "main" });
     await SessionStore.upsert(storePath, SESSION_KEY, {
       sessionId,
       easySessionVersion: 1,

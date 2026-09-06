@@ -372,7 +372,7 @@ describe("persistChatRequestFailure", () => {
   it("materialises a current-version first-turn session before recording the failure", async () => {
     const sessionKey = "agent:main:aa:first-turn";
     createUnmaterializedSession(sessionKey);
-    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey, agentId: "main" });
     expect(getChat(sessionKey)?.sessionId).toBe("");
 
     const result = await persistChatRequestFailureInSessionLane({
@@ -411,7 +411,7 @@ describe("persistChatRequestFailure", () => {
     fixture.sessionId = "failed-generation";
     fixture.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
     fixture.useSessionFile = true;
-    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey, agentId: "main" });
     sessionState.afterSessionGet = ({ call }) => {
       if (call === 1) {
         fixture.sessionId = "reset-generation";
@@ -439,7 +439,7 @@ describe("persistChatRequestFailure", () => {
     if (!fixture) {
       throw new Error("missing permanent-delete-race fixture");
     }
-    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey, agentId: "main" });
     let materializedTranscriptPath = "";
     sessionState.afterSessionGet = ({ call }) => {
       if (call === 1 && fixture.sessionId) {

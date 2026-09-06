@@ -106,13 +106,13 @@ describe("gateway chat catalogue", () => {
     });
   });
 
-  it("leaves a chat unbound until a turn binds its generation", () => {
+  it("leaves a chat unbound until a turn binds its generation", async () => {
     // The state behind #550: an inbound message inserts the row blank, and only
     // a turn that gets far enough binds a generation. A first turn that fails
     // leaves the blank behind, which is a chat with no current generation
     // rather than a corrupt one.
     const sessionKey = "agent:main:aa:first-turn-failed";
-    recordExternalUserActivity({ sessionKey, agentId: "main" });
+    await recordExternalUserActivity({ sessionKey, agentId: "main" });
 
     const unbound = getChatCatalogDb()
       .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
@@ -133,7 +133,7 @@ describe("gateway chat catalogue", () => {
     expect(bound.sessionId).toBe("88888888-8888-4888-8888-888888888888");
   });
 
-  it("records external-user activity on only the exact canonical session", () => {
+  it("records external-user activity on only the exact canonical session", async () => {
     const targetKey = "agent:main:aa:target";
     const otherKey = "agent:main:aa:other";
     importChats([
@@ -142,7 +142,7 @@ describe("gateway chat catalogue", () => {
     ]);
     const activityAtMs = Date.parse("2026-07-25T12:00:00.000Z");
 
-    expect(recordExternalUserActivity({ sessionKey: targetKey, agentId: "main", activityAtMs })).toBe(
+    await expect(recordExternalUserActivity({ sessionKey: targetKey, agentId: "main", activityAtMs })).resolves.toBe(
       "2026-07-25T12:00:00.000Z",
     );
 
@@ -159,10 +159,10 @@ describe("gateway chat catalogue", () => {
     expect(getChat(targetKey)?.title).toBe("Keep this title");
   });
 
-  it("seeds an index row when an external user starts a new canonical session", () => {
+  it("seeds an index row when an external user starts a new canonical session", async () => {
     const sessionKey = "agent:general:aa:new-chat";
 
-    recordExternalUserActivity({
+    await recordExternalUserActivity({
       sessionKey,
       agentId: "general",
       activityAtMs: Date.parse("2026-07-25T12:01:00.000Z"),
@@ -231,10 +231,10 @@ describe("gateway chat catalogue", () => {
     expect(getChat(trashedKey)).toBeNull();
   });
 
-  it("allows a newer live identity while protecting the exact Trash generation", () => {
+  it("allows a newer live identity while protecting the exact Trash generation", async () => {
     const sessionKey = "agent:passthrough:openai:recreated";
     putTrashItem(trashItem(sessionKey, "generation-one"));
-    recordExternalUserActivity({ sessionKey, agentId: "passthrough" });
+    await recordExternalUserActivity({ sessionKey, agentId: "passthrough" });
 
     expect(
       ensureBoundChatSessionIdentity({
@@ -267,10 +267,10 @@ describe("gateway chat catalogue", () => {
     ).toBe("conflict");
   });
 
-  it("binds only a live blank identity without changing catalogue metadata", () => {
+  it("binds only a live blank identity without changing catalogue metadata", async () => {
     const sessionKey = "agent:general:aa:blank-identity";
     importChats([chat(sessionKey, "provisional-generation")]);
-    recordExternalUserActivity({
+    await recordExternalUserActivity({
       sessionKey,
       agentId: "general",
       activityAtMs: Date.parse("2026-07-25T12:01:00.000Z"),
@@ -331,7 +331,7 @@ describe("gateway chat catalogue", () => {
     ).toBe("missing");
   });
 
-  it("transitions only the exact live catalogue identity during reset", () => {
+  it("transitions only the exact live catalogue identity during reset", async () => {
     const sessionKey = "agent:passthrough:openai:reset";
     importChats([
       chat(sessionKey, "generation-one", {
@@ -368,7 +368,7 @@ describe("gateway chat catalogue", () => {
     ).toBe("same");
 
     const blankKey = "agent:passthrough:openai:reset-blank";
-    recordExternalUserActivity({ sessionKey: blankKey, agentId: "passthrough" });
+    await recordExternalUserActivity({ sessionKey: blankKey, agentId: "passthrough" });
     expect(
       transitionChatSessionIdentity({
         sessionKey: blankKey,

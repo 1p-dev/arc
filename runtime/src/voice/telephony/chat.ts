@@ -9,25 +9,25 @@
  * marker was silently never written for such a call, and the session-input
  * queue refuses a target with no entry ("target chat does not exist"). The
  * caller is an external sender, and the platform's way to give an external
- * sender a chat is the catalogue row first (`recordExternalUserActivityAsync`,
+ * sender a chat is the catalogue row first (`recordExternalUserActivity`,
  * the same call the agent method makes for an external_user turn), then the
  * store entry and transcript bound to it (`ensureSessionInputTarget`, which
  * requires that row). A chat that already exists, the operator's main chat
  * for a call from their own number, is left exactly as it is.
  */
-import { recordExternalUserActivityAsync } from "../../chat-catalog/store.js";
+import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 
 export type EnsureTelephonyChatDeps = {
   loadSessionEntry: typeof loadSessionEntry;
-  recordExternalUserActivityAsync: typeof recordExternalUserActivityAsync;
+  recordExternalUserActivity: typeof recordExternalUserActivity;
   ensureSessionInputTarget: typeof ensureSessionInputTarget;
 };
 
 const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
   loadSessionEntry,
-  recordExternalUserActivityAsync,
+  recordExternalUserActivity,
   ensureSessionInputTarget,
 };
 
@@ -41,7 +41,7 @@ export async function ensureTelephonyChat(
   if (existing) {
     return { created: false, sessionId: existing };
   }
-  await resolved.recordExternalUserActivityAsync({ sessionKey: params.sessionKey, agentId: params.agentId });
+  await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
   return { created: true, sessionId: target.sessionId };
 }

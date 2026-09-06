@@ -12,7 +12,6 @@ import {
   closeChatCatalogDbForTests,
   getChatCatalogDb,
   recordExternalUserActivity,
-  recordExternalUserActivityAsync,
   setChatCatalogDbPathForTests,
 } from "./store.js";
 
@@ -68,19 +67,34 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     // it before this lane: one synchronous statement on a connection whose
     // `busy_timeout` is 5000, from an `async` handler. Proving the
     // instrument can fail is what makes the GREEN case worth anything.
+    //
+    // Driven as the raw statement rather than through a synchronous twin,
+    // because there is deliberately no twin: a second export moved the seam
+    // every existing double of this module names, and four gateway tests
+    // recorded "Number of calls: 0" while the real write went past them.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
     const probe = startLoopLagProbe();
     const started = Date.now();
     let threw: unknown;
     try {
-      recordExternalUserActivity({ sessionKey: "agent:main:control", agentId: "main" });
+      const at = new Date().toISOString();
+      getChatCatalogDb()
+        .prepare(
+          `INSERT INTO session_index
+             (sessionKey, sessionId, agentId, lastExternalUserAt, createdAt, updatedAt)
+           VALUES (?, '', ?, ?, ?, ?)
+           ON CONFLICT(sessionKey) DO UPDATE SET
+             lastExternalUserAt = excluded.lastExternalUserAt,
+             updatedAt = excluded.updatedAt`,
+        )
+        .run("agent:main:control", "main", at, at, at);
     } catch (error) {
       threw = error;
     }
     const spent = Date.now() - started;
     await probe.settle();
 
-    reportMeasurement("recordExternalUserActivity CONTROL", {
+    reportMeasurement("the raw upsert on the pragma CONTROL", {
       spent,
       worstBlock: probe.worst(),
       ticks: probe.ticks(),
@@ -96,14 +110,14 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
     const probe = startLoopLagProbe();
     const started = Date.now();
-    const activityAt = await recordExternalUserActivityAsync({
+    const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:contended",
       agentId: "main",
     });
     const spent = Date.now() - started;
     await probe.settle();
 
-    reportMeasurement("recordExternalUserActivityAsync", {
+    reportMeasurement("recordExternalUserActivity", {
       spent,
       worstBlock: probe.worst(),
       ticks: probe.ticks(),
@@ -127,7 +141,7 @@ describe("recordExternalUserActivity under cross-process write contention", () =
   it("an uncontended stamp is unchanged", { timeout: 30_000 }, async () => {
     const probe = startLoopLagProbe();
     const started = Date.now();
-    const activityAt = await recordExternalUserActivityAsync({
+    const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:uncontended",
       agentId: "main",
     });
@@ -145,13 +159,13 @@ describe("recordExternalUserActivity under cross-process write contention", () =
     // probe -- still ends in a written row, and now with the loop alive.
     holder = await holdWriteLockFromAnotherProcess(dbFile, 4_000);
     const probe = startLoopLagProbe();
-    const activityAt = await recordExternalUserActivityAsync({
+    const activityAt = await recordExternalUserActivity({
       sessionKey: "agent:main:long",
       agentId: "main",
     });
     await probe.settle();
 
-    reportMeasurement("recordExternalUserActivityAsync 4s holder", {
+    reportMeasurement("recordExternalUserActivity 4s holder", {
       worstBlock: probe.worst(),
       ticks: probe.ticks(),
     });
