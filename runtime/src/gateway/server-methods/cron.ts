@@ -20,6 +20,7 @@ import {
   validateCronUpdateParams,
   validateWakeParams,
 } from "../protocol/index.js";
+import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-errors.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -149,7 +150,12 @@ export const cronHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid cron.add params: ${formatValidationErrors(validateCronAddParams.errors)}`,
+          cronParamsErrorMessage({
+            method: "cron.add",
+            schema: validateCronAddParams.schema,
+            params: normalized,
+            errors: validateCronAddParams.errors,
+          }),
         ),
       );
       return;
@@ -191,7 +197,12 @@ export const cronHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid cron.update params: ${formatValidationErrors(validateCronUpdateParams.errors)}`,
+          cronParamsErrorMessage({
+            method: "cron.update",
+            schema: validateCronUpdateParams.schema,
+            params: candidate,
+            errors: validateCronUpdateParams.errors,
+          }),
         ),
       );
       return;
@@ -207,6 +218,27 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const patch = p.patch as unknown as CronJobPatch;
+    // A patch that applies nothing is refused rather than answered ok. The
+    // normaliser strips the legacy top-level agent-turn fields once it has
+    // copied them into an `agentTurn` payload, and a patch with no payload has
+    // nothing to copy them into -- so `{ patch: { model: "x" } }` reached the
+    // store as `{}` and the caller was told the update succeeded (0.3.194
+    // shakedown, N3). `easy cron edit <id>` with no flags landed here too.
+    if (!Object.keys(patch as Record<string, unknown>).length) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          cronEmptyPatchMessage({
+            method: "cron.update",
+            schema: validateCronUpdateParams.schema,
+            rawPatch: (params as { patch?: unknown } | null)?.patch,
+          }),
+        ),
+      );
+      return;
+    }
     if (patch.schedule) {
       const timestampValidation = validateScheduleTimestamp(patch.schedule);
       if (!timestampValidation.ok) {
@@ -244,7 +276,12 @@ export const cronHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid cron.remove params: ${formatValidationErrors(validateCronRemoveParams.errors)}`,
+          cronParamsErrorMessage({
+            method: "cron.remove",
+            schema: validateCronRemoveParams.schema,
+            params,
+            errors: validateCronRemoveParams.errors,
+          }),
         ),
       );
       return;
@@ -307,7 +344,12 @@ export const cronHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `invalid cron.run params: ${formatValidationErrors(validateCronRunParams.errors)}`,
+          cronParamsErrorMessage({
+            method: "cron.run",
+            schema: validateCronRunParams.schema,
+            params,
+            errors: validateCronRunParams.errors,
+          }),
         ),
       );
       return;
