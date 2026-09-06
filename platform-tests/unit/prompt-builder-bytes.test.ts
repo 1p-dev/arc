@@ -1773,7 +1773,7 @@ describe("the Easy Rider standing line", () => {
 
   it("rides the orchestration agent's array as well, which is a different array", async () => {
     fullFixture();
-    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true } });
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
     setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:aa:c1"));
