@@ -10,6 +10,14 @@ export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "sy
  */
 export const NODE_SHELL_COMMANDS = ["shell.run", "shell.close"] as const;
 
+/**
+ * The Easy Rider companion's Observe verbs: what is on the screen, read-only.
+ * The companion's own mode gate decides whether they are admissible at the
+ * moment of dispatch (Off admits nothing); the gateway allowlist only says a
+ * desktop platform may be sent them at all.
+ */
+export const NODE_OBSERVE_COMMANDS = ["screen.displays", "screen.capture", "windows.list"] as const;
+
 export const NODE_SHELL_RUN_COMMAND = "shell.run";
 export const NODE_SHELL_CLOSE_COMMAND = "shell.close";
 
