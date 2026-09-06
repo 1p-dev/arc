@@ -565,7 +565,7 @@ export function SubagentInlineTranscript({
               <div key={`m${msgIdx}-s${segIdx}`} className="relative flex items-start gap-3 before:content-[''] before:absolute before:-left-4 before:top-6 before:w-2 before:h-2 before:rounded-full before:bg-muted-foreground/40 before:ring-[9px] before:ring-background">
                 {avatarButton(avatarPopClass(message.timestamp))}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 pt-3">
+                  <div className="flex items-center gap-2 pt-3 mb-1.5">
                     {nameLink}
                     {isRunning && isLastOverall && (
                       <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />

@@ -422,12 +422,14 @@ export const UserMessage = memo(function UserMessage() {
   const desktopOperatorAvatar = !squeezed && outboard
     ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
     : null;
+  // mb-1.5 / pb-2: a little air between the name and the text under it
+  // (operator, 2026-09-06), the same as every card that puts a name over text.
   const operatorNameClass = cn(
-    "hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight",
+    "hidden text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 mr-1 tracking-tight",
     outboard && "md:block",
   );
   const mobileOperatorIdentity = (
-    <div className={cn("flex items-center justify-end gap-2 pt-3 pb-1 mr-1", outboard && "md:hidden")}>
+    <div className={cn("flex items-center justify-end gap-2 pt-3 pb-2 mr-1", outboard && "md:hidden")}>
       <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
         {operatorName}
       </span>

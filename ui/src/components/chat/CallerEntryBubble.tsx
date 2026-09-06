@@ -42,13 +42,13 @@ export function CallerEntryBubble({ number, text }: { number?: string; text: str
     <div className="flex items-start gap-3" data-caller-entry="true">
       {!squeezed && outboard && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}
       <div className="min-w-0 flex-1">
-        <div className={cn("flex items-center gap-2 pt-3 pb-1", outboard && "md:hidden")}>
+        <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
           {!squeezed && <CallerGlyph className="" />}
           <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">{identity}</span>
         </div>
         <div
           data-caller-label
-          className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight", outboard && "md:block")}
+          className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:block")}
         >
           {identity}
         </div>
