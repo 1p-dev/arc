@@ -100,6 +100,7 @@ import {
 import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
+import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
@@ -1596,6 +1597,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     };
 
     try {
+      // Record this run's terminal lifecycle outcome from the start. The
+      // completion below reads it, and a run that fails can fail before anyone
+      // waits on it -- which is when the listener would otherwise be installed.
+      ensureAgentRunTracking();
       const abortController = new AbortController();
       context.chatAbortControllers.set(clientRunId, {
         controller: abortController,
@@ -1974,6 +1979,36 @@ export const chatHandlers: GatewayRequestHandlers = {
                 message,
               });
             }
+          }
+          // A resolved dispatch is not a successful turn. A run that dies
+          // before it reaches a provider -- no credential, no route -- does not
+          // reject here: the runner turns its terminal failure into a final
+          // assistant card ("⚠️ Agent failed before reply: ...") and returns
+          // normally, so the only record of the failure is the lifecycle
+          // `error` event it emitted on the way out. Writing "ok" regardless
+          // made `agent.wait` answer ok for turns that never ran, and it is the
+          // reason a whole battery lane measured six refusals as six turns
+          // (2026-09-06). The lifecycle stream is the authority `agent.wait`
+          // already trusts on its other branch; read it here so the two cannot
+          // disagree.
+          const terminal = readAgentRunTerminalOutcome(clientRunId);
+          if (terminal?.status === "error") {
+            const failureMessage = terminal.error ?? "Agent run failed before reply.";
+            setGatewayDedupeEntry({
+              dedupe: context.dedupe,
+              key: `chat:${clientRunId}`,
+              entry: {
+                ts: Date.now(),
+                ok: false,
+                payload: {
+                  runId: clientRunId,
+                  status: "error" as const,
+                  summary: failureMessage,
+                },
+                error: errorShape(ErrorCodes.UNAVAILABLE, failureMessage),
+              },
+            });
+            return;
           }
           setGatewayDedupeEntry({
             dedupe: context.dedupe,
