@@ -1,12 +1,23 @@
 // Ruling 4 of planning/easy-rider/FULL-ACCESS.md: the result tells the truth
 // about what ran and what was dropped. These pin the parts a model would
 // otherwise have to guess: an empty stream says it is empty rather than being
-// omitted, a cut stream says how much was cut, and a restarted shell says the
-// working directory was reset.
+// omitted, a cut stream says how much was cut and where the rest is, and a
+// restarted shell says the working directory was reset.
+//
+// The three ways output is lost are pinned separately, because the remedy
+// differs and a marker naming the wrong one sends the model down the wrong
+// road: the result showed a budget's worth (page it), the registry kept a
+// bounded slice (raise the retention), the computer capped the run (the bytes
+// do not exist anywhere).
 
 import { describe, expect, it } from "vitest";
 import type { NodeShellRunResult } from "./bash-tools.exec-node-shell-contract.js";
-import { buildNodeShellResultText, describeShellSession } from "./bash-tools.exec-node-shell-result.js";
+import {
+  buildNodeShellResultText,
+  buildNodeShellStartedText,
+  describeShellSession,
+  type NodeShellResultLimits,
+} from "./bash-tools.exec-node-shell-result.js";
 
 function result(overrides: Partial<NodeShellRunResult> = {}): NodeShellRunResult {
   return {
@@ -25,6 +36,16 @@ function result(overrides: Partial<NodeShellRunResult> = {}): NodeShellRunResult
   };
 }
 
+function limits(overrides: Partial<NodeShellResultLimits> = {}): NodeShellResultLimits {
+  return {
+    shownChars: 20_000,
+    retainChars: 5_000_000,
+    retainMs: 30 * 60 * 1000,
+    wireClampBytes: 5_000_000,
+    ...overrides,
+  };
+}
+
 describe("buildNodeShellResultText", () => {
   it("labels both streams and states an empty one", () => {
     const text = buildNodeShellResultText({
@@ -32,6 +53,7 @@ describe("buildNodeShellResultText", () => {
       sessionId: "ab12cd34",
       substitutedRefs: [],
       scrubbedMatches: 0,
+      limits: limits(),
     });
     expect(text).toContain("computer: Frank's PC (windows 11)");
     expect(text).toContain("shell: pwsh 7.4.2");
@@ -42,22 +64,114 @@ describe("buildNodeShellResultText", () => {
     expect(text).toContain("session id for the process tool: ab12cd34");
   });
 
-  it("marks a truncated stream with the byte counts and how to read the rest", () => {
+  it("shows output whole and marks nothing when it fits the budget", () => {
+    const text = buildNodeShellResultText({
+      result: result({ stdout: "x".repeat(500), totalBytes: { stdout: 500, stderr: 0 } }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 1_000 }),
+    });
+    expect(text).toContain("x".repeat(500));
+    expect(text).not.toContain("output truncated");
+  });
+
+  it("shows the head of a long stream and says the process tool pages the rest", () => {
     const text = buildNodeShellResultText({
       result: result({
-        stdout: "x".repeat(100),
+        stdout: `${"a".repeat(99)}\n${"b".repeat(900)}`,
+        totalBytes: { stdout: 1_000, stderr: 0 },
+      }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 100 }),
+    });
+    // Head, not tail: `process log offset=...` continues from where this ends.
+    expect(text).toContain(`stdout:\n${"a".repeat(99)}`);
+    expect(text).not.toContain("b".repeat(10));
+    expect(text).toContain(
+      "[output truncated: showing first 100 of 1,000 chars; " +
+        "process log sessionId=ab12cd34 offset/limit reads the rest, retained for 30 min]",
+    );
+  });
+
+  it("says when the computer capped the run, so the rest was never sent", () => {
+    const text = buildNodeShellResultText({
+      result: result({
+        stdout: "x".repeat(200),
         truncated: { stdout: true, stderr: false },
         totalBytes: { stdout: 812_340, stderr: 0 },
       }),
       sessionId: "ab12cd34",
       substitutedRefs: [],
       scrubbedMatches: 0,
+      limits: limits({ shownChars: 20_000 }),
     });
     expect(text).toContain(
-      "[output truncated: showing first 100 of 812340 bytes; re-run with a higher maxOutput or background it to page with the process tool]",
+      "[output truncated: showing first 200 of 812,340 chars; " +
+        "the computer capped the output at 5 MB, so the rest was never sent]",
     );
-    // A `run` was cut on the computer, so the process log never held the rest.
+    // Everything that arrived is on screen, so there is nothing to page.
     expect(text).not.toContain("offset/limit");
+  });
+
+  it("names both the paging and the computer's cap when both cut the same stream", () => {
+    const text = buildNodeShellResultText({
+      result: result({
+        stdout: "x".repeat(4_000),
+        truncated: { stdout: true, stderr: false },
+        totalBytes: { stdout: 9_000_000, stderr: 0 },
+      }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 1_000 }),
+    });
+    expect(text).toContain("showing first 1,000 of 9,000,000 chars");
+    expect(text).toContain("process log sessionId=ab12cd34 offset/limit reads the rest, retained for 30 min");
+    expect(text).toContain("the computer capped the output at 5 MB, so the rest was never sent");
+  });
+
+  it("says so when the registry keeps less than arrived", () => {
+    const text = buildNodeShellResultText({
+      result: result({ stdout: "x".repeat(4_000), totalBytes: { stdout: 4_000, stderr: 0 } }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 100, retainChars: 1_500 }),
+    });
+    expect(text).toContain("only the first 1,500 chars were retained");
+  });
+
+  it("keeps stderr on screen when stdout is far over the budget", () => {
+    // A chatty command that failed: the one line that says why is in stderr,
+    // and a budget spent entirely on stdout would hide it (ruling 4).
+    const text = buildNodeShellResultText({
+      result: result({
+        stdout: "x".repeat(50_000),
+        stderr: "error: the path does not exist\n",
+        exitCode: 1,
+        totalBytes: { stdout: 50_000, stderr: 31 },
+      }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 1_000 }),
+    });
+    expect(text).toContain("stderr:\nerror: the path does not exist");
+    expect(text).toContain("showing first 969 of 50,000 chars");
+  });
+
+  it("gives stdout the budget stderr does not use", () => {
+    const text = buildNodeShellResultText({
+      result: result({ stdout: "x".repeat(5_000), stderr: "", totalBytes: { stdout: 5_000, stderr: 0 } }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 1_000 }),
+    });
+    expect(text).toContain("showing first 1,000 of 5,000 chars");
   });
 
   it("names the substituted references and counts the scrubbed occurrences", () => {
@@ -66,6 +180,7 @@ describe("buildNodeShellResultText", () => {
       sessionId: "ab12cd34",
       substitutedRefs: ["k1"],
       scrubbedMatches: 2,
+      limits: limits(),
     });
     expect(text).toContain("vault: substituted vault:{k1}; 2 value occurrences scrubbed from the output");
     expect(text).not.toContain("k1=");
@@ -77,9 +192,24 @@ describe("buildNodeShellResultText", () => {
       sessionId: "ab12cd34",
       substitutedRefs: [],
       scrubbedMatches: 0,
+      limits: limits(),
     });
     expect(text).toContain("exit code: not reported");
     expect(text).toContain("timed out: yes");
+  });
+});
+
+describe("buildNodeShellStartedText", () => {
+  it("says how long the output stays pageable", () => {
+    const text = buildNodeShellStartedText({
+      sessionId: "ab12cd34",
+      computerName: "Frank's PC",
+      session: { state: "new", idleTimeoutMs: 1_800_000 },
+      substitutedRefs: [],
+      retainMs: 30 * 60 * 1000,
+    });
+    expect(text).toContain("log, poll or kill on sessionId=ab12cd34");
+    expect(text).toContain("for 30 min after it finishes");
   });
 });
 

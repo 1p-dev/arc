@@ -19,6 +19,7 @@ import {
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 import { DEFAULT_NOTIFY_TAIL_CHARS, createApprovalSlug, normalizeNotifyOutput } from "./bash-tools.exec-runtime.js";
@@ -39,6 +40,10 @@ export type ExecuteNodeHostCommandParams = {
   requestedNode?: string;
   boundNode?: string;
   maxOutputBytes: number;
+  /** The `maxOutput` the model asked for, if it asked; host=node shell path only. */
+  requestedOutputChars?: number;
+  /** `tools.exec.nodeOutput`: shown, retained and wire limits for a Rider computer. */
+  nodeOutput?: NodeOutputConfig;
   startRequested: boolean;
   notifyOnExit: boolean;
   scopeKey?: string;
@@ -99,7 +104,8 @@ export async function executeNodeHostCommand(
       startRequested: params.startRequested,
       timeoutSec: params.timeoutSec,
       defaultTimeoutSec: params.defaultTimeoutSec,
-      maxOutputBytes: params.maxOutputBytes,
+      requestedOutputChars: params.requestedOutputChars,
+      nodeOutput: params.nodeOutput,
       sessionKey: params.sessionKey,
       scopeKey: params.scopeKey,
       agentId: params.agentId,

@@ -9,6 +9,7 @@ import {
   deleteSession,
   drainSession,
   getFinishedSession,
+  getPrunedSession,
   getSession,
   listFinishedSessions,
   listRunningSessions,
@@ -311,6 +312,23 @@ export function createProcessTool(
       const finished = getFinishedSession(params.sessionId);
       const scopedSession = isInScope(session) ? session : undefined;
       const scopedFinished = isInScope(finished) ? finished : undefined;
+      const pruned = getPrunedSession(params.sessionId);
+      const scopedPruned = isInScope(pruned) ? pruned : undefined;
+      // A swept id is a real id whose output expired. Saying "no session found"
+      // reads as "you invented that id" and invites a re-run of a command that
+      // already succeeded, so an expired one says so and says for how long
+      // output is kept.
+      const expiredText = () =>
+        scopedPruned
+          ? `Session ${params.sessionId} finished ${formatDurationCompact(Date.now() - scopedPruned.endedAt) ?? "a while"} ago` +
+            ` (${scopedPruned.status}${
+              scopedPruned.exitCode === undefined || scopedPruned.exitCode === null
+                ? ""
+                : `, exit code ${scopedPruned.exitCode}`
+            }); its output is no longer retained. Output is kept for ${
+              formatDurationCompact(scopedPruned.retainMs) ?? `${scopedPruned.retainMs}ms`
+            } after a run finishes, so read a long run's output before then or re-run the command.`
+          : undefined;
       const managedRecord = supervisor.getRecord(params.sessionId);
       const scopedManagedRecord =
         managedRecord && managedRecord.state !== "exited" && isInScope(managedRecord) ? managedRecord : undefined;
@@ -393,7 +411,7 @@ export function createProcessTool(
               };
             }
             resetPollRetrySuggestion(params.sessionId);
-            return failText(`No session found for ${params.sessionId}`);
+            return failText(expiredText() ?? `No session found for ${params.sessionId}`);
           }
           if (!scopedSession.backgrounded) {
             return failText(`Session ${params.sessionId} is not backgrounded.`);
@@ -503,7 +521,7 @@ export function createProcessTool(
             content: [
               {
                 type: "text",
-                text: `No session found for ${params.sessionId}`,
+                text: expiredText() ?? `No session found for ${params.sessionId}`,
               },
             ],
             details: { status: "failed" },

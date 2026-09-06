@@ -409,11 +409,21 @@ const ToolExecSafeBinProfileSchema = z
   })
   .strict();
 
+const ToolExecNodeOutputSchema = z
+  .object({
+    defaultOutputChars: z.number().int().positive().optional(),
+    retainOutputMs: z.number().int().positive().optional(),
+    retainOutputBytesPerSession: z.number().int().positive().optional(),
+  })
+  .strict()
+  .optional();
+
 const ToolExecBaseShape = {
   host: z.enum(["sandbox", "gateway", "node"]).optional(),
   security: z.enum(["deny", "allowlist", "full"]).optional(),
   ask: z.enum(["off", "on-miss", "always"]).optional(),
   node: z.string().optional(),
+  nodeOutput: ToolExecNodeOutputSchema,
   pathPrepend: z.array(z.string()).optional(),
   safeBins: z.array(z.string()).optional(),
   strictInlineEval: z.boolean().optional(),

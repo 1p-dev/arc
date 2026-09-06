@@ -214,7 +214,11 @@ export const execSchema = Type.Object({
   ),
   maxOutput: Type.Optional(
     Type.Number({
-      description: `Maximum output bytes to return from host=node, clamped to ${DEFAULT_MAX_OUTPUT}. Output past the limit is marked, not dropped silently.`,
+      description:
+        `Characters of output to show from host=node, clamped to ${DEFAULT_MAX_OUTPUT}. Leave it out for the default ` +
+        "and read the rest with the process tool: the whole run is kept for paging, and output past what is shown is " +
+        "marked rather than dropped silently. Setting it also caps what the computer sends, so a low value discards " +
+        "the rest at the source.",
     }),
   ),
 });

@@ -455,10 +455,14 @@ export function createExecTool(
       // A per-call ceiling, clamped to the hard cap the tool has always had.
       // It reaches the node hosts only; a local run already streams into the
       // registry under the same cap.
-      const requestedMaxOutput =
-        typeof params.maxOutput === "number" && Number.isFinite(params.maxOutput)
-          ? Math.max(1_000, Math.min(DEFAULT_MAX_OUTPUT, Math.floor(params.maxOutput)))
-          : DEFAULT_MAX_OUTPUT;
+      const modelAskedForOutputChars = typeof params.maxOutput === "number" && Number.isFinite(params.maxOutput);
+      const requestedMaxOutput = modelAskedForOutputChars
+        ? Math.max(1_000, Math.min(DEFAULT_MAX_OUTPUT, Math.floor(params.maxOutput as number)))
+        : DEFAULT_MAX_OUTPUT;
+      // Undefined means "the model did not ask", which is a different state from
+      // "the model asked for the default": on an Easy Rider computer the first
+      // holds the whole run for paging and the second caps it at the wire.
+      const requestedOutputChars = modelAskedForOutputChars ? requestedMaxOutput : undefined;
       const warnings: string[] = [];
       let execCommandOverride: string | undefined;
       const backgroundRequested = params.background === true;
@@ -713,6 +717,8 @@ export function createExecTool(
           requestedNode: params.node?.trim(),
           boundNode: defaults?.node?.trim(),
           maxOutputBytes: requestedMaxOutput,
+          requestedOutputChars,
+          nodeOutput: defaults?.nodeOutput,
           startRequested: backgroundRequested || yieldRequested,
           notifyOnExit: allowCompletionCallback,
           scopeKey: defaults?.scopeKey,

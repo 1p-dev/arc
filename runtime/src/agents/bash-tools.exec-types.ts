@@ -1,5 +1,6 @@
 import type { ExecAsk, ExecHost, ExecSecurity } from "../infra/exec-approvals.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
+import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 
 export type ExecToolDefaults = {
@@ -7,6 +8,8 @@ export type ExecToolDefaults = {
   security?: ExecSecurity;
   ask?: ExecAsk;
   node?: string;
+  /** Shown, retained and wire output limits for host=node (tools.exec.nodeOutput). */
+  nodeOutput?: NodeOutputConfig;
   pathPrepend?: string[];
   safeBins?: string[];
   strictInlineEval?: boolean;

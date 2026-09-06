@@ -46,7 +46,6 @@ function baseParams(overrides: Record<string, unknown> = {}) {
     vaultWorkspaceRoot: "/workspace/main",
     startRequested: false,
     defaultTimeoutSec: 60,
-    maxOutputBytes: 200_000,
     sessionKey: "agent:main:aa:chat-1",
     agentId: "main",
     notifyOnExit: false,
@@ -105,7 +104,10 @@ describe("shell.run parameters", () => {
       shellSessionKey: "agent:main:aa:chat-1",
       mode: "run",
       timeoutMs: 30_000,
-      maxOutputBytes: 200_000,
+      // The whole run, not the shown budget: the gateway retains it and the
+      // process tool pages it. Asking the computer for less would destroy the
+      // rest at the source (bash-tools.exec-node-output.ts).
+      maxOutputBytes: 5_000_000,
       agentId: "main",
       sessionKey: "agent:main:aa:chat-1",
     });
@@ -113,6 +115,24 @@ describe("shell.run parameters", () => {
     // Never `system.run.prepare`: the shell path has no argv plan.
     expect(mocks.callGatewayTool.mock.calls.every((call) => call[0] === "node.invoke")).toBe(true);
     expect(mocks.callGatewayTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the computer for less only when the model asked for less", async () => {
+    mocks.callGatewayTool.mockResolvedValue(runResult());
+    await executeNodeShellCommand(baseParams({ requestedOutputChars: 2_000 }));
+    expect(lastInvoke().params).toMatchObject({ maxOutputBytes: 2_000 });
+  });
+
+  it("takes the configured retention and shown budget over the defaults", async () => {
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({ stdout: "x".repeat(5_000), totalBytes: { stdout: 5_000, stderr: 0 } }),
+    );
+    const result = await executeNodeShellCommand(
+      baseParams({ nodeOutput: { defaultOutputChars: 1_000, retainOutputMs: 5 * 60_000 } }),
+    );
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(text).toContain("showing first 1,000 of 5,000 chars");
+    expect(text).toContain("retained for 5 min");
   });
 
   it("omits cwd unless the model asked for one, so the shell keeps its place", async () => {
@@ -165,6 +185,30 @@ describe("the result the model reads", () => {
     const finished = getFinishedSession(sessionId as string);
     expect(finished?.aggregated).toContain("hello");
     expect(finished?.exitCode).toBe(0);
+  });
+
+  it("retains the whole run even though the result shows a budget's worth", async () => {
+    // Ruling 5: complete output, bounded. The model reads the head and the
+    // registry holds the rest -- if the registry held only what was shown,
+    // the marker's "process log reads the rest" would be a lie.
+    const long = `${"a".repeat(1_000)}${"b".repeat(9_000)}`;
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({ stdout: long, totalBytes: { stdout: 10_000, stderr: 0 } }),
+    );
+    const result = await executeNodeShellCommand(
+      baseParams({ nodeOutput: { defaultOutputChars: 1_000 } }),
+    );
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(text).toContain("showing first 1,000 of 10,000 chars");
+    expect(text).not.toContain("b".repeat(10));
+
+    const sessionId = result.details?.status === "completed" ? result.details.sessionId : undefined;
+    const finished = getFinishedSession(sessionId as string);
+    expect(finished?.aggregated).toContain("b".repeat(9_000));
+    expect(finished?.aggregated?.startsWith("a".repeat(1_000))).toBe(true);
+    // The transcript keeps only what the model saw; the rest is paged, not stored twice.
+    const aggregated = result.details?.status === "completed" ? result.details.aggregated : "";
+    expect(aggregated.length).toBe(1_000);
   });
 
   it("returns a mode refusal to the model word for word", async () => {

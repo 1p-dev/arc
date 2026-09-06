@@ -63,6 +63,7 @@ import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor }
 import { getResourceMonitorSnapshot, startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { evaluateBootSafeMode, writeCleanShutdownSentinelSync } from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
+import { setRiderPromptNodeSource } from "../infra/rider-node-prompt.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import {
@@ -1194,6 +1195,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   });
   let bonjourStop: (() => Promise<void>) | null = null;
   const nodeRegistry = new NodeRegistry();
+  // The prompt builder renders one standing line per reachable Easy Rider
+  // computer from this registry, synchronously, so a turn costs a map walk
+  // rather than a `node.list` round trip (infra/rider-node-prompt.ts).
+  setRiderPromptNodeSource(nodeRegistry);
   const nodePresenceTimers = new Map<string, ReturnType<typeof setInterval>>();
   const nodeSubscriptions = createNodeSubscriptionManager();
   const sessionEventSubscribers = createSessionEventSubscriberRegistry();

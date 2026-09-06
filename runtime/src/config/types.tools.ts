@@ -223,6 +223,18 @@ export function parseToolsBySenderTypedKey(rawKey: string): { type: ToolsBySende
  */
 export type GroupToolPolicyBySenderConfig = Record<string, GroupToolPolicyConfig>;
 
+export type ExecNodeOutputConfig = {
+  /**
+   * Characters of combined stdout+stderr shown in an exec result (default 20000).
+   * The rest is retained and paged with the process tool, not discarded.
+   */
+  defaultOutputChars?: number;
+  /** How long a finished node run's output stays pageable, in ms (default 1800000). */
+  retainOutputMs?: number;
+  /** Characters of one node run's output kept for paging (default 5000000). */
+  retainOutputBytesPerSession?: number;
+};
+
 export type ExecToolConfig = {
   /** Exec host routing (default: sandbox). */
   host?: "sandbox" | "gateway" | "node";
@@ -232,6 +244,14 @@ export type ExecToolConfig = {
   ask?: "off" | "on-miss" | "always";
   /** Default node binding for exec.host=node (node id/name). */
   node?: string;
+  /**
+   * Output limits for exec runs on an Easy Rider computer (host=node).
+   *
+   * Not nested under `node` because that key is the default node binding and
+   * has been a string since before Rider existed; changing its type would
+   * break every config that sets it.
+   */
+  nodeOutput?: ExecNodeOutputConfig;
   /** Directories to prepend to PATH when running exec (gateway/sandbox). */
   pathPrepend?: string[];
   /** Safe stdin-only binaries that can run without allowlist entries. */

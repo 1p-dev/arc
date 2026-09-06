@@ -5144,6 +5144,27 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         node: {
                           type: "string",
                         },
+                        nodeOutput: {
+                          type: "object",
+                          properties: {
+                            defaultOutputChars: {
+                              type: "integer",
+                              exclusiveMinimum: 0,
+                              maximum: 9007199254740991,
+                            },
+                            retainOutputMs: {
+                              type: "integer",
+                              exclusiveMinimum: 0,
+                              maximum: 9007199254740991,
+                            },
+                            retainOutputBytesPerSession: {
+                              type: "integer",
+                              exclusiveMinimum: 0,
+                              maximum: 9007199254740991,
+                            },
+                          },
+                          additionalProperties: false,
+                        },
                         pathPrepend: {
                           type: "array",
                           items: {
@@ -7788,6 +7809,27 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               },
               node: {
                 type: "string",
+              },
+              nodeOutput: {
+                type: "object",
+                properties: {
+                  defaultOutputChars: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  retainOutputMs: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  retainOutputBytesPerSession: {
+                    type: "integer",
+                    exclusiveMinimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                },
+                additionalProperties: false,
               },
               pathPrepend: {
                 type: "array",

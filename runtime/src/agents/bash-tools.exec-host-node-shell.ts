@@ -22,6 +22,12 @@ import {
   type NodeShellRunParams,
   type NodeShellRunResult,
 } from "./bash-tools.exec-node-shell-contract.js";
+import {
+  type NodeOutputConfig,
+  type NodeOutputLimits,
+  resolveNodeOutputLimits,
+  resolveNodeWireClampBytes,
+} from "./bash-tools.exec-node-output.js";
 import { buildNodeShellResultText, buildNodeShellStartedText } from "./bash-tools.exec-node-shell-result.js";
 import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exec-node-shell-vault.js";
 import { registerExecCompletionCallback, type ExecProcessOutcome } from "./bash-tools.exec-runtime.js";
@@ -53,7 +59,10 @@ export type ExecuteNodeShellCommandParams = {
   startRequested: boolean;
   timeoutSec?: number;
   defaultTimeoutSec: number;
-  maxOutputBytes: number;
+  /** The `maxOutput` the model asked for, if it asked at all. */
+  requestedOutputChars?: number;
+  /** `tools.exec.nodeOutput`; the defaults apply when it is absent. */
+  nodeOutput?: NodeOutputConfig;
   sessionKey?: string;
   scopeKey?: string;
   agentId?: string;
@@ -96,6 +105,7 @@ function createNodeShellSession(params: {
   command: string;
   cwd?: string;
   maxOutputChars: number;
+  retainMs: number;
   sessionKey?: string;
   scopeKey?: string;
   notifyOnExit: boolean;
@@ -123,6 +133,11 @@ function createNodeShellSession(params: {
     // it". A node run has no local child either way, and a run whose id the
     // result just printed has to answer `process log`, so both modes are.
     backgrounded: true,
+    // The result showed the model the head of the output, so paging continues
+    // from there; keeping the tail instead would page a different output than
+    // the one the result described.
+    retainHead: true,
+    retainMs: params.retainMs,
     remoteKill: params.remoteKill,
   };
   addSession(session);
@@ -148,15 +163,21 @@ function detailsFor(params: {
   result: NodeShellRunResult;
   sessionId: string;
   startedAt: number;
+  shownChars: number;
   cwd?: string;
 }): ExecToolDetails {
   const { result } = params;
+  // Details ride the transcript, so this carries what the result showed rather
+  // than the whole run: a multi-megabyte string inlined per tool call is the
+  // shape that has evicted this gateway before (engram/events/2026/08/11.md).
+  // The rest is in the registry and `process log` pages it.
+  const aggregated = [result.stdout, result.stderr].filter(Boolean).join("\n");
   return {
     status: result.timedOut || (result.exitCode !== null && result.exitCode !== 0) ? "failed" : "completed",
     exitCode: result.exitCode,
     durationMs: Date.now() - params.startedAt,
     sessionId: params.sessionId,
-    aggregated: [result.stdout, result.stderr].filter(Boolean).join("\n"),
+    aggregated: aggregated.length > params.shownChars ? aggregated.slice(0, params.shownChars) : aggregated,
     cwd: params.cwd,
   } satisfies ExecToolDetails;
 }
@@ -174,6 +195,12 @@ export async function executeNodeShellCommand(
   if (declaredMode && declaredMode !== RIDER_FULL_ACCESS) {
     throw new Error(riderModeRefusalMessage(computer, declaredMode));
   }
+  const limits = resolveNodeOutputLimits(params.nodeOutput);
+  // Three different numbers, deliberately: the computer caps the run at the
+  // wire clamp, the registry keeps `retainChars` of what arrives, and the
+  // result shows `shownChars` of that (bash-tools.exec-node-output.ts).
+  const wireClampBytes = resolveNodeWireClampBytes(params.requestedOutputChars);
+  const shownChars = Math.min(params.requestedOutputChars ?? limits.shownChars, wireClampBytes);
   const runId = createSessionSlug();
   // Whole milliseconds: the node.invoke schema takes an integer, and a
   // fractional timeout would be refused at the gateway rather than on the wire.
@@ -202,7 +229,7 @@ export async function executeNodeShellCommand(
     cwd: params.requestedWorkdir?.trim() || undefined,
     env: params.env && Object.keys(params.env).length > 0 ? params.env : undefined,
     timeoutMs,
-    maxOutputBytes: params.maxOutputBytes,
+    maxOutputBytes: wireClampBytes,
     secrets: secrets?.substitutions,
     agentId: params.agentId,
     sessionKey: params.sessionKey,
@@ -239,7 +266,7 @@ export async function executeNodeShellCommand(
   }
 
   if (params.startRequested) {
-    return await handleStartedRun({ params, runId, payload, secrets, remoteKill });
+    return await handleStartedRun({ params, runId, payload, secrets, remoteKill, limits, wireClampBytes });
   }
 
   const result = parseNodeShellRunResult(payload);
@@ -256,7 +283,8 @@ export async function executeNodeShellCommand(
     runId,
     command: params.command,
     cwd: result.session.cwd ?? invokeParams.cwd,
-    maxOutputChars: params.maxOutputBytes,
+    maxOutputChars: limits.retainChars,
+    retainMs: limits.retainMs,
     sessionKey: params.sessionKey,
     scopeKey: params.scopeKey,
     notifyOnExit: false,
@@ -275,11 +303,17 @@ export async function executeNodeShellCommand(
     sessionId: runId,
     substitutedRefs: secrets?.itemIds ?? [],
     scrubbedMatches,
+    limits: {
+      shownChars,
+      retainChars: limits.retainChars,
+      retainMs: limits.retainMs,
+      wireClampBytes,
+    },
     warningText: params.warnings.join("\n"),
   });
   return {
     content: [{ type: "text", text }],
-    details: detailsFor({ result, sessionId: runId, startedAt: session.startedAt, cwd: session.cwd }),
+    details: detailsFor({ result, sessionId: runId, startedAt: session.startedAt, shownChars, cwd: session.cwd }),
   };
 }
 
@@ -289,6 +323,8 @@ async function handleStartedRun(args: {
   payload: unknown;
   secrets: NodeShellSecrets | null;
   remoteKill: ProcessSession["remoteKill"];
+  limits: NodeOutputLimits;
+  wireClampBytes: number;
 }): Promise<AgentToolResult<ExecToolDetails>> {
   const { params, runId, secrets } = args;
   const ack = parseNodeShellStartAck(args.payload);
@@ -308,7 +344,8 @@ async function handleStartedRun(args: {
     runId,
     command: params.command,
     cwd: ack.session.cwd ?? params.requestedWorkdir?.trim(),
-    maxOutputChars: params.maxOutputBytes,
+    maxOutputChars: args.limits.retainChars,
+    retainMs: args.limits.retainMs,
     sessionKey: params.sessionKey,
     scopeKey: params.scopeKey,
     notifyOnExit: params.notifyOnExit,
@@ -388,6 +425,7 @@ async function handleStartedRun(args: {
           computerName: params.node.displayName ?? params.node.nodeId,
           session: ack.session,
           substitutedRefs: secrets?.itemIds ?? [],
+          retainMs: args.limits.retainMs,
           warningText: params.warnings.join("\n"),
         }),
       },

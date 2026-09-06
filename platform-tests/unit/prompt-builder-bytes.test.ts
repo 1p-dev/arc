@@ -351,6 +351,7 @@ import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime
 import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime/src/canon/paths.js";
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
+import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -1708,5 +1709,77 @@ describe("the platform's name in the assembled prompt", () => {
 
     const unexplained = openclawSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
     expect(unexplained).toEqual(["You are running on OpenClaw."]);
+  });
+});
+
+describe("the Easy Rider standing line", () => {
+  // PLAN.md section 6: the agent should know which computers this session may
+  // act on, and in what mode, before it plans -- not from a refusal. The line
+  // is registry fact and static between attach, detach and mode changes, so it
+  // costs the cached prefix nothing.
+  //
+  // It has to ride every return path that carries the surface context. The
+  // builder has four returns over three section arrays, and a section added to
+  // one array silently vanishes for every agent served by the others, which is
+  // exactly the class of defect recorded in engram/events/2026/05/29.md.
+
+  const RIDER_NODES = [
+    { nodeId: "n-2", displayName: "Frank's PC", caps: ["vault.substitute", "rider.mode:full-access", "rider.shell:PowerShell 7"] },
+    { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:observe"] },
+    // A headless node host declares no mode and gets no line.
+    { nodeId: "n-3", displayName: "runner-host", caps: [] },
+  ];
+
+  const MAC_LINE = "[Easy Rider on Frank's MacBook: Observe]";
+  const PC_LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
+
+  afterEach(() => {
+    setRiderPromptNodeSource(null);
+  });
+
+  it("renders one line per computer that reports a mode, in a stable order", async () => {
+    fullFixture();
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendFinalSystemContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
+    expect(result.appendFinalSystemContext).not.toContain("runner-host");
+    // Directly after the surfaces, where the rest of the "where am I" context is.
+    expect(result.appendFinalSystemContext).toContain(
+      `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
+    );
+  });
+
+  it("adds nothing at all when no computer is attached", async () => {
+    fullFixture();
+
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendFinalSystemContext).not.toContain("Easy Rider");
+  });
+
+  it("rides the legacy builder's section array too", async () => {
+    fullFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendSystemContext).toContain(
+      `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
+    );
+  });
+
+  it("rides the orchestration agent's array as well, which is a different array", async () => {
+    fullFixture();
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true } });
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+
+    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:aa:c1"));
+
+    const rendered = [result.appendSystemContext, result.appendFinalSystemContext].filter(Boolean).join("\n\n");
+    expect(rendered).toContain(MAC_LINE);
+    expect(rendered).toContain(PC_LINE);
   });
 });

@@ -62,6 +62,19 @@ export interface ProcessSession {
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
+  /**
+   * Keep the first characters rather than the last when the cap is reached.
+   *
+   * A local command streams forever and the interesting part is where it got
+   * to, so the tail wins. A run on an Easy Rider computer is the other way
+   * round: the result already showed the model the head, and `process log`
+   * pages forward from there, so dropping the head would page a different
+   * output than the one the result described (FULL-ACCESS.md gateway item 4,
+   * "head is kept").
+   */
+  retainHead?: boolean;
+  /** How long this session stays pageable once finished; the global TTL if unset. */
+  retainMs?: number;
   remoteKill?: RemoteSessionKill;
 }
 
@@ -79,15 +92,39 @@ export interface FinishedSession {
   tail: string;
   truncated: boolean;
   totalOutputChars: number;
+  /** Per-session retention, for runs that do not use the global TTL. */
+  retainMs?: number;
 }
+
+/**
+ * What a session id means after its output has gone.
+ *
+ * `process log` on a swept id used to answer "No session found", which reads as
+ * "that id was never real" and invites the agent to re-run the command. The id
+ * was real and the output expired, so the registry remembers that much: enough
+ * for one honest sentence, never the output itself.
+ */
+export type PrunedSession = {
+  id: string;
+  command: string;
+  scopeKey?: string;
+  endedAt: number;
+  status: ProcessStatus;
+  exitCode?: number | null;
+  retainMs: number;
+};
+
+/** Bounded: a tombstone is a few hundred bytes and the oldest is dropped first. */
+const MAX_PRUNED_TOMBSTONES = 500;
 
 const runningSessions = new Map<string, ProcessSession>();
 const finishedSessions = new Map<string, FinishedSession>();
+const prunedSessions = new Map<string, PrunedSession>();
 
 let sweeper: NodeJS.Timeout | null = null;
 
 function isSessionIdTaken(id: string) {
-  return runningSessions.has(id) || finishedSessions.has(id);
+  return runningSessions.has(id) || finishedSessions.has(id) || prunedSessions.has(id);
 }
 
 export function createSessionSlug(): string {
@@ -107,9 +144,16 @@ export function getFinishedSession(id: string) {
   return finishedSessions.get(id);
 }
 
+export function getPrunedSession(id: string) {
+  return prunedSessions.get(id);
+}
+
 export function deleteSession(id: string) {
   runningSessions.delete(id);
   finishedSessions.delete(id);
+  // An explicit removal is not an expiry: the agent asked for the id to be
+  // gone, so no tombstone is left to contradict it on the next `process log`.
+  prunedSessions.delete(id);
 }
 
 export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", chunk: string) {
@@ -132,7 +176,9 @@ export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr
     session.pendingStderrChars = pendingChars;
   }
   session.totalOutputChars += chunk.length;
-  const aggregated = trimWithCap(session.aggregated + chunk, session.maxOutputChars);
+  const aggregated = session.retainHead
+    ? capTextHead(session.aggregated + chunk, session.maxOutputChars)
+    : trimWithCap(session.aggregated + chunk, session.maxOutputChars);
   session.truncated = session.truncated || aggregated.length < session.aggregated.length + chunk.length;
   session.aggregated = aggregated;
   session.tail = tail(session.aggregated, 2000);
@@ -218,6 +264,7 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
     tail: session.tail,
     truncated: session.truncated,
     totalOutputChars: session.totalOutputChars,
+    retainMs: session.retainMs,
   });
 }
 
@@ -265,6 +312,14 @@ export function trimWithCap(text: string, max: number) {
   return text.slice(text.length - max);
 }
 
+/** The counterpart of `trimWithCap` for sessions that keep the start. */
+export function capTextHead(text: string, max: number) {
+  if (text.length <= max) {
+    return text;
+  }
+  return text.slice(0, max);
+}
+
 export function listRunningSessions() {
   return Array.from(runningSessions.values()).filter((s) => s.backgrounded);
 }
@@ -274,12 +329,16 @@ export function listFinishedSessions() {
 }
 
 export function clearFinished() {
+  for (const session of finishedSessions.values()) {
+    prunedSessions.delete(session.id);
+  }
   finishedSessions.clear();
 }
 
 export function resetProcessRegistryForTests() {
   runningSessions.clear();
   finishedSessions.clear();
+  prunedSessions.clear();
   stopSweeper();
 }
 
@@ -292,13 +351,39 @@ export function setJobTtlMs(value?: number) {
   startSweeper();
 }
 
-function pruneFinishedSessions() {
-  const cutoff = Date.now() - jobTtlMs;
+function pruneFinishedSessions(now = Date.now()) {
   for (const [id, session] of finishedSessions.entries()) {
-    if (session.endedAt < cutoff) {
-      finishedSessions.delete(id);
+    const retainMs = session.retainMs ?? jobTtlMs;
+    if (session.endedAt >= now - retainMs) {
+      continue;
     }
+    finishedSessions.delete(id);
+    recordPrunedSession(session, retainMs);
   }
+}
+
+function recordPrunedSession(session: FinishedSession, retainMs: number) {
+  prunedSessions.set(session.id, {
+    id: session.id,
+    command: session.command,
+    scopeKey: session.scopeKey,
+    endedAt: session.endedAt,
+    status: session.status,
+    exitCode: session.exitCode,
+    retainMs,
+  });
+  while (prunedSessions.size > MAX_PRUNED_TOMBSTONES) {
+    const oldest = prunedSessions.keys().next();
+    if (oldest.done) {
+      return;
+    }
+    prunedSessions.delete(oldest.value);
+  }
+}
+
+/** Run the expiry sweep now. Tests drive time; the sweeper is on an interval. */
+export function pruneFinishedSessionsForTests(now?: number) {
+  pruneFinishedSessions(now);
 }
 
 function startSweeper() {

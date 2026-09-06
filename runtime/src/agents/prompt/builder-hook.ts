@@ -8,6 +8,7 @@ import * as nodePath from "path";
 import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
+import { buildRiderNodeContext } from "../../infra/rider-node-prompt.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
@@ -179,6 +180,17 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // them. See planning/chat-surface/surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
     const conversationModeContext = buildConversationModeContext(agentId, sessionKey);
+
+    // One standing line per reachable Easy Rider computer, so the model knows
+    // which machines it may act on and in what mode before it plans, rather
+    // than learning it from a refusal. Registry facts only, static between
+    // attach/detach/mode transitions, so it costs the cache prefix nothing.
+    // See planning/easy-rider/PLAN.md section 6 and infra/rider-node-prompt.ts.
+    // NB: it rides every return path below that carries surfaceContext -- the
+    // legacy `parts` array is a different array from `sections`, and a section
+    // added to only one of them silently drops for the agents on the other
+    // (engram/events/2026/05/29.md, "the four return paths").
+    const riderNodeContext = buildRiderNodeContext();
 
     // Easy identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -471,6 +483,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         bootstrapBlock, // ROLE.md, USER.md, memory dumps
         systemPathSections.agentSpecific,
         surfaceContext,
+        riderNodeContext,
         conversationModeContext,
         updatesDirective,
         preloadDirective,
@@ -527,6 +540,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         updateGateDirective,
         customPrepend,
         surfaceContext,
+        riderNodeContext,
         conversationModeContext,
         updatesDirective,
         toolsPrompt,
@@ -578,6 +592,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       sandboxed ? "" : roleSpecificSkillsPrompt,
       customPrepend,
       surfaceContext,
+      riderNodeContext,
       conversationModeContext,
       updatesDirective,
       instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
