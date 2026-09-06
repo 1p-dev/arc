@@ -211,6 +211,67 @@ describe("buildNodeShellStartedText", () => {
     expect(text).toContain("log, poll or kill on sessionId=ab12cd34");
     expect(text).toContain("for 30 min after it finishes");
   });
+
+  // Ruling 4: every result names the computer and the shell. The finished
+  // header has always said `shell: pwsh 7.4.2`; the streaming line said only
+  // the computer, so a backgrounded run left the model guessing which syntax to
+  // write next.
+  it("names the shell beside the computer", () => {
+    const text = buildNodeShellStartedText({
+      sessionId: "tender-gulf",
+      computerName: "host.example.com",
+      shell: { name: "pwsh", version: "7.4" },
+      session: { state: "new", idleTimeoutMs: 1_800_000 },
+      substitutedRefs: [],
+      retainMs: 30 * 60 * 1000,
+    });
+    expect(text.startsWith("Started on host.example.com (pwsh 7.4, session tender-gulf).")).toBe(true);
+  });
+
+  it("names the shell the same way the finished header does", () => {
+    const shell = { name: "pwsh", version: "7.4.2" };
+    const started = buildNodeShellStartedText({
+      sessionId: "ab12cd34",
+      computerName: "Frank's PC",
+      shell,
+      session: { state: "new" },
+      substitutedRefs: [],
+      retainMs: 30 * 60 * 1000,
+    });
+    const finished = buildNodeShellResultText({
+      result: result({ shell }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits(),
+    });
+    expect(started).toContain("(pwsh 7.4.2, session ab12cd34)");
+    expect(finished).toContain("shell: pwsh 7.4.2");
+  });
+
+  it("says the shell is pending rather than inventing one the ack did not carry", () => {
+    const text = buildNodeShellStartedText({
+      sessionId: "tender-gulf",
+      computerName: "host.example.com",
+      session: { state: "new" },
+      substitutedRefs: [],
+      retainMs: 30 * 60 * 1000,
+    });
+    expect(text.startsWith("Started on host.example.com (shell pending, session tender-gulf).")).toBe(true);
+    expect(text).not.toContain("pwsh");
+  });
+
+  it("names a shell that reported no version", () => {
+    const text = buildNodeShellStartedText({
+      sessionId: "tender-gulf",
+      computerName: "host.example.com",
+      shell: { name: "bash" },
+      session: { state: "new" },
+      substitutedRefs: [],
+      retainMs: 30 * 60 * 1000,
+    });
+    expect(text).toContain("(bash, session tender-gulf)");
+  });
 });
 
 describe("describeShellSession", () => {

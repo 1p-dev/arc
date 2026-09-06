@@ -429,6 +429,7 @@ async function handleStartedRun(args: {
         text: buildNodeShellStartedText({
           sessionId: runId,
           computerName: params.node.displayName ?? params.node.nodeId,
+          shell: ack.shell,
           session: ack.session,
           substitutedRefs: secrets?.itemIds ?? [],
           retainMs: args.limits.retainMs,

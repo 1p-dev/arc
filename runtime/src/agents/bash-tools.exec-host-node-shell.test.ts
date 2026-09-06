@@ -389,6 +389,31 @@ describe("a backgrounded run", () => {
     expect(getFinishedSession(sessionId)?.status).toBe("completed");
   });
 
+  // The mai probe: the streaming line named the computer and not the shell,
+  // while the foreground header said `shell: pwsh 7.4.2` for the same run.
+  it("names the shell the ack reported beside the computer", async () => {
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: { ...started.payload, shell: { name: "pwsh", version: "7.4" } },
+    });
+    const result = await executeNodeShellCommand(baseParams({ startRequested: true }));
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    const sessionId = result.details?.status === "running" ? result.details.sessionId : "";
+    expect(text.startsWith(`Started on Frank's PC (pwsh 7.4, session ${sessionId}).`)).toBe(true);
+  });
+
+  // A companion built to the letter of FULL-ACCESS.md sends no shell at start.
+  // The requested shell is a request, not what the computer opened, so it is
+  // not borrowed here: pwsh is asked for and the line still says pending.
+  it("says the shell is pending when the ack carried none, and never borrows the requested one", async () => {
+    mocks.callGatewayTool.mockResolvedValue(started);
+    const result = await executeNodeShellCommand(baseParams({ startRequested: true, requestedShell: "pwsh" }));
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    const sessionId = result.details?.status === "running" ? result.details.sessionId : "";
+    expect(lastInvoke().params.shell).toBe("pwsh");
+    expect(text.startsWith(`Started on Frank's PC (shell pending, session ${sessionId}).`)).toBe(true);
+    expect(text).not.toContain("(pwsh");
+  });
+
   it("closes the shell session when the run is killed", async () => {
     mocks.callGatewayTool.mockResolvedValue(started);
     const result = await executeNodeShellCommand(baseParams({ startRequested: true }));

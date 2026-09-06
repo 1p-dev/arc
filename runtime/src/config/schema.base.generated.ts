@@ -14049,6 +14049,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Node binding configuration for exec tooling when command execution is delegated through connected nodes. Use explicit node binding only when multi-node routing is required.",
       tags: ["tools"],
     },
+    "tools.exec.nodeHost": {
+      label: "Exec Node Host Policy",
+      help: 'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
+      tags: ["tools"],
+    },
     "tools.agentToAgent": {
       label: "Agent-to-Agent Tool Access",
       help: "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which agents may participate on either side.",
@@ -17576,10 +17581,6 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Disk Watch Paths",
       help: "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
       tags: ["storage"],
-    },
-    "tools.exec.nodeHost": {
-      help: 'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
-      tags: ["tools"],
     },
     "models.providers.*.headers.*": {
       sensitive: true,
