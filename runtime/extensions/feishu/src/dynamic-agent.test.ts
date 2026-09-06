@@ -9,7 +9,7 @@ import {
   writeConfigFile,
 } from "../../../src/config/config.js";
 import { clearConfigSnapshotCache } from "../../../src/config/io.js";
-import { withEnvAsync } from "../../../src/test-utils/env.js";
+import { withEnvAsync } from "../../../test/helpers/extensions/env.js";
 import { maybeCreateDynamicAgent } from "./dynamic-agent.js";
 
 const temporaryRoots: string[] = [];

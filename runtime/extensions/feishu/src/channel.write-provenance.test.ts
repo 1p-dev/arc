@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { clearConfigCache, writeConfigFile } from "../../../src/config/config.js";
 import { clearConfigSnapshotCache, readConfigFileSnapshotForWrite } from "../../../src/config/io.js";
-import { withEnvAsync } from "../../../src/test-utils/env.js";
+import { withEnvAsync } from "../../../test/helpers/extensions/env.js";
 import { feishuPlugin } from "./channel.js";
 
 /**
