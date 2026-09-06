@@ -537,6 +537,73 @@ export function memoryPromptsEnabled(sessionKey: string): boolean {
   return !sessionKey || !store.promptsOff.has(sessionKey);
 }
 
+/**
+ * Carry a suppressed session's no-trace working mode onto a session it spawns.
+ *
+ * The v0.3.196 shakedown ran its driver under `no-notes` and its job workers
+ * still wrote a skill note (`custom-skills/job-worker/NOTES.md`, finding N5).
+ * The mechanism was not the agent ignoring the rule -- the rule never reached
+ * it. Suppression is keyed by session key, and a spawned worker gets a fresh
+ * one, so it inherited neither the switch nor the skill body that carries the
+ * prose. Every agent asked answered "none", truthfully; only a filesystem sweep
+ * found the write.
+ *
+ * Three properties, each deliberate:
+ *
+ * - **Copied at spawn, not read through the parent.** The child is stamped once,
+ *   here, while it is being created. A parent that later re-loads a skill, or
+ *   has its prompts switched back on, must not silently change the regime a
+ *   running child has already been briefed under.
+ * - **One-way.** An unsuppressed parent writes nothing at all, so a session
+ *   spawned outside a no-trace mode is byte-identical to what it was before this
+ *   existed. This function can only ever switch prompts off.
+ * - **An explicit setting on the child wins.** Inheritance runs once, at spawn,
+ *   before the child's first turn; any later `setMemoryPromptsEnabled` on the
+ *   child -- a suppressing skill it loads itself, or a deliberate re-enable --
+ *   is a subsequent write and takes precedence.
+ *
+ * Called wherever a new session is born from a running one and already inherits
+ * its Project (`inheritSessionProjectId`): the subagent spawn, the ACP spawn and
+ * the team-chat first contact. `turn-failures.inheritance.test.ts` pins that the
+ * two lists stay the same.
+ */
+export function inheritMemoryPrompts(parentSessionKey: string, childSessionKey: string): void {
+  if (!parentSessionKey || !childSessionKey || parentSessionKey === childSessionKey) {
+    return;
+  }
+  if (memoryPromptsEnabled(parentSessionKey)) {
+    return;
+  }
+  store.promptsOff.add(childSessionKey);
+}
+
+/**
+ * The notice a suppressed session carries in its prompt, every turn.
+ *
+ * Switching the save-the-lesson prompts off is half the regime: it stops the
+ * runtime asking. The other half is the session knowing it is under a no-trace
+ * mode at all, and until N5 that arrived only as the body of the skill that set
+ * the switch. A session that inherited the mode from its parent has no such
+ * skill pinned, so without this it would be suppressed and unaware -- the switch
+ * would stop the prompts and nothing would stop `save_memory`.
+ *
+ * Deliberately the same text for the parent and the child. The parent's own
+ * skill says more and says it first; this is the line that survives into
+ * everything the parent spawns.
+ */
+export const MEMORY_SUPPRESSED_NOTICE = [
+  "## Memory suppressed for this session",
+  "",
+  "This session runs under a no-trace working mode. Nothing durable is written about it, its subject, or what you learn doing it: no `save_memory` for any reason, no skill `NOTES.md`, no edits to a skill, no writes to a memory system or an inbox, no note to your future self anywhere. The runtime's own save-the-lesson prompts are switched off here for the same reason, so nothing is asking you to save; if something does, say so in your reply.",
+  "",
+  "This is about durable memory, not about doing the work. Produce what you were asked to produce, write every file the brief asks for, and put your findings, surprises and warnings in your reply -- that is where they belong, and the person reading it has the wider context to decide whether anything becomes durable.",
+].join("\n");
+
+/** The no-trace notice for this session, or "" when it is not suppressed. */
+export function buildMemorySuppressedNotice(sessionKey: string): string {
+  return memoryPromptsEnabled(sessionKey) ? "" : MEMORY_SUPPRESSED_NOTICE;
+}
+
 /** A successful call that directly persisted a correction to an existing skill. */
 export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
   if (!params || typeof params !== "object") {

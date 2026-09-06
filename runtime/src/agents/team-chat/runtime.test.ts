@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { memoryPromptsEnabled, setMemoryPromptsEnabled } from "../memory/turn-failures.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
 import {
@@ -325,6 +326,51 @@ describe("agent chat runtime", () => {
     expect(getTeamChatThread(threadId)).not.toHaveProperty("state");
     expect(getTeamChatThread(threadId)).not.toHaveProperty("turnsUsed");
     expect(gateway).toHaveBeenCalledTimes(3);
+  });
+
+  // v0.3.196 shakedown N5: a no-trace working mode used to stop at the session
+  // that set it, so anything the session started wrote memory freely. First
+  // contact is the moment this path mints the target's session key, so it is
+  // the one moment the target can be stamped with its opener's regime.
+  it.each([
+    { name: "carries a no-trace opener's mode onto the target it mints", quiet: true },
+    { name: "leaves an ordinary opener's target untouched -- the control", quiet: false },
+  ])("$name", async ({ quiet }) => {
+    const opener = "agent:main:main";
+    setMemoryPromptsEnabled(opener, !quiet);
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "sessions.create" || request.method === "sessions.patch") {
+        return { ok: true };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: opener,
+        config: config(),
+        callGateway: gateway as never,
+      },
+      {
+        deliverSessionInput: vi.fn(async (_params: DeliverSessionInputParams) => ({
+          deliveryId: "delivery-1",
+          status: "queued" as const,
+        })),
+        inheritSessionProjectId: vi.fn(() => "default"),
+      },
+    );
+
+    const result = await execute({
+      action: "start",
+      agentId: "researcher",
+      message: "Find the answer",
+    });
+    const targetSessionKey = (result.details as { sessionKey: string }).sessionKey;
+
+    expect(targetSessionKey).toBeTruthy();
+    expect(targetSessionKey).not.toBe(opener);
+    expect(memoryPromptsEnabled(targetSessionKey)).toBe(!quiet);
+    setMemoryPromptsEnabled(opener, true);
+    setMemoryPromptsEnabled(targetSessionKey, true);
   });
 
   it.each(["all", "non-main"] as const)("rejects first contact with a %s sandboxed target", async (mode) => {

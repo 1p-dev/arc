@@ -252,6 +252,10 @@ vi.mock("../../runtime/src/agents/prompt-config/instruction-files.js", async (im
   buildPersistentInstructionsSection: async () => ({ text: "", scopes: [] }),
 }));
 
+import {
+  MEMORY_SUPPRESSED_NOTICE,
+  setMemoryPromptsEnabled,
+} from "../../runtime/src/agents/memory/turn-failures.js";
 import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
 
 type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string };
@@ -830,5 +834,94 @@ describe("job context stays out of the cached system prompt", () => {
     );
 
     expect(result.appendTrailingModelContext).toBeUndefined();
+  });
+});
+/**
+ * The no-trace notice, threaded through every return the builder has.
+ *
+ * v0.3.196 shakedown N5. A session under a no-trace working mode used to carry
+ * that fact only as the body of the skill that set it, so a session that
+ * INHERITED the mode from its parent was suppressed and had no idea. The notice
+ * closes that, and the 2026-05-29 trap says why this file needs a case per
+ * path: a per-turn section added only to the modern builder drops silently out
+ * of the legacy fallback, which has its own array.
+ *
+ * The one return not covered is the passthrough early exit (`{systemPrompt:
+ * "."}`); that build carries no context of any kind, by design, and this
+ * harness pins `shouldSuppressBasePrompt` to false.
+ */
+describe("memory-suppressed notice reaches every prompt return path", () => {
+  const QUIET = "agent:general:subagent:no-trace-child";
+  const LOUD = "agent:general:subagent:ordinary-child";
+
+  const paths = [
+    { name: "custom base prompt", customBase: "CUSTOM BASE", legacy: false, orchestration: false },
+    { name: "custom builder, non-orchestration", customBase: "", legacy: false, orchestration: false },
+    { name: "custom builder, orchestration", customBase: "", legacy: false, orchestration: true },
+    { name: "legacy fallback, non-orchestration", customBase: "", legacy: true, orchestration: false },
+    { name: "legacy fallback, orchestration", customBase: "", legacy: true, orchestration: true },
+  ];
+
+  function arrange(path: (typeof paths)[number]) {
+    promptState.customBase = path.customBase;
+    jobState.orchestration = path.orchestration;
+    if (path.legacy) {
+      promptMocks.getPromptConfig.mockImplementation(async () => ({
+        basePrompt: { mode: "legacy" },
+        plugin: { appendText: "", jobContext: false, prependText: "", skillPreload: false },
+      }));
+    }
+  }
+
+  const build = (sessionKey: string) =>
+    installPromptHandler()(
+      { messages: [{ role: "user", content: "hello" }] },
+      { agentId: "general", sessionKey, workspaceDir: "/workspaces/general" },
+    ) as Promise<any>;
+
+  beforeEach(() => {
+    setMemoryPromptsEnabled(QUIET, true);
+    setMemoryPromptsEnabled(LOUD, true);
+  });
+
+  it.each(paths)("$name carries the notice for a suppressed session", async (path) => {
+    arrange(path);
+    setMemoryPromptsEnabled(QUIET, false);
+
+    const result = await build(QUIET);
+
+    const rendered = [result.systemPrompt, result.appendFinalSystemContext, result.appendSystemContext]
+      .filter(Boolean)
+      .join("\n\n");
+    expect(rendered).toContain(MEMORY_SUPPRESSED_NOTICE);
+  });
+
+  it.each(paths)("$name is byte-identical to before for an ordinary session", async (path) => {
+    arrange(path);
+
+    const result = await build(LOUD);
+
+    const rendered = [result.systemPrompt, result.appendFinalSystemContext, result.appendSystemContext]
+      .filter(Boolean)
+      .join("\n\n");
+    expect(rendered).not.toContain("Memory suppressed");
+    expect(rendered).not.toContain(MEMORY_SUPPRESSED_NOTICE);
+  });
+
+  it("adds the notice and nothing else to a build that was otherwise unchanged", async () => {
+    // The control that the two cases above are comparing the same build: same
+    // path, same agent, one difference. Anything else that moved would show up
+    // here as a diff the notice cannot account for.
+    const ordinary = await build(LOUD);
+    setMemoryPromptsEnabled(QUIET, false);
+    const suppressed = await build(QUIET);
+
+    expect(suppressed.systemPrompt).toEqual(ordinary.systemPrompt);
+    expect(suppressed.appendFinalSystemContext).toContain(MEMORY_SUPPRESSED_NOTICE);
+    // It rides the stable tail, beside the primary-memory READ.md section, so
+    // stripping it off the end has to give back the ordinary build exactly.
+    expect(suppressed.appendFinalSystemContext?.replace(`\n\n${MEMORY_SUPPRESSED_NOTICE}`, "")).toEqual(
+      ordinary.appendFinalSystemContext,
+    );
   });
 });

@@ -46,6 +46,7 @@ import {
   startAcpSpawnParentStreamRelay,
 } from "./acp-spawn-parent-stream.js";
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
+import { inheritMemoryPrompts } from "./memory/turn-failures.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
@@ -878,6 +879,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     // (sidebar, Workspaces, Memory) show it next to its parent instead of
     // falling back to Default Project (mirrors subagent-spawn).
     inheritSessionProjectId(requesterInternalKey, sessionKey);
+    // ...and its no-trace working mode, if it has one (see subagent-spawn).
+    inheritMemoryPrompts(requesterInternalKey, sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.
     try {
