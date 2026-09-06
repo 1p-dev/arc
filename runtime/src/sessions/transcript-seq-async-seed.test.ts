@@ -198,12 +198,20 @@ describe("seedSessionTranscriptSeqAsync", () => {
     running = false;
     expect(appends).toBeGreaterThan(1);
     expect(seeded).toBe(false);
-    // Nothing usable was cached, so the writer stays on the full path.
-    expect(appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("nope") })).toBeNull();
+    // Nothing usable was cached -- and the writer still writes, unseeded and
+    // with no sequence to report. This is the whole shape of the 0.3.196
+    // residue: on a busy session the seed is lost as fast as it can be taken,
+    // and making the WRITE conditional on it put a 96 MB parse on the loop for
+    // every project-move notice.
+    const unseeded = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("unseeded") });
+    expect(unseeded?.seeded).toBe(false);
+    expect(unseeded?.messageSeq).toBeUndefined();
 
-    // Control: with the file at rest the same call seeds and the append lands.
+    // Control: with the file at rest the same call seeds, certifies and counts.
     expect(await seedSessionTranscriptSeqAsync(file)).toBe(true);
-    expect(appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("yes") })).not.toBeNull();
+    const seededAppend = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("yes") });
+    expect(seededAppend?.seeded).toBe(true);
+    expect(seededAppend?.messageSeq).toBeGreaterThan(0);
   }, 60_000);
 
   it("answers false for a path it cannot read", async () => {

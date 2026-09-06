@@ -4,7 +4,7 @@ import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-ru
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
-import { appendTranscriptEntryByTail } from "../../sessions/transcript-tail-append.js";
+import { appendTranscriptEntryByTail, type TailAppendFallbackReason } from "../../sessions/transcript-tail-append.js";
 import { stampExternalUserMessageTurn } from "../../sessions/turn-stamping.js";
 
 /**
@@ -30,6 +30,15 @@ export type GatewayInjectedTranscriptAppendResult = {
   messageId?: string;
   message?: Record<string, unknown>;
   error?: string;
+  /**
+   * Set when a `tailAppend` caller was refused by the bounded writer and this
+   * entry went through `SessionManager.open` -- the whole-file read and parse
+   * the tail path exists to avoid. Returned rather than only logged because the
+   * one caller that pays it on a hot path (`appendSystemEntryToTranscript`)
+   * charges the loop time to a holder named after this reason, and an info line
+   * in a log the tenant keeps at warn is not something anybody can count.
+   */
+  tailFallbackReason?: TailAppendFallbackReason;
 };
 
 /**
@@ -166,12 +175,14 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.system ? { openclawSystem: params.system } : {}),
   };
 
+  let tailFallbackReason: TailAppendFallbackReason | undefined;
   if (params.tailAppend && !params.sessionKey) {
     try {
       const appended = appendTranscriptEntryByTail({
         transcriptPath: params.transcriptPath,
         message: messageBody,
         onFallback: (reason) => {
+          tailFallbackReason = reason;
           // The transcript's own file name only: the path carries the state
           // directory, which differs per host and is never a log's business.
           logTranscriptTail.info(
@@ -180,6 +191,16 @@ export function appendInjectedUserMessageToTranscript(params: {
         },
       });
       if (appended) {
+        if (!appended.seeded) {
+          // Counted for the same reason as the falls back: the seed is how a
+          // reader learns an entry's sequence without rescanning, and an
+          // unseeded append is the runtime saying it lost that accelerator
+          // to a concurrent writer. It is the cheap outcome, not a failure --
+          // the expensive one is the whole-file path this replaced.
+          logTranscriptTail.info(
+            `appended without a sequence seed: transcript=${path.basename(params.transcriptPath)}`,
+          );
+        }
         emitSessionTranscriptUpdate({
           sessionFile: params.transcriptPath,
           message: messageBody,
@@ -210,8 +231,17 @@ export function appendInjectedUserMessageToTranscript(params: {
       messageId,
       ...(messageSeq === undefined ? {} : { messageSeq }),
     });
-    return { ok: true, messageId, message: stampedMessageBody };
+    return {
+      ok: true,
+      messageId,
+      message: stampedMessageBody,
+      ...(tailFallbackReason ? { tailFallbackReason } : {}),
+    };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      ...(tailFallbackReason ? { tailFallbackReason } : {}),
+    };
   }
 }
