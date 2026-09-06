@@ -35,6 +35,7 @@ import {
   verifyPredicate,
   windowParam,
 } from "./nodes-control.js";
+import { nameUndeclaredComputers, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
 
 const NOTEPAD = { id: "331942", title: "Untitled - Notepad", process: "Notepad.exe", focused: true };
 
@@ -103,6 +104,19 @@ describe("control verbs", () => {
     expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).toBe("checking what a window shows");
     expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).not.toBe(
       RIDER_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND],
+    );
+  });
+
+  // `pickRiderComputer` says these same sentences about a computer the caller
+  // did not name, by replacing this head with the computer's name. An override
+  // written with a head of its own would reach that reader with two of them.
+  it("keeps the shared head, so the picker can name the computer instead", () => {
+    for (const message of Object.values(RIDER_CONTROL_UNDECLARED_MESSAGE)) {
+      expect(message.startsWith(UNDECLARED_COMPUTER_PREFIX)).toBe(true);
+    }
+    expect(nameUndeclaredComputers(RIDER_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND], ["Frank's PC"])).toBe(
+      "Frank's PC is connected but does not offer checking what a window shows (ui.verify); " +
+        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
     );
   });
 

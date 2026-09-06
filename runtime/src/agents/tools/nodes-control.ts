@@ -25,7 +25,7 @@
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
-import { asId, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
+import { asId, riderRefusalTool, riderScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
 
 /**
  * The verbs come from the contract, not from a second spelling of them here.
@@ -91,10 +91,15 @@ export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
  * The gate stays `undeclaredCommandMessage`: a node that declared nothing at
  * all is not denying anything, and this map replaces the sentence, never the
  * decision to say it.
+ *
+ * The head is the shared `UNDECLARED_COMPUTER_PREFIX` rather than its own copy
+ * of those words, because `pickRiderComputer` re-heads these sentences with the
+ * name of the computer it chose. A sentence that started differently would
+ * reach that reader with two heads or none.
  */
 export const RIDER_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
   [UI_VERIFY_COMMAND]:
-    `this computer does not offer ${RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]} (${UI_VERIFY_COMMAND}); ` +
+    `${UNDECLARED_COMPUTER_PREFIX}${RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]} (${UI_VERIFY_COMMAND}); ` +
     "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
 };
 

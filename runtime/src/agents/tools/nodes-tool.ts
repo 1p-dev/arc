@@ -235,7 +235,7 @@ async function resolveRiderComputer(
 ): Promise<RiderComputer> {
   const resolved = node
     ? await resolveNode(gatewayOpts, node)
-    : pickRiderComputer(await listNodes(gatewayOpts), command);
+    : pickRiderComputer(await listNodes(gatewayOpts), command, riderUndeclaredMessage);
   const mode = readRiderModeFromCaps(resolved.caps);
   const control = RIDER_CONTROL_MODE_NEEDED[command];
   const files = RIDER_FILES_MODE_NEEDED[command];
@@ -254,18 +254,34 @@ async function resolveRiderComputer(
 }
 
 /**
- * A computer that never advertised the verb, answered as a result rather than
- * an error: nothing failed, the capability is simply not there.
+ * The one sentence for "that computer never advertised this verb".
+ *
+ * Two refusals say it: this one, about a computer the caller named, and
+ * `pickRiderComputer`, about the only one attached. Two spellings of it is how
+ * the picker ends up sending an owner to the mode switch while the named-node
+ * path tells them their companion is old, so the picker is handed this
+ * function rather than writing its own.
  */
-function unsupportedResult(computer: RiderComputer, command: string) {
+function riderUndeclaredMessage(node: NodeListNode, command: string): string | null {
   const label = RIDER_CONTROL_CAPABILITY_LABEL[command] ?? RIDER_FILES_CAPABILITY_LABEL[command];
-  const generic = undeclaredCommandMessage(computer.node, command, label);
+  const generic = undeclaredCommandMessage(node, command, label);
   if (!generic) {
     return null;
   }
   // The gate above decided whether to say anything; a verb with a next move
   // worth naming only changes the words.
-  const message = RIDER_CONTROL_UNDECLARED_MESSAGE[command] ?? generic;
+  return RIDER_CONTROL_UNDECLARED_MESSAGE[command] ?? generic;
+}
+
+/**
+ * A computer that never advertised the verb, answered as a result rather than
+ * an error: nothing failed, the capability is simply not there.
+ */
+function unsupportedResult(computer: RiderComputer, command: string) {
+  const message = riderUndeclaredMessage(computer.node, command);
+  if (!message) {
+    return null;
+  }
   return textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command });
 }
 

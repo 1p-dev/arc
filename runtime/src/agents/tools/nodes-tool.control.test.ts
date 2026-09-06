@@ -539,6 +539,35 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(snapshotText && "text" in snapshotText ? snapshotText.text : "").toContain("Untitled - Notepad");
   });
 
+  // The same companion, with no node named: the picker answered "no connected
+  // computer serves ui.verify; ask the user to connect Easy Rider and set a
+  // mode", about a computer that was connected, in Control, and answering
+  // everything else.
+  it("names the attached computer, not the mode switch, when it is too old to verify", async () => {
+    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "ui_verify", window: "331942", exists: { role: "Button", label: "Save" } }),
+    ).rejects.toThrow(
+      "Frank's PC is connected but does not offer checking what a window shows (ui.verify); " +
+        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+    );
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  // The control for the two above: nothing attached is still the one case the
+  // old sentence was right about.
+  it("still asks for Easy Rider when nothing is attached at all", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([]);
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "ui_verify", window: "331942", exists: { role: "Button", label: "Save" } }),
+    ).rejects.toThrow("no connected computer serves ui.verify; ask the user to connect Easy Rider and set a mode");
+  });
+
   it("still blames the older companion generically for a verb with no way round", async () => {
     nodeUtilsMocks.resolveNode.mockResolvedValueOnce({
       nodeId: "pc-1",

@@ -24,7 +24,7 @@ import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { RIDER_VERBS, RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
 import { riderToolLabel } from "../../infra/rider-mode.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 
@@ -347,6 +347,16 @@ export function riderMessageFailure(message: string, mode?: string, needs?: stri
 }
 
 /**
+ * How every "this computer does not do that" sentence starts.
+ *
+ * The picker says the same thing about a computer the caller did not name, and
+ * it says it by re-heading one of these sentences rather than writing a second
+ * one. `nodes-control.ts` builds its whole-sentence overrides on this constant
+ * too, so a sentence and the re-heading of it cannot come apart.
+ */
+export const UNDECLARED_COMPUTER_PREFIX = "this computer does not offer ";
+
+/**
  * A computer that never advertised the verb is a different answer from one that
  * refused it: no mode change will help, and the model should say so rather than
  * asking the owner to move a switch that is not the problem.
@@ -361,7 +371,48 @@ export function undeclaredCommandMessage(node: NodeListNode, command: string, la
     return null;
   }
   const shown = label ?? RIDER_CAPABILITY_LABEL[command] ?? command;
-  return `this computer does not offer ${shown}; it may be an older Easy Rider or a headless node`;
+  return `${UNDECLARED_COMPUTER_PREFIX}${shown}; it may be an older Easy Rider or a headless node`;
+}
+
+/**
+ * The same sentence with the computer named instead of pointed at.
+ *
+ * The picker below cannot say "this computer": the caller named none, so the
+ * reader has no way to tell which one is meant. Everything after the head is
+ * the per-node sentence untouched, and that is what keeps the capability label,
+ * the wire verb and the way round identical on both paths.
+ */
+export function nameUndeclaredComputers(message: string, names: readonly string[]): string {
+  const shown = names.join(", ");
+  if (!message.startsWith(UNDECLARED_COMPUTER_PREFIX)) {
+    return `${shown}: ${message}`;
+  }
+  const rest = message.slice(UNDECLARED_COMPUTER_PREFIX.length);
+  return names.length === 1
+    ? `${shown} is connected but does not offer ${rest}`
+    : `${shown} are connected but none of them offers ${rest}`;
+}
+
+const RIDER_VERB_SET: ReadonlySet<string> = new Set(RIDER_VERBS);
+
+/**
+ * Whether a node is an Easy Rider computer at all, as against a phone or a
+ * headless node host.
+ *
+ * A companion advertises the contract's verbs and nothing else does: a phone
+ * serves `camera.snap` and `location.get`, a node host serves `system.run`.
+ * The distinction matters because the two refusals below send the reader
+ * somewhere different -- "connect Easy Rider" and "your Easy Rider is too old"
+ * -- and telling somebody whose phone is attached that their phone is an old
+ * companion is the same wrong remedy pointing the other way.
+ */
+function isRiderComputer(node: NodeListNode): boolean {
+  return Array.isArray(node.commands) && node.commands.some((command) => RIDER_VERB_SET.has(command));
+}
+
+/** What to call a computer in a refusal: the name its owner gave it. */
+function computerName(node: NodeListNode): string {
+  return node.displayName?.trim() || node.nodeId;
 }
 
 /**
@@ -371,19 +422,40 @@ export function undeclaredCommandMessage(node: NodeListNode, command: string, la
  * Two is the case that must never be guessed: a screenshot of the wrong
  * person's desktop cannot be taken back, so the call refuses and lists them,
  * the way `exec host=node` does.
+ *
+ * Nothing to send to is two answers, and only one of them used to be given.
+ * With no companion attached the answer is to connect Easy Rider and set a
+ * mode. With one attached that never advertised the verb the answer is that it
+ * is an older Easy Rider: its owner can move the mode switch all day without
+ * changing anything, so saying the first sentence to them is a remedy that
+ * cannot work. `undeclared` is the caller's reading of that second case --
+ * `nodes-tool.ts` passes the same one every named-node refusal uses, labels,
+ * wire verb and way round included -- because the Control and Files words live
+ * in modules that import this one.
  */
-export function pickRiderComputer(nodes: readonly NodeListNode[], command: string): NodeListNode {
-  const candidates = nodes.filter(
-    (node) => node.connected !== false && Array.isArray(node.commands) && node.commands.includes(command),
-  );
-  if (candidates.length === 0) {
-    throw new Error(`no connected computer serves ${command}; ask the user to connect Easy Rider and set a mode`);
-  }
+export function pickRiderComputer(
+  nodes: readonly NodeListNode[],
+  command: string,
+  undeclared: (node: NodeListNode, command: string) => string | null = undeclaredCommandMessage,
+): NodeListNode {
+  const connected = nodes.filter((node) => node.connected !== false);
+  const candidates = connected.filter((node) => Array.isArray(node.commands) && node.commands.includes(command));
   if (candidates.length > 1) {
-    const names = candidates.map((node) => node.displayName?.trim() || node.nodeId).join(", ");
+    const names = candidates.map(computerName).join(", ");
     throw new Error(`${candidates.length} computers can run ${command} (${names}); pass node to say which`);
   }
-  return candidates[0];
+  if (candidates.length === 1) {
+    return candidates[0];
+  }
+  // A companion that declared nothing at all is not judged here, exactly as it
+  // is not judged above: silence is not a denial, and `undeclared` is the one
+  // place that decision is taken.
+  const older = connected.filter((node) => isRiderComputer(node) && undeclared(node, command) !== null);
+  const message = older.length > 0 ? undeclared(older[0], command) : null;
+  if (message) {
+    throw new Error(nameUndeclaredComputers(message, older.map(computerName)));
+  }
+  throw new Error(`no connected computer serves ${command}; ask the user to connect Easy Rider and set a mode`);
 }
 
 /**

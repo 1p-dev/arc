@@ -260,6 +260,60 @@ describe("pickRiderComputer", () => {
     ).toThrow(/2 computers can run screen\.capture \(Frank's PC, Ada's Mac\); pass node/);
   });
 
+  // The defect: a companion that shipped before the verb was answered with
+  // "connect Easy Rider and set a mode". It IS connected, and no mode its owner
+  // can pick will add a verb the build does not have.
+  it("names the older companion instead of sending its owner to the mode switch", () => {
+    expect(() =>
+      pickRiderComputer(
+        [{ nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot", "windows.list"] }],
+        command,
+      ),
+    ).toThrow(
+      "Frank's PC is connected but does not offer screen capture; it may be an older Easy Rider or a headless node",
+    );
+  });
+
+  it("names both when neither of two attached computers offers it", () => {
+    expect(() =>
+      pickRiderComputer(
+        [
+          { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot"] },
+          { nodeId: "mac-1", displayName: "Ada's Mac", connected: true, commands: ["ui.snapshot"] },
+        ],
+        command,
+      ),
+    ).toThrow("Frank's PC, Ada's Mac are connected but none of them offers screen capture");
+  });
+
+  // The Control and Files words live in modules that import this one, so the
+  // caller hands its own sentence in. What the picker adds is the name.
+  it("says the caller's own sentence, with the computer named", () => {
+    expect(() =>
+      pickRiderComputer(
+        [{ nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["ui.snapshot"] }],
+        "ui.verify",
+        (node, verb) => undeclaredCommandMessage(node, verb, "checking what a window shows"),
+      ),
+    ).toThrow("Frank's PC is connected but does not offer checking what a window shows");
+  });
+
+  // A phone is not an old Easy Rider, and telling its owner it is would be the
+  // same wrong remedy pointing the other way: they have no companion at all.
+  it("still asks for Easy Rider when the only connected node is a phone", () => {
+    expect(() =>
+      pickRiderComputer([{ nodeId: "phone-1", connected: true, commands: ["camera.snap", "location.get"] }], command),
+    ).toThrow("no connected computer serves screen.capture; ask the user to connect Easy Rider and set a mode");
+  });
+
+  // Silence is not a denial: the `node.pair.list` fallback carries no command
+  // list, and a node that declared nothing has not said it cannot do this.
+  it("does not call a computer that declared nothing an old one", () => {
+    expect(() => pickRiderComputer([{ nodeId: "pc-1", connected: true }], command)).toThrow(
+      "no connected computer serves screen.capture",
+    );
+  });
+
   it("ignores a computer that is not connected", () => {
     expect(() =>
       pickRiderComputer(
