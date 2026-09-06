@@ -9,7 +9,7 @@ import {
 import { getSafeModeStatus, type SafeModeStatus } from "../infra/resource-safe-mode.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
-import { appendSystemEntry } from "./system-entry.js";
+import { appendSystemEntry, appendSystemEntryInSessionLane } from "./system-entry.js";
 
 const log = createSubsystemLogger("resource-monitor");
 
@@ -21,6 +21,42 @@ const log = createSubsystemLogger("resource-monitor");
 // Lives runtime-side (not in the monitor) so infra/ stays free of runtime
 // imports; wired from server.impl.ts next to the other event subscriptions.
 
+/**
+ * Why every notice installer below writes through the session lane rather than
+ * calling `appendSystemEntry` directly.
+ *
+ * These three subscribers are called SYNCHRONOUSLY from inside the resource
+ * monitor's sampling tick and the load governor's reconcile, and
+ * `appendSystemEntry` loads and parses the whole target transcript
+ * synchronously (`SessionManager.open`). On the main session -- which is where
+ * every one of these notices goes -- that is an unbounded read on the event
+ * loop, fired by a timer, at the exact moment the system is already under load.
+ *
+ * The 0.3.194 shakedown measured it. One monitor tick, one macrotask:
+ *
+ *   02:22:07.312  pressure ok -> elevated (memory 53.8%)
+ *   02:22:07.347  posture normal -> conserve (cause pressure)
+ *                 ....... 9016 ms, nothing logged .......
+ *   02:22:16.363  pressure alert: notify at elevated (episode 1)
+ *                 ....... 1696 ms, nothing logged .......
+ *   02:22:18.059  [event-loop] blocked for 10628ms
+ *
+ * The two gaps are the governor notice and the pressure notice, appended
+ * inline. Nineteen of 199 readiness samples timed out and the kubelet logged a
+ * readiness failure. Four concurrent turns sat in their pre-enqueue phase for
+ * seventeen seconds as bystanders.
+ *
+ * Through the lane the emit returns at once, the write queues behind whatever
+ * that session is already doing instead of racing it -- which is what
+ * `appendSystemEntryInSessionLane` exists for -- and the transcript's cold read
+ * is paid asynchronously before the synchronous writer opens it. The failure
+ * warnings are unchanged; they are simply logged when the write settles.
+ *
+ * `allowWhileDraining` on all three: a drain is exactly when these notices
+ * matter most -- a restart under memory pressure is one of the things they
+ * report -- and the direct writer they replace was never subject to the lane's
+ * drain refusal (#546's lesson, quoted in `appendSystemEntryInSessionLane`).
+ */
 function mib(bytes: number | null | undefined): string {
   return typeof bytes === "number" && Number.isFinite(bytes) ? `${Math.round(bytes / (1024 * 1024))} MiB` : "unknown";
 }
@@ -139,35 +175,44 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
  * unsubscribe disposer (heartbeatUnsub pattern in server.impl.ts).
  */
 export function installResourcePressureNotices(deps?: {
-  append?: typeof appendSystemEntry;
+  append?: typeof appendSystemEntryInSessionLane;
   resolveSessionKey?: () => string;
 }): () => void {
-  const append = deps?.append ?? appendSystemEntry;
+  const append = deps?.append ?? appendSystemEntryInSessionLane;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   return onResourcePressureAlert((event) => {
     try {
       const { text, severity } = formatPressureNotice(event);
-      const result = append({
-        sessionKey: resolveSessionKey(),
-        type: "resource-pressure",
-        severity,
-        text,
-        rollupKey: "resource:pressure",
-        // Salted with the sample timestamp: episodeId resets every boot while
-        // the main transcript persists, so an episode-based key would silently
-        // dedupe a NEW incident's cards against a previous boot's entries.
-        idempotencyKey: `resource-pressure:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
-        data: {
-          kind: event.action.kind,
-          level: event.action.level,
-          episodeId: event.action.episodeId,
-          fraction: event.snapshot.memory.fraction,
-          topProcesses: event.snapshot.topProcesses.slice(0, 3),
+      const result = append(
+        {
+          sessionKey: resolveSessionKey(),
+          type: "resource-pressure",
+          severity,
+          text,
+          rollupKey: "resource:pressure",
+          // Salted with the sample timestamp: episodeId resets every boot while
+          // the main transcript persists, so an episode-based key would silently
+          // dedupe a NEW incident's cards against a previous boot's entries.
+          idempotencyKey: `resource-pressure:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
+          data: {
+            kind: event.action.kind,
+            level: event.action.level,
+            episodeId: event.action.episodeId,
+            fraction: event.snapshot.memory.fraction,
+            topProcesses: event.snapshot.topProcesses.slice(0, 3),
+          },
         },
-      });
-      if (!result.ok) {
-        log.warn(`pressure notice not written: ${result.error ?? "unknown"}`);
-      }
+        { allowWhileDraining: true },
+      );
+      void result
+        .then((settled) => {
+          if (!settled.ok) {
+            log.warn(`pressure notice not written: ${settled.error ?? "unknown"}`);
+          }
+        })
+        .catch((err: unknown) => {
+          log.warn(`pressure notice failed: ${String(err)}`);
+        });
     } catch (err) {
       // Fail open: a notice failure must never affect the monitor.
       log.warn(`pressure notice failed: ${String(err)}`);
@@ -260,35 +305,44 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
  * namespace so disk and memory cards never roll up together.
  */
 export function installResourceDiskNotices(deps?: {
-  append?: typeof appendSystemEntry;
+  append?: typeof appendSystemEntryInSessionLane;
   resolveSessionKey?: () => string;
 }): () => void {
-  const append = deps?.append ?? appendSystemEntry;
+  const append = deps?.append ?? appendSystemEntryInSessionLane;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   return onResourceDiskAlert((event) => {
     try {
       const { text, severity } = formatDiskPressureNotice(event);
-      const result = append({
-        sessionKey: resolveSessionKey(),
-        type: "resource-pressure",
-        severity,
-        text,
-        rollupKey: "resource:disk",
-        // Sample-timestamp salt, never per-boot counters (see the memory
-        // installer above for why).
-        idempotencyKey: `resource-disk:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
-        data: {
-          kind: event.action.kind,
-          level: event.action.level,
-          episodeId: event.action.episodeId,
-          fraction: event.snapshot.disk?.fraction ?? null,
-          mounts: event.snapshot.disk?.mounts,
-          attribution: event.snapshot.disk?.attribution?.slice(0, 5),
+      const result = append(
+        {
+          sessionKey: resolveSessionKey(),
+          type: "resource-pressure",
+          severity,
+          text,
+          rollupKey: "resource:disk",
+          // Sample-timestamp salt, never per-boot counters (see the memory
+          // installer above for why).
+          idempotencyKey: `resource-disk:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
+          data: {
+            kind: event.action.kind,
+            level: event.action.level,
+            episodeId: event.action.episodeId,
+            fraction: event.snapshot.disk?.fraction ?? null,
+            mounts: event.snapshot.disk?.mounts,
+            attribution: event.snapshot.disk?.attribution?.slice(0, 5),
+          },
         },
-      });
-      if (!result.ok) {
-        log.warn(`disk notice not written: ${result.error ?? "unknown"}`);
-      }
+        { allowWhileDraining: true },
+      );
+      void result
+        .then((settled) => {
+          if (!settled.ok) {
+            log.warn(`disk notice not written: ${settled.error ?? "unknown"}`);
+          }
+        })
+        .catch((err: unknown) => {
+          log.warn(`disk notice failed: ${String(err)}`);
+        });
     } catch (err) {
       // Fail open: a notice failure must never affect the monitor — and at
       // disk-critical this write may well fail; the operator-channel and
@@ -375,35 +429,44 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
  * older readers) with a distinct rollup/idempotency namespace.
  */
 export function installResourceGovernorNotices(deps?: {
-  append?: typeof appendSystemEntry;
+  append?: typeof appendSystemEntryInSessionLane;
   resolveSessionKey?: () => string;
 }): () => void {
-  const append = deps?.append ?? appendSystemEntry;
+  const append = deps?.append ?? appendSystemEntryInSessionLane;
   const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
   return onGovernorPostureChange((event) => {
     try {
       const { text, severity } = formatGovernorNotice(event);
-      const result = append({
-        sessionKey: resolveSessionKey(),
-        type: "resource-pressure",
-        severity,
-        text,
-        rollupKey: "resource:governor",
-        // Transition-timestamp salt, never per-boot counters (see above).
-        idempotencyKey: `resource-governor:${event.atMs}:${event.posture}`,
-        data: {
-          kind: "governor",
-          posture: event.posture,
-          previous: event.previous,
-          mode: event.mode,
-          stale: event.stale,
-          restrictions: event.restrictions,
-          fraction: event.snapshot?.memory.fraction ?? null,
+      const result = append(
+        {
+          sessionKey: resolveSessionKey(),
+          type: "resource-pressure",
+          severity,
+          text,
+          rollupKey: "resource:governor",
+          // Transition-timestamp salt, never per-boot counters (see above).
+          idempotencyKey: `resource-governor:${event.atMs}:${event.posture}`,
+          data: {
+            kind: "governor",
+            posture: event.posture,
+            previous: event.previous,
+            mode: event.mode,
+            stale: event.stale,
+            restrictions: event.restrictions,
+            fraction: event.snapshot?.memory.fraction ?? null,
+          },
         },
-      });
-      if (!result.ok) {
-        log.warn(`governor notice not written: ${result.error ?? "unknown"}`);
-      }
+        { allowWhileDraining: true },
+      );
+      void result
+        .then((settled) => {
+          if (!settled.ok) {
+            log.warn(`governor notice not written: ${settled.error ?? "unknown"}`);
+          }
+        })
+        .catch((err: unknown) => {
+          log.warn(`governor notice failed: ${String(err)}`);
+        });
     } catch (err) {
       // Fail open: a notice failure must never affect the governor.
       log.warn(`governor notice failed: ${String(err)}`);

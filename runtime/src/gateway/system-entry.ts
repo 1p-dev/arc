@@ -29,6 +29,7 @@ import {
 } from "../sessions/system-entry.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
+import { warmTranscriptForSynchronousRead } from "./transcript-warm.js";
 
 const logSystemEntry = createSubsystemLogger("system-entry");
 
@@ -337,6 +338,52 @@ async function ensureMainSessionForBootNotice(sessionKey: string): Promise<void>
 }
 
 /**
+ * The transcript `appendSystemEntry` is about to open, or null when it will
+ * refuse anyway. Read-only and cheap: a session-store point query plus a path
+ * join, the same two steps the writer repeats a moment later.
+ */
+function resolveTranscriptPathForWarm(sessionKey: string): string | null {
+  try {
+    const { storePath, entry } = loadSessionEntry(sessionKey);
+    if (!entry?.sessionId) {
+      return null;
+    }
+    return resolveSessionFilePath(
+      entry.sessionId,
+      entry.sessionFile ? { sessionFile: entry.sessionFile } : undefined,
+      storePath ? { sessionsDir: path.dirname(storePath) } : undefined,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `appendSystemEntry`, with the transcript's cold read paid asynchronously
+ * first. Use this from any `async` caller.
+ *
+ * The synchronous writer loads and parses the WHOLE transcript
+ * (`SessionManager.open`), and on a long-lived session that is tens of
+ * megabytes of read plus parse on the event loop. The parse has to be
+ * synchronous; the read does not. See `transcript-warm.ts` for what the split
+ * measured on the 0.3.194 tenant -- 9016 ms cold against 1696 ms warm, the same
+ * call on the same file 1.7 seconds apart.
+ *
+ * Deliberately NOT the session lane: `changeSessionProjects` reaches this from
+ * the `project` tool, which already runs inside the lane of the very session it
+ * is moving, and queueing behind itself there is a deadlock. Callers that are
+ * outside the lane should prefer `appendSystemEntryInSessionLane`, which uses
+ * this underneath.
+ */
+export async function appendSystemEntryWarm(params: AppendSystemEntryParams): Promise<AppendSystemEntryResult> {
+  const transcriptPath = resolveTranscriptPathForWarm(params.sessionKey);
+  if (transcriptPath) {
+    await warmTranscriptForSynchronousRead(transcriptPath);
+  }
+  return appendSystemEntry(params);
+}
+
+/**
  * Queue a system entry behind any active work for the same session before
  * appending it through the canonical writer. Use this at asynchronous runtime
  * boundaries where another turn may still hold a live SessionManager. Callers
@@ -361,7 +408,7 @@ export function appendSystemEntryInSessionLane(
     resolveSessionLane(params.sessionKey),
     async () => {
       if (!options?.beforeTranscriptWrite) {
-        return appendSystemEntry(params);
+        return appendSystemEntryWarm(params);
       }
       const { storePath, entry } = loadSessionEntry(params.sessionKey);
       const sessionId = entry?.sessionId;
@@ -381,6 +428,7 @@ export function appendSystemEntryInSessionLane(
       const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
       try {
         await options.beforeTranscriptWrite();
+        await warmTranscriptForSynchronousRead(transcriptPath);
         return appendSystemEntryToTranscript({
           transcriptPath,
           type: params.type,
