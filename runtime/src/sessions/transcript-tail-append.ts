@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 import {
   CURRENT_SESSION_VERSION,
   type SessionManager,
   type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import { certifyTailTranscriptAppend, planTailTranscriptAppend } from "./transcript-seq.js";
 
 /**
@@ -32,10 +34,13 @@ import { certifyTailTranscriptAppend, planTailTranscriptAppend } from "./transcr
  * It REFUSES (returns null) at the first sign that the file is not the ordinary
  * shape above -- an older session version that pi would migrate and rewrite, a
  * file that does not end on a line boundary, a last entry it cannot read inside
- * the window, a sequence seed this process cannot prove current. The caller then
- * takes the full `SessionManager` path, which handles all of it and reseeds the
+ * the window, a file another writer moved under the read. The caller then takes
+ * the full `SessionManager` path, which handles all of it and reseeds the
  * accelerators on the way through. Being wrong here corrupts a transcript, so
- * every uncertainty resolves to "not me".
+ * every uncertainty about the FILE resolves to "not me".
+ *
+ * A missing sequence seed is not one of those uncertainties, and treating it as
+ * one is what this writer was fixed for: see `appendTranscriptEntryByTail`.
  */
 
 /** Bounded scan for the first line. Pi bounds its own header discovery at 1 MB. */
@@ -53,6 +58,14 @@ export type TranscriptTailAppendResult = {
   entryId: string;
   /** The appended entry's raw transcript sequence, when it could be certified. */
   messageSeq?: number;
+  /**
+   * False when the append was placed without a sequence seed this process could
+   * prove current, so the accelerators were invalidated rather than chained and
+   * no sequence is reported. The entry is on disk either way; this says which of
+   * the two bounded paths placed it, and it is the number worth counting when
+   * asking how often a busy session loses its seed.
+   */
+  seeded: boolean;
 };
 
 /**
@@ -67,9 +80,7 @@ export type TranscriptTailAppendResult = {
  * carries, so the next reading counts something real.
  */
 export type TailAppendFallbackReason =
-  /** The raw sequence for this file could not be seeded or proved current. */
-  | "sequence_seed_unavailable"
-  /** The file changed between the seed and the read: another writer is active. */
+  /** The file changed between the two reads of it: another writer is active. */
   | "file_changed_under_read"
   /** Zero bytes on disk. */
   | "empty_transcript_file"
@@ -224,27 +235,51 @@ export function appendTranscriptEntryByTail(params: {
     return null;
   };
 
-  // The sequence seed first: it is a pure in-memory lookup, and without it the
-  // append could not report the entry's sequence without reading the whole file.
-  const plan = planTailTranscriptAppend(params.transcriptPath);
-  if (!plan) {
-    return fallback("sequence_seed_unavailable");
-  }
+  const transcriptPath = resolvePath(params.transcriptPath);
+  // A cached sequence seed, when this process holds one it can still prove
+  // current. It is a pure in-memory lookup, and it buys two things: the entry's
+  // raw sequence, and a certificate the accelerators can chain from.
+  //
+  // Its ABSENCE used to end this function, and that was the defect. A seed is an
+  // accelerator, not a safety property -- everything below that keeps this
+  // writer honest (the header version, the line boundary, the leaf read) is
+  // independent of it -- so refusing for want of one sent the caller into
+  // `SessionManager.open`, a whole-file read and parse on the event loop, to
+  // learn a number the append does not need. On the 0.3.196 burst that was
+  // measured at 1170 ms of held loop for one project-move notice on a 96 MB
+  // transcript, under the holder name
+  // `system-entry:whole-file:sequence_seed_unavailable`. And it is a RACE, not
+  // a cold start: any other writer's append between the seed and this call
+  // drops it, so a busy session lost the seed as fast as it could take one.
+  //
+  // Without a seed the append still happens, bounded; what changes is that the
+  // accelerators are invalidated rather than chained, and no sequence is
+  // reported. Readers then re-derive from the file, which is what they already
+  // do whenever an append cannot be certified.
+  const plan = planTailTranscriptAppend(transcriptPath);
 
   let ends: TranscriptEnds | TailAppendFallbackReason;
   let fd: number | undefined;
   try {
-    fd = openSync(plan.path, "r");
-    const stat = fstatSync(fd, { bigint: true });
-    // The seed was validated against this file a moment ago; if the size moved
-    // between the two reads another writer is active and the leaf is not ours.
-    if (plan.snapshot.size === 0) {
+    fd = openSync(transcriptPath, "r");
+    const size = Number(fstatSync(fd, { bigint: true }).size);
+    if (size === 0 || plan?.snapshot.size === 0) {
       return fallback("empty_transcript_file");
     }
-    if (Number(stat.size) !== plan.snapshot.size) {
+    // A seed was validated against this file a moment ago; if the size has moved
+    // since, another writer is active and the leaf is not ours.
+    if (plan && size !== plan.snapshot.size) {
       return fallback("file_changed_under_read");
     }
-    ends = readTranscriptEnds(fd, plan.snapshot.size);
+    ends = readTranscriptEnds(fd, size);
+    // Unseeded, the `fstat` above is the only currency this read has, so prove
+    // it held for the length of the read. The window is one bounded tail scan --
+    // orders of magnitude smaller than the seed-to-plan window that loses the
+    // seed in the first place, which spans an entire asynchronous pass over the
+    // file.
+    if (!plan && Number(fstatSync(fd, { bigint: true }).size) !== size) {
+      return fallback("file_changed_under_read");
+    }
   } catch {
     return fallback("transcript_unreadable");
   } finally {
@@ -276,16 +311,29 @@ export function appendTranscriptEntryByTail(params: {
     message: params.message as SessionMessageEntry["message"],
   };
 
-  appendFileSync(plan.path, `${JSON.stringify(entry)}\n`);
+  appendFileSync(transcriptPath, `${JSON.stringify(entry)}\n`);
 
-  // The entry is on disk from here on. A failure to certify costs the sequence
-  // accelerator (the mutation bus is told, and readers re-derive from the file);
-  // it must never be reported as a failed append.
+  // The entry is on disk from here on. Losing the sequence costs the accelerator
+  // (the mutation bus is told, and readers re-derive from the file); it must
+  // never be reported as a failed append.
+  if (!plan) {
+    try {
+      // `writer_gap` is exactly what this is: a write no accelerator can chain
+      // from, made behind whatever in-memory state other readers hold. Telling
+      // the bus is what makes the unseeded append safe -- every tracker for this
+      // path marks itself unreliable and re-derives, instead of counting on from
+      // a sequence that no longer describes the file.
+      invalidateSessionTranscriptMutation({ path: transcriptPath, reason: "writer_gap" });
+    } catch {
+      // The bus refusing a notification cannot unwrite the entry.
+    }
+    return { entryId: entry.id, seeded: false };
+  }
   let messageSeq: number | undefined;
   try {
     messageSeq = certifyTailTranscriptAppend(plan, entry);
   } catch {
     messageSeq = undefined;
   }
-  return { entryId: entry.id, ...(messageSeq === undefined ? {} : { messageSeq }) };
+  return { entryId: entry.id, seeded: true, ...(messageSeq === undefined ? {} : { messageSeq }) };
 }

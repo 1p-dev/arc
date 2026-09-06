@@ -18,6 +18,7 @@ import {
   startEventLoopMonitor,
   stopEventLoopMonitor,
 } from "./event-loop-monitor.js";
+import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 
 type Tick = () => void;
 
@@ -99,6 +100,7 @@ describe("startEventLoopMonitor", () => {
     // The clock is scripted here, so the lane task's recorded duration is the
     // scripted advance rather than anything this box was doing at the time.
     takeBusiestLaneSinceLastRead(); // drop whatever an earlier case left
+    takeBusiestLoopHolderSinceLastRead();
     const lane = "session:agent:main:dashboard:monitor-case";
 
     startEventLoopMonitor(log);
@@ -111,24 +113,51 @@ describe("startEventLoopMonitor", () => {
     await enqueueCommandInLane(lane, async () => {
       clock += 900;
     });
+    // ...and a cheaper synchronous holder in the same window, from the other
+    // map. The two windows are compared, so the lane still wins.
+    recordLoopHolder("system-entry:tail", 4);
     ticks[0]?.();
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest lane in that window: ${lane} (1 task(s), 900ms))`,
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest holder in that window: ${lane} (1 hold(s), 900ms))`,
     );
   });
 
-  it("says nothing about lanes when none ran in the window", () => {
+  it("names a synchronous holder that is not a lane task at all", () => {
+    // The 196 lane's residue was one 873-1623 ms block per burst window that
+    // named NO lane, was not garbage collection and was not the lane drain. It
+    // shipped named by elimination because nothing in the runtime could
+    // attribute synchronous work outside the command queue. This is that gap:
+    // any call site may charge its own synchronous time to a name, and the
+    // warning treats it exactly like a lane's.
     takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    recordLoopHolder("system-entry:whole-file:header_not_current", 850);
+    recordLoopHolder("session:agent:dev:main", 40);
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest holder in that window: system-entry:whole-file:header_not_current (1 hold(s), 850ms))`,
+    );
+  });
+
+  it("says nothing about holders when none ran in the window", () => {
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
     startEventLoopMonitor(log);
     clock += EVENT_LOOP_CHECK_MS;
     ticks[0]?.();
     clock += EVENT_LOOP_CHECK_MS + 700;
     ticks[0]?.();
 
-    // A block with no lane behind it says so by omission rather than by naming
-    // an innocent lane from some earlier window.
+    // A block with no holder behind it says so by omission rather than by
+    // naming an innocent lane from some earlier window.
     expect(log.warn).toHaveBeenCalledWith(`[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
   });
 

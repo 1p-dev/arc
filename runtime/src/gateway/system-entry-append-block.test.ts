@@ -79,6 +79,20 @@ function idle(ms: number): Promise<void> {
 }
 
 /**
+ * The margins, on every run rather than only on a red one.
+ *
+ * These cases assert a RATIO between two arms measured on the same box moments
+ * apart, so the numbers behind the ratio are the whole record of how close a run
+ * came. The console does not carry them: vitest buffers a file's console output
+ * and prints it only when the file FAILS, which is measured, documented and
+ * worked around the same way in `concurrency-readiness.e2e.test.ts`. fd 1 is not
+ * buffered.
+ */
+function report(line: string): void {
+  fs.writeSync(1, `${line}\n`);
+}
+
+/**
  * Bytes this process has read, counted by the kernel: every read syscall,
  * including the ones pi makes inside the dependency, which no wrapper we could
  * put around our own `fs` calls would ever see. Linux only -- the case that
@@ -215,6 +229,24 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     return target;
   }
 
+  /**
+   * The same fixture, one line longer, and that line is a JSON scalar.
+   *
+   * THIS is the control now, and it had to change: the control used to be a
+   * cold sequence seed, because a cold seed sent the writer down the full
+   * `SessionManager` path. It no longer does -- that was the 0.3.196 defect and
+   * this lane's fix -- so a cold-seed arm would measure the tail path twice and
+   * agree with itself. A scalar tail line is a shape the bounded writer cannot
+   * mirror safely (`unparseable_tail_entry`), so it refuses on the merits and
+   * the whole file is parsed, at exactly the fixture's size, with no migration
+   * or rewrite to muddy what is being timed.
+   */
+  function wholeFileControlCopy(name: string): string {
+    const target = freshCopy(name);
+    fs.appendFileSync(target, "42\n");
+    return target;
+  }
+
   function notice(file: string, text: string, idempotencyKey?: string) {
     return appendSystemEntryToTranscript({
       transcriptPath: file,
@@ -247,20 +279,19 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     warmProbe.stop();
 
     // THE CONTROL, taken last so its own heap churn cannot inflate the arms
-    // above it: one notice from a synchronous caller with a cold seed, on a copy
-    // of the same fixture. That is the product's full `SessionManager` path --
-    // the parse this change exists to keep off the loop -- measured on this box
-    // in these conditions rather than assumed to cost a particular number of
+    // above it: one notice on a copy of the same fixture that the bounded writer
+    // must refuse. That is the product's full `SessionManager` path -- the parse
+    // this change exists to keep off the loop -- measured on this box in these
+    // conditions rather than assumed to cost a particular number of
     // milliseconds.
-    const controlFile = freshCopy("control.jsonl");
+    const controlFile = wholeFileControlCopy("control.jsonl");
     const controlProbe = startLoopLagProbe();
     await idle(60);
     const control = notice(controlFile, "control notice");
     await idle(60);
     controlProbe.stop();
 
-    // eslint-disable-next-line no-console
-    console.log(
+    report(
       `[append-block] cold worst=${coldProbe.worst()}ms ticks=${coldProbe.ticks()} warm worst=${warmProbe.worst()}ms ticks=${warmProbe.ticks()} control worst=${controlProbe.worst()}ms ticks=${controlProbe.ticks()}`,
     );
 
@@ -294,13 +325,12 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
       // that it reads all of it. Without this the byte bound above could be met by
       // a counter that sees nothing -- the way a byte control that measured the
       // FIXTURE rather than the reader once did (lane fix-transcript-warm-test-timing).
-      const controlFile = freshCopy("bytes-control.jsonl");
+      const controlFile = wholeFileControlCopy("bytes-control.jsonl");
       const controlBefore = charsRead() ?? 0;
       const control = notice(controlFile, "control notice");
       const controlBytes = (charsRead() ?? 0) - controlBefore;
 
-      // eslint-disable-next-line no-console
-      console.log(`[append-block] tail read=${tailBytes}B control read=${controlBytes}B fixture=${sourceBytes}B`);
+      report(`[append-block] tail read=${tailBytes}B control read=${controlBytes}B fixture=${sourceBytes}B`);
 
       expect(tail.messageId).toMatch(UUID);
       expect(control.messageId).toMatch(PI_SHORT_ID);
@@ -379,21 +409,69 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     expect(manager.getHeader()?.version).toBe(3);
   }, 120_000);
 
-  it("appends through SessionManager when the sequence seed is cold", () => {
-    // The synchronous callers (an abort, a voice notice) have no chance to seed
-    // asynchronously. They keep today's path, exactly once per transcript, and
-    // it leaves the seed warm for the next one.
-    const file = freshCopy("sync.jsonl");
-    const first = notice(file, "sync notice");
+  it("appends by tail with a COLD sequence seed, and does not stop the loop to earn one", async () => {
+    /**
+     * The 0.3.196 residue, at unit scale.
+     *
+     * A cold seed used to end the bounded writer, so the caller opened the whole
+     * file to learn a sequence the append does not need. That is not a cold-start
+     * cost: on a busy session any other writer's append between the seed and the
+     * plan drops the seed, so the move's notice met it every time. Measured in
+     * the burst e2e it was one 1103 ms block per window, attributed by the loop
+     * monitor to `system-entry:whole-file:sequence_seed_unavailable`.
+     *
+     * The arm below never seeds. The RED CONTROL beside it is the same fixture
+     * that the writer must still refuse, which is the block this case is about,
+     * happening on this box while the case runs.
+     */
+    const file = freshCopy("cold-seed.jsonl");
+    const coldProbe = startLoopLagProbe();
+    await idle(60);
+    const first = notice(file, "unseeded notice");
+    const second = notice(file, "second unseeded notice");
+    await idle(60);
+    coldProbe.stop();
+
+    const controlFile = wholeFileControlCopy("cold-seed-control.jsonl");
+    const controlProbe = startLoopLagProbe();
+    await idle(60);
+    const control = notice(controlFile, "control notice");
+    await idle(60);
+    controlProbe.stop();
+
+    report(
+      `[append-block] cold-seed worst=${coldProbe.worst()}ms ticks=${coldProbe.ticks()} control worst=${controlProbe.worst()}ms ticks=${controlProbe.ticks()}`,
+    );
+
+    // Both unseeded appends took the tail path: pi's short ids come from the
+    // SessionManager path, the full UUID is the tail writer's own (0.3.194's
+    // contract, kept -- pi has no in-memory index here to reject an 8-hex id
+    // against, so it takes pi's own randomUUID fallback).
     expect(first.ok).toBe(true);
-    expect(first.messageId).toMatch(PI_SHORT_ID);
-
-    const second = notice(file, "second sync notice");
     expect(second.ok).toBe(true);
+    expect(first.messageId).toMatch(UUID);
     expect(second.messageId).toMatch(UUID);
+    expect(control.messageId).toMatch(PI_SHORT_ID);
 
+    // Uncertified, so no sequence is published for either: the accelerator is
+    // the thing that was lost, and saying nothing is the honest report.
+    const pushed = updates.filter(
+      (update) => update.messageId === first.messageId || update.messageId === second.messageId,
+    );
+    expect(pushed.length).toBe(2);
+    expect(pushed[0]?.messageSeq).toBeUndefined();
+    expect(pushed[1]?.messageSeq).toBeUndefined();
+
+    // The file is right: both entries on the leaf, chained, nothing rewritten.
     const manager = SessionManager.open(file);
+    expect(manager.getEntries().length).toBe(fixture.entryCount + 2);
     expect(manager.getLeafId()).toBe(second.messageId);
+    expect(manager.getEntry(first.messageId ?? "")?.parentId).toBe(fixture.lastEntryId);
     expect(manager.getEntry(second.messageId ?? "")?.parentId).toBe(first.messageId);
+
+    // The red control blocked the loop here, now, on this fixture...
+    expect(controlProbe.worst()).toBeGreaterThan(CONTROL_FLOOR_MS);
+    // ...and TWO unseeded appends together are a different order of thing.
+    expect(coldProbe.worst() * TAIL_MARGIN).toBeLessThan(controlProbe.worst());
   }, 120_000);
 });

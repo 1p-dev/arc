@@ -25,6 +25,7 @@
 import type { PluginLogger } from "../plugins/types.js";
 import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 
 /** How often the monitor samples the loop. */
 export const EVENT_LOOP_CHECK_MS = 200;
@@ -42,6 +43,24 @@ const state = resolveGlobalSingleton<EventLoopMonitorState>(
 );
 
 /**
+ * The busier of the queue's own per-lane accounting and everything outside it.
+ *
+ * Two windows rather than one shared map, because `process/command-queue.ts` is
+ * a leaf that every entrypoint and every plugin seam pulls in, and it should not
+ * take an import for a diagnostic it does not use. They are drained together and
+ * compared here, which is the only place either is read.
+ */
+function pickBusier(lane: LoopHolderActivity | null, holder: LoopHolderActivity | null): LoopHolderActivity | null {
+  if (!lane) {
+    return holder;
+  }
+  if (!holder) {
+    return lane;
+  }
+  return holder.ms > lane.ms ? holder : lane;
+}
+
+/**
  * Start the lag monitor. Idempotent: a second call while one is running is a
  * no-op, so a reload keeps the monitor it already has instead of adding one.
  */
@@ -54,17 +73,25 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     const now = Date.now();
     const lag = now - lastCheck - EVENT_LOOP_CHECK_MS;
     lastCheck = now;
-    // Drained on every tick, warning or not: the record has to describe the last
-    // sampling window, not everything since the last block.
-    const busiest = takeBusiestLaneSinceLastRead();
+    // Both drained on every tick, warning or not: the record has to describe the
+    // last sampling window, not everything since the last block -- and draining
+    // only the one that would have won leaves the other accumulating.
+    const busiestLane = takeBusiestLaneSinceLastRead();
+    const busiestHolder = takeBusiestLoopHolderSinceLastRead();
+    const busiest = pickBusier(
+      busiestLane ? { name: busiestLane.lane, holds: busiestLane.tasks, ms: busiestLane.ms } : null,
+      busiestHolder,
+    );
     if (lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS) {
       // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
       // cost three releases on its own, because every other timing in the log is
       // wall time measured across awaits and inflates with the congestion --
       // a 244-file workspace crawl reported 12842ms in that window and had
-      // contributed nothing to it. Lane time is work that actually ran.
+      // contributed nothing to it. A holder's time is work that actually ran:
+      // a queued lane task under its lane name, a synchronous section outside
+      // the queue under its own call site and outcome.
       const suspect = busiest
-        ? `; busiest lane in that window: ${busiest.lane} (${busiest.tasks} task(s), ${busiest.ms}ms)`
+        ? `; busiest holder in that window: ${busiest.name} (${busiest.holds} hold(s), ${busiest.ms}ms)`
         : "";
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
