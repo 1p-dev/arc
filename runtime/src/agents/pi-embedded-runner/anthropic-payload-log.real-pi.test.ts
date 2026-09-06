@@ -130,7 +130,7 @@ type AnthropicOptions = NonNullable<Parameters<typeof streamAnthropic>[2]>;
 
 /** The real Anthropic transport, against a fake client. This builds the payload. */
 const anthropicTransport: StreamFn = (model, context, options) =>
-  streamAnthropic(model as Model<"anthropic-messages">, context as Parameters<typeof streamAnthropic>[1], {
+  streamAnthropic(model as Model<"anthropic-messages">, context, {
     ...(options as AnthropicOptions),
     client: buildAnthropicClient() as unknown as AnthropicOptions["client"],
   });
