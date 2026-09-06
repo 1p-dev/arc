@@ -88,6 +88,9 @@ while read -r lane; do
     runtime-browser) t=25 ;;
     ui | ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;
     runtime-line | tc-ui | tc-searchidx) t=20 ;;
+    # oxlint --type-aware: 16s on the dev box, and it installs nothing beyond
+    # the runtime tree it lints.
+    runtime-lint) t=15 ;;
     search-indexer) t=15 ;;
     runtime-e2e) t=90 ;;
     *) t=$DEFAULT_TIMEOUT ;;
@@ -96,6 +99,10 @@ while read -r lane; do
   # packages' configs do not read the scale, so setting it for them would be a
   # number with no reader -- worse than none, because it reads as coverage.
   case "$lane" in
+    # A linter runs no tests, so a per-test timeout has no reader here. Named
+    # BEFORE the runtime glob rather than left to inherit a 3 that nothing
+    # honours: a number with no reader reads as coverage.
+    runtime-lint) s=$DEFAULT_SCALE ;;
     runtime-*) s=3 ;;
     *) s=$DEFAULT_SCALE ;;
   esac

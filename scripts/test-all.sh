@@ -205,6 +205,18 @@ add_lane runtime-line       runtime "pnpm vitest run --config vitest.config.ts -
 if ! ( cd "$ROOT/runtime" && agents_claimed_by_unit ); then
   add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents"
 fi
+# THE LINTER, which nothing else here ran. `runtime`'s own `pnpm check` runs it,
+# but no lane ran `check`, so `oxlint --type-aware` was outside every gate the
+# fleet has: the 0.3.194 battery was green at fca91c87f with 27 lint errors
+# standing on main, sixteen of them type-aware, every one of them in a file a
+# lane had landed in the three days before. A rule nothing runs is not a rule.
+#
+# no-counts: a linter prints no test summary and its EXIT CODE is the whole
+# verdict, the same declaration ui-build and ui-dev-boot carry.
+#
+# Type-aware, so it needs the type graph and is slower than a plain lint (16s on
+# the dev box over ~10k files). Still the cheapest lane in the table.
+add_lane runtime-lint       runtime "pnpm lint" no-counts
 # BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
 # whole verdict. They exist because #584 got through everything else -- an import
 # via an alias that vitest and tsconfig resolve and vite does NOT. ui tests were

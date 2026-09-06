@@ -158,6 +158,11 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(lanes).toContain("tests-unit");
     expect(lanes).toContain("ui-dev-boot");
     expect(lanes).toContain("tc-tests");
+    // The fifth is a pin on a HOLE that was open: `oxlint --type-aware` ran in
+    // no lane and in no workflow, so the battery went green at fca91c87f with
+    // 27 lint errors standing on main. It is named here so it cannot leave the
+    // table quietly again.
+    expect(lanes).toContain("runtime-lint");
     expect(lanes.length).toBeGreaterThanOrEqual(15);
     expect(new Set(lanes).size).toBe(lanes.length);
   });
