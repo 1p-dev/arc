@@ -28,9 +28,9 @@ const idOf = (entry: ProgressEntry | null | undefined) => entry?.id ?? "-";
  */
 export const PROGRESS_MOTION = {
   /** The words arrive: a spinner's height of rise, decelerating into place. */
-  enterMs: 380,
+  enterMs: 300,
   /** The words leave: the same rise, accelerating away. */
-  exitMs: 300,
+  exitMs: 240,
   /** How far the words travel, in CSS pixels. */
   travelPx: 12,
   /** The whole line blurring in on first appearance. */
