@@ -54,6 +54,7 @@ function readerFailingOnCall(failOn: number): CgroupReader {
       };
     },
     readMemoryPressure: () => null,
+    readMemoryEnvelope: () => ({ nodeTotalBytes: null, nodeAvailableBytes: null, requestBytes: null }),
     readCpu: () => {
       usageUsec += 100_000;
       return { usageUsec, throttledUsec: 0, cpuLimit: 4 };
@@ -86,6 +87,7 @@ function slowReader(costMs: number): CgroupReader {
       };
     },
     readMemoryPressure: () => null,
+    readMemoryEnvelope: () => ({ nodeTotalBytes: null, nodeAvailableBytes: null, requestBytes: null }),
     readCpu: () => {
       usageUsec += 100_000;
       return { usageUsec, throttledUsec: 0, cpuLimit: 4 };

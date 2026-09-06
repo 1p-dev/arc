@@ -60,6 +60,27 @@ export interface ContainerMemory {
   oomKillCount: number | null;
 }
 
+/**
+ * What the machine around this cgroup can actually give it: the node's own
+ * memory as /proc/meminfo reports it, plus the request the kernel was told to
+ * protect. A container limit is a promise the node has to keep, and on a node
+ * whose allocatable memory is smaller than the limit it cannot -- the kubelet
+ * evicts first. Every field is null when unreadable; nothing here is inferred.
+ */
+export interface MemoryEnvelope {
+  /** /proc/meminfo MemTotal. Equal to the cgroup limit under lxcfs. */
+  nodeTotalBytes: number | null;
+  /** /proc/meminfo MemAvailable: what the node could still hand out. */
+  nodeAvailableBytes: number | null;
+  /**
+   * The memory the kernel was told to protect for this cgroup (v2
+   * `memory.min`/`memory.low`, v1 soft limit). Where a platform sets it, it
+   * is that platform's request; where it does not, this is null and no
+   * request is claimed. Reported, never used as a divisor.
+   */
+  requestBytes: number | null;
+}
+
 /** PSI memory stall averages from <cgroup>/memory.pressure (v2 only). */
 export interface MemoryPsi {
   /** "some" avg10: % of the last 10s at least one task stalled on memory. */
@@ -129,6 +150,19 @@ function parseStatFile(raw: string): Map<string, number> {
 
 /** memory.limit_in_bytes on v1 reports a near-2^63 sentinel when unlimited. */
 const V1_UNLIMITED_FLOOR = 2 ** 60;
+
+/** One `Key:  <n> kB` line out of /proc/meminfo, in bytes. */
+function meminfoBytes(raw: string | null, key: string): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const match = new RegExp(`^${key}:\\s+(\\d+)\\s*kB$`, "m").exec(raw);
+  if (!match) {
+    return null;
+  }
+  const kb = Number.parseInt(match[1], 10);
+  return Number.isFinite(kb) ? kb * 1024 : null;
+}
 
 export class CgroupReader {
   private readonly cgroupRoot: string;
@@ -271,6 +305,37 @@ export class CgroupReader {
       }
     }
     return someAvg10 === null ? null : { someAvg10, fullAvg10 };
+  }
+
+  /**
+   * The node's memory and this cgroup's protected floor. Fail-soft in every
+   * direction: an unreadable file is null, never a guess, and the ceiling
+   * resolver treats null as "no node bound" rather than as a small node.
+   */
+  readMemoryEnvelope(): MemoryEnvelope {
+    const meminfo = readText(path.join(this.procRoot, "meminfo"));
+    return {
+      nodeTotalBytes: meminfoBytes(meminfo, "MemTotal"),
+      nodeAvailableBytes: meminfoBytes(meminfo, "MemAvailable"),
+      requestBytes: this.readMemoryRequest(),
+    };
+  }
+
+  private readMemoryRequest(): number | null {
+    if (this.mode === "v2" && this.v2Dir) {
+      // memory.min is a hard guarantee and memory.low a best-effort one; a
+      // platform that expresses a request sets one or the other, so take the
+      // larger of the two it actually set.
+      const min = readNumber(path.join(this.v2Dir, "memory.min"));
+      const low = readNumber(path.join(this.v2Dir, "memory.low"));
+      const request = Math.max(min ?? 0, low ?? 0);
+      return request > 0 ? request : null;
+    }
+    if (this.mode === "v1") {
+      const soft = readNumber(path.join(this.cgroupRoot, "memory", "memory.soft_limit_in_bytes"));
+      return soft !== null && soft > 0 && soft < V1_UNLIMITED_FLOOR ? soft : null;
+    }
+    return null;
   }
 
   readCpu(): ContainerCpu | null {
