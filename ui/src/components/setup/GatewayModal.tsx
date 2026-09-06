@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { EasyLoader } from "@/components/EasyLoader";
+import { EasyMark } from "@/components/EasyMark";
 import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
 
 // ---------------------------------------------------------------------------
@@ -135,7 +136,10 @@ export function GatewayModal({
               tinted badge so it reads light on the card (no dark lockup box). */}
           <div className="flex justify-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 ring-1 ring-border">
-              <img src="/easy-mark.svg" alt="easy" className="h-9 w-9" draggable={false} />
+              {/* Inline, not an <img>: this modal is on screen precisely when
+                  the gateway is unreachable, and the UI is served by that same
+                  gateway, so a fetched asset is guaranteed to fail here. */}
+              <EasyMark className="h-9 w-9" />
             </div>
           </div>
 
