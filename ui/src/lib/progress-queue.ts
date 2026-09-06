@@ -7,12 +7,14 @@ import { PROGRESS_INTERRUPTED_ID, PROGRESS_WRITING_ID, type ProgressEntry } from
 
 /**
  * How long a step stays before the next may replace it: long enough to read.
- * A short label holds 700 ms, a long one 1.5 s, and the lengths between scale
- * linearly (operator ruling, 2026-09-04). Every kind of step, "Thinking"
- * included.
+ * A short label holds 500 ms, a long one 1.05 s, and the lengths between
+ * scale linearly (700 ms and 1.5 s by the ruling of 2026-09-04, cut by
+ * thirty per cent on 2026-09-06). Every kind of step, "Thinking" included.
  */
-export const PROGRESS_HOLD_SHORT_MS = 700;
-export const PROGRESS_HOLD_LONG_MS = 1500;
+export const PROGRESS_HOLD_SHORT_MS = 500;
+export const PROGRESS_HOLD_LONG_MS = 1050;
+/** No hold, halved or not, is shorter than this (operator, 2026-09-06: 250 ms "is way too fast"). */
+export const PROGRESS_HOLD_MIN_MS = 300;
 /** A label this short or shorter holds the short time. */
 export const PROGRESS_SHORT_LABEL_CHARS = 20;
 /** A label this long or longer holds the long time. */
@@ -110,7 +112,8 @@ export function countQueued(
 export function progressHoldFor(entry: ProgressEntry | null, queued = 0): number {
   if (!entry) return 0;
   const hold = progressHoldForLabel(entry.label);
-  return queued >= PROGRESS_BACKLOG_STEPS ? Math.round(hold * PROGRESS_BACKLOG_HOLD_FACTOR) : hold;
+  const shortened = queued >= PROGRESS_BACKLOG_STEPS ? Math.round(hold * PROGRESS_BACKLOG_HOLD_FACTOR) : hold;
+  return Math.max(PROGRESS_HOLD_MIN_MS, shortened);
 }
 
 function progressHoldForLabel(label: string): number {

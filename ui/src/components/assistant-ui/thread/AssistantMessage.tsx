@@ -335,6 +335,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
   );
   const answerStreaming = isAnswerStreaming(progressEntries);
   const lastEntry = progressEntries[progressEntries.length - 1];
+  // The live log's last row: what the run is doing beyond its steps.
+  const liveTailEntry = isRunning && lastEntry?.transient ? lastEntry : undefined;
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
@@ -539,41 +541,57 @@ export const AssistantMessage = memo(function AssistantMessage() {
     return null;
   };
 
-  const showLog = logEntries.length > 0;
+  // The log can be opened from the first "Thinking" on: while the reply runs
+  // the panel exists even before its first step (operator, 2026-09-06).
+  const showLog = logEntries.length > 0 || isRunning;
   // The footer settles the moment the line closes: when the answer starts
   // streaming, the time and the steps toggle are already known, and the
   // model and usage join them when the final row lands. The actions menu
   // waits for the run to end.
-  const footerSettled = !lineActive;
+  // ... once the line has blurred away: the settled row waits for the
+  // dissolve rather than fading in under it (operator, 2026-09-06: the
+  // blur-away was never seen).
+  const footerSettled = !lineMounted;
 
   // Before the first visible content a running reply is the avatar with the
   // line beside it, centred on it: no name, no empty body. The name and the
   // full layout come with the content (operator, 2026-09-06). The line keeps
   // its sequence across the move: it re-attaches by the chat's key.
+  // As the first content lands the line moves house, from beside the avatar
+  // to the footer, and goes at once rather than blurring away under the new
+  // text (operator, 2026-09-06: "instant vanish" over that).
   const starting = isRunning && visibleSegments.length === 0 && !showArtifactIndicator;
   if (starting) {
     return (
       <div className="flex items-start gap-3" data-reply-starting="true">
         {!squeezed && outboard && renderSenderAvatar("hidden md:block -mt-px -ml-11")}
         <MessagePrimitive.Root className="group relative flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          {/* The log opens beside the avatar, in the line's place: the line's
+              box folds away and the panel takes the column (operator,
+              2026-09-06). */}
+          <div className={cn("flex gap-2", logOpen ? "items-start" : "items-center")}>
             {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
-            <div className="relative h-[30px] min-w-0 flex-1">
-              {lineMounted && (
-                <ProgressLine
-                  entries={progressEntries}
-                  active={lineActive}
-                  sequenceKey={sessionKey}
-                  handoff={handingOff}
-                  onOpenLog={showLog ? toggleLog : undefined}
-                  hidden={logOpen}
-                />
+            <div className="min-w-0 flex-1">
+              <div
+                data-progress-slot={logOpen ? "folded" : "open"}
+                className={cn("relative", logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+              >
+                {lineMounted && (
+                  <ProgressLine
+                    entries={progressEntries}
+                    active={lineActive}
+                    sequenceKey={sessionKey}
+                    handoff={handingOff}
+                    onOpenLog={showLog ? toggleLog : undefined}
+                    hidden={logOpen}
+                  />
+                )}
+              </div>
+              {showLog && (
+                <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
               )}
             </div>
           </div>
-          {showLog && (
-            <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
-          )}
         </MessagePrimitive.Root>
       </div>
     );
@@ -674,7 +692,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
             150 ms (operator ruling); nothing here may add or remove height,
             because the thread is bottom-pinned and any footer resize bounces
             the whole chat above it. */}
-        <div className="relative h-[30px] -mt-2 mb-1">
+        {/* With the live log open the line's slot folds away, so the log
+            sits where the line was rather than under an empty band
+            (operator, 2026-09-06); the slot is its 30 px again when the
+            log closes or the reply settles. */}
+        <div
+          data-progress-slot={lineActive && logOpen ? "folded" : "open"}
+          className={cn("relative -mt-2 mb-1", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+        >
           <span
             className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
               footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
@@ -712,7 +737,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
             // little air between it and the text above (operator ruling,
             // 2026-09-06); the slot itself keeps its height.
             className={`absolute inset-x-0 top-2 -bottom-2 flex items-center pointer-events-none transition-opacity duration-150 ${
-              lineActive ? "opacity-100" : "opacity-0"
+              // The line's own dissolve is its exit; the layer only goes when
+              // the line has gone, so the blur-away is seen in full.
+              lineMounted ? "opacity-100" : "opacity-0"
             }`}
           >
             {/* Mounted only while this message runs (plus the blur-away): the
@@ -734,7 +761,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             running line, in which case it grows as the steps land. It stays
             mounted so opening and closing both slide. */}
         {showLog && (
-          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
+          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
         )}
       </MessagePrimitive.Root>
     </div>

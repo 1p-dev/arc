@@ -28,15 +28,15 @@ const idOf = (entry: ProgressEntry | null | undefined) => entry?.id ?? "-";
  */
 export const PROGRESS_MOTION = {
   /** The words arrive: a spinner's height of rise, decelerating into place. */
-  enterMs: 380,
+  enterMs: 230,
   /** The words leave: the same rise, accelerating away. */
-  exitMs: 300,
+  exitMs: 183,
   /** How far the words travel, in CSS pixels. */
   travelPx: 12,
   /** The whole line blurring in on first appearance. */
   appearMs: 280,
   /** The whole line blurring out when the reply lands. */
-  dissolveMs: 220,
+  dissolveMs: 360,
   /**
    * A step still on show this long after it landed starts the ripple: a
    * wave of opacity across its letters, left to right, to say the run is
@@ -56,14 +56,14 @@ export const PROGRESS_MOTION = {
   /**
    * A thinking line that has held this long sweeps to another phrasing in
    * place, letter by letter left to right: a little motion, not a new step
-   * (operator, 2026-09-06: "maybe every 7s - and this is just for thinking
-   * lines"). Each letter takes sweepLetterMs, the next starting sweepStaggerMs
-   * after it, the new letter following its old one by a third of the time.
+   * (operator, 2026-09-06: "just for thinking lines"; settled at 5 s after
+   * testing at 2 s). The sweep is a fade only, no vertical
+   * movement: each old letter fades out over sweepLetterMs as the new one
+   * fades in behind it, the next letter starting sweepStaggerMs later.
    */
-  thinkingRefreshMs: 7000,
-  sweepLetterMs: 240,
+  thinkingRefreshMs: 5000,
+  sweepLetterMs: 220,
   sweepStaggerMs: 28,
-  sweepTravelPx: 6,
   /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
   speed: 1,
 } as const;
@@ -79,27 +79,26 @@ export const THINKING_PHRASES = [
   "Working it out",
   "Considering the next step",
   "Mulling it over",
-  // The fifteen added with the 7 s sweep (2026-09-06), for the operator to prune.
+  // The ten the operator kept of the fifteen added with the sweep (2026-09-06).
   "Weighing it up",
   "Thinking it through",
   "Turning it over",
   "Piecing it together",
-  "Gathering my thoughts",
   "Working on it",
-  "Taking stock",
   "Lining things up",
   "Reasoning it out",
-  "Following the thread",
   "Checking the details",
   "Looking closer",
   "Sorting it out",
-  "Puzzling it out",
-  "Chewing it over",
 ] as const;
 
 /** Marks the words while the ripple runs (the stage animates the letters). */
 export const RIPPLE_CLASS = "progress-line__words--ripple";
 const LETTER_CLASS = "progress-line__letter";
+/** A mark the host appends after the letters (the open-the-log chevron):
+ *  not a letter, so the ripple leaves it alone, and hidden while a sweep
+ *  changes the letters under it. */
+export const MARK_CLASS = "progress-line__mark";
 
 /**
  * Write a label into the words element one letter per span, each carrying
@@ -205,7 +204,7 @@ export interface ProgressStage {
   sweep?(entry: ProgressEntry): Promise<void>;
 }
 
-type State = "empty" | "entering" | "resting" | "exiting";
+type State = "empty" | "entering" | "resting" | "exiting" | "sweeping";
 
 export type ProgressLineControllerOptions = {
   /** The hold for a step, given how many steps wait behind it. */
@@ -353,16 +352,23 @@ export class ProgressLineController {
     const shown = this.present({ ...this.current, label: "Thinking" });
     this.current = shown;
     trace("sweep", `${shown.id} -> "${shown.label}"`);
+    // The sweep is a motion like any other: nothing else moves until it has
+    // landed, and whatever queued meanwhile goes the moment it has.
+    this.state = "sweeping";
     if (this.stage.sweep) await this.stage.sweep(shown);
     else this.stage.setEntry(shown);
-    if (this.stopped || this.state !== "resting") return;
+    if (this.stopped) return;
+    if (this.state === "sweeping") this.state = "resting";
+    trace("sweep-done", `${shown.id} "${shown.label}"`);
     this.armThinkingRefresh();
+    this.evaluate();
   }
 
   private evaluate(): void {
     if (this.stopped) return;
-    // A motion in flight re-evaluates when it lands.
-    if (this.state === "entering" || this.state === "exiting") return;
+    // A motion in flight re-evaluates when it lands; a thinking sweep is one
+    // too: the next line waits for it (operator, 2026-09-06).
+    if (this.state === "entering" || this.state === "exiting" || this.state === "sweeping") return;
 
     this.skipBacklog();
     const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);
@@ -513,6 +519,12 @@ function play(el: Animatable, keyframes: Keyframe[], options: KeyframeAnimationO
   );
 }
 
+/** Cancel every Web Animation on an element (none in jsdom). */
+function cancelAnimations(el: HTMLElement): void {
+  if (typeof el.getAnimations !== "function") return;
+  for (const animation of el.getAnimations()) animation.cancel();
+}
+
 /**
  * A stage over one element: it holds the words, and rises them in and out.
  * The element's own style carries the resting state between motions.
@@ -530,6 +542,19 @@ export function createDomStage(
   /** The words are at rest (landed or settled): new words re-arm the ripple. */
   let atRest = false;
   let shownLabel: string | null = null;
+  /** A sweep in flight: the copy of the old letters laid over the words, and
+   *  every letter it animates, so any other motion can cut it off at once. */
+  let sweeping: { old: HTMLElement; letters: HTMLElement[] } | null = null;
+  const cancelSweep = () => {
+    if (!sweeping) return;
+    for (const letter of sweeping.letters) {
+      cancelAnimations(letter);
+      letter.style.removeProperty("opacity");
+    }
+    for (const mark of el.querySelectorAll<HTMLElement>(`.${MARK_CLASS}`)) mark.style.removeProperty("opacity");
+    sweeping.old.remove();
+    sweeping = null;
+  };
   const stopRipple = () => {
     if (rippleTimer !== null) {
       clearTimeout(rippleTimer);
@@ -564,6 +589,7 @@ export function createDomStage(
   };
   return {
     setEntry(entry) {
+      cancelSweep();
       const label = entry?.label ?? "";
       if (label === shownLabel) return;
       shownLabel = label;
@@ -578,12 +604,14 @@ export function createDomStage(
       armRipple();
     },
     hide() {
+      cancelSweep();
       atRest = false;
       stopRipple();
       el.style.opacity = "0";
       el.style.transform = "translateY(0)";
     },
     enter() {
+      cancelSweep();
       atRest = false;
       el.style.opacity = "0";
       el.style.transform = `translateY(${travel}px)`;
@@ -607,6 +635,7 @@ export function createDomStage(
       });
     },
     exit() {
+      cancelSweep();
       atRest = false;
       stopRipple();
       const move = run(
@@ -629,6 +658,7 @@ export function createDomStage(
       // rise away one by one from the left while the new letters rise in
       // behind them a beat later. The copy is placed by the offsets the
       // words already have, so it lands exactly over them.
+      cancelSweep();
       shownLabel = entry.label;
       stopRipple();
       const parent = el.parentElement;
@@ -637,42 +667,56 @@ export function createDomStage(
       old.style.position = "absolute";
       old.style.left = `${el.offsetLeft}px`;
       old.style.top = `${el.offsetTop}px`;
-      old.style.width = `${el.offsetWidth}px`;
+      // The exact width, not the rounded offsetWidth: a copy a fraction
+      // narrower than its letters would truncate them to an ellipsis, the
+      // stray "..." seen on the first sweep (operator, 2026-09-06). And the
+      // copy never clips at all; it is the old words as they stood.
+      old.style.width = `${el.getBoundingClientRect().width}px`;
+      old.style.overflow = "visible";
+      old.style.textOverflow = "clip";
       old.style.pointerEvents = "none";
       parent?.append(old);
       write(entry);
-      const { sweepLetterMs, sweepStaggerMs, sweepTravelPx } = PROGRESS_MOTION;
+      const { sweepLetterMs, sweepStaggerMs } = PROGRESS_MOTION;
+      // The marks after the letters vanish for the sweep: the copy's goes,
+      // the new one waits hidden until the letters have all changed
+      // (operator, 2026-09-06).
+      for (const mark of old.querySelectorAll(`.${MARK_CLASS}`)) mark.remove();
+      const marks = Array.from(el.querySelectorAll<HTMLElement>(`.${MARK_CLASS}`));
+      for (const mark of marks) mark.style.opacity = "0";
       const leaving = Array.from(old.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
       const arriving = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+      const run = { old, letters: [...leaving, ...arriving] };
+      sweeping = run;
+      // A wipe from the left: at each letter's turn the old one fades out
+      // and the new one fades in over it, nothing moving up or down.
       const outs = leaving.map((letter, index) =>
-        play(
-          letter,
-          [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${-sweepTravelPx}px)` }],
-          { duration: scaled(sweepLetterMs), delay: scaled(index * sweepStaggerMs), easing: "ease-in" },
-        ),
+        play(letter, [{ opacity: 1 }, { opacity: 0 }], {
+          duration: scaled(sweepLetterMs),
+          delay: scaled(index * sweepStaggerMs),
+          easing: "ease-in-out",
+        }),
       );
       const ins = arriving.map((letter, index) =>
-        play(
-          letter,
-          [{ opacity: 0, transform: `translateY(${sweepTravelPx}px)` }, { opacity: 1, transform: "translateY(0)" }],
-          {
-            duration: scaled(sweepLetterMs),
-            delay: scaled(index * sweepStaggerMs + sweepLetterMs / 3),
-            easing: "ease-out",
-          },
-        ),
+        play(letter, [{ opacity: 0 }, { opacity: 1 }], {
+          duration: scaled(sweepLetterMs),
+          delay: scaled(index * sweepStaggerMs),
+          easing: "ease-in-out",
+        }),
       );
       return Promise.all([...outs, ...ins]).then(() => {
+        // Cut off by another motion meanwhile: that motion owns the words now.
+        if (sweeping !== run) return;
+        sweeping = null;
         old.remove();
         // The letters keep nothing of the sweep: the ripple owns their opacity.
-        for (const letter of arriving) {
-          letter.style.removeProperty("opacity");
-          letter.style.removeProperty("transform");
-        }
+        for (const letter of arriving) letter.style.removeProperty("opacity");
+        for (const mark of marks) mark.style.removeProperty("opacity");
         if (atRest) armRipple();
       });
     },
     cancel() {
+      cancelSweep();
       stopRipple();
       if (typeof el.getAnimations === "function") {
         for (const animation of el.getAnimations()) animation.cancel();

@@ -1534,14 +1534,18 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   to   { opacity: 1; filter: blur(0); }
 }
 /* The line leaves the way a step does, upward, blurring as it goes. */
+/* A middling blur: a wide one softening from the words' left
+   edge outward read as a drift to the left (operator, 2026-09-06). The
+   transform origin is pinned to the left so nothing moves sideways. */
 @keyframes progress-line-dissolve {
   from { opacity: 1; filter: blur(0);   transform: translateY(0); }
-  to   { opacity: 0; filter: blur(6px); transform: translateY(-0.75rem); }
+  to   { opacity: 0; filter: blur(7px); transform: translateY(-1.25rem); }
 }
 .progress-line--appear {
   animation: progress-line-appear var(--progress-appear-ms) ease-out both;
 }
 .progress-line--dissolve {
+  transform-origin: left center;
   animation: progress-line-dissolve var(--progress-dissolve-ms) ease-out both;
   pointer-events: none;
 }

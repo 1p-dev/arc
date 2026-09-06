@@ -15,6 +15,7 @@ import {
 } from "@/lib/progress-line-motion";
 import {
   PROGRESS_HOLD_LONG_MS,
+  PROGRESS_HOLD_MIN_MS,
   PROGRESS_HOLD_SHORT_MS,
   backlogToSkip,
   pickNextEntry,
@@ -22,6 +23,8 @@ import {
 } from "@/lib/progress-queue";
 
 const note = (id: string, label: string): ProgressEntry => ({ id, kind: "note", label, status: "done" });
+/** A short hold halved under a backlog, never below the floor. */
+const HALF_SHORT = Math.max(PROGRESS_HOLD_MIN_MS, PROGRESS_HOLD_SHORT_MS / 2);
 const tool = (id: string, label: string, status: ProgressEntry["status"] = "running"): ProgressEntry => ({
   id,
   kind: "tool",
@@ -135,7 +138,12 @@ function recordingStage() {
     },
     sweep(entry) {
       log.push(`sweep:${entry.label}`);
-      return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        pending.push(() => {
+          log.push("swept");
+          resolve();
+        });
+      });
     },
   };
   const land = async () => {
@@ -576,7 +584,9 @@ describe("a backlog of steps", () => {
     const entry = note("n", "Comparing every flight and hotel for the whole of October, then pricing them");
     expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS);
     expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 2);
-    expect(progressHoldFor(thinking, 5)).toBe(PROGRESS_HOLD_SHORT_MS / 2);
+    expect(progressHoldFor(thinking, 5)).toBe(HALF_SHORT);
+    // Never below the floor, halved or not.
+    expect(HALF_SHORT).toBeGreaterThanOrEqual(PROGRESS_HOLD_MIN_MS);
   });
 
   it("cuts a rest short when a queue forms behind the words on show", async () => {
@@ -587,7 +597,7 @@ describe("a backlog of steps", () => {
     // Two steps queue behind the one on show: the hold is now half.
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C")]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2 - 1);
+      vi.advanceTimersByTime(HALF_SHORT - 1);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
@@ -603,11 +613,11 @@ describe("a backlog of steps", () => {
     await land();
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B")]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.slice(3)).toEqual(["exit"]);
   });
@@ -656,7 +666,7 @@ describe("skipping a deep backlog", () => {
     ]);
     // B, C and D are skipped at once; two remain, so the hold is halved.
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.at(-1)).toBe("exit");
     await land();
@@ -702,6 +712,7 @@ describe("the thinking line's sweep", () => {
     expect(first).toHaveLength(1);
     expect(first[0]).not.toBe("sweep:Thinking");
     expect(controller.shown?.label).toBe(first[0]?.slice("sweep:".length));
+    await land();
     // The same words offered again change nothing.
     controller.offer([thinking]);
     expect(log.filter((line) => line.startsWith("set:"))).toHaveLength(1);
@@ -710,6 +721,7 @@ describe("the thinking line's sweep", () => {
       await flush();
     });
     expect(log.filter((line) => line.startsWith("sweep:"))).toHaveLength(2);
+    await land();
     // A tool takes over: no sweep on its words.
     controller.offer([tool("a", "Reading file · a.md")]);
     act(() => {
@@ -735,10 +747,97 @@ describe("the thinking line's sweep", () => {
     const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
     stage.setEntry(thinking);
     await stage.enter();
+    // A mark after the letters vanishes for the sweep and is back after it.
+    const mark = document.createElement("span");
+    mark.className = "progress-line__mark";
+    mark.textContent = "v";
+    el.append(mark);
     await stage.sweep?.({ ...thinking, label: "Weighing it up" });
     expect(el.textContent).toBe("Weighing it up");
+    expect(stage_el.querySelectorAll(".progress-line__mark")).toHaveLength(0);
     expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(0);
     expect(stage_el.children).toHaveLength(1);
     stage_el.remove();
+  });
+});
+
+describe("a sweep cut off by the next step", () => {
+  it("drops the old letters' copy and their animations the moment the words leave", async () => {
+    const { createDomStage, writeLetters } = await import("@/lib/progress-line-motion");
+    // Web Animations that never finish, so the sweep stays in flight.
+    const cancelled: string[] = [];
+    const neverFinishing = (el: HTMLElement): Animation =>
+      ({
+        finished: new Promise<never>(() => {}),
+        cancel: () => {
+          cancelled.push(el.textContent ?? "");
+        },
+      }) as unknown as Animation;
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown; getAnimations?: unknown };
+    const hadAnimate = proto.animate;
+    const hadGet = proto.getAnimations;
+    const live = new Map<HTMLElement, Animation>();
+    proto.animate = function (this: HTMLElement) {
+      const animation = neverFinishing(this);
+      live.set(this, animation);
+      return animation;
+    };
+    proto.getAnimations = function (this: HTMLElement) {
+      const animation = live.get(this);
+      return animation ? [animation] : [];
+    };
+    try {
+      const stage_el = document.createElement("span");
+      stage_el.className = "relative";
+      const el = document.createElement("span");
+      stage_el.append(el);
+      document.body.append(stage_el);
+      const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
+      stage.setEntry(thinking);
+      const entered = stage.enter();
+      // The entrance never lands under these fake animations; the sweep is what we test.
+      void entered;
+      void stage.sweep?.({ ...thinking, label: "Weighing it up" });
+      expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(1);
+      // The next step arrives: the copy goes and every sweeping letter is cancelled at once.
+      void stage.exit();
+      expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(0);
+      expect(cancelled.length).toBeGreaterThanOrEqual("Thinking".length + "Weighing it up".replace(/ /g, "").length);
+      stage_el.remove();
+    } finally {
+      proto.animate = hadAnimate;
+      proto.getAnimations = hadGet;
+    }
+  });
+});
+
+describe("a sweep in flight when the next step arrives", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("finishes before the words leave, and the next step goes the moment it has", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage, { random: () => 0 });
+    controller.offer([thinking]);
+    await land();
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.thinkingRefreshMs);
+      await flush();
+    });
+    expect(log.at(-1)?.startsWith("sweep:")).toBe(true);
+    // A tool arrives, and its hold on the thinking words is long over.
+    controller.offer([tool("a", "Reading file · a.md")]);
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS * 2);
+      await flush();
+    });
+    expect(log.filter((line) => line === "exit")).toHaveLength(0);
+    // The sweep lands: the words leave at once.
+    await land();
+    expect(log.slice(-2)).toEqual(["swept", "exit"]);
   });
 });
