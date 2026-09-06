@@ -804,3 +804,63 @@ describe("the colour of the thing a step names", () => {
     expect(log.querySelector('[data-hint="file"]')).toHaveTextContent("notes.md");
   });
 });
+
+describe("a reply that has just started", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("is the avatar with the line beside it and no name, until content arrives", () => {
+    testState.message = {
+      id: "assistant-starting",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const { container } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector("[data-reply-starting]")).not.toBeNull();
+    expect(screen.queryByText("Mai")).not.toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Searching memory · status");
+    // A note is a step, not content: still starting.
+    act(() => {
+      testState.message = {
+        ...testState.message,
+        content: [...(testState.message?.content as unknown[]), { type: "text", text: "[*] Reading what came back" }],
+      };
+      testState.emitMessageChange();
+    });
+    expect(container.querySelector("[data-reply-starting]")).not.toBeNull();
+    // The first prose: the name appears, the line moves to the footer, the words go on.
+    act(() => {
+      testState.message = {
+        ...testState.message,
+        content: [
+          ...(testState.message?.content as unknown[]).slice(0, 1),
+          { type: "tool-call", toolCallId: "tool-2", toolName: "context_search", args: { query: "again" } },
+          { type: "text", text: "Here is what I found so far." },
+          { type: "tool-call", toolCallId: "tool-3", toolName: "context_search", args: { query: "more" } },
+        ],
+      };
+      testState.emitMessageChange();
+    });
+    expect(container.querySelector("[data-reply-starting]")).toBeNull();
+    expect(screen.getAllByText("Mai").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("progress-line")).toBeInTheDocument();
+  });
+});

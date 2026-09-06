@@ -546,6 +546,39 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // waits for the run to end.
   const footerSettled = !lineActive;
 
+  // Before the first visible content a running reply is the avatar with the
+  // line beside it, centred on it: no name, no empty body. The name and the
+  // full layout come with the content (operator, 2026-09-06). The line keeps
+  // its sequence across the move: it re-attaches by the chat's key.
+  const starting = isRunning && visibleSegments.length === 0 && !showArtifactIndicator;
+  if (starting) {
+    return (
+      <div className="flex items-start gap-3" data-reply-starting="true">
+        {!squeezed && outboard && renderSenderAvatar("hidden md:block -mt-px -ml-11")}
+        <MessagePrimitive.Root className="group relative flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
+            <div className="relative h-[30px] min-w-0 flex-1">
+              {lineMounted && (
+                <ProgressLine
+                  entries={progressEntries}
+                  active={lineActive}
+                  sequenceKey={sessionKey}
+                  handoff={handingOff}
+                  onOpenLog={showLog ? toggleLog : undefined}
+                  hidden={logOpen}
+                />
+              )}
+            </div>
+          </div>
+          {showLog && (
+            <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} />
+          )}
+        </MessagePrimitive.Root>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
@@ -562,7 +595,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
             className="absolute right-0 top-[10px] z-10 bg-transparent shadow-none"
           />
         )}
-        <div className={cn("flex items-center gap-2 pt-3 pb-1", outboard && "md:hidden")}>
+        {/* pb-2 / mb-1.5: a little air between the name and the text under it
+            (operator, 2026-09-06: "a little cramped"); the same in every card
+            that puts a name over text. */}
+        <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
           {!squeezed && renderSenderAvatar("")}
           <button
             type="button"
@@ -573,7 +609,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             {senderDisplayName}
           </button>
         </div>
-        <div className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight", outboard && "md:block")}>
+        <div className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:block")}>
           <button
             type="button"
             onClick={() => navigate(`/agents/${senderAgent.id}`)}

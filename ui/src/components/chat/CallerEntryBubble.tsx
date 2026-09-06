@@ -48,11 +48,14 @@ export function CallerEntryBubble({ number, text }: { number?: string; text: str
         </div>
         <div
           data-caller-label
-          className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight", outboard && "md:block")}
+          className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:block")}
         >
           {identity}
         </div>
-        <div className="text-foreground text-base">
+        {/* The air under the identity row is added here rather than on the row
+            (the telephony lane pins the row's pb-1); the desktop label carries
+            its own mb-1.5. */}
+        <div className={cn("text-foreground text-base mt-1", outboard && "md:mt-0")}>
           <VoicePanel tone="caller" icon={<AudioLines className="h-3.5 w-3.5" strokeWidth={2.25} />} label="Spoken">
             {words}
           </VoicePanel>

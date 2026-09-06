@@ -422,6 +422,8 @@ export const UserMessage = memo(function UserMessage() {
   const desktopOperatorAvatar = !squeezed && outboard
     ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
     : null;
+  // No extra air under the operator's name: the bubble below carries its own
+  // (operator, 2026-09-06: "not so much spacing when it's a bubbled entry").
   const operatorNameClass = cn(
     "hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight",
     outboard && "md:block",
