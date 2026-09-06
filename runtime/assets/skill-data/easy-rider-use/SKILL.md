@@ -83,16 +83,16 @@ When something was cut, the marker says which limit cut it and what to do about 
 
 A screenshot needs **Observe**, so it works at every mode except Off. Read the middle of the standing line before reaching for one.
 
-Three `nodes` actions, in the order you use them:
+Three `oc_nodes` actions, in the order you use them:
 
-- `nodes { action: "displays" }` -- the monitors: id, name, scale, which is primary.
-- `nodes { action: "windows" }` -- what is open: window id, title, process, which has focus. `verbose: true` adds bounds and pids.
-- `nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. `maxWidth` shrinks it. Neither given captures the primary display.
+- `oc_nodes { action: "displays" }` -- the monitors: id, name, scale, which is primary.
+- `oc_nodes { action: "windows" }` -- what is open: window id, title, process, which has focus. `verbose: true` adds bounds and pids.
+- `oc_nodes { action: "screen_capture" }` -- the picture. `display` takes an id from the displays list. `window` takes a window id or part of its title, so `"invoices"` finds `Invoices - Excel`; a title matching two windows comes back with both rather than a guess. `maxWidth` shrinks it. Neither given captures the primary display.
 
 `node` names the computer, and matters only when more than one is attached; with several and no name the call lists them instead of choosing.
 
 ```
-nodes { action: "screen_capture", window: "invoices", maxWidth: 1400 }
+oc_nodes { action: "screen_capture", window: "invoices", maxWidth: 1400 }
 ```
 
 ```
@@ -107,11 +107,11 @@ What you are looking at is somebody's own desktop, their private mail and open d
 
 Clicking and typing need **Control**. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
 
-- `nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
-- `nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
-- `nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
-- `nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
-- `nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
+- `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
+- `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
+- `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
+- `oc_nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
+- `oc_nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
 
 A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
 
@@ -125,7 +125,7 @@ input.click delivered via accessibility (unverifiable) on window 331942 "Untitle
 
 That is an ordinary result, not a failure. What settles it is looking:
 
-- `nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. The other predicates are `valueEquals: { label, value }`, `enabled: { label }` and `selected: { label }`, one per call; with none of them it asks whether the window is still open. `verifyTimeoutMs` gives the answer time to come true.
+- `oc_nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. The other predicates are `valueEquals: { label, value }`, `enabled: { label }` and `selected: { label }`, one per call; with none of them it asks whether the window is still open. `verifyTimeoutMs` gives the answer time to come true.
 - another `ui_snapshot`, when you want to see what changed rather than check one thing.
 
 Only a `satisfied` verify or a snapshot showing the change proves an action landed. `unsatisfied` and `unknown` both mean look again, never press again: pressing again is how one click becomes two orders, two emails or two deletions.
@@ -146,10 +146,10 @@ The folders in the standing line are the whole of what the `fs_` actions can rea
 
 Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves.
 
-- `nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
-- `nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
-- `nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. `offset` and `maxBytes` read one range, in bytes.
-- `nodes { action: "fs_write", path: "~/Documents/notes.txt", content: "..." }` -- replaces the file. `append: true` adds to the end, `createDirs: true` makes missing parent folders. The result says how many bytes landed.
+- `oc_nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
+- `oc_nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
+- `oc_nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. `offset` and `maxBytes` read one range, in bytes.
+- `oc_nodes { action: "fs_write", path: "~/Documents/notes.txt", content: "..." }` -- replaces the file. `append: true` adds to the end, `createDirs: true` makes missing parent folders. The result says how many bytes landed.
 
 `node` names the computer, and matters only when more than one is attached.
 
@@ -192,15 +192,15 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`nodes devices` lists every computer paired to this instance: its name and platform, whether it is connected right now with the mode it is in, or when it was last seen.
+`oc_nodes devices` lists every computer paired to this instance: its name and platform, whether it is connected right now with the mode it is in, or when it was last seen.
 
-`nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
+`oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 
 Offer to clean up entries that have not been seen for a long time, since a re-install or a new sign-in can leave a second row for the same machine. Never forget a connected computer unless the user asks for that computer by name.
 
-## Where the `nodes` tool ends
+## Where the `oc_nodes` tool ends
 
-`nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 
