@@ -1,3 +1,4 @@
+import { RIDER_VAULT_SUBSTITUTE_CAP } from "../infra/rider-contract.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
@@ -23,7 +24,7 @@ import {
  * string that is not a credential.
  */
 
-export const VAULT_SUBSTITUTE_CAP = "vault.substitute";
+export const VAULT_SUBSTITUTE_CAP = RIDER_VAULT_SUBSTITUTE_CAP;
 
 export type NodeShellSecrets = {
   /** Item ids resolved, for the result text. Never values. */

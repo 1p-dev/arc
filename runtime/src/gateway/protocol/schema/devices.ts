@@ -10,7 +10,16 @@ export const DevicePairApproveParamsSchema = Type.Object(
 
 export const DevicePairRejectParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
 
-export const DevicePairRemoveParamsSchema = Type.Object({ deviceId: NonEmptyString }, { additionalProperties: false });
+/**
+ * `revoke` defaults to true, which is the Devices page's meaning of remove:
+ * the deviceId joins the permanent denylist so it cannot silently re-pair.
+ * Pass false to forget a pairing WITHOUT burning the device identity, which is
+ * what an agent does when it cleans up a stale Easy Rider computer.
+ */
+export const DevicePairRemoveParamsSchema = Type.Object(
+  { deviceId: NonEmptyString, revoke: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+);
 
 export const DeviceTokenRotateParamsSchema = Type.Object(
   {

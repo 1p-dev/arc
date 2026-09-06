@@ -183,6 +183,7 @@ const ADVERTISED = [
   "node.pending.drain",
   "node.pending.enqueue",
   "node.pending.pull",
+  "node.unpair.self",
   // The Memory Space surface, core handlers since plugin-migration chunk 20.
   // All twenty-two were already in the live frame as plugin registrations;
   // becoming core handlers moves them from that bucket into this derived one,

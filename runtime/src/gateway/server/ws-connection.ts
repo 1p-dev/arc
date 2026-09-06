@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
-import { removeRemoteNodeInfo } from "../../infra/skills-remote.js";
 import { upsertPresence } from "../../infra/system-presence.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
@@ -9,12 +8,12 @@ import { isWebchatClient } from "../../utils/message-channel.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "../auth.js";
 import { isLoopbackAddress } from "../net.js";
+import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { getHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
 import { getHealthVersion, incrementPresenceVersion } from "./health-state.js";
-import { clearInstanceOverviewNodeWatcher } from "./instance-overview-events.js";
 import { broadcastPresenceSnapshot } from "./presence-events.js";
 import { attachGatewayWsMessageHandler, type WsOriginCheckMetrics } from "./ws-connection/message-handler.js";
 import type { GatewayWsClient } from "./ws-types.js";
@@ -229,14 +228,11 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       const context = buildRequestContext();
       context.unsubscribeAllSessionEvents(connId);
       if (client?.connect?.role === "node") {
-        const nodeId = context.nodeRegistry.unregister(connId);
-        if (nodeId) {
-          removeRemoteNodeInfo(nodeId);
-          context.nodeUnsubscribeAll(nodeId);
-          // The overview watch is per CONNECTION, like the subscriptions above:
-          // a reconnecting companion asks again before it is pushed to.
-          clearInstanceOverviewNodeWatcher(nodeId);
-        }
+        teardownNodeConnection({
+          connId,
+          nodeRegistry: context.nodeRegistry,
+          nodeUnsubscribeAll: context.nodeUnsubscribeAll,
+        });
       }
       logWs("out", "close", {
         connId,

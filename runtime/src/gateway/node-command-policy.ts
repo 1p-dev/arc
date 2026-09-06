@@ -1,11 +1,10 @@
 import type { EasyConfig } from "../config/config.js";
 import {
   NODE_BROWSER_PROXY_COMMAND,
-  NODE_OBSERVE_COMMANDS,
-  NODE_SHELL_COMMANDS,
   NODE_SYSTEM_NOTIFY_COMMAND,
   NODE_SYSTEM_RUN_COMMANDS,
 } from "../infra/node-commands.js";
+import { RIDER_DESKTOP_PLATFORMS, RIDER_VERBS, type RiderDesktopPlatform } from "../infra/rider-contract.js";
 import { normalizeDeviceMetadataForPolicy } from "./device-metadata-normalization.js";
 import type { NodeSession } from "./node-registry.js";
 
@@ -55,10 +54,13 @@ const IOS_SYSTEM_COMMANDS = [NODE_SYSTEM_NOTIFY_COMMAND];
 // nothing, because `isNodeCommandAllowed` still requires the node to have
 // declared the command in its connect frame: a headless node host that only
 // speaks `system.run` cannot be sent `shell.run` by this list alone.
+//
+// `RIDER_VERBS` is every verb an Easy Rider companion serves, taken from
+// `infra/rider-contract.ts` rather than listed again here. This gate is one of
+// the five that contract covers, and it is the one that refuses by name.
 const SYSTEM_COMMANDS = [
   ...NODE_SYSTEM_RUN_COMMANDS,
-  ...NODE_SHELL_COMMANDS,
-  ...NODE_OBSERVE_COMMANDS,
+  ...RIDER_VERBS,
   NODE_SYSTEM_NOTIFY_COMMAND,
   NODE_BROWSER_PROXY_COMMAND,
 ];
@@ -80,7 +82,27 @@ export const DEFAULT_DANGEROUS_NODE_COMMANDS = [
   ...SMS_DANGEROUS_COMMANDS,
 ];
 
-const PLATFORM_DEFAULTS: Record<string, string[]> = {
+type PlatformId = RiderDesktopPlatform | "ios" | "android" | "unknown";
+
+// Every desktop platform gets the host exec set, derived from the contract's
+// own list rather than written out per platform: the gate that failed on
+// 2026-09-06 was a verb present for one desktop and missing for another, and
+// there is no such thing as a Rider verb that only Windows may be sent. A
+// platform that needs more (macOS, below) adds to this, never replaces it.
+//
+// Operator ruling, 2026-09-06: on a desktop computer every node tool is enabled
+// at the gateway, the dangerous screen and camera verbs included. The person's
+// own Easy Rider companion is the gate, through the mode they chose in its tray
+// (Off admits nothing, Observe the read-only views, Control the actions), and
+// a headless node host only ever receives what it declared. Phones keep the
+// opt-in below, because their apps have no such gate.
+const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
+const DESKTOP_DEFAULTS = Object.fromEntries(
+  RIDER_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),
+) as Record<RiderDesktopPlatform, string[]>;
+
+const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
+  ...DESKTOP_DEFAULTS,
   ios: [
     ...CANVAS_COMMANDS,
     ...CAMERA_COMMANDS,
@@ -118,15 +140,13 @@ const PLATFORM_DEFAULTS: Record<string, string[]> = {
     ...REMINDERS_COMMANDS,
     ...PHOTOS_COMMANDS,
     ...MOTION_COMMANDS,
-    ...SYSTEM_COMMANDS,
+    // The desktop set, never a private copy of it: a Rider verb that reaches
+    // Windows and Linux reaches a Mac too.
+    ...DESKTOP_DEFAULTS.macos,
   ],
-  linux: [...SYSTEM_COMMANDS],
-  windows: [...SYSTEM_COMMANDS],
   // Fail-safe: unknown metadata should not receive host exec defaults.
   unknown: [...UNKNOWN_PLATFORM_COMMANDS],
 };
-
-type PlatformId = "ios" | "android" | "macos" | "windows" | "linux" | "unknown";
 
 const PLATFORM_PREFIX_RULES: ReadonlyArray<{
   id: Exclude<PlatformId, "unknown">;

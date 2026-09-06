@@ -12,12 +12,15 @@
  * and it refuses with `RIDER_MODE_REFUSED` whatever this says; knowing the mode
  * only lets the gateway refuse in the same words without a round trip, and lets
  * the agent see what a computer will accept before it tries.
+ *
+ * The vocabulary itself -- the modes and the capability prefix -- belongs to
+ * `rider-contract.ts`, which the companion's own copy is pinned against. This
+ * file is the reading of it.
  */
 
-export const RIDER_MODE_CAP_PREFIX = "rider.mode:";
+import { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderMode } from "./rider-contract.js";
 
-export const RIDER_MODES = ["off", "observe", "control", "full-access"] as const;
-export type RiderMode = (typeof RIDER_MODES)[number];
+export { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderMode };
 
 export const RIDER_FULL_ACCESS: RiderMode = "full-access";
 

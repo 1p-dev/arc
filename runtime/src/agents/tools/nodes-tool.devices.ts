@@ -1,0 +1,253 @@
+import crypto from "node:crypto";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../../gateway/protocol/client-info.js";
+import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
+import { jsonResult, readStringParam } from "./common.js";
+import { callGatewayTool, type GatewayCallOptions } from "./gateway.js";
+import { listNodes, resolveNode } from "./nodes-utils.js";
+
+/**
+ * The two device-management actions of the `nodes` tool: `devices` lists the
+ * user's paired computers, `forget` removes one pairing.
+ *
+ * They live beside the tool rather than inside it because they are about the
+ * PAIRING rather than about driving a computer, and because forgetting one is
+ * the only nodes action that destroys state on the user's behalf: it carries
+ * its own approval step and its own rule about when the agent may offer it.
+ */
+export const NODES_DEVICE_ACTIONS = ["devices", "forget"] as const;
+
+export type NodesDeviceAction = (typeof NODES_DEVICE_ACTIONS)[number];
+
+/** How long the user has to answer the confirmation for a connected computer. */
+const FORGET_APPROVAL_TIMEOUT_MS = 120_000;
+
+/**
+ * A pairing record as `device.pair.list` returns it: the fields this module
+ * reads, and nothing else. Tokens arrive as summaries, never as secrets.
+ */
+type PairedDeviceRow = {
+  deviceId?: unknown;
+  displayName?: unknown;
+  platform?: unknown;
+  deviceFamily?: unknown;
+  clientId?: unknown;
+  role?: unknown;
+  roles?: unknown;
+  approvedAtMs?: unknown;
+  createdAtMs?: unknown;
+  reserved?: unknown;
+  tokens?: unknown;
+};
+
+export type NodesDeviceActionContext = {
+  gatewayOpts: GatewayCallOptions;
+  params: Record<string, unknown>;
+  agentId?: string;
+  sessionKey?: string;
+  turnSourceChannel?: string;
+  turnSourceTo?: string;
+  turnSourceAccountId?: string;
+  turnSourceThreadId?: string | number;
+};
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function isNodeRoleRow(row: PairedDeviceRow): boolean {
+  if (row.role === "node") {
+    return true;
+  }
+  return asArray(row.roles).includes("node");
+}
+
+/**
+ * Is this pairing one of the user's computers rather than a browser or a phone?
+ *
+ * Two signals, in the order they can be trusted. A live session advertising
+ * `rider.mode:*` is a companion, full stop. Otherwise the stored client id is
+ * all there is, and `node-host` covers both the companion and the headless node
+ * host -- they declare the same id, so a DISCONNECTED companion cannot be told
+ * apart from a headless host until it connects and declares a mode. That is why
+ * the listing labels rather than filters: dropping the ones we cannot place
+ * would hide exactly the stale rows this action exists to find.
+ */
+function isRiderCandidate(row: PairedDeviceRow, live: NodeListNode | undefined): boolean {
+  if (live && readRiderModeFromCaps(live.caps)) {
+    return true;
+  }
+  return normalizeGatewayClientId(asString(row.clientId)) === GATEWAY_CLIENT_IDS.NODE_HOST;
+}
+
+function lastSeenMs(row: PairedDeviceRow): number | undefined {
+  const stamps = asArray(row.tokens)
+    .map((token) => asFiniteNumber((token as { lastUsedAtMs?: unknown })?.lastUsedAtMs))
+    .filter((value): value is number => value !== undefined);
+  const approved = asFiniteNumber(row.approvedAtMs) ?? asFiniteNumber(row.createdAtMs);
+  if (approved !== undefined) {
+    stamps.push(approved);
+  }
+  return stamps.length > 0 ? Math.max(...stamps) : undefined;
+}
+
+function isoOrUndefined(ms: number | undefined): string | undefined {
+  return ms === undefined ? undefined : new Date(ms).toISOString();
+}
+
+export type RiderDeviceSummary = {
+  device: string;
+  name?: string;
+  platform?: string;
+  kind: "easy-rider" | "node-host";
+  connected: boolean;
+  mode?: string;
+  connectedSince?: string;
+  lastSeen?: string;
+};
+
+/**
+ * Merge the pairing store with the live registry into one row per computer.
+ *
+ * `node.list` already merges the two for nodes, but it carries neither the
+ * stored client id (which is how a disconnected computer is recognised at all)
+ * nor a last-seen stamp, so both calls are needed.
+ */
+export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListNode[] }): {
+  devices: RiderDeviceSummary[];
+  note: string;
+} {
+  const liveById = new Map(params.nodes.map((node) => [node.nodeId, node]));
+  const rows = asArray((params.paired as { paired?: unknown } | undefined)?.paired) as PairedDeviceRow[];
+  const devices: RiderDeviceSummary[] = [];
+  for (const row of rows) {
+    const device = asString(row.deviceId);
+    if (!device || row.reserved === true || !isNodeRoleRow(row)) {
+      continue;
+    }
+    const live = liveById.get(device);
+    if (!isRiderCandidate(row, live)) {
+      continue;
+    }
+    const mode = live ? readRiderModeFromCaps(live.caps) : undefined;
+    devices.push({
+      device,
+      name: asString(live?.displayName) ?? asString(row.displayName),
+      platform: asString(live?.platform) ?? asString(row.platform),
+      kind: mode ? "easy-rider" : "node-host",
+      connected: Boolean(live),
+      mode: mode ? riderModeLabel(mode) : undefined,
+      connectedSince: isoOrUndefined(asFiniteNumber(live?.connectedAtMs)),
+      lastSeen: live ? undefined : isoOrUndefined(lastSeenMs(row)),
+    });
+  }
+  devices.sort((a, b) => {
+    if (a.connected !== b.connected) {
+      return a.connected ? -1 : 1;
+    }
+    return (a.name ?? a.device).localeCompare(b.name ?? b.device);
+  });
+  return {
+    devices,
+    note: 'kind "node-host" is a computer that is not advertising an Easy Rider mode: either a headless node host, or a companion that is currently disconnected.',
+  };
+}
+
+async function listRiderDevices(gatewayOpts: GatewayCallOptions) {
+  const [paired, nodes] = await Promise.all([
+    callGatewayTool("device.pair.list", gatewayOpts, {}),
+    listNodes(gatewayOpts),
+  ]);
+  return buildRiderDeviceList({ paired, nodes });
+}
+
+/**
+ * Ask the user before a connected computer loses its pairing.
+ *
+ * Forgetting a disconnected row is tidying; forgetting a connected one takes a
+ * working computer off the instance mid-session, so it goes through the same
+ * approval the `run` action uses rather than a rule in the prompt. The tool
+ * cannot be talked out of an approval the way a skill can.
+ */
+async function confirmForget(params: { ctx: NodesDeviceActionContext; node: NodeListNode }): Promise<void> {
+  const name = params.node.displayName ?? params.node.nodeId;
+  const approvalId = crypto.randomUUID();
+  const approvalResult = await callGatewayTool(
+    "exec.approval.request",
+    { ...params.ctx.gatewayOpts, timeoutMs: FORGET_APPROVAL_TIMEOUT_MS + 5_000 },
+    {
+      id: approvalId,
+      command: `nodes forget ${name} (${params.node.nodeId}) -- unpair this connected computer`,
+      agentId: params.ctx.agentId,
+      sessionKey: params.ctx.sessionKey,
+      turnSourceChannel: params.ctx.turnSourceChannel,
+      turnSourceTo: params.ctx.turnSourceTo,
+      turnSourceAccountId: params.ctx.turnSourceAccountId,
+      turnSourceThreadId: params.ctx.turnSourceThreadId,
+      timeoutMs: FORGET_APPROVAL_TIMEOUT_MS,
+    },
+  );
+  const decisionRaw =
+    approvalResult && typeof approvalResult === "object"
+      ? (approvalResult as { decision?: unknown }).decision
+      : undefined;
+  if (decisionRaw === "allow-once" || decisionRaw === "allow-always") {
+    return;
+  }
+  if (decisionRaw === "deny") {
+    throw new Error(`forget denied: the user kept ${name} paired`);
+  }
+  if (decisionRaw === undefined || decisionRaw === null) {
+    throw new Error(`forget denied: nobody confirmed unpairing ${name} in time`);
+  }
+  throw new Error("forget denied: invalid approval decision");
+}
+
+async function forgetRiderDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
+  // `device` is the parameter this action documents; `node` is what every other
+  // action in the tool calls the same thing, so both name a computer here.
+  const query =
+    readStringParam(ctx.params, "device") ??
+    readStringParam(ctx.params, "node", { required: true, label: "device (the computer to forget)" });
+  const node = await resolveNode(ctx.gatewayOpts, query);
+  const connected = Boolean(node.connected);
+  if (connected) {
+    await confirmForget({ ctx, node });
+  }
+  // revoke: false -- forgetting a pairing must not burn the computer's device
+  // identity, or signing in again tomorrow leaves a second row for the same
+  // machine (see removePairedDevice in infra/device-pairing.ts).
+  await callGatewayTool("device.pair.remove", ctx.gatewayOpts, {
+    deviceId: node.nodeId,
+    revoke: false,
+  });
+  return jsonResult({
+    forgot: node.nodeId,
+    name: node.displayName,
+    wasConnected: connected,
+    confirmed: connected,
+    revoked: false,
+    detail: connected
+      ? "Pairing removed and the computer disconnected. It can pair again after a fresh sign-in."
+      : "Pairing removed. The computer can pair again after a fresh sign-in.",
+  });
+}
+
+export async function runNodesDeviceAction(
+  action: NodesDeviceAction,
+  ctx: NodesDeviceActionContext,
+): Promise<AgentToolResult<unknown>> {
+  if (action === "devices") {
+    return jsonResult(await listRiderDevices(ctx.gatewayOpts));
+  }
+  return await forgetRiderDevice(ctx);
+}
