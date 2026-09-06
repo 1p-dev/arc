@@ -1190,6 +1190,7 @@ Accent colour and assistant presentation in the web UI.
 | `ui.assistant` | object |  | Assistant display identity settings for name and avatar shown in UI surfaces. | next read |
 | `ui.assistant.avatar` | string |  | Assistant avatar image source used in UI surfaces (URL, path, or data URI depending on runtime support). | next read |
 | `ui.assistant.name` | string |  | Display name shown for the assistant in UI views, chat chrome, and status contexts. | next read |
+| `ui.frameAncestors` | string[] |  | Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response. | next read |
 | `ui.seamColor` | string |  | Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. | next read |
 
 ## update

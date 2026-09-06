@@ -10,13 +10,13 @@ import { AVATAR_MAX_BYTES } from "../shared/avatar-policy.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH, type ControlUiBootstrapConfig } from "./control-ui-contract.js";
-import { buildControlUiCspHeader, computeInlineScriptHashes } from "./control-ui-csp.js";
+import { buildControlUiCspHeader, computeInlineScriptHashes, sanitizeFrameAncestors } from "./control-ui-csp.js";
 import {
   isReadHttpMethod,
   respondNotFound as respondControlUiNotFound,
   respondPlainText,
 } from "./control-ui-http-utils.js";
-import { classifyControlUiRequest } from "./control-ui-routing.js";
+import { classifyControlUiRequest, isCompactPresentationRequest } from "./control-ui-routing.js";
 import {
   buildControlUiAvatarUrl,
   CONTROL_UI_AVATAR_PREFIX,
@@ -104,11 +104,30 @@ type ControlUiAvatarMeta = {
   avatarUrl: string | null;
 };
 
-function applyControlUiSecurityHeaders(res: ServerResponse) {
-  res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Content-Security-Policy", buildControlUiCspHeader());
+function applyControlUiSecurityHeaders(res: ServerResponse, frameAncestors: readonly string[] = []) {
+  // X-Frame-Options has no origin-list form: it is DENY or nothing. Where an
+  // operator has pinned a frame ancestor for the compact presentation, the CSP
+  // directive is the whole answer and the legacy header would only contradict
+  // it (browsers ignore it when frame-ancestors is present, but a header that
+  // says the opposite of the policy is worth not sending).
+  if (frameAncestors.length === 0) {
+    res.setHeader("X-Frame-Options", "DENY");
+  }
+  res.setHeader("Content-Security-Policy", buildControlUiCspHeader({ frameAncestors }));
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
+}
+
+/**
+ * `ui.frameAncestors`, and only for the compact presentation route. Empty
+ * everywhere else, so the rest of the Control UI keeps `frame-ancestors 'none'`
+ * whatever an operator configures (planning/easy-rider/EXTENSION.md).
+ */
+function resolveControlUiFrameAncestors(params: { config: EasyConfig | undefined; compact: boolean }): string[] {
+  if (!params.compact) {
+    return [];
+  }
+  return sanitizeFrameAncestors(params.config?.ui?.frameAncestors);
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -222,10 +241,10 @@ function serveResolvedFile(res: ServerResponse, filePath: string, body: Buffer) 
   res.end(body);
 }
 
-function serveResolvedIndexHtml(res: ServerResponse, body: string) {
+function serveResolvedIndexHtml(res: ServerResponse, body: string, frameAncestors: readonly string[] = []) {
   const hashes = computeInlineScriptHashes(body);
   if (hashes.length > 0) {
-    res.setHeader("Content-Security-Policy", buildControlUiCspHeader({ inlineScriptHashes: hashes }));
+    res.setHeader("Content-Security-Policy", buildControlUiCspHeader({ inlineScriptHashes: hashes, frameAncestors }));
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache");
@@ -311,20 +330,24 @@ export function handleControlUiHttpRequest(
   if (route.kind === "not-control-ui") {
     return false;
   }
+  const frameAncestors = resolveControlUiFrameAncestors({
+    config: opts?.config,
+    compact: isCompactPresentationRequest({ basePath, pathname, search: url.search }),
+  });
   if (route.kind === "not-found") {
-    applyControlUiSecurityHeaders(res);
+    applyControlUiSecurityHeaders(res, frameAncestors);
     respondControlUiNotFound(res);
     return true;
   }
   if (route.kind === "redirect") {
-    applyControlUiSecurityHeaders(res);
+    applyControlUiSecurityHeaders(res, frameAncestors);
     res.statusCode = 302;
     res.setHeader("Location", route.location);
     res.end();
     return true;
   }
 
-  applyControlUiSecurityHeaders(res);
+  applyControlUiSecurityHeaders(res, frameAncestors);
 
   const bootstrapConfigPath = basePath
     ? `${basePath}${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`
@@ -434,7 +457,7 @@ export function handleControlUiHttpRequest(
         return true;
       }
       if (path.basename(safeFile.path) === "index.html") {
-        serveResolvedIndexHtml(res, fs.readFileSync(safeFile.fd, "utf8"));
+        serveResolvedIndexHtml(res, fs.readFileSync(safeFile.fd, "utf8"), frameAncestors);
         return true;
       }
       serveResolvedFile(res, safeFile.path, fs.readFileSync(safeFile.fd));
@@ -462,7 +485,7 @@ export function handleControlUiHttpRequest(
       if (respondHeadForFile(req, res, safeIndex.path)) {
         return true;
       }
-      serveResolvedIndexHtml(res, fs.readFileSync(safeIndex.fd, "utf8"));
+      serveResolvedIndexHtml(res, fs.readFileSync(safeIndex.fd, "utf8"), frameAncestors);
       return true;
     } finally {
       fs.closeSync(safeIndex.fd);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildControlUiCspHeader, computeInlineScriptHashes } from "./control-ui-csp.js";
+import { buildControlUiCspHeader, computeInlineScriptHashes, sanitizeFrameAncestors } from "./control-ui-csp.js";
 
 describe("buildControlUiCspHeader", () => {
   it("blocks inline scripts while allowing inline styles", () => {
@@ -40,6 +40,44 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("script-src 'self' blob:");
     // The part that matters stays pinned: no inline execution on this branch.
     expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  });
+});
+
+describe("frame ancestors", () => {
+  // Default stays 'none'. An operator opens one origin for the compact
+  // presentation only (planning/easy-rider/EXTENSION.md); control-ui.ts is what
+  // decides that a given request is that route.
+  it("keeps 'none' when nothing is configured", () => {
+    expect(buildControlUiCspHeader({ frameAncestors: [] })).toContain("frame-ancestors 'none'");
+    expect(buildControlUiCspHeader()).toContain("frame-ancestors 'none'");
+  });
+
+  it("lists the configured origins instead of 'none'", () => {
+    const csp = buildControlUiCspHeader({
+      frameAncestors: ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "https://rider.example.com"],
+    });
+    expect(csp).toContain(
+      "frame-ancestors chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb https://rider.example.com",
+    );
+    expect(csp).not.toContain("frame-ancestors 'none'");
+  });
+
+  it("drops a value that could end the directive and start another", () => {
+    // A source carrying ';' would inject a whole directive; no real origin has
+    // one, so it is dropped rather than escaped.
+    expect(
+      sanitizeFrameAncestors([
+        "https://ok.example.com",
+        "https://evil.example.com; script-src *",
+        "https://two words.example.com",
+        "  ",
+        "https://comma.example.com,https://other.example.com",
+      ]),
+    ).toEqual(["https://ok.example.com"]);
+  });
+
+  it("falls back to 'none' when every configured value was dropped", () => {
+    expect(buildControlUiCspHeader({ frameAncestors: ["  ", "a; b"] })).toContain("frame-ancestors 'none'");
   });
 });
 

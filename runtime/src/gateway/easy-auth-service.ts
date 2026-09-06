@@ -135,6 +135,14 @@ export interface EasyAuthService {
   revokeDevice(deviceId: string): boolean;
   revokeByDeviceId(deviceId: string): boolean;
   getDeviceIdForToken(token: string): string | null;
+  /**
+   * The user whose live session is bound to this device, or null. The browser
+   * signs in with the same Ed25519 device id it later presents on the gateway
+   * handshake (`SetupForm` passes `loadOrCreateDeviceIdentity().deviceId` to
+   * `/api/auth/login`), so a gateway connection's `connect.device.id` is enough
+   * to name the operator behind it. Read-only, and expired tokens do not answer.
+   */
+  getUserByDeviceId(deviceId: string): EasyAuthUser | null;
 
   listUsers(): EasyAuthUser[];
   getUser(id: string): EasyAuthUser | null;
@@ -440,6 +448,18 @@ export class InMemoryEasyAuthService implements EasyAuthService {
 
   getDeviceIdForToken(token: string): string | null {
     return this.tokens.get(token)?.deviceId ?? null;
+  }
+
+  getUserByDeviceId(deviceId: string): EasyAuthUser | null {
+    const normalized = normalizeDeviceId(deviceId);
+    if (!normalized) {
+      return null;
+    }
+    const token = this.deviceTokens.get(normalized); // secret-scan-ok: in-memory lookup
+    // Through validTokenRecord, not the raw map: an expired session must not
+    // keep naming its user after the token behind it stopped being valid.
+    const record = token ? this.validTokenRecord(token) : null;
+    return record ? publicUser(record.user) : null;
   }
 
   listUsers(): EasyAuthUser[] {

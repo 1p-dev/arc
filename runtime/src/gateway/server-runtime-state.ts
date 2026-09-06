@@ -18,7 +18,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { createEasyAuthHttpHandler } from "./easy-auth-http.js";
-import { createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
+import { getProcessEasyAuthService } from "./easy-auth-process.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
 import {
@@ -47,13 +47,6 @@ import type { ReadinessChecker } from "./server/readiness.js";
 import type { GatewayTlsRuntime } from "./server/tls.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 import { resolveGatewayWsPerMessageDeflate } from "./ws-compression.js";
-
-let processEasyAuthService: Promise<EasyAuthService> | undefined;
-
-function getProcessEasyAuthService(): Promise<EasyAuthService> {
-  processEasyAuthService ??= createEasyAuthService();
-  return processEasyAuthService;
-}
 
 function firstEnvironmentValue(...names: string[]): string | undefined {
   for (const name of names) {

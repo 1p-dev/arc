@@ -71,6 +71,12 @@ export type EasyConfig = {
   ui?: {
     /** Accent color for Easy UI chrome (hex). */
     seamColor?: string;
+    /**
+     * Origins allowed to frame the compact presentation route
+     * (`/chat/...?presentation=compact`). Empty (the default) keeps
+     * `frame-ancestors 'none'` for every Control UI response.
+     */
+    frameAncestors?: string[];
     assistant?: {
       /** Assistant display name for UI surfaces. */
       name?: string;

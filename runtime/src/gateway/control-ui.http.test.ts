@@ -53,6 +53,24 @@ describe("handleControlUiHttpRequest", () => {
     return { res, end, handled };
   }
 
+  const RIDER_EXTENSION_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
+
+  /** The headers one request produced, with the CSP the browser would obey
+   *  (the index.html branch sets it a second time, with the script hashes). */
+  function requestHeaders(params: { url: string; rootPath: string; frameAncestors?: string[] }) {
+    const { res, setHeader } = makeMockHttpResponse();
+    const handled = handleControlUiHttpRequest({ url: params.url, method: "GET" } as IncomingMessage, res, {
+      root: { kind: "resolved", path: params.rootPath },
+      ...(params.frameAncestors ? { config: { ui: { frameAncestors: params.frameAncestors } } as never } : {}),
+    });
+    const cspCalls = setHeader.mock.calls.filter((call) => call[0] === "Content-Security-Policy");
+    return {
+      handled,
+      csp: String(cspCalls[cspCalls.length - 1]?.[1] ?? ""),
+      frameOptions: setHeader.mock.calls.filter((call) => call[0] === "X-Frame-Options"),
+    };
+  }
+
   function runAvatarRequest(params: {
     url: string;
     method: "GET" | "HEAD";
@@ -114,6 +132,64 @@ describe("handleControlUiHttpRequest", () => {
         expect(String(csp)).toContain("script-src 'self'");
         expect(String(csp)).not.toContain("script-src 'self' 'unsafe-inline'");
       },
+    });
+  });
+
+  describe("the compact presentation's frame ancestors", () => {
+    // ui.frameAncestors, and only on /chat/...?presentation=compact, so a
+    // pinned extension can frame that one route while everything else keeps
+    // frame-ancestors 'none' (planning/easy-rider/EXTENSION.md).
+    const inlineHtml = "<html><head><script>var x=1;</script></head><body></body></html>\n";
+
+    it("lists the configured origin on the compact chat route", async () => {
+      await withControlUiRoot({
+        indexHtml: inlineHtml,
+        fn: async (tmp) => {
+          const { handled, csp, frameOptions } = requestHeaders({
+            url: "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-browser",
+            rootPath: tmp,
+            frameAncestors: [RIDER_EXTENSION_ORIGIN],
+          });
+          expect(handled).toBe(true);
+          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN}`);
+          // The hashed branch keeps its script pinning while framing is open.
+          expect(csp).toMatch(/script-src 'self' 'sha256-/u);
+          // X-Frame-Options has no origin-list form, so it is not sent here.
+          expect(frameOptions).toEqual([]);
+        },
+      });
+    });
+
+    it("keeps 'none' on the same route when nothing is configured", async () => {
+      await withControlUiRoot({
+        indexHtml: inlineHtml,
+        fn: async (tmp) => {
+          const { csp, frameOptions } = requestHeaders({
+            url: "/chat/main?presentation=compact",
+            rootPath: tmp,
+          });
+          expect(csp).toContain("frame-ancestors 'none'");
+          expect(frameOptions).toEqual([["X-Frame-Options", "DENY"]]);
+        },
+      });
+    });
+
+    it("keeps 'none' everywhere but the compact route, whatever is configured", async () => {
+      await withControlUiRoot({
+        indexHtml: inlineHtml,
+        fn: async (tmp) => {
+          for (const url of ["/", "/chat/main", "/admin/gateway?presentation=compact"]) {
+            const { csp, frameOptions } = requestHeaders({
+              url,
+              rootPath: tmp,
+              frameAncestors: [RIDER_EXTENSION_ORIGIN],
+            });
+            expect(csp, url).toContain("frame-ancestors 'none'");
+            expect(csp, url).not.toContain(RIDER_EXTENSION_ORIGIN);
+            expect(frameOptions, url).toEqual([["X-Frame-Options", "DENY"]]);
+          }
+        },
+      });
     });
   });
 

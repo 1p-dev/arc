@@ -45,6 +45,7 @@ function createMaintenanceTimerDeps() {
   return {
     broadcast: () => {},
     nodeSendToAllSubscribed: () => {},
+    nodeSendEvent: () => {},
     getPresenceVersion: () => 1,
     getHealthVersion: () => 1,
     refreshGatewayHealthSnapshot: async () => ({ ok: true }) as HealthSummary,

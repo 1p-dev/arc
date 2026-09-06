@@ -38,10 +38,12 @@ vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOrig
 
 import { surfaceHandlers } from "../../runtime/src/gateway/server-methods/surface.js";
 import {
+  buildSurfaceContext,
   detachSurface,
   getActiveSurfaces,
   hasDynamicSurface,
   RPC_ATTACHABLE_SURFACES,
+  SURFACE_ENV_VALUE_MAX,
 } from "../../runtime/src/sessions/surface-presence.js";
 
 type Response = { ok: boolean; payload: unknown; error: unknown };
@@ -137,12 +139,13 @@ describe("surface.presence validation", () => {
       code: "surface_presence_unknown_surface",
       message: `Unknown surface "telegram" (${Array.from(RPC_ATTACHABLE_SURFACES).join(", ")}).`,
     });
-    // The four the RPC accepts. Voice is deliberately absent: its presence is
+    // The five the RPC accepts. Voice is deliberately absent: its presence is
     // owned by the voice.session.* lifecycle, which carries call state.
     expect(Array.from(RPC_ATTACHABLE_SURFACES)).toEqual([
       "webchat",
       "site-assist",
-      "easy-rider",
+      "rider-desktop",
+      "rider-browser",
       "forge",
     ]);
   });
@@ -291,5 +294,83 @@ describe("surface.presence mark-read", () => {
       expect.stringContaining("surface.presence: mark-read failed:"),
     ]);
     detachSurface(sessionKey, "webchat", "tab");
+  });
+});
+
+describe("surface.presence environment", () => {
+  // planning/easy-rider/PLAN.md section 6: identifiers only, allowlisted by
+  // name, capped per value, rendered as ONE extra line, static for the life of
+  // the attachment. A client cannot write free text into the prompt through it.
+  const env = {
+    app: "Easy Rider desktop",
+    appVersion: "1.2.0",
+    os: "Windows",
+    osVersion: "11",
+    device: "host.example.com",
+  };
+
+  it("renders the env line under the surface fragment, with the device as the label meta", async () => {
+    const sessionKey = nextKey();
+    await presence({
+      sessionKey,
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      event: "attach",
+      env,
+    });
+    expect(buildSurfaceContext(sessionKey, false)).toBe(
+      "[Active surfaces: rider-desktop (native chat window on host.example.com)]\n" +
+        "[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]",
+    );
+    detachSurface(sessionKey, "rider-desktop", "win-1");
+  });
+
+  it("drops unknown keys and caps each value it keeps", async () => {
+    const sessionKey = nextKey();
+    await presence({
+      sessionKey,
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      event: "attach",
+      env: { os: "  Windows  ", device: "d".repeat(SURFACE_ENV_VALUE_MAX + 40), token: "secret" },
+    });
+    const context = buildSurfaceContext(sessionKey, false) ?? "";
+    expect(context).toContain(`[Windows, ${"d".repeat(SURFACE_ENV_VALUE_MAX)}]`);
+    expect(context).not.toContain("secret");
+    expect(context).not.toContain("d".repeat(SURFACE_ENV_VALUE_MAX + 1));
+    detachSurface(sessionKey, "rider-desktop", "win-1");
+  });
+
+  it("takes an explicit meta over the device, for the extension's attached page", async () => {
+    const sessionKey = nextKey();
+    await presence({
+      sessionKey,
+      surface: "rider-browser",
+      instanceId: "panel-1",
+      event: "attach",
+      meta: "https://news.example.com",
+      env: { browser: "Chrome", browserVersion: "140", device: "host.example.com" },
+    });
+    expect(buildSurfaceContext(sessionKey, false)).toBe(
+      "[Active surfaces: rider-browser (Easy Rider extension, attached to https://news.example.com)]\n" +
+        "[Chrome 140, host.example.com]",
+    );
+    detachSurface(sessionKey, "rider-browser", "panel-1");
+  });
+
+  it("leaves the fragment plain when no env or meta is sent", async () => {
+    const sessionKey = nextKey();
+    await presence({ sessionKey, surface: "rider-desktop", instanceId: "win-1", event: "attach" });
+    expect(buildSurfaceContext(sessionKey, false)).toBe(
+      "[Active surfaces: rider-desktop (native chat window in the Easy Rider companion)]",
+    );
+    detachSurface(sessionKey, "rider-desktop", "win-1");
+  });
+
+  it("keeps the env line across the refresh heartbeat that re-registers it", async () => {
+    const sessionKey = nextKey();
+    await presence({ sessionKey, surface: "rider-desktop", instanceId: "win-1", event: "refresh", env });
+    expect(buildSurfaceContext(sessionKey, false)).toContain("[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]");
+    detachSurface(sessionKey, "rider-desktop", "win-1");
   });
 });

@@ -39,7 +39,7 @@ Three methods are additionally rate limited as control-plane writes: `config.app
 |---|---|
 | Method | The name to put in the `method` field. A name marked withheld exists and answers, but is deliberately left out of the hello frame. |
 | Scope | The operator scope required. `operator.admin` satisfies any of them, and `operator.write` satisfies a read requirement. |
-| Role | Blank means the operator role. `node only` means the method answers a node connection and no other. |
+| Role | Blank means the operator role. `node only` means the method answers a node connection and no other. `operator + node` means both roles may call it -- the shared set in `gateway/method-scopes.ts`, which is deliberately tiny. |
 | Registered by | The file that registers the method, relative to `runtime/src/`. Most paths under `gateway/server-methods/` are core handler groups; `gateway/server-methods/exec-approval.ts` and `gateway/server-methods/secrets.ts` hold the WebSocket-layer methods instead, and the rest are the platform registration surface or a subsystem's own module. |
 | Description | Taken from a comment on the handler where the code carries one. Blank where it does not; nothing here is written for the page. |
 
@@ -448,6 +448,18 @@ Setting things up is normally done by asking the assistant rather than by callin
 |---|---|---|---|---|
 | `health` | `operator.read` |  | `gateway/server-methods/health.ts` |  |
 | `health.ready` | `operator.write` |  | `gateway/server-methods/platform-status.ts` | Readiness probe. |
+
+## `instance`
+
+| Method | Scope | Role | Registered by | Description |
+|---|---|---|---|---|
+| `instance.overview` | `operator.read` | operator + node | `gateway/server-methods/instance-overview.ts` | One read of what this instance is: gateway version and uptime, the agents with names and avatar URLs, session counts, the site name and accent colour, and the signed-in user. |
+
+The one method both roles may call. The Easy Rider companion connects as a `node` and the web client as an `operator`, and both draw the same instance header, so the facts live in one method rather than in four calls per surface. Sharing it did not widen the node surface: the closed node set in `gateway/method-scopes.ts` is unchanged, so `agents.list` and everything else stay operator-only.
+
+`user` is present only on an operator connection that has a live sign-in behind its device id, and never on a node connection. Everything else is always present.
+
+Live updates come as the `instance.overview.changed` event, which carries the same payload minus `user` -- one fan-out cannot carry a field that differs per recipient. Operators receive it as a normal broadcast. A node receives it only after calling `instance.overview` at least once on its current connection, and the watch is dropped when that connection ends, so a reconnecting companion asks again. The gateway sends at most one event every two seconds, and only when something it shows has actually changed; the first snapshot arrives in the hello frame, so no event is needed at connect.
 
 ## `instructions`
 

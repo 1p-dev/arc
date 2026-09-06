@@ -503,6 +503,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "mcp.servers": "MCP Servers",
   ui: "UI",
   "ui.seamColor": "Accent Color",
+  "ui.frameAncestors": "Compact Presentation Frame Ancestors",
   "ui.assistant": "Assistant Appearance",
   "ui.assistant.name": "Assistant Name",
   "ui.assistant.avatar": "Assistant Avatar",

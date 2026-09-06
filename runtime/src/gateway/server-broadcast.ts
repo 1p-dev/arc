@@ -16,6 +16,10 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],
   "engram.coordinator.updated": [READ_SCOPE],
+  // Operator half of `instance.overview.changed` (READ scope matches
+  // `instance.overview`); node watchers receive updates via the explicit
+  // per-watcher fan-out in `server-maintenance.ts`.
+  "instance.overview.changed": [READ_SCOPE],
 };
 
 export type GatewayBroadcastStateVersion = {

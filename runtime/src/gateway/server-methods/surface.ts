@@ -3,22 +3,42 @@ import { emitSessionIndexRead } from "../../infra/domain-events/publishers.js";
 import {
   attachSurface,
   detachSurface,
+  formatSurfaceEnvLine,
   getActiveSurfaces,
   hasDynamicSurface,
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
+  sanitizeSurfaceEnv,
+  SURFACE_ENV_VALUE_MAX,
 } from "../../sessions/surface-presence.js";
+import type { SurfaceEnv } from "../../sessions/surface-presence.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+/** The descriptor's meta slot: whatever the client named, else the computer it
+ *  reported in `env`. Trimmed and capped like every other env value. */
+function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string | undefined {
+  const explicit = typeof raw === "string" ? raw.trim().slice(0, SURFACE_ENV_VALUE_MAX) : "";
+  return explicit || env?.device;
+}
 
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the
  * standing `[Active surfaces: ...]` prompt line stays true
  * (planning/chat-surface/surface-presence.md).
  *
- * Callers: the web UI's chat view (surface `webchat`, registry-only) and the
- * site-assist panel (surface `site-assist`, entry-worthy); easy-rider later.
- * Voice does NOT come through here -- its presence is owned by the
- * voice.session.* lifecycle, which carries richer call state.
+ * Callers: the web UI's chat view (surface `webchat`, registry-only), the
+ * site-assist panel (surface `site-assist`), and the compact presentation the
+ * Easy Rider companion and extension host (`rider-desktop` / `rider-browser`,
+ * both entry-worthy). Voice does NOT come through here -- its presence is
+ * owned by the voice.session.* lifecycle, which carries richer call state.
+ *
+ * Two optional fields ride with the surface, both identifiers and both static
+ * for the attachment's life (planning/easy-rider/PLAN.md section 6):
+ * `env`, an allowlisted object rendered as ONE extra line under the surface
+ * fragment, and `meta`, the single value the descriptor folds into its own
+ * label (the computer for `rider-desktop`, the attached page's origin for
+ * `rider-browser`). Unknown env keys are dropped and every value is trimmed
+ * and capped, so a client cannot write free text into the prompt.
  *
  * Contract: `attach` on open, `refresh` on a slow timer while open (60s),
  * `detach` on close. Refresh silently re-registers after a runtime restart or
@@ -37,6 +57,9 @@ export const surfaceHandlers: GatewayRequestHandlers = {
       const surface = typeof params?.surface === "string" ? params.surface.trim() : "";
       const instanceId = typeof params?.instanceId === "string" ? params.instanceId.trim() : "";
       const event = typeof params?.event === "string" ? params.event.trim() : "";
+      const env = sanitizeSurfaceEnv(params?.env);
+      const meta = resolveSurfaceMeta(params?.meta, env);
+      const envLine = env ? formatSurfaceEnvLine(env) : undefined;
 
       if (!sessionKey || !instanceId || !["attach", "refresh", "detach"].includes(event)) {
         return respond(false, undefined, {
@@ -51,11 +74,18 @@ export const surfaceHandlers: GatewayRequestHandlers = {
         });
       }
 
+      const record = {
+        surface,
+        instanceId,
+        ...(meta ? { meta } : {}),
+        ...(envLine ? { extraLines: [envLine] } : {}),
+      };
+
       const wasPresent = hasDynamicSurface(sessionKey, surface);
       if (event === "attach") {
-        attachSurface(sessionKey, { surface, instanceId });
+        attachSurface(sessionKey, record);
       } else if (event === "refresh") {
-        refreshSurface(sessionKey, { surface, instanceId });
+        refreshSurface(sessionKey, record);
       } else {
         detachSurface(sessionKey, surface, instanceId);
       }

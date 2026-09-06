@@ -1,8 +1,14 @@
 import { useEffect } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
-/** Surfaces the runtime's `surface.presence` RPC accepts from the UI. */
-export type PresenceSurface = "webchat" | "site-assist" | "forge";
+/** Surfaces the runtime's `surface.presence` RPC accepts from the UI. The two
+ *  Rider ids come from the compact presentation (ui/src/lib/presentation.ts):
+ *  a native companion window and the extension's side panel. */
+export type PresenceSurface = "webchat" | "site-assist" | "forge" | "rider-desktop" | "rider-browser";
+
+/** Host identifiers a surface may report with itself, rendered by the runtime
+ *  as one static line under the standing surface fragment. Identifiers only. */
+export type PresenceEnv = Record<string, string>;
 
 const REFRESH_INTERVAL_MS = 60_000;
 // Hold a detach briefly so a transient unmount/remount (the provider's render
@@ -39,17 +45,30 @@ const registry = new Map<string, Reg>();
 export function useSurfacePresence(
   sessionKey: string | undefined,
   surface: PresenceSurface | null,
+  env?: PresenceEnv | null,
 ): void {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const connected = status === "connected";
+  // The env is static for the life of a window, and it arrives as a fresh
+  // object on every render (parsed from the URL). Serialising it gives the
+  // effect a value dependency instead of an identity one, so a re-render never
+  // re-attaches the surface.
+  const envJson = env ? JSON.stringify(env) : "";
 
   useEffect(() => {
     if (!sessionKey || !surface || !connected) return;
     const key = `${sessionKey}|${surface}`;
+    const envPayload = envJson ? (JSON.parse(envJson) as PresenceEnv) : undefined;
     const send = (instanceId: string, event: "attach" | "refresh" | "detach") => {
       gateway
-        .request("surface.presence", { sessionKey, surface, instanceId, event })
+        .request("surface.presence", {
+          sessionKey,
+          surface,
+          instanceId,
+          event,
+          ...(envPayload ? { env: envPayload } : {}),
+        })
         .catch(() => {
           /* disconnected or older runtime without the method -- self-heals on refresh */
         });
@@ -86,5 +105,5 @@ export function useSurfacePresence(
         }, DETACH_DEBOUNCE_MS);
       }
     };
-  }, [gateway, sessionKey, surface, connected]);
+  }, [gateway, sessionKey, surface, connected, envJson]);
 }

@@ -22,10 +22,13 @@ const {
   attachSurface,
   buildSurfaceContext,
   detachSurface,
+  formatSurfaceEnvLine,
   getActiveSurfaces,
   hasDynamicSurface,
   recordSurfaceChange,
   RPC_ATTACHABLE_SURFACES,
+  sanitizeSurfaceEnv,
+  SURFACE_ENV_VALUE_MAX,
 } = await import("./surface-presence.js");
 
 // The registry is anchored on globalThis by design, so every case needs a
@@ -85,9 +88,9 @@ describe("attachSurface", () => {
 
   it("writes one transition entry for an entry-worthy surface, and only when new", () => {
     const k = key();
-    attachSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
+    attachSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
     expect(appendSystemEntry).toHaveBeenCalledTimes(1);
-    attachSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
+    attachSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
     expect(appendSystemEntry).toHaveBeenCalledTimes(1);
   });
 
@@ -117,10 +120,10 @@ describe("refreshSurface", () => {
     // reconnect would spam the transcript.
     const { refreshSurface } = await import("./surface-presence.js");
     const k = key();
-    refreshSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
-    refreshSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
+    refreshSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
+    refreshSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
     expect(appendSystemEntry).not.toHaveBeenCalled();
-    expect(hasDynamicSurface(k, "easy-rider")).toBe(true);
+    expect(hasDynamicSurface(k, "rider-browser")).toBe(true);
   });
 });
 
@@ -139,9 +142,9 @@ describe("detachSurface", () => {
 
   it("writes the detach entry only for an entry-worthy surface", () => {
     const k = key();
-    attachSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
+    attachSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
     appendSystemEntry.mockClear();
-    detachSurface(k, "easy-rider", "ext-1");
+    detachSurface(k, "rider-browser", "ext-1");
     expect(appendSystemEntry).toHaveBeenCalledTimes(1);
 
     const k2 = key();
@@ -216,10 +219,10 @@ describe("the staleness sweep", () => {
     vi.useFakeTimers();
     try {
       const k = key();
-      attachSurface(k, { surface: "easy-rider", instanceId: "ext-1" });
+      attachSurface(k, { surface: "rider-browser", instanceId: "ext-1" });
       appendSystemEntry.mockClear();
       vi.advanceTimersByTime(5 * 60 * 1000 + 1000);
-      expect(hasDynamicSurface(k, "easy-rider")).toBe(false);
+      expect(hasDynamicSurface(k, "rider-browser")).toBe(false);
       expect(appendSystemEntry).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -279,22 +282,22 @@ describe("recordSurfaceChange", () => {
   it("composes the attach text from the descriptor", () => {
     recordSurfaceChange({
       sessionKey: "agent:main:aa:1",
-      surface: "easy-rider",
+      surface: "rider-browser",
       event: "attached",
       instanceId: "ext-1",
     });
     const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toContain("Surface attached:");
-    expect(entry.text).toContain("easy-rider browser extension");
+    expect(entry.text).toContain("Easy Rider extension");
     expect(entry.type).toBe("system-notice");
-    expect(entry.rollupKey).toBe("surface:easy-rider");
-    expect(entry.idempotencyKey).toBe("surface-attached:easy-rider:ext-1");
+    expect(entry.rollupKey).toBe("surface:rider-browser");
+    expect(entry.idempotencyKey).toBe("surface-attached:rider-browser:ext-1");
   });
 
   it("says the rules no longer apply on detach", () => {
     recordSurfaceChange({
       sessionKey: "agent:main:aa:1",
-      surface: "easy-rider",
+      surface: "rider-browser",
       event: "detached",
       instanceId: "ext-1",
     });
@@ -308,14 +311,14 @@ describe("recordSurfaceChange", () => {
     // prompt, which is what keeps the prompt prefix byte-stable mid-session.
     recordSurfaceChange({
       sessionKey: "agent:main:aa:1",
-      surface: "easy-rider",
+      surface: "rider-browser",
       event: "attached",
       instanceId: "ext-1",
-      skill: "channel-easy-rider",
+      skill: "channel-rider-browser",
     });
     const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toContain("[e:INSTRUCTIONS]");
-    expect(entry.text).toContain('skills_load(skill: "channel-easy-rider")');
+    expect(entry.text).toContain('skills_load(skill: "channel-rider-browser")');
     expect(entry.text).toContain("[/e:INSTRUCTIONS]");
   });
 
@@ -338,7 +341,129 @@ describe("recordSurfaceChange", () => {
 
 describe("the RPC-attachable set", () => {
   it("excludes voice, which attaches through its own session lifecycle", () => {
-    expect([...RPC_ATTACHABLE_SURFACES].toSorted()).toEqual(["easy-rider", "forge", "site-assist", "webchat"]);
+    expect([...RPC_ATTACHABLE_SURFACES].toSorted()).toEqual([
+      "forge",
+      "rider-browser",
+      "rider-desktop",
+      "site-assist",
+      "webchat",
+    ]);
     expect(RPC_ATTACHABLE_SURFACES.has("voice")).toBe(false);
+  });
+});
+
+describe("the Rider descriptors", () => {
+  // planning/easy-rider/PLAN.md section 6. Both are entry-worthy: a companion
+  // window or an extension panel is one long-lived viewer, so the transitions
+  // are real arrivals rather than the remount storm site-assist guards against.
+  it("folds the reported meta into the standing-line fragment", () => {
+    const k = bareKey();
+    attachSurface(k, { surface: "rider-desktop", instanceId: "win-1", meta: "host.example.com" });
+    expect(buildSurfaceContext(k, false)).toBe("[Active surfaces: rider-desktop (native chat window on host.example.com)]");
+  });
+
+  it("falls back to the plain descriptor label when no meta was reported", () => {
+    const k = bareKey();
+    attachSurface(k, { surface: "rider-browser", instanceId: "panel-1" });
+    expect(buildSurfaceContext(k, false)).toBe(
+      "[Active surfaces: rider-browser (Easy Rider extension, operator's live browser session)]",
+    );
+  });
+
+  it("names the attached page when the extension reports one", () => {
+    const k = bareKey();
+    attachSurface(k, {
+      surface: "rider-browser",
+      instanceId: "panel-1",
+      meta: "https://news.example.com",
+    });
+    expect(buildSurfaceContext(k, false)).toContain("attached to https://news.example.com");
+  });
+
+  it("writes the meta into both transition entries", () => {
+    const k = key();
+    attachSurface(k, { surface: "rider-desktop", instanceId: "win-1", meta: "Frank's MacBook" });
+    expect(appendSystemEntry.mock.calls[0][0].text).toBe(
+      "Surface attached: rider-desktop (native chat window on Frank's MacBook).",
+    );
+    appendSystemEntry.mockClear();
+    detachSurface(k, "rider-desktop", "win-1");
+    expect(appendSystemEntry.mock.calls[0][0].text).toContain("on Frank's MacBook");
+  });
+});
+
+describe("the environment line", () => {
+  it("renders the companion's window as one line", () => {
+    expect(
+      formatSurfaceEnvLine({
+        app: "Easy Rider desktop",
+        appVersion: "1.2.0",
+        os: "Windows",
+        osVersion: "11",
+        device: "host.example.com",
+      }),
+    ).toBe("[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]");
+  });
+
+  it("renders the extension's browser between the app and the OS", () => {
+    expect(
+      formatSurfaceEnvLine({
+        app: "Easy Rider extension",
+        appVersion: "0.4",
+        browser: "Chrome",
+        browserVersion: "140",
+        os: "Windows",
+        osVersion: "11",
+      }),
+    ).toBe("[Easy Rider extension 0.4 in Chrome 140 on Windows 11]");
+  });
+
+  it("drops a version whose name is missing and keeps the rest", () => {
+    expect(formatSurfaceEnvLine({ appVersion: "1.2.0", os: "macOS", osVersion: "15.6" })).toBe("[macOS 15.6]");
+  });
+
+  it("renders a lone device, and nothing at all for an empty object", () => {
+    expect(formatSurfaceEnvLine({ device: "host.example.com" })).toBe("[host.example.com]");
+    expect(formatSurfaceEnvLine({})).toBeUndefined();
+  });
+
+  it("keeps only the seven allowlisted keys", () => {
+    expect(
+      sanitizeSurfaceEnv({
+        os: "Windows",
+        token: "secret",
+        userAgent: "Mozilla/5.0",
+        cookie: "session=1",
+      }),
+    ).toEqual({ os: "Windows" });
+  });
+
+  it("trims values and caps each one", () => {
+    const long = "x".repeat(SURFACE_ENV_VALUE_MAX + 40);
+    const env = sanitizeSurfaceEnv({ os: "  Windows  ", device: long });
+    expect(env).toEqual({ os: "Windows", device: "x".repeat(SURFACE_ENV_VALUE_MAX) });
+  });
+
+  it("returns undefined for anything that is not an object of strings", () => {
+    expect(sanitizeSurfaceEnv(undefined)).toBeUndefined();
+    expect(sanitizeSurfaceEnv("os=Windows")).toBeUndefined();
+    expect(sanitizeSurfaceEnv(["Windows"])).toBeUndefined();
+    // Present but empty after trimming, and non-strings, leave nothing behind.
+    expect(sanitizeSurfaceEnv({ os: "   ", osVersion: 11, device: null })).toBeUndefined();
+  });
+
+  it("rides the attachment as an extra line under the surface fragment", () => {
+    const k = bareKey();
+    const env = sanitizeSurfaceEnv({ app: "Easy Rider desktop", appVersion: "1.2.0", os: "Windows", osVersion: "11" });
+    attachSurface(k, {
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      meta: "host.example.com",
+      extraLines: [formatSurfaceEnvLine(env!)!],
+    });
+    expect(buildSurfaceContext(k, false)).toBe(
+      "[Active surfaces: rider-desktop (native chat window on host.example.com)]\n" +
+        "[Easy Rider desktop 1.2.0 on Windows 11]",
+    );
   });
 });

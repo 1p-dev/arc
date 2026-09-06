@@ -545,6 +545,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             type: "string",
             pattern: "^#?[0-9a-fA-F]{6}$",
           },
+          frameAncestors: {
+            maxItems: 10,
+            type: "array",
+            items: {
+              type: "string",
+              minLength: 1,
+              maxLength: 200,
+            },
+          },
           assistant: {
             type: "object",
             properties: {
@@ -15561,6 +15570,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "ui.seamColor": {
       label: "Accent Color",
       help: "Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. Use high-contrast values that remain readable across light/dark themes.",
+      tags: ["advanced"],
+    },
+    "ui.frameAncestors": {
+      label: "Compact Presentation Frame Ancestors",
+      help: "Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response; every other route stays unframeable whatever is listed here.",
       tags: ["advanced"],
     },
     "ui.assistant": {

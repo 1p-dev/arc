@@ -1365,6 +1365,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } = startGatewayMaintenanceTimers({
       broadcast,
       nodeSendToAllSubscribed,
+      nodeSendEvent,
       getPresenceVersion,
       getHealthVersion,
       refreshGatewayHealthSnapshot,

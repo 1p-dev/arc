@@ -51,3 +51,22 @@ export function classifyControlUiRequest(params: {
   }
   return { kind: "serve" };
 }
+
+/**
+ * The compact presentation: `?presentation=compact` on a chat route
+ * (`/chat`, `/chat/<agentId>`, `/chat/<sessionPath>`). The Easy Rider companion
+ * and the extension load the ordinary chat this way, with the shell hidden.
+ *
+ * The web UI owns the same rule in `ui/src/lib/presentation.ts` and decides
+ * what the page renders; this copy exists because the gateway must answer the
+ * document request with the right `frame-ancestors` before any JavaScript runs.
+ * Keep the two in step: they are one contract split by the wire.
+ */
+export function isCompactPresentationRequest(params: { basePath: string; pathname: string; search: string }): boolean {
+  const { basePath, pathname, search } = params;
+  const uiPath = basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
+  if (uiPath !== "/chat" && !uiPath.startsWith("/chat/")) {
+    return false;
+  }
+  return new URLSearchParams(search).get("presentation") === "compact";
+}
