@@ -373,6 +373,59 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
+  // The probe on mai: ui_snapshot worked, ui_verify was refused seconds later
+  // with "does not offer reading the elements of a window", which contradicted
+  // the snapshot the model was holding and named no way forward. The companion
+  // here is exactly that one -- every Control verb but ui.verify.
+  it("names ui.verify and a way round when a computer that snapshots cannot verify", async () => {
+    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    // Not `once`: the control below must reach the SAME companion, or it would
+    // prove a snapshot on a node that declared nothing rather than on this one.
+    nodeUtilsMocks.resolveNode.mockResolvedValue(olderRider);
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    answerWith({ "ui.snapshot": SNAPSHOT_PAYLOAD });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "ui_verify",
+      node: "pc-1",
+      window: "331942",
+      exists: { role: "Button", label: "Save" },
+    });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer checking what a window shows (ui.verify); it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+
+    // The control: the same companion still snapshots, so the refusal above is
+    // about ui.verify and not about the window or the computer.
+    const snapshot = await tool.execute("call-2", { action: "ui_snapshot", node: "pc-1", window: "331942" });
+    const snapshotText = snapshot?.content?.[0];
+    expect(snapshotText && "text" in snapshotText ? snapshotText.text : "").toContain("Untitled - Notepad");
+  });
+
+  it("still blames the older companion generically for a verb with no way round", async () => {
+    nodeUtilsMocks.resolveNode.mockResolvedValueOnce({
+      nodeId: "pc-1",
+      commands: CONTROL_COMMANDS.filter((command) => command !== "ui.snapshot"),
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "ui_snapshot", node: "pc-1", window: "331942" });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer reading the elements of a window; it may be an older Easy Rider or a headless node",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
   it("refuses a malformed click before it costs a listing on somebody's computer", async () => {
     const tool = createNodesTool();
 
