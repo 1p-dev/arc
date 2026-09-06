@@ -279,35 +279,37 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     expect(warmProbe.worst() * TAIL_MARGIN).toBeLessThan(controlProbe.worst());
   }, 120_000);
 
-  it.skipIf(!HAS_KERNEL_IO_COUNTER)("reads its two scan windows, not the transcript", async () => {
-    // The same property with no clock in it, so it holds on any machine at any
-    // load: the bounded writer reads the head and the tail and nothing between.
-    const file = freshCopy("bytes.jsonl");
-    await prepareTranscriptForSystemEntryAppend(file);
-    const tailBefore = charsRead() ?? 0;
-    const tail = notice(file, "tail notice");
-    const tailBytes = (charsRead() ?? 0) - tailBefore;
+  it.skipIf(!HAS_KERNEL_IO_COUNTER)(
+    "reads its two scan windows, not the transcript",
+    async () => {
+      // The same property with no clock in it, so it holds on any machine at any
+      // load: the bounded writer reads the head and the tail and nothing between.
+      const file = freshCopy("bytes.jsonl");
+      await prepareTranscriptForSystemEntryAppend(file);
+      const tailBefore = charsRead() ?? 0;
+      const tail = notice(file, "tail notice");
+      const tailBytes = (charsRead() ?? 0) - tailBefore;
 
-    // CONTROL, on a copy of the same fixture: the full path, whose whole cost is
-    // that it reads all of it. Without this the byte bound above could be met by
-    // a counter that sees nothing -- the way a byte control that measured the
-    // FIXTURE rather than the reader once did (lane fix-transcript-warm-test-timing).
-    const controlFile = freshCopy("bytes-control.jsonl");
-    const controlBefore = charsRead() ?? 0;
-    const control = notice(controlFile, "control notice");
-    const controlBytes = (charsRead() ?? 0) - controlBefore;
+      // CONTROL, on a copy of the same fixture: the full path, whose whole cost is
+      // that it reads all of it. Without this the byte bound above could be met by
+      // a counter that sees nothing -- the way a byte control that measured the
+      // FIXTURE rather than the reader once did (lane fix-transcript-warm-test-timing).
+      const controlFile = freshCopy("bytes-control.jsonl");
+      const controlBefore = charsRead() ?? 0;
+      const control = notice(controlFile, "control notice");
+      const controlBytes = (charsRead() ?? 0) - controlBefore;
 
-    // eslint-disable-next-line no-console
-    console.log(
-      `[append-block] tail read=${tailBytes}B control read=${controlBytes}B fixture=${sourceBytes}B`,
-    );
+      // eslint-disable-next-line no-console
+      console.log(`[append-block] tail read=${tailBytes}B control read=${controlBytes}B fixture=${sourceBytes}B`);
 
-    expect(tail.messageId).toMatch(UUID);
-    expect(control.messageId).toMatch(PI_SHORT_ID);
-    expect(tailBytes).toBeGreaterThan(0);
-    expect(tailBytes).toBeLessThan(TAIL_READ_CEILING_BYTES);
-    expect(controlBytes).toBeGreaterThanOrEqual(sourceBytes);
-  }, 120_000);
+      expect(tail.messageId).toMatch(UUID);
+      expect(control.messageId).toMatch(PI_SHORT_ID);
+      expect(tailBytes).toBeGreaterThan(0);
+      expect(tailBytes).toBeLessThan(TAIL_READ_CEILING_BYTES);
+      expect(controlBytes).toBeGreaterThanOrEqual(sourceBytes);
+    },
+    120_000,
+  );
 
   it("keeps the parent chain, the file and a later full load intact", async () => {
     const file = freshCopy("chain.jsonl");
