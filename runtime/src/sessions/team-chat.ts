@@ -190,21 +190,27 @@ export function applyTeamChatToPersistedMessage(
     return message;
   }
   const raw = message as unknown as Record<string, unknown>;
+  const applies =
+    raw.role === "user" &&
+    context.record.direction === "incoming" &&
+    !isToolsLoadContinuationInputProvenance(raw.provenance);
+  const stamp = applies ? { ...context.record, runId: context.runId ?? context.record.runId } : undefined;
   if (normalizeTeamChatRecord(raw.teamChat)) {
+    // The run's input now reaches persistence already carrying the run's own
+    // record: `run/team-chat-run-input.ts` stamps pi's copy with this same
+    // function so the model side can attribute it from a record rather than
+    // guess at it. Rewriting the identical record puts it back in the position
+    // persistence has always written it in -- last, after clientMessageId and
+    // provenance -- so the stored line does not move a byte. Any other record
+    // is the message's own and is left exactly where it is.
+    if (stamp && JSON.stringify(raw.teamChat) === JSON.stringify(stamp)) {
+      const { teamChat, ...rest } = raw;
+      return { ...rest, teamChat } as unknown as AgentMessage;
+    }
     return message;
   }
-  const role = raw.role;
-  if (role === "user" && context.record.direction === "incoming") {
-    if (isToolsLoadContinuationInputProvenance(raw.provenance)) {
-      return message;
-    }
-    return {
-      ...raw,
-      teamChat: {
-        ...context.record,
-        runId: context.runId ?? context.record.runId,
-      },
-    } as unknown as AgentMessage;
+  if (stamp) {
+    return { ...raw, teamChat: stamp } as unknown as AgentMessage;
   }
   // Assistant history is never transport. Replies are explicit teammate
   // sends, so annotating a final answer would recreate turn-based capture.

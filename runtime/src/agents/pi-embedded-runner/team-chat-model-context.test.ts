@@ -2,7 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import {
-  annotateLatestIncomingTeamChatMessageForModel,
+  annotateIncomingTeamChatMessagesForModel,
   wrapStreamFnAnnotateIncomingTeamChat,
 } from "./team-chat-model-context.js";
 
@@ -16,6 +16,8 @@ const incoming: TeamChatRecord = {
   direction: "incoming",
 };
 
+const MARKER = '[Team chat: message from agent "main", not the operator]';
+
 function firstText(message: AgentMessage | undefined): string | undefined {
   const content = (message as unknown as { content?: unknown })?.content;
   if (!Array.isArray(content)) {
@@ -25,13 +27,20 @@ function firstText(message: AgentMessage | undefined): string | undefined {
   return typeof block?.text === "string" ? block.text : undefined;
 }
 
+/**
+ * The run's own input reaches pi already carrying the run's record
+ * (`run/team-chat-run-input.ts`), so every incoming teammate turn in a payload
+ * -- current or replayed -- is a message with a record of its own. These
+ * fixtures carry what the runtime carries.
+ */
+function teammateTurn(text: string, record: TeamChatRecord = incoming): AgentMessage {
+  return { role: "user", content: [{ type: "text", text }], teamChat: record } as unknown as AgentMessage;
+}
+
 describe("team-chat model context", () => {
   it("marks only the provider copy of the current teammate message", () => {
     const messages = [
-      {
-        role: "user",
-        content: [{ type: "text", text: "Reply with exactly 42" }],
-      },
+      teammateTurn("Reply with exactly 42"),
       {
         role: "user",
         content: [{ type: "text", text: "Send the reply with teammate" }],
@@ -39,30 +48,20 @@ describe("team-chat model context", () => {
       },
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
-    expect(firstText(annotated[0])).toBe(
-      '[Team chat: message from agent "main", not the operator]\n\nReply with exactly 42',
-    );
+    expect(firstText(annotated[0])).toBe(`${MARKER}\n\nReply with exactly 42`);
     expect(firstText(annotated[1])).toBe("Send the reply with teammate");
     expect(firstText(messages[0])).toBe("Reply with exactly 42");
     expect(annotated).not.toBe(messages);
   });
 
   it("keeps the marker when full reply guidance is cadence-suppressed", () => {
-    const messages = [
-      {
-        role: "user",
-        content: [{ type: "text", text: "Second teammate message" }],
-      },
-    ] as AgentMessage[];
+    const messages = [teammateTurn("Second teammate message", { ...incoming, replyGuidance: false })];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, {
-      ...incoming,
-      replyGuidance: false,
-    });
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
-    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(firstText(annotated[0])).toContain(MARKER);
     expect(firstText(messages[0])).toBe("Second teammate message");
   });
 
@@ -79,119 +78,183 @@ describe("team-chat model context", () => {
         provenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
       },
       { role: "assistant", content: [{ type: "text", text: "on it" }] },
-      { role: "user", content: [{ type: "text", text: "How far along are you?" }] },
+      teammateTurn("How far along are you?"),
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
-    expect(firstText(annotated[0])).toBe('[Team chat: message from agent "main", not the operator]\n\nWrite the essay');
-    expect(firstText(annotated[2])).toBe(
-      '[Team chat: message from agent "main", not the operator]\n\nHow far along are you?',
-    );
+    expect(firstText(annotated[0])).toBe(`${MARKER}\n\nWrite the essay`);
+    expect(firstText(annotated[2])).toBe(`${MARKER}\n\nHow far along are you?`);
     expect(firstText(messages[0])).toBe("Write the essay");
   });
 
   it("attributes a replayed turn to ITS sender, not the current run's", () => {
     const messages = [
-      {
-        role: "user",
-        content: [{ type: "text", text: "From the researcher" }],
-        teamChat: { ...incoming, fromAgentId: "researcher" },
-      },
+      teammateTurn("From the researcher", { ...incoming, fromAgentId: "researcher" }),
       { role: "assistant", content: [{ type: "text", text: "ok" }] },
-      { role: "user", content: [{ type: "text", text: "From main" }] },
+      teammateTurn("From main"),
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(firstText(annotated[0])).toContain('[Team chat: message from agent "researcher", not the operator]');
-    expect(firstText(annotated[2])).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(firstText(annotated[2])).toContain(MARKER);
+  });
+
+  // Two deliveries inside one run, each attributed to its own sender exactly
+  // once. There is no per-run budget any more: a record is a record.
+  it("gives two incoming records in one run one marker each", () => {
+    const messages = [
+      teammateTurn("first delivery"),
+      { role: "assistant", content: [{ type: "text", text: "noted" }] },
+      teammateTurn("second delivery", { ...incoming, fromAgentId: "sysadmin", threadId: "thread-2" }),
+    ] as AgentMessage[];
+
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
+    const payload = annotated.map((message) => firstText(message) ?? "").join("\n");
+
+    expect(payload.split(MARKER).length - 1).toBe(1);
+    expect(payload.split('[Team chat: message from agent "sysadmin", not the operator]').length - 1).toBe(1);
+    expect(firstText(annotated[0])).toBe(`${MARKER}\n\nfirst delivery`);
+    expect(firstText(annotated[2])).toBe(
+      '[Team chat: message from agent "sysadmin", not the operator]\n\nsecond delivery',
+    );
   });
 
   // The mid-turn steer writes its own attribution into its content. Marking it
   // again gave the model the header twice.
   it("does not mark a mid-turn envelope that already carries the header", () => {
     const midTurn =
-      '[Mid-turn message from agent "main" \u2014 it arrived while you were working]\n\n' +
-      '[Team chat: message from agent "main", not the operator]\n\nStand down';
-    const messages = [{ role: "user", content: [{ type: "text", text: midTurn }] }] as AgentMessage[];
+      '[Mid-turn message from agent "main" — it arrived while you were working]\n\n' + `${MARKER}\n\nStand down`;
+    const messages = [teammateTurn(midTurn)];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(annotated).toBe(messages);
     expect(firstText(annotated[0])).toBe(midTurn);
   });
 
   // A mid-turn USER steer says the operator spoke. Labelling it teammate speech
-  // inverts the authority signal the header exists to carry.
-  it("leaves a mid-turn user steer unattributed and spends no fallback on it", () => {
-    const userSteer = "[Mid-turn message \u2014 the user sent this while you were working]\n\nalso check the logs";
+  // inverts the authority signal the header exists to carry. It carries no
+  // team-chat record, and that is now the whole of the reason.
+  it("leaves a mid-turn user steer unattributed", () => {
+    const userSteer = "[Mid-turn message — the user sent this while you were working]\n\nalso check the logs";
     const messages = [
-      { role: "user", content: [{ type: "text", text: "Write the essay" }] },
+      teammateTurn("Write the essay"),
       { role: "assistant", content: [{ type: "text", text: "on it" }] },
       { role: "user", content: [{ type: "text", text: userSteer }] },
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(firstText(annotated[2])).toBe(userSteer);
-    // The run's own teammate turn still gets the one fallback marker.
-    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(firstText(annotated[0])).toContain(MARKER);
   });
 
   // Shakedown 0.3.193, N5: five team-chat messages "delivered with an empty
   // body" in five sessions. Nothing was delivered. The runtime appends a hidden
   // `openclaw.reply_time_context` custom record at pi's steering seam, so it is
   // the newest user message of every provider payload; `convertToLlm` rebuilds
-  // it as a bare user message, and the run-record fallback marked THAT -- so the model read
-  // a fresh teammate message whose whole body was a timestamp, while the
-  // teammate's real turn lost its marker for the same request.
+  // it as a bare user message, and the run-record fallback marked THAT -- so
+  // the model read a fresh teammate message whose whole body was a timestamp,
+  // while the teammate's real turn lost its marker for the same request.
   it("never attributes the runtime's hidden time context to a teammate", () => {
     const inboundContext = "[system] time: 10:10:13pm 5/Sep/2026 UTC [/system]";
     const body = "Heads up: job 703e15c2 was cancelled mid-flight.";
     const replyTime = "[system] time: 10:12:09pm 5/Sep/2026 UTC [/system]";
     const messages = [
-      // The inbound-context record the runtime writes before the turn.
       { role: "user", content: [{ type: "text", text: inboundContext }] },
-      // The teammate turn that started this run; its in-memory copy is stamped
-      // only at persistence time, which is why the fallback exists at all.
-      { role: "user", content: [{ type: "text", text: body }] },
+      teammateTurn(body),
       { role: "assistant", content: [{ type: "text", text: "Noted." }] },
-      // Appended at the steering seam immediately before the SECOND request.
       { role: "user", content: [{ type: "text", text: replyTime }] },
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(firstText(annotated[3])).toBe(replyTime);
     expect(firstText(annotated[0])).toBe(inboundContext);
-    expect(firstText(annotated[1])).toBe('[Team chat: message from agent "main", not the operator]\n\n' + body);
+    expect(firstText(annotated[1])).toBe(`${MARKER}\n\n${body}`);
   });
 
-  // The inbound-context record carries the sender envelope beside the time.
   it("never attributes an inbound-context record carrying sender metadata", () => {
     const inbound =
       "[system] time: 10:14:44pm 5/Sep/2026 UTC [/system]\n\n" +
       'Sender (untrusted metadata):\n```json\n{\n  "label": "cli",\n  "id": "cli"\n}\n```';
     const messages = [
-      { role: "user", content: [{ type: "text", text: "Teammate asked for the report" }] },
+      teammateTurn("Teammate asked for the report"),
       { role: "assistant", content: [{ type: "text", text: "writing it" }] },
       { role: "user", content: [{ type: "text", text: inbound }] },
     ] as AgentMessage[];
 
-    const annotated = annotateLatestIncomingTeamChatMessageForModel(messages, incoming);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(firstText(annotated[2])).toBe(inbound);
-    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(firstText(annotated[0])).toContain(MARKER);
+  });
+
+  // The shipped 0.3.193 guard read the text and knew exactly two shapes: a
+  // `[system] time: ...` block and a `Sender (untrusted metadata)` envelope.
+  // A runtime record carrying anything else -- a channel note, a runtime event,
+  // a shape not written yet -- still looked like speech and still took the
+  // marker. Attribution by record has no shapes to know.
+  it("never attributes a runtime record whose text is neither of the shapes the old guard knew", () => {
+    const channelNote = "The operator moved this conversation to the web channel.";
+    const runtimeEvent = "[Mid-turn runtime event] the workspace was rotated";
+    const messages = [
+      { role: "user", content: [{ type: "text", text: channelNote }] },
+      teammateTurn("Did the rotation finish?"),
+      { role: "user", content: [{ type: "text", text: runtimeEvent }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
+
+    expect(firstText(annotated[0])).toBe(channelNote);
+    expect(firstText(annotated[2])).toBe(runtimeEvent);
+    expect(firstText(annotated[1])).toBe(`${MARKER}\n\nDid the rotation finish?`);
+  });
+
+  // A run whose input never got a record -- the installer was not armed, or the
+  // turn is not this teammate's delivery -- marks nothing at all. There is no
+  // fallback to spend and no newest-message rule to fall back on.
+  it("marks nothing when no message carries a record", () => {
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "Reply with exactly 42" }] },
+      { role: "assistant", content: [{ type: "text", text: "42" }] },
+      { role: "user", content: [{ type: "text", text: "[system] time: 10:12:09pm 5/Sep/2026 UTC [/system]" }] },
+    ] as AgentMessage[];
+
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
+
+    expect(annotated).toBe(messages);
+    expect(annotated.map(firstText)).toEqual([
+      "Reply with exactly 42",
+      "42",
+      "[system] time: 10:12:09pm 5/Sep/2026 UTC [/system]",
+    ]);
+  });
+
+  // The bounded-context guard rewrites and re-copies the payload before it is
+  // converted, so neighbours come and go between requests. Attribution reads
+  // one message's own record and nothing around it, so the same turn gets the
+  // same bytes either way -- which is also what keeps the cached prefix stable.
+  it("attributes the same message identically when its neighbours are gone", () => {
+    const full = [
+      { role: "user", content: [{ type: "text", text: "[system] time: 10:10:13pm 5/Sep/2026 UTC [/system]" }] },
+      teammateTurn("the teammate's words"),
+      { role: "toolResult", toolName: "read", content: [{ type: "text", text: "x".repeat(200) }] },
+      { role: "user", content: [{ type: "text", text: "[system] time: 10:12:09pm 5/Sep/2026 UTC [/system]" }] },
+    ] as AgentMessage[];
+    const trimmed = [teammateTurn("the teammate's words")];
+
+    const annotatedFull = annotateIncomingTeamChatMessagesForModel(full);
+    const annotatedTrimmed = annotateIncomingTeamChatMessagesForModel(trimmed);
+
+    expect(firstText(annotatedFull[1])).toBe(`${MARKER}\n\nthe teammate's words`);
+    expect(firstText(annotatedTrimmed[0])).toBe(firstText(annotatedFull[1]));
   });
 
   it("applies the marker at the embedded provider boundary", async () => {
-    const messages = [
-      {
-        role: "user",
-        content: [{ type: "text", text: "Provider-bound teammate message" }],
-      },
-    ] as AgentMessage[];
+    const messages = [teammateTurn("Provider-bound teammate message")];
     const baseFn = vi.fn((_model: unknown, _context: unknown, _options: unknown) => ({
       async result() {
         return { role: "assistant", content: [] };
@@ -206,7 +269,27 @@ describe("team-chat model context", () => {
     await Promise.resolve(wrapped({} as never, { messages } as never, {} as never));
 
     const context = baseFn.mock.calls[0]?.[1] as { messages: AgentMessage[] };
-    expect(firstText(context.messages[0])).toContain('[Team chat: message from agent "main", not the operator]');
+    expect(firstText(context.messages[0])).toContain(MARKER);
     expect(firstText(messages[0])).toBe("Provider-bound teammate message");
+  });
+
+  // The annotator is installed only when the current turn IS this teammate's
+  // delivery (`run/attempt.ts`), the known limit ruled on 2026-09-04. A payload
+  // full of records still goes bare on an ordinary operator turn.
+  it("is not installed at all when the run is not a team-chat turn", async () => {
+    const messages = [teammateTurn("a replayed teammate turn")];
+    const baseFn = vi.fn((_model: unknown, _context: unknown, _options: unknown) => ({
+      async result() {
+        return { role: "assistant", content: [] };
+      },
+      async *[Symbol.asyncIterator]() {},
+    }));
+
+    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never, undefined);
+    expect(wrapped).toBe(baseFn as never);
+
+    await Promise.resolve(wrapped({} as never, { messages } as never, {} as never));
+    const context = baseFn.mock.calls[0]?.[1] as { messages: AgentMessage[] };
+    expect(firstText(context.messages[0])).toBe("a replayed teammate turn");
   });
 });

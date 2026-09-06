@@ -9,6 +9,7 @@ import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "../pi-embedded-runner/run/attempt.js";
+import { installIncomingTeamChatRunInputRecord } from "../pi-embedded-runner/run/team-chat-run-input.js";
 import { __testing, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "../pi-embedded-runner/team-chat-model-context.js";
 import { __testingPendingSteers } from "../steering-pending.js";
@@ -148,7 +149,9 @@ describe("mid-turn teammate delivery to a busy agent", () => {
       validateAnthropicTurns: true,
     } as never);
     // The run that is busy was started by an earlier teammate turn, so the
-    // attempt installs the annotator with that turn's record.
+    // attempt stamps that turn with its record and installs the annotator to
+    // read it back.
+    installIncomingTeamChatRunInputRecord({ agent, teamChat: { record: incoming } });
     agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction, incoming);
     installActiveRunHandle(agent);
 

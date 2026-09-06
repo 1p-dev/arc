@@ -251,6 +251,7 @@ import {
   SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
 } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { installIncomingTeamChatRunInputRecord } from "./team-chat-run-input.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
@@ -2314,6 +2315,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
+    let removeTeamChatRunInputRecord: (() => void) | undefined;
     try {
       await params.beforeSessionAccess?.();
       await repairSessionFileIfNeeded({
@@ -2914,14 +2916,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         allowedToolNames,
         transcriptPolicy,
       );
+      // One gate for both halves of attribution: the record pi's own copy of
+      // the run input is stamped with, and the annotator that reads it back at
+      // the provider boundary. A resumed turn, a system-entry turn and a
+      // tools-load continuation are not the delivery of this teammate message,
+      // so neither half runs for them (the F8 known limit, ruled 2026-09-04).
+      const runInputTeamChat =
+        !params.resumeFailedTurn &&
+        !params.inputSystemEntry &&
+        !params.inputSystemEntries &&
+        !isToolsLoadContinuationInputProvenance(params.inputProvenance)
+          ? params.teamChat
+          : undefined;
+      removeTeamChatRunInputRecord = installIncomingTeamChatRunInputRecord({
+        agent: activeSession.agent,
+        teamChat: runInputTeamChat,
+      });
       activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
         activeSession.agent.streamFunction,
-        !params.resumeFailedTurn &&
-          !params.inputSystemEntry &&
-          !params.inputSystemEntries &&
-          !isToolsLoadContinuationInputProvenance(params.inputProvenance)
-          ? params.teamChat?.record
-          : undefined,
+        runInputTeamChat?.record,
       );
       activeSession.agent.streamFunction = wrapStreamFnTrimToolCallNames(
         activeSession.agent.streamFunction,
@@ -4224,6 +4237,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // See: https://github.com/openclaw/openclaw/issues/8643
       removeReplyTimeContext?.();
       removeToolResultContextGuard?.();
+      removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
       // trigger we published so a later attempt on the same session does not
       // call into this attempt's (now disposed) abort controller.
