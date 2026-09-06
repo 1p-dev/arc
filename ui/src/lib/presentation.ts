@@ -95,3 +95,42 @@ export function parsePresentation(pathname: string, search: string): Presentatio
 
   return { compact: true, surface, env: readEnv(params) };
 }
+
+/** Every parameter the presentation owns, and the only ones an in-app
+ *  navigation carries forward. */
+const PRESENTATION_PARAMS: readonly string[] = [
+  PRESENTATION_PARAM,
+  SURFACE_PARAM,
+  ...PRESENTATION_ENV_KEYS,
+];
+
+/**
+ * Carry the presentation onto the next chat URL this window navigates to.
+ *
+ * The chat rewrites its own URL as you use it -- `/chat/main` canonicalises to
+ * `/chat`, the first message moves to `/chat/agent/<id>/aa/<uuid>` -- and each
+ * of those replaces the history entry. Without this the window's own address
+ * loses the flag on the first such move, so a reload or a copied URL comes back
+ * as the full app shell inside a frameless native window, and the gateway,
+ * which reads the same flag off the document request, sends the wrong
+ * `frame-ancestors` with it. The live document keeps its presentation either
+ * way (PresentationContext decides it once), so this is about the URL only.
+ *
+ * `target` is a path with an optional query of its own, which wins: only the
+ * presentation parameters are carried, never the rest of the current query
+ * (`forge`, `flowEdit`, `kickoff` and friends each have their own rules about
+ * when they survive a navigation).
+ */
+export function withPresentationSearch(target: string, search: string): string {
+  const carried = new URLSearchParams(search);
+  if (carried.get(PRESENTATION_PARAM) !== COMPACT_PRESENTATION) return target;
+  const [path, query = ""] = target.split("?");
+  const params = new URLSearchParams(query);
+  for (const key of PRESENTATION_PARAMS) {
+    const value = carried.get(key);
+    if (value === null || params.has(key)) continue;
+    params.set(key, value);
+  }
+  const next = params.toString();
+  return next ? `${path}?${next}` : path;
+}

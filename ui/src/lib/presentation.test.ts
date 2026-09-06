@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   parsePresentation,
   PRESENTATION_ENV_VALUE_MAX,
+  withPresentationSearch,
 } from "@/lib/presentation";
 
 describe("parsePresentation", () => {
@@ -96,5 +97,56 @@ describe("parsePresentation", () => {
       surface: null,
       env: null,
     });
+  });
+});
+
+// The chat rewrites its own URL as you use it, and every one of those rewrites
+// replaces the history entry. A compact window's parameters ride along, so a
+// reload or a copied link opens the same window again -- and so the gateway,
+// which reads the flag off the document request, still sees it.
+describe("withPresentationSearch", () => {
+  const riderSearch =
+    "?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com";
+
+  it("carries the flag, the surface and the environment onto the next chat URL", () => {
+    expect(withPresentationSearch("/chat", riderSearch)).toBe(
+      "/chat?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+    );
+    expect(
+      withPresentationSearch("/chat/agent/main/aa/1f2e", riderSearch),
+    ).toBe(
+      "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+    );
+  });
+
+  it("keeps a query the target already built, and adds to it", () => {
+    // The first-message move carries ?forge=gallery of its own.
+    expect(withPresentationSearch("/chat/agent/main/aa/1f2e?forge=gallery", riderSearch)).toBe(
+      "/chat/agent/main/aa/1f2e?forge=gallery&presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com",
+    );
+    // A value the target set itself wins; the old URL never overwrites it.
+    expect(withPresentationSearch("/chat?surface=rider-browser", riderSearch)).toBe(
+      "/chat?surface=rider-browser&presentation=compact&os=Windows&osVersion=11&device=host.example.com",
+    );
+  });
+
+  it("carries the presentation only, not the rest of the query", () => {
+    // forge, flowEdit and kickoff each have their own rules about surviving a
+    // navigation; this helper must not decide them.
+    expect(
+      withPresentationSearch(
+        "/chat",
+        "?presentation=compact&surface=rider-desktop&forge=gallery&flowEdit=a.yaml&at=42",
+      ),
+    ).toBe("/chat?presentation=compact&surface=rider-desktop");
+  });
+
+  it("leaves an ordinary in-app navigation exactly as it was", () => {
+    expect(withPresentationSearch("/chat", "?forge=gallery")).toBe("/chat");
+    expect(withPresentationSearch("/chat", "")).toBe("/chat");
+    // A stray surface or environment parameter without the flag is not a
+    // presentation, so nothing travels.
+    expect(withPresentationSearch("/chat", "?surface=rider-desktop&os=Windows")).toBe("/chat");
+    expect(withPresentationSearch("/chat", "?presentation=full")).toBe("/chat");
   });
 });

@@ -37,6 +37,12 @@ import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
 import { parseChatRoute } from "@/lib/chat-routes";
+// This page rewrites its own URL as you use it (canonicalising /chat/main,
+// moving to the session path on the first message, deep-linking the chosen
+// agent). Every one of those stays inside the same window, so each carries the
+// compact presentation's parameters forward -- otherwise a reload or a copied
+// link comes back as the full app shell in a Rider chat window.
+import { withPresentationSearch } from "@/lib/presentation";
 import {
   newChatPathForSelection,
   sidebarAgentSelectionAfterChatOpen,
@@ -693,8 +699,8 @@ export default function Dashboard() {
   const newChatAgentId = canChatWithAgent(routeNewChatAgentId) ? routeNewChatAgentId : null;
   useEffect(() => {
     if (!routeNewChatAgentId || canChatWithAgent(routeNewChatAgentId)) return;
-    navigate("/chat", { replace: true });
-  }, [navigate, routeNewChatAgentId]);
+    navigate(withPresentationSearch("/chat", location.search), { replace: true });
+  }, [navigate, routeNewChatAgentId, location.search]);
   // A chat carries its project with it, so opening one moves the whole UI scope
   // to that project rather than showing it under whichever was last selected.
   useAdoptChatProject(sessionKeyFromPath);
@@ -791,9 +797,13 @@ export default function Dashboard() {
     const idx = agents.findIndex((a) => a.id === newChatAgentId);
     if (idx >= 0) setSelectedIndex(idx);
     setSelectedAgentId(newChatAgentId);
-    // main is the default agent -> canonicalise /chat/main back to bare /chat.
-    if (newChatAgentId === "main") navigate("/chat", { replace: true });
-  }, [newChatAgentId, agents, navigate, setSelectedAgentId]);
+    // main is the default agent -> canonicalise /chat/main back to bare /chat,
+    // keeping the presentation: this is how a Rider window opened on the
+    // default agent used to lose its compact URL on the first render.
+    if (newChatAgentId === "main") {
+      navigate(withPresentationSearch("/chat", location.search), { replace: true });
+    }
+  }, [newChatAgentId, agents, navigate, setSelectedAgentId, location.search]);
 
   // A blank chat composes for the shared sidebar selection (main when no
   // project-specific selection has been made). Keep the positional picker in
@@ -923,9 +933,12 @@ export default function Dashboard() {
     // isForgeBootstrap (-> forgeGallery) true->false, whose close-edge effect
     // tears down the forge preview and kills the site-context marker. Real
     // navigate-away (home / normal chat) strips it, so the pane still closes then.
+    // A compact window's own parameters come too: this move is the window
+    // settling onto the conversation it already had open, not a navigation.
     const forgeQs = isForgeBootstrap ? "?forge=gallery" : "";
-    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}${forgeQs}`, { replace: true });
-  }, [markChatStarted, navigate, isForgeBootstrap]);
+    const target = `/chat/${newSessionKey.replaceAll(":", "/")}${forgeQs}`;
+    navigate(withPresentationSearch(target, location.search), { replace: true });
+  }, [markChatStarted, navigate, isForgeBootstrap, location.search]);
 
   // Companion to the blank-chat mount effect, for CLIENT-SIDE navigation.
   // Clicking a plain in-app link to a new-chat route (bare `/chat` or
@@ -1151,13 +1164,16 @@ export default function Dashboard() {
         wsId: flowEditTarget.workspaceId,
         ...(flowEditTarget.flowName ? { flowName: flowEditTarget.flowName } : {}),
       });
-      navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`, { replace: true });
+      const flowTarget = `/chat/${sessionKey.replaceAll(":", "/")}?${params}`;
+      navigate(withPresentationSearch(flowTarget, location.search), { replace: true });
       return;
     }
     // Deep-link the chosen agent so the URL reflects who you're composing for
     // (shareable / refresh-stable). main is the default, so it gets the bare
     // /chat rather than the redundant /chat/main.
-    navigate(newChatPathForSelection(nextAgentId), { replace: true });
+    navigate(withPresentationSearch(newChatPathForSelection(nextAgentId), location.search), {
+      replace: true,
+    });
   };
 
   return (

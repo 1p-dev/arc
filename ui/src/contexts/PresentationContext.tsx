@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { NO_PRESENTATION, parsePresentation, type Presentation } from "@/lib/presentation";
 
 /**
- * The presentation the current URL asks for (ui/src/lib/presentation.ts):
+ * The presentation this DOCUMENT was opened in (ui/src/lib/presentation.ts):
  * ordinary app, or one compact chat window with the shell removed.
  *
  * It is a context rather than a hook over `useLocation` so that the pieces
@@ -16,9 +16,30 @@ import { NO_PRESENTATION, parsePresentation, type Presentation } from "@/lib/pre
  */
 const PresentationContext = createContext<Presentation>(NO_PRESENTATION);
 
+/**
+ * Read once, on first render, and kept for the life of the document -- the
+ * deliberate exception to "derive routed state from the router every render"
+ * (engram/concepts/decisions/routed-ui-state.md).
+ *
+ * The presentation belongs to the window, not to the location. The gateway
+ * decides the document's `frame-ancestors` from the flag on the FIRST request
+ * and can never revisit it, and the native shell picked this window's size and
+ * chrome for a chat with no app shell in it. Re-deriving it made every URL the
+ * chat rewrites for itself -- `/chat/main` -> `/chat`, then the first message's
+ * move to the session path -- silently end the compact presentation: the shell
+ * came back inside a frameless Rider window and the window's surface flipped
+ * from `rider-desktop` back to `webchat`, detaching a viewer that had not gone
+ * anywhere. Holding it also means a client-side move off the chat routes keeps
+ * the compact shell, which is right for a window that has no way to navigate:
+ * anything it opens is still that one window.
+ *
+ * The URL keeps the flag too, through `withPresentationSearch` on the
+ * navigations that rewrite it, so a reload or a copied link lands compact
+ * again -- but the running document never depends on that.
+ */
 export function PresentationProvider({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
-  const presentation = useMemo(() => parsePresentation(pathname, search), [pathname, search]);
+  const [presentation] = useState<Presentation>(() => parsePresentation(pathname, search));
   return <PresentationContext.Provider value={presentation}>{children}</PresentationContext.Provider>;
 }
 
