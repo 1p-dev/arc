@@ -48,6 +48,7 @@ import {
 } from "../files.js";
 import { ensureDefaultWorkspace, workspaceGet, workspaceMountList } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
+import { workspaceFailureMessage } from "./failure-message.js";
 import {
   flowdownCompilePlanLockMessage,
   lockKeyFor,
@@ -79,7 +80,7 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
         const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
-        return err("workspace_list_files_failed", (error as Error).message);
+        return err("workspace_list_files_failed", workspaceFailureMessage(error, relPath));
       }
     },
   };
@@ -222,7 +223,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
         }
         return fileContent.blocks.length > 0 ? okWithBlocks(response, fileContent.blocks) : ok(response);
       } catch (error) {
-        return err("workspace_read_file_failed", (error as Error).message);
+        return err("workspace_read_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
   };
@@ -275,6 +276,13 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         temp?: boolean;
       };
 
+      // The 0.3.197 shakedown's 14.2, first half: an empty `path` used to fall
+      // through to the workspace ROOT, where the write failed with a raw EISDIR
+      // carrying the absolute host path. An empty path is a caller mistake and
+      // is named as one.
+      if (typeof relPath !== "string" || !relPath.trim()) {
+        return err("invalid_path", "path is required: name the file to write, relative to the workspace.");
+      }
       if (!content && !sourcePath) {
         return err("missing_content", "Either content or source_path is required.");
       }
@@ -429,7 +437,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
       } catch (error) {
-        return err("workspace_write_file_failed", (error as Error).message);
+        return err("workspace_write_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
   };
@@ -518,7 +526,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           return err("flowdown_compile_plan_locked", planLockMessage);
         }
       } catch (error) {
-        return err("workspace_edit_file_failed", (error as Error).message);
+        return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
       }
 
       return workspaceFileLock.enqueue(lockKeyFor(ref, relPath), async () => {
@@ -599,7 +607,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
           });
         } catch (error) {
-          return err("workspace_edit_file_failed", (error as Error).message);
+          return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
         }
       });
     },
@@ -660,7 +668,7 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
           message: `File moved: ${result.from} -> ${result.path}`,
         });
       } catch (error) {
-        return err("workspace_move_file_failed", (error as Error).message);
+        return err("workspace_move_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
   };
@@ -834,7 +842,7 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
         const result = await searchWorkspace(resolved.ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {
-        return err("workspace_search_failed", (error as Error).message);
+        return err("workspace_search_failed", workspaceFailureMessage(error));
       }
     },
   };

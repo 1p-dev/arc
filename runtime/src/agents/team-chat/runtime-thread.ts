@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { redactSensitiveText } from "../../logging/redact.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -264,6 +265,41 @@ export async function resolveTeamChatThread(params: {
   return { ok: true, oriented, created: opened.created };
 }
 
+/**
+ * A teammate's words, with anything secret-shaped masked.
+ *
+ * The 0.3.197 shakedown, abnormality 14: a planted `CONTROL-TOKEN sk-…` came
+ * back from `oc_sessions_history` under a "sensitive content redacted" notice
+ * and arrived over TEAM CHAT complete and unredacted. Same string, two ways
+ * into another agent's context, two behaviours.
+ *
+ * The record decides it. `sessions_history` redacts because of the reason in
+ * its own code -- "prevents sensitive data leakage via sessions_history"
+ * (OC-07) -- and `logging.redactSensitive` describes the mode as masking
+ * "sensitive tool/config payload fields ... in shared logs". Both are about one
+ * thing: content crossing out of the session that wrote it into somewhere else
+ * that reads it. A teammate delivery is exactly that crossing, and it is the
+ * cheaper one to make: the recipient did not ask for a transcript, it was
+ * handed one. So both redact.
+ *
+ * Nothing legitimate is lost. Credentials on this platform travel as vault
+ * references (`vault:{id}`) precisely so they are never message text, so a
+ * secret-shaped literal in a teammate message is a mistake in every case the
+ * platform supports.
+ */
+export function redactTeamChatMessage(message: string): { text: string; redacted: boolean } {
+  const sanitized = redactSensitiveText(message);
+  if (sanitized === message) {
+    return { text: message, redacted: false };
+  }
+  // Said in the message rather than beside it: the recipient reads the message,
+  // and a masked token with no explanation reads as the sender's own typo.
+  return {
+    text: `${sanitized}\n\n[Notice: sensitive content redacted before delivery.]`,
+    redacted: true,
+  };
+}
+
 function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
   return { record };
 }
@@ -389,7 +425,7 @@ export async function startTeamChatExchange(params: {
         idempotencyKey,
         input: {
           kind: "user",
-          text: params.message,
+          text: redactTeamChatMessage(params.message).text,
           inputProvenance: provenance,
           teamChat: buildRunContext(incoming),
         },
@@ -472,7 +508,7 @@ export async function queueTeamChatPost(params: {
         const samePost =
           existing.threadId === current.threadId &&
           existing.targetSessionKey === oriented.recipientSessionKey &&
-          existing.descriptor.message === params.message &&
+          existing.descriptor.message === redactTeamChatMessage(params.message).text &&
           (!params.jobId || existing.descriptor.teamChat.jobId === params.jobId) &&
           (!params.taskId || existing.descriptor.teamChat.taskId === params.taskId);
         if (!samePost) {
@@ -527,7 +563,9 @@ export async function queueTeamChatPost(params: {
         threadId: current.threadId,
         targetSessionKey: oriented.recipientSessionKey,
         descriptor: {
-          message: params.message,
+          // Stored already masked, so the queued path and the wake path hand
+          // the recipient the same bytes.
+          message: redactTeamChatMessage(params.message).text,
           teamChat: incoming,
           provenance: {
             kind: "inter_session",
@@ -539,7 +577,7 @@ export async function queueTeamChatPost(params: {
       if (
         stored.threadId !== current.threadId ||
         stored.targetSessionKey !== oriented.recipientSessionKey ||
-        stored.descriptor.message !== params.message
+        stored.descriptor.message !== redactTeamChatMessage(params.message).text
       ) {
         throw new Error("This idempotency key is already used by a different team-chat post.");
       }
