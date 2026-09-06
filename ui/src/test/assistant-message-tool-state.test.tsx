@@ -182,12 +182,14 @@ describe("assistant tool activity hand-off", () => {
     });
     expect(screen.getByRole("region", { name: "What's happening" })).toHaveTextContent("Searching memory · status");
     // With the log open the line is hidden (the log is live and ahead of it)
-    // but keeps its place, ready for when the log closes.
+    // and its slot folds away, so the log sits where the line was.
     expect(screen.getByTestId("progress-line")).toHaveClass("invisible");
+    expect(document.querySelector('[data-progress-slot="folded"]')).not.toBeNull();
     act(() => {
       screen.getByRole("button", { name: "Hide what's happening" }).click();
     });
     expect(screen.getByTestId("progress-line")).not.toHaveClass("invisible");
+    expect(document.querySelector('[data-progress-slot="open"]')).not.toBeNull();
   });
 
   it("closes the progress line the moment the answer starts streaming", () => {

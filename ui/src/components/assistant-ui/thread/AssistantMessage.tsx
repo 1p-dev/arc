@@ -560,7 +560,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
         <MessagePrimitive.Root className="group relative flex-1 min-w-0">
           <div className="flex items-center gap-2">
             {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
-            <div className="relative h-[30px] min-w-0 flex-1">
+            <div
+              data-progress-slot={logOpen ? "folded" : "open"}
+              className={cn("relative min-w-0 flex-1", logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+            >
               {lineMounted && (
                 <ProgressLine
                   entries={progressEntries}
@@ -676,7 +679,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
             150 ms (operator ruling); nothing here may add or remove height,
             because the thread is bottom-pinned and any footer resize bounces
             the whole chat above it. */}
-        <div className="relative h-[30px] -mt-2 mb-1">
+        {/* With the live log open the line's slot folds away, so the log
+            sits where the line was rather than under an empty band
+            (operator, 2026-09-06); the slot is its 30 px again when the
+            log closes or the reply settles. */}
+        <div
+          data-progress-slot={lineActive && logOpen ? "folded" : "open"}
+          className={cn("relative -mt-2 mb-1", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+        >
           <span
             className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
               footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
