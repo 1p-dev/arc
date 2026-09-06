@@ -36,7 +36,7 @@ export const PROGRESS_MOTION = {
   /** The whole line blurring in on first appearance. */
   appearMs: 280,
   /** The whole line blurring out when the reply lands. */
-  dissolveMs: 220,
+  dissolveMs: 360,
   /**
    * A step still on show this long after it landed starts the ripple: a
    * wave of opacity across its letters, left to right, to say the run is

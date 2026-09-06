@@ -75,6 +75,8 @@ export function ProgressLine({
   const stageRef = useRef<ReturnType<typeof createDomStage> | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const canOpenRef = useRef(Boolean(onOpenLog));
+  canOpenRef.current = Boolean(onOpenLog);
   const handoffRef = useRef(handoff);
   handoffRef.current = handoff;
   // Whether this instance has been live at all: a rising edge on a line that
@@ -109,6 +111,18 @@ export function ProgressLine({
         });
       } else {
         writeLetters(el, progressLineWording(entry?.label ?? ""));
+      }
+      // A light chevron as the last character of the words, so it moves
+      // with them (operator, 2026-09-06); not a letter, so the ripple leaves
+      // it alone, and not for the reader.
+      if (entry && canOpenRef.current) {
+        const mark = document.createElement("span");
+        // The arrowhead glyph sits on the baseline in the mono face; lifted
+        // to the middle of the x-height it reads as a chevron beside the words.
+        mark.className = "progress-line__mark relative -top-[0.3em] ml-1.5 text-muted-foreground/50";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "\u2304";
+        el.append(mark);
       }
       el.dataset.entryId = entry?.id ?? "";
       el.dataset.kind = entry?.kind ?? "";

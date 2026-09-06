@@ -154,7 +154,13 @@ function renderRunningToolMessage(result?: unknown) {
 
 function currentProgressLabel(): string | null {
   const line = screen.queryByTestId("progress-line");
-  return line?.querySelector(".progress-line__words")?.textContent ?? null;
+  const words = line?.querySelector(".progress-line__words");
+  if (!words) return null;
+  // The words without the open-the-log mark appended after them.
+  return Array.from(words.childNodes)
+    .filter((node) => !(node instanceof HTMLElement && node.classList.contains("progress-line__mark")))
+    .map((node) => node.textContent ?? "")
+    .join("");
 }
 
 describe("assistant tool activity hand-off", () => {

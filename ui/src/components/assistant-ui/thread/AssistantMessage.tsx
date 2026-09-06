@@ -548,7 +548,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // streaming, the time and the steps toggle are already known, and the
   // model and usage join them when the final row lands. The actions menu
   // waits for the run to end.
-  const footerSettled = !lineActive;
+  // ... once the line has blurred away: the settled row waits for the
+  // dissolve rather than fading in under it (operator, 2026-09-06: the
+  // blur-away was never seen).
+  const footerSettled = !lineMounted;
 
   // Before the first visible content a running reply is the avatar with the
   // line beside it, centred on it: no name, no empty body. The name and the
@@ -731,7 +734,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
             // little air between it and the text above (operator ruling,
             // 2026-09-06); the slot itself keeps its height.
             className={`absolute inset-x-0 top-2 -bottom-2 flex items-center pointer-events-none transition-opacity duration-150 ${
-              lineActive ? "opacity-100" : "opacity-0"
+              // The line's own dissolve is its exit; the layer only goes when
+              // the line has gone, so the blur-away is seen in full.
+              lineMounted ? "opacity-100" : "opacity-0"
             }`}
           >
             {/* Mounted only while this message runs (plus the blur-away): the
