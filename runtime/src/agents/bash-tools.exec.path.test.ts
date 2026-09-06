@@ -271,16 +271,18 @@ describe("exec host env validation", () => {
     expect(text).not.toContain("Warning:");
     expect(text).not.toContain("gateway host");
 
-    const err = await tool
-      .execute("call2", {
-        command: "echo ok",
-        host: "gateway",
-      })
-      .then(() => null)
-      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
-    expect(err).toBeTruthy();
-    expect(err?.message).toMatch(/exec host not allowed/);
-    expect(err?.message).toMatch(/tools\.exec\.host=sandbox/);
+    // 0.3.196 shakedown N10. The call above OMITTED host and ran on the gateway
+    // host; naming that host runs too, because the implicit sandbox default
+    // with no runtime is not a policy. Before this it was refused as "exec host
+    // not allowed ... tools.exec.host=sandbox", against a key nobody had set,
+    // while the warning on the omitted call invited exactly this request.
+    const explicit = await tool.execute("call2", {
+      command: "echo ok",
+      host: "gateway",
+    });
+    const explicitText = normalizeText(explicit.content.find((c) => c.type === "text")?.text);
+    expect(explicitText).toContain("ok");
+    expect(explicitText).not.toContain("Warning:");
   });
 
   it("fails closed when sandbox host is explicitly configured without sandbox runtime", async () => {

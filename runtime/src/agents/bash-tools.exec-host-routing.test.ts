@@ -99,11 +99,16 @@ describe("resolveExecHostRouting", () => {
     it("points at the REQUESTED host, not the one already refusing the call", () => {
       // The old message read "requested runtime; configure tools.exec.host=sandbox",
       // i.e. set the value that is already failing.
+      //
+      // This case used to be posed against an IMPLICIT sandbox default with no
+      // runtime. That state refuses nothing now (see the asymmetry block below),
+      // so the same assertion is posed against a real policy, which is what it
+      // was always about.
       const decision = resolveExecHostRouting({
         requestedHost: "gateway",
         configuredHost: "sandbox",
-        configuredHostIsExplicit: false,
-        sandboxRuntimeAvailable: false,
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: true,
         nodeHostPolicy: "allow",
       });
 
@@ -114,6 +119,38 @@ describe("resolveExecHostRouting", () => {
       expect(decision.refusal.code).toBe("host_not_allowed");
       expect(decision.refusal.message).toContain('Set tools.exec.host="gateway"');
       expect(decision.refusal.message).not.toContain('Set tools.exec.host="sandbox"');
+    });
+
+    it("says where the refusing host came from, so a caller is not sent to a key nobody set", () => {
+      const configured = resolveExecHostRouting({
+        requestedHost: "sandbox",
+        configuredHost: "gateway",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
+      });
+      expect(configured.kind).toBe("refuse");
+      if (configured.kind !== "refuse") {
+        return;
+      }
+      expect(configured.refusal.message).toContain("configured tools.exec.host=gateway");
+
+      // A connected command forces the runtime host by design, with no
+      // `tools.exec.host` behind it. Naming one would send the caller looking
+      // for a key that is not in the config.
+      const implicit = resolveExecHostRouting({
+        requestedHost: "sandbox",
+        configuredHost: "gateway",
+        configuredHostIsExplicit: false,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
+      });
+      expect(implicit.kind).toBe("refuse");
+      if (implicit.kind !== "refuse") {
+        return;
+      }
+      expect(implicit.refusal.message).toContain("tools.exec.host is not set");
+      expect(implicit.refusal.message).not.toContain("configured tools.exec.host=");
     });
 
     it("still refuses a sandbox request against an explicit gateway policy", () => {
@@ -332,6 +369,131 @@ describe("resolveExecHostRouting", () => {
         }
         expect(degraded.warning).toContain("gateway host");
       }
+    });
+  });
+
+  // The 0.3.196 shakedown, finding N10. With no sandbox runtime and no
+  // `tools.exec.host`, an exec that OMITTED host ran on the gateway host (with
+  // the release's new warning), while one that asked for `host="gateway"` was
+  // refused by the exec host policy gate -- against a policy that had never
+  // been set, and with advice ("omit host to run on sandbox") that did not
+  // describe what omitting it actually does. Both forms take the same decision
+  // now, under each policy.
+  describe("the implicit and the explicit form agree, under the same policy", () => {
+    const noRuntimeNoPolicy = {
+      configuredHost: "sandbox",
+      configuredHostIsExplicit: false,
+      sandboxRuntimeAvailable: false,
+      nodeHostPolicy: "allow",
+    } as const;
+
+    it("no sandbox runtime, no policy: omitting host and asking for gateway both run, with the same warning", () => {
+      const implicit = resolveExecHostRouting({ ...noRuntimeNoPolicy });
+      const explicit = resolveExecHostRouting({ ...noRuntimeNoPolicy, requestedHost: "gateway" });
+
+      expect(implicit.kind).toBe("run");
+      expect(explicit.kind).toBe("run");
+      if (implicit.kind !== "run" || explicit.kind !== "run") {
+        return;
+      }
+      // The implicit form nominally resolves the sandbox host and degrades to
+      // the runtime host underneath; the explicit form names that host. Both
+      // execute, and the operator sees the same line either way.
+      expect(explicit.host).toBe("gateway");
+      expect(explicit.warning).toBe(implicit.warning);
+      expect(explicit.warning).toContain("no sandbox runtime is available for this session");
+    });
+
+    it("no sandbox runtime, no policy: host=sandbox still fails closed", () => {
+      // Unchanged, and the one asymmetry that is correct: a caller who asks for
+      // isolation by name is never handed a weaker host instead.
+      const decision = resolveExecHostRouting({ ...noRuntimeNoPolicy, requestedHost: "sandbox" });
+
+      expect(decision.kind).toBe("refuse");
+      if (decision.kind !== "refuse") {
+        return;
+      }
+      expect(decision.refusal.code).toBe("sandbox_runtime_unavailable");
+    });
+
+    it("the node host keeps its own policy in this state, either way", () => {
+      // The exemption is scoped to the gateway host, which is where the
+      // implicit fallback actually lands. `tools.exec.nodeHost` decides the
+      // node, and a "deny" is a policy statement that must still refuse here
+      // -- naming its own key, not the default host.
+      const allowed = resolveExecHostRouting({ ...noRuntimeNoPolicy, requestedHost: "node" });
+      expect(allowed).toEqual({ kind: "run", host: "node" });
+
+      const denied = resolveExecHostRouting({
+        ...noRuntimeNoPolicy,
+        requestedHost: "node",
+        nodeHostPolicy: "deny",
+      });
+      expect(denied.kind).toBe("refuse");
+      if (denied.kind !== "refuse") {
+        return;
+      }
+      expect(denied.refusal.code).toBe("host_not_allowed");
+      expect(denied.refusal.message).toContain('tools.exec.nodeHost="deny"');
+    });
+
+    it("sandbox policy set, no runtime: both forms refuse with the same condition", () => {
+      const policy = {
+        configuredHost: "sandbox",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
+      } as const;
+      const implicit = resolveExecHostRouting({ ...policy });
+      const explicit = resolveExecHostRouting({ ...policy, requestedHost: "gateway" });
+
+      expect(implicit.kind).toBe("refuse");
+      expect(explicit.kind).toBe("refuse");
+      if (implicit.kind !== "refuse" || explicit.kind !== "refuse") {
+        return;
+      }
+      expect(explicit.refusal.code).toBe(implicit.refusal.code);
+      expect(explicit.refusal.code).toBe("no_execution_route");
+      expect(explicit.refusal.message).toContain("tools.exec.host");
+    });
+
+    it("a live sandbox is never downgraded by an unconfigured default", () => {
+      // The guard on the change: with a runtime present, `sandbox` is a real
+      // isolation boundary set by `agents.defaults.sandbox.mode`, so a request
+      // for a weaker host is still refused even though `tools.exec.host` is
+      // unset.
+      const decision = resolveExecHostRouting({
+        requestedHost: "gateway",
+        configuredHost: "sandbox",
+        configuredHostIsExplicit: false,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
+      });
+
+      expect(decision.kind).toBe("refuse");
+      if (decision.kind !== "refuse") {
+        return;
+      }
+      expect(decision.refusal.code).toBe("host_not_allowed");
+    });
+
+    it("CONTROL: an explicit gateway policy refuses a sandbox request either way round", () => {
+      // Without this, the cases above would pass for a routing function that
+      // had simply stopped refusing anything under an unset policy.
+      const decision = resolveExecHostRouting({
+        requestedHost: "sandbox",
+        configuredHost: "gateway",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
+      });
+
+      expect(decision.kind).toBe("refuse");
+      if (decision.kind !== "refuse") {
+        return;
+      }
+      expect(decision.refusal.code).toBe("host_not_allowed");
+      expect(decision.refusal.message).toContain("configured tools.exec.host=gateway");
     });
   });
 

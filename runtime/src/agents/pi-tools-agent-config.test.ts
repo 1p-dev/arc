@@ -679,12 +679,23 @@ describe("Agent-specific tool filtering", () => {
     const details = result?.details as { status?: string } | undefined;
     expect(details?.status).toBe("completed");
 
-    await expect(
-      execTool!.execute("call-implicit-sandbox-gateway", {
-        command: "echo done",
-        host: "gateway",
-      }),
-    ).rejects.toThrow("exec host not allowed");
+    // 0.3.196 shakedown N10. The call above ran on the gateway host because the
+    // implicit sandbox default has no runtime behind it, so naming that same
+    // host is the same decision, not a policy violation: `tools.exec.host` is
+    // unset here, and there is no policy to violate. This used to throw "exec
+    // host not allowed".
+    //
+    // Asserted as "not refused by the host policy" rather than "completed":
+    // naming the gateway host explicitly is a deliberate gateway execution and
+    // so takes the gateway approval path, which needs a live gateway this suite
+    // does not run. That is the approval policy, not the host policy, and the
+    // implicit default's exemption from it is this test's own subject.
+    const explicit = await execTool!
+      .execute("call-implicit-sandbox-gateway", { command: "echo done", host: "gateway" })
+      .then(() => null)
+      .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    expect(explicit ?? "").not.toContain("exec host not allowed");
+    expect(explicit ?? "").not.toContain("tools.exec.host");
   });
 
   it("fails closed when exec host=sandbox is requested without sandbox runtime", async () => {
