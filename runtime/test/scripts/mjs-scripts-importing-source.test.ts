@@ -29,7 +29,7 @@ const SCRIPTS_DIR = path.join(RUNTIME_ROOT, "scripts");
 function relativeSpecifiers(source: string): string[] {
   const found = new Set<string>();
   for (const match of source.matchAll(/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](\.[^"']*)["']/gu)) {
-    found.add(match[1]!);
+    found.add(match[1]);
   }
   return [...found];
 }
@@ -82,7 +82,7 @@ describe("a .mjs script that imports the TypeScript tree is run with tsx", () =>
     const importers = mjsScripts()
       .filter((file) => typescriptOnlySpecifiers(file).length > 0)
       .map((file) => path.basename(file))
-      .sort();
+      .toSorted();
     expect(importers).toContain("check-pi-patch-pins.mjs");
     expect(importers).toContain("build-skills-index.mjs");
   });
