@@ -163,6 +163,24 @@ describe("routing.db writes under cross-process contention", () => {
     expect(probe.ticks()).toBeGreaterThan(10);
   });
 
+  it("an unavailable store still refuses rather than reporting success", { timeout: 30_000 }, async () => {
+    // The synchronous export throws `routing store unavailable`, and
+    // `routing.session.set` answers that as UNAVAILABLE. The first draft of
+    // the async twin ran through the fail-open helper, which resolves null,
+    // and would have told the caller its route was set when no row exists.
+    // A DIRECTORY, not a missing file: `open()` creates missing parents, so a
+    // path that does not exist yet opens perfectly well and would prove
+    // nothing. SQLite refuses to open a directory as a database.
+    const asDirectory = path.join(root, "not-a-database");
+    fs.mkdirSync(asDirectory, { recursive: true });
+    setRoutingDbPathForTests(asDirectory);
+    // The store's open is fail-open by design, so an unavailable store is a
+    // rejection from the writer, not a crash at open.
+    await expect(setSessionRouteAsync("agent:main:nowhere", { list: "fast" })).rejects.toThrow(
+      /routing store unavailable/,
+    );
+  });
+
   it("uncontended writes are unchanged", { timeout: 30_000 }, async () => {
     const probe = startLoopLagProbe();
     await setSessionRouteAsync("agent:main:quiet", { list: "fast" });

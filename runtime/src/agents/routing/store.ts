@@ -100,7 +100,9 @@ export const ROUTING_DB_BUSY_TIMEOUT_MS = 5_000;
  *
  * Returns null when the store is unavailable, matching `open()`'s fail-open
  * contract: routing degrades to the platform default chain rather than
- * crash-looping the runtime.
+ * crash-looping the runtime. So a writer whose own contract is to THROW on an
+ * unavailable store must raise that itself before reaching here, or a refusal
+ * turns into a silent success -- `setSessionRouteAsync` is the one that does.
  */
 export function runRoutingDbWrite<T>(run: (db: DatabaseSync) => T, opts?: { budgetMs?: number }): Promise<T | null> {
   const s = open();
@@ -664,18 +666,34 @@ export function setSessionRoute(sessionKey: string, use: RoutingListRef | null):
  * no reason for it to spend the contention inside the C call. One statement
  * either way, so the retry contract holds by construction.
  */
-export function setSessionRouteAsync(sessionKey: string, use: RoutingListRef | null): Promise<void> {
-  return runRoutingDbWrite((db) => {
-    if (use === null) {
-      db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
-    } else {
-      db.prepare(
-        `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
-      ).run(sessionKey, JSON.stringify(use), Date.now());
-    }
-    bumpCurrent();
-  }).then(() => undefined);
+export async function setSessionRouteAsync(sessionKey: string, use: RoutingListRef | null): Promise<void> {
+  // The synchronous export THROWS when the store is unavailable, and
+  // `routing.session.set` answers that as UNAVAILABLE. Going through
+  // `runRoutingDbWrite`, which resolves null instead, would have turned a
+  // refusal into a silent `{ ok: true }` -- the caller told its route was set
+  // when no row exists. The refusal is part of the contract, so it is raised
+  // here before the slot is reached.
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => {
+      if (use === null) {
+        s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
+      } else {
+        s.db
+          .prepare(
+            `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
+          )
+          .run(sessionKey, JSON.stringify(use), Date.now());
+      }
+    },
+  });
+  bump(s);
 }
 
 /**
