@@ -1153,10 +1153,15 @@ export function startResourceMonitor(opts: {
       const update = tracker.update({
         atMs,
         usedBytes: memory.workingSetBytes,
-        // The ceiling, not the nominal limit: a limit the node cannot honour
-        // is a denominator that never reaches a threshold. Identical to
-        // `memory.limitBytes` wherever the node can honour it.
-        limitBytes: ceiling.ceilingBytes,
+        // The nominal cgroup limit, deliberately, for this release. The
+        // ceiling beside it (`resource-memory-ceiling.ts`) is the honest
+        // denominator and exec admission already applies its budget to it,
+        // but the tracker, the slope escalator, the PSI guard and the
+        // governor's posture stay on exactly the number they had. Posture is
+        // customer-visible under load -- lanes narrow, cron defers -- and this
+        // ships to every tenant at once, so the switch waits for a soak with
+        // the ceiling reported beside the old fraction. It is this one line.
+        limitBytes: memory.limitBytes,
         psi: reader.readMemoryPressure(),
         // The sampler's own cadence and the gap it actually observed (#575):
         // a starved sampler is treated as one level of pressure by the tracker.

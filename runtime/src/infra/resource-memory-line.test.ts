@@ -46,18 +46,23 @@ describe("formatMemoryPressureLine", () => {
     expect(text).not.toContain("container limit");
   });
 
-  it("measures against the ceiling and names the limit it is not", () => {
-    // The tenant shape: a 6144 MiB limit on a node that cannot honour it.
+  it("keeps the percentage on the limit and names the ceiling beside it", () => {
+    // The tenant shape: a 6144 MiB limit on a machine that cannot honour it.
+    // The percentage is the one the pressure state was decided on, so it is
+    // still the limit's; the ceiling is named as what admission works to.
+    // Reporting the ceiling AS the denominator here while the tracker used
+    // the limit is exactly the contradiction this ordering avoids.
     const text = line({
       workingSetBytes: 4300 * MIB,
       limitBytes: 6144 * MIB,
       ceilingBytes: 5245 * MIB,
       ceilingBoundBy: "node",
-      fraction: 4300 / 5245,
+      fraction: 4300 / 6144,
       nodeAvailableBytes: 1201 * MIB,
     });
-    expect(text).toContain("4300 MiB of 5245 MiB (82%)");
-    expect(text).toContain("what the machine can honour rather than the 6144 MiB container limit");
+    expect(text).toContain("4300 MiB of 6144 MiB (70%)");
+    expect(text).toContain("the machine can honour only 5245 MiB of that today");
+    expect(text).toContain("command admission is working to");
   });
 
   it("names usage above the guaranteed share, which is what a host sheds first", () => {
@@ -65,12 +70,33 @@ describe("formatMemoryPressureLine", () => {
       workingSetBytes: 4300 * MIB,
       limitBytes: 6144 * MIB,
       ceilingBytes: 5245 * MIB,
-      fraction: 4300 / 5245,
+      fraction: 4300 / 6144,
       requestBytes: 1536 * MIB,
     });
     expect(text).toContain("2764 MiB above the 1536 MiB guaranteed to this instance");
     // Under the request there is nothing to report, so nothing is said.
     expect(line({ workingSetBytes: 1024 * MIB, requestBytes: 1536 * MIB })).not.toContain("guaranteed");
+  });
+
+  it("reads as one sentence when every clause applies at once", () => {
+    const text = line(
+      {
+        workingSetBytes: 4300 * MIB,
+        limitBytes: 6144 * MIB,
+        ceilingBytes: 5245 * MIB,
+        ceilingBoundBy: "node",
+        fraction: 4300 / 6144,
+        fileBytes: 310 * MIB,
+        requestBytes: 1536 * MIB,
+      },
+      heap(2100, 2400),
+    );
+    expect(text).toBe(
+      "4300 MiB of 6144 MiB (70%), plus 310 MiB reclaimable file cache; the machine can honour only" +
+        " 5245 MiB of that today, which is what command admission is working to; 2764 MiB above the" +
+        " 1536 MiB guaranteed to this instance, which is what a host sheds first; Easy's own heap is" +
+        " 2100 MiB of its 2400 MiB cap, which is the ceiling the process itself dies at",
+    );
   });
 
   it("names the heap against its cap once it is near it, and not before", () => {

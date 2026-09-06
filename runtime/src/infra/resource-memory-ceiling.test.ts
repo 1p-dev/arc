@@ -8,11 +8,15 @@ import {
 import { DEFAULT_PRESSURE_THRESHOLDS, levelForFraction } from "./resource-pressure.js";
 
 /**
- * The ceiling is the denominator the pressure fraction and the exec budget
- * are honest against. Every case here is arithmetic on a real shape: the
- * tenant that was evicted at a reported 0.40 (fix-memory-eviction-195), the
- * #185 evidence snapshot that must not move, and the ordinary install whose
- * numbers must not move either.
+ * The ceiling is what this instance can actually have. Exec admission works to
+ * it now; the pressure fraction keeps dividing by the nominal cgroup limit
+ * until a soak has run (see `resource-memory-ceiling.ts`), so the cases below
+ * that compute a fraction are describing the ceiling's own arithmetic and what
+ * the reported figure would become, not what the tracker does today.
+ *
+ * Every case is a real shape: the tenant that was evicted at a reported 0.40
+ * (fix-memory-eviction-195), the #185 evidence snapshot that must not move,
+ * and the ordinary install whose numbers must not move either.
  */
 
 const MIB = 1024 ** 2;
@@ -125,7 +129,7 @@ describe("resolveMemoryCeiling: a limit the node cannot honour", () => {
     expect(levelForFraction(f, DEFAULT_PRESSURE_THRESHOLDS)).toBe("ok");
   });
 
-  it("reaches elevated at the burst the kubelet evicted for, where the limit says ok", () => {
+  it("would reach elevated at the burst the kubelet evicted for, where the limit says ok", () => {
     const workingSetBytes = TENANT.burstWorkingSetMiB * MIB;
     const resolved = resolveMemoryCeiling(
       tenant({ workingSetBytes, nodeAvailableBytes: TENANT.availableAtBurstMiB * MIB }),
@@ -169,11 +173,12 @@ describe("resolveMemoryCeiling: no self-inflicted pressure", () => {
     expect(resolved.boundBy).toBe("floor");
   });
 
-  it("cannot by itself escalate past elevated, on any node reading", () => {
-    // The invariant that makes this safe to ship to every instance: a
-    // collapsed or nonsensical node reading can put the governor into
+  it("could not by itself escalate past elevated, on any node reading", () => {
+    // The invariant that makes the eventual switch safe on every instance: a
+    // collapsed or nonsensical node reading could put the governor into
     // conserve, never into shed or halt. High and critical stay the business
-    // of the working set against the real limit.
+    // of the working set against the real limit. Until the switch this bounds
+    // nothing customer-visible, and it is the property the soak is checking.
     for (const availableMiB of [0, 1, 64, 208, 512]) {
       for (const workingSetMiB of [256, 1536, 3072, 4300]) {
         const resolved = resolveMemoryCeiling(

@@ -4,11 +4,13 @@
  *
  * It carries four things, and only when each is true and known:
  *
- * - working set against the ceiling the fraction was actually measured
- *   against, which on an ordinary install is the container limit;
- * - which input bound that ceiling, when it is not the limit. An operator
- *   comparing this against the plan they pay for has to be told that the
- *   node, not the plan, is what bounds the instance today;
+ * - the working set against the container limit, with the percentage the
+ *   pressure state was decided on. Unchanged, and deliberately first: this is
+ *   the number every existing card, alert and operator habit is built around;
+ * - the effective ceiling when it is BELOW that limit, and which input bound
+ *   it. An operator comparing the figure against the plan they pay for has to
+ *   be told that the machine, not the plan, is what bounds the instance today,
+ *   and that command admission is already working to the smaller number;
  * - the reclaimable file cache sitting on top (#185 honesty, unchanged);
  * - Easy's own V8 heap against its cap once it is near it. The heap cap is
  *   `--max-old-space-size=2400` on every tenant whatever the container size,
@@ -36,14 +38,16 @@ export function formatMemoryPressureLine(snapshot: Pick<ResourceSnapshot, "memor
   const memory = snapshot.memory;
   const ceilingBytes = positive(memory.ceilingBytes) ? memory.ceilingBytes : null;
   const limitBytes = positive(memory.limitBytes) ? memory.limitBytes : null;
-  const denominator = ceilingBytes ?? limitBytes;
   const pct = typeof memory.fraction === "number" ? ` (${Math.round(memory.fraction * 100)}%)` : "";
   // Only when the ceiling is genuinely tighter than the limit: on every
-  // install whose node can honour the limit this whole clause is absent and
-  // the sentence is the one that shipped before the ceiling existed.
+  // install whose machine can honour the limit this whole clause is absent and
+  // the sentence is the one that shipped before the ceiling existed. The
+  // percentage above stays the limit's, because that is what the pressure
+  // state was decided on; saying so here is what keeps the two numbers from
+  // reading as a contradiction.
   const boundNote =
     ceilingBytes !== null && limitBytes !== null && ceilingBytes < limitBytes
-      ? `, which is what the machine can honour rather than the ${mib(limitBytes)} container limit`
+      ? `; the machine can honour only ${mib(ceilingBytes)} of that today, which is what command admission is working to`
       : "";
   const requestBytes = positive(memory.requestBytes) ? memory.requestBytes : null;
   const overRequest = requestBytes === null ? 0 : memory.workingSetBytes - requestBytes;
@@ -59,5 +63,5 @@ export function formatMemoryPressureLine(snapshot: Pick<ResourceSnapshot, "memor
     gateway.heapUsedBytes >= gateway.heapLimitBytes * HEAP_NEAR_CAP_FRACTION
       ? `; Easy's own heap is ${mib(gateway.heapUsedBytes)} of its ${mib(gateway.heapLimitBytes)} cap, which is the ceiling the process itself dies at`
       : "";
-  return `${mib(memory.workingSetBytes)} of ${mib(denominator)}${pct}${boundNote}${cacheNote}${requestNote}${heapNote}`;
+  return `${mib(memory.workingSetBytes)} of ${mib(limitBytes)}${pct}${cacheNote}${boundNote}${requestNote}${heapNote}`;
 }

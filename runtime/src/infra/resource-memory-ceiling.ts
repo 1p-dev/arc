@@ -1,6 +1,17 @@
 /**
- * The effective memory ceiling: one number, computed in one place, that the
- * pressure fraction and the exec budget are both honest against.
+ * The effective memory ceiling: one number, computed in one place, for what
+ * this instance can actually have.
+ *
+ * WHO USES IT, this release. Exec admission applies its (unchanged) budget
+ * fractions to the ceiling, which closes the agent-reachable path to an
+ * eviction and refuses only what the machine cannot hold. The pressure
+ * tracker deliberately does NOT: its fraction, the slope escalator, the PSI
+ * guard and the governor's posture stay on the nominal cgroup limit, exactly
+ * as before, because posture is customer-visible under load (lanes narrow,
+ * cron defers) and this ships to every tenant at once. The ceiling is
+ * reported instead -- on the snapshot, in the pressure line, in
+ * `system.resources.status` and in the history db -- so the switch can be made
+ * as one line after a soak with both numbers side by side.
  *
  * Why it exists. Both of those divide by the cgroup limit, and a cgroup limit
  * is a promise the NODE has to keep. On tenant `1a2b3c4e` it could not: the
@@ -19,7 +30,7 @@
  *   pressure that fix cost us.
  * - The thresholds are untouched (.75/.85/.92), and so are the exec fractions
  *   (.4 per command, .5 pool, .25-or-1-GiB reserve, 384 MiB floor). Only the
- *   ceiling those policies apply to moves.
+ *   ceiling the exec policy applies to moves.
  * - Where the node can honour the limit -- which is every ordinary install --
  *   the ceiling IS the limit, to the byte, and every number downstream is
  *   identical to what it was before this module existed.
@@ -30,11 +41,11 @@
  *    ever RISE. Nothing here can hide pressure that the limit alone would
  *    have shown.
  * 2. The ceiling is never below the current working set plus the reserve, so
- *    the ceiling alone can raise the state to `elevated` (governor posture
- *    `conserve`) and never past it. A collapsed or nonsensical node reading
- *    cannot put an instance into `shed` or `halt`, and cannot drive the
- *    fraction over 1. `high` and `critical` stay the business of the working
- *    set against the real limit.
+ *    exec admission's safe headroom can reach zero but never goes negative,
+ *    and a ceiling-derived fraction could reach `elevated` (governor posture
+ *    `conserve`) but never `shed` or `halt`. A collapsed or nonsensical node
+ *    reading therefore cannot halt an instance, this release or after the
+ *    fraction switch.
  *
  * The request is REPORTED, never a divisor. The kubelet ranks eviction
  * candidates by usage over request, so an operator needs to see it -- but a

@@ -11,7 +11,7 @@ The resource monitor (`runtime/src/infra/resource-monitor.ts`) runs one tick loo
 | Signal | Source |
 |---|---|
 | Memory | cgroup `memory.current` minus `file`, so page cache is excluded from the working set |
-| Memory ceiling | the smaller of the cgroup limit and what the machine can still give (`/proc/meminfo` `MemAvailable`), never below current usage plus the reserve |
+| Memory ceiling | the smaller of the cgroup limit and what the machine can still give (`/proc/meminfo` `MemAvailable`), never below current usage plus the reserve; reported everywhere, and what command admission is measured against |
 | CPU | cgroup throttling percentage, not utilisation |
 | Disk | `statfs` on the state directory, the workspaces root and any configured extra paths |
 | Processes | the largest by RSS, attributed to the run, agent session and command that started them |
@@ -27,11 +27,13 @@ There are four levels, `ok`, `elevated`, `high` and `critical`, and three indepe
 
 | Tracker | elevated | high | critical | De-escalation |
 |---|---|---|---|---|
-| Memory (`resource-pressure.ts`) | 75% of the ceiling | 85% | 92% | one level per sample, 5 points below the entry threshold |
+| Memory (`resource-pressure.ts`) | 75% of the limit | 85% | 92% | one level per sample, 5 points below the entry threshold |
 | CPU (`resource-cpu.ts`) | 25% mean throttling | 50% | not reachable | one level per sample, 10 points below |
 | Disk (`resource-disk.ts`) | 80% used | 90% | 95% | one level per sample, 3 points below |
 
-The percentage is measured against the **effective ceiling** (`runtime/src/infra/resource-memory-ceiling.ts`), not against the container limit alone. A limit is a promise the machine has to keep, and where it cannot -- a container limit larger than the node's own allocatable memory -- every threshold is unreachable, because the host evicts the instance long before the fraction moves. The ceiling is the smaller of the limit and what the machine can still hand out, and it is never below current usage plus the reserve, so a collapsed reading can raise the state to `elevated` but never past it. On an installation whose machine can honour the limit the ceiling *is* the limit and every number is unchanged. Pressure notices name the ceiling, what bound it, and how far usage sits above the memory guaranteed to the instance, which is what a host sheds on first.
+Beside the percentage sits the **effective ceiling** (`runtime/src/infra/resource-memory-ceiling.ts`). A limit is a promise the machine has to keep, and where it cannot -- a container limit larger than the machine's own allocatable memory -- no threshold is reachable, because the host evicts the instance long before the fraction moves. The ceiling is the smaller of the limit and what the machine can still hand out, never below current usage plus the reserve, and never above the limit. On an installation whose machine can honour the limit the ceiling *is* the limit.
+
+Command admission works to the ceiling. The pressure percentage does not: it stays on the container limit, so the state, the trend escalation and the governor's posture are decided on exactly the number they were before the ceiling existed. Pressure notices report the ceiling and what bound it alongside, together with how far usage sits above the memory guaranteed to the instance, which is what a host sheds on first.
 
 Escalation is immediate and de-escalation is hysteretic, so a value near a boundary cannot flap the state. Memory escalates one level early in two more cases: a two-minute slope projecting into the limit within five minutes while usage is above 70%, and a kernel-reported reclaim stall (cgroup `memory.pressure`, `some` avg10 above 10 or `full` above 5), which covers what excluding page cache hides.
 

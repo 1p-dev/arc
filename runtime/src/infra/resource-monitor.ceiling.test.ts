@@ -99,19 +99,33 @@ afterEach(async () => {
   );
 });
 
-describe("the monitor measures against the ceiling", () => {
-  it("reads the burst that was evicted as elevated, where the limit reads ok", async () => {
+describe("the monitor reports the ceiling and keeps measuring against the limit", () => {
+  /**
+   * The release decision, pinned. The ceiling is the honest denominator and
+   * exec admission already works to it, but the pressure state, the slope
+   * escalator, the PSI guard and the governor's posture stay on the nominal
+   * limit until a soak has run with both numbers side by side: a posture
+   * change is customer-visible under load and this ships to every tenant at
+   * once. When the switch is made it is one line in `resource-monitor.ts`, and
+   * this case is where it will be seen to change.
+   */
+  it("reports the ceiling on the burst that was evicted, and still reads it as the limit does", async () => {
     const snapshot = await start({
       workingSetMiB: 4300,
       limitMiB: 6144,
       envelope: { ...TENANT_NODE, nodeAvailableBytes: 1201 * MIB },
     });
     expect(snapshot).not.toBeNull();
-    // What the limit alone said at this exact reading, and why nothing fired.
-    expect((4300 * MIB) / (6144 * MIB)).toBeLessThan(0.75);
-    expect(snapshot?.state).toBe("elevated");
-    expect(snapshot?.memory.fraction ?? 0).toBeGreaterThanOrEqual(0.75);
+    // The fraction is the limit's, to the double: unchanged from before the
+    // ceiling existed, on the exact reading that was evicted.
+    expect(snapshot?.memory.fraction).toBe((4300 * MIB) / (6144 * MIB));
+    expect(snapshot?.memory.fraction ?? 1).toBeLessThan(0.75);
+    expect(snapshot?.state).toBe("ok");
+    // And the ceiling is reported beside it, with what bound it. A ceiling
+    // fraction here would be 0.766, which is what the soak is for.
+    expect(snapshot?.memory.ceilingBytes).toBe((4300 + 1311.25) * MIB);
     expect(snapshot?.memory.ceilingBoundBy).toBe("floor");
+    expect((4300 * MIB) / (snapshot?.memory.ceilingBytes ?? 1)).toBeGreaterThan(0.75);
     // The limit is still reported, unchanged: the ceiling is an addition to
     // the snapshot, not a rewrite of what the cgroup said.
     expect(snapshot?.memory.limitBytes).toBe(6144 * MIB);
@@ -131,7 +145,7 @@ describe("the monitor measures against the ceiling", () => {
     expect(snapshot?.state).toBe("high");
   });
 
-  it("stays quiet at the tenant's idle usage", async () => {
+  it("stays quiet at the tenant's idle usage, on either denominator", async () => {
     const snapshot = await start({
       workingSetMiB: 1536,
       limitMiB: 6144,
@@ -140,6 +154,9 @@ describe("the monitor measures against the ceiling", () => {
     expect(snapshot?.state).toBe("ok");
     expect(snapshot?.memory.ceilingBoundBy).toBe("node");
     expect(snapshot?.memory.ceilingBytes).toBe((1536 + 4123 - 256) * MIB);
+    // 0.28 against the ceiling, 0.25 against the limit: the ceiling is not a
+    // demotion of a healthy instance either way.
+    expect((1536 * MIB) / (snapshot?.memory.ceilingBytes ?? 1)).toBeLessThan(0.75);
   });
 });
 
