@@ -4,6 +4,7 @@ import {
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
   registerAgentExecVaultReleaseHandler,
+  registerAgentExecVaultReferenceSecretsHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   type AgentExecVaultConnection,
@@ -12,6 +13,8 @@ import {
   type AgentExecVaultImportInput,
   type AgentExecVaultReleaseInput,
   type AgentExecVaultUse,
+  type AgentExecVaultReferenceSecrets,
+  type AgentExecVaultReferenceSecretsInput,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
 } from "./agent-exec-use.js";
@@ -31,6 +34,7 @@ type VaultExecUseDependencies = {
 
 const COMMAND_CONSUMER = "exec";
 const COMMAND_PURPOSE = "run agent-authored commands with vault references";
+const NODE_COMMAND_PURPOSE = "substitute vault references into a command on a paired computer";
 const GOOGLE_WORKSPACE_CONSUMER = "google-workspace";
 const GOOGLE_WORKSPACE_PURPOSE = "prepare isolated Google Workspace CLI state";
 const MAX_COMMAND_REFS = 32;
@@ -253,15 +257,67 @@ export function buildVaultCommandDenialMessage(params: {
   );
 }
 
+type VaultCommandUseContext = {
+  agentId: string;
+  sessionKey?: string;
+  workspaceDir: string;
+};
+
+function normalizeCommandRefIds(itemIds: readonly string[]): string[] {
+  const normalized = [...new Set(itemIds.map((value) => value.trim()).filter(Boolean))];
+  if (normalized.length === 0 || normalized.length > MAX_COMMAND_REFS) {
+    throw new Error("easy-vault command references are invalid");
+  }
+  return normalized;
+}
+
+/**
+ * The one grant gate for command references, whatever runs the command.
+ *
+ * Both the launcher path and the Easy Rider path ask exactly this question --
+ * is every referenced item granted to this caller for use, and mint the command
+ * binding for the ones that are -- so it lives once. A denial names every
+ * refused id together, because a partial answer sends the agent round the loop
+ * one item at a time.
+ */
+async function resolveVaultCommandUseBindings(params: {
+  itemIds: readonly string[];
+  service: Awaited<ReturnType<typeof getVaultService>>;
+  requestContext: ReturnType<typeof createVaultAgentContext>;
+}): Promise<VaultUseBinding[]> {
+  const bindings: VaultUseBinding[] = [];
+  const denied: DeniedVaultCommandRef[] = [];
+  for (const itemId of params.itemIds) {
+    const access = await params.service
+      .checkItemAccess(params.requestContext, { itemId, mode: "use" })
+      .catch((error) => {
+        if (error instanceof VaultAccessDeniedError) {
+          return undefined;
+        }
+        throw error;
+      });
+    if (!access?.allowed) {
+      denied.push({ itemId, projectId: access?.item.projectId });
+      continue;
+    }
+    const result = await params.service.requestUse(params.requestContext, {
+      itemId,
+      policy: { protocol: "command" },
+    });
+    bindings.push(result.binding);
+  }
+  if (denied.length > 0) {
+    throw new Error(buildVaultCommandDenialMessage({ denied, callerProjectId: params.requestContext.projectId }));
+  }
+  return bindings;
+}
+
 export async function prepareVaultExecReferenceUse(
   input: AgentExecVaultReferenceUseInput,
   dependencies: VaultExecUseDependencies = {},
 ): Promise<AgentExecVaultUse> {
-  const itemIds = [...new Set(input.itemIds.map((value) => value.trim()).filter(Boolean))];
-  if (itemIds.length === 0 || itemIds.length > MAX_COMMAND_REFS) {
-    throw new Error("easy-vault command references are invalid");
-  }
-  const context = {
+  const itemIds = normalizeCommandRefIds(input.itemIds);
+  const context: VaultCommandUseContext = {
     agentId: input.agentId,
     sessionKey: input.sessionKey,
     workspaceDir: input.workspaceRoot,
@@ -271,28 +327,7 @@ export async function prepareVaultExecReferenceUse(
     consumer: COMMAND_CONSUMER,
     purpose: COMMAND_PURPOSE,
   });
-  const bindings: VaultUseBinding[] = [];
-  const denied: DeniedVaultCommandRef[] = [];
-  for (const itemId of itemIds) {
-    const access = await service.checkItemAccess(requestContext, { itemId, mode: "use" }).catch((error) => {
-      if (error instanceof VaultAccessDeniedError) {
-        return undefined;
-      }
-      throw error;
-    });
-    if (!access?.allowed) {
-      denied.push({ itemId, projectId: access?.item.projectId });
-      continue;
-    }
-    const result = await service.requestUse(requestContext, {
-      itemId,
-      policy: { protocol: "command" },
-    });
-    bindings.push(result.binding);
-  }
-  if (denied.length > 0) {
-    throw new Error(buildVaultCommandDenialMessage({ denied, callerProjectId: requestContext.projectId }));
-  }
+  const bindings = await resolveVaultCommandUseBindings({ itemIds, service, requestContext });
 
   const broker = dependencies.broker ?? getVaultBrokerControl();
   const openedUses: Array<{
@@ -377,9 +412,75 @@ export async function releaseVaultExecUse(
   );
 }
 
+/**
+ * Resolve reference values for a command that will run on a paired computer.
+ *
+ * Same gate, same binding, same audit trail as the launcher path above; the
+ * difference is only that the material comes back here instead of to a broker
+ * socket, because an Easy Rider computer substitutes the values itself. The
+ * sessions are returned open: the caller releases them through
+ * `releaseVaultExecUse` when the run settles, so a revoked grant still ends the
+ * session and the audit shows the same open/release pair a local command shows.
+ */
+export async function prepareVaultExecReferenceSecrets(
+  input: AgentExecVaultReferenceSecretsInput,
+  dependencies: VaultExecUseDependencies = {},
+): Promise<AgentExecVaultReferenceSecrets> {
+  const itemIds = normalizeCommandRefIds(input.itemIds);
+  const context: VaultCommandUseContext = {
+    agentId: input.agentId,
+    sessionKey: input.sessionKey,
+    workspaceDir: input.workspaceRoot,
+  };
+  const service = await (dependencies.getService ?? getVaultService)();
+  const requestContext = createVaultAgentContext(context, {
+    consumer: COMMAND_CONSUMER,
+    purpose: NODE_COMMAND_PURPOSE,
+  });
+  const bindings = await resolveVaultCommandUseBindings({ itemIds, service, requestContext });
+
+  const opened: Array<{
+    authorization: ReturnType<typeof createVaultAgentContext>;
+    sessionId: string;
+  }> = [];
+  const values = new Map<string, string>();
+  try {
+    for (const binding of bindings) {
+      const authorization = createVaultAgentContext(context, {
+        consumer: COMMAND_CONSUMER,
+        purpose: NODE_COMMAND_PURPOSE,
+        runtimeIdentity: input.runtimeIdentity,
+      });
+      const session = await service.openUseSession(authorization, { bindingId: binding.id });
+      opened.push({ authorization, sessionId: session.session.id });
+      const authorized = await service.authorizeUseSession(session.capability, authorization);
+      const value = authorized.material.toString("utf8");
+      // Substitution happens in command text and environment values, both of
+      // which are text on the wire. A value that is not UTF-8 cannot survive
+      // that trip, so refuse it here rather than sending a mangled credential.
+      if (!Buffer.from(value, "utf8").equals(authorized.material)) {
+        throw new Error(
+          `Vault item ${session.session.itemId} holds material that is not text, so it cannot be substituted into a command on a paired computer.`,
+        );
+      }
+      values.set(session.session.itemId, value);
+    }
+  } catch (error) {
+    await Promise.allSettled(
+      opened.map(async (entry) => {
+        service.releaseUseSession(entry.authorization, entry.sessionId);
+      }),
+    );
+    values.clear();
+    throw error;
+  }
+  return { sessionIds: opened.map((entry) => entry.sessionId), values };
+}
+
 export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
+  registerAgentExecVaultReferenceSecretsHandler(prepareVaultExecReferenceSecrets);
   registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
   registerAgentExecVaultImportHandler(prepareVaultExecImport);
   registerAgentExecVaultReleaseHandler(releaseVaultExecUse);

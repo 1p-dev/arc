@@ -1,6 +1,7 @@
 import type { EasyConfig } from "../config/config.js";
 import {
   NODE_BROWSER_PROXY_COMMAND,
+  NODE_SHELL_COMMANDS,
   NODE_SYSTEM_NOTIFY_COMMAND,
   NODE_SYSTEM_RUN_COMMANDS,
 } from "../infra/node-commands.js";
@@ -49,7 +50,16 @@ const SMS_DANGEROUS_COMMANDS = ["sms.send"];
 // iOS nodes don't implement system.run/which, but they do support notifications.
 const IOS_SYSTEM_COMMANDS = [NODE_SYSTEM_NOTIFY_COMMAND];
 
-const SYSTEM_COMMANDS = [...NODE_SYSTEM_RUN_COMMANDS, NODE_SYSTEM_NOTIFY_COMMAND, NODE_BROWSER_PROXY_COMMAND];
+// A desktop node may implement either exec shape. Allowlisting both costs
+// nothing, because `isNodeCommandAllowed` still requires the node to have
+// declared the command in its connect frame: a headless node host that only
+// speaks `system.run` cannot be sent `shell.run` by this list alone.
+const SYSTEM_COMMANDS = [
+  ...NODE_SYSTEM_RUN_COMMANDS,
+  ...NODE_SHELL_COMMANDS,
+  NODE_SYSTEM_NOTIFY_COMMAND,
+  NODE_BROWSER_PROXY_COMMAND,
+];
 const UNKNOWN_PLATFORM_COMMANDS = [
   ...CANVAS_COMMANDS,
   ...CAMERA_COMMANDS,

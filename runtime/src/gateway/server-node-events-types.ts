@@ -24,6 +24,8 @@ export type NodeEventContext = {
   refreshHealthSnapshot: (opts?: { probe?: boolean }) => Promise<HealthSummary>;
   loadGatewayModelCatalog: () => Promise<ModelCatalogEntry[]>;
   logGateway: { warn: (msg: string) => void };
+  /** Rewrite a live node's declared capabilities; see NodeRegistry.updateCaps. */
+  updateNodeCaps?: (nodeId: string, update: (caps: string[]) => string[]) => boolean;
 };
 
 export type NodeEvent = {

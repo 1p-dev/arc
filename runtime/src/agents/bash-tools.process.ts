@@ -169,6 +169,29 @@ export function createProcessTool(
     return pid;
   };
 
+  /**
+   * Stop a run that has no local process (a command on a paired computer).
+   *
+   * Returns undefined when this session is an ordinary local one, so the pid
+   * path below still owns every case it always owned.
+   */
+  const terminateRemoteSession = async (session: ProcessSession) => {
+    const remoteKill = session.remoteKill;
+    if (!remoteKill) {
+      return undefined;
+    }
+    try {
+      const outcome = await remoteKill();
+      if (!outcome.ok) {
+        return { ok: false as const, message: outcome.message };
+      }
+      markExited(session, session.exitCode ?? null, null, "killed");
+      return { ok: true as const, message: outcome.message };
+    } catch (error) {
+      return { ok: false as const, message: String(error) };
+    }
+  };
+
   const isProcessAlive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -573,14 +596,21 @@ export function createProcessTool(
           if (scopedSession && !scopedSession.backgrounded) {
             return failText(`Session ${params.sessionId} is not backgrounded.`);
           }
-          if (scopedManagedRecord) {
+          const remote = scopedSession ? await terminateRemoteSession(scopedSession) : undefined;
+          if (remote && !remote.ok) {
+            return failText(
+              `Termination did not complete for session ${params.sessionId}${remote.message ? `: ${remote.message}` : "."}`,
+            );
+          }
+          const remoteNote = remote?.message;
+          if (!remote && scopedManagedRecord) {
             const cancellation = await cancelManagedSession(params.sessionId);
             if (cancellation !== "confirmed") {
               return failText(
                 `Termination did not complete for session ${params.sessionId}; the process remains registered.`,
               );
             }
-          } else if (scopedSession) {
+          } else if (!remote && scopedSession) {
             const pid = terminateSessionFallback(scopedSession);
             if (!pid) {
               return failText(
@@ -599,7 +629,7 @@ export function createProcessTool(
             content: [
               {
                 type: "text",
-                text: `Killed session ${params.sessionId}.`,
+                text: `Killed session ${params.sessionId}.${remoteNote ? ` ${remoteNote}` : ""}`,
               },
             ],
             details: {
@@ -634,12 +664,16 @@ export function createProcessTool(
             if (scopedSession && !scopedSession.backgrounded) {
               return failText(`Session ${params.sessionId} is not backgrounded.`);
             }
-            if (scopedManagedRecord) {
+            const remote = scopedSession ? await terminateRemoteSession(scopedSession) : undefined;
+            if (remote && !remote.ok) {
+              return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
+            }
+            if (!remote && scopedManagedRecord) {
               const cancellation = await cancelManagedSession(params.sessionId);
               if (cancellation !== "confirmed") {
                 return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
               }
-            } else if (scopedSession) {
+            } else if (!remote && scopedSession) {
               const pid = terminateSessionFallback(scopedSession);
               if (!pid) {
                 return failText(

@@ -89,7 +89,7 @@ export const execSchema = Type.Object({
   workdir: Type.Optional(
     Type.String({
       description:
-        "Working directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own main workspace. Pass this only to work somewhere else on purpose.",
+        "Working directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own main workspace. Pass this only to work somewhere else on purpose. With host=node it is a path on that computer, and leaving it out keeps the shell where the last command left it.",
     }),
   ),
   env: Type.Optional(
@@ -191,7 +191,8 @@ export const execSchema = Type.Object({
     }),
   ),
   host: optionalStringEnum(EXEC_HOST_VALUES, {
-    description: "Exec host (sandbox|gateway|node).",
+    description:
+      "Exec host (sandbox|gateway|node). node runs on the user's own computer through Easy Rider when one is attached: the shell persists across calls and Vault references work inline.",
   }),
   security: optionalStringEnum(EXEC_SECURITY_VALUES, {
     description: "Exec security mode (deny|allowlist|full).",
@@ -201,7 +202,19 @@ export const execSchema = Type.Object({
   }),
   node: Type.Optional(
     Type.String({
-      description: "Node id/name for host=node.",
+      description:
+        "Node id or display name for host=node. Only needed when more than one computer is attached; with one, leave it out.",
+    }),
+  ),
+  shell: Type.Optional(
+    Type.String({
+      description:
+        "Shell to run the command in on host=node (pwsh|powershell|cmd|bash|zsh|sh). Leave it out to use the computer's default, which is what keeps state across calls.",
+    }),
+  ),
+  maxOutput: Type.Optional(
+    Type.Number({
+      description: `Maximum output bytes to return from host=node, clamped to ${DEFAULT_MAX_OUTPUT}. Output past the limit is marked, not dropped silently.`,
     }),
   ),
 });

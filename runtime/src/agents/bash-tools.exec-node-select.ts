@@ -1,0 +1,122 @@
+import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
+import { RIDER_FULL_ACCESS, readRiderModeFromCaps, riderModeLabel } from "../infra/rider-mode.js";
+import type { NodeListNode } from "../shared/node-list-types.js";
+
+/**
+ * Which computer an `exec host=node` call runs on when the model named none.
+ *
+ * The rule this replaces picked the first node in the list, which on a two-node
+ * account silently ran the command on whichever one the registry happened to
+ * sort first (`planning/easy-rider/FULL-ACCESS.md`, gateway item 1). A command
+ * that runs on the wrong person's computer is not a defect a later message can
+ * undo, so an ambiguous choice is an error naming the candidates, never a pick.
+ *
+ * Ownership is deliberately absent from this decision. The plan asks for the
+ * Rider node attached to the session's own profile, and nothing in the runtime
+ * can answer that today: no paired-node record, paired-device record, node
+ * session or bootstrap-token record carries the user who redeemed it, and no
+ * resolver turns a chat session key into an Easy user id (checked 2026-09-06).
+ * Adding the user id at bootstrap redemption alone would not close it, because
+ * the requesting side of the comparison would still be missing. The ordering
+ * below therefore stops at "the only one", and the error carries the ids the
+ * model needs to ask the person which computer they meant.
+ */
+
+export type ExecNodeSelection = { ok: true; node: NodeListNode } | { ok: false; message: string };
+
+const SYSTEM_RUN_COMMAND = "system.run";
+
+function declares(node: NodeListNode, command: string): boolean {
+  return Array.isArray(node.commands) && node.commands.includes(command);
+}
+
+export function isRiderShellNode(node: NodeListNode | undefined): boolean {
+  return node ? declares(node, NODE_SHELL_RUN_COMMAND) : false;
+}
+
+function describe(node: NodeListNode): string {
+  const name = node.displayName?.trim();
+  const label = name ? `${name} (${node.nodeId})` : node.nodeId;
+  const mode = readRiderModeFromCaps(node.caps);
+  return mode ? `${label} in ${riderModeLabel(mode)}` : label;
+}
+
+function ambiguous(kind: string, candidates: NodeListNode[]): ExecNodeSelection {
+  return {
+    ok: false,
+    message:
+      `exec host=node has ${candidates.length} ${kind} to choose from and no node was named, so nothing was run. ` +
+      `Pass node with one of: ${candidates.map(describe).join(", ")}.`,
+  };
+}
+
+/**
+ * Choose the node for a command, given the model's optional `node` query.
+ *
+ * A named node is honoured as it always was, including a node that runs neither
+ * exec shape -- that refusal belongs to the caller, which can say which shape is
+ * missing.
+ */
+export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }): ExecNodeSelection {
+  const query = params.query?.trim();
+  if (query) {
+    const folded = query.toLowerCase();
+    const matches = params.nodes.filter(
+      (node) => node.nodeId === query || node.displayName?.trim().toLowerCase() === folded,
+    );
+    if (matches.length === 1) {
+      return { ok: true, node: matches[0] };
+    }
+    if (matches.length > 1) {
+      return ambiguous(`nodes named "${query}"`, matches);
+    }
+    return {
+      ok: false,
+      message:
+        `exec host=node: no paired node matches "${query}". ` +
+        (params.nodes.length > 0
+          ? `Known nodes: ${params.nodes.map(describe).join(", ")}.`
+          : "No node is paired with this instance."),
+    };
+  }
+
+  const riderNodes = params.nodes.filter((node) => declares(node, NODE_SHELL_RUN_COMMAND));
+  if (riderNodes.length === 1) {
+    return { ok: true, node: riderNodes[0] };
+  }
+  if (riderNodes.length > 1) {
+    // A computer that has told us it is not in Full access cannot run this, so
+    // it is not a candidate to be ambiguous about. One that has said nothing
+    // still is: an older companion reports no mode, and its own gate answers.
+    const eligible = riderNodes.filter((node) => {
+      const mode = readRiderModeFromCaps(node.caps);
+      return mode === undefined || mode === RIDER_FULL_ACCESS;
+    });
+    if (eligible.length === 1) {
+      return { ok: true, node: eligible[0] };
+    }
+    // None eligible: hand the single-computer case on so the caller answers in
+    // the computer's own words, and name every mode when there are several.
+    return ambiguous("attached computers", eligible.length > 1 ? eligible : riderNodes);
+  }
+
+  const execNodes = params.nodes.filter((node) => declares(node, SYSTEM_RUN_COMMAND));
+  if (execNodes.length === 1) {
+    return { ok: true, node: execNodes[0] };
+  }
+  if (execNodes.length > 1) {
+    return ambiguous("node hosts", execNodes);
+  }
+
+  return {
+    ok: false,
+    message:
+      params.nodes.length > 0
+        ? `exec host=node: no attached node can run commands. Paired nodes: ${params.nodes
+            .map(describe)
+            .join(
+              ", ",
+            )}. A computer must be connected and running Easy Rider in Full access, or be a node host that supports system.run.`
+        : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
+  };
+}

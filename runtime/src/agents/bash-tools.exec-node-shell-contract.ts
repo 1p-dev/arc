@@ -1,0 +1,183 @@
+/**
+ * The `shell.run` wire contract, as agreed in
+ * `planning/easy-rider/FULL-ACCESS.md` ("Wire contract"), and the tolerant
+ * parsing of what comes back.
+ *
+ * The companion is built to the same document in a separate repository, so this
+ * module is deliberately the only place that knows the field names. Parsing is
+ * tolerant in one direction only: a missing or malformed field becomes an
+ * absence the result text can state honestly, never a substituted default that
+ * would make the tool claim something the computer did not say.
+ */
+
+export const NODE_SHELL_MODE_REFUSED_CODE = "RIDER_MODE_REFUSED";
+
+export const NODE_SHELL_NAMES = ["pwsh", "powershell", "cmd", "bash", "zsh", "sh"] as const;
+export type NodeShellName = (typeof NODE_SHELL_NAMES)[number];
+
+export const NODE_SHELL_SESSION_STATES = ["new", "reused", "restarted-idle", "restarted-crash"] as const;
+export type NodeShellSessionState = (typeof NODE_SHELL_SESSION_STATES)[number];
+
+export type NodeShellRunMode = "run" | "start";
+
+export type NodeShellRunParams = {
+  runId: string;
+  command: string;
+  shellSessionKey: string;
+  shell?: NodeShellName;
+  mode?: NodeShellRunMode;
+  cwd?: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+  maxOutputBytes?: number;
+  secrets?: Record<string, string>;
+  agentId?: string;
+  sessionKey?: string;
+};
+
+export type NodeShellSession = {
+  state?: NodeShellSessionState;
+  idleTimeoutMs?: number;
+  cwd?: string;
+};
+
+export type NodeShellError = {
+  code?: string;
+  message?: string;
+};
+
+export type NodeShellRunResult = {
+  runId?: string;
+  ok?: boolean;
+  exitCode: number | null;
+  timedOut: boolean;
+  stdout: string;
+  stderr: string;
+  truncated: { stdout: boolean; stderr: boolean };
+  totalBytes: { stdout?: number; stderr?: number };
+  computer: { name?: string; platform?: string; osVersion?: string };
+  shell: { name?: string; version?: string };
+  session: NodeShellSession;
+  substitutedRefs: string[];
+  error?: NodeShellError;
+};
+
+export type NodeShellStartAck = {
+  runId?: string;
+  started: boolean;
+  session: NodeShellSession;
+  error?: NodeShellError;
+};
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function optionalText(value: unknown): string | undefined {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed || undefined;
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+}
+
+function parseError(value: unknown): NodeShellError | undefined {
+  const obj = record(value);
+  if (!obj) {
+    return undefined;
+  }
+  const code = optionalText(obj.code);
+  const message = optionalText(obj.message);
+  return code || message ? { code, message } : undefined;
+}
+
+function parseSession(value: unknown): NodeShellSession {
+  const obj = record(value);
+  if (!obj) {
+    return {};
+  }
+  const state = NODE_SHELL_SESSION_STATES.find((candidate) => candidate === obj.state);
+  return {
+    state,
+    idleTimeoutMs: count(obj.idleTimeoutMs),
+    cwd: optionalText(obj.cwd),
+  };
+}
+
+export function parseNodeShellRunResult(payload: unknown): NodeShellRunResult | null {
+  const obj = record(payload);
+  if (!obj) {
+    return null;
+  }
+  const truncated = record(obj.truncated) ?? {};
+  const totalBytes = record(obj.totalBytes) ?? {};
+  const computer = record(obj.computer) ?? {};
+  const shell = record(obj.shell) ?? {};
+  const refs = Array.isArray(obj.substitutedRefs)
+    ? obj.substitutedRefs.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return {
+    runId: optionalText(obj.runId),
+    ok: typeof obj.ok === "boolean" ? obj.ok : undefined,
+    exitCode: typeof obj.exitCode === "number" && Number.isFinite(obj.exitCode) ? obj.exitCode : null,
+    timedOut: obj.timedOut === true,
+    stdout: text(obj.stdout),
+    stderr: text(obj.stderr),
+    truncated: { stdout: truncated.stdout === true, stderr: truncated.stderr === true },
+    totalBytes: { stdout: count(totalBytes.stdout), stderr: count(totalBytes.stderr) },
+    computer: {
+      name: optionalText(computer.name),
+      platform: optionalText(computer.platform),
+      osVersion: optionalText(computer.osVersion),
+    },
+    shell: { name: optionalText(shell.name), version: optionalText(shell.version) },
+    session: parseSession(obj.session),
+    substitutedRefs: refs,
+    error: parseError(obj.error),
+  };
+}
+
+export function parseNodeShellStartAck(payload: unknown): NodeShellStartAck | null {
+  const obj = record(payload);
+  if (!obj) {
+    return null;
+  }
+  return {
+    runId: optionalText(obj.runId),
+    started: obj.started === true,
+    session: parseSession(obj.session),
+    error: parseError(obj.error),
+  };
+}
+
+/**
+ * A refusal the model must see word for word, not a failure to paraphrase.
+ *
+ * The companion answers `ok: true` whenever a run produced a result document,
+ * so a command that exited 1 is still a successful invoke and belongs in the
+ * ordinary result text. `ok: false` with a `RIDER_*` code is the other thing
+ * entirely: the run never happened, and the reason -- the wrong access mode,
+ * a shell it does not have, a working directory it could not enter -- is the
+ * whole answer. Those come back as the error, unchanged.
+ */
+export function nodeShellRefusal(error: NodeShellError | undefined, ok?: boolean): string | null {
+  if (!error?.code?.startsWith("RIDER_") || ok === true) {
+    return null;
+  }
+  // Verbatim: the computer wrote this sentence for the model, and rewording a
+  // refusal is how an agent ends up retrying something that will never work.
+  return error.message?.trim() || error.code;
+}
+
+export function normalizeNodeShellName(value: unknown): NodeShellName | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase();
+  return NODE_SHELL_NAMES.find((candidate) => candidate === normalized);
+}

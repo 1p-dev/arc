@@ -74,6 +74,25 @@ export type AgentExecVaultReferenceUseInput = {
 
 export type AgentExecVaultReferenceUseHandler = (input: AgentExecVaultReferenceUseInput) => Promise<AgentExecVaultUse>;
 
+export type AgentExecVaultReferenceSecretsInput = {
+  itemIds: string[];
+  agentId: string;
+  sessionKey?: string;
+  workspaceRoot: string;
+  runtimeIdentity: string;
+};
+
+export type AgentExecVaultReferenceSecrets = {
+  /** Open use sessions, to be released once the command that holds them settles. */
+  sessionIds: string[];
+  /** Item id to resolved value. Held in memory for the life of one call. */
+  values: Map<string, string>;
+};
+
+export type AgentExecVaultReferenceSecretsHandler = (
+  input: AgentExecVaultReferenceSecretsInput,
+) => Promise<AgentExecVaultReferenceSecrets>;
+
 export type AgentExecVaultUseHandler = (input: AgentExecVaultUseInput) => Promise<AgentExecVaultUse>;
 
 export type AgentExecVaultReleaseInput = {
@@ -90,6 +109,7 @@ export type AgentExecVaultReleaseHandler = (input: AgentExecVaultReleaseInput) =
 type AgentExecVaultBridges = {
   use?: AgentExecVaultUseHandler;
   reference?: AgentExecVaultReferenceUseHandler;
+  referenceSecrets?: AgentExecVaultReferenceSecretsHandler;
   connection?: AgentExecVaultConnectionHandler;
   import?: AgentExecVaultImportHandler;
   release?: AgentExecVaultReleaseHandler;
@@ -116,14 +136,34 @@ function isBareVaultRefContinuation(value: string | undefined): boolean {
 
 /** Find literal Vault reference occurrences without deciding which command owns them. */
 export function findVaultReferenceOccurrences(input: string): string[] {
-  const refs: string[] = [];
+  return findVaultReferenceTokens(input).map((ref) => ref.itemId);
+}
+
+export type VaultReferenceToken = {
+  /** The reference exactly as written, for example `vault:{k1}`. */
+  token: string;
+  itemId: string;
+};
+
+/**
+ * Find literal Vault reference occurrences together with the text that produced
+ * them.
+ *
+ * Substitution on an Easy Rider computer replaces the literal token in the
+ * command text and in environment values, so a caller on that path needs the
+ * token and not only the item id: the same item can be written
+ * `vault:{<uuid>}` or bare `vault:<uuid>`, and only an exact replacement is
+ * honest about what the computer will actually run.
+ */
+export function findVaultReferenceTokens(input: string): VaultReferenceToken[] {
+  const refs: VaultReferenceToken[] = [];
   for (const match of input.matchAll(VAULT_COMMAND_REF_PATTERN)) {
     if (match[2] && isBareVaultRefContinuation(input[(match.index ?? 0) + match[0].length])) {
       continue;
     }
     const itemId = (match[1] ?? match[2])?.trim();
     if (itemId && !itemId.includes("\u0000")) {
-      refs.push(itemId);
+      refs.push({ token: match[0], itemId });
     }
   }
   return refs;
@@ -158,6 +198,10 @@ export function registerAgentExecVaultReferenceUseHandler(next: AgentExecVaultRe
   return registerBridge("reference", next);
 }
 
+export function registerAgentExecVaultReferenceSecretsHandler(next: AgentExecVaultReferenceSecretsHandler): () => void {
+  return registerBridge("referenceSecrets", next);
+}
+
 export function registerAgentExecVaultConnectionHandler(next: AgentExecVaultConnectionHandler): () => void {
   return registerBridge("connection", next);
 }
@@ -185,6 +229,26 @@ export async function prepareAgentExecVaultReferenceUse(
     throw new Error("Secure vault use is unavailable because the reference bridge is not registered");
   }
   return await bridges.reference(input);
+}
+
+/**
+ * Resolve the values behind command references for a computer that has no
+ * `easy-vault` launcher.
+ *
+ * The gateway path never sees material: the launcher fetches it from the broker
+ * inside the child process. An Easy Rider computer substitutes the values
+ * itself, so the gateway has to resolve them and put them on the wire. Every
+ * gate is the same one the launcher path uses -- the same grant check, the same
+ * use binding, the same session open and audit record -- and the sessions stay
+ * open until the run settles, exactly as a local command's do.
+ */
+export async function prepareAgentExecVaultReferenceSecrets(
+  input: AgentExecVaultReferenceSecretsInput,
+): Promise<AgentExecVaultReferenceSecrets> {
+  if (!bridges.referenceSecrets) {
+    throw new Error("Secure vault use is unavailable because the reference bridge is not registered");
+  }
+  return await bridges.referenceSecrets(input);
 }
 
 /** Resolve metadata for one accessible connected account without opening its material. */
@@ -225,6 +289,7 @@ export async function settleAgentExecVaultUse<T>(process: Promise<T>, cleanup: (
 export function resetAgentExecVaultUseHandlerForTests(): void {
   bridges.use = undefined;
   bridges.reference = undefined;
+  bridges.referenceSecrets = undefined;
   bridges.connection = undefined;
   bridges.import = undefined;
   bridges.release = undefined;

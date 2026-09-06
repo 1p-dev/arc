@@ -303,9 +303,9 @@ async function validateScriptFileForShellBleed(params: { command: string; workdi
  *
  * Fail at the boundary instead, naming the form that does work.
  */
-function assertNoVaultReferencesInEnv(env: Record<string, string> | undefined): void {
+function describeVaultReferencesInEnv(env: Record<string, string> | undefined): string | null {
   if (!env) {
-    return;
+    return null;
   }
   for (const [key, value] of Object.entries(env)) {
     if (typeof value !== "string") {
@@ -315,10 +315,9 @@ function assertNoVaultReferencesInEnv(env: Record<string, string> | undefined): 
     if (!itemId) {
       continue;
     }
-    throw new Error(
-      `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: easy-vault env ${key}=vault:{${itemId}} -- <command>.`,
-    );
+    return `exec denied: the env parameter does not resolve Vault references, so '${key}' would reach the command as literal text. Pass it through the command instead: easy-vault env ${key}=vault:{${itemId}} -- <command>.`;
   }
+  return null;
 }
 
 export function createExecTool(
@@ -375,7 +374,7 @@ export function createExecTool(
     name: "exec",
     label: "exec",
     description:
-      "Execute shell commands. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. Restarts will clear this callback. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
+      "Execute shell commands. host=node runs on the user's own computer through Easy Rider when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. Restarts will clear this callback. Use pty=true for TTY-required commands (terminal UIs, coding agents).",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
       const params = args as {
@@ -395,12 +394,18 @@ export function createExecTool(
         security?: unknown;
         ask?: unknown;
         node?: string;
+        shell?: string;
+        maxOutput?: number;
       };
 
       if (!params.command) {
         throw new Error("Provide a command to start.");
       }
-      assertNoVaultReferencesInEnv(params.env);
+      // Deferred rather than thrown here: an Easy Rider computer substitutes
+      // environment values itself, and which computer this is is not known
+      // until the host and node are resolved below. Every other host still
+      // refuses at the first opportunity, which is where `host` is settled.
+      const envVaultRefusal = describeVaultReferencesInEnv(params.env);
       const requestedHost = resolveRequestedExecOption({
         name: "host",
         value: params.host,
@@ -447,6 +452,13 @@ export function createExecTool(
 
       const maxOutput = DEFAULT_MAX_OUTPUT;
       const pendingMaxOutput = DEFAULT_PENDING_MAX_OUTPUT;
+      // A per-call ceiling, clamped to the hard cap the tool has always had.
+      // It reaches the node hosts only; a local run already streams into the
+      // registry under the same cap.
+      const requestedMaxOutput =
+        typeof params.maxOutput === "number" && Number.isFinite(params.maxOutput)
+          ? Math.max(1_000, Math.min(DEFAULT_MAX_OUTPUT, Math.floor(params.maxOutput)))
+          : DEFAULT_MAX_OUTPUT;
       const warnings: string[] = [];
       let execCommandOverride: string | undefined;
       const backgroundRequested = params.background === true;
@@ -514,6 +526,10 @@ export function createExecTool(
           warnedNoSandboxRuntime = true;
           logWarn(`exec: ${routing.warning}`);
         }
+      }
+
+      if (envVaultRefusal && host !== "node") {
+        throw new Error(envVaultRefusal);
       }
 
       const configuredSecurity = defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");
@@ -680,16 +696,27 @@ export function createExecTool(
       if (host === "node") {
         if (isolatedConnectionRequested) {
           throw new Error(
-            "Connected tool use is local-only; remote node and SSH commands need a separately trusted runtime.",
+            "Connected tool use is local-only; remote node and SSH commands need a separately trusted runtime." +
+              (vaultCommandRefs.length > 0
+                ? " The easy-vault launcher does not exist on a paired computer: on an Easy Rider computer, drop the easy-vault wrapper and write vault:{id} directly in the command instead."
+                : ""),
           );
         }
         return executeNodeHostCommand({
           command: params.command,
           workdir,
+          requestedWorkdir: params.workdir?.trim() || undefined,
+          vaultWorkspaceRoot: path.resolve(trustedWorkspaceRoot ?? workdir),
           env,
           requestedEnv: params.env,
+          requestedShell: params.shell?.trim() || undefined,
           requestedNode: params.node?.trim(),
           boundNode: defaults?.node?.trim(),
+          maxOutputBytes: requestedMaxOutput,
+          startRequested: backgroundRequested || yieldRequested,
+          notifyOnExit: allowCompletionCallback,
+          scopeKey: defaults?.scopeKey,
+          envVaultRefusal,
           sessionKey: defaults?.sessionKey,
           turnSourceChannel: defaults?.messageProvider,
           turnSourceTo: defaults?.currentChannelId,

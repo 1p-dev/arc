@@ -1110,6 +1110,8 @@ export const nodeHandlers: GatewayRequestHandlers = {
         refreshHealthSnapshot: context.refreshHealthSnapshot,
         loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         logGateway: { warn: context.logGateway.warn },
+        updateNodeCaps: (id: string, update: (caps: string[]) => string[]) =>
+          context.nodeRegistry.updateCaps(id, update),
       };
       await handleNodeEvent(nodeContext, nodeId, {
         event: p.event,

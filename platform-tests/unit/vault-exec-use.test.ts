@@ -3,6 +3,7 @@ import { VaultAccessDeniedError } from "../../runtime/src/vault/service.js";
 import {
   prepareVaultExecConnection,
   prepareVaultExecImport,
+  prepareVaultExecReferenceSecrets,
   prepareVaultExecReferenceUse,
   prepareVaultExecUse,
   releaseVaultExecUse,
@@ -366,5 +367,139 @@ describe("trusted vault exec bridge", () => {
       ),
     ).rejects.toThrow(/ask Main to search all projects/i);
     expect(service.requestUse).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The grant gate the launcher path and the Easy Rider path share.
+ *
+ * `prepareVaultExecReferenceUse` above and `prepareVaultExecReferenceSecrets`
+ * below ask the same question of the service -- is every referenced item
+ * granted to this caller for use -- through one extracted helper, so these
+ * cases exist to prove the launcher path did not change when the second caller
+ * arrived, and that the second caller stops in exactly the same places.
+ */
+describe("command reference gate, shared by both exec paths", () => {
+  const commandBinding = {
+    ...binding,
+    id: "command-binding-1",
+    consumer: "exec",
+    purpose: "run agent-authored commands with vault references",
+    policy: { protocol: "command" as const },
+  };
+
+  function grantedService(material = Buffer.from("s3cret-value", "utf8")) {
+    return {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: true,
+        item: { id: "item-1", title: "Example password", kind: "password", tags: [], aliases: [] },
+      })),
+      requestUse: vi.fn(async () => ({ status: "already-granted", binding: commandBinding })),
+      openUseSession: vi.fn(async () => ({
+        capability: "opaque-command-capability", // secret-scan-ok: synthetic authority
+        binding: commandBinding,
+        session: { id: "command-session-1", itemId: "item-1" },
+      })),
+      authorizeUseSession: vi.fn(async () => ({
+        binding: commandBinding,
+        session: { id: "command-session-1", itemId: "item-1" },
+        material,
+      })),
+      releaseUseSession: vi.fn(() => true),
+    };
+  }
+
+  const referenceInput = {
+    itemIds: ["item-1"],
+    command: "easy-vault tool --password vault:{item-1}",
+    agentId: "worker-a",
+    mainAgentId: "main",
+    sessionKey: "agent:worker-a:test:vault-command",
+    workspaceRoot: "/workspace/worker-a",
+    workdir: "/workspace/worker-a",
+    runtimeIdentity: "uid:22001",
+  };
+
+  const secretsInput = {
+    itemIds: ["item-1"],
+    agentId: "worker-a",
+    sessionKey: "agent:worker-a:test:vault-command",
+    workspaceRoot: "/workspace/worker-a",
+    runtimeIdentity: "rider-node:rider-1",
+  };
+
+  it("keeps the launcher path's guard on an empty or oversized reference list", async () => {
+    const service = grantedService();
+    const deps = { getService: async () => service as any, broker: { register: vi.fn(), revoke: vi.fn() } as any };
+
+    await expect(prepareVaultExecReferenceUse({ ...referenceInput, itemIds: [] }, deps)).rejects.toThrow(
+      "easy-vault command references are invalid",
+    );
+    await expect(
+      prepareVaultExecReferenceUse(
+        { ...referenceInput, itemIds: Array.from({ length: 33 }, (_, index) => `item-${index}`) },
+        deps,
+      ),
+    ).rejects.toThrow("easy-vault command references are invalid");
+    expect(service.checkItemAccess).not.toHaveBeenCalled();
+  });
+
+  it("resolves values for a paired computer through the same binding, and never through the broker", async () => {
+    const service = grantedService();
+    const broker = { register: vi.fn(), revoke: vi.fn() };
+
+    const prepared = await prepareVaultExecReferenceSecrets(secretsInput, {
+      getService: async () => service as any,
+      broker: broker as any,
+    });
+
+    expect(service.requestUse).toHaveBeenCalledWith(
+      expect.objectContaining({ consumer: "exec", principalId: "worker-a" }),
+      { itemId: "item-1", policy: { protocol: "command" } },
+    );
+    expect(service.openUseSession).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeIdentity: "rider-node:rider-1" }),
+      { bindingId: "command-binding-1" },
+    );
+    expect(service.authorizeUseSession).toHaveBeenCalledOnce();
+    // The launcher path registers the session with the broker so `easy-vault`
+    // can fetch material inside the child. There is no launcher here.
+    expect(broker.register).not.toHaveBeenCalled();
+    expect(prepared.sessionIds).toEqual(["command-session-1"]);
+    expect(prepared.values.get("item-1")).toBe("s3cret-value");
+  });
+
+  it("stops with the same durable-access guidance on the paired-computer path", async () => {
+    const service = {
+      checkItemAccess: vi.fn(async () => ({
+        allowed: false,
+        item: { id: "item-1", title: "Example password", kind: "password", tags: [], aliases: [] },
+      })),
+      requestUse: vi.fn(),
+      openUseSession: vi.fn(),
+      authorizeUseSession: vi.fn(),
+      releaseUseSession: vi.fn(),
+    };
+
+    await expect(
+      prepareVaultExecReferenceSecrets(secretsInput, {
+        getService: async () => service as any,
+        broker: { register: vi.fn(), revoke: vi.fn() } as any,
+      }),
+    ).rejects.toThrow(/request durable access with oc_vault/i);
+    expect(service.openUseSession).not.toHaveBeenCalled();
+  });
+
+  it("refuses material that is not text rather than sending a mangled credential", async () => {
+    const service = grantedService(Buffer.from([0xff, 0xfe, 0x00]));
+
+    await expect(
+      prepareVaultExecReferenceSecrets(secretsInput, {
+        getService: async () => service as any,
+        broker: { register: vi.fn(), revoke: vi.fn() } as any,
+      }),
+    ).rejects.toThrow(/is not text/);
+    // The session it had already opened is closed on the way out.
+    expect(service.releaseUseSession).toHaveBeenCalledWith(expect.anything(), "command-session-1");
   });
 });

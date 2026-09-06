@@ -1,0 +1,107 @@
+// Which computer an unqualified `exec host=node` runs on. The rule this covers
+// replaced a silent first-in-list pick: a command that runs on the wrong
+// person's machine cannot be undone by a later message, so an ambiguous choice
+// has to be an error that names the candidates.
+
+import { describe, expect, it } from "vitest";
+import type { NodeListNode } from "../shared/node-list-types.js";
+import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
+
+function node(overrides: Partial<NodeListNode> & { nodeId: string }): NodeListNode {
+  return { connected: true, ...overrides };
+}
+
+const rider = node({
+  nodeId: "rider-1",
+  displayName: "Frank's PC",
+  platform: "windows",
+  commands: ["shell.run", "shell.close"],
+  caps: ["vault.substitute"],
+});
+const secondRider = node({
+  nodeId: "rider-2",
+  displayName: "Frank's Mac",
+  platform: "macos",
+  commands: ["shell.run", "shell.close"],
+});
+const headless = node({ nodeId: "mac-host", displayName: "Studio", commands: ["system.run", "system.which"] });
+const phone = node({ nodeId: "ios-1", displayName: "Phone", commands: ["camera.list"] });
+
+describe("selectExecNode", () => {
+  it("picks the only Easy Rider computer when no node is named", () => {
+    const selection = selectExecNode({ nodes: [rider, phone] });
+    expect(selection).toEqual({ ok: true, node: rider });
+  });
+
+  it("prefers an Easy Rider computer over a headless node host", () => {
+    const selection = selectExecNode({ nodes: [headless, rider] });
+    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+  });
+
+  it("refuses rather than choosing between two attached computers", () => {
+    const selection = selectExecNode({ nodes: [rider, secondRider] });
+    expect(selection.ok).toBe(false);
+    if (selection.ok) {
+      return;
+    }
+    expect(selection.message).toContain("Frank's PC (rider-1)");
+    expect(selection.message).toContain("Frank's Mac (rider-2)");
+    expect(selection.message).toContain("nothing was run");
+  });
+
+  it("refuses rather than choosing between two node hosts", () => {
+    const other = node({ nodeId: "linux-host", commands: ["system.run"] });
+    const selection = selectExecNode({ nodes: [headless, other] });
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain("linux-host");
+  });
+
+  it("falls back to the only node host when no computer is attached", () => {
+    expect(selectExecNode({ nodes: [headless, phone] })).toEqual({ ok: true, node: headless });
+  });
+
+  it("says so when no paired node can run commands at all", () => {
+    const selection = selectExecNode({ nodes: [phone] });
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain("no attached node can run commands");
+  });
+
+  it("resolves a named node by id or display name", () => {
+    expect(selectExecNode({ nodes: [rider, secondRider], query: "rider-2" }).ok).toBe(true);
+    expect(selectExecNode({ nodes: [rider, secondRider], query: "frank's mac" }).ok).toBe(true);
+  });
+
+  it("names the known nodes when the query matches none", () => {
+    const selection = selectExecNode({ nodes: [rider], query: "laptop" });
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain("Frank's PC (rider-1)");
+  });
+
+  it("passes over a computer that has said it is not in Full access", () => {
+    const observing = { ...secondRider, caps: ["rider.mode:observe"] };
+    const working = { ...rider, caps: ["vault.substitute", "rider.mode:full-access"] };
+    const selection = selectExecNode({ nodes: [observing, working] });
+    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+  });
+
+  it("names the modes when every attached computer is unusable", () => {
+    const observing = { ...rider, caps: ["rider.mode:observe"] };
+    const controlling = { ...secondRider, caps: ["rider.mode:control"] };
+    const selection = selectExecNode({ nodes: [observing, controlling] });
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain("in Observe");
+    expect(!selection.ok && selection.message).toContain("in Control");
+  });
+
+  it("still treats a computer that reports no mode as a candidate", () => {
+    const selection = selectExecNode({ nodes: [rider, { ...secondRider, caps: ["rider.mode:off"] }] });
+    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+  });
+
+  it("recognises a Rider node only by the command it declares", () => {
+    expect(isRiderShellNode(rider)).toBe(true);
+    expect(isRiderShellNode(headless)).toBe(false);
+    expect(isRiderShellNode(node({ nodeId: "x" }))).toBe(false);
+    expect(isRiderShellNode(undefined)).toBe(false);
+  });
+});

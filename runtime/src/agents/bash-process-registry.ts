@@ -25,6 +25,16 @@ export type SessionStdin = {
   destroyed?: boolean;
 };
 
+/**
+ * How a run with no local process is stopped.
+ *
+ * A command on a paired computer has no pid here and no supervisor record, so
+ * `process kill` would have nothing to do. The owner of such a run supplies
+ * this, and says in the message what stopping it actually did -- Easy Rider
+ * ends the whole shell session, which is more than killing one process.
+ */
+export type RemoteSessionKill = () => Promise<{ ok: boolean; message?: string }>;
+
 export interface ProcessSession {
   id: string;
   command: string;
@@ -52,6 +62,7 @@ export interface ProcessSession {
   exited: boolean;
   truncated: boolean;
   backgrounded: boolean;
+  remoteKill?: RemoteSessionKill;
 }
 
 export interface FinishedSession {
@@ -187,6 +198,8 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
     }
     delete session.stdin;
   }
+
+  delete session.remoteKill;
 
   if (!session.backgrounded) {
     return;

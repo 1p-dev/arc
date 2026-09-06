@@ -8,10 +8,12 @@ import { loadConfig } from "../config/config.js";
 import { CURRENT_EASY_SESSION_VERSION, updateSessionStore } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
+import { parseRiderMode, withRiderModeCap } from "../infra/rider-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
@@ -551,6 +553,46 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         return;
       }
       ctx.nodeUnsubscribe(nodeId, sessionKey);
+      return;
+    }
+    case "rider.mode.changed": {
+      // The mode rides in `caps`, so a change while the node stays connected
+      // has to be written back into the live registry entry or `node.list` and
+      // the exec tool keep answering with the mode the computer had when it
+      // connected. The local gate on the computer is still the boundary; this
+      // only keeps what we tell the agent true.
+      const obj = parsePayloadObject(evt.payloadJSON);
+      const mode = parseRiderMode(obj?.mode);
+      if (!mode) {
+        return;
+      }
+      ctx.updateNodeCaps?.(nodeId, (caps) => withRiderModeCap(caps, mode));
+      const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
+      ctx.logGateway.warn(
+        `node ${nodeId} Easy Rider mode is now ${mode}` +
+          (typeof obj?.previousMode === "string" ? ` (was ${obj.previousMode})` : "") +
+          (closed ? `; ${closed} shell session(s) closed` : ""),
+      );
+      return;
+    }
+    case "shell.output":
+    case "shell.exit": {
+      // Easy Rider streams a backgrounded shell run here. The exec tool owns
+      // the run and its process-registry session; this case only routes, so a
+      // chunk for a run nobody is holding is dropped rather than logged, which
+      // is what a run whose gateway turn has already ended looks like.
+      const obj = parsePayloadObject(evt.payloadJSON);
+      const runId = typeof obj?.runId === "string" ? obj.runId.trim() : "";
+      if (!obj || !runId) {
+        return;
+      }
+      if (evt.event === "shell.exit") {
+        deliverNodeShellExit(runId, obj);
+        return;
+      }
+      const stream = obj.stream === "stderr" ? "stderr" : "stdout";
+      const chunk = typeof obj.chunk === "string" ? obj.chunk : "";
+      deliverNodeShellOutput(runId, stream, chunk);
       return;
     }
     case "exec.started":

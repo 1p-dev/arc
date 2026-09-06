@@ -51,6 +51,8 @@ export type ExecToolDetails =
       durationMs: number;
       aggregated: string;
       cwd?: string;
+      /** Set when the run is also a process-registry session the agent can page. */
+      sessionId?: string;
       /** Name of the session's project workspace when `cwd` is inside it (#615). */
       workspace?: string;
     }

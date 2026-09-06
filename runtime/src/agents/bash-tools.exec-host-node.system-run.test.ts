@@ -1,0 +1,183 @@
+// The headless node host is untouched by the Easy Rider work.
+//
+// A node that declares `system.run` and not `shell.run` still goes through
+// `system.run.prepare` and then `system.run` with an argv, and never sends the
+// new shell fields. This is the pin for that promise (gateway item 1 of
+// planning/easy-rider/FULL-ACCESS.md: "The headless node host path is
+// unchanged"), because the two paths now start from the same call.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  callGatewayTool: vi.fn(),
+  listNodes: vi.fn(),
+}));
+
+vi.mock("./tools/gateway.js", () => ({
+  callGatewayTool: mocks.callGatewayTool,
+  readGatewayCallOptions: vi.fn(() => ({})),
+}));
+
+vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tools/nodes-utils.js")>()),
+  listNodes: mocks.listNodes,
+}));
+
+import { resetProcessRegistryForTests } from "./bash-process-registry.js";
+import { createExecTool } from "./bash-tools.exec.js";
+import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
+
+const HEADLESS = {
+  nodeId: "mac-host",
+  displayName: "Studio",
+  platform: "macos",
+  connected: true,
+  commands: ["system.run.prepare", "system.run", "system.which"],
+};
+
+function params(overrides: Record<string, unknown> = {}) {
+  return {
+    command: "echo ok",
+    workdir: "/workspace/main",
+    vaultWorkspaceRoot: "/workspace/main",
+    env: {},
+    maxOutputBytes: 200_000,
+    startRequested: false,
+    notifyOnExit: false,
+    security: "full" as const,
+    ask: "off" as const,
+    defaultTimeoutSec: 60,
+    approvalRunningNoticeMs: 10_000,
+    warnings: [] as string[],
+    agentId: "main",
+    sessionKey: "agent:main:aa:chat-1",
+    ...overrides,
+  } as Parameters<typeof executeNodeHostCommand>[0];
+}
+
+beforeEach(() => {
+  mocks.callGatewayTool.mockReset();
+  mocks.listNodes.mockReset();
+  resetProcessRegistryForTests();
+});
+
+describe("host=node against a headless node host", () => {
+  it("still prepares an argv and runs it through system.run", async () => {
+    mocks.listNodes.mockResolvedValue([HEADLESS]);
+    mocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+      const invoke = args as { command: string };
+      if (invoke.command === "system.run.prepare") {
+        return {
+          payload: {
+            plan: {
+              argv: ["/bin/sh", "-lc", "echo ok"],
+              commandText: "echo ok",
+              cwd: "/workspace/main",
+              agentId: "main",
+              sessionKey: "agent:main:aa:chat-1",
+            },
+          },
+        };
+      }
+      return { payload: { success: true, exitCode: 0, stdout: "ok\n", stderr: "" } };
+    });
+
+    const result = await executeNodeHostCommand(params());
+    const commands = mocks.callGatewayTool.mock.calls.map((call) => (call[2] as { command: string }).command);
+    expect(commands).toEqual(["system.run.prepare", "system.run"]);
+    const run = mocks.callGatewayTool.mock.calls.at(-1)?.[2] as { params: Record<string, unknown> };
+    expect(run.params.command).toEqual(["/bin/sh", "-lc", "echo ok"]);
+    expect(run.params.shellSessionKey).toBeUndefined();
+    expect(run.params.secrets).toBeUndefined();
+    expect(run.params.mode).toBeUndefined();
+    expect(result.content[0].type === "text" && result.content[0].text).toBe("ok\n");
+  });
+
+  it("refuses a Vault reference in env, which only an Easy Rider computer may take", async () => {
+    mocks.listNodes.mockResolvedValue([HEADLESS]);
+    await expect(
+      executeNodeHostCommand(
+        params({
+          requestedEnv: { TOKEN: "vault:{k1}" },
+          envVaultRefusal: "exec denied: the env parameter does not resolve Vault references, so 'TOKEN' would...",
+        }),
+      ),
+    ).rejects.toThrow(/does not resolve Vault references/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses to guess when two node hosts could run the command", async () => {
+    mocks.listNodes.mockResolvedValue([HEADLESS, { ...HEADLESS, nodeId: "linux-host", displayName: "Box" }]);
+    await expect(executeNodeHostCommand(params())).rejects.toThrow(/Pass node with one of/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+});
+
+describe("host=node against an Easy Rider computer", () => {
+  it("takes the shell path instead, with no prepare step", async () => {
+    mocks.listNodes.mockResolvedValue([
+      {
+        nodeId: "rider-1",
+        displayName: "Frank's PC",
+        platform: "windows",
+        connected: true,
+        commands: ["shell.run", "shell.close"],
+        caps: ["vault.substitute"],
+      },
+    ]);
+    mocks.callGatewayTool.mockResolvedValue({
+      payload: {
+        ok: true,
+        exitCode: 0,
+        timedOut: false,
+        stdout: "ok\n",
+        stderr: "",
+        truncated: { stdout: false, stderr: false },
+        totalBytes: { stdout: 3 },
+        computer: { name: "Frank's PC", platform: "windows" },
+        shell: { name: "pwsh" },
+        session: { state: "new", idleTimeoutMs: 1_800_000 },
+        substitutedRefs: [],
+      },
+    });
+    const result = await executeNodeHostCommand(params());
+    const commands = mocks.callGatewayTool.mock.calls.map((call) => (call[2] as { command: string }).command);
+    expect(commands).toEqual(["shell.run"]);
+    expect(result.content[0].type === "text" && result.content[0].text).toContain("computer: Frank's PC");
+  });
+});
+
+describe("a Vault reference in env, through the exec tool", () => {
+  // The guard that owns this message (#422) used to run before the host was
+  // known. It now runs after, so that an Easy Rider computer -- the one host
+  // that substitutes environment values itself -- can take a reference. Every
+  // other host, node hosts included, must still get the same refusal, word for
+  // word, and must never dispatch.
+  const EXPECTED =
+    "exec denied: the env parameter does not resolve Vault references, so 'TOKEN' would reach the command as literal text. " +
+    "Pass it through the command instead: easy-vault env TOKEN=vault:{11111111-2222-3333-4444-555555555555} -- <command>.";
+
+  it("refuses verbatim for a headless node host", async () => {
+    mocks.listNodes.mockResolvedValue([HEADLESS]);
+    const tool = createExecTool({ host: "node", security: "full", ask: "off", agentId: "main" });
+
+    await expect(
+      tool.execute("call-node-env-vault", {
+        command: "echo ok",
+        env: { TOKEN: "vault:{11111111-2222-3333-4444-555555555555}" },
+      }),
+    ).rejects.toThrow(EXPECTED);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses verbatim for the gateway host, unchanged", async () => {
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
+
+    await expect(
+      tool.execute("call-gateway-env-vault", {
+        command: "echo ok",
+        env: { TOKEN: "vault:{11111111-2222-3333-4444-555555555555}" },
+      }),
+    ).rejects.toThrow(EXPECTED);
+  });
+});

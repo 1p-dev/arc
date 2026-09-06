@@ -6,6 +6,7 @@ const runtimeMocks = vi.hoisted(() => ({
   prepareAgentExecVaultConnection: vi.fn(),
   prepareAgentExecVaultImport: vi.fn(),
   prepareAgentExecVaultReferenceUse: vi.fn(),
+  prepareAgentExecVaultReferenceSecrets: vi.fn(),
   prepareAgentExecVaultUse: vi.fn(),
   releaseAgentExecVaultUse: vi.fn(),
   prepareConnectionUse: vi.fn(),
@@ -28,6 +29,11 @@ vi.mock("../infra/exec-runtime.js", () => ({
 vi.mock("../vault/agent-exec-use.js", async (importOriginal) => ({
   findVaultReferenceOccurrences: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
     .findVaultReferenceOccurrences,
+  // The Easy Rider exec path reads the literal reference tokens, and refuses
+  // before it would ever resolve one, so both come from the real module.
+  findVaultReferenceTokens: (await importOriginal<typeof import("../vault/agent-exec-use.js")>())
+    .findVaultReferenceTokens,
+  prepareAgentExecVaultReferenceSecrets: runtimeMocks.prepareAgentExecVaultReferenceSecrets,
   findVaultCommandRefs: runtimeMocks.findVaultCommandRefs,
   prepareAgentExecVaultConnection: runtimeMocks.prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport: runtimeMocks.prepareAgentExecVaultImport,

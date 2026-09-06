@@ -18,19 +18,32 @@ import {
   buildExecApprovalTurnSourceContext,
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
+import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
+import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 import { DEFAULT_NOTIFY_TAIL_CHARS, createApprovalSlug, normalizeNotifyOutput } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
-import { listNodes, resolveNodeIdFromList } from "./tools/nodes-utils.js";
+import { listNodes } from "./tools/nodes-utils.js";
 
 export type ExecuteNodeHostCommandParams = {
   command: string;
   workdir: string;
+  /** The workdir the model asked for, if any; the gateway default is not one. */
+  requestedWorkdir?: string;
+  /** The gateway-side workspace a Vault grant check is scoped to. */
+  vaultWorkspaceRoot: string;
   env: Record<string, string>;
   requestedEnv?: Record<string, string>;
+  requestedShell?: string;
   requestedNode?: string;
   boundNode?: string;
+  maxOutputBytes: number;
+  startRequested: boolean;
+  notifyOnExit: boolean;
+  scopeKey?: string;
+  /** Set when the env parameter carries a Vault reference; only a Rider node may. */
+  envVaultRefusal?: string | null;
   sessionKey?: string;
   turnSourceChannel?: string;
   turnSourceTo?: string;
@@ -67,19 +80,38 @@ export async function executeNodeHostCommand(
       "exec host=node requires a paired node (none available). This requires a companion app or node host.",
     );
   }
-  let nodeId: string;
-  try {
-    nodeId = resolveNodeIdFromList(nodes, nodeQuery, !nodeQuery);
-  } catch (err) {
-    if (!nodeQuery && String(err).includes("node required")) {
-      throw new Error(
-        "exec host=node requires a node id when multiple nodes are available (set tools.exec.node or exec.node).",
-        { cause: err },
-      );
-    }
-    throw err;
+  const selection = selectExecNode({ nodes, query: nodeQuery });
+  if (!selection.ok) {
+    throw new Error(selection.message);
   }
-  const nodeInfo = nodes.find((entry) => entry.nodeId === nodeId);
+  const nodeInfo = selection.node;
+  const nodeId = nodeInfo.nodeId;
+  if (isRiderShellNode(nodeInfo)) {
+    // An Easy Rider computer runs commands in a shell that lives across calls,
+    // so it takes its own path end to end; `system.run` below is untouched.
+    return await executeNodeShellCommand({
+      node: nodeInfo,
+      command: params.command,
+      requestedWorkdir: params.requestedWorkdir,
+      vaultWorkspaceRoot: params.vaultWorkspaceRoot,
+      env: params.requestedEnv,
+      requestedShell: params.requestedShell,
+      startRequested: params.startRequested,
+      timeoutSec: params.timeoutSec,
+      defaultTimeoutSec: params.defaultTimeoutSec,
+      maxOutputBytes: params.maxOutputBytes,
+      sessionKey: params.sessionKey,
+      scopeKey: params.scopeKey,
+      agentId: params.agentId,
+      notifyOnExit: params.notifyOnExit,
+      warnings: params.warnings,
+    });
+  }
+  if (params.envVaultRefusal) {
+    // Only a computer that substitutes values itself may take a reference in
+    // `env`; a node host would pass the placeholder through verbatim.
+    throw new Error(params.envVaultRefusal);
+  }
   const supportsSystemRun = Array.isArray(nodeInfo?.commands) ? nodeInfo?.commands?.includes("system.run") : false;
   if (!supportsSystemRun) {
     throw new Error("exec host=node requires a node that supports system.run (companion app or node host).");
