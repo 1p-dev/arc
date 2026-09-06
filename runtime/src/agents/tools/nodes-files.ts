@@ -28,7 +28,7 @@ import fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { RIDER_FILE_ACCESS, RIDER_VERBS_BY_MODE, type RiderFileAccess } from "../../infra/rider-contract.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
 import { riderRefusalDetails, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
 
@@ -87,9 +87,24 @@ export type RiderFsEntry = {
   modifiedAtMs?: number;
 };
 
+/**
+ * The granted folder a result came out of: the person's own label for it, and
+ * what they granted on it.
+ *
+ * The companion sends `{label, access}` on every `fs.*` success. It used to
+ * send the label as a bare string, and both are read, because the alternative
+ * to one branch here is a listing that quietly stops saying which grant it is
+ * inside -- the one fact that tells the model whether a write will be refused
+ * before it tries.
+ */
+export type RiderFsRoot = {
+  label: string;
+  access?: RiderFileAccess;
+};
+
 export type RiderFsListing = {
   path: string;
-  root?: string;
+  root?: RiderFsRoot;
   entries: RiderFsEntry[];
   truncated?: boolean;
 };
@@ -116,6 +131,33 @@ export type RiderFsWrite = {
 };
 
 const FS_KINDS: readonly RiderFsKind[] = ["file", "dir", "symlink"];
+
+/**
+ * The root a result or a refusal names, in either spelling.
+ *
+ * An unreadable access is dropped rather than guessed at: a folder called
+ * writable when it is not is how the model plans a write the computer will
+ * refuse, and the label alone is still worth saying.
+ */
+export function parseFsRoot(value: unknown): RiderFsRoot | undefined {
+  const bare = asString(value)?.trim();
+  if (bare) {
+    return { label: bare };
+  }
+  const obj = asRecord(value);
+  const label = asString(obj.label)?.trim();
+  if (!label) {
+    return undefined;
+  }
+  const wanted = asString(obj.access)?.trim().toLowerCase();
+  const access = RIDER_FILE_ACCESS.find((candidate) => candidate === wanted);
+  return { label, ...(access ? { access } : {}) };
+}
+
+/** `Documents (rw)` -- the folder as a clause a result line can carry. */
+export function describeFsRoot(root: RiderFsRoot): string {
+  return root.access ? `${root.label} (${root.access})` : root.label;
+}
 
 /**
  * An unknown kind is dropped rather than called a file: acting on a socket or a
@@ -149,7 +191,7 @@ export function parseFsListPayload(value: unknown): RiderFsListing {
       ...(modifiedAtMs === undefined ? {} : { modifiedAtMs }),
     });
   }
-  const root = asString(obj.root)?.trim();
+  const root = parseFsRoot(obj.root);
   const truncated = asBoolean(obj.truncated);
   return {
     path: listedPath,
@@ -233,7 +275,7 @@ function renderTable(headers: readonly string[], rows: readonly (readonly string
  * simply ended would have the model conclude a file it cannot see is not there.
  */
 export function describeFsListing(listing: RiderFsListing): string {
-  const where = listing.root ? `${listing.path} (in ${listing.root})` : listing.path;
+  const where = listing.root ? `${listing.path} (in ${describeFsRoot(listing.root)})` : listing.path;
   const count = listing.entries.length;
   const head = `${where}: ${formatCount(count)} ${count === 1 ? "entry" : "entries"}${
     listing.truncated ? ", and the computer stopped there; list a subfolder to see the rest" : ""
@@ -436,7 +478,10 @@ export function riderFilesPayloadFailure(
   // message beside them is prose, and reading it for a root is how a refusal
   // ends up saying `Projects is read-only is read-only`.
   const details = riderRefusalDetails(error);
-  const root = asString(details.root)?.trim();
+  // `details.root` is a label by the contract, read through the same reader as
+  // a result's root so a companion that sends the object form here is
+  // understood rather than answered with "that folder is read-only".
+  const root = parseFsRoot(details.root)?.label;
   const advertised = readRefusalRoots(details.roots);
   return riderFilesFailureText({
     code,

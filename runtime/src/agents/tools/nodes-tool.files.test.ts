@@ -115,6 +115,25 @@ describe("createNodesTool Easy Rider file actions", () => {
     ]);
   });
 
+  // The companion now sends the grant as `{label, access}` on every fs success.
+  // The bare label above is the older spelling, and both have to reach the same
+  // line: a listing that dropped the root stops saying which grant it is in.
+  it("says the grant and what was granted on it, when the root arrives as an object", async () => {
+    answerWith({
+      "fs.list": {
+        root: { label: "Documents", access: "rw" },
+        path: "<home>/Documents",
+        entries: [{ name: "invoices", kind: "dir" }],
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_list", path: "<home>/Documents" });
+
+    const text = result?.content?.[0];
+    expect(text && "text" in text ? text.text : "").toContain("<home>/Documents (in Documents (rw)): 1 entry.");
+  });
+
   it("stats one path and reads a short file straight into the result", async () => {
     answerWith({
       "fs.stat": { path: "<home>/Documents/notes.txt", kind: "file", size: 5, readOnly: true },

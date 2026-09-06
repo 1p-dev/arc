@@ -24,7 +24,9 @@ import {
   fsReadTempPath,
   fsWriteParams,
   parseFsListPayload,
+  describeFsRoot,
   parseFsReadPayload,
+  parseFsRoot,
   parseFsStatPayload,
   parseFsWritePayload,
   readRefusalRoots,
@@ -42,7 +44,7 @@ afterAll(() => {
 });
 
 const LISTING = {
-  root: "Documents",
+  root: { label: "Documents", access: "rw" },
   path: "<home>/Documents",
   entries: [
     { name: "march.pdf", kind: "file", size: 48_213, modifiedAtMs: 1_757_000_000_000 },
@@ -68,7 +70,7 @@ describe("the verbs", () => {
 describe("parseFsListPayload", () => {
   it("reads the entries and keeps what the computer did not send absent", () => {
     const listing = parseFsListPayload(LISTING);
-    expect(listing.root).toBe("Documents");
+    expect(listing.root).toEqual({ label: "Documents", access: "rw" });
     expect(listing.entries).toHaveLength(3);
     expect(listing.entries[1]).toEqual({ name: "invoices", kind: "dir" });
     expect(listing.truncated).toBeUndefined();
@@ -90,11 +92,33 @@ describe("parseFsListPayload", () => {
   });
 });
 
+describe("parseFsRoot", () => {
+  it("reads the grant the companion sends, label and access", () => {
+    expect(parseFsRoot({ label: "Documents", access: "rw" })).toEqual({ label: "Documents", access: "rw" });
+    expect(describeFsRoot({ label: "Documents", access: "rw" })).toBe("Documents (rw)");
+  });
+
+  // A companion older than the object form sends the label on its own, and a
+  // listing that dropped it would stop saying which grant it came out of.
+  it("still reads a bare label, and says it without inventing an access", () => {
+    expect(parseFsRoot("Projects")).toEqual({ label: "Projects" });
+    expect(describeFsRoot({ label: "Projects" })).toBe("Projects");
+  });
+
+  // Calling a folder writable when it is not is how the model plans a write the
+  // computer will refuse, so an access it cannot place is dropped, not guessed.
+  it("drops an access it cannot place and keeps the label", () => {
+    expect(parseFsRoot({ label: "Projects", access: "write" })).toEqual({ label: "Projects" });
+    expect(parseFsRoot({ access: "rw" })).toBeUndefined();
+    expect(parseFsRoot(undefined)).toBeUndefined();
+  });
+});
+
 describe("describeFsListing", () => {
   it("puts folders first, then names in order, with the sizes it was given", () => {
     expect(describeFsListing(parseFsListPayload(LISTING))).toBe(
       [
-        "<home>/Documents (in Documents): 3 entries.",
+        "<home>/Documents (in Documents (rw)): 3 entries.",
         "",
         "name       kind  size",
         "invoices   dir",
@@ -107,7 +131,7 @@ describe("describeFsListing", () => {
   it("says when the computer stopped early, so a missing file is not read as absent", () => {
     const text = describeFsListing(parseFsListPayload({ ...LISTING, truncated: true }));
     expect(text.split("\n")[0]).toBe(
-      "<home>/Documents (in Documents): 3 entries, and the computer stopped there; list a subfolder to see the rest.",
+      "<home>/Documents (in Documents (rw)): 3 entries, and the computer stopped there; list a subfolder to see the rest.",
     );
   });
 
@@ -346,6 +370,18 @@ describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
     expect(riderFilesMessageFailure("node.invoke failed: RIDER_FS_TOO_LARGE")).toContain(
       "read a smaller range with offset/maxBytes",
     );
+  });
+
+  // The refusal carries the label by the contract; the object form is read too,
+  // because one reader for "a root, however it arrives" is what stops this
+  // sentence falling back to "that folder" the day the shapes converge.
+  it("names the read-only folder whether details.root is a label or a grant", () => {
+    expect(
+      riderFilesPayloadFailure({
+        ok: false,
+        error: { code: "RIDER_FS_READ_ONLY", details: { root: { label: "Projects", access: "r" } } },
+      }),
+    ).toBe("Projects is read-only; ask the user to change the grant");
   });
 
   it("takes the root and the roots out of details, not out of the prose", () => {
