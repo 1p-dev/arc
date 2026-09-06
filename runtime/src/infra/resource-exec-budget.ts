@@ -100,6 +100,14 @@ export type ExecMemoryAdmission =
 
 export interface ExecMemoryAdmissionInput {
   cfg?: EasyConfig;
+  /**
+   * The effective memory ceiling to apply the (unchanged) fractions to: the
+   * cgroup limit wherever the node can honour it, and the smaller figure the
+   * node can actually give where it cannot. See `resource-memory-ceiling.ts`;
+   * callers get it from `resolveMemoryCeilingFor`. Passing the raw cgroup
+   * limit on a node that cannot honour it admits a command the node cannot
+   * hold, which is a pod eviction rather than a refusal.
+   */
   containerLimitBytes: number | null | undefined;
   containerWorkingSetBytes: number | null | undefined;
   activeReservedBytes: number;

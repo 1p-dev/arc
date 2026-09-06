@@ -26,6 +26,7 @@ import {
   reserveExecMemoryBudgetWithWait,
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
+import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
 import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
 import { logInfo, logWarn } from "../logger.js";
 import {
@@ -975,10 +976,17 @@ export function createExecTool(
           const cgroupReader = new CgroupReader();
           const admission = await reserveExecMemoryBudgetWithWait({
             readAdmissionInput: () => {
+              const cfg = loadConfig();
               const memory = cgroupReader.readMemory();
+              // The budget's fractions are unchanged; what moves is the
+              // ceiling they apply to. On a node that cannot honour the
+              // container limit, 40% of that limit is a command the node
+              // cannot hold -- which is how a tenant gets evicted while every
+              // number in here reads healthy.
+              const ceiling = memory ? resolveMemoryCeilingFor({ reader: cgroupReader, memory, cfg }) : null;
               return {
-                cfg: loadConfig(),
-                containerLimitBytes: memory?.limitBytes,
+                cfg,
+                containerLimitBytes: ceiling ? ceiling.ceilingBytes : memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
                 requestedMemoryMiB: memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
               };
