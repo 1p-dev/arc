@@ -54,16 +54,27 @@ export function NewChatPageSkeleton() {
       className="flex min-h-0 flex-1 flex-col md:justify-center"
     >
       <span className="sr-only">Loading new chat</span>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-none md:overflow-visible">
+      {/* Index renders this skeleton INSTEAD of ChatArtifactWorkspace, so every
+          bit of vertical chrome the settled tree puts above the greeting is
+          chrome this has to reserve. On a phone that is two things and nothing
+          else in the chain: the 1px top edge of the chat card
+          (ChatArtifactWorkspace's `bg-card border`) and the 16px the thread
+          viewport pads itself with (`px-[10px] py-4` in Thread). Without them
+          the whole block hands off 17px high and drops on settle. Desktop has
+          neither -- the wide pane carries no border and the centred viewport is
+          `p-0` -- so both are dropped at md. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-transparent pt-4 md:flex-none md:overflow-visible md:border-t-0 md:pt-0">
         <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
-          {/* The hero h1 alone: 1.85rem x 1.06 and 2.55rem x 1.02. The brand
-              swooshes beside the greeting are shorter than its line box, so the
-              text still sets the row. The quick-switch agent strip that led this
-              stack, and the tagline that added a gap and a line under the h1,
-              are parked (./parked). */}
+          {/* The hero h1 alone, reserved in the heading's own units rather than
+              rounded to whole pixels: 1.85rem x 1.06 and 2.55rem x 1.02, which
+              is 31.376px and 41.616px, not the 31 and 42 they were read as. The
+              brand swooshes beside the greeting are shorter than its line box,
+              so the text still sets the row. The quick-switch agent strip that
+              led this stack, and the tagline that added a gap and a line under
+              the h1, are parked (./parked). */}
           <div
             data-layout-reservation="hero-copy"
-            className="h-[31px] w-full sm:h-[42px]"
+            className="h-[calc(1.85rem*1.06)] w-full sm:h-[calc(2.55rem*1.02)]"
             aria-hidden="true"
           />
         </div>
