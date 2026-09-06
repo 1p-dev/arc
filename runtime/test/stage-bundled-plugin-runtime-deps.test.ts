@@ -323,7 +323,7 @@ describe("stageBundledPluginRuntimeDeps", () => {
       /failed to stage bundled runtime deps for discord: npm ERR! could not resolve discord/,
     );
 
-    expect(runner.calls.sort()).toEqual(["discord", "slack"]);
+    expect(runner.calls.toSorted()).toEqual(["discord", "slack"]);
   });
 
   it("does nothing when there is no dist to stage", async () => {

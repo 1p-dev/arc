@@ -69,7 +69,9 @@ function stubStream(): ReturnType<StreamFn> {
 function drive(wrap: (fn: StreamFn) => StreamFn, messages: readonly unknown[], times = 1): void {
   const wrapped = wrap((() => stubStream()) as StreamFn);
   for (let i = 0; i < times; i += 1) {
-    wrapped(
+    // The capture is written synchronously before the wrapped fn is called,
+    // so the stub's return value is nothing this driver waits on.
+    void wrapped(
       { id: "m", provider: "p" } as unknown as Parameters<StreamFn>[0],
       { messages } as unknown as Parameters<StreamFn>[1],
       undefined as unknown as Parameters<StreamFn>[2],

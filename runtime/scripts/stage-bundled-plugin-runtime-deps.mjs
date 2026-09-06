@@ -180,7 +180,7 @@ async function installPluginRuntimeDeps(pluginDir, pluginId, runInstall) {
 }
 
 async function runWithConcurrency(items, limit, worker) {
-  const results = new Array(items.length);
+  const results = Array.from({ length: items.length });
   let nextIndex = 0;
   const runners = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
     for (;;) {

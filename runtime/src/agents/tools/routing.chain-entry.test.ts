@@ -19,6 +19,19 @@ describe("normalizeChainEntries", () => {
   it("drops empties and keeps a bad token for the write boundary to refuse", () => {
     expect(normalizeChainEntries(["", null, `${A}[loud]`])).toEqual([`${A}[loud]`]);
   });
+
+  // A chain arrives as JSON from a tool call, so an entry can be any shape. The
+  // ones nobody wrote as text stay in the chain as a readable token: a shorter
+  // chain coming back would read as a write that had succeeded.
+  it("renders a non-string entry rather than dropping it", () => {
+    expect(normalizeChainEntries([{ model: A }, [A], 7, true, undefined, A])).toEqual([
+      '{"model":"easy-dev-fake/echo-32k"}',
+      '["easy-dev-fake/echo-32k"]',
+      "7",
+      "true",
+      A,
+    ]);
+  });
 });
 
 describe("chainEffortWarnings", () => {

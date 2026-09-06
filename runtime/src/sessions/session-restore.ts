@@ -209,7 +209,7 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   const storePath = input.storePath ?? sessionStorePathForAgent(agentId);
   const now = Date.now();
   const entry: SessionEntry = {
-    ...(input.runtime ?? {}),
+    ...input.runtime,
     sessionId,
     updatedAt: now,
   };
@@ -233,7 +233,7 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   const timestamp = new Date(now).toISOString();
   importChats([
     {
-      ...(input.catalogue ?? {}),
+      ...input.catalogue,
       sessionKey,
       sessionId,
       agentId,

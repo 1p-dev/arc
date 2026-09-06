@@ -402,7 +402,7 @@ describe("strict Anthropic endpoint: which models it serves", () => {
       messages: [{ role: "user", content: "hi" }],
     });
     expect(res.statusCode).toBe(200);
-    const sent = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+    const sent = JSON.parse(sentBody(calls[0])) as Record<string, unknown>;
     expect(sent.model).toBe("claude-sonnet-4-6");
     expect(sent.max_tokens).toBe(64);
     expect(res.getHeader("x-easy-proxy-unsupported")).toBe("model-id-rewritten");

@@ -151,12 +151,35 @@ function withTableLock<T>(fn: () => Promise<T>): Promise<T> {
  */
 export function normalizeChainEntries(models: unknown[]): string[] {
   return models
-    .map((m) => String(m ?? "").trim())
+    .map((m) => chainEntryText(m).trim())
     .filter(Boolean)
     .map((raw) => {
       const entry = splitTrailingThinkingLevel(raw);
       return entry.invalidThinking === undefined && entry.ref ? formatChainEntry(entry.ref, entry.thinking) : raw;
     });
+}
+
+/** One chain entry as text. Not every entry arrives as a string: a chain comes in as JSON from a tool call. */
+function chainEntryText(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  if (value === null || value === undefined) {
+    return "";
+  }
+  // Anything else is not an entry anyone wrote, and it is RENDERED rather than
+  // dropped: the write boundary refuses a token it cannot parse and names it,
+  // while a chain that quietly came back shorter reads as a write that worked.
+  // JSON.stringify is typed `string` and answers undefined for what it cannot
+  // render (a function, a symbol); a circular structure throws.
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 function parseModels(params: Record<string, unknown>): string[] | null {
