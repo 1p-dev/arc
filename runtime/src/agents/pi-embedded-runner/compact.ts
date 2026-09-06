@@ -138,6 +138,7 @@ import {
   buildEmbeddedSystemPrompt,
   createSystemPromptOverride,
 } from "./system-prompt.js";
+import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
 import { splitSdkTools } from "./tool-split.js";
 import type { EmbeddedPiCompactResult } from "./types.js";
 import { describeUnknownError, mapThinkingLevel } from "./utils.js";
@@ -1297,6 +1298,16 @@ export async function compactEmbeddedPiSessionDirect(
         sessionKey: params.sessionKey,
         runId,
       });
+      // A compaction reads the same history an ordinary run reads, and it is the
+      // one reader whose output outlives the messages it read: whatever the
+      // summariser believes about who said what is what the session believes
+      // afterwards. Without this the summariser saw every replayed teammate turn
+      // as unattributed user speech -- indistinguishable from the operator's --
+      // and wrote a summary that said so, permanently. Same rule as
+      // `run/attempt.ts`: gated on nothing, attribution from each message's own
+      // record, a payload with no incoming record returned unchanged. No
+      // fallback, no reading of the text to decide whose it is.
+      session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(session.agent.streamFunction);
       installToolResultErrorAlignment(session.agent);
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store the

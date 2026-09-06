@@ -119,12 +119,25 @@ export const buildEmbeddedSystemPromptMock = vi.fn(() => "");
 export const createSystemPromptOverrideMock = vi.fn((prompt: string) => () => prompt.trim());
 export const createTestHarnessContextWrapperMock = vi.fn((baseStreamFn: unknown) => baseStreamFn ?? vi.fn());
 
+/**
+ * The session `compact.ts` built, and the bare stream function it started from.
+ *
+ * A compaction's stream chain is assembled on the session, so the only way to
+ * read what `compact.ts` installed is to hold the session it installed onto and
+ * drive the chain it left behind.
+ */
+export const compactionSessionRef: {
+  session?: { agent: { streamFunction: (...args: never[]) => unknown } };
+  baseStreamFn?: Mock<(...args: never[]) => unknown>;
+} = {};
+
 async function createMockAgentSession() {
   const state = {
     messages: sessionMessages.map((message) =>
       typeof structuredClone === "function" ? structuredClone(message) : JSON.parse(JSON.stringify(message)),
     ),
   };
+  const baseStreamFn = vi.fn();
   const session = {
     sessionId: "session-1",
     get messages() {
@@ -135,7 +148,7 @@ async function createMockAgentSession() {
       replaceMessages: vi.fn((messages: unknown[]) => {
         state.messages = [...messages];
       }),
-      streamFunction: vi.fn(),
+      streamFunction: baseStreamFn,
       streamFn: vi.fn(),
     },
     compact: vi.fn(async () => {
@@ -145,11 +158,15 @@ async function createMockAgentSession() {
     abortCompaction: sessionAbortCompactionMock,
     dispose: vi.fn(),
   };
+  compactionSessionRef.session = session as unknown as NonNullable<typeof compactionSessionRef.session>;
+  compactionSessionRef.baseStreamFn = baseStreamFn as unknown as NonNullable<typeof compactionSessionRef.baseStreamFn>;
   return { session };
 }
 
 export function resetCompactHooksHarnessMocks(): void {
   delete sessionManagerRef.current;
+  delete compactionSessionRef.session;
+  delete compactionSessionRef.baseStreamFn;
   hookRunner.hasHooks.mockReset();
   hookRunner.hasHooks.mockReturnValue(false);
   hookRunner.runBeforePromptBuild.mockReset();

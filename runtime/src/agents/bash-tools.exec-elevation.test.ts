@@ -64,6 +64,27 @@ describe("resolveExecElevation -- the flip", () => {
     expect(refusal).not.toContain("tools.elevated.enabled");
   });
 
+  it("names every entry point that can actually produce it, and no others", () => {
+    // The list is a diagnosis, so it is exactly the set of callers that pass no
+    // `bashElevated` AND can reach exec. The run-path consumer census of
+    // 2026-09-06 found two the message had never named: the voice-call
+    // extension and the session-memory hook's slug generator, both of which run
+    // the embedded agent tool-capable with no elevation resolved.
+    // BEHAVIOUR: this refusal text changes.
+    const refusal = decide({ defaults: undefined, requested: true }).refusal ?? "";
+
+    expect(refusal).toContain("a scheduled run");
+    expect(refusal).toContain("a spawned subagent");
+    expect(refusal).toContain("an agent-RPC / CLI / HTTP turn");
+    expect(refusal).toContain("a voice call");
+    expect(refusal).toContain("the session-memory hook's slug generation");
+    // `extensions/llm-task` is on the same census list and is deliberately
+    // absent: it passes `disableTools: true`, so its run has no tools and can
+    // never reach exec. Naming a path the operator cannot have taken is a wrong
+    // lead, not a longer list.
+    expect(refusal).not.toContain("llm-task");
+  });
+
   it("still blames the config when the config is what refused", () => {
     // The control for the pin above: an operator who turned elevation off is
     // told exactly that, with the keys, as before.

@@ -15,13 +15,21 @@
  * The decision was never the config's alone. It reads `ExecToolDefaults.elevated`,
  * a per-run snapshot, and that field is OPTIONAL. The auto-reply path resolves
  * it (`get-reply-run.ts` builds `bashElevated` from `resolveElevatedPermissions`,
- * which is a pure function of the config, the agent and the sender). Other
- * entry points do not: `commands/agent.ts` -- the live agent-run handler for the
- * `agent` RPC, the CLI, HTTP ingress and the plugin SDK -- and
- * `cron/isolated-agent/run.ts` call the embedded runner with no `bashElevated`
- * at all. A run started that way reaches exec with the field undefined, which
- * `!elevatedDefaults?.enabled` cannot tell apart from "an operator turned
- * tools.elevated.enabled off".
+ * which is a pure function of the config, the agent and the sender), and the
+ * runners downstream of it carry what it built. Every other caller of
+ * `runEmbeddedPiAgent` passes no `bashElevated` at all, and the run-path
+ * consumer census of 2026-09-06 named them: `commands/agent.ts` -- the live
+ * agent-run handler for the `agent` RPC, the CLI, HTTP ingress and the plugin
+ * SDK -- `cron/isolated-agent/run.ts`, `hooks/llm-slug-generator.ts`, and the
+ * `voice-call` extension's `response-generator.ts`. A run started that way
+ * reaches exec with the field undefined, which `!elevatedDefaults?.enabled`
+ * cannot tell apart from "an operator turned tools.elevated.enabled off".
+ *
+ * `extensions/llm-task` is the one caller on that list that cannot produce this
+ * refusal: it passes `disableTools: true`, so its run has no tools at all and
+ * never reaches exec. It is left out of the message on purpose -- a refusal
+ * that names a path the operator cannot have taken is a wrong lead, not a
+ * longer list.
  *
  * So the answer flips with the entry point, and the message blames the config.
  * Two halves, and this module fixes the second: the decision is one pure
@@ -115,7 +123,7 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
       head,
       "Failing gates: unresolved (this run carried no elevation decision)",
       contextLine(inputs),
-      "This turn reached exec through a path that does not resolve elevation -- a scheduled run, a spawned subagent, or an agent-RPC / CLI / HTTP turn. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
+      "This turn reached exec through a path that does not resolve elevation -- a scheduled run, a spawned subagent, an agent-RPC / CLI / HTTP turn, a voice call, or the session-memory hook's slug generation. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
     ]
       .filter(Boolean)
       .join("\n");
