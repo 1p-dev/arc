@@ -4,6 +4,8 @@
 // nothing a companion sends can break the fragment apart.
 
 import { afterEach, describe, expect, it } from "vitest";
+import { NodeRegistry } from "../gateway/node-registry.js";
+import type { GatewayWsClient } from "../gateway/server/ws-types.js";
 import { readRiderFileGrantsFromCaps, readRiderToolsFromCaps } from "./rider-mode.js";
 import {
   buildRiderNodeContext,
@@ -207,5 +209,68 @@ describe("buildRiderNodeContext", () => {
 
     setRiderPromptNodeSource({ listConnected: () => nodes.toReversed() });
     expect(buildRiderNodeContext()).toBe(first);
+  });
+});
+
+/**
+ * A node connection reduced to what the registry reads. The socket is never
+ * written to here.
+ */
+function nodeClient(params: { connId: string; deviceId: string; caps: string[] }): GatewayWsClient {
+  return {
+    socket: { send: () => {} } as never,
+    connId: params.connId,
+    connect: {
+      role: "node",
+      device: { id: params.deviceId },
+      client: { id: "node-host", displayName: "host.example.com", platform: "windows" },
+      caps: params.caps,
+    } as never,
+  };
+}
+
+describe("the standing line's lifecycle over a real registry", () => {
+  // These drive the gateway's own NodeRegistry rather than a stub, because the
+  // defect this guards is the JOIN between the two: the line is only as fresh
+  // as `listConnected()`, and a registry that keeps a session it should have
+  // dropped -- or drops one it should have kept -- shows up here as a computer
+  // the model is still told it may act on.
+
+  it("drops the line when the node's session is unregistered, and brings it back with the new caps", () => {
+    const registry = new NodeRegistry();
+    setRiderPromptNodeSource(registry);
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com", caps: ["rider.mode:full-access"] }), {});
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Full access]");
+
+    expect(registry.unregister("conn-1")).toBe("host.example.com");
+    expect(buildRiderNodeContext()).toBe("");
+
+    // The mode a computer comes back in is the mode the line must show: a
+    // reconnect that dropped to Observe and still read "Full access" is the
+    // same lie as the disconnect that left the line standing.
+    registry.register(
+      nodeClient({ connId: "conn-2", deviceId: "host.example.com", caps: ["rider.mode:observe", "rider.shell:pwsh"] }),
+      {},
+    );
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Observe, pwsh]");
+  });
+
+  it("keeps the line when a superseded connection closes late", () => {
+    // The reconnect arrives on a new socket while the old one is half-open, so
+    // the old close lands AFTER the new hello. It used to delete the session
+    // the reconnect had just written, and the standing line then said nothing
+    // about a computer that was connected and answering (live probe,
+    // 2026-09-06; engram/inbox/2026-09-07-node-reconnect-race-and-rider-tool-names.md).
+    const registry = new NodeRegistry();
+    setRiderPromptNodeSource(registry);
+    registry.register(
+      nodeClient({ connId: "conn-old", deviceId: "host.example.com", caps: ["rider.mode:full-access"] }),
+      {},
+    );
+    registry.register(nodeClient({ connId: "conn-new", deviceId: "host.example.com", caps: ["rider.mode:control"] }), {});
+
+    expect(registry.unregister("conn-old")).toBeNull();
+
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Control]");
   });
 });

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../../gateway/protocol/client-info.js";
 import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
+import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { jsonResult, readStringParam } from "./common.js";
 import { callGatewayTool, type GatewayCallOptions } from "./gateway.js";
@@ -106,26 +107,14 @@ function isRiderCandidate(row: PairedDeviceRow, live: NodeListNode | undefined):
 /**
  * When was this computer last seen?
  *
- * Nothing records a disconnection, so this is assembled from the stamps that
- * do exist: each token's last use and the pairing date from `device.pair.list`,
- * plus the `connectedAtMs` a `node.list` row may still carry from the session
- * that has just ended. The most recent of them is the honest answer, and an
- * offline computer always has at least the pairing date.
+ * The pairing stamps are the floor, shared with the failure messages that name
+ * an offline computer (`shared/node-last-seen.ts`) so the two cannot drift.
+ * The gateway's own disconnect stamp is better where it has one, and rides on
+ * the `node.list` row: a machine that connected this morning and dropped ten
+ * minutes ago has no pairing stamp saying so.
  */
 function lastSeenMs(row: PairedDeviceRow, live: NodeListNode | undefined): number | undefined {
-  const stamps = asArray(row.tokens)
-    .map((token) => asFiniteNumber((token as { lastUsedAtMs?: unknown })?.lastUsedAtMs))
-    .filter((value): value is number => value !== undefined);
-  for (const stamp of [
-    asFiniteNumber(row.approvedAtMs),
-    asFiniteNumber(row.createdAtMs),
-    asFiniteNumber(live?.connectedAtMs),
-  ]) {
-    if (stamp !== undefined) {
-      stamps.push(stamp);
-    }
-  }
-  return stamps.length > 0 ? Math.max(...stamps) : undefined;
+  return maxStamp(pairedLastSeenMs(row, asFiniteNumber(live?.connectedAtMs)), live?.disconnectedAtMs, live?.lastSeenMs);
 }
 
 function isoOrUndefined(ms: number | undefined): string | undefined {

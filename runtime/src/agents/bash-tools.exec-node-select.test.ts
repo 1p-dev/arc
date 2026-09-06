@@ -105,3 +105,40 @@ describe("selectExecNode", () => {
     expect(isRiderShellNode(undefined)).toBe(false);
   });
 });
+
+describe("the refusal when the computer has just gone", () => {
+  // The standing prompt line is rebuilt per turn, so a chat that is mid-turn
+  // still reads a computer as attached for a moment after its socket closes.
+  // The refusal is the first place the truth can reach that turn, so it names
+  // the computer and when it went instead of leaving the agent to go and ask.
+
+  it("names the disconnected computer and when it went", () => {
+    const gone = node({
+      nodeId: "host.example.com",
+      displayName: "host.example.com",
+      connected: false,
+      commands: [],
+      disconnectedAtMs: Date.UTC(2026, 8, 7, 0, 31, 12),
+    });
+    const selection = selectExecNode({ nodes: [gone] });
+
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).toContain(
+      "host.example.com is paired but disconnected since 2026-09-07T00:31Z",
+    );
+    expect(!selection.ok && selection.message).toContain("Ask the user to open Easy Rider on it rather than retrying");
+  });
+
+  it("adds nothing when every paired computer is connected", () => {
+    const selection = selectExecNode({ nodes: [phone] });
+    expect(selection.ok).toBe(false);
+    expect(!selection.ok && selection.message).not.toContain("paired but disconnected");
+  });
+
+  it("still says a pairing is needed when there is no paired computer at all", () => {
+    const selection = selectExecNode({ nodes: [] });
+    expect(!selection.ok && selection.message).toBe(
+      "exec host=node requires a paired node (none available). This requires a companion app or node host.",
+    );
+  });
+});

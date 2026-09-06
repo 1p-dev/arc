@@ -18,9 +18,11 @@ import {
   resolveApnsAuthConfigFromEnv,
   resolveApnsRelayConfigFromEnv,
 } from "../../infra/push-apns.js";
+import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import { buildCanvasScopedHostUrl, CANVAS_CAPABILITY_TTL_MS, mintCanvasCapabilityToken } from "../canvas-capability.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
 import { sanitizeNodeInvokeParamsForForwarding } from "../node-invoke-sanitize.js";
+import { lastNodeDisconnectMs } from "../node-last-disconnect.js";
 import {
   type ConnectParams,
   ErrorCodes,
@@ -655,6 +657,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
               caps: [],
               commands: [],
               permissions: undefined,
+              lastSeenMs: pairedLastSeenMs(entry),
             },
           ]),
       );
@@ -684,6 +687,11 @@ export const nodeHandlers: GatewayRequestHandlers = {
           pathEnv: live?.pathEnv,
           permissions: live?.permissions ?? paired?.permissions,
           connectedAtMs: live?.connectedAtMs,
+          // A refusal that names an offline computer and says when it went is
+          // one the agent can pass straight to the user, so both stamps ride
+          // on the row rather than costing a second call to find out.
+          disconnectedAtMs: live ? undefined : lastNodeDisconnectMs(nodeId),
+          lastSeenMs: live ? undefined : maxStamp(paired?.lastSeenMs, lastNodeDisconnectMs(nodeId)),
           paired: Boolean(paired),
           connected: Boolean(live),
         };

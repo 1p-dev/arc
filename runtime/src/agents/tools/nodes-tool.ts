@@ -22,6 +22,7 @@ import {
 } from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
+import { describeOfflineNodes } from "../../shared/node-offline-note.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
@@ -1347,8 +1348,15 @@ export function createNodesTool(options?: {
               ? nodeInfo?.commands?.includes("system.run")
               : false;
             if (!supportsSystemRun) {
+              // A computer that has just disconnected looks exactly like one
+              // that never ran commands -- `node.list` falls back to the
+              // pairing row, which declares none -- and "does not support
+              // system.run" would send the agent off to reconfigure a machine
+              // whose only problem is that the app is closed. Say which it is.
+              const offline = describeOfflineNodes(nodeInfo ? [nodeInfo] : []);
               throw new Error(
-                "system.run requires a companion app or node host; the selected node does not support system.run.",
+                offline ||
+                  "system.run requires a companion app or node host; the selected node does not support system.run.",
               );
             }
             const commandRaw = params.command;

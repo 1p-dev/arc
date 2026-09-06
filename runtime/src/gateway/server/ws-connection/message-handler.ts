@@ -18,6 +18,8 @@ import {
   verifyDeviceToken,
 } from "../../../infra/device-pairing.js";
 import { updatePairedNodeMetadata } from "../../../infra/node-pairing.js";
+import { readRiderModeFromCaps } from "../../../infra/rider-mode.js";
+import { riderComputerName } from "../../../infra/rider-node-prompt.js";
 import { recordRemoteNodeInfo, refreshRemoteNodeBins } from "../../../infra/skills-remote.js";
 import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
@@ -60,6 +62,7 @@ import {
   validateConnectParams,
   validateRequestFrame,
 } from "../../protocol/index.js";
+import { announceRiderConnectionChange } from "../../rider-mode-entry.js";
 import { parseGatewayRole } from "../../role-policy.js";
 import {
   MAX_BUFFERED_BYTES,
@@ -1139,6 +1142,19 @@ export function attachGatewayWsMessageHandler(params: {
           const nodeSession = context.nodeRegistry.register(nextClient, {
             remoteIp: reportedClientIp,
           });
+          // A chat that was driving this computer a minute ago is told it is
+          // back, and in what mode, rather than waiting for its next prompt
+          // build to notice. Writes nothing when no session used it recently,
+          // and nothing at all for a node that declares no Easy Rider mode.
+          const riderMode = readRiderModeFromCaps(nodeSession.caps);
+          if (riderMode) {
+            announceRiderConnectionChange({
+              nodeId: nodeSession.nodeId,
+              connected: true,
+              mode: riderMode,
+              computer: riderComputerName(nodeSession),
+            });
+          }
           const instanceIdRaw = connectParams.client.instanceId;
           const instanceId = typeof instanceIdRaw === "string" ? instanceIdRaw.trim() : "";
           const nodeIdsForPairing = new Set<string>([nodeSession.nodeId]);

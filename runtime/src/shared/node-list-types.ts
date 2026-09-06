@@ -15,6 +15,18 @@ export type NodeListNode = {
   paired?: boolean;
   connected?: boolean;
   connectedAtMs?: number;
+  /**
+   * When this computer's connection last ended, when this gateway watched it
+   * happen (`gateway/node-last-disconnect.ts`). Absent on a connected row, and
+   * on an offline one this gateway has not seen drop since it started.
+   */
+  disconnectedAtMs?: number;
+  /**
+   * The most recent moment anything recorded this computer. Weaker than
+   * `disconnectedAtMs`: the pairing stamps behind it are written when a
+   * computer ARRIVES, so it is a floor and never a disconnect time.
+   */
+  lastSeenMs?: number;
 };
 
 export type PendingRequest = {

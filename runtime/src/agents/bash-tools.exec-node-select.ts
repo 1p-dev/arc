@@ -1,6 +1,7 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { RIDER_FULL_ACCESS, readRiderModeFromCaps, riderModeLabel } from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
+import { describeOfflineNodes } from "../shared/node-offline-note.js";
 
 /**
  * Which computer an `exec host=node` call runs on when the model named none.
@@ -108,6 +109,10 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
     return ambiguous("node hosts", execNodes);
   }
 
+  // The standing line can still be naming a computer that has just gone, so
+  // the refusal that contradicts it says which one and when, and says to tell
+  // the user rather than to try again. See shared/node-offline-note.ts.
+  const offline = describeOfflineNodes(params.nodes);
   return {
     ok: false,
     message:
@@ -116,7 +121,8 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
             .map(describe)
             .join(
               ", ",
-            )}. A computer must be connected and running Easy Rider in Full access, or be a node host that supports system.run.`
+            )}. A computer must be connected and running Easy Rider in Full access, or be a node host that supports system.run.` +
+          (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };
 }

@@ -129,6 +129,24 @@ export class NodeRegistry {
     return [...this.nodesById.values()];
   }
 
+  /**
+   * The session this CONNECTION owns, or undefined when it owns none.
+   *
+   * The same ownership test `unregister` applies, exposed so a caller can read
+   * a closing connection's facts -- the computer's name and the mode it was in
+   * -- BEFORE the entry is dropped. A superseded connection owns nothing, so
+   * this answers undefined for exactly the closes that must announce nothing
+   * about a computer which is still sitting there connected.
+   */
+  sessionForConnection(connId: string): NodeSession | undefined {
+    const nodeId = this.nodesByConn.get(connId);
+    if (!nodeId) {
+      return undefined;
+    }
+    const current = this.nodesById.get(nodeId);
+    return current && current.connId === connId ? current : undefined;
+  }
+
   get(nodeId: string): NodeSession | undefined {
     return this.nodesById.get(nodeId);
   }

@@ -114,3 +114,85 @@ export function announceRiderModeChange(params: {
 
   return { sessionKeys, text };
 }
+
+/**
+ * `Easy Rider on <computer> disconnected` / `... connected again, <Mode>`.
+ *
+ * The standing line is honest but late: it is rebuilt from the registry on the
+ * next prompt build, so a chat that is mid-turn, or whose next turn is minutes
+ * away, still reads a computer as attached after its socket has gone. That is
+ * how the agent comes to plan a desktop action against a machine that is no
+ * longer there and learn it only from the refusal. Same remedy as a mode
+ * change: tell the sessions that were driving the computer, once, and let the
+ * standing line catch up on its own.
+ */
+export function riderConnectionChangeText(params: { computer: string; mode?: RiderMode }): string {
+  return params.mode
+    ? `Easy Rider on ${params.computer} connected again, ${riderModeLabel(params.mode)}`
+    : `Easy Rider on ${params.computer} disconnected`;
+}
+
+/**
+ * Tell the recent sessions that a computer came or went.
+ *
+ * Shares the mode change's rollup key and `modelContextLimit: 1` on purpose:
+ * disconnected, connected again and switched to Observe are all answers to the
+ * same question, and only the latest of them is true. A session that watches a
+ * flaky companion drop and return six times shows the model one line.
+ *
+ * Only a computer that reports an Easy Rider mode gets an entry. A headless
+ * node host has no standing line to contradict, so its socket closing is not
+ * news to a conversation. On a disconnect the mode is the one the CLOSING
+ * session held -- the registry no longer has it by then -- which is why the
+ * caller passes it rather than this looking it up.
+ */
+export function announceRiderConnectionChange(params: {
+  nodeId: string;
+  connected: boolean;
+  mode?: RiderMode;
+  computer?: string;
+  withinMs?: number;
+  now?: number;
+}): RiderModeChangeAnnouncement | undefined {
+  // No mode, no entry, in both directions: on a connect it is the fact the
+  // line would carry, and on a disconnect it is the proof there was a line.
+  if (!params.mode) {
+    return undefined;
+  }
+  const now = params.now ?? Date.now();
+  const sessionKeys = listRecentNodeSessions({
+    nodeId: params.nodeId,
+    withinMs: params.withinMs ?? NODE_USE_RECENT_MS,
+    now,
+  });
+  if (sessionKeys.length === 0) {
+    return undefined;
+  }
+
+  const computer = params.computer?.trim() || riderComputerNameForNodeId(params.nodeId);
+  const text = riderConnectionChangeText({
+    computer,
+    ...(params.connected ? { mode: params.mode } : {}),
+  });
+  const idempotencyKey = `rider-conn:${params.nodeId}:${params.connected ? "up" : "down"}:${Math.floor(now / 1000)}`;
+
+  for (const sessionKey of sessionKeys) {
+    appendSystemEntry({
+      sessionKey,
+      type: "rider-mode-changed",
+      text,
+      rollupKey: riderModeRollupKey(params.nodeId),
+      modelContextLimit: 1,
+      idempotencyKey,
+      now,
+      data: {
+        nodeId: params.nodeId,
+        computer,
+        connection: params.connected ? "up" : "down",
+        mode: params.mode,
+      },
+    });
+  }
+
+  return { sessionKeys, text };
+}

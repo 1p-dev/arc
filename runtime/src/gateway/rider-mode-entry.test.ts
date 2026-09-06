@@ -44,7 +44,7 @@ import {
 } from "../infra/node-usage.js";
 import { riderModeLabel, withRiderModeCap } from "../infra/rider-mode.js";
 import { buildRiderNodeContext, setRiderPromptNodeSource, type RiderPromptNode } from "../infra/rider-node-prompt.js";
-import { announceRiderModeChange, riderModeRollupKey } from "./rider-mode-entry.js";
+import { announceRiderConnectionChange, announceRiderModeChange, riderModeRollupKey } from "./rider-mode-entry.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
 import { appendSystemEntry } from "./system-entry.js";
@@ -223,5 +223,105 @@ describe("rider.mode.changed node event", () => {
 
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
     expect(listRecentNodeSessions({ nodeId: NODE_ID })).toEqual(["agent:main:main"]);
+  });
+});
+
+describe("rider connect and disconnect entries", () => {
+  beforeEach(() => {
+    resetNodeUsageForTests();
+    setRiderPromptNodeSource(null);
+    appendSystemEntryMock.mockClear();
+  });
+
+  it("tells the recent session the computer went, once", () => {
+    // The standing line is rebuilt on the next prompt build, which for a chat
+    // that is mid-turn or idle is minutes away. Until then the model reads a
+    // computer it may act on that is not there any more.
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 60_000 });
+
+    const announced = announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: false,
+      mode: "full-access",
+      computer: "host.example.com",
+      now: NOW,
+    });
+
+    expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
+    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:recent",
+        type: "rider-mode-changed",
+        text: "Easy Rider on host.example.com disconnected",
+        rollupKey: riderModeRollupKey(NODE_ID),
+        modelContextLimit: 1,
+      }),
+    );
+  });
+
+  it("names the mode the computer came back in", () => {
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
+
+    const announced = announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: true,
+      mode: "full-access",
+      computer: "host.example.com",
+      now: NOW,
+    });
+
+    expect(announced?.text).toBe("Easy Rider on host.example.com connected again, Full access");
+  });
+
+  it("says nothing about a node that reports no Easy Rider mode", () => {
+    // A headless node host has no standing line to contradict, so its socket
+    // closing is not news to a conversation.
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
+
+    expect(announceRiderConnectionChange({ nodeId: NODE_ID, connected: false, now: NOW })).toBeUndefined();
+    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("says nothing when no session was using the computer", () => {
+    expect(
+      announceRiderConnectionChange({ nodeId: NODE_ID, connected: false, mode: "observe", now: NOW }),
+    ).toBeUndefined();
+    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("shares the mode change's key, so a flapping computer shows one line", () => {
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
+
+    announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: false,
+      mode: "full-access",
+      computer: "host.example.com",
+      now: NOW,
+    });
+    announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: true,
+      mode: "observe",
+      computer: "host.example.com",
+      now: NOW + 2_000,
+    });
+    announceRiderModeChange({
+      nodeId: NODE_ID,
+      mode: "control",
+      previousMode: "observe",
+      computer: "host.example.com",
+      now: NOW + 4_000,
+    });
+
+    const calls = appendSystemEntryMock.mock.calls.map(([call]) => call);
+    expect(calls.map((call) => call?.text)).toEqual([
+      "Easy Rider on host.example.com disconnected",
+      "Easy Rider on host.example.com connected again, Observe",
+      "Easy Rider on host.example.com switched to Control",
+    ]);
+    expect(new Set(calls.map((call) => call?.rollupKey))).toEqual(new Set([riderModeRollupKey(NODE_ID)]));
+    expect(new Set(calls.map((call) => call?.modelContextLimit))).toEqual(new Set([1]));
   });
 });

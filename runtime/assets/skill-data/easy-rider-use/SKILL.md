@@ -180,6 +180,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 | `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes` instead of the whole file. |
 | `Easy Rider on this computer does not have <tool> ticked` (`RIDER_TOOL_NOT_GRANTED`) | The mode is already right and that box on the checklist is not ticked. Ask them to tick it. Raising the mode is not the control that fixes this. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
+| `<computer> is paired but disconnected since <time>` | Tell the user which computer went and when, then stop: it comes back only when they open Easy Rider, so retrying or polling does nothing. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
 | `exec host=node has N attached computers to choose from` | Ask the person which computer they mean, then pass `node`. |
 | `... does not offer Vault substitution` | That companion is too old for inline references. Run it without the secret, or ask them to update Easy Rider. |

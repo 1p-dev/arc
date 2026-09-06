@@ -1,5 +1,9 @@
+import { readRiderModeFromCaps } from "../infra/rider-mode.js";
+import { riderComputerName } from "../infra/rider-node-prompt.js";
 import { removeRemoteNodeInfo } from "../infra/skills-remote.js";
+import { recordNodeDisconnect } from "./node-last-disconnect.js";
 import type { NodeRegistry } from "./node-registry.js";
+import { announceRiderConnectionChange } from "./rider-mode-entry.js";
 import { clearInstanceOverviewNodeWatcher } from "./server/instance-overview-events.js";
 
 /**
@@ -20,9 +24,24 @@ export function teardownNodeConnection(params: {
   nodeRegistry: NodeRegistry;
   nodeUnsubscribeAll: (nodeId: string) => void;
 }): string | null {
+  // Read the closing session BEFORE it is dropped: the disconnect entry names
+  // the computer and the mode it was in, and neither survives the unregister.
+  // A superseded connection owns no session, so this is undefined for exactly
+  // the closes that must change nothing.
+  const session = params.nodeRegistry.sessionForConnection(params.connId);
   const nodeId = params.nodeRegistry.unregister(params.connId);
   if (!nodeId) {
     return null;
+  }
+  recordNodeDisconnect(nodeId);
+  if (session) {
+    const mode = readRiderModeFromCaps(session.caps);
+    announceRiderConnectionChange({
+      nodeId,
+      connected: false,
+      computer: riderComputerName(session),
+      ...(mode ? { mode } : {}),
+    });
   }
   removeRemoteNodeInfo(nodeId);
   params.nodeUnsubscribeAll(nodeId);
