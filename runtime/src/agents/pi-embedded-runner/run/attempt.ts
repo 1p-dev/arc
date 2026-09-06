@@ -2941,11 +2941,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         allowedToolNames,
         transcriptPolicy,
       );
-      // One gate for both halves of attribution: the record pi's own copy of
-      // the run input is stamped with, and the annotator that reads it back at
-      // the provider boundary. A resumed turn, a system-entry turn and a
-      // tools-load continuation are not the delivery of this teammate message,
-      // so neither half runs for them (the F8 known limit, ruled 2026-09-04).
+      // The stamp is gated on this run being the delivery, because that is what
+      // it writes: the run's own record onto pi's copy of the run input. A
+      // resumed turn, a system-entry turn and a tools-load continuation are not
+      // the delivery of this teammate message.
       const runInputTeamChat =
         !params.resumeFailedTurn &&
         !params.inputSystemEntry &&
@@ -2957,10 +2956,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agent: activeSession.agent,
         teamChat: runInputTeamChat,
       });
-      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
-        activeSession.agent.streamFunction,
-        runInputTeamChat?.record,
-      );
+      // The annotator is gated on nothing. It attributes each payload message
+      // from that message's own record, so a teammate turn replayed inside an
+      // ordinary operator turn is attributed on that run too. Gating it on the
+      // run's record was the F8 known limit (ruled 2026-09-04, reversed by the
+      // 0.3.194 shakedown's N1): an idle-receiver delivery was marked on the run
+      // it arrived in and bare on every run after it, while the same session's
+      // mid-turn deliveries kept their markers -- those carry the marker in the
+      // steered envelope's own text, so they never needed the annotator to
+      // replay it. A payload with no incoming record is returned unchanged, so a
+      // session that has never had a teammate turn sends the bytes it always
+      // sent.
+      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(activeSession.agent.streamFunction);
       activeSession.agent.streamFunction = wrapStreamFnTrimToolCallNames(
         activeSession.agent.streamFunction,
         allowedToolNames,

@@ -121,7 +121,7 @@ function textOf(message: unknown): string {
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
-async function createHarness(name: string) {
+async function createHarness(name: string, existingSessionManager?: SessionManager) {
   const contexts: Parameters<StreamFn>[1][] = [];
   const streamFn = vi.fn<StreamFn>((_model, context) => {
     contexts.push(context);
@@ -137,7 +137,9 @@ async function createHarness(name: string) {
     noPromptTemplates: true,
     noThemes: true,
   });
-  const sessionManager = SessionManager.inMemory(name);
+  // A caller that passes one drives a SECOND run over the transcript the first
+  // run wrote, which is how a replayed message reaches the model.
+  const sessionManager = existingSessionManager ?? SessionManager.inMemory(name);
   const { session } = await createAgentSession({
     cwd: process.cwd(),
     modelRuntime: (await createTestModelRuntime(testModel)).runtime,
@@ -147,7 +149,7 @@ async function createHarness(name: string) {
     sessionManager,
     settingsManager,
   });
-  return { session, streamFn, contexts };
+  return { session, streamFn, contexts, sessionManager };
 }
 
 /** The tenant's shape: an inbound-context record carrying the sender envelope. */
@@ -175,7 +177,7 @@ describe("team-chat attribution against the real pi payload", () => {
     // with the run's record before pi takes it, and the annotator sits outside
     // the provider call and inside the tool-name wrappers.
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn, incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     await sendInboundContext(harness);
     const remove = installAgentReplyTimeContext({
       agent: session.agent,
@@ -211,6 +213,80 @@ describe("team-chat attribution against the real pi payload", () => {
     }
   });
 
+  /**
+   * Partial shakedown of 0.3.194, abnormality N1.
+   *
+   * A teammate turn delivered to an IDLE receiver was marked on both provider
+   * requests of the run it arrived in and on NO request of any later run, while
+   * the five mid-turn deliveries of the same session kept their markers
+   * throughout. The mid-turn ones are not attributed by the annotator at all:
+   * `formatMidTurnSteerText` writes the marker INTO the steered envelope, so it
+   * is replayed as text and needs nothing to re-apply it. The idle delivery has
+   * only the annotator, and the annotator was installed for the delivering run
+   * alone -- `run/attempt.ts` armed it from that run's own team-chat record, so
+   * an ordinary turn on the same session ran with no annotator and every
+   * teammate turn in its history reached the model as plain operator speech.
+   *
+   * Two real runs over ONE transcript: the delivery, then a plain turn.
+   */
+  it("keeps the marker on an idle delivery when a later plain run replays it", async () => {
+    // Run 1: the delivery. Both halves of attribution armed, as `run/attempt.ts`
+    // arms them for a run whose own input is the teammate's message.
+    const first = await createHarness("team-chat-idle-replay");
+    const sessionManager = first.sessionManager;
+    const unstamp = installIncomingTeamChatRunInputRecord({ agent: first.session.agent, teamChat: runContext });
+    first.session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(first.streamFn);
+    const removeFirst = installAgentReplyTimeContext({ agent: first.session.agent, now: () => minuteStart + 20_000 });
+    try {
+      await first.session.prompt(BODY);
+      const delivered = (first.contexts[0]?.messages ?? []) as AgentMessage[];
+      // The control: the delivering run does attribute it, so run 2 below is
+      // reading a session whose marker was there to keep.
+      expect(markerCount(delivered, MARKER)).toBe(1);
+    } finally {
+      removeFirst();
+      unstamp?.();
+      first.session.dispose();
+    }
+
+    // What the transcript holds between the runs: the record, and NOT the
+    // header. The marker is provider-copy-only
+    // (`engram/events/2026/08/01.md`), so replay has to re-apply it from the
+    // record rather than find it in the stored text.
+    const stored = sessionManager.buildSessionContext().messages;
+    const teammate = stored.find((message) => raw(message).teamChat !== undefined);
+    expect(raw(teammate).teamChat).toEqual({ ...incoming, runId: runContext.runId });
+    expect(textOf(teammate)).toBe(BODY);
+    expect(stored.map(textOf).join("\n")).not.toContain("not the operator]");
+
+    // Run 2: an ordinary operator turn on the same session. Nothing about this
+    // run is a team-chat delivery, so neither half of attribution is armed --
+    // which is exactly the shape N1 reported.
+    const second = await createHarness("team-chat-idle-replay", sessionManager);
+    second.session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(second.streamFn);
+    const removeSecond = installAgentReplyTimeContext({
+      agent: second.session.agent,
+      now: () => minuteStart + 90_000,
+    });
+    try {
+      await second.session.prompt("what did you make of that?");
+
+      const replayed = (second.contexts[0]?.messages ?? []) as AgentMessage[];
+      // The replayed teammate turn is still attributed, exactly once, and its
+      // body is whole.
+      const marked = replayed.filter((message) => textOf(message).includes(MARKER));
+      expect(marked.map(textOf)).toEqual([`${MARKER}\n\n${BODY}`]);
+      expect(markerCount(replayed, "not the operator]")).toBe(1);
+      // This run's own operator turn is not teammate speech, and neither is the
+      // runtime's hidden reply-time record, which is the payload's last message.
+      expect(textOf(replayed.at(-1))).toBe("[system] time: 10:11:43pm 5/Sep/2026 UTC [/system]");
+      expect(replayed.map(textOf)).toContain("what did you make of that?");
+    } finally {
+      removeSecond();
+      second.session.dispose();
+    }
+  });
+
   // Two incoming records in one payload: the turn this run is delivering and
   // one replayed from the transcript. Each is attributed to its own sender,
   // exactly once -- there is no per-run budget to run out of.
@@ -224,7 +300,7 @@ describe("team-chat attribution against the real pi payload", () => {
       { role: "assistant", content: [{ type: "text", text: "on it" }], timestamp: minuteStart - 4_000 } as AgentMessage,
     );
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn, incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     await sendInboundContext(harness);
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });
 
@@ -251,7 +327,7 @@ describe("team-chat attribution against the real pi payload", () => {
     const harness = await createHarness("team-chat-model-context-no-record");
     const { session, streamFn, contexts } = harness;
     // The stamp installer is deliberately NOT armed.
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn, incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     await sendInboundContext(harness);
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });
 
@@ -292,7 +368,7 @@ describe("team-chat attribution against the real pi payload", () => {
     );
     const unbound = installToolResultContextGuard({ agent: session.agent, contextWindowTokens: 400 });
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn, incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });
 
     try {

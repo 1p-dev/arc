@@ -30,6 +30,20 @@ import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord 
  * sees it (`run/team-chat-run-input.ts`), so no message here needs guessing at,
  * and a record is required rather than inferred: no fallback, no "newest user
  * message", no reading of the text to decide whose it is.
+ *
+ * The other half of "every incoming teammate turn" is WHEN this runs, and it
+ * used to be the run's own record: the annotator was installed only for a run
+ * that was itself a delivery (the F8 known limit, ruled 2026-09-04). The
+ * 0.3.194 shakedown read the consequence off the provider payload (N1): a
+ * teammate turn delivered to an IDLE receiver was marked on both requests of
+ * the run it arrived in and bare on every request of every run after, while the
+ * same session's mid-turn deliveries kept their markers throughout -- not
+ * because they were re-attributed, but because `formatMidTurnSteerText` writes
+ * the marker into the steered envelope's own text, so replaying the text
+ * replays the marker. So the annotator is installed unconditionally now and
+ * reads records alone. A payload carrying no incoming record is returned as the
+ * same array, so a session that has never had a teammate turn sends the bytes
+ * it always sent.
  */
 
 const TEAM_CHAT_MARKER_LINE =
@@ -86,7 +100,11 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
   let annotated: AgentMessage[] | undefined;
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as unknown as Record<string, unknown>;
-    if (message.role !== "user") {
+    // Two field reads, cheapest first, before anything is normalized, read or
+    // allocated. This walks every message of every provider request of every
+    // run, so a payload with no teammate turn in it has to cost that and
+    // nothing more.
+    if (message.role !== "user" || !message.teamChat) {
       continue;
     }
     const provenance = message.provenance as Record<string, unknown> | undefined;
@@ -107,11 +125,13 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
   return annotated ?? messages;
 }
 
-/** Apply teammate attribution at the provider boundary, never to session state. */
-export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn, teamChat?: TeamChatRecord): StreamFn {
-  if (teamChat?.direction !== "incoming") {
-    return baseFn;
-  }
+/**
+ * Apply teammate attribution at the provider boundary, never to session state.
+ *
+ * Takes no record: what is attributed is decided per message, from the records
+ * the payload carries, on every run of every session.
+ */
+export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn): StreamFn {
   return (model, context, options) => {
     const messages = (context as unknown as { messages?: unknown })?.messages;
     if (!Array.isArray(messages)) {

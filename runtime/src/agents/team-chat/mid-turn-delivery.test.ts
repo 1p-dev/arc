@@ -152,7 +152,7 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     // attempt stamps that turn with its record and installs the annotator to
     // read it back.
     installIncomingTeamChatRunInputRecord({ agent, teamChat: { record: incoming } });
-    agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction, incoming);
+    agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction);
     installActiveRunHandle(agent);
 
     await agent.prompt("Write a 2000 word essay about lighthouses.");

@@ -178,7 +178,7 @@ describe("model-copy capture against the real pi payload", () => {
     // The wrapper order `run/attempt.ts` installs: the capture is INNERMOST,
     // so the array it sees is the one the annotator has already marked.
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(capture!.wrapStreamFn(streamFn), incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(capture!.wrapStreamFn(streamFn));
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });
 
     try {
@@ -235,7 +235,7 @@ describe("model-copy capture against the real pi payload", () => {
     expect(capture).toBeUndefined();
 
     const unstamp = installIncomingTeamChatRunInputRecord({ agent: session.agent, teamChat: runContext });
-    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn, incoming);
+    session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(streamFn);
     const remove = installAgentReplyTimeContext({ agent: session.agent, now: () => minuteStart + 20_000 });
 
     try {

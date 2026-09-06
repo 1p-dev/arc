@@ -125,7 +125,7 @@ describe("trailing team-chat guidance", () => {
     // input carries the run's record before pi takes it, and the annotator
     // reads that record back at the provider boundary.
     installIncomingTeamChatRunInputRecord({ agent, teamChat: { record: incoming } });
-    agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction, incoming);
+    agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction);
     agent.steeringMode = "all";
     queueTrailingTeamChatGuidance((message) => agent.steer(message), {
       teamChat: incoming,

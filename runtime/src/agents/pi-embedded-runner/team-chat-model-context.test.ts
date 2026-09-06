@@ -261,10 +261,7 @@ describe("team-chat model context", () => {
       },
       async *[Symbol.asyncIterator]() {},
     }));
-    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never, {
-      ...incoming,
-      replyGuidance: false,
-    });
+    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never);
 
     await Promise.resolve(wrapped({} as never, { messages } as never, {} as never));
 
@@ -273,11 +270,16 @@ describe("team-chat model context", () => {
     expect(firstText(messages[0])).toBe("Provider-bound teammate message");
   });
 
-  // The annotator is installed only when the current turn IS this teammate's
-  // delivery (`run/attempt.ts`), the known limit ruled on 2026-09-04. A payload
-  // full of records still goes bare on an ordinary operator turn.
-  it("is not installed at all when the run is not a team-chat turn", async () => {
-    const messages = [teammateTurn("a replayed teammate turn")];
+  // The N1 pin at unit scale. The annotator carries no run record and is
+  // installed on every run, so a teammate turn replayed inside an ordinary
+  // operator turn is attributed there too. Gating it on the run's own record
+  // was the F8 known limit (ruled 2026-09-04); the 0.3.194 shakedown found what
+  // it cost -- an idle-receiver delivery marked once and bare ever after.
+  it("attributes a replayed teammate turn on a run that is not a team-chat turn", async () => {
+    const messages = [
+      teammateTurn("a replayed teammate turn"),
+      { role: "user", content: [{ type: "text", text: "what did you make of that?" }] },
+    ] as AgentMessage[];
     const baseFn = vi.fn((_model: unknown, _context: unknown, _options: unknown) => ({
       async result() {
         return { role: "assistant", content: [] };
@@ -285,11 +287,38 @@ describe("team-chat model context", () => {
       async *[Symbol.asyncIterator]() {},
     }));
 
-    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never, undefined);
-    expect(wrapped).toBe(baseFn as never);
+    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never);
 
     await Promise.resolve(wrapped({} as never, { messages } as never, {} as never));
     const context = baseFn.mock.calls[0]?.[1] as { messages: AgentMessage[] };
-    expect(firstText(context.messages[0])).toBe("a replayed teammate turn");
+    expect(firstText(context.messages[0])).toBe(`${MARKER}\n\na replayed teammate turn`);
+    // This run's own operator turn carries no record, so it is not teammate
+    // speech -- the rule is the record, not the neighbourhood.
+    expect(firstText(context.messages[1])).toBe("what did you make of that?");
+    // Session state is untouched, as ever.
+    expect(firstText(messages[0])).toBe("a replayed teammate turn");
+  });
+
+  // The cost side of installing it everywhere: a payload with no record in it
+  // is handed to the provider as the SAME array, so the wrapper cannot churn a
+  // cached prefix on a session that has never had a teammate turn.
+  it("passes a payload with no records through as the same array", async () => {
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "an ordinary turn" }] },
+      { role: "assistant", content: [{ type: "text", text: "an ordinary reply" }] },
+    ] as AgentMessage[];
+    const baseFn = vi.fn((_model: unknown, _context: unknown, _options: unknown) => ({
+      async result() {
+        return { role: "assistant", content: [] };
+      },
+      async *[Symbol.asyncIterator]() {},
+    }));
+    const context = { messages, temperature: 0 };
+
+    const wrapped = wrapStreamFnAnnotateIncomingTeamChat(baseFn as never);
+    await Promise.resolve(wrapped({} as never, context as never, {} as never));
+
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+    expect(baseFn.mock.calls[0]?.[1]).toBe(context);
   });
 });
