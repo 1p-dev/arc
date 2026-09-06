@@ -6,6 +6,27 @@ export type ParsedAgentSessionKey = {
 export type SessionKeyChatType = "direct" | "group" | "channel" | "unknown";
 
 /**
+ * The one canonical fold for a session key.
+ *
+ * A session key is case-insensitive across the whole platform: the gateway
+ * session store writes the lowercase form and migrates legacy mixed-case
+ * entries onto it, `parseAgentSessionKey` compares lowercased, and the
+ * transcript path is derived from the session id rather than the key. Every
+ * surface that addresses a session by key therefore folds through THIS
+ * function, so that `agent:general:subagent:A2A-01` and
+ * `agent:general:subagent:a2a-01` are one session at every entry point rather
+ * than at most of them.
+ *
+ * The 0.3.196 shakedown found the gap this closes: `sessions.patch` folded
+ * (correctly), while the `session_index.*` methods used the caller's spelling
+ * verbatim as a SQLite primary key, so a mixed-case key silently addressed a
+ * second, empty catalogue row.
+ */
+export function normalizeSessionKey(sessionKey: string | undefined | null): string {
+  return (sessionKey ?? "").trim().toLowerCase();
+}
+
+/**
  * Parse agent-scoped session keys in a canonical, case-insensitive way.
  * Returned values are normalized to lowercase for stable comparisons/routing.
  */

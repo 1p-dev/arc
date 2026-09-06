@@ -12,6 +12,7 @@ import {
   type SessionStoreTarget,
 } from "../config/sessions.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
+import { normalizeSessionKey } from "../sessions/session-key-utils.js";
 
 /**
  * The session-store lookup cluster: which store and which key hold one session.
@@ -58,9 +59,9 @@ function findStoreMatch(
     }
   }
   // Case-insensitive scan for ALL candidates.
-  const loweredSet = new Set(candidates.filter(Boolean).map((c) => c.toLowerCase()));
+  const loweredSet = new Set(candidates.filter(Boolean).map((c) => normalizeSessionKey(c)));
   for (const key of Object.keys(store)) {
-    if (loweredSet.has(key.toLowerCase())) {
+    if (loweredSet.has(normalizeSessionKey(key))) {
       return { entry: store[key], key };
     }
   }
@@ -72,10 +73,10 @@ function findStoreMatch(
  * Returns every key from the store whose lowercased form equals the target's lowercased form.
  */
 export function findStoreKeysIgnoreCase(store: Record<string, unknown>, targetKey: string): string[] {
-  const lowered = targetKey.toLowerCase();
+  const lowered = normalizeSessionKey(targetKey);
   const matches: string[] = [];
   for (const key of Object.keys(store)) {
-    if (key.toLowerCase() === lowered) {
+    if (normalizeSessionKey(key) === lowered) {
       matches.push(key);
     }
   }
@@ -141,7 +142,7 @@ export function isStorePathTemplate(store?: string): boolean {
 }
 
 export function canonicalizeSessionKeyForAgent(agentId: string, key: string): string {
-  const lowered = key.toLowerCase();
+  const lowered = normalizeSessionKey(key);
   if (lowered === "global" || lowered === "unknown") {
     return lowered;
   }
@@ -160,7 +161,7 @@ export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: st
   if (!raw) {
     return raw;
   }
-  const rawLower = raw.toLowerCase();
+  const rawLower = normalizeSessionKey(raw);
   if (rawLower === "global" || rawLower === "unknown") {
     return rawLower;
   }
@@ -168,7 +169,7 @@ export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: st
   const parsed = parseAgentSessionKey(raw);
   if (parsed) {
     const agentId = normalizeAgentId(parsed.agentId);
-    const lowered = raw.toLowerCase();
+    const lowered = normalizeSessionKey(raw);
     const canonical = canonicalizeMainSessionAlias({
       cfg: params.cfg,
       agentId,
@@ -180,7 +181,7 @@ export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: st
     return lowered;
   }
 
-  const lowered = raw.toLowerCase();
+  const lowered = normalizeSessionKey(raw);
   const rawMainKey = normalizeMainKey(params.cfg.session?.mainKey);
   if (lowered === "main" || lowered === rawMainKey) {
     return resolveMainSessionKey(params.cfg);
@@ -209,13 +210,13 @@ export function canonicalizeSpawnedByForAgent(
   if (!raw) {
     return undefined;
   }
-  const lower = raw.toLowerCase();
+  const lower = normalizeSessionKey(raw);
   if (lower === "global" || lower === "unknown") {
     return lower;
   }
   let result: string;
-  if (raw.toLowerCase().startsWith("agent:")) {
-    result = raw.toLowerCase();
+  if (lower.startsWith("agent:")) {
+    result = lower;
   } else {
     result = `agent:${normalizeAgentId(agentId)}:${lower}`;
   }

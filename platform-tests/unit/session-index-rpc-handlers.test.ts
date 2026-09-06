@@ -896,3 +896,89 @@ describe("the assignInitial refusal as a client sees it", () => {
     expect(shape.code).toBeUndefined();
   });
 });
+
+/**
+ * The 0.3.196 shakedown (finding N7) patched a session key with upper-case
+ * characters and the runtime stored the lower-cased key. Case-folding is the
+ * platform's canonical behaviour -- `sessions.patch`, `sessions.create` and
+ * `chat.send` all fold before they touch the gateway session store -- but these
+ * methods used the caller's spelling verbatim as the `session_index` SQLite
+ * primary key. That does not miss the row; it INSERTs a second, empty one, and
+ * a second row keyed to the same chat is precisely the "false lost capture"
+ * shape the shakedown warned about.
+ */
+describe("session keys are case-folded at the RPC boundary", () => {
+  const CANONICAL = "agent:general:subagent:a2a-shake196-receiver-01";
+  const MIXED = "agent:general:subagent:a2a-SHAKE196-RECEIVER-01";
+
+  function countRows(): number {
+    return (getChatCatalogDb().prepare("SELECT COUNT(*) AS n FROM session_index").get() as { n: number }).n;
+  }
+
+  it("pins the existing row for a mixed-case key instead of inserting a second one", async () => {
+    const methods = install();
+    insertRow({ sessionKey: CANONICAL, agentId: "general" });
+    expect(countRows()).toBe(1);
+
+    expect(await call(methods, "session_index.pin", { sessionKey: MIXED, label: "Keep" })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+
+    expect(countRows()).toBe(1);
+    expect(sessionIndexGet(CANONICAL)).toMatchObject({ isPinned: true, pinLabel: "Keep" });
+    // The event names the canonical key, so every subscriber addresses the one
+    // chat rather than a spelling the store has never held.
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith(CANONICAL, { action: "pin" });
+  });
+
+  it("reads, archives and lists the same chat whichever case the caller sends", async () => {
+    const methods = install();
+    insertRow({ sessionKey: CANONICAL, agentId: "general" });
+
+    const read = await call(methods, "session_index.get", { sessionKey: MIXED });
+    expect(read.ok).toBe(true);
+    expect(read.payload.session).toMatchObject({ sessionKey: CANONICAL });
+
+    expect(await call(methods, "session_index.archive", { sessionKey: MIXED })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexGet(CANONICAL)?.isArchived).toBe(true);
+
+    const listed = await call(methods, "session_index.list", { sessionKeys: [MIXED], isArchived: true });
+    expect(listed.ok).toBe(true);
+    expect(listed.payload.sessions.map((row: { sessionKey: string }) => row.sessionKey)).toEqual([CANONICAL]);
+    expect(countRows()).toBe(1);
+  });
+
+  it("archiveMany and setProjects fold the whole key list", async () => {
+    const methods = install();
+    insertRow({ sessionKey: CANONICAL, agentId: "general" });
+    insertRow({ sessionKey: "agent:general:aa:second", agentId: "general" });
+
+    const archived = await call(methods, "session_index.archiveMany", {
+      sessionKeys: [MIXED, "AGENT:general:aa:SECOND"],
+    });
+    expect(archived.ok).toBe(true);
+    expect([...archived.payload.sessionKeys].sort()).toEqual(["agent:general:aa:second", CANONICAL].sort());
+    expect(countRows()).toBe(2);
+  });
+
+  it("CONTROL: a canonical key is unchanged, and an unknown key still finds nothing", async () => {
+    // Without this the cases above would pass for a handler that folded every
+    // key to one constant, or that had quietly stopped reading its parameter.
+    const methods = install();
+    insertRow({ sessionKey: CANONICAL, agentId: "general" });
+
+    const read = await call(methods, "session_index.get", { sessionKey: CANONICAL });
+    expect(read.payload.session).toMatchObject({ sessionKey: CANONICAL });
+
+    const missing = await call(methods, "session_index.get", {
+      sessionKey: "agent:general:subagent:a2a-shake196-receiver-02",
+    });
+    expect(missing.ok).toBe(true);
+    expect(missing.payload.session).toBeNull();
+    expect(countRows()).toBe(1);
+  });
+});
