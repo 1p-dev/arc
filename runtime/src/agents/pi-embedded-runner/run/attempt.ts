@@ -3009,6 +3009,20 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         });
       }
 
+      // OUTSIDE the annotator and the captures on purpose, and it is not the
+      // same position class as either. The captures read `context.messages`, so
+      // they have to sit innermost to see the annotated array. This reads
+      // `options.onPayload` -- the built provider request -- and `buildParams`
+      // runs at the transport from the context the transport receives, so what
+      // is logged carries the annotator's markers from anywhere in the chain.
+      // What the position does decide is the other direction: `onPayload`
+      // handlers chain inwards-first, so every wrapper nearer the transport
+      // (extra-params, the Anthropic compatibility wrapper, the proxy
+      // cache-control wrappers) has already rewritten the payload by the time
+      // this sees it. That is what makes the log the bytes that go on the wire.
+      // Moving it inside the annotator would put it inside those too and it
+      // would log a request that was never sent. Pinned, both directions, in
+      // `anthropic-payload-log.real-pi.test.ts`.
       if (anthropicPayloadLogger) {
         activeSession.agent.streamFunction = anthropicPayloadLogger.wrapStreamFn(activeSession.agent.streamFunction);
       }
