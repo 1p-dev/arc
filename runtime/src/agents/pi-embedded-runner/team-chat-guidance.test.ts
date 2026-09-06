@@ -8,6 +8,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../../sessions/team-chat.js";
 import { finalizeSystemMessagesForModel, SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
+import { installIncomingTeamChatRunInputRecord } from "./run/team-chat-run-input.js";
 import { queueTrailingTeamChatGuidance } from "./team-chat-guidance.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
 
@@ -120,6 +121,10 @@ describe("trailing team-chat guidance", () => {
         });
       },
     });
+    // The wiring `run/attempt.ts` installs for a team-chat turn: the run
+    // input carries the run's record before pi takes it, and the annotator
+    // reads that record back at the provider boundary.
+    installIncomingTeamChatRunInputRecord({ agent, teamChat: { record: incoming } });
     agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(agent.streamFunction, incoming);
     agent.steeringMode = "all";
     queueTrailingTeamChatGuidance((message) => agent.steer(message), {
