@@ -21,7 +21,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const skill = readFileSync(join(__dirname, "../../runtime/assets/skills/shakedown/SKILL.md"), "utf-8");
+const skill = readFileSync(
+  join(__dirname, "../../runtime/assets/skills/shakedown/SKILL.md"),
+  "utf-8",
+);
 
 const flat = (text: string): string => text.replace(/\s+/g, " ");
 
@@ -70,20 +73,47 @@ describe("shakedown: the team-chat lane captures the model's copy", () => {
     expect(capture).toContain("each of them its own row in the report");
     expect(capture).toContain("exactly once per delivery");
     expect(capture).toContain("only on the message carrying the teammate's own words");
-    expect(capture).toContain("the reply-time record that closes the payload carries **no header**");
+    expect(capture).toContain(
+      "the reply-time record that closes the payload carries **no header**",
+    );
     expect(capture).toContain("no message is the header alone");
     expect(capture).toContain("zero secret-shaped strings");
 
     const bullets = section("### What the model was actually handed")
       .split("\n")
       .filter((line) => line.startsWith("- "));
-    expect(bullets, "the four assertions are four bullets; one was added or dropped").toHaveLength(4);
+    expect(bullets, "the four assertions are four bullets; one was added or dropped").toHaveLength(
+      4,
+    );
   });
 
   it("takes the flag and the captures off the instance in cleanup", () => {
     expect(cleanup).toContain("Switch `captureModelCopy` back off");
     expect(cleanup).toContain("`capturing: false`");
     expect(cleanup).toContain("remove the run's `model-copy` directories");
+  });
+});
+
+describe("shakedown: the deterministic receiver for the team-chat lane", () => {
+  it("names the harness, the pin, the pause and the two read methods", () => {
+    expect(capture).toContain("`easy-test-harness`");
+    expect(capture).toContain("easy-test-harness/chat-128k");
+    expect(capture).toContain("mid-turn pause");
+    expect(capture).toContain("`sessions.harnessRequests.list { key }`");
+    expect(capture).toContain("`sessions.harnessRequests.read { key, id }`");
+    expect(capture).toContain("EASY_TEST_HARNESS_PROVIDER=1");
+    expect(capture).toContain("posted from the runtime host");
+  });
+
+  it("says plainly that this is the one deliberate exception to the harness-agent rule", () => {
+    // The lane table forbids dispatching a probe to a harness agent, and that
+    // rule is right everywhere else; an exception with no reason attached is
+    // how the rule gets read as optional.
+    expect(flat(skill)).toContain("Never dispatch a probe to a test-harness agent");
+    expect(capture).toContain("the one place a probe is pointed at a harness agent on purpose");
+    expect(capture).toContain("the instrument here, not the subject");
+    // And the fallback, so an instance without the harness still runs the lane.
+    expect(capture).toContain("Where the harness is not enabled, run the lane as written above with a real model");
   });
 });
 
