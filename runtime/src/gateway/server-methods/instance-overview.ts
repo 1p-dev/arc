@@ -22,8 +22,10 @@
  */
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import type { SlimHealthSummary } from "../../commands/health.js";
 import { getStatusSummary } from "../../commands/status.js";
 import { loadConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { resolveRuntimeServiceVersion } from "../../version.js";
@@ -39,6 +41,8 @@ import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
 
 export const INSTANCE_OVERVIEW_METHOD = "instance.overview";
 export const INSTANCE_OVERVIEW_CHANGED_EVENT = "instance.overview.changed";
+
+const logInstanceOverview = createSubsystemLogger("gateway/instance-overview");
 
 export type InstanceOverviewAgent = {
   id: string;
@@ -79,6 +83,32 @@ function avatarUrlsByAgentId(): Map<string, string> {
   return urls;
 }
 
+/** One slim agent as this builder is willing to receive it: every field suspect. */
+type SlimHealthAgent = SlimHealthSummary["agents"][number];
+type LooseSlimHealthAgent = Partial<SlimHealthAgent>;
+
+/**
+ * The slim health cache's agent roster, or null when there is no cache at all.
+ *
+ * A cache that EXISTS is the roster even when it carries no agents: the roster
+ * and the hello frame must agree, and falling back to config for a primed cache
+ * would make them disagree. Only the absent cache (the boot window, before the
+ * first refresh) hands the question to config.
+ *
+ * The shape is checked rather than trusted. `agents` is typed as an array but
+ * the cache is a plain object built elsewhere, and a cache without it turned
+ * `slim.agents.map` into a TypeError on a path that runs for every change
+ * event -- an unhandled rejection per event rather than a missing row.
+ */
+function readSlimHealthRoster(): Array<LooseSlimHealthAgent | null> | null {
+  const slim: Partial<SlimHealthSummary> | null = getSlimHealthCache();
+  if (!slim) {
+    return null;
+  }
+  const agents: unknown = slim.agents;
+  return Array.isArray(agents) ? (agents as Array<LooseSlimHealthAgent | null>) : [];
+}
+
 /**
  * The agent rows. The slim health cache is the roster whenever it exists, so
  * this method and the hello frame never disagree about which agents there are.
@@ -87,24 +117,33 @@ function avatarUrlsByAgentId(): Map<string, string> {
  */
 function buildAgentRows(): InstanceOverviewAgent[] {
   const avatarUrls = avatarUrlsByAgentId();
-  const slim = getSlimHealthCache();
-  if (slim) {
-    return slim.agents.map((agent) => {
+  const slimAgents = readSlimHealthRoster();
+  if (slimAgents) {
+    const rows: InstanceOverviewAgent[] = [];
+    for (const entry of slimAgents) {
+      const agent: LooseSlimHealthAgent = entry ?? {};
+      const agentId = typeof agent.agentId === "string" ? agent.agentId : "";
+      if (!agentId) {
+        // A row with no id is not addressable by any consumer -- it would draw
+        // as a blank card and match no session. Dropping it beats inventing one.
+        continue;
+      }
       const row: InstanceOverviewAgent = {
-        id: agent.agentId,
-        isDefault: agent.isDefault,
-        sessions: { count: agent.sessions.count },
+        id: agentId,
+        isDefault: agent.isDefault === true,
+        sessions: { count: agent.sessions?.count ?? 0 },
         heartbeat: agent.heartbeat,
       };
       if (agent.name !== undefined) {
         row.name = agent.name;
       }
-      const avatarUrl = avatarUrls.get(agent.agentId);
+      const avatarUrl = avatarUrls.get(agentId);
       if (avatarUrl) {
         row.avatarUrl = avatarUrl;
       }
-      return row;
-    });
+      rows.push(row);
+    }
+    return rows;
   }
   const { defaultId, agents } = listAgentsForGateway(loadConfig());
   return agents.map((agent) => {
@@ -212,14 +251,33 @@ export async function buildInstanceOverview(client?: GatewayClient | null): Prom
  *
  * The event carries no `user`: one payload fans out to many connections, and
  * that field differs per connection. It stays on the method's reply.
+ *
+ * It never throws. The event fires on every health refresh and every config
+ * reload, so a build that fails once fails on every trigger for as long as the
+ * cause lasts, and the caller is a fire-and-forget `void` with nowhere to put a
+ * rejection: the whole failure reached the operator as a wall of unhandled
+ * rejections and no event. A failed build now costs one warn line and one
+ * skipped event, and the next trigger tries again. The line is emitted once per
+ * distinct message so a persistent cause does not become the log.
  */
 export function createInstanceOverviewEmitter(deps: {
   broadcast: (event: string, payload: unknown) => void;
   nodeSendEvent: (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => void;
 }): () => Promise<void> {
   let lastFingerprint: string | null = null;
+  const warnedMessages = new Set<string>();
   return async () => {
-    const overview = await buildInstanceOverview();
+    let overview: InstanceOverview;
+    try {
+      overview = await buildInstanceOverview();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!warnedMessages.has(message)) {
+        warnedMessages.add(message);
+        logInstanceOverview.warn(`skipped ${INSTANCE_OVERVIEW_CHANGED_EVENT}: ${message}`);
+      }
+      return;
+    }
     const fingerprint = JSON.stringify([
       overview.server.version,
       overview.server.commit ?? null,
