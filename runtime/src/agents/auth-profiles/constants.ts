@@ -22,4 +22,12 @@ export const AUTH_STORE_LOCK_OPTIONS = {
 export const EXTERNAL_CLI_SYNC_TTL_MS = 15 * 60 * 1000;
 export const EXTERNAL_CLI_NEAR_EXPIRY_MS = 10 * 60 * 1000;
 
+/**
+ * How long an auth-store stage has to take before it is worth an info line
+ * under the ingress timing flag. The external CLI sync runs on every credential
+ * resolution and does nothing almost every time (its readers are TTL-cached),
+ * so a line per run reports only that the store was read again.
+ */
+export const AUTH_STORE_STAGE_SLOW_MS = 25;
+
 export const log = createSubsystemLogger("agents/auth-profiles");

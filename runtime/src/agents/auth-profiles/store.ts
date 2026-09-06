@@ -4,7 +4,13 @@ import { resolveOAuthPath } from "../../config/paths.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
-import { AUTH_STORE_LOCK_OPTIONS, AUTH_STORE_VERSION, EXTERNAL_CLI_SYNC_TTL_MS, log } from "./constants.js";
+import {
+  AUTH_STORE_LOCK_OPTIONS,
+  AUTH_STORE_STAGE_SLOW_MS,
+  AUTH_STORE_VERSION,
+  EXTERNAL_CLI_SYNC_TTL_MS,
+  log,
+} from "./constants.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
@@ -726,7 +732,22 @@ function syncExternalCliCredentialsTimed(
   }
   const startMs = Date.now();
   const mutated = syncExternalCliCredentials(store, options);
-  log.info(`auth-store stage=external-cli-sync elapsedMs=${Date.now() - startMs} mutated=${mutated}`);
+  const elapsedMs = Date.now() - startMs;
+  // This stage runs on every credential resolution, not once per inbound
+  // message: each resolution reloads the store, and the read-only overlay load
+  // bypasses the store cache by design. It is also a no-op almost every time,
+  // because the CLI readers are TTL-cached. An info line per run therefore
+  // reports "the store was read again" once a second, and on 2026-09-06 that
+  // was 43 per cent of mai's journal, every line elapsedMs=0 mutated=false.
+  // Report at info when the stage has something to say -- it changed the store,
+  // or it was slow enough to explain a delay -- and keep the rest at debug for a
+  // profiler that wants every sample.
+  const line = `auth-store stage=external-cli-sync elapsedMs=${elapsedMs} mutated=${mutated}`;
+  if (mutated || elapsedMs >= AUTH_STORE_STAGE_SLOW_MS) {
+    log.info(line);
+  } else {
+    log.debug(line);
+  }
   return mutated;
 }
 
@@ -936,6 +957,13 @@ function overlayFreshAvailabilityState(
     const fresh = loadAuthProfileStoreForRuntime(agentDir, {
       readOnly: true,
       allowKeychainPrompt: options?.allowKeychainPrompt ?? false,
+      // Only usageStats and operatorDisabled are read off this load, and the
+      // external CLI reconciliation writes neither -- it would mutate a store
+      // that is discarded a few lines below. Read-only loads bypass the store
+      // cache by design (the overlay must see live availability state), so
+      // leaving the sync on ran it once per credential resolution for nothing.
+      // The other hot read-only callers already load in this mode.
+      mode: "canonical-no-external-sync",
     });
     if (getAuthStoreLoadError(agentDir) || getAuthStoreLoadError(undefined)) {
       return;
