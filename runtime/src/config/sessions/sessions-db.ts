@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { runSqliteWrite } from "../../easy-db/write-slot.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { resolveStateDir } from "../paths.js";
@@ -33,6 +34,18 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 const log = createSubsystemLogger("sessions/db");
 
 const SCHEMA_VERSION = 4;
+
+/**
+ * The connection's `busy_timeout`, and so the default budget an asynchronous
+ * writer waits before giving up.
+ *
+ * It is a BLOCKING wait: SQLite spins it inside the C call on the thread that
+ * runs the event loop, so a contended statement stops the whole process for as
+ * long as it lasts. That is the floor for every synchronous writer that cannot
+ * reach `runSessionsDbWrite`, and the reason an `async` caller should not pay
+ * it. See `easy-db/write-slot.ts` for the measurement.
+ */
+export const SESSIONS_DB_BUSY_TIMEOUT_MS = 5_000;
 
 export type SessionDbRow = { sessionKey: string; entry: SessionEntry };
 export type SessionDbNamespacedRow = SessionDbRow & { namespace: string };
@@ -287,7 +300,7 @@ function open(): StoreState | null {
       }
       db = new sqlite.DatabaseSync(file);
       db.exec("PRAGMA journal_mode = WAL;");
-      db.exec("PRAGMA busy_timeout = 5000;");
+      db.exec(`PRAGMA busy_timeout = ${SESSIONS_DB_BUSY_TIMEOUT_MS};`);
       // NORMAL preserves database consistency in WAL mode while avoiding an
       // extra fsync on every small metadata write. A host power loss may lose
       // the most recent committed metadata transaction, which is preferable to
@@ -1144,6 +1157,39 @@ const UPSERT_SQL = `
   ON CONFLICT(agent_id, session_key) DO UPDATE SET
     updated_at = excluded.updated_at,
     data_json  = excluded.data_json`;
+
+/**
+ * Run a write against `sessions.db` without parking the event loop on a
+ * competing writer's lock.
+ *
+ * Every ordinary webchat turn makes several writes through this store, and on
+ * this platform another PROCESS can hold the WAL single-writer lock -- a CLI
+ * invocation, a sandboxed runtime principal, an `easy-vault` wrapper. With the
+ * pragma alone each contended write stops the loop for up to five seconds; the
+ * 0.3.194 shakedown's window carried blocks of 2027, 1828, 1706 and 1201 ms
+ * around four concurrent turns. This waits in JavaScript instead, handing the
+ * loop back between attempts, with the same five-second tolerance.
+ *
+ * `run` is retried after a busy failure, so it must take the write lock as its
+ * first act (a single statement, or `BEGIN IMMEDIATE`) and must not have
+ * written anything by the time it can fail busy.
+ *
+ * Fail-open like every other entry point here: when SQLite is unavailable the
+ * store is not open, there is no connection to set a pragma on, and `run` is
+ * called once so its own null-store branch answers.
+ */
+export function runSessionsDbWrite<T>(run: () => T, opts?: { budgetMs?: number }): Promise<T> {
+  const s = open();
+  if (!s) {
+    return Promise.resolve(run());
+  }
+  return runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: SESSIONS_DB_BUSY_TIMEOUT_MS,
+    budgetMs: opts?.budgetMs,
+    run,
+  });
+}
 
 /** Upsert a single entry. O(1) -- the hot-path write. */
 export function dbUpsertEntry(storePath: string, sessionKey: string, entry: SessionEntry): boolean {

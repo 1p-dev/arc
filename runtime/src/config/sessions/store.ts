@@ -52,6 +52,7 @@ import {
   dbUpsertEntry,
   inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
+  runSessionsDbWrite,
   sessionStoreNamespace,
   type SessionDbRow,
   type SessionDbEntryReadResult,
@@ -1385,8 +1386,23 @@ async function persistResolvedSessionEntry(params: {
   const normalized = normalizeSessionEntryDelivery(normalizeSessionRuntimeModelFields(next));
   if (dbActiveFor(params.storePath)) {
     // O(1) hot-path write: one row, plus collapse any legacy-cased key.
-    dbUpsertEntry(params.storePath, params.resolved.normalizedKey, normalized);
+    //
+    // Through the write slot, not the connection's `busy_timeout`. Another
+    // PROCESS can hold this file's WAL writer lock, and the pragma waits for it
+    // INSIDE the C call on the event-loop thread: at 0.3.194, four concurrent
+    // turns produced blocks of 2027, 1828, 1706 and 1201 ms in one window, and
+    // every one of them stopped the readiness probe too. The upsert is a single
+    // `INSERT ... ON CONFLICT DO UPDATE`, so it takes the lock as its first act
+    // and has written nothing when it fails busy -- the retry contract in
+    // `easy-db/write-slot.ts` holds. Every caller of this chokepoint is already
+    // inside the session-store lock and already awaits, so the wait costs
+    // nothing it was not already paying.
+    await runSessionsDbWrite(() => dbUpsertEntry(params.storePath, params.resolved.normalizedKey, normalized));
     if (params.resolved.legacyKeys.length > 0) {
+      // Left on the pragma deliberately: `dbDeleteKeys` opens a DEFERRED
+      // transaction, which the write slot's retry contract does not cover, and
+      // it only runs when a legacy-cased key has to be collapsed -- not on the
+      // per-turn path this window measured.
       dbDeleteKeys(params.storePath, params.resolved.legacyKeys);
     }
     return normalized;
