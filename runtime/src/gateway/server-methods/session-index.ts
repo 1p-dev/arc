@@ -38,6 +38,7 @@ import {
   emitSessionIndexUpdated,
 } from "../../infra/domain-events/publishers.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -58,26 +59,36 @@ function toWireSessionRow(row: SessionIndexRow) {
   return rest;
 }
 
+/**
+ * Every session key that reaches these methods is folded through the one
+ * canonical `normalizeSessionKey`, exactly as `sessions.patch`,
+ * `sessions.create` and `chat.send` fold before they touch the gateway session
+ * store. `session_index` rows are keyed by `sessionKey` as a SQLite primary
+ * key, so an unfolded mixed-case key did not miss the row -- it INSERTed a
+ * second, empty one (0.3.196 shakedown, finding N7). Returns "" for a missing
+ * or blank key so the existing required-parameter refusals are unchanged.
+ */
+function readSessionKey(value: unknown): string {
+  return typeof value === "string" ? normalizeSessionKey(value) : "";
+}
+
 function readSessionKeysParam(params: unknown): string[] {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).sessionKeys : undefined;
-  return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((key): key is string => typeof key === "string").map((key) => normalizeSessionKey(key))
+    : [];
 }
 
 function readExactSessionKeys(params: unknown): string[] {
-  return [
-    ...new Set(
-      readSessionKeysParam(params)
-        .map((key) => key.trim())
-        .filter(Boolean),
-    ),
-  ];
+  return [...new Set(readSessionKeysParam(params).filter(Boolean))];
 }
 
 export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Pinned sessions (via session index) ---
 
   "session_index.pin": async ({ params, respond }: any) => {
-    const { sessionKey, label } = (params ?? {}) as { sessionKey?: string; label?: string };
+    const { label } = (params ?? {}) as { label?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -92,7 +103,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.unpin": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -107,7 +118,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.archive": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -149,7 +160,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.unarchive": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -164,7 +175,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.setProject": async ({ params, respond }: any) => {
-    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const sessionKey = readSessionKey(params?.sessionKey);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
       respond(false, { error: "session_key_required", message: "sessionKey is required." });
@@ -216,7 +227,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.assignInitial": async ({ params, respond }: any) => {
-    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const sessionKey = readSessionKey(params?.sessionKey);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
       respond(false, { error: "session_key_required", message: "sessionKey is required." });
@@ -238,7 +249,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Session index: delete (soft-delete) ---
 
   "session_index.delete": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -251,7 +262,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.restore": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -272,7 +283,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.purge": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -285,7 +296,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.markRead": async ({ params, respond }: any) => {
-    const sessionKey = typeof params?.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -304,10 +315,8 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Session index: current wide-preview (for re-open-on-load offer) ---
 
   "session_index.setCurrentPreview": async ({ params, respond }: any) => {
-    const { sessionKey, preview } = (params ?? {}) as {
-      sessionKey?: string;
-      preview?: Record<string, unknown> | null;
-    };
+    const { preview } = (params ?? {}) as { preview?: Record<string, unknown> | null };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -330,7 +339,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.list": async ({ params, respond }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     const sessionKeys = Array.isArray(p.sessionKeys)
-      ? p.sessionKeys.filter((value): value is string => typeof value === "string")
+      ? p.sessionKeys.filter((value): value is string => typeof value === "string").map(normalizeSessionKey)
       : undefined;
     try {
       const rows = sessionIndexList({
@@ -408,7 +417,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.get": async ({ params, respond }: any) => {
-    const { sessionKey } = (params ?? {}) as { sessionKey?: string };
+    const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
       return;
@@ -517,7 +526,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
       const entries: SessionIndexBulkEntry[] = sessions
         .map((s: any) => {
-          const key = String(s.key ?? "");
+          const key = normalizeSessionKey(String(s.key ?? ""));
           const sessionId = s.sessionId ? String(s.sessionId) : "";
           // Rebuild new cache rows only from the sessions.db authority projected
           // by sessions.list. Display and derived titles are not saved titles.
@@ -562,7 +571,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // (the LLM tool wraps with a 60s cache; the UI fetches on poll cadence).
   "session_index.context_usage": async ({ params, respond }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
-    const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
+    const sessionKey = readSessionKey(p.sessionKey);
     if (!sessionKey) {
       respond(false, { error: "sessionKey is required" });
       return;
@@ -582,7 +591,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.reconcile": async ({ params, respond }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     const agentId = typeof p.agentId === "string" ? p.agentId : undefined;
-    const liveKeys = Array.isArray(p.liveKeys) ? new Set(p.liveKeys.map(String)) : undefined;
+    const liveKeys = Array.isArray(p.liveKeys)
+      ? new Set(p.liveKeys.map((key) => normalizeSessionKey(String(key))))
+      : undefined;
     if (!agentId || !liveKeys) {
       respond(false, { error: "agentId and liveKeys[] are required" });
       return;

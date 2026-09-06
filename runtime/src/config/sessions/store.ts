@@ -14,6 +14,7 @@ import {
 import { archiveSessionTranscripts } from "../../gateway/session-archive.fs.js";
 import { writeTextAtomic } from "../../infra/json-files.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import {
   deliveryContextFromSession,
   mergeDeliveryContext,
@@ -129,8 +130,13 @@ function removeThreadFromDeliveryContext(context?: DeliveryContext): DeliveryCon
   return next;
 }
 
+/**
+ * The store's spelling of the canonical session-key fold. It is the shared
+ * `normalizeSessionKey`; the alias stays because the store's own callers read
+ * better with the "store key" name.
+ */
 export function normalizeStoreSessionKey(sessionKey: string): string {
-  return sessionKey.trim().toLowerCase();
+  return normalizeSessionKey(sessionKey);
 }
 
 export function resolveSessionStoreEntry(params: { store: Record<string, SessionEntry>; sessionKey: string }): {
