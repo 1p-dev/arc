@@ -33,6 +33,19 @@ async function setupPairedOperatorDevice(baseDir: string, scopes: string[]) {
   await approveDevicePairing(request.request.requestId, baseDir);
 }
 
+async function setupPairedNodeDevice(baseDir: string) {
+  const request = await requestDevicePairing(
+    {
+      deviceId: "device-1",
+      publicKey: "public-key-1",
+      role: "node",
+      scopes: [],
+    },
+    baseDir,
+  );
+  await approveDevicePairing(request.request.requestId, baseDir);
+}
+
 async function setupOperatorToken(scopes: string[]) {
   const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
   await setupPairedOperatorDevice(baseDir, scopes);
@@ -444,6 +457,85 @@ describe("device pairing tokens", () => {
         baseDir,
       }),
     ).resolves.toEqual({ ok: false, reason: "missing-approved-scope-baseline" });
+  });
+
+  test("issues and verifies a node token when the pairing recorded no scopes at all", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+
+    // `mergeScopes` collapses the empty list, so the record carries no baseline.
+    const paired = await getPairedDevice("device-1", baseDir);
+    expect(paired?.approvedScopes).toBeUndefined();
+    expect(paired?.scopes).toBeUndefined();
+
+    const ensured = await ensureDeviceToken({
+      deviceId: "device-1",
+      role: "node",
+      scopes: [],
+      baseDir,
+    });
+    expect(ensured?.scopes).toEqual([]);
+    const token = requireToken(ensured?.token);
+    expect(token).toEqual(paired?.tokens?.node?.token);
+
+    await expect(
+      verifyDeviceToken({
+        deviceId: "device-1",
+        token,
+        role: "node",
+        scopes: [],
+        baseDir,
+      }),
+    ).resolves.toEqual({ ok: true });
+  });
+
+  test("refuses a scope-bearing request from a node device that recorded no scopes", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+    const paired = await getPairedDevice("device-1", baseDir);
+    const token = requireToken(paired?.tokens?.node?.token);
+
+    await expect(
+      ensureDeviceToken({
+        deviceId: "device-1",
+        role: "node",
+        scopes: ["operator.read"],
+        baseDir,
+      }),
+    ).resolves.toBeNull();
+
+    await expect(
+      verifyDeviceToken({
+        deviceId: "device-1",
+        token,
+        role: "node",
+        scopes: ["operator.read"],
+        baseDir,
+      }),
+    ).resolves.toEqual({ ok: false, reason: "scope-mismatch" });
+  });
+
+  test("keeps failing closed for an operator whose approval baseline is missing, even with no scopes requested", async () => {
+    const { baseDir, token } = await setupOperatorToken(["operator.read"]);
+    await clearPairedOperatorApprovalBaseline(baseDir);
+    await overwritePairedOperatorTokenScopes(baseDir, []);
+
+    await expect(
+      verifyOperatorToken({
+        baseDir,
+        token,
+        scopes: [],
+      }),
+    ).resolves.toEqual({ ok: false, reason: "scope-mismatch" });
+
+    await expect(
+      ensureDeviceToken({
+        deviceId: "device-1",
+        role: "operator",
+        scopes: [],
+        baseDir,
+      }),
+    ).resolves.toBeNull();
   });
 
   test("treats multibyte same-length token input as mismatch without throwing", async () => {

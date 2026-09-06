@@ -2,7 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
-import type { EasyAuthService, EasyAuthUser } from "./easy-auth-service.js";
+import { DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE, type EasyAuthService, type EasyAuthUser } from "./easy-auth-service.js";
+import { parseGatewayRole, type GatewayRole } from "./role-policy.js";
 
 export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
 export const DEFAULT_EASY_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
@@ -231,6 +232,24 @@ async function readJsonObject(
   return result.value;
 }
 
+const INVALID_BOOTSTRAP_ROLE = Symbol("invalid-bootstrap-role");
+
+/**
+ * The gateway role a login or refresh wants its bootstrap token for.
+ *
+ * An absent `role` means `operator`, the profile browsers have always been
+ * given. Anything that is not one of the two gateway roles is a bad request,
+ * never a silent fallback: a companion asking for `node` must not be handed
+ * operator scopes because it misspelled the role.
+ */
+function resolveBootstrapRole(body: JsonObject): GatewayRole | typeof INVALID_BOOTSTRAP_ROLE {
+  const raw = getJsonValue(body, "role");
+  if (raw === undefined) {
+    return DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE;
+  }
+  return parseGatewayRole(raw) ?? INVALID_BOOTSTRAP_ROLE;
+}
+
 function basicUser(user: EasyAuthUser): Pick<EasyAuthUser, "id" | "username" | "role"> {
   return { id: user.id, username: user.username, role: user.role };
 }
@@ -360,6 +379,11 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
+    const bootstrapRole = resolveBootstrapRole(body);
+    if (bootstrapRole === INVALID_BOOTSTRAP_ROLE) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
     const session = await service.login(username, password, deviceId);
     if (!session) {
       sendEmpty(res, 401);
@@ -367,7 +391,11 @@ async function handleAuthRoute(params: {
     }
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
-      bootstrapToken: await service.issueBootstrapToken(),
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+      // Echo the profile the token was minted for. A client that asks for
+      // `node` can then tell a runtime that honored the request from an older
+      // one that ignored it and returned an operator bootstrap.
+      bootstrapRole,
       gatewayUrl: service.gatewayUrl,
       user: basicUser(session.user),
     });
@@ -375,6 +403,15 @@ async function handleAuthRoute(params: {
   }
 
   if (route.kind === "refresh") {
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const bootstrapRole = resolveBootstrapRole(body);
+    if (bootstrapRole === INVALID_BOOTSTRAP_ROLE) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
     const session = token ? service.refreshToken(token) : null;
     if (!session) {
@@ -383,7 +420,12 @@ async function handleAuthRoute(params: {
     }
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
-      bootstrapToken: await service.issueBootstrapToken(),
+      // The session token is per user and per browser device, not per gateway
+      // role: it binds the user record and the optional deviceId, and nothing
+      // about the bootstrap profile a previous call asked for. Either role is
+      // therefore issuable on refresh, exactly as it is on login.
+      bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
+      bootstrapRole,
       gatewayUrl: service.gatewayUrl,
       user: basicUser(session.user),
     });

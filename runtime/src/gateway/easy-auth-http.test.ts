@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { createEasyAuthHttpHandler, type EasyAuthHttpHandler } from "./easy-auth-http.js";
-import { createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
+import { EASY_AUTH_BOOTSTRAP_SCOPES, createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
 
 type TestResponse = {
   claimed: boolean;
@@ -150,6 +150,89 @@ describe("easy auth HTTP handler", () => {
     expect(revoke.status).toBe(200);
     expect(parseJson(revoke)).toEqual({ revoked: true });
     expect(service.validateToken(target!.token)).toBeNull();
+  });
+
+  it("issues the requested bootstrap profile on login and refresh and refuses any other role", async () => {
+    const issued: Array<{ roles: readonly string[]; scopes: readonly string[] }> = [];
+    const service = await createEasyAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      bootstrapIssuer: async (params) => {
+        issued.push({ roles: params.roles, scopes: params.scopes });
+        return { token: `bootstrap-${params.roles.join("+")}`, expiresAtMs: 1 };
+      },
+    });
+    const handler = createEasyAuthHttpHandler({ service });
+
+    const defaultLogin = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "browser" },
+    });
+    expect(defaultLogin.status).toBe(200);
+    expect(parseJson(defaultLogin)).toMatchObject({
+      bootstrapToken: "bootstrap-operator",
+      bootstrapRole: "operator",
+    });
+    expect(issued.at(-1)).toEqual({ roles: ["operator"], scopes: EASY_AUTH_BOOTSTRAP_SCOPES });
+
+    const nodeLogin = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password", deviceId: "rider", role: "node" },
+    });
+    expect(nodeLogin.status).toBe(200);
+    const nodeLoginBody = parseJson(nodeLogin) as { token: string; bootstrapToken: string; bootstrapRole: string };
+    expect(nodeLoginBody.bootstrapToken).toBe("bootstrap-node");
+    expect(nodeLoginBody.bootstrapRole).toBe("node");
+    expect(issued.at(-1)).toEqual({ roles: ["node"], scopes: [] });
+
+    const nodeRefresh = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      body: { role: "node" },
+      headers: { authorization: `Bearer ${nodeLoginBody.token}` },
+    });
+    expect(nodeRefresh.status).toBe(200);
+    const nodeRefreshBody = parseJson(nodeRefresh) as { token: string; bootstrapRole: string };
+    expect(nodeRefreshBody.bootstrapRole).toBe("node");
+    expect(issued.at(-1)).toEqual({ roles: ["node"], scopes: [] });
+
+    // The session token is per user and device, not per role, so the session a
+    // node bootstrap came from may still refresh into an operator bootstrap.
+    const operatorRefresh = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/refresh",
+      headers: { authorization: `Bearer ${nodeRefreshBody.token}` },
+    });
+    expect(operatorRefresh.status).toBe(200);
+    const operatorRefreshBody = parseJson(operatorRefresh) as { token: string; bootstrapRole: string };
+    expect(operatorRefreshBody.bootstrapRole).toBe("operator");
+
+    const liveToken = operatorRefreshBody.token;
+    const issuedBeforeRejections = issued.length;
+    for (const role of ["admin", "Node", "", null, 7, ["node"]]) {
+      const rejectedLogin = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/login",
+        body: { username: "admin", password: "admin-password", role },
+      });
+      expect(rejectedLogin.status, `login role ${JSON.stringify(role)}`).toBe(400);
+      expect(parseJson(rejectedLogin)).toEqual({ error: "Invalid request" });
+
+      const rejectedRefresh = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/refresh",
+        body: { role },
+        headers: { authorization: `Bearer ${liveToken}` },
+      });
+      expect(rejectedRefresh.status, `refresh role ${JSON.stringify(role)}`).toBe(400);
+      expect(parseJson(rejectedRefresh)).toEqual({ error: "Invalid request" });
+    }
+    expect(issued.length).toBe(issuedBeforeRejections);
+    // A refused role leaves the session alone: no bootstrap minted, no rotation.
+    expect(service.validateToken(liveToken)?.username).toBe("admin");
   });
 
   it("handles CORS preflight, bounds JSON, and does not claim other probes", async () => {

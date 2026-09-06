@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  EASY_AUTH_BOOTSTRAP_PROFILES,
   EASY_AUTH_BOOTSTRAP_ROLES,
   EASY_AUTH_BOOTSTRAP_SCOPES,
   EASY_AUTH_TOKEN_LIFETIME_MS,
@@ -147,6 +148,43 @@ describe("easy auth service", () => {
     expect(service.deleteUser("seed-user")).toBe(false);
     expect(service.deleteUser(created!.id)).toBe(true);
     expect(service.getUser(created!.id)).toBeNull();
+  });
+
+  it("mints the node bootstrap profile on request and the operator profile by default", async () => {
+    const bootstrapIssuer = vi.fn(async () => ({ token: "bootstrap-token", expiresAtMs: 1 }));
+    const service = await createEasyAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      bootstrapIssuer,
+    });
+
+    expect(await service.issueBootstrapToken("node")).toBe("bootstrap-token");
+    expect(bootstrapIssuer).toHaveBeenLastCalledWith({
+      baseDir: undefined,
+      roles: ["node"],
+      scopes: [],
+    });
+
+    expect(await service.issueBootstrapToken("operator")).toBe("bootstrap-token");
+    expect(bootstrapIssuer).toHaveBeenLastCalledWith({
+      baseDir: undefined,
+      roles: EASY_AUTH_BOOTSTRAP_ROLES,
+      scopes: EASY_AUTH_BOOTSTRAP_SCOPES,
+    });
+
+    expect(await service.issueBootstrapToken()).toBe("bootstrap-token");
+    expect(bootstrapIssuer).toHaveBeenLastCalledWith({
+      baseDir: undefined,
+      roles: EASY_AUTH_BOOTSTRAP_ROLES,
+      scopes: EASY_AUTH_BOOTSTRAP_SCOPES,
+    });
+  });
+
+  it("keeps the node profile free of operator scopes", () => {
+    expect(EASY_AUTH_BOOTSTRAP_PROFILES.node.roles).toEqual(["node"]);
+    expect(EASY_AUTH_BOOTSTRAP_PROFILES.node.scopes).toEqual([]);
+    expect(EASY_AUTH_BOOTSTRAP_PROFILES.operator.roles).toEqual(["operator"]);
+    expect(EASY_AUTH_BOOTSTRAP_PROFILES.operator.scopes).toContain("operator.admin");
   });
 
   it("degrades bootstrap issuance errors to null", async () => {

@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
+import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import type { GatewayRole } from "./role-policy.js";
 
 export const EASY_AUTH_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_EASY_GATEWAY_URL = "http://localhost:18789";
@@ -14,6 +16,27 @@ export const EASY_AUTH_BOOTSTRAP_SCOPES = [
   APPROVALS_SCOPE,
   PAIRING_SCOPE,
 ] as const;
+
+/**
+ * The two bootstrap profiles a user login may mint, one per gateway role.
+ *
+ * A bootstrap token is bound to the exact role/scope profile it was issued for
+ * (`verifyDeviceBootstrapToken`), so the profile decides what the device that
+ * redeems it becomes. `operator` is the browser profile that has always been
+ * issued here. `node` is the desktop companion / browser extension profile: it
+ * is the SAME profile a pairing setup code issues, imported rather than
+ * restated so login and the setup-code path cannot drift apart, and it carries
+ * no operator scopes at all.
+ */
+export const EASY_AUTH_BOOTSTRAP_PROFILES: Record<
+  GatewayRole,
+  { readonly roles: readonly string[]; readonly scopes: readonly string[] }
+> = {
+  operator: { roles: EASY_AUTH_BOOTSTRAP_ROLES, scopes: EASY_AUTH_BOOTSTRAP_SCOPES },
+  node: PAIRING_SETUP_BOOTSTRAP_PROFILE,
+};
+
+export const DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE: GatewayRole = "operator";
 
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_KEY_BYTES = 32;
@@ -100,7 +123,7 @@ export interface EasyAuthService {
   updateUser(id: string, changes: { password?: string | null; role?: string | null }): Promise<EasyAuthUser | null>;
   deleteUser(id: string): boolean;
 
-  issueBootstrapToken(): Promise<string | null>;
+  issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
 }
 
 const SEED_USERNAME_ENV_NAMES = [
@@ -460,12 +483,16 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     return true;
   }
 
-  async issueBootstrapToken(): Promise<string | null> {
+  async issueBootstrapToken(role: GatewayRole = DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE): Promise<string | null> {
+    const profile = EASY_AUTH_BOOTSTRAP_PROFILES[role];
+    if (!profile) {
+      return null;
+    }
     try {
       const issued = await this.bootstrapIssuer({
         baseDir: this.deviceBootstrapBaseDir,
-        roles: EASY_AUTH_BOOTSTRAP_ROLES,
-        scopes: EASY_AUTH_BOOTSTRAP_SCOPES,
+        roles: profile.roles,
+        scopes: profile.scopes,
       });
       const token = typeof issued === "string" ? issued : issued?.token;
       return typeof token === "string" && token.trim().length > 0 ? token : null;

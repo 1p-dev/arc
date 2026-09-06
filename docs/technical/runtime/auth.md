@@ -26,6 +26,18 @@ The clearest way into the model is to follow one browser opening the web UI for 
 6. It then looks the device up. With no pairing record, a request is written to `devices/pending.json` and lives for five minutes. A connection that authenticated with a bootstrap token is auto-approved on the spot, because that token is itself proof of authorisation: single-use, expiring after ten minutes, and bound to the role and scope profile it was issued for.
 7. On approval the pairing moves to `devices/paired.json`, the runtime mints a per-role device token, and the `hello` response carries it back. The browser stores it under `easy-device-auth` and uses it on every later connect, so a bootstrap token is needed once per device rather than once per session.
 
+## Bootstrap profiles and the role parameter
+
+A bootstrap token carries a profile, and the profile decides what the device redeeming it becomes. Two exist, one per gateway role. `operator` carries the five operator scopes and is what a browser has always been given. `node` carries no scopes at all and is what a companion pairs with, the desktop application and the browser extension included; it is the same profile a pairing setup code issues.
+
+Both `/api/auth/login` and `/api/auth/refresh` accept an optional `role` field, `"operator"` or `"node"`. Absent means `operator`, so existing clients are unaffected. Any other value is a 400 and mints nothing. The response echoes the profile back as `bootstrapRole`, which is how a client that asked for `node` tells a runtime that honoured the request from an older one that ignored the field and returned an operator bootstrap.
+
+Redemption is bound to the exact profile the token was issued for. The connect frame's role and scopes are compared against it, and anything else is refused as `bootstrap_token_invalid`, so a node bootstrap presented on an operator connect fails outright rather than pairing with fewer privileges. That is what the node profile rests on: a companion's credential cannot carry operator scope, whatever it asks for at connect time.
+
+The session token these two calls return is per user and per device, not per role. It binds the user record and the optional `deviceId`, and nothing about the profile an earlier call asked for, so a session may mint either role on refresh. That is deliberate, and it is what lets one sign-in cover both a companion's node pairing and the chat windows it later opens as an operator.
+
+One limit is worth knowing before building on the node profile. A node pairs with no scopes, and the pairing record stores an empty scope list as absent rather than empty, so the approved scope baseline reads as missing and every later check against it fails closed. A node device therefore receives no device token in its `hello` response and cannot authenticate with the token its pairing did mint, so it needs a fresh single-use bootstrap on every connect.
+
 ## A browser session is a device, not a login
 
 Calling this a session is convenient and slightly wrong. What the browser holds afterwards is a device credential, not a session cookie. Signing out clears the stored device token so a shared machine is genuinely de-authorised, and the next login pairs again from a fresh bootstrap token. Two profiles on one laptop are two devices with two revocable tokens, and an automated browser that starts from a fresh profile each run is a new device every time.

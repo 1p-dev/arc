@@ -705,6 +705,7 @@ export async function connectReq(
   opts?: {
     token?: string;
     deviceToken?: string;
+    bootstrapToken?: string;
     password?: string;
     skipDefaultAuth?: boolean;
     minProtocol?: number;
@@ -759,8 +760,11 @@ export async function connectReq(
         : process.env.EASY_GATEWAY_PASSWORD;
   const token = opts?.token ?? defaultToken;
   const deviceToken = opts?.deviceToken?.trim() || undefined;
+  const bootstrapToken = opts?.bootstrapToken?.trim() || undefined;
   const password = opts?.password ?? defaultPassword;
-  const authTokenForSignature = token ?? deviceToken;
+  // Same precedence the server uses to rebuild the signed payload
+  // (`resolveSignatureToken` in handshake-auth-helpers.ts).
+  const authTokenForSignature = token ?? deviceToken ?? bootstrapToken;
   const requestedScopes = Array.isArray(opts?.scopes) ? opts.scopes : role === "operator" ? ["operator.admin"] : [];
   if (opts?.skipConnectChallengeNonce && opts?.device === undefined) {
     throw new Error("skipConnectChallengeNonce requires an explicit device override");
@@ -822,10 +826,11 @@ export async function connectReq(
         role,
         scopes: requestedScopes,
         auth:
-          token || password || deviceToken
+          token || password || deviceToken || bootstrapToken
             ? {
                 token,
                 deviceToken,
+                bootstrapToken,
                 password,
               }
             : undefined,

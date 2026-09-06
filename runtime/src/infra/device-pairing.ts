@@ -107,7 +107,9 @@ type DevicePairingStateFile = {
 };
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
+const OPERATOR_ROLE = "operator";
 const OPERATOR_SCOPE_PREFIX = "operator.";
+const EMPTY_APPROVED_SCOPE_BASELINE: readonly string[] = [];
 
 const withLock = createAsyncLock();
 
@@ -339,18 +341,40 @@ function resolveApprovedDeviceScopeBaseline(device: PairedDevice): string[] | nu
   return normalizeDeviceAuthScopes(baseline);
 }
 
+/**
+ * A role whose approved scope set is legitimately empty, so a paired record
+ * carrying no scope baseline at all is normal rather than damaged.
+ *
+ * A node pairs with no scopes (`PAIRING_SETUP_BOOTSTRAP_PROFILE`), and
+ * `mergeScopes` collapses an empty list to `undefined`, so `approveDevicePairing`
+ * stores neither `scopes` nor `approvedScopes` on the record. An operator always
+ * pairs with at least one `operator.*` scope, so an absent baseline there means a
+ * truncated or tampered record and keeps failing closed.
+ */
+function roleAllowsAbsentApprovedScopeBaseline(role: string): boolean {
+  return role.trim() !== OPERATOR_ROLE;
+}
+
 function scopesWithinApprovedDeviceBaseline(params: {
   role: string;
   scopes: readonly string[];
   approvedScopes: readonly string[] | null;
 }): boolean {
-  if (!params.approvedScopes) {
+  // An absent baseline reads as an empty baseline only for a role that pairs
+  // without scopes; that is not a free pass, because `roleScopesAllow` refuses
+  // every non-empty request against an empty allow-list. So a node whose record
+  // holds no scopes can carry a zero-scope token and nothing more, while any
+  // scope-bearing request on such a record is still refused.
+  const baseline =
+    params.approvedScopes ??
+    (roleAllowsAbsentApprovedScopeBaseline(params.role) ? EMPTY_APPROVED_SCOPE_BASELINE : null);
+  if (!baseline) {
     return false;
   }
   return roleScopesAllow({
     role: params.role,
     requestedScopes: params.scopes,
-    allowedScopes: params.approvedScopes,
+    allowedScopes: baseline,
   });
 }
 
