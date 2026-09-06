@@ -14,6 +14,7 @@ import {
   type EmbeddedRunOrigin,
   type EmbeddedSteerMessage,
   type EmbeddedSteerRejectReason,
+  hasPendingSessionTurn,
   isEmbeddedPiRunActive,
   steerEmbeddedPiMessages,
 } from "./pi-embedded-runner/runs.js";
@@ -102,9 +103,16 @@ export type SteerNextRunOptions = {
 /**
  * Is a turn running or queued for this session?
  *
- * The session lane (`command-queue`, concurrency 1 per session) is where a turn
- * waits while another runs, so a non-empty lane means another run is coming
- * even when no pi run is registered for the second or two between the two.
+ * Three readings, because no single one covers the whole life of a turn:
+ *
+ * - The session lane (`command-queue`, concurrency 1 per session) is where a
+ *   turn waits while another runs, so a non-empty lane means another run is
+ *   coming even when no pi run is registered for the second or two between two.
+ * - A dispatched turn is on neither the lane nor the run registry while it
+ *   prepares (`[commands/agent] [turn-timing] prepare`, 100-500 ms on
+ *   ai.host.example.com). Without `hasPendingSessionTurn` that window reads as a quiet
+ *   lane and the caller starts a competing turn instead of arming.
+ * - The run registry covers the rest.
  */
 export function isSessionTurnLaneBusy(sessionId: string, sessionKey?: string): boolean {
   const laneKey = sessionKey?.trim() || sessionId;
@@ -114,6 +122,9 @@ export function isSessionTurnLaneBusy(sessionId: string, sessionKey?: string): b
     }
   } catch {
     // A lane that cannot be read is not evidence that one is coming.
+  }
+  if (laneKey && hasPendingSessionTurn(laneKey)) {
+    return true;
   }
   return isEmbeddedPiRunActive(sessionId);
 }

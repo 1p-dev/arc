@@ -29,6 +29,7 @@ import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-pro
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
+import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
@@ -434,6 +435,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
       const finishRunRegistration = params.beforeRunTurn?.(item);
+      let releasePendingTurn: (() => void) | undefined;
       try {
         const prepared =
           input.kind === "user" && input.attachments?.length
@@ -497,6 +499,13 @@ export function createGatewaySessionInputDeliveryService(params: {
         if (signal.aborted) {
           throw signal.reason instanceof Error ? signal.reason : new Error("session input service stopped");
         }
+        // From here the turn exists but is invisible: `runFromStoredAuthority`
+        // spends its prepare (100-500 ms on ai.host.example.com) before anything reaches
+        // the session lane or the run registry. The service hands this session's
+        // ordering slot back at `onDispatchStart`, so without this mark the next
+        // row would read a quiet lane, refuse to arm and race a competing turn
+        // onto the lane.
+        releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         onDispatchStart();
         const startedPromise = params.runFromStoredAuthority(
           runParams,
@@ -544,6 +553,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         }
         throw new Error("session input service stopped");
       } finally {
+        releasePendingTurn?.();
         finishRunRegistration?.();
       }
     },

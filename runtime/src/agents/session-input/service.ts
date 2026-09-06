@@ -249,6 +249,26 @@ function assertSteerRetry(
   }
 }
 
+/**
+ * Which inputs may take the out-of-order steer-first path.
+ *
+ * System inputs have always been able to (browser hand-back, job cancel, ACP
+ * terminal). Inter-session user input joined them for the 2026-09-06 ruling: a
+ * teammate's reply must reach a busy receiver on its current turn, and the
+ * durable queue's head rule (`claimReadyHeads` refuses a row while ANY earlier
+ * row for that chat is unsettled) means a reply queued behind other deliveries
+ * is not even looked at until the receiver is idle again -- the 0.3.197
+ * shakedown's B2, where the reply landed as turn 4 of 4. This path claims it by
+ * id, offers it as a steer, and releases the claim back into FIFO order when it
+ * cannot be steered, so turn ordering is unchanged.
+ *
+ * Operator input is deliberately NOT eligible: the browser's own steer has its
+ * own acknowledgement contract (#481).
+ */
+function isInterruptEligibleInput(input: SessionInput): boolean {
+  return input.kind === "system" || input.inputProvenance?.kind === "inter_session";
+}
+
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
   const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
   const idempotencyKey = cleanRequiredString(params.idempotencyKey, "idempotencyKey");
@@ -263,8 +283,8 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   ) {
     throw new Error("session input steerMode must be allow, defer, or interrupt");
   }
-  if (params.steerMode === "interrupt" && params.input.kind !== "system") {
-    throw new Error("session input interrupt mode is only available for system inputs");
+  if (params.steerMode === "interrupt" && !isInterruptEligibleInput(params.input)) {
+    throw new Error("session input interrupt mode is only available for system inputs and inter-session user input");
   }
   const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
   if (consumeOnClaim !== undefined && consumeOnClaim !== true) {
@@ -327,7 +347,8 @@ function validateStoredPayload(payload: unknown): payload is StoredSessionInputP
       payload.steerMode === "defer" ||
       payload.steerMode === "interrupt") &&
     (payload.consumeOnClaim === undefined || payload.consumeOnClaim === true) &&
-    (payload.steerMode !== "interrupt" || (payload.input.kind === "system" && payload.consumeOnClaim === undefined)) &&
+    (payload.steerMode !== "interrupt" ||
+      (isInterruptEligibleInput(payload.input) && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
     (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload))
   );
@@ -464,7 +485,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         } else {
           steerRetries.delete(result.deliveryId);
         }
-        kickInterrupt(result.deliveryId);
+        kickInterrupt(result.deliveryId, normalized.sessionKey);
       }
       kick();
     }
@@ -717,7 +738,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (
       !validateStoredPayload(item.payload) ||
       item.payload.steerMode !== "interrupt" ||
-      item.payload.input.kind !== "system" ||
+      !isInterruptEligibleInput(item.payload.input) ||
       item.consumedOnClaim
     ) {
       releaseInterrupt(item);
@@ -747,8 +768,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     heartbeat.unref?.();
     heartbeatTimers.set(item.deliveryId, heartbeat);
 
+    // True while the steering handler holds this input for the next run on the
+    // session rather than for a run that is streaming now.
+    let armed = false;
     const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"> =>
       new Promise((resolve) => {
+        armed = false;
         let settled = false;
         const settle = (value: "not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"): void => {
           if (settled) {
@@ -764,9 +789,24 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           const accepted = deps.trySteer(item, {
             onDrained: () => settle("drained"),
             onLost: (reason) => settle(reason),
+            // Between two back-to-back turns there is no steerable run for a
+            // second or two, and the retry budget used to be the only way
+            // across that gap. Arming crosses it exactly: the handler holds
+            // the batch and pushes it into the very next run on this session,
+            // whatever the depth of the turn queue behind it.
+            onArmed: () => {
+              armed = true;
+            },
+            // Nothing collected it and the lane went quiet: this attempt
+            // refused, so the retry budget and the FIFO fallback run as before.
+            onExpired: () => settle("not-active"),
           });
           if (accepted) {
-            dispatchedDeliveries.add(item.deliveryId);
+            // An armed steer has dispatched nothing yet, so it stays
+            // cancellable, exactly as on the FIFO path.
+            if (!armed) {
+              dispatchedDeliveries.add(item.deliveryId);
+            }
           } else {
             settle("not-active");
           }
@@ -796,6 +836,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
 
         const outcome = await attemptSteer();
+        if (armed) {
+          // Whatever happened next -- drained, expired, cancelled -- nothing
+          // may collect this batch a second time.
+          deps.releaseArmedSteer?.(item);
+        }
 
         if (stopped || outcome === "stopped") {
           return;
@@ -832,11 +877,26 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
-  const kickInterrupt = (deliveryId: string): void => {
+  /**
+   * Interrupt workers for one session run one after another.
+   *
+   * They claim by delivery id, which is how they reach a busy receiver at all,
+   * so they are not protected by the queue's head rule. Two teammate replies
+   * sent a moment apart would otherwise race their steers into the same run and
+   * reach the model out of rowid order -- the one ordering guarantee the
+   * durable queue makes within a chat.
+   */
+  const interruptChains = new Map<string, Promise<void>>();
+  const interruptChainTails = new Map<string, string>();
+
+  const kickInterrupt = (deliveryId: string, sessionKey: string): void => {
     if (!started || stopped || inFlightInterrupts.has(deliveryId)) {
       return;
     }
-    const task = processInterrupt(deliveryId)
+    const previous = interruptChains.get(sessionKey);
+    interruptChainTails.set(sessionKey, deliveryId);
+    const task = (previous ?? Promise.resolve())
+      .then(() => processInterrupt(deliveryId))
       .catch((error) => {
         deps.logger.warn(
           `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
@@ -852,7 +912,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       })
       .finally(() => {
         inFlightInterrupts.delete(deliveryId);
+        // Only the tail clears the chain: an earlier link finishing must not
+        // drop the entry a later one is queued behind.
+        if (interruptChainTails.get(sessionKey) === deliveryId) {
+          interruptChainTails.delete(sessionKey);
+          interruptChains.delete(sessionKey);
+        }
       });
+    interruptChains.set(sessionKey, task);
     inFlightInterrupts.set(deliveryId, task);
   };
 

@@ -393,6 +393,16 @@ export async function startTeamChatExchange(params: {
           inputProvenance: provenance,
           teamChat: buildRunContext(incoming),
         },
+        // OPERATOR RULING 2026-09-06: a teammate's reply reaches a busy receiver
+        // on its CURRENT turn, not after it goes idle. The durable queue's head
+        // rule holds a row until every earlier row for that chat has settled, so
+        // a reply behind other deliveries is not looked at until the receiver is
+        // idle again -- the 0.3.197 shakedown's B2, where it landed as turn 4 of
+        // 4. Steer-first claims it by id, offers it to the running turn and arms
+        // it for the next one when there is no steerable run yet; a reply that
+        // cannot be steered is released back into FIFO order and takes its own
+        // turn exactly where it would have.
+        steerMode: "interrupt",
       });
       if (delivery.status === "dropped") {
         throw new Error("Team chat target input was dropped before it could start.");
