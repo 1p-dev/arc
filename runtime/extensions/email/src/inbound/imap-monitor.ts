@@ -141,13 +141,13 @@ export interface ImapClient {
   // event because an emitted 'error' with no listener is re-thrown by Node as
   // an uncaught exception — a TLS ECONNRESET mid-IDLE would otherwise crash the
   // whole gateway process. "close" lets us notice a dropped connection that
-  // idle() does not surface as a rejection.
+  // idle() does not surface as a rejection. Neither has an `off`: a closed
+  // client can still emit, so those two listeners are never taken off again
+  // (see attachConnectionGuards). Only "exists" is per-watch and detachable.
   on(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
   on(event: "error", listener: (err: Error) => void): void;
   on(event: "close", listener: () => void): void;
   off(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
-  off(event: "error", listener: (err: Error) => void): void;
-  off(event: "close", listener: () => void): void;
   noop?(): Promise<void>;
 }
 
@@ -207,7 +207,6 @@ export class ImapMonitor {
   // races idle() against this so a mid-IDLE reset breaks us out into the
   // reconnect path instead of hanging or escaping as an uncaught exception.
   private connectionLost: Promise<never> | null = null;
-  private detachGuards: (() => void) | null = null;
 
   constructor(
     private readonly account: ResolvedEmailAccount,
@@ -426,9 +425,9 @@ export class ImapMonitor {
           }
           this.client = null;
         }
-        // Detach AFTER close so a close-time 'error' still has our listener
-        // (removing it first would re-expose the uncaught-exception crash).
-        this.detachGuards?.();
+        // The guards stay attached: see attachConnectionGuards. imapflow can
+        // still emit on a closed client, and an 'error' with no listener is
+        // process-fatal.
         this.connectionLost = null;
         this.hooks.onDisconnect?.(this.account);
       }
@@ -764,10 +763,23 @@ export class ImapMonitor {
    * uncaught exception, so a TLS reset (ECONNRESET) mid-IDLE would crash the
    * gateway. We turn both 'error' and 'close' into a single rejected
    * `connectionLost` promise that watch() races against, dropping us cleanly
-   * into the reconnect-with-backoff path. Replaces any previous guards.
+   * into the reconnect-with-backoff path.
+   *
+   * The guards are attached for the LIFE of the client and never removed.
+   * ImapFlow starts its session handshake in a promise chain it does not hand
+   * to anyone (`beginSession` fires `startSession()` and only attaches
+   * `.then`/`.catch`), and once the connect promise has settled that catch has
+   * nowhere left to go, so it re-routes the failure into `emit("error")`.
+   * Closing the client is what makes that chain fail, and it fails some
+   * microtasks LATER, so a client we have already closed and dropped can still
+   * emit. Detaching on teardown left that window unguarded and Node turned the
+   * emit into an unhandled rejection (`Connection not available`,
+   * `code: NoConnection`, raised inside imapflow's COMPRESS step). Each client
+   * is a fresh object whose listeners die with it, so keeping them costs
+   * nothing; a late signal only rejects that client's own `connectionLost`,
+   * which is already observed.
    */
   private attachConnectionGuards(client: ImapClient): void {
-    this.detachGuards?.();
     let signalLost: (err: Error) => void = () => {};
     this.connectionLost = new Promise<never>((_, reject) => {
       signalLost = reject;
@@ -792,11 +804,6 @@ export class ImapMonitor {
     };
     client.on("error", onError);
     client.on("close", onClose);
-    this.detachGuards = () => {
-      client.off("error", onError);
-      client.off("close", onClose);
-      this.detachGuards = null;
-    };
   }
 
   private async persistCursor(): Promise<void> {

@@ -29,6 +29,13 @@ export type FakeImapServerOptions = {
   pass?: string;
   /** UIDVALIDITY reported by SELECT. */
   uidValidity?: number;
+  /**
+   * Receive this command and never answer it, leaving the client parked
+   * mid-handshake. A real server does this whenever it is slow, wedged or
+   * behind a stalled middlebox, and it is the only way to say "the handshake
+   * is in flight NOW" without racing the client. The command is still logged.
+   */
+  stallOnCommand?: string;
 };
 
 type StoredMessage = { uid: number; raw: string; internalDate: Date };
@@ -214,6 +221,10 @@ export class FakeImapServer {
     const [, tag, rawVerb, rest = ""] = match;
     const verb = rawVerb.toUpperCase();
     this.commandLog.push(verb);
+
+    if (this.options.stallOnCommand && verb === this.options.stallOnCommand.toUpperCase()) {
+      return;
+    }
 
     switch (verb) {
       case "CAPABILITY":

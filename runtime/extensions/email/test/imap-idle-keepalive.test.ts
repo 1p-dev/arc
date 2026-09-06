@@ -337,6 +337,78 @@ describe("ImapMonitor session closes (real imapflow over a socket)", () => {
   });
 });
 
+describe("ImapMonitor shutdown (real imapflow over a socket)", () => {
+  it("leaves nothing unowned when it is stopped while a handshake is in flight", async () => {
+    // The release battery for v0.3.196 went red on this file with every test
+    // passing and one unhandled rejection: "Connection not available",
+    // code NoConnection, thrown inside imapflow's COMPRESS step.
+    //
+    // imapflow does not hand its session handshake to anyone. beginSession()
+    // fires startSession() and only attaches .then/.catch, and once the
+    // connect promise has settled that catch has nowhere to send a failure,
+    // so it re-routes it into emit("error"). Closing the client is what makes
+    // the handshake fail, and it fails some microtasks LATER -- so a client we
+    // have already closed and dropped can still emit, and an "error" with no
+    // listener is process-fatal in Node. The monitor used to take its guards
+    // off during teardown, which left exactly that window open.
+    //
+    // Stopping a reconnecting monitor is not a test-only move: the gateway
+    // does it on shutdown, and on any save that reconfigures or disables the
+    // account. So this is asserted on the process, the way the battery saw it.
+    //
+    // Nothing here is timed. The server simply never answers the handshake's
+    // NAMESPACE fallback, so the client is parked mid-handshake for as long as
+    // the test wants, and stop() lands inside that window every time.
+    const server = new FakeImapServer({ user: "u", pass: "p", stallOnCommand: "LIST" });
+    const address = await server.listen();
+    const monitor = new ImapMonitor(
+      accountFor(address, { idleRefreshMs: 5_000 }),
+      async () => {},
+      {},
+      undefined,
+      {},
+      null,
+      {
+        retryPolicy: PRODUCTION_LIKE_POLICY,
+      },
+    );
+
+    const unowned: unknown[] = [];
+    const record = (err: unknown) => unowned.push(err);
+    process.on("unhandledRejection", record);
+    try {
+      await monitor.start();
+      await waitFor(() => server.commandLog.includes("LIST"), "the handshake to reach the stalled command");
+      await monitor.stop();
+      // Node reports an unowned rejection a turn after it is made, so wait for
+      // one rather than sleeping a guessed margin: it returns the moment a
+      // rejection lands, and only a clean run pays the whole ceiling. A busy
+      // box therefore makes this slower, never falsely green.
+      await waitForRejection(unowned);
+    } finally {
+      process.off("unhandledRejection", record);
+      await monitor.stop();
+      await server.close();
+    }
+
+    expect(unowned).toEqual([]);
+    // And the stop was a real stop, not a monitor that kept reconnecting.
+    expect(server.connectionsAccepted).toBe(1);
+  });
+});
+
+/** Resolve as soon as an unowned rejection is recorded, or after the ceiling. */
+function waitForRejection(seen: unknown[], ceilingMs = 2_000): Promise<void> {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (seen.length > 0 || Date.now() - start > ceilingMs) return resolve();
+      setTimeout(tick, 10);
+    };
+    tick();
+  });
+}
+
 /**
  * Wait for something the run makes true. Every ceiling here is a liveness
  * bound rather than a timing assertion -- a slow box takes longer and still
