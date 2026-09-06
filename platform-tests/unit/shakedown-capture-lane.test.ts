@@ -129,3 +129,37 @@ describe("shakedown: the run's memory prompts are off by default", () => {
     expect(envelope).toContain("a run driven from outside over RPC opens the same way");
   });
 });
+
+/**
+ * The concurrency burst is the one probe in the run whose INSTRUMENT can end
+ * the instance. On 2026-09-06 six in-pod `easy gateway call` processes took
+ * ai.host.example.com from 1.5 GiB to 4.2 GiB inside forty-five seconds and the
+ * kubelet evicted the pod for node memory pressure. Each of those processes
+ * peaks at 400 to 430 MiB on its own and six at once at 2.6 GiB, measured, so
+ * the container spends more on the driver than on the six turns being measured.
+ * The instruction that keeps that from happening again is one paragraph of
+ * prose, and prose erodes; this pins it.
+ */
+describe("shakedown: a concurrent burst is driven from one process", () => {
+  const dispatch = flat(section("## Step 5 -- Dispatch, and believe only the evidence"));
+
+  it("names the rule and forbids driving the burst from inside the pod", () => {
+    expect(dispatch).toContain("Fire a concurrent burst from ONE process, and never from inside the pod");
+  });
+
+  it("carries the measured cost, which is the reason", () => {
+    expect(dispatch).toContain("400 to 430 MiB of peak RSS");
+    expect(dispatch).toContain("six at once peak at 2.6 GiB");
+    expect(dispatch).toContain("gateway container's own cgroup");
+  });
+
+  it("names the eviction it has already caused", () => {
+    expect(dispatch).toContain("1.5 GiB to 4.2 GiB in forty-five seconds");
+    expect(dispatch).toContain("evicted the pod for node memory pressure");
+  });
+
+  it("gives the two routes that replace it", () => {
+    expect(dispatch).toContain("a single client holding one socket");
+    expect(dispatch).toContain("a driver outside the instance");
+  });
+});
