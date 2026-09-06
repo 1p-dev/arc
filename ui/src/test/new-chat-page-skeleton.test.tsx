@@ -18,6 +18,16 @@ describe("new chat page skeleton", () => {
     expect(container.querySelector('[data-skeleton="composer"]')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-skeleton="prompt-card"]')).toHaveLength(3);
     expect(container.querySelector('[data-skeleton="mobile-quick-actions"]')).toHaveClass("md:hidden");
+    // The phone's quick-action row belongs under the greeting, in the block
+    // the hero reservation sits in -- not down against the composer. If the
+    // landing moves it, this has to move with it.
+    const heroBlock = container
+      .querySelector('[data-layout-reservation="hero-copy"]')!
+      .parentElement!.parentElement!;
+    const quickActions = container.querySelector('[data-skeleton="mobile-quick-actions"]')!;
+    expect(heroBlock.contains(quickActions)).toBe(true);
+    expect(quickActions.nextElementSibling).toBeNull();
+    expect(quickActions).not.toHaveClass("mb-9");
     expect(container.querySelector('[data-skeleton="prompt-carousel"]')).toHaveClass("hidden", "md:block");
 
     const heroReservation = container.querySelector('[data-layout-reservation="hero-copy"]');

@@ -25,6 +25,17 @@ export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
  *  other form of the chat (full-screen desktop, mobile) untouched. */
 export const CompactLayoutContext = createContext(false);
 
+/** Where the mobile new-chat landing wants the composer's big quick-action row
+ *  (Photo / Voice message / Call): under the greeting, in the upper third of
+ *  the page, rather than hugging the composer at the bottom of the screen.
+ *
+ *  The three buttons are triggers for state the composer owns -- its file
+ *  inputs, its recorder -- so the row stays in the composer's React tree and
+ *  is portalled into this node. Thread renders the node inside the empty-state
+ *  block right below the greeting; null (desktop, an open chat, any surface
+ *  that does not render one) leaves the row where it has always been. */
+export const HomeQuickActionsSlotContext = createContext<HTMLElement | null>(null);
+
 /** The id of the reply the thread is currently producing (the latest
  *  assistant message not superseded by a newer human turn), or null. The
  *  progress line keys its "running" on this rather than on being the last

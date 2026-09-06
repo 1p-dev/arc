@@ -25,7 +25,7 @@ import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompacti
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
-import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
+import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
 } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
@@ -1107,6 +1107,14 @@ const Thread = ({
 
   const [loadingOlder, setLoadingOlder] = useState(false);
 
+  // Destination for the composer's mobile quick-action row (Photo / Voice
+  // message / Call). The row belongs to the composer -- it drives the
+  // composer's file inputs and recorder -- but on a phone it belongs on screen
+  // under the greeting, not pinned above the composer at the bottom edge. A
+  // callback ref rather than a plain ref: the composer only portals once it
+  // has a node, so the state change is what tells it the slot has arrived.
+  const [homeQuickActionsSlot, setHomeQuickActionsSlot] = useState<HTMLDivElement | null>(null);
+
   const anchoredLoadOlder = useCallback(async (): Promise<boolean> => {
     const viewport = viewportRef.current;
     if (viewport && !stickToBottomRef.current) {
@@ -1130,6 +1138,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
+    <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
@@ -1221,6 +1230,18 @@ const Thread = ({
             emptyStatePending ? null : emptySessionHint
           ) : (
             welcomeMessage ?? emptySessionHint
+          )}
+          {/* The quick-action row lands here, under the greeting, on phones.
+              `empty:hidden` keeps it out of the layout on every surface that
+              portals nothing into it (desktop, an open chat, voice mode), so
+              this reserves no space of its own. The greeting block above ends
+              with its own bottom padding, which is the gap between the two. */}
+          {!readOnly && (
+            <div
+              ref={setHomeQuickActionsSlot}
+              data-home-quick-actions-slot
+              className="w-full empty:hidden md:hidden"
+            />
           )}
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
@@ -1376,6 +1397,7 @@ const Thread = ({
     </HiddenSystemNoticesContext.Provider>
     </CurrentReplyContext.Provider>
     </LatestTodoCallContext.Provider>
+    </HomeQuickActionsSlotContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
     </ArtifactStreamingContext.Provider>

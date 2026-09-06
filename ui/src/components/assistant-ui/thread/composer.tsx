@@ -3,6 +3,7 @@
 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Speech, Square, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -68,7 +69,7 @@ import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { CompactLayoutContext } from "./contexts";
+import { CompactLayoutContext, HomeQuickActionsSlotContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   ClipboardPreviewDialog,
@@ -400,52 +401,121 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
 });
 SendOrCancel.displayName = "SendOrCancel";
 
-export const ComposerAddAttachmentButton = memo(() => {
+/**
+ * The composer's two hidden file inputs -- the multi-file picker and the
+ * single-shot rear camera -- plus the openers that drive them.
+ *
+ * They are deliberately owned HERE, by the composer itself, and rendered
+ * unconditionally: mobile or not, quick-action row or not, recorder open or
+ * not. The reason is the failure this fixes. Choosing a photo hands the page
+ * to the operating system, and the `change` event does not arrive until the
+ * camera or the picker hands it back -- seconds later, sometimes a rotation
+ * later. React delivers `onChange` through a listener on the root container,
+ * so if the input's subtree unmounted in the meantime the event is dispatched
+ * to a detached node and nobody hears it: no attachment, no error, nothing.
+ *
+ * The mobile home Photo button used to render its own camera input inside the
+ * quick-action row, whose mount is conditional on five separate signals
+ * (`homeQuickActions`, `isMobile`, `started`, `voiceMode`, `recorderOpen`) --
+ * a phone turned landscape to take the picture is enough to flip `isMobile`
+ * and lose the file. The paperclip's inputs never had that problem because
+ * their component stays mounted, which is why that path kept working.
+ *
+ * One pair of inputs, one change handler, one error message for both entry
+ * points -- the paperclip menu and the home shortcut.
+ */
+export interface ComposerFileInputs {
+  /** Render once, high in the composer, where nothing conditional can unmount it. */
+  inputs: ReactNode;
+  /** Open the multi-file picker. */
+  openFiles: () => void;
+  /** Open the rear camera (single image). */
+  openCamera: () => void;
+  /** The composer is not accepting a draft, so the paperclip shows as disabled. */
+  disabled: boolean;
+}
+
+export function useComposerFileInputs(): ComposerFileInputs {
   const aui = useAui();
-  const isMobile = useIsMobile();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const disabled = useAuiState((s) => !s.composer.isEditing);
 
-  const openInput = useCallback((input: HTMLInputElement | null) => {
-    if (disabled) return;
-    if (!input) return;
-    input.value = "";
-    input.click();
-  }, [disabled]);
-
   const handleChange = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? Array.from(event.target.files) : [];
+    // Clear the value so re-picking the same photo still fires `change`. The
+    // File objects above stay valid; only the input's list is emptied.
     event.target.value = "";
-    if (files.length === 0 || disabled) return;
+    if (files.length === 0) return;
 
     try {
       for (const file of files) {
         await aui.composer().addAttachment(file);
       }
     } catch (err) {
-      toast.error(`Failed to add attachment: ${err instanceof Error ? err.message : String(err)}`);
+      toast.error(describeChatAttachmentUploadError(err));
     }
-  }, [aui, disabled]);
+  }, [aui]);
 
-  return (
+  const openInput = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }, []);
+
+  const openFiles = useCallback(() => {
+    if (disabled) return;
+    openInput(fileInputRef.current);
+  }, [disabled, openInput]);
+
+  // Not gated on `disabled`, which is how the home shortcut has always
+  // behaved. The paperclip's own trigger carries the disabled attribute, so
+  // its Take photo item is unreachable in that state anyway; and a silent
+  // no-op is the failure this whole surface keeps producing. An add the
+  // composer cannot take throws, and the operator gets a message.
+  const openCamera = useCallback(() => {
+    openInput(cameraInputRef.current);
+  }, [openInput]);
+
+  const inputs = (
     <>
       <input
         ref={fileInputRef}
         type="file"
         multiple
         className="hidden"
+        data-composer-input="files"
         onChange={handleChange}
       />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        {...CAMERA_INPUT_PROPS}
+        className="hidden"
+        data-composer-input="camera"
+        onChange={handleChange}
+      />
+    </>
+  );
+
+  return { inputs, openFiles, openCamera, disabled };
+}
+
+export const ComposerAddAttachmentButton = memo(({
+  onTakePhoto,
+  onChooseFiles,
+  disabled,
+}: {
+  onTakePhoto: () => void;
+  onChooseFiles: () => void;
+  disabled: boolean;
+}) => {
+  const isMobile = useIsMobile();
+
+  return (
+    <>
       {isMobile ? (
         <>
-          <input
-            ref={cameraInputRef}
-            type="file"
-            {...CAMERA_INPUT_PROPS}
-            className="hidden"
-            onChange={handleChange}
-          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -464,14 +534,14 @@ export const ComposerAddAttachmentButton = memo(() => {
               className="w-44 rounded-xl p-1 shadow-lg"
             >
               <DropdownMenuItem
-                onSelect={() => openInput(cameraInputRef.current)}
+                onSelect={onTakePhoto}
                 className="min-h-11 cursor-pointer gap-2"
               >
                 <Camera className="h-5 w-5 shrink-0 text-muted-foreground" />
                 <span>Take photo</span>
               </DropdownMenuItem>
               <DropdownMenuItem
-                onSelect={() => openInput(fileInputRef.current)}
+                onSelect={onChooseFiles}
                 className="min-h-11 cursor-pointer gap-2"
               >
                 <Paperclip className="h-5 w-5 shrink-0 text-muted-foreground" />
@@ -488,7 +558,7 @@ export const ComposerAddAttachmentButton = memo(() => {
         >
           <button
             type="button"
-            onClick={() => openInput(fileInputRef.current)}
+            onClick={onChooseFiles}
             disabled={disabled}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60"
             aria-label="Attach files"
@@ -713,6 +783,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Squeezed side chats (wide preview, the site-assist panel) always use the
   // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
   const squeezed = useContext(CompactLayoutContext);
+  // Where the landing wants the quick-action row, if it offers a place for it.
+  const homeQuickActionsSlot = useContext(HomeQuickActionsSlotContext);
   // On phones the composer is always the edge-to-edge flat bar (no side padding,
   // no radius, top border only, no gap below). It's docked at the bottom in every
   // state -- new chat and active stream alike -- so it matches the stream page
@@ -751,6 +823,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
+  // One pair of hidden file inputs for the whole composer -- the paperclip
+  // menu and the mobile home Photo shortcut both drive these.
+  const fileInputs = useComposerFileInputs();
   const apiKeyWarning = useApiKeyExposureWarning();
   const requestApiKeyCheckedSend = apiKeyWarning.requestSend;
   const uploadProgress = useChatUploadProgress();
@@ -1175,20 +1250,76 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, updateVoiceSettings]);
 
-  // Mobile home camera shortcut. This input is deliberately separate from the
-  // multi-file picker: iOS only exposes reliable direct capture for an
-  // image-specific, single-file input with `capture`.
-  const homePhotoInputRef = useRef<HTMLInputElement>(null);
-  const handleHomePhoto = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-picking the same file
-    if (!file) return;
-    try {
-      await aui.composer().addAttachment(file);
-    } catch (err) {
-      toast.error(describeChatAttachmentUploadError(err));
-    }
-  }, [aui]);
+  /**
+   * The mobile new-chat landing's three big touch targets -- Photo (attach a
+   * picture), Voice message (record one) and Call (voice mode). Each fires the
+   * same handler its small composer-toolbar twin uses, so there is no
+   * duplicated attachment, recorder or voice-call logic.
+   *
+   * The row is built here, in the composer, because that is where those
+   * handlers live -- but on a phone it is rendered into the landing's own slot
+   * under the greeting (see HomeQuickActionsSlotContext). Portalled, not
+   * moved: it keeps its place in the React tree, so the buttons still reach
+   * the composer's file inputs and recorder. With no slot -- which is every
+   * surface that does not offer one -- it falls back to sitting above the
+   * composer, with the gap it used to carry.
+   */
+  const showHomeQuickActions =
+    !!homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen;
+  const homeQuickActionsRow = showHomeQuickActions
+    ? (
+      <div
+        data-home-quick-actions
+        className={cn(
+          "flex items-start justify-center gap-7 select-none",
+          homeQuickActionsSlot ? "pb-2" : "mb-9",
+        )}
+      >
+        {!hideAttachments && (
+          <button
+            type="button"
+            onClick={fileInputs.openCamera}
+            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+            aria-label="Take a photo"
+          >
+            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+              <Camera className="h-7 w-7" />
+            </span>
+            <span className="text-[11px] font-medium">Photo</span>
+          </button>
+        )}
+        {!hideVoiceMessage && (
+        <button
+          type="button"
+          onClick={handleStartRecording}
+          disabled={recorderState.phase === "warming"}
+          className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
+          aria-label="Record a voice message"
+        >
+          <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+            {recorderState.phase === "warming"
+              ? <Loader2 className="h-7 w-7 animate-spin" />
+              : <Mic className="h-7 w-7" />}
+          </span>
+          <span className="text-[11px] font-medium">Voice message</span>
+        </button>
+        )}
+        {showComposerVoiceCall && onVoiceCall && (
+          <button
+            type="button"
+            onClick={onVoiceCall}
+            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+            aria-label="Start voice call"
+          >
+            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+              <Phone className="h-7 w-7" />
+            </span>
+            <span className="text-[11px] font-medium">Call</span>
+          </button>
+        )}
+      </div>
+    )
+    : null;
 
   const handleComposerSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
     if (composerIsEmpty) return;
@@ -1198,6 +1329,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
 
   return (
     <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+      {/* The hidden file inputs, mounted here and nowhere else: they must
+          outlive every button that opens them, because the operating system
+          keeps the page alive but not necessarily this subtree while the
+          picker or the camera is up. See useComposerFileInputs. */}
+      {fileInputs.inputs}
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -1206,66 +1342,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           pointerEvents: voiceMode ? "none" : "auto",
         }}
       >
-      {/* Mobile home shortcuts: three big touch targets that sit in the gap
-          above the composer on the centred landing only -- camera (attach a
-          photo), mic (record a voice message), and voice mode. Each just fires
-          the same handler its small composer-toolbar twin uses, so there's no
-          duplicated logic. Hidden on desktop and on any opened/active chat. */}
-      {homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen && (
-        <div className="flex items-start justify-center gap-7 mb-9 select-none">
-          {!hideAttachments && (
-            <>
-              <input
-                ref={homePhotoInputRef}
-                type="file"
-                {...CAMERA_INPUT_PROPS}
-                className="hidden"
-                onChange={handleHomePhoto}
-              />
-              <button
-                type="button"
-                onClick={() => homePhotoInputRef.current?.click()}
-                className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-                aria-label="Take a photo"
-              >
-                <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-                  <Camera className="h-7 w-7" />
-                </span>
-                <span className="text-[11px] font-medium">Photo</span>
-              </button>
-            </>
-          )}
-          {!hideVoiceMessage && (
-          <button
-            type="button"
-            onClick={handleStartRecording}
-            disabled={recorderState.phase === "warming"}
-            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
-            aria-label="Record a voice message"
-          >
-            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-              {recorderState.phase === "warming"
-                ? <Loader2 className="h-7 w-7 animate-spin" />
-                : <Mic className="h-7 w-7" />}
-            </span>
-            <span className="text-[11px] font-medium">Voice message</span>
-          </button>
-          )}
-          {showComposerVoiceCall && onVoiceCall && (
-            <button
-              type="button"
-              onClick={onVoiceCall}
-              className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-              aria-label="Start voice call"
-            >
-              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-                <Phone className="h-7 w-7" />
-              </span>
-              <span className="text-[11px] font-medium">Call</span>
-            </button>
-          )}
-        </div>
-      )}
+      {homeQuickActionsSlot && homeQuickActionsRow
+        ? createPortal(homeQuickActionsRow, homeQuickActionsSlot)
+        : homeQuickActionsRow}
       <ApiKeyExposureWarningDialog
         warning={apiKeyWarning}
         onReview={() => {
@@ -1511,7 +1590,13 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
-                  {!hideAttachments && <ComposerAddAttachmentButton />}
+                  {!hideAttachments && (
+                    <ComposerAddAttachmentButton
+                      onTakePhoto={fileInputs.openCamera}
+                      onChooseFiles={fileInputs.openFiles}
+                      disabled={fileInputs.disabled}
+                    />
+                  )}
                   {!isMobile && !hideSpeakBack ? (
                     <SpeakBackButton
                       enabled={speakBackEnabled}
