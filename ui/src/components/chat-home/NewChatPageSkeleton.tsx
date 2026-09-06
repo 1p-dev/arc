@@ -7,7 +7,7 @@ export function NewChatQuickActionsSkeleton() {
   return (
     <div
       data-skeleton="mobile-quick-actions"
-      className="mb-9 flex items-start justify-center gap-7 md:hidden"
+      className="flex items-start justify-center gap-7 pb-2 md:hidden"
       aria-hidden="true"
     >
       {Array.from({ length: QUICK_ACTION_COUNT }, (_, index) => (
@@ -67,8 +67,12 @@ export function NewChatPageSkeleton() {
             aria-hidden="true"
           />
         </div>
+        {/* The phone's quick-action row sits under the greeting, in the same
+            slot the landing portals it into, not above the composer. Move one
+            and the other has to move with it, or the skeleton hands off to a
+            page of a different shape. */}
+        <NewChatQuickActionsSkeleton />
       </div>
-      <NewChatQuickActionsSkeleton />
       <NewChatComposerSkeleton />
       <ExamplePromptBoxSkeleton />
     </div>

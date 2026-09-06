@@ -3,6 +3,7 @@
 
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, Paperclip, PencilLine, Phone, Speech, Square, X } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -68,7 +69,7 @@ import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { CompactLayoutContext } from "./contexts";
+import { CompactLayoutContext, HomeQuickActionsSlotContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   ClipboardPreviewDialog,
@@ -467,6 +468,11 @@ export function useComposerFileInputs(): ComposerFileInputs {
     openInput(fileInputRef.current);
   }, [disabled, openInput]);
 
+  // Not gated on `disabled`, which is how the home shortcut has always
+  // behaved. The paperclip's own trigger carries the disabled attribute, so
+  // its Take photo item is unreachable in that state anyway; and a silent
+  // no-op is the failure this whole surface keeps producing. An add the
+  // composer cannot take throws, and the operator gets a message.
   const openCamera = useCallback(() => {
     openInput(cameraInputRef.current);
   }, [openInput]);
@@ -777,6 +783,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Squeezed side chats (wide preview, the site-assist panel) always use the
   // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
   const squeezed = useContext(CompactLayoutContext);
+  // Where the landing wants the quick-action row, if it offers a place for it.
+  const homeQuickActionsSlot = useContext(HomeQuickActionsSlotContext);
   // On phones the composer is always the edge-to-edge flat bar (no side padding,
   // no radius, top border only, no gap below). It's docked at the bottom in every
   // state -- new chat and active stream alike -- so it matches the stream page
@@ -1242,6 +1250,77 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, updateVoiceSettings]);
 
+  /**
+   * The mobile new-chat landing's three big touch targets -- Photo (attach a
+   * picture), Voice message (record one) and Call (voice mode). Each fires the
+   * same handler its small composer-toolbar twin uses, so there is no
+   * duplicated attachment, recorder or voice-call logic.
+   *
+   * The row is built here, in the composer, because that is where those
+   * handlers live -- but on a phone it is rendered into the landing's own slot
+   * under the greeting (see HomeQuickActionsSlotContext). Portalled, not
+   * moved: it keeps its place in the React tree, so the buttons still reach
+   * the composer's file inputs and recorder. With no slot -- which is every
+   * surface that does not offer one -- it falls back to sitting above the
+   * composer, with the gap it used to carry.
+   */
+  const showHomeQuickActions =
+    !!homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen;
+  const homeQuickActionsRow = showHomeQuickActions
+    ? (
+      <div
+        data-home-quick-actions
+        className={cn(
+          "flex items-start justify-center gap-7 select-none",
+          homeQuickActionsSlot ? "pb-2" : "mb-9",
+        )}
+      >
+        {!hideAttachments && (
+          <button
+            type="button"
+            onClick={fileInputs.openCamera}
+            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+            aria-label="Take a photo"
+          >
+            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+              <Camera className="h-7 w-7" />
+            </span>
+            <span className="text-[11px] font-medium">Photo</span>
+          </button>
+        )}
+        {!hideVoiceMessage && (
+        <button
+          type="button"
+          onClick={handleStartRecording}
+          disabled={recorderState.phase === "warming"}
+          className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
+          aria-label="Record a voice message"
+        >
+          <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+            {recorderState.phase === "warming"
+              ? <Loader2 className="h-7 w-7 animate-spin" />
+              : <Mic className="h-7 w-7" />}
+          </span>
+          <span className="text-[11px] font-medium">Voice message</span>
+        </button>
+        )}
+        {showComposerVoiceCall && onVoiceCall && (
+          <button
+            type="button"
+            onClick={onVoiceCall}
+            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+            aria-label="Start voice call"
+          >
+            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+              <Phone className="h-7 w-7" />
+            </span>
+            <span className="text-[11px] font-medium">Call</span>
+          </button>
+        )}
+      </div>
+    )
+    : null;
+
   const handleComposerSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
     if (composerIsEmpty) return;
     event.preventDefault();
@@ -1263,57 +1342,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           pointerEvents: voiceMode ? "none" : "auto",
         }}
       >
-      {/* Mobile home shortcuts: three big touch targets that sit in the gap
-          above the composer on the centred landing only -- camera (attach a
-          photo), mic (record a voice message), and voice mode. Each just fires
-          the same handler its small composer-toolbar twin uses, so there's no
-          duplicated logic. Hidden on desktop and on any opened/active chat. */}
-      {homeQuickActions && isMobile && !started && !voiceMode && !recorderOpen && (
-        <div className="flex items-start justify-center gap-7 mb-9 select-none">
-          {!hideAttachments && (
-            <button
-              type="button"
-              onClick={fileInputs.openCamera}
-              className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-              aria-label="Take a photo"
-            >
-              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-                <Camera className="h-7 w-7" />
-              </span>
-              <span className="text-[11px] font-medium">Photo</span>
-            </button>
-          )}
-          {!hideVoiceMessage && (
-          <button
-            type="button"
-            onClick={handleStartRecording}
-            disabled={recorderState.phase === "warming"}
-            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
-            aria-label="Record a voice message"
-          >
-            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-              {recorderState.phase === "warming"
-                ? <Loader2 className="h-7 w-7 animate-spin" />
-                : <Mic className="h-7 w-7" />}
-            </span>
-            <span className="text-[11px] font-medium">Voice message</span>
-          </button>
-          )}
-          {showComposerVoiceCall && onVoiceCall && (
-            <button
-              type="button"
-              onClick={onVoiceCall}
-              className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-              aria-label="Start voice call"
-            >
-              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-                <Phone className="h-7 w-7" />
-              </span>
-              <span className="text-[11px] font-medium">Call</span>
-            </button>
-          )}
-        </div>
-      )}
+      {homeQuickActionsSlot && homeQuickActionsRow
+        ? createPortal(homeQuickActionsRow, homeQuickActionsSlot)
+        : homeQuickActionsRow}
       <ApiKeyExposureWarningDialog
         warning={apiKeyWarning}
         onReview={() => {

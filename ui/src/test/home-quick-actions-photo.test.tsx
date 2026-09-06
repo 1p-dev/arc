@@ -13,6 +13,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -160,6 +161,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { Composer } from "@/components/assistant-ui/thread/composer";
+import { HomeQuickActionsSlotContext } from "@/components/assistant-ui/thread/contexts";
 
 beforeEach(() => {
   state.mobile = true;
@@ -173,6 +175,20 @@ afterEach(() => {
 });
 
 const photo = () => new File(["photo-bytes"], "photo.jpg", { type: "image/jpeg" });
+
+/** The landing's own slot, under the greeting, as Thread provides it. */
+const WithLandingSlot = ({ children }: { children: ReactNode }) => {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <div data-testid="hero">How can Mai help today?</div>
+      <div ref={setSlot} data-home-quick-actions-slot />
+      <HomeQuickActionsSlotContext.Provider value={slot}>
+        {children}
+      </HomeQuickActionsSlotContext.Provider>
+    </>
+  );
+};
 
 describe("mobile landing Photo button", () => {
   it("puts the chosen photo into the composer", async () => {
@@ -249,5 +265,73 @@ describe("mobile landing Photo button", () => {
     fireEvent.change(cameraInput, { target: { files: [photo()] } });
 
     await waitFor(() => expect(state.attachments).toHaveLength(1));
+  });
+});
+
+describe("mobile landing quick-action placement", () => {
+  it("renders the row into the landing's slot under the greeting", () => {
+    const { container } = render(
+      <WithLandingSlot>
+        <Composer
+          homeQuickActions
+          started={false}
+          keyboardOpen={false}
+          onVoiceCall={() => {}}
+        />
+      </WithLandingSlot>,
+    );
+
+    const slot = container.querySelector("[data-home-quick-actions-slot]")!;
+    const row = container.querySelector("[data-home-quick-actions]")!;
+    expect(slot.contains(row)).toBe(true);
+    // In the slot the greeting's own bottom padding is the gap, so the row
+    // must not also carry the margin it used above the composer.
+    expect(row).not.toHaveClass("mb-9");
+    expect(row).toHaveClass("pb-2");
+    // All three targets travel with it.
+    expect(screen.getByRole("button", { name: "Take a photo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start voice call" })).toBeInTheDocument();
+  });
+
+  it("still drives the composer's camera input from inside the slot", async () => {
+    render(
+      <WithLandingSlot>
+        <Composer homeQuickActions started={false} keyboardOpen={false} />
+      </WithLandingSlot>,
+    );
+
+    const clicked = { current: null as HTMLInputElement | null };
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+      this: HTMLInputElement,
+    ) {
+      clicked.current = this;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Take a photo" }));
+    fireEvent.change(clicked.current!, { target: { files: [photo()] } });
+
+    await waitFor(() => expect(state.attachments).toHaveLength(1));
+  });
+
+  it("keeps the old place above the composer when no slot is offered", () => {
+    const { container } = render(
+      <Composer homeQuickActions started={false} keyboardOpen={false} />,
+    );
+
+    const row = container.querySelector("[data-home-quick-actions]")!;
+    expect(row).toHaveClass("mb-9");
+    expect(container.querySelector("[data-home-quick-actions-slot]")).toBeNull();
+  });
+
+  it("shows nothing on desktop, slot or no slot", () => {
+    state.mobile = false;
+    const { container } = render(
+      <WithLandingSlot>
+        <Composer homeQuickActions started={false} keyboardOpen={false} />
+      </WithLandingSlot>,
+    );
+
+    expect(container.querySelector("[data-home-quick-actions]")).toBeNull();
+    expect(container.querySelector("[data-home-quick-actions-slot]")).toBeEmptyDOMElement();
   });
 });
