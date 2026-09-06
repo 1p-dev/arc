@@ -21,6 +21,7 @@ import {
   PROGRESS_DISSOLVE_MS,
   acquireSequence,
   createDomStage,
+  hasSequence,
   progressMotionStyle,
   releaseSequence,
   restartSequence,
@@ -63,7 +64,13 @@ export function ProgressLine({
   hidden?: boolean;
   className?: string;
 }) {
-  const [phase, setPhase] = useState<"live" | "dissolving" | "gone">(active ? "live" : "gone");
+  // A line that mounts inactive over a running sequence is the line moving
+  // house as the first content lands (the starting layout giving way to the
+  // full one): it takes the words over and blurs away, rather than vanishing
+  // (operator, 2026-09-06: "when the text comes in it just vanishes").
+  const [phase, setPhase] = useState<"live" | "dissolving" | "gone">(() =>
+    active ? "live" : hasSequence(sequenceKey) ? "dissolving" : "gone",
+  );
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   // The blur-in plays for a new sequence: a line that took over a running

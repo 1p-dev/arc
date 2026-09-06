@@ -841,3 +841,31 @@ describe("a sweep in flight when the next step arrives", () => {
     expect(log.slice(-2)).toEqual(["swept", "exit"]);
   });
 });
+
+describe("a line that moves house as the first content lands", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetSequencesForTest();
+  });
+
+  it("mounts inactive over the running sequence, shows its words and blurs away", async () => {
+    const key = "chat-move";
+    // The starting layout's line ran the sequence and was unmounted live.
+    const first = render(<ProgressLine entries={[thinking]} active sequenceKey={key} />);
+    await flush();
+    first.unmount();
+    // The footer's line mounts with the answer streaming: inactive, but the sequence is running.
+    render(<ProgressLine entries={[thinking]} active={false} sequenceKey={key} />);
+    await flush();
+    const line = screen.getByTestId("progress-line");
+    expect(line).toHaveClass("progress-line--dissolve");
+    expect(line.querySelector(".progress-line__words")?.textContent).toBe("Thinking");
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_DISSOLVE_MS);
+    });
+    expect(screen.queryByTestId("progress-line")).toBeNull();
+  });
+});
