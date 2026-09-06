@@ -217,6 +217,25 @@ fi
 # Type-aware, so it needs the type graph and is slower than a plain lint (16s on
 # the dev box over ~10k files). Still the cheapest lane in the table.
 add_lane runtime-lint       runtime "pnpm lint" no-counts
+# THE REST OF `pnpm check`, which nothing here ran either. The linter above was
+# only the ninth of twenty-nine steps; the other twenty-seven are five generator
+# and pin checks, the formatter, the plugin-sdk export sync, and TWENTY bespoke
+# boundary guards -- the extension/core import boundary, the plugin-sdk subpath
+# rules, the centralised path comparison, the wire header names, the pairing
+# account scope. Each one was written down after an incident, and none of them
+# ran in any lane or any workflow: measured on aa81b4bbc, THREE of the
+# twenty-seven were already red on main, one of them dead for three days with a
+# module-resolution crash nobody could see.
+#
+# The lane's command derives its list from package.json's own `check` script
+# rather than restating it, so a guard added to `check` is in the next battery
+# with nothing edited here. It skips exactly the two steps that have their own
+# lanes above -- `typecheck` (tc-runtime) and `lint` (runtime-lint) -- and
+# refuses a step it cannot read rather than guessing.
+#
+# no-counts: the steps are checkers, not suites; their exit codes are the whole
+# verdict, the same declaration runtime-lint and ui-build carry.
+add_lane runtime-boundaries runtime "pnpm check:boundaries" no-counts
 # BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
 # whole verdict. They exist because #584 got through everything else -- an import
 # via an alias that vitest and tsconfig resolve and vite does NOT. ui tests were
