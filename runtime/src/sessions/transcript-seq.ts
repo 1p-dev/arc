@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { open as openTranscriptHandle } from "node:fs/promises";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   getSessionTranscriptMutationCursor,
@@ -262,7 +264,21 @@ function recordTranscriptMutation(
     invalidateMutationPaths([before?.path, currentPath], "reset");
     return { ok: false };
   }
+  return certifyTranscriptAppend(currentPath, before, entry);
+}
 
+/**
+ * Prove that exactly one entry's bytes were appended to `currentPath` since
+ * `before`, and publish the certificate that the chat-history index and the
+ * sequence seed both chain from. Shared by the SessionManager tracker above and
+ * by the bounded tail writer (`sessions/transcript-tail-append.ts`), which
+ * appends the same one line without opening a SessionManager at all.
+ */
+function certifyTranscriptAppend(
+  currentPath: string,
+  before: MutationBeforeAppend,
+  entry: SessionEntry,
+): MutationProof {
   const after = snapshotTranscriptPath(currentPath);
   if (!before.snapshot || !after) {
     invalidateMutationPaths([currentPath], "replace");
@@ -602,6 +618,168 @@ export function getSessionTranscriptSeqForEntry(sessionManager: SessionManager, 
     }
   }
   return state.reliable && state.lastEntryId === entryId ? state.lastEntrySeq : undefined;
+}
+
+/**
+ * Everything a bounded tail append needs from the sequence side: the raw
+ * sequence the transcript has reached, and the snapshot and mutation cursor the
+ * append must chain from.
+ */
+export type TranscriptTailAppendPlan = {
+  path: string;
+  rawSeq: number;
+  snapshot: TranscriptFileSnapshot;
+  generation: number;
+  lineage: number;
+};
+
+/**
+ * The sequence state for a transcript, when this process can still prove it is
+ * current -- a cached seed whose file snapshot and mutation cursor both still
+ * match the file on disk.
+ *
+ * `undefined` means the caller must not tail-append: the only honest way to
+ * learn the raw sequence from cold is to read the whole transcript, which is
+ * the very thing the tail writer exists to avoid. Take the full SessionManager
+ * path instead; it seeds this cache on the way through, so the next append is
+ * cheap. `seedSessionTranscriptSeqAsync` seeds it without blocking the loop.
+ */
+export function planTailTranscriptAppend(transcriptPath: string): TranscriptTailAppendPlan | undefined {
+  const resolved = path.resolve(transcriptPath);
+  // readCachedTranscriptSeed re-stats the file and re-reads the mutation cursor,
+  // and drops the seed unless both still match what it was cached against.
+  const cached = readCachedTranscriptSeed(resolved);
+  if (!cached) {
+    return undefined;
+  }
+  return {
+    path: resolved,
+    rawSeq: cached.rawSeq,
+    snapshot: cached.snapshot,
+    generation: cached.generation,
+    lineage: cached.lineage,
+  };
+}
+
+/**
+ * Certify a one-line append made without a SessionManager and return the
+ * appended entry's raw sequence.
+ *
+ * `undefined` means the append could not be certified -- the entry is on disk
+ * either way, and the mutation bus has been told, so every reader re-derives
+ * from the file rather than trusting a stale accelerator.
+ */
+export function certifyTailTranscriptAppend(plan: TranscriptTailAppendPlan, entry: SessionEntry): number | undefined {
+  const proof = certifyTranscriptAppend(
+    plan.path,
+    {
+      path: plan.path,
+      snapshot: plan.snapshot,
+      generation: plan.generation,
+      lineage: plan.lineage,
+      // A tail append is by definition an append to an already-persisted file.
+      flushed: true,
+    },
+    entry,
+  );
+  if (!proof.ok) {
+    return undefined;
+  }
+  const consumesSeq = isTranscriptSeqEntry(entry);
+  const rawSeq = plan.rawSeq + (consumesSeq ? 1 : 0);
+  cachePersistedSeed(plan.path, {
+    rawSeq,
+    lastEntryId: entry.id,
+    ...(consumesSeq ? { lastEntrySeq: rawSeq } : {}),
+    snapshot: proof.snapshot,
+    generation: proof.generation,
+    lineage: proof.lineage,
+  });
+  return consumesSeq ? rawSeq : undefined;
+}
+
+/** Bytes read per asynchronous chunk while seeding. Small enough that parsing
+ *  one chunk is a few milliseconds even on a tenant's share of a core. */
+const SEED_SCAN_CHUNK_BYTES = 512 * 1024;
+
+/**
+ * Seed the raw sequence for a transcript WITHOUT blocking the event loop.
+ *
+ * `readStableTranscriptSeed` above reads the whole file with `readFileSync` and
+ * `JSON.parse`s every line, which on a tens-of-megabytes transcript is one
+ * multi-second macrotask -- half of the 0.3.194 block. The work is the same
+ * here; the difference is that it is cut into chunks with an `await` between
+ * them, so timers fire and the readiness probe is answered while it runs.
+ *
+ * Returns true when the cache now holds a seed this process can prove current
+ * (including when it already did, in which case nothing is read at all).
+ * Best effort: a file that changes under the scan, or cannot be read, simply
+ * leaves the cache cold and the caller on the full path.
+ */
+export async function seedSessionTranscriptSeqAsync(transcriptPath: string): Promise<boolean> {
+  const resolved = path.resolve(transcriptPath);
+  if (planTailTranscriptAppend(resolved)) {
+    return true;
+  }
+  let handle: Awaited<ReturnType<typeof openTranscriptHandle>> | undefined;
+  try {
+    handle = await openTranscriptHandle(resolved, "r");
+    const before = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
+    if (!before) {
+      return false;
+    }
+    const decoder = new StringDecoder(UTF8);
+    const buffer = Buffer.allocUnsafe(SEED_SCAN_CHUNK_BYTES);
+    let pending = "";
+    let rawSeq = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      pending += decoder.write(buffer.subarray(0, bytesRead));
+      let lineStart = 0;
+      let newlineIndex = pending.indexOf("\n", lineStart);
+      while (newlineIndex !== -1) {
+        rawSeq += countSeedLine(pending.slice(lineStart, newlineIndex));
+        lineStart = newlineIndex + 1;
+        newlineIndex = pending.indexOf("\n", lineStart);
+      }
+      pending = pending.slice(lineStart);
+    }
+    rawSeq += countSeedLine(pending + decoder.end());
+
+    // The scan awaited between chunks, so prove nothing moved underneath it.
+    const afterHandle = toTranscriptFileSnapshot(await handle.stat({ bigint: true }));
+    const afterPath = snapshotTranscriptPath(resolved);
+    if (!afterHandle || !afterPath || !snapshotsEqual(before, afterHandle) || !snapshotsEqual(afterHandle, afterPath)) {
+      return false;
+    }
+    const cursor = getSessionTranscriptMutationCursor(resolved);
+    cachePersistedSeed(resolved, {
+      rawSeq,
+      snapshot: afterHandle,
+      generation: cursor.generation,
+      lineage: cursor.lineage,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+function countSeedLine(line: string): number {
+  if (!line.trim()) {
+    return 0;
+  }
+  try {
+    return isTranscriptSeqEntry(JSON.parse(line)) ? 1 : 0;
+  } catch {
+    // The paged reader also ignores malformed transcript rows.
+    return 0;
+  }
 }
 
 export function resetSessionTranscriptSeqSeedCacheForTest(): void {

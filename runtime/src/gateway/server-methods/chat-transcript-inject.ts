@@ -2,6 +2,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
+import { appendTranscriptEntryByTail } from "../../sessions/transcript-tail-append.js";
 import { stampExternalUserMessageTurn } from "../../sessions/turn-stamping.js";
 
 type AppendMessageArg = Parameters<SessionManager["appendMessage"]>[0];
@@ -129,6 +130,17 @@ export function appendInjectedUserMessageToTranscript(params: {
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   now?: number;
+  /**
+   * Allow the bounded tail writer (`sessions/transcript-tail-append.ts`) to
+   * place this entry without opening a SessionManager over the whole file.
+   *
+   * Opt-in, because it is only equivalent for a message that needs nothing from
+   * the rest of the transcript. A turn-stamped external user message does need
+   * it (`stampExternalUserMessageTurn` walks the leaf branch), which is why the
+   * fast path also refuses whenever a `sessionKey` is present. System entries --
+   * the callers that pay this cost on a timer -- carry neither.
+   */
+  tailAppend?: boolean;
 }): GatewayInjectedTranscriptAppendResult {
   const now = params.now ?? Date.now();
   const messageBody: AppendMessageArg & Record<string, unknown> = {
@@ -141,6 +153,26 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.provenance ? { provenance: params.provenance } : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),
   };
+
+  if (params.tailAppend && !params.sessionKey) {
+    try {
+      const appended = appendTranscriptEntryByTail({
+        transcriptPath: params.transcriptPath,
+        message: messageBody,
+      });
+      if (appended) {
+        emitSessionTranscriptUpdate({
+          sessionFile: params.transcriptPath,
+          message: messageBody,
+          messageId: appended.entryId,
+          ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
+        });
+        return { ok: true, messageId: appended.entryId, message: messageBody };
+      }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
 
   try {
     const sessionManager = SessionManager.open(params.transcriptPath);
