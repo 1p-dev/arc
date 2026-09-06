@@ -151,6 +151,8 @@ const BASE_METHODS = [
   "sessions.abort",
   "sessions.title.set",
   "sessions.cache_status",
+  "sessions.modelCopy.list",
+  "sessions.modelCopy.read",
   "sessions.patch",
   "sessions.reload",
   "sessions.repoint",

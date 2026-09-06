@@ -278,6 +278,10 @@ import {
   SessionsMessagesUnsubscribeParamsSchema,
   type SessionsCacheStatusParams,
   SessionsCacheStatusParamsSchema,
+  type SessionsModelCopyListParams,
+  SessionsModelCopyListParamsSchema,
+  type SessionsModelCopyReadParams,
+  SessionsModelCopyReadParamsSchema,
   type SessionGroupGetParams,
   SessionGroupGetParamsSchema,
   type SessionsPatchParams,
@@ -404,6 +408,12 @@ export const validateSessionsMessagesUnsubscribeParams = ajv.compile<SessionsMes
 export const validateSessionsAbortParams = ajv.compile<SessionsAbortParams>(SessionsAbortParamsSchema);
 export const validateSessionsCacheStatusParams = ajv.compile<SessionsCacheStatusParams>(
   SessionsCacheStatusParamsSchema,
+);
+export const validateSessionsModelCopyListParams = ajv.compile<SessionsModelCopyListParams>(
+  SessionsModelCopyListParamsSchema,
+);
+export const validateSessionsModelCopyReadParams = ajv.compile<SessionsModelCopyReadParams>(
+  SessionsModelCopyReadParamsSchema,
 );
 export const validateSessionGroupGetParams = ajv.compile<SessionGroupGetParams>(SessionGroupGetParamsSchema);
 export const validateSessionsPatchParams = ajv.compile<SessionsPatchParams>(SessionsPatchParamsSchema);
@@ -596,6 +606,8 @@ export {
   SessionsSendParamsSchema,
   SessionsAbortParamsSchema,
   SessionsCacheStatusParamsSchema,
+  SessionsModelCopyListParamsSchema,
+  SessionsModelCopyReadParamsSchema,
   SessionGroupGetParamsSchema,
   SessionsPatchParamsSchema,
   SessionsReloadParamsSchema,
@@ -778,6 +790,8 @@ export type {
   SessionsPreviewParams,
   SessionsResolveParams,
   SessionsCacheStatusParams,
+  SessionsModelCopyListParams,
+  SessionsModelCopyReadParams,
   SessionGroupGetParams,
   SessionsPatchParams,
   SessionsPatchResult,

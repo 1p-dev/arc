@@ -38,6 +38,11 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import {
+  listModelCopyCaptures,
+  modelCopyCaptureEnabled,
+  readModelCopyCapture,
+} from "../../sessions/model-copy-capture.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
@@ -66,6 +71,8 @@ import {
   validateSessionsListParams,
   validateSessionsMessagesSubscribeParams,
   validateSessionsCacheStatusParams,
+  validateSessionsModelCopyListParams,
+  validateSessionsModelCopyReadParams,
   validateSessionGroupGetParams,
   validateSessionsMessagesUnsubscribeParams,
   validateSessionsPatchParams,
@@ -132,6 +139,32 @@ function requireSessionKey(key: unknown, respond: RespondFn): string | null {
     return null;
   }
   return normalized;
+}
+
+/**
+ * The agent and transcript id behind a session key, for the model-copy RPCs.
+ * Both of them address the capture directory the same way the writer does, so
+ * a reading lane names the session and never a path.
+ */
+function resolveModelCopySession(
+  key: string,
+  respond: RespondFn,
+): { agentId: string; sessionId: string; canonicalKey: string; capturing: boolean } | undefined {
+  const normalized = requireSessionKey(key, respond);
+  if (!normalized) {
+    return undefined;
+  }
+  const { entry, canonicalKey } = loadSessionEntry(normalized);
+  if (!entry?.sessionId) {
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${normalized}`));
+    return undefined;
+  }
+  return {
+    agentId: resolveAgentIdFromSessionKey(canonicalKey) ?? FALLBACK_AGENT_ID,
+    sessionId: entry.sessionId,
+    canonicalKey,
+    capturing: modelCopyCaptureEnabled(entry),
+  };
 }
 
 function resolveGatewaySessionTargetFromKey(key: string) {
@@ -1777,6 +1810,58 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     respond(true, { ok: true, cache: getSessionTranscriptKeyCacheStatus() }, undefined);
+  },
+  // The provider copy of what the model was handed for one session, switched on
+  // by `sessions.patch { captureModelCopy: true }` and read back here. Before
+  // this pair, nothing on a live install could answer that question without a
+  // restart (the two env-gated captures) or a config write
+  // (`diagnostics.cacheTrace`). See sessions/model-copy-capture.ts.
+  "sessions.modelCopy.list": async ({ params, respond }) => {
+    if (!assertValidParams(params, validateSessionsModelCopyListParams, "sessions.modelCopy.list", respond)) {
+      return;
+    }
+    const target = resolveModelCopySession(params.key, respond);
+    if (!target) {
+      return;
+    }
+    respond(
+      true,
+      {
+        ok: true,
+        key: target.canonicalKey,
+        sessionId: target.sessionId,
+        capturing: target.capturing,
+        entries: listModelCopyCaptures({
+          agentId: target.agentId,
+          sessionId: target.sessionId,
+          ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
+        }),
+      },
+      undefined,
+    );
+  },
+  "sessions.modelCopy.read": async ({ params, respond }) => {
+    if (!assertValidParams(params, validateSessionsModelCopyReadParams, "sessions.modelCopy.read", respond)) {
+      return;
+    }
+    const target = resolveModelCopySession(params.key, respond);
+    if (!target) {
+      return;
+    }
+    const capture = readModelCopyCapture({
+      agentId: target.agentId,
+      sessionId: target.sessionId,
+      file: params.file,
+    });
+    if (capture === undefined) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `no such capture: ${params.file}`));
+      return;
+    }
+    respond(
+      true,
+      { ok: true, key: target.canonicalKey, sessionId: target.sessionId, file: params.file, capture },
+      undefined,
+    );
   },
   "sessions.reset": async ({ params, respond, context }) => {
     if (!assertValidParams(params, validateSessionsResetParams, "sessions.reset", respond)) {

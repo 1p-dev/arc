@@ -29,6 +29,10 @@ describe("method scope resolution", () => {
     ["sessions.messages.open", ["operator.read"]],
     ["sessions.messages.subscribe", ["operator.read"]],
     ["sessions.messages.unsubscribe", ["operator.read"]],
+    // The model-copy capture holds the exact provider-bound message array:
+    // owner-only on both halves, read included.
+    ["sessions.modelCopy.list", ["operator.admin"]],
+    ["sessions.modelCopy.read", ["operator.admin"]],
     ["chat.deliveryStatus", ["operator.read"]],
     ["chat.reports.list", ["operator.read"]],
     ["chat.deleteMessage", ["operator.write"]],
