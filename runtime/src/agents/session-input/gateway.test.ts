@@ -119,6 +119,7 @@ describe("session input active-run routing", () => {
     expect(
       gatewayTesting.steerQueuedSessionInputIntoActiveRun({
         sessionId: "target-session",
+        sessionKey: "agent:main:main",
         item,
         callbacks: { onDrained, onLost },
       }),

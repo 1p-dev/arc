@@ -30,6 +30,7 @@ import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
+import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
 import {
   createSessionInputDeliveryService,
@@ -246,12 +247,23 @@ function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined 
 
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
+  sessionKey: string;
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
   onSteerRejected?: (reason: string) => void;
 }): boolean {
   const { sessionId, item, callbacks } = params;
   const input = item.payload.input;
+  // Only a caller that can handle an armed steer gets one. The FIFO drain
+  // supplies onArmed/onExpired; the interrupt worker keeps its retry budget
+  // and its own fallback, so it passes neither and behaves exactly as before.
+  const nextRun = callbacks.onArmed
+    ? {
+        sessionKey: params.sessionKey,
+        onArmed: callbacks.onArmed,
+        ...(callbacks.onExpired ? { onExpired: callbacks.onExpired } : {}),
+      }
+    : undefined;
   if (input.kind === "user") {
     return steerIntoActiveRun(sessionId, input.text, {
       source: input.inputProvenance?.kind === "inter_session" ? "inter_session" : "user",
@@ -263,6 +275,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       onDrained: callbacks.onDrained,
       onLost: callbacks.onLost,
       ...(item.payload.origin ? { origin: item.payload.origin } : {}),
+      ...(nextRun ? { nextRun } : {}),
     });
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
@@ -271,6 +284,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
     ...(params.onSteerRejected ? { onRejected: params.onSteerRejected } : {}),
+    ...(nextRun ? { nextRun } : {}),
   });
 }
 
@@ -351,6 +365,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       const guardedCallbacks = admission
         ? {
+            ...callbacks,
             onDrained: () => {
               releaseEngramAdmission(item.deliveryId);
               callbacks.onDrained();
@@ -363,6 +378,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         : callbacks;
       return steerQueuedSessionInputIntoActiveRun({
         sessionId,
+        sessionKey: loaded.canonicalKey,
         item,
         callbacks: guardedCallbacks,
         // An Engram health check that cannot reach its run is the whole of
@@ -389,6 +405,9 @@ export function createGatewaySessionInputDeliveryService(params: {
             }
           : {}),
       });
+    },
+    releaseArmedSteer: (item) => {
+      cancelArmedSteer(item.deliveryId);
     },
     runTurn: async (item, signal, onDispatchStart) => {
       const loaded = loadSessionEntry(item.sessionKey);
