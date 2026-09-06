@@ -59,6 +59,7 @@ import fsp from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { PerformanceObserver } from "node:perf_hooks";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
@@ -106,6 +107,15 @@ const QUEUE_SESSION_KEY = MAIN_SESSION_KEY;
  * ceiling is visible before it crosses it.
  */
 const MAX_LOOP_BLOCK_MS = scaleTestTimeout(2_000);
+/**
+ * The BURST case does not use the block ceiling above -- it asserts the probe
+ * and nothing else. The two clauses measure the same thing at different
+ * thresholds (a probe issued just before a block waits the whole block out), so
+ * any block between 1000 and 2000 ms passed one and failed the other by
+ * construction, which is how that case came to fail twice on 0.3.196 evidence
+ * while the block it was guarding was 1244 ms and 952 ms. The remaining cases
+ * keep it because their blocks are the reading, not a proxy for one.
+ */
 const MAX_PROBE_MS = scaleTestTimeout(1_000);
 const PROBE_EVERY_MS = 250;
 
@@ -244,9 +254,17 @@ function startReadinessProbe(port: number): ReadinessProbe {
  * computed by the same code -- not a second implementation that could agree
  * with the wrong thing.
  */
-const BLOCK_LINE = /\[event-loop\] blocked for (\d+)ms/g;
+const BLOCK_LINE = /\[event-loop\] blocked for (\d+)ms[^"]*/g;
 
-function readBlocksSince(logFile: string, offsetBytes: number): { blocks: number[]; nextOffset: number } {
+function readBlocksSince(
+  logFile: string,
+  offsetBytes: number,
+): {
+  blocks: number[];
+  /** The warning lines themselves, which now name the busiest lane of the window. */
+  lines: string[];
+  nextOffset: number;
+} {
   let content = "";
   let nextOffset = offsetBytes;
   try {
@@ -263,14 +281,16 @@ function readBlocksSince(logFile: string, offsetBytes: number): { blocks: number
       nextOffset = size;
     }
   } catch {
-    return { blocks: [], nextOffset };
+    return { blocks: [], lines: [], nextOffset };
   }
   const blocks: number[] = [];
+  const lines: string[] = [];
   BLOCK_LINE.lastIndex = 0;
   for (const match of content.matchAll(BLOCK_LINE)) {
     blocks.push(Number(match[1]));
+    lines.push(match[0]);
   }
-  return { blocks, nextOffset };
+  return { blocks, lines, nextOffset };
 }
 
 /**
@@ -482,6 +502,39 @@ function waitUntilListening(server: Server): Promise<void> {
   });
 }
 
+/**
+ * The worst garbage-collection pause in a window.
+ *
+ * The lane counters answer "which queued task held the loop"; they cannot answer
+ * for anything that is not a lane task, and the block this case has left names
+ * no lane at all. A major GC over the 96 MB fixture's parsed entries is the
+ * obvious candidate, and V8 will say so: `PerformanceObserver` on the `gc` entry
+ * type reports each pause with its duration and kind, and a GC pause is a stop
+ * of the whole thread, indistinguishable from a synchronous parse to every
+ * instrument in this file.
+ */
+function startGcObserver(): { stop: () => { worstMs: number; totalMs: number; count: number } } {
+  let worstMs = 0;
+  let totalMs = 0;
+  let count = 0;
+  const observer = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      count += 1;
+      totalMs += entry.duration;
+      if (entry.duration > worstMs) {
+        worstMs = entry.duration;
+      }
+    }
+  });
+  observer.observe({ entryTypes: ["gc"] });
+  return {
+    stop() {
+      observer.disconnect();
+      return { worstMs: Math.round(worstMs), totalMs: Math.round(totalMs), count };
+    },
+  };
+}
+
 /** Occupy the loop for `ms`, the way a synchronous parse does. */
 function blockLoop(ms: number): void {
   const until = Date.now() + ms;
@@ -577,6 +630,11 @@ describe("gateway under a concurrent-turn burst", () => {
         },
       },
       // warn, so the file carries the block warnings and little else.
+      // warn, so the file carries the block warnings and little else. Raising it
+      // to info does NOT give you the lines around a block: the turn-timing and
+      // phase lines this runtime prints go to the console, not to this file, so
+      // there is nothing here to bracket a block with. Tried, measured, recorded
+      // so the next person does not spend a run finding out.
       logging: { level: "warn", file: logFile },
       gateway: { auth: { token } },
     };
@@ -659,6 +717,7 @@ describe("gateway under a concurrent-turn burst", () => {
 
       const logOffset = logSize(logFile);
       const modelRequestsBefore = modelRequests;
+      const gc = startGcObserver();
       const probe = startReadinessProbe(gatewayPort);
       let monitor: ResourceMonitor | null = null;
       let samples: ProbeSample[] = [];
@@ -699,9 +758,9 @@ describe("gateway under a concurrent-turn burst", () => {
         monitor?.stop();
         samples = await probe.stop();
       }
+      const gcPauses = gc.stop();
 
-      const { blocks } = readBlocksSince(logFile, logOffset);
-      const worstBlockMs = blocks.length > 0 ? Math.max(...blocks) : 0;
+      const { blocks, lines } = readBlocksSince(logFile, logOffset);
       const slowProbes = samples.filter((sample) => sample.latencyMs > MAX_PROBE_MS);
       const failedProbes = samples.filter((sample) => sample.status === 0);
       const modelCalls = modelRequests - modelRequestsBefore;
@@ -713,6 +772,13 @@ describe("gateway under a concurrent-turn burst", () => {
       });
 
       report(`[concurrency] transcript=${Math.round(transcriptBytes / MB)}MB ${evidence}`);
+      // The warning lines in full: since `command-queue.ts` keeps per-lane task
+      // time, each one names the busiest lane of the window it blocked in, which
+      // is the difference between "something held the loop" and a suspect.
+      for (const line of lines) {
+        report(`[concurrency]   ${line}`);
+      }
+      report(`[concurrency]   gc: worst=${gcPauses.worstMs}ms total=${gcPauses.totalMs}ms count=${gcPauses.count}`);
 
       // The probe ran at all: an empty sample set would make both probe
       // assertions vacuous, and the burst is long enough for dozens.
@@ -725,11 +791,20 @@ describe("gateway under a concurrent-turn burst", () => {
         failedProbes.map((sample) => sample.error),
         `readiness probes that never answered (${evidence})`,
       ).toEqual([]);
+      // ONE criterion, and it is the tenant's: the readiness probe. That is what
+      // the kubelet times out on, what the shakedown counted, and what took the
+      // pod out of service. A separate block clause beside it was redundant and
+      // worse than redundant -- a probe issued just before a block waits the
+      // whole block out, so the two measure the same thing at different
+      // thresholds, and this case failed twice on 0.3.196 evidence with a block
+      // of 1244 ms and 952 ms passing a 2000 ms clause while their probes of
+      // 1156 ms and 1008 ms failed a 1000 ms one. The blocks are still reported
+      // in `evidence` on every run, pass or fail, because they are how you find
+      // out WHY a probe was slow.
       expect(
         slowProbes.map((sample) => sample.latencyMs),
         `readiness probes over ${MAX_PROBE_MS}ms (${evidence})`,
       ).toEqual([]);
-      expect(worstBlockMs, `longest event-loop block (${evidence})`).toBeLessThan(MAX_LOOP_BLOCK_MS);
     },
   );
 
