@@ -6,6 +6,7 @@ import { ProgressLine } from "@/components/assistant-ui/thread/ProgressLine";
 import type { ProgressEntry } from "@/lib/progress-entries";
 import {
   PROGRESS_DISSOLVE_MS,
+  PROGRESS_MOTION,
   ProgressLineController,
   acquireSequence,
   releaseSequence,
@@ -131,6 +132,10 @@ function recordingStage() {
           resolve();
         });
       });
+    },
+    sweep(entry) {
+      log.push(`sweep:${entry.label}`);
+      return Promise.resolve();
     },
   };
   const land = async () => {
@@ -668,5 +673,72 @@ describe("skipping a deep backlog", () => {
     await land();
     await land();
     expect(controller.shown?.id).toBe("f");
+  });
+});
+
+describe("the thinking line's sweep", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sweeps to another phrasing after 7 s at rest, again after the next 7 s, and never on another line", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage, { random: () => 0 });
+    controller.offer([thinking]);
+    await land();
+    expect(controller.shown?.label).toBe("Thinking");
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.thinkingRefreshMs - 1);
+    });
+    expect(log.filter((line) => line.startsWith("sweep:"))).toEqual([]);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      await flush();
+    });
+    const first = log.filter((line) => line.startsWith("sweep:"));
+    expect(first).toHaveLength(1);
+    expect(first[0]).not.toBe("sweep:Thinking");
+    expect(controller.shown?.label).toBe(first[0]?.slice("sweep:".length));
+    // The same words offered again change nothing.
+    controller.offer([thinking]);
+    expect(log.filter((line) => line.startsWith("set:"))).toHaveLength(1);
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.thinkingRefreshMs);
+      await flush();
+    });
+    expect(log.filter((line) => line.startsWith("sweep:"))).toHaveLength(2);
+    // A tool takes over: no sweep on its words.
+    controller.offer([tool("a", "Reading file · a.md")]);
+    act(() => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS);
+    });
+    await land();
+    await land();
+    expect(controller.shown?.id).toBe("a");
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.thinkingRefreshMs * 2);
+      await flush();
+    });
+    expect(log.filter((line) => line.startsWith("sweep:"))).toHaveLength(2);
+  });
+
+  it("writes the new letters in place on the DOM stage and takes the old copy away", async () => {
+    const { createDomStage, writeLetters } = await import("@/lib/progress-line-motion");
+    const stage_el = document.createElement("span");
+    stage_el.className = "relative";
+    const el = document.createElement("span");
+    stage_el.append(el);
+    document.body.append(stage_el);
+    const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
+    stage.setEntry(thinking);
+    await stage.enter();
+    await stage.sweep?.({ ...thinking, label: "Weighing it up" });
+    expect(el.textContent).toBe("Weighing it up");
+    expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(0);
+    expect(stage_el.children).toHaveLength(1);
+    stage_el.remove();
   });
 });

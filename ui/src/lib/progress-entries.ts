@@ -4,7 +4,8 @@
 // produce the same steps in the same order: what the line showed is what the
 // log opens to. Nothing here keeps its own event history.
 
-import { TOOL_LIST_EXPANSIONS, humaniseName, toolProgressLabel } from "./tool-names";
+import { PROGRESS_HINT_SEPARATOR, type ProgressHint } from "./progress-hints";
+import { TOOL_LIST_EXPANSIONS, humaniseName, toolHintKind, toolProgressLabel } from "./tool-names";
 import { parseToolsLoadResult } from "./tools-loaded";
 
 function loadedToolLabel(name: string): string {
@@ -105,6 +106,10 @@ export interface ProgressEntry {
   expandedFrom?: string;
   /** Reasoning text behind a thinking entry. */
   text?: string;
+  /** The label's verb, when the label is a verb and a thing it names. */
+  verb?: string;
+  /** The thing the step names, typed, so the line and the log can colour it. */
+  hint?: ProgressHint;
 }
 
 /** The subset of an assistant-ui content part the derivation reads. */
@@ -180,66 +185,46 @@ function shortUrl(url: string): string {
 /** The one argument worth putting beside the verb: a file, a query, a name. */
 export function toolHint(toolName: string, args: Record<string, unknown> | undefined): string {
   if (!args) return "";
-  switch (toolName) {
-    case "read":
-    case "write":
-    case "edit":
-    case "apply_patch":
-    case "read_file":
-    case "summarise_file":
-    case "serve_file":
-    case "workspace_read_file":
-    case "workspace_write_file":
-    case "workspace_edit_file":
-    case "workspace_delete_file":
-    case "workspace_preview":
-      return clip(fileName(firstString(args, ["path", "file_path", "filePath", "filename", "file"])));
-    case "workspace_move_file":
-      return clip(fileName(firstString(args, ["from", "source", "path"])));
-    case "workspace_create_directory":
-    case "workspace_delete_directory":
-      return clip(fileName(firstString(args, ["path", "directory", "dir"])));
-    case "exec":
-    case "bash":
-    case "oc_exec":
-    case "cli_mirror":
+  switch (toolHintKind(toolName)) {
+    case "file":
+      return clip(
+        fileName(
+          toolName === "workspace_move_file"
+            ? firstString(args, ["from", "source", "path"])
+            : firstString(args, ["path", "file_path", "filePath", "filename", "file", "directory", "dir"]),
+        ),
+      );
+    case "command":
       return clip(firstString(args, ["command", "cmd"]).split("\n")[0] ?? "");
-    case "web_search":
-    case "memory_search":
-    case "context_search":
-    case "workspace_search":
-    case "skills_search":
-    case "tools_search":
-    case "search":
-    case "search_query":
-    case "sandbox_search":
-    case "sandbox_memory_search":
+    case "query":
       return clip(firstString(args, ["query", "q", "search"]));
-    case "web_fetch":
-    case "preview_url":
-    case "browser":
-    case "oc_browser":
+    case "url":
       return clip(shortUrl(firstString(args, ["url"])));
-    case "skills_load":
+    case "skill":
       return clip(humaniseName(firstString(args, ["names", "name", "skill", "skills"])));
-    case "tools_load":
+    case "tool":
       return clip(firstList(args, ["tools", "toolsets", "names"]).map(loadedToolLabel).join(", "));
-    case "oc_sessions_spawn":
-    case "sessions_spawn":
-    case "task_spawn_worker":
-      return clip(firstString(args, ["label", "agentId", "task"]));
-    case "job_create":
-    case "task_add":
-      return clip(firstString(args, ["title", "name", "label"]));
+    case "name":
+      return clip(firstString(args, ["label", "title", "agentId", "task", "name"]));
     default:
       return "";
   }
 }
 
+/** The thing a tool call names, typed, or undefined when it names nothing. */
+export function toolEntryHint(
+  toolName: string,
+  args: Record<string, unknown> | undefined,
+): ProgressHint | undefined {
+  const kind = toolHintKind(toolName);
+  const text = toolHint(toolName, args);
+  return kind && text ? { text, kind } : undefined;
+}
+
 export function toolEntryLabel(toolName: string, args: Record<string, unknown> | undefined): string {
   const verb = toolProgressLabel(toolName);
   const hint = toolHint(toolName, args);
-  return hint ? `${verb} · ${hint}` : verb;
+  return hint ? `${verb}${PROGRESS_HINT_SEPARATOR}${hint}` : verb;
 }
 
 /**
@@ -251,11 +236,22 @@ export function expandToolListItems(
   toolName: string,
   args: Record<string, unknown> | undefined,
 ): string[] {
+  return expandToolListSteps(toolName, args).map((step) => step.label);
+}
+
+/** A step of a list-taking tool: its label, and the verb and typed thing behind it. */
+export type ProgressListStep = { label: string; verb: string; hint: ProgressHint };
+
+export function expandToolListSteps(
+  toolName: string,
+  args: Record<string, unknown> | undefined,
+): ProgressListStep[] {
   const expansion = TOOL_LIST_EXPANSIONS[toolName];
   if (!expansion || !args) return [];
-  return firstList(args, expansion.keys).map(
-    (item) => `${expansion.label} · ${clip(expansion.item(item))}`,
-  );
+  return firstList(args, expansion.keys).map((item) => {
+    const hint: ProgressHint = { text: clip(expansion.item(item)), kind: expansion.kind };
+    return { label: `${expansion.label}${PROGRESS_HINT_SEPARATOR}${hint.text}`, verb: expansion.label, hint };
+  });
 }
 
 const MARKDOWN_NOISE_RE = /[*_`#>]+/g;
@@ -360,22 +356,25 @@ export function buildProgressEntries(
         isError: part.isError,
         inlineDetail: isConsoleTool(toolName, args),
       };
-      const items = expandToolListItems(toolName, args);
+      const items = expandToolListSteps(toolName, args);
       // What the call actually attached, once it has returned: a toolset
       // named in the args becomes the real tools it brought in.
-      const loaded = toolName === "tools_load" && done && !part.isError
-        ? (parseToolsLoadResult(part.result)?.tools ?? []).map(
-            (name) => `Loaded tool · ${loadedToolLabel(name)}`,
-          )
+      const loaded: ProgressListStep[] = toolName === "tools_load" && done && !part.isError
+        ? (parseToolsLoadResult(part.result)?.tools ?? []).map((name) => {
+            const hint: ProgressHint = { text: loadedToolLabel(name), kind: "tool" };
+            return { label: `Loaded tool${PROGRESS_HINT_SEPARATOR}${hint.text}`, verb: "Loaded tool", hint };
+          })
         : [];
       const steps = [...items, ...loaded];
       if (steps.length > 1) {
-        steps.forEach((label, itemIndex) => {
+        steps.forEach((step, itemIndex) => {
           const last = itemIndex === steps.length - 1;
           entries.push({
             id: `${toolId}:${itemIndex}`,
             kind: "tool",
-            label,
+            label: step.label,
+            verb: step.verb,
+            hint: step.hint,
             // The call is one unit of work: every name is "running" until the
             // call returns, and the failure or the tick lands on each of them.
             status,
@@ -384,10 +383,13 @@ export function buildProgressEntries(
           });
         });
       } else {
+        const step = steps[0];
+        const hint = step?.hint ?? toolEntryHint(toolName, args);
         entries.push({
           id: toolId,
           kind: "tool",
-          label: steps[0] ?? toolEntryLabel(toolName, args),
+          label: step?.label ?? toolEntryLabel(toolName, args),
+          ...(hint ? { verb: step?.verb ?? toolProgressLabel(toolName), hint } : {}),
           status,
           tool,
         });

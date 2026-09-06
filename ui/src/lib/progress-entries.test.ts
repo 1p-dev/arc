@@ -354,3 +354,47 @@ describe("a finished answer under a run that goes on", () => {
     expect(entries[entries.length - 1]?.id).toBe("tool:tool-2");
   });
 });
+
+describe("the thing a step names, typed", () => {
+  it("types a file, a query, a skill and a loaded tool, and keeps the verb apart", () => {
+    const [file] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "t1", toolName: "workspace_read_file", args: { path: "docs/notes.md" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(file).toMatchObject({ label: "Reading file · notes.md", verb: "Reading file", hint: { text: "notes.md", kind: "file" } });
+    const [query] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "t2", toolName: "context_search", args: { query: "status" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(query?.hint).toEqual({ text: "status", kind: "query" });
+    const skills = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "t3", toolName: "skills_load", args: { names: ["writing-style", "dev-docs"] }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(skills.map((entry) => entry.hint)).toEqual([
+      { text: "Writing style", kind: "skill" },
+      { text: "Dev docs", kind: "skill" },
+    ]);
+    expect(skills[0]?.verb).toBe("Using skill");
+  });
+
+  it("keeps the hint whole when a repeat is numbered", () => {
+    const entries = buildProgressEntries(
+      [
+        { type: "tool-call", toolCallId: "t1", toolName: "context_search", args: { query: "status" }, result: "x" },
+        { type: "tool-call", toolCallId: "t2", toolName: "context_search", args: { query: "status" }, result: "x" },
+      ],
+      { isRunning: false },
+    );
+    expect(entries[1]).toMatchObject({ label: "Searching memory · status (#2)", hint: { text: "status", kind: "query" } });
+  });
+
+  it("names nothing for a tool without a thing to name", () => {
+    const [entry] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "t1", toolName: "image_generate", args: { prompt: "a cat" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(entry?.hint).toBeUndefined();
+    expect(entry?.verb).toBeUndefined();
+  });
+});
