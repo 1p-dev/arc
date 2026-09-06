@@ -25,9 +25,29 @@ function describeComputer(result: NodeShellRunResult): string {
   return platform ? `${name} (${platform})` : name;
 }
 
+/**
+ * The one spelling of the shell, so the streaming line and the finished header
+ * name it the same way.
+ *
+ * The fallback differs on purpose and is the caller's to choose. A finished run
+ * that never named its shell never will (`unknown shell`); a run that has only
+ * just started may still name it in the exit result (`shell pending`). Neither
+ * substitutes a shell the computer did not report -- the model would go on to
+ * write PowerShell for a bash session.
+ */
+export function describeShellNameVersion(
+  shell: { name?: string; version?: string } | undefined,
+  whenUnnamed: string,
+): string {
+  const name = shell?.name;
+  if (!name) {
+    return whenUnnamed;
+  }
+  return shell.version ? `${name} ${shell.version}` : name;
+}
+
 function describeShell(result: NodeShellRunResult): string {
-  const name = result.shell.name ?? "unknown shell";
-  return result.shell.version ? `${name} ${result.shell.version}` : name;
+  return describeShellNameVersion(result.shell, "unknown shell");
 }
 
 function describeIdleTimeout(session: NodeShellSession): string {
@@ -208,9 +228,24 @@ export function buildNodeShellResultText(params: {
   return lines.join("\n");
 }
 
+/**
+ * The first line of a backgrounded run names the shell as well as the computer.
+ *
+ * Ruling 4 of `planning/easy-rider/FULL-ACCESS.md` -- every result names the
+ * computer AND the shell it ran on -- and the finished header has said
+ * `shell: pwsh 7.4` all along. The streaming line said only the computer, so a
+ * model that backgrounded a run had to guess the syntax of the shell it was
+ * writing for, or wait for the exit.
+ *
+ * The ack does not always carry a shell (`FULL-ACCESS.md` documents the start
+ * reply as `{runId, started, session}`, so a companion built to the letter of it
+ * sends none). Then the line says `shell pending` rather than repeating the
+ * shell the call ASKED for, which is a request, not what the computer opened.
+ */
 export function buildNodeShellStartedText(params: {
   sessionId: string;
   computerName?: string;
+  shell?: { name?: string; version?: string };
   session: NodeShellSession;
   substitutedRefs: readonly string[];
   retainMs: number;
@@ -221,7 +256,8 @@ export function buildNodeShellStartedText(params: {
     lines.push(params.warningText.trim(), "");
   }
   lines.push(
-    `Started on ${params.computerName ?? "the paired computer"} (session ${params.sessionId}). ` +
+    `Started on ${params.computerName ?? "the paired computer"} ` +
+      `(${describeShellNameVersion(params.shell, "shell pending")}, session ${params.sessionId}). ` +
       "Output is streaming from the computer; read it with the process tool " +
       `(log, poll or kill on sessionId=${params.sessionId}), ` +
       `for ${formatRetention(params.retainMs)} after it finishes.`,
