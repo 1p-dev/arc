@@ -315,3 +315,93 @@ describe("project_skills_admin force", () => {
     expect(updated.payload.skill).toMatchObject({ visibility: "force" });
   });
 });
+
+/**
+ * The hint budget. The tiered-skills-visibility cost model puts an agent's
+ * whole hint list at ten and prices each hint at 15-30 tokens of every prompt,
+ * so a project that hints everything quietly eats the budget for the agent's
+ * own hints as well. Agents drift here rather than decide: each hint looks free
+ * on the turn it is set. The ceiling is the tool's, not the store's -- the
+ * operator can still hint an eleventh from project settings.
+ */
+describe("project_skills_admin hint ceiling", () => {
+  async function hintSkills(projectId: string, count: number): Promise<string[]> {
+    const names: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const name = `hinted-${index}`;
+      await call({ action: "create", project: projectId, skill: name, visibility: "hint", files: bundle(name) });
+      names.push(name);
+    }
+    return names;
+  }
+
+  it("refuses a further hint at the ceiling, with the count and the remedy", async () => {
+    const project = createProject({ name: "Crowded" });
+    const names = await hintSkills(project.id, 10);
+    const ref = { projectId: project.id, library: "skills", name: "one-too-many" } as const;
+
+    const refused = await call({
+      action: "create",
+      project: project.id,
+      skill: ref.name,
+      visibility: "hint",
+      files: bundle(ref.name),
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.payload.error).toContain("project_skill_hint_ceiling_reached");
+    expect(refused.payload.error).toContain("already hints 10 skills");
+    expect(refused.payload.error).toContain("Demote one");
+    expect(await getProjectSkill(ref)).toBeNull();
+    expect((await readProjectSkillsConfig(project.id)).hinted).toEqual(names);
+  });
+
+  it("lets the tenth hint through", async () => {
+    const project = createProject({ name: "Room left" });
+    await hintSkills(project.id, 9);
+    const ref = { projectId: project.id, library: "skills", name: "the-tenth" } as const;
+
+    const created = await call({
+      action: "create",
+      project: project.id,
+      skill: ref.name,
+      visibility: "hint",
+      files: bundle(ref.name),
+    });
+
+    expect(created.isError).toBe(false);
+    expect(await getProjectSkill(ref)).toMatchObject({ visibility: "hint" });
+    expect((await readProjectSkillsConfig(project.id)).hinted).toHaveLength(10);
+  });
+
+  it("does not refuse a skill that already holds one of the ten hints", async () => {
+    const project = createProject({ name: "Already hinted" });
+    const names = await hintSkills(project.id, 10);
+    const name = names[3];
+
+    const updated = await call({
+      action: "update",
+      project: project.id,
+      skill: name,
+      visibility: "hint",
+      files: bundle(name, "revised"),
+    });
+    const remarked = await call({ action: "set_visibility", project: project.id, skill: name, visibility: "hint" });
+
+    expect(updated.isError).toBe(false);
+    expect(remarked.isError).toBe(false);
+    expect((await readProjectSkillsConfig(project.id)).hinted).toEqual(names);
+  });
+
+  it("does not limit the operator's own path", async () => {
+    const project = createProject({ name: "Operator hint" });
+    await hintSkills(project.id, 10);
+    const ref = { projectId: project.id, library: "skills", name: "operator-hinted" } as const;
+
+    await call({ action: "create", project: project.id, skill: ref.name, files: bundle(ref.name) });
+    const config = await setProjectSkillVisibility({ projectId: project.id, name: ref.name, visibility: "hint" });
+
+    expect(config.hinted).toHaveLength(11);
+    expect(await getProjectSkill(ref)).toMatchObject({ visibility: "hint" });
+  });
+});

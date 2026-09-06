@@ -3,6 +3,7 @@ import {
   createProjectSkill,
   deleteProjectSkillPermanently,
   moveProjectSkill,
+  readProjectSkillsConfig,
   restoreTrashedProjectSkill,
   setProjectSkillVisibility,
   trashProjectSkill,
@@ -100,6 +101,30 @@ function assertForceIsTheOperators(visibility: unknown, name: string): void {
   );
 }
 
+/**
+ * The hint budget, from the same cost model: an agent's whole hint list is ten
+ * skills and each hint spends 15-30 tokens of every prompt, so a project that
+ * hints everything eats the budget the agent needs for its own. Agents drift
+ * into this rather than decide it -- one more hint always looks free on the
+ * turn it is set -- so the tool counts. Re-marking a skill that is already
+ * hinted adds nothing to the prompt and is not refused. The operator's project
+ * settings are not limited; this is the agent's door alone.
+ */
+const PROJECT_HINT_CEILING = 10;
+
+async function assertHintFitsTheBudget(visibility: unknown, target: ProjectSkillRef): Promise<void> {
+  if (visibility !== "hint" || target.library !== "skills") {
+    return;
+  }
+  const { hinted } = await readProjectSkillsConfig(target.projectId);
+  if (hinted.includes(target.name) || hinted.length < PROJECT_HINT_CEILING) {
+    return;
+  }
+  throw new Error(
+    `project_skill_hint_ceiling_reached: this project already hints ${hinted.length} skills (${hinted.join(", ")}), and each one spends 15-30 tokens of every prompt on the project. Demote one to search with set_visibility before hinting "${target.name}", or ask the operator which of them earns the space.`,
+  );
+}
+
 function result(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
 }
@@ -162,6 +187,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
         const source = ref(raw, sessionKey);
         if (action === "create" || action === "update" || action === "set_visibility") {
           assertForceIsTheOperators(raw.visibility, source.name);
+          await assertHintFitsTheBudget(raw.visibility, source);
         }
         if (action === "create" || action === "update") {
           const mutate = action === "create" ? createProjectSkill : updateProjectSkill;
