@@ -14,6 +14,7 @@ import {
   resolveExecMemoryAdmission,
   resolveExecMemoryConfig,
 } from "./resource-exec-budget.js";
+import { resolveMemoryCeiling } from "./resource-memory-ceiling.js";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -450,5 +451,82 @@ describe("exec Node heap", () => {
     const env = { NODE_OPTIONS: "--trace-warnings --max-old-space-size=2400" };
     applyExecNodeHeap(env, 1536);
     expect(env.NODE_OPTIONS).toBe("--trace-warnings --max-old-space-size=1536");
+  });
+});
+
+/**
+ * The exec half of the eviction (fix-memory-eviction-195). None of the
+ * fractions below move: 40% per command, a 50% shared pool, the greater of
+ * 25% or 1 GiB retained, a 384 MiB floor. What moves is the ceiling they are
+ * applied to, because 40% of a limit the node cannot honour is a command the
+ * node cannot hold, and the refusal these fractions exist to produce never
+ * happens.
+ */
+describe("exec admission against the effective ceiling", () => {
+  const tenant = (params: { workingSetMiB: number; nodeAvailableMiB: number }) =>
+    resolveMemoryCeiling({
+      limitBytes: 6144 * MIB,
+      workingSetBytes: params.workingSetMiB * MIB,
+      nodeTotalBytes: 7747 * MIB,
+      nodeAvailableBytes: params.nodeAvailableMiB * MIB,
+      requestBytes: 1536 * MIB,
+    });
+
+  it("caps a command to what the node can hold, not to 40% of a limit it cannot", () => {
+    const workingSetBytes = 1536 * MIB;
+    const ceiling = tenant({ workingSetMiB: 1536, nodeAvailableMiB: 4123 });
+    const onTheLimit = decide({ containerLimitBytes: 6144 * MIB, containerWorkingSetBytes: workingSetBytes });
+    const onTheCeiling = decide({
+      containerLimitBytes: ceiling.ceilingBytes,
+      containerWorkingSetBytes: workingSetBytes,
+    });
+    expect(onTheLimit.allowed).toBe(true);
+    expect(onTheCeiling.allowed).toBe(true);
+    if (!onTheLimit.allowed || !onTheLimit.budget || !onTheCeiling.allowed || !onTheCeiling.budget) {
+      return;
+    }
+    expect(Math.round(onTheLimit.budget.memoryLimitBytes / MIB)).toBe(2458);
+    expect(Math.round(onTheCeiling.budget.memoryLimitBytes / MIB)).toBe(2161);
+    // Still generous enough for the compiler work the 40% policy exists to
+    // allow: this is a smaller ceiling, not a smaller policy.
+    expect(onTheCeiling.budget.memoryLimitBytes).toBeGreaterThan(2 * GIB);
+  });
+
+  it("refuses on a node that has no room, where the nominal limit would admit 1.5 GiB", () => {
+    // A co-tenant has taken the node down to 1000 MiB available. The limit
+    // says there are gigabytes to spare; the machine says there are not.
+    const workingSetBytes = 3000 * MIB;
+    const ceiling = tenant({ workingSetMiB: 3000, nodeAvailableMiB: 1000 });
+    const onTheLimit = decide({ containerLimitBytes: 6144 * MIB, containerWorkingSetBytes: workingSetBytes });
+    const onTheCeiling = decide({
+      containerLimitBytes: ceiling.ceilingBytes,
+      containerWorkingSetBytes: workingSetBytes,
+    });
+    expect(onTheLimit.allowed).toBe(true);
+    expect(onTheLimit.allowed && onTheLimit.budget ? onTheLimit.budget.memoryLimitBytes : 0).toBeGreaterThan(1.5 * GIB);
+    expect(onTheCeiling.allowed).toBe(false);
+    if (onTheCeiling.allowed) {
+      return;
+    }
+    expect(onTheCeiling.constraint).toBe("measured-memory");
+    expect(onTheCeiling.reason).toContain("protected");
+  });
+
+  it("is byte-identical on an install whose node can honour the limit", () => {
+    const workingSetBytes = 0.8 * GIB;
+    const ceiling = resolveMemoryCeiling({
+      limitBytes: 6 * GIB,
+      workingSetBytes,
+      nodeTotalBytes: 32 * GIB,
+      nodeAvailableBytes: 20 * GIB,
+      requestBytes: 2 * GIB,
+    });
+    expect(ceiling.ceilingBytes).toBe(6 * GIB);
+    const onTheCeiling = decide({
+      containerLimitBytes: ceiling.ceilingBytes,
+      containerWorkingSetBytes: workingSetBytes,
+    });
+    const onTheLimit = decide({ containerWorkingSetBytes: workingSetBytes });
+    expect(onTheCeiling).toEqual(onTheLimit);
   });
 });

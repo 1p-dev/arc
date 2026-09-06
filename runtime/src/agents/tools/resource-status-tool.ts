@@ -265,6 +265,29 @@ export function buildResourceStatusPayload(
     memory: {
       usedMiB: mib(snapshot.memory.workingSetBytes),
       limitMiB: mib(snapshot.memory.limitBytes),
+      // `percentOfLimit` is the container limit's, and it is what the pressure
+      // state was decided on. The ceiling is what the machine can honour and
+      // what command admission is working to; it is named only when the two
+      // differ, so an agent is not left to reconcile a refusal against a
+      // percentage that looks healthy.
+      ...(typeof snapshot.memory.ceilingBytes === "number" &&
+      typeof snapshot.memory.limitBytes === "number" &&
+      snapshot.memory.ceilingBytes < snapshot.memory.limitBytes
+        ? {
+            ceilingMiB: mib(snapshot.memory.ceilingBytes),
+            ...(typeof snapshot.memory.requestBytes === "number" &&
+            snapshot.memory.workingSetBytes > snapshot.memory.requestBytes
+              ? {
+                  guaranteedMiB: mib(snapshot.memory.requestBytes),
+                  aboveGuaranteedMiB: mib(snapshot.memory.workingSetBytes - snapshot.memory.requestBytes),
+                }
+              : {}),
+            ceilingNote:
+              "The machine cannot honour the container limit today, so command admission is working to this" +
+              " ceiling and may refuse a command the limit alone would allow. Usage above the guaranteed share" +
+              " is what a host sheds first. Shedding agent work is the only lever here; the container limit is not.",
+          }
+        : {}),
       percentOfLimit: typeof snapshot.memory.fraction === "number" ? Math.round(snapshot.memory.fraction * 100) : null,
     },
     cpu: snapshot.cpu,

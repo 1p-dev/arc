@@ -227,6 +227,83 @@ describe("CgroupReader v1", () => {
   });
 });
 
+describe("CgroupReader memory envelope", () => {
+  /** The node the evicted tenant ran on: 7933248 KiB capacity, 4123 MiB free. */
+  function meminfo(totalKb: number, availableKb: number) {
+    return (
+      `MemTotal:       ${totalKb} kB\n` +
+      `MemFree:         204800 kB\n` +
+      `MemAvailable:   ${availableKb} kB\n` +
+      `Buffers:          51200 kB\n` +
+      `Cached:         1048576 kB\n`
+    );
+  }
+
+  it("reads the node's memory and the protected floor on v2", () => {
+    const reader = v2Fixture();
+    write("proc/meminfo", meminfo(7933248, 4222464));
+    write("cgroup/memory.min", "0\n");
+    write("cgroup/memory.low", `${1536 * 1024 ** 2}\n`);
+    const envelope = reader.readMemoryEnvelope();
+    expect(envelope.nodeTotalBytes).toBe(7933248 * 1024);
+    expect(envelope.nodeAvailableBytes).toBe(4222464 * 1024);
+    expect(envelope.requestBytes).toBe(1536 * 1024 ** 2);
+  });
+
+  it("prefers the larger of memory.min and memory.low", () => {
+    const reader = v2Fixture();
+    write("proc/meminfo", meminfo(7933248, 4222464));
+    write("cgroup/memory.min", `${2048 * 1024 ** 2}\n`);
+    write("cgroup/memory.low", `${1536 * 1024 ** 2}\n`);
+    expect(reader.readMemoryEnvelope().requestBytes).toBe(2048 * 1024 ** 2);
+  });
+
+  it("claims no request when the kernel protects nothing", () => {
+    // The common case: MemoryQoS is off, so no request is knowable from
+    // inside the container. Null, never a guess -- a fabricated request
+    // would become a fabricated ceiling.
+    const reader = v2Fixture();
+    write("proc/meminfo", meminfo(7933248, 4222464));
+    write("cgroup/memory.min", "0\n");
+    write("cgroup/memory.low", "0\n");
+    expect(reader.readMemoryEnvelope().requestBytes).toBeNull();
+  });
+
+  it("reads the v1 soft limit as the request, and its sentinel as none", () => {
+    write("cgroup/memory/memory.usage_in_bytes", "2147483648\n");
+    write("cgroup/memory/memory.limit_in_bytes", "4294967296\n");
+    write("cgroup/memory/memory.soft_limit_in_bytes", `${1536 * 1024 ** 2}\n`);
+    write("proc/meminfo", meminfo(7933248, 4222464));
+    const reader = new CgroupReader({
+      cgroupRoot: path.join(root, "cgroup"),
+      procRoot: path.join(root, "proc"),
+    });
+    expect(reader.readMemoryEnvelope().requestBytes).toBe(1536 * 1024 ** 2);
+    write("cgroup/memory/memory.soft_limit_in_bytes", "9223372036854771712\n");
+    expect(reader.readMemoryEnvelope().requestBytes).toBeNull();
+  });
+
+  it("reports nulls rather than guesses when /proc/meminfo is unreadable", () => {
+    const reader = v2Fixture();
+    const envelope = reader.readMemoryEnvelope();
+    expect(envelope.nodeTotalBytes).toBeNull();
+    expect(envelope.nodeAvailableBytes).toBeNull();
+  });
+
+  it("reports nulls on a host with no cgroup at all", () => {
+    const reader = new CgroupReader({
+      cgroupRoot: path.join(root, "missing"),
+      procRoot: path.join(root, "missing-proc"),
+      forceMode: "none",
+    });
+    expect(reader.readMemoryEnvelope()).toEqual({
+      nodeTotalBytes: null,
+      nodeAvailableBytes: null,
+      requestBytes: null,
+    });
+  });
+});
+
 describe("CgroupReader fallback", () => {
   it("mode none reports only the current process with a dev envelope", () => {
     const reader = new CgroupReader({

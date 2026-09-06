@@ -23,7 +23,7 @@ const log = createSubsystemLogger("resource-monitor");
  * monitoring degrades, the runtime never crash-loops over history data.
  */
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /** `resolution` column: seconds per bucket. 0 = raw samples at the live interval. */
 export const RESOLUTION_RAW = 0;
@@ -36,6 +36,12 @@ export interface ResourceSampleRow {
   memUsedBytes: number | null;
   memPeakBytes: number | null;
   memLimitBytes: number | null;
+  /**
+   * The effective ceiling the fraction was measured against (#195 follow-up):
+   * the cgroup limit wherever the node can honour it, lower where it cannot.
+   * Null on rows written before it existed, which means "not recorded".
+   */
+  memCeilingBytes?: number | null;
   cpuPercent: number | null;
   cpuThrottledPercent: number | null;
   activeTasks: number | null;
@@ -119,6 +125,7 @@ function migrate(db: DatabaseSync): void {
       mem_used INTEGER,
       mem_peak INTEGER,
       mem_limit INTEGER,
+      mem_ceiling INTEGER,
       cpu_pct REAL,
       cpu_throttled_pct REAL,
       active_tasks INTEGER,
@@ -139,6 +146,15 @@ function migrate(db: DatabaseSync): void {
     | { value_json: string }
     | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (current < 2) {
+    // The effective ceiling, additive. A database created before this release
+    // has the table without it; one created after has it already, so ask
+    // SQLite rather than guessing from the version alone.
+    const columns = db.prepare(`PRAGMA table_info(resource_samples)`).all() as Array<{ name: string }>;
+    if (!columns.some((c) => c.name === "mem_ceiling")) {
+      db.exec(`ALTER TABLE resource_samples ADD COLUMN mem_ceiling INTEGER`);
+    }
+  }
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
     db.prepare(
@@ -211,15 +227,16 @@ export function recordResourceSample(sample: ResourceSampleRow): void {
     stmt(
       s,
       `INSERT OR REPLACE INTO resource_samples
-         (resolution, ts, mem_used, mem_peak, mem_limit, cpu_pct, cpu_throttled_pct,
+         (resolution, ts, mem_used, mem_peak, mem_limit, mem_ceiling, cpu_pct, cpu_throttled_pct,
           active_tasks, queued_tasks, proc_count, state_level)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       RESOLUTION_RAW,
       sample.atMs,
       sample.memUsedBytes,
       sample.memPeakBytes ?? sample.memUsedBytes,
       sample.memLimitBytes,
+      sample.memCeilingBytes ?? null,
       sample.cpuPercent,
       sample.cpuThrottledPercent,
       sample.activeTasks,
@@ -263,7 +280,7 @@ export function queryResourceSamples(params: {
   const limit = Math.min(Math.max(params.limit ?? 5000, 1), 20000);
   const rows = stmt(
     s,
-    `SELECT ts, mem_used, mem_peak, mem_limit, cpu_pct, cpu_throttled_pct,
+    `SELECT ts, mem_used, mem_peak, mem_limit, mem_ceiling, cpu_pct, cpu_throttled_pct,
             active_tasks, queued_tasks, proc_count, state_level
      FROM resource_samples
      WHERE resolution = ? AND ts >= ? AND ts <= ?
@@ -273,6 +290,7 @@ export function queryResourceSamples(params: {
     mem_used: number | null;
     mem_peak: number | null;
     mem_limit: number | null;
+    mem_ceiling: number | null;
     cpu_pct: number | null;
     cpu_throttled_pct: number | null;
     active_tasks: number | null;
@@ -285,6 +303,7 @@ export function queryResourceSamples(params: {
     memUsedBytes: r.mem_used,
     memPeakBytes: r.mem_peak,
     memLimitBytes: r.mem_limit,
+    memCeilingBytes: r.mem_ceiling,
     cpuPercent: r.cpu_pct,
     cpuThrottledPercent: r.cpu_throttled_pct,
     activeTasks: r.active_tasks,
@@ -356,13 +375,18 @@ function rollupInto(s: StoreState, sourceResolution: number, targetResolution: n
   // bucketMs/targetResolution are internal constants, inlined so the bucket
   // math stays SQLite integer division (bound number params degrade to REAL,
   // which would keep every row in its own "bucket").
+  //
+  // MIN for the ceiling where the limit takes MAX: a bucket's honest envelope
+  // is the tightest it got, and that is what MAX(mem_peak) has to be read
+  // against.
   const result = stmt(
     s,
     `INSERT OR REPLACE INTO resource_samples
-       (resolution, ts, mem_used, mem_peak, mem_limit, cpu_pct, cpu_throttled_pct,
+       (resolution, ts, mem_used, mem_peak, mem_limit, mem_ceiling, cpu_pct, cpu_throttled_pct,
         active_tasks, queued_tasks, proc_count, state_level)
      SELECT ${targetResolution}, (ts / ${bucketMs}) * ${bucketMs},
             CAST(AVG(mem_used) AS INTEGER), MAX(mem_peak), MAX(mem_limit),
+            MIN(mem_ceiling),
             AVG(cpu_pct), AVG(cpu_throttled_pct),
             MAX(active_tasks), MAX(queued_tasks), MAX(proc_count), MAX(state_level)
      FROM resource_samples

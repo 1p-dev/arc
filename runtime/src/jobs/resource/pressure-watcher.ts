@@ -27,6 +27,7 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
+import { formatMemoryPressureLine } from "../../infra/resource-memory-line.js";
 import { onResourceDiskAlert, onResourcePressureAlert } from "../../infra/resource-monitor.js";
 import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
 import { getSafeModeStatus } from "../../infra/resource-safe-mode.js";
@@ -40,16 +41,10 @@ function mib(bytes: number | null | undefined): string {
 }
 
 function memoryLine(event: ResourcePressureAlertEvent): string {
-  const { snapshot } = event;
-  const pct = typeof snapshot.memory.fraction === "number" ? ` (${Math.round(snapshot.memory.fraction * 100)}%)` : "";
-  // The working set counts unreclaimable usage only (#185); name the file
-  // cache on top so "out of memory" wording is never pinned on cache. Older
-  // runtimes omit fileBytes: degrade to the plain line.
-  const cacheNote =
-    typeof snapshot.memory.fileBytes === "number" && snapshot.memory.fileBytes > 0
-      ? `, plus ${mib(snapshot.memory.fileBytes)} reclaimable file cache`
-      : "";
-  return `${mib(snapshot.memory.workingSetBytes)} of ${mib(snapshot.memory.limitBytes)}${pct}${cacheNote}`;
+  // Shared with the transcript card so the two cannot drift: see
+  // `formatMemoryPressureLine`. Older markers carry neither a ceiling nor a
+  // cache breakdown and degrade to the plain line.
+  return formatMemoryPressureLine(event.snapshot);
 }
 
 function topConsumerLine(event: ResourcePressureAlertEvent): string {

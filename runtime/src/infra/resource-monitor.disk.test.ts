@@ -38,6 +38,7 @@ function fakeReader(): CgroupReader {
       fileBytes: null,
     }),
     readMemoryPressure: () => null,
+    readMemoryEnvelope: () => ({ nodeTotalBytes: null, nodeAvailableBytes: null, requestBytes: null }),
     readCpu: () => null,
     listProcesses: () => [],
   } as unknown as CgroupReader;

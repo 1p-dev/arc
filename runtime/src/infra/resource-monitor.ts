@@ -48,6 +48,12 @@ import {
   type StatfsFn,
 } from "./resource-disk.js";
 import {
+  describeMemoryCeiling,
+  resolveMemoryCeilingFor,
+  type MemoryCeiling,
+  type MemoryCeilingBound,
+} from "./resource-memory-ceiling.js";
+import {
   DEFAULT_PRESSURE_THRESHOLDS,
   levelForFraction,
   PressureTracker,
@@ -172,6 +178,25 @@ export interface ResourceSnapshot {
     workingSetBytes: number;
     limitBytes: number | null;
     fraction: number | null;
+    /**
+     * The effective ceiling `fraction` is measured against, and which input
+     * decided it (#195 follow-up). Equal to `limitBytes` on every install
+     * whose node can honour the limit; lower where it cannot, because a limit
+     * the node cannot keep is a denominator no threshold is ever reached
+     * against -- the tenant that was evicted read 0.40 doing exactly that.
+     * Additive and optional: markers written by older runtimes lack them, and
+     * absent means unknown.
+     */
+    ceilingBytes?: number | null;
+    ceilingBoundBy?: MemoryCeilingBound;
+    /** Node MemAvailable at the sample; null when /proc/meminfo is not the node's. */
+    nodeAvailableBytes?: number | null;
+    /**
+     * The memory this cgroup is guaranteed, where the kernel publishes it.
+     * Reported, never a divisor: the kubelet ranks eviction candidates by
+     * usage above the request, so an operator needs to see the pair.
+     */
+    requestBytes?: number | null;
     /**
      * Anon/file breakdown (#185). Optional: markers written by older
      * runtimes lack them; absent means unknown.
@@ -628,7 +653,11 @@ export function startResourceMonitor(opts: {
   /** Test hook for loading a persisted Development Testing override. */
   diskTestOverrideStateDir?: string;
 }): ResourceMonitor {
-  let resolved = resolveResourcesConfig(opts.cfg ?? safeLoadConfig());
+  // Kept alongside `resolved` because the ceiling's floor uses the exec
+  // budget's reserve policy, which lives in the raw config rather than in
+  // resolveResourcesConfig's view of it.
+  let cfgSnapshot: EasyConfig | undefined = opts.cfg ?? safeLoadConfig();
+  let resolved = resolveResourcesConfig(cfgSnapshot);
   let reader: CgroupReader;
   try {
     reader = opts.reader ?? new CgroupReader();
@@ -1061,11 +1090,43 @@ export function startResourceMonitor(opts: {
   };
   sharedState.requestDiskRefresh = refreshDisk;
 
+  /**
+   * Every input, once at boot, and again only when the binding input changes.
+   * An operator asking "what actually bounds this instance" gets the answer
+   * from the journal or from `resource_events` in history.db without
+   * re-deriving it, and a node that fills up under a co-tenant says so once
+   * rather than every ten seconds.
+   */
+  let lastCeilingBound: MemoryCeilingBound | null = null;
+  const reportMemoryCeiling = (ceiling: MemoryCeiling) => {
+    if (ceiling.boundBy === lastCeilingBound) {
+      return;
+    }
+    const previous = lastCeilingBound;
+    lastCeilingBound = ceiling.boundBy;
+    log.info(describeMemoryCeiling(ceiling));
+    recordResourceEvent("memory-ceiling", {
+      from: previous,
+      to: ceiling.boundBy,
+      ceilingBytes: ceiling.ceilingBytes,
+      limitBytes: ceiling.limitBytes,
+      nodeTotalBytes: ceiling.nodeTotalBytes,
+      nodeAvailableBytes: ceiling.nodeAvailableBytes,
+      requestBytes: ceiling.requestBytes,
+      reserveBytes: ceiling.reserveBytes,
+    });
+  };
+
   const tick = async () => {
     tickStartedAtMs = Date.now();
     try {
       const atMs = tickStartedAtMs;
       const memory = reader.readMemory() ?? CgroupReader.devFallbackMemory();
+      // One ceiling, resolved here and used by the fraction below and by exec
+      // admission, so the two can never disagree about what this instance can
+      // actually have. Where the node can honour the limit it IS the limit.
+      const ceiling = resolveMemoryCeilingFor({ reader, memory, cfg: cfgSnapshot });
+      reportMemoryCeiling(ceiling);
       const cpuRaw = reader.readCpu();
 
       let cpuPercent: number | null = null;
@@ -1092,6 +1153,14 @@ export function startResourceMonitor(opts: {
       const update = tracker.update({
         atMs,
         usedBytes: memory.workingSetBytes,
+        // The nominal cgroup limit, deliberately, for this release. The
+        // ceiling beside it (`resource-memory-ceiling.ts`) is the honest
+        // denominator and exec admission already applies its budget to it,
+        // but the tracker, the slope escalator, the PSI guard and the
+        // governor's posture stay on exactly the number they had. Posture is
+        // customer-visible under load -- lanes narrow, cron defers -- and this
+        // ships to every tenant at once, so the switch waits for a soak with
+        // the ceiling reported beside the old fraction. It is this one line.
         limitBytes: memory.limitBytes,
         psi: reader.readMemoryPressure(),
         // The sampler's own cadence and the gap it actually observed (#575):
@@ -1150,6 +1219,10 @@ export function startResourceMonitor(opts: {
           workingSetBytes: memory.workingSetBytes,
           limitBytes: memory.limitBytes,
           fraction: update.fraction,
+          ceilingBytes: ceiling.ceilingBytes,
+          ceilingBoundBy: ceiling.boundBy,
+          nodeAvailableBytes: ceiling.nodeAvailableBytes,
+          requestBytes: ceiling.requestBytes,
           anonBytes: memory.anonBytes,
           fileBytes: memory.fileBytes,
           peakBytes: memory.peakBytes,
@@ -1185,6 +1258,7 @@ export function startResourceMonitor(opts: {
         memUsedBytes: memory.workingSetBytes,
         memPeakBytes: memory.workingSetBytes,
         memLimitBytes: memory.limitBytes,
+        memCeilingBytes: ceiling.ceilingBytes,
         cpuPercent,
         cpuThrottledPercent: throttledPercent,
         activeTasks: snapshot.activity.activeTasks,
@@ -1223,6 +1297,11 @@ export function startResourceMonitor(opts: {
           from: update.previous,
           to: update.state,
           fraction: update.fraction,
+          ceilingBytes: ceiling.ceilingBytes,
+          ceilingBoundBy: ceiling.boundBy,
+          limitBytes: memory.limitBytes,
+          nodeAvailableBytes: ceiling.nodeAvailableBytes,
+          requestBytes: ceiling.requestBytes,
           slopeEscalated: update.slopeEscalated,
           psiEscalated: update.psiEscalated,
           topProcesses: snapshot.topProcesses.slice(0, 3),
@@ -1368,6 +1447,7 @@ export function startResourceMonitor(opts: {
     stop,
     updateConfig: (cfg: EasyConfig) => {
       const next = resolveResourcesConfig(cfg);
+      cfgSnapshot = cfg;
       const wasEnabled = resolved.enabled;
       const thresholdsChanged = JSON.stringify(next.thresholds) !== JSON.stringify(resolved.thresholds);
       const cooldownChanged = next.alerts.cooldownMs !== resolved.alerts.cooldownMs;
