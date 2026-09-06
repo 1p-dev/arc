@@ -120,6 +120,8 @@ type LaneState = {
   maxConcurrent: number;
   draining: boolean;
   generation: number;
+  /** A completion-driven re-pump is already scheduled; see `repump`. */
+  repumpScheduled: boolean;
 };
 
 /**
@@ -137,13 +139,67 @@ const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
  */
 type LaneWidthGovernor = (lane: string, configured: number, stats?: { queued: number; active: number }) => number;
 
+/** Time a lane's completed tasks occupied it inside one loop-monitor window. */
+type LaneActivity = { tasks: number; ms: number };
+
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
   gatewayDrainCause: undefined as GatewayDrainCause | undefined,
   lanes: new Map<string, LaneState>(),
   nextTaskId: 1,
   laneWidthGovernor: null as LaneWidthGovernor | null,
+  /**
+   * Per-lane time spent since the loop monitor last read it. On the singleton
+   * for the same reason as the lanes themselves: the shipped bundle is
+   * code-split, and a module evaluated twice would give the queue one map and
+   * the monitor another, so the warning would name nobody in exactly the build
+   * where it matters.
+   */
+  laneActivity: new Map<string, LaneActivity>(),
 }));
+
+/**
+ * What each lane spent since somebody last asked, so the loop-lag monitor can
+ * say WHO held the loop rather than only that somebody did.
+ *
+ * The 0.3.196 tenant took three releases to name its worst block, and the whole
+ * difficulty was that `[event-loop] blocked for 11023ms` names nothing: every
+ * other number in the log (a workspace crawl's `crawlMs`, a turn's phase
+ * timings, an RPC's response time) is WALL time measured across awaits, so on a
+ * congested loop they all inflate together and each one looks like a suspect.
+ * Lane activity is different: it is the duration of tasks that actually ran, and
+ * a lane that ran 11 seconds of them inside one 11-second block is the answer.
+ *
+ * Deliberately not a profiler. This is two numbers per completed lane task and a
+ * map that holds only the lanes active in the last sampling window, which is a
+ * cost the runtime can carry always -- and always is the only time it helps,
+ * because nobody can arm an instrument for a block they have not had yet.
+ */
+function recordLaneActivity(lane: string, durationMs: number): void {
+  const existing = queueState.laneActivity.get(lane);
+  if (existing) {
+    existing.tasks += 1;
+    existing.ms += durationMs;
+    return;
+  }
+  queueState.laneActivity.set(lane, { tasks: 1, ms: durationMs });
+}
+
+/**
+ * The busiest lane since the previous call, and reset. Called once per monitor
+ * tick whether or not it warns, so the window is always the last tick and never
+ * an unbounded accumulation.
+ */
+export function takeBusiestLaneSinceLastRead(): { lane: string; tasks: number; ms: number } | null {
+  let best: { lane: string; tasks: number; ms: number } | null = null;
+  for (const [lane, activity] of queueState.laneActivity) {
+    if (!best || activity.ms > best.ms) {
+      best = { lane, tasks: activity.tasks, ms: activity.ms };
+    }
+  }
+  queueState.laneActivity.clear();
+  return best;
+}
 
 function normalizeLane(lane: string): string {
   return lane.trim() || CommandLane.Main;
@@ -165,6 +221,7 @@ function getLaneState(lane: string): LaneState {
     maxConcurrent: 1,
     draining: false,
     generation: 0,
+    repumpScheduled: false,
   };
   queueState.lanes.set(lane, created);
   return created;
@@ -227,6 +284,77 @@ function completeTask(state: LaneState, taskId: number, taskGeneration: number):
   return true;
 }
 
+/**
+ * Start the next task in a lane on a FRESH macrotask.
+ *
+ * `pump()` dequeues at the top of its loop and is called again from the
+ * completion continuation of the task it just ran. That continuation is a
+ * MICROTASK, and Node drains the microtask queue to exhaustion before it looks
+ * at timers or I/O again -- so a lane draining N queued tasks runs all N
+ * synchronous prefixes inside ONE macrotask and the event loop sees their SUM.
+ *
+ * The 0.3.196 tenant read that sum as a single block. Four turns queued behind
+ * a 106-second turn on one session's lane were dequeued at 16:54:06.907,
+ * 09.496, 11.454 and 15.497 -- four `lane wait exceeded` lines, `queueAhead`
+ * counting 3 to 0 -- and the lag monitor, whose interval is 200 ms, could not
+ * run once between the first and the last: `[event-loop] blocked for 11023ms`,
+ * which is 2589 + 1958 + 4043 + 2440. Every readiness probe in that window went
+ * unanswered, three WebSocket handshakes timed out, and the kubelet logged its
+ * own probe failure.
+ *
+ * One timer between two lane tasks buys a complete loop iteration: timers fire,
+ * the poll phase serves `/readyz` and the WebSocket pings, and the next task's
+ * cost is reported as its own rather than added to its neighbours'. It does not
+ * make any single task cheaper -- that is the task's own business -- it stops N
+ * of them being charged to the loop as one.
+ *
+ * A TIMER AND NOT `setImmediate`, which was the first build and is measurably
+ * weaker: an immediate scheduled from inside the timers phase runs in the SAME
+ * iteration's check phase, so the pair either side of it still lands between two
+ * timers-phase visits. On the dev box that left the first two of four tasks
+ * joined -- 1201 ms became 595 / 280 / 284 rather than four separate 300s -- and
+ * "between two timers-phase visits" is precisely the quantity the gateway's
+ * `[event-loop] blocked` line and a kubelet readiness probe both measure.
+ *
+ * ONLY AFTER A TASK THAT ACTUALLY OCCUPIED THE LANE. A task that finished in
+ * under `PUMP_YIELD_AFTER_MS` cannot have built a block worth breaking up, and
+ * deferring after it would put a loop turn between every pair of items on lanes
+ * that carry cheap ones -- and would make the queue depend on `setImmediate`
+ * being real, which under `vi.useFakeTimers()` it is not. Duration is not the
+ * same as loop occupancy (a task that awaited I/O for a minute held nothing),
+ * but yielding after one of those costs a single loop turn against a task that
+ * already took a minute, so the cheap test is the right one.
+ *
+ * Ordering is untouched: same FIFO queue, same width, same serialisation. The
+ * ENQUEUE path always pumps synchronously, because a task that can start now
+ * must start now (`onQueued` fires only for tasks that genuinely wait, and a
+ * deferred first start would make that signal a lie).
+ *
+ * At most one re-pump is in flight per lane, so a burst of completions on a
+ * wide lane schedules one callback rather than one per task.
+ */
+const PUMP_YIELD_AFTER_MS = 50;
+
+function repump(state: LaneState, pump: () => void, taskDurationMs: number): void {
+  if (taskDurationMs < PUMP_YIELD_AFTER_MS) {
+    pump();
+    return;
+  }
+  if (state.repumpScheduled) {
+    return;
+  }
+  state.repumpScheduled = true;
+  // NOT unref'd, which was the first build and is a real hazard: a pending
+  // promise does not keep Node alive, so in a short-lived process (a CLI
+  // invocation, a one-shot) an unreferenced timer could let the process exit
+  // with the rest of the lane still queued. It fires on the next iteration, so
+  // it can hold nothing open for longer than that.
+  setTimeout(() => {
+    state.repumpScheduled = false;
+    pump();
+  }, 0);
+}
+
 function drainLane(lane: string) {
   const state = getLaneState(lane);
   if (state.draining) {
@@ -259,22 +387,26 @@ function drainLane(lane: string) {
           const startTime = Date.now();
           try {
             const result = await entry.task();
+            const durationMs = Date.now() - startTime;
+            recordLaneActivity(lane, durationMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             if (completedCurrentGeneration) {
               diag.debug(
-                `lane task done: lane=${lane} durationMs=${Date.now() - startTime} active=${state.activeTaskIds.size} queued=${state.queue.length}`,
+                `lane task done: lane=${lane} durationMs=${durationMs} active=${state.activeTaskIds.size} queued=${state.queue.length}`,
               );
-              pump();
+              repump(state, pump, durationMs);
             }
             entry.resolve(result);
           } catch (err) {
+            const durationMs = Date.now() - startTime;
+            recordLaneActivity(lane, durationMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             const isProbeLane = lane.startsWith("auth-probe:") || lane.startsWith("session:probe-");
             if (!isProbeLane) {
-              diag.error(`lane task error: lane=${lane} durationMs=${Date.now() - startTime} error="${String(err)}"`);
+              diag.error(`lane task error: lane=${lane} durationMs=${durationMs} error="${String(err)}"`);
             }
             if (completedCurrentGeneration) {
-              pump();
+              repump(state, pump, durationMs);
             }
             entry.reject(err);
           }
