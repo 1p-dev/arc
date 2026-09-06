@@ -1,0 +1,51 @@
+---
+name: easy-rider-setup
+parent: desktop-router
+description: "Help a person install Easy Rider on their own computer and connect it to this instance: download, install, add the connection, sign in with the browser, approve the device, choose the access mode, and fix a companion that will not connect. Load when someone wants their computer paired or their access mode changed."
+tier: deferred
+tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode]
+metadata:
+  easy:
+    emoji: "🔌"
+disable-model-invocation: true
+---
+
+# Getting Easy Rider connected
+
+Easy Rider is a small app that sits in the tray on a person's own computer and connects it to this instance, so agents can work on their machine. **Windows today; macOS follows on the same code**, so tell a Mac user it is coming rather than walking them through steps that do not exist yet.
+
+You are guiding a person through their own screen, one step at a time. Plain words, no internal names, and wait for them after each step. When they are done, `easy-rider-use` is the skill for actually working on the machine.
+
+## The download
+
+**There is no public download page yet.** Ask the operator for the current link and pass it to the person; do not invent a URL or point them at a search.
+
+<!-- DOWNLOAD-URL-PLACEHOLDER: replace this line with the published link once one exists. Until then the answer is "ask the operator". -->
+
+## The steps
+
+1. **Install.** They run the installer the operator gave them, then start **Easy Rider** from the Start Menu. It puts an icon in the tray (the notification area by the clock); closing its window leaves it running there.
+2. **Add the connection.** From the tray icon, open the companion window and choose **Add connection**.
+3. **The instance URL.** They type this instance's address. The app tidies it up as they type.
+4. **Sign in with browser.** This opens their normal browser on this instance's own login page. They sign in the way they always do.
+5. **Approve.** The page then asks **"Connect Easy Rider on \<their computer\>?"** with Approve and Cancel. They choose Approve, the tab says they can close it, and the app shows the connection as signed in.
+6. **Choose the mode.** The access mode belongs to the computer, and it starts at **Off**. They set it either from the tray menu or in the companion window's Access section. Today the useful pair is **Off** and **Full access**; Observe and Control are being built and will appear later.
+
+Signing in is the only verb that connects, and signing out is the only one that disconnects and forgets the pairing. There is no separate connect or disconnect button to hunt for.
+
+## What each mode means for you
+
+- **Off**: the computer is connected but will do nothing. Commands are refused.
+- **Full access**: commands run in a shell on their machine, as them, with no sandbox. Say so honestly if they ask what they are agreeing to.
+
+A person can change the mode at any moment, and it resets to Off when they switch which connection controls the computer.
+
+## When it does not work
+
+**The app says it is not connected.** Have them open the connection in the companion window and use **Sign in with browser** again. A device that was removed on the instance's **Devices** page has to sign in again from scratch; that is the expected behaviour after a revocation, not a fault.
+
+**Commands come back refused.** `RIDER_MODE_REFUSED` means the tray mode is below Full access. Ask them to switch it to Full access, then carry on. If instead the refusal names `tools.exec.nodeHost="deny"`, the operator has turned node commands off for this instance and only they can change it.
+
+**Windows warns about the app.** Dev builds are not signed yet, so SmartScreen shows "Windows protected your PC". They can choose **More info**, then **Run anyway**. Only say this about a build the operator handed them; never talk somebody through that warning for a file from anywhere else.
+
+**Nothing at all appears in this chat.** A connected computer puts a standing line in the agent's prompt. If there is no line after they say they have connected, the pairing did not complete: start again at Add connection.

@@ -42,6 +42,6 @@ That isolated identity and elevation are exclusive, so a vault-backed command ru
 
 Analysable top-level chains and pipelines are supported when every `vault:{...}` reference remains inside its own `easy-vault` command segment. Heredocs, redirects, malformed shell, strict inline evaluation and obfuscation still fail immediately; simplify the shape or put the complete flow inside one quoted `easy-vault sh -c '...'` command.
 
-Local vault authority never crosses an SSH hop and is unavailable to commands running on a remote Linux or Windows host. Those commands continue without local credentials; remote secret use needs a separately trusted remote broker.
+Local vault authority never crosses an SSH hop, and the headless node host has none either: those commands continue without local credentials, and remote secret use there needs a separately trusted remote broker. A paired Easy Rider computer that declares `vault.substitute` is the exception -- write `vault:{item-id}` straight into the `exec` command or an env value with no launcher, the gateway resolves each grant you hold, the computer substitutes the value immediately before the command runs, and exact occurrences of it are scrubbed from the output; `easy-rider-use` has the rules.
 
 If an item is missing, duplicated, still supplied through ENV or a file, or an active integration lost its binding, leave its legacy source intact and load `heal-vault-migration`. Retire plaintext only after every known consumer has been converted and tested.
