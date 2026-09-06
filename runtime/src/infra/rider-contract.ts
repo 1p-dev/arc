@@ -54,7 +54,7 @@ export const RIDER_VERBS_BY_MODE = {
   // click, type, keypress, scroll and drag, targeting accessibility elements
   // where the driver has them). Adding one here is the whole change on this
   // side: the allowlist, the test matrix and the Rust copy follow from it.
-  control: [],
+  control: ["ui.snapshot", "input.click", "input.type", "input.key", "input.scroll"],
   fullAccess: ["shell.run", "shell.close"],
 } as const satisfies Record<string, readonly string[]>;
 
