@@ -24,8 +24,8 @@ vi.mock("./tools/nodes-utils.js", async (importOriginal) => ({
 }));
 
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
-import { createExecTool } from "./bash-tools.exec.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
+import { createExecTool } from "./bash-tools.exec.js";
 
 const HEADLESS = {
   nodeId: "mac-host",
