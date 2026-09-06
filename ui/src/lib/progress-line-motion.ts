@@ -56,14 +56,14 @@ export const PROGRESS_MOTION = {
   /**
    * A thinking line that has held this long sweeps to another phrasing in
    * place, letter by letter left to right: a little motion, not a new step
-   * (operator, 2026-09-06: "maybe every 7s - and this is just for thinking
-   * lines"). Each letter takes sweepLetterMs, the next starting sweepStaggerMs
-   * after it, the new letter following its old one by a third of the time.
+   * (operator, 2026-09-06: "just for thinking lines"; 2 s for now, at the
+   * operator's request, to test it). The sweep is a fade only, no vertical
+   * movement: each old letter fades out over sweepLetterMs as the new one
+   * fades in behind it, the next letter starting sweepStaggerMs later.
    */
-  thinkingRefreshMs: 7000,
-  sweepLetterMs: 240,
+  thinkingRefreshMs: 2000,
+  sweepLetterMs: 220,
   sweepStaggerMs: 28,
-  sweepTravelPx: 6,
   /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
   speed: 1,
 } as const;
@@ -641,34 +641,29 @@ export function createDomStage(
       old.style.pointerEvents = "none";
       parent?.append(old);
       write(entry);
-      const { sweepLetterMs, sweepStaggerMs, sweepTravelPx } = PROGRESS_MOTION;
+      const { sweepLetterMs, sweepStaggerMs } = PROGRESS_MOTION;
       const leaving = Array.from(old.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
       const arriving = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+      // A wipe from the left: at each letter's turn the old one fades out
+      // and the new one fades in over it, nothing moving up or down.
       const outs = leaving.map((letter, index) =>
-        play(
-          letter,
-          [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${-sweepTravelPx}px)` }],
-          { duration: scaled(sweepLetterMs), delay: scaled(index * sweepStaggerMs), easing: "ease-in" },
-        ),
+        play(letter, [{ opacity: 1 }, { opacity: 0 }], {
+          duration: scaled(sweepLetterMs),
+          delay: scaled(index * sweepStaggerMs),
+          easing: "ease-in-out",
+        }),
       );
       const ins = arriving.map((letter, index) =>
-        play(
-          letter,
-          [{ opacity: 0, transform: `translateY(${sweepTravelPx}px)` }, { opacity: 1, transform: "translateY(0)" }],
-          {
-            duration: scaled(sweepLetterMs),
-            delay: scaled(index * sweepStaggerMs + sweepLetterMs / 3),
-            easing: "ease-out",
-          },
-        ),
+        play(letter, [{ opacity: 0 }, { opacity: 1 }], {
+          duration: scaled(sweepLetterMs),
+          delay: scaled(index * sweepStaggerMs),
+          easing: "ease-in-out",
+        }),
       );
       return Promise.all([...outs, ...ins]).then(() => {
         old.remove();
         // The letters keep nothing of the sweep: the ripple owns their opacity.
-        for (const letter of arriving) {
-          letter.style.removeProperty("opacity");
-          letter.style.removeProperty("transform");
-        }
+        for (const letter of arriving) letter.style.removeProperty("opacity");
         if (atRest) armRipple();
       });
     },
