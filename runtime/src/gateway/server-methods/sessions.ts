@@ -12,6 +12,7 @@ import {
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
+import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
@@ -71,6 +72,8 @@ import {
   validateSessionsListParams,
   validateSessionsMessagesSubscribeParams,
   validateSessionsCacheStatusParams,
+  validateSessionsHarnessRequestsListParams,
+  validateSessionsHarnessRequestsReadParams,
   validateSessionsModelCopyListParams,
   validateSessionsModelCopyReadParams,
   validateSessionGroupGetParams,
@@ -1862,6 +1865,52 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       { ok: true, key: target.canonicalKey, sessionId: target.sessionId, file: params.file, capture },
       undefined,
     );
+  },
+  // The scriptable fixture's own recording, read the way the model copy is read.
+  // `easy-test-harness` records every request it SERVES, so this pair answers
+  // "what did the model actually get" with no capture flag to switch on first --
+  // and answers "the harness is not enabled here" as its own state, which is a
+  // different fact from "this session made no requests".
+  "sessions.harnessRequests.list": async ({ params, respond }) => {
+    if (
+      !assertValidParams(params, validateSessionsHarnessRequestsListParams, "sessions.harnessRequests.list", respond)
+    ) {
+      return;
+    }
+    const key = requireSessionKey(params.key, respond);
+    if (!key) {
+      return;
+    }
+    const { enabled, entries } = listTestHarnessRequests({
+      key,
+      ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
+    });
+    respond(true, { ok: true, key, enabled, entries }, undefined);
+  },
+  "sessions.harnessRequests.read": async ({ params, respond }) => {
+    if (
+      !assertValidParams(params, validateSessionsHarnessRequestsReadParams, "sessions.harnessRequests.read", respond)
+    ) {
+      return;
+    }
+    const key = requireSessionKey(params.key, respond);
+    if (!key) {
+      return;
+    }
+    const { enabled, request } = readTestHarnessRequest({ key, id: params.id });
+    if (!enabled) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "the easy-test-harness provider is not enabled in this runtime"),
+      );
+      return;
+    }
+    if (request === undefined) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `no such harness request: ${params.id}`));
+      return;
+    }
+    respond(true, { ok: true, key, enabled, request }, undefined);
   },
   "sessions.reset": async ({ params, respond, context }) => {
     if (!assertValidParams(params, validateSessionsResetParams, "sessions.reset", respond)) {

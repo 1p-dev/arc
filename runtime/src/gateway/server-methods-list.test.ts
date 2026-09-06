@@ -352,6 +352,8 @@ const ADVERTISED = [
   "sessions.messages.unsubscribe",
   "sessions.modelCopy.list",
   "sessions.modelCopy.read",
+  "sessions.harnessRequests.list",
+  "sessions.harnessRequests.read",
   "sessions.patch",
   "sessions.preview",
   "sessions.reload",

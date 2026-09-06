@@ -798,6 +798,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // holds the exact provider-bound message array, prompts and all.
     "sessions.modelCopy.list",
     "sessions.modelCopy.read",
+    // The harness fixture's recording is the same material from the other side:
+    // the exact provider-bound payload, prompts and all. Same gate.
+    "sessions.harnessRequests.list",
+    "sessions.harnessRequests.read",
     "sessions.reload",
     "sessions.repoint",
     "sessions.reset",
