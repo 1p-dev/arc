@@ -94,7 +94,7 @@ The runtime's method census is not a snapshot. `runtime/src/gateway/server-metho
 
 Two deterministic fixtures exist so a behavioural test never pins a curated model id, which would turn routine catalogue work into a cascade of unrelated breaks.
 
-1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `EASY_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`.
+1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `EASY_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`. It scripts a turn step by step -- tool calls, failures, a mid-turn pause, a stream that drops -- and records every request it served: see [The scriptable provider](scriptable-provider.md).
 2. For context overflow, provider failures and real tool loops, enable `EASY_DEV_FAKE_PROVIDER=1`. It registers `easy-dev-fake/*` models pinned to `dev-fake-*` agents by fixture-owned router rules, so a fake test cannot fall through to a paid model.
 3. For a catalogue test, assert an invariant rather than an id, and derive the flagship with `recommendedModelForProvider(provider)`.
 

@@ -80,6 +80,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Setting up a development environment](develop/setup.md)
 - [Building and releasing](develop/build.md)
 - [Testing](develop/testing.md)
+- [The scriptable provider](develop/scriptable-provider.md)
 - [Conventions and contributing](develop/contributing.md)
 - [Plugin migration status](develop/plugin-migration.md)
 - [Operating Easy](operate/README.md)
