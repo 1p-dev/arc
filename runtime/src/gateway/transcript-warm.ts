@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { seedSessionTranscriptSeqAsync } from "../sessions/transcript-seq.js";
 
 /**
  * How much of the transcript is read per asynchronous chunk. One megabyte
@@ -46,4 +47,27 @@ export async function warmTranscriptForSynchronousRead(transcriptPath: string): 
   } finally {
     await handle?.close().catch(() => undefined);
   }
+}
+
+/**
+ * Put a transcript in the state a system-entry append wants to find it in,
+ * without occupying the event loop.
+ *
+ * The append itself is now a bounded tail write
+ * (`sessions/transcript-tail-append.ts`), which needs one thing this process may
+ * not have yet: a raw sequence for the file it can prove current. Seeding that
+ * is a read plus a parse of every line -- the second of the two whole-file
+ * passes the 0.3.194 block was made of -- so it is done here, asynchronously and
+ * in chunks, once per transcript per process. A seed that is already current
+ * costs a stat and nothing else.
+ *
+ * When the seed cannot be taken (a file that changes under the scan, an
+ * unreadable one), fall back to warming the page cache: the writer will then
+ * take the full `SessionManager` path, and at least its read half is paid.
+ */
+export async function prepareTranscriptForSystemEntryAppend(transcriptPath: string): Promise<void> {
+  if (await seedSessionTranscriptSeqAsync(transcriptPath)) {
+    return;
+  }
+  await warmTranscriptForSynchronousRead(transcriptPath);
 }

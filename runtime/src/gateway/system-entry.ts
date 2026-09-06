@@ -29,7 +29,7 @@ import {
 } from "../sessions/system-entry.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
-import { warmTranscriptForSynchronousRead } from "./transcript-warm.js";
+import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
 
 const logSystemEntry = createSubsystemLogger("system-entry");
 
@@ -219,6 +219,11 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
     message: formatSystemEntryText(params.text),
     provenance: SYSTEM_ENTRY_PROVENANCE,
     system: meta,
+    // A system entry needs nothing from the middle of the transcript: no turn
+    // stamp, no session key, only the leaf to hang from. That makes it the one
+    // writer that can take the bounded tail path, and the one that was paying
+    // a whole-file parse on a monitor tick (0.3.194: 9016 ms cold, 1696 ms warm).
+    tailAppend: true,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
@@ -378,7 +383,7 @@ function resolveTranscriptPathForWarm(sessionKey: string): string | null {
 export async function appendSystemEntryWarm(params: AppendSystemEntryParams): Promise<AppendSystemEntryResult> {
   const transcriptPath = resolveTranscriptPathForWarm(params.sessionKey);
   if (transcriptPath) {
-    await warmTranscriptForSynchronousRead(transcriptPath);
+    await prepareTranscriptForSystemEntryAppend(transcriptPath);
   }
   return appendSystemEntry(params);
 }
@@ -428,7 +433,7 @@ export function appendSystemEntryInSessionLane(
       const sessionLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
       try {
         await options.beforeTranscriptWrite();
-        await warmTranscriptForSynchronousRead(transcriptPath);
+        await prepareTranscriptForSystemEntryAppend(transcriptPath);
         return appendSystemEntryToTranscript({
           transcriptPath,
           type: params.type,
@@ -501,6 +506,7 @@ export function appendModelFitRefusalSystemEntry(params: {
         sessionId,
         easySessionVersion: entry.easySessionVersion,
       });
+      await prepareTranscriptForSystemEntryAppend(transcriptPath);
       const refusal = params.refusal;
       const text = isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal);
       // The explainer on a refused switch: the refusal sentence already says
