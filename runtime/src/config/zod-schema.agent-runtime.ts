@@ -423,6 +423,7 @@ const ToolExecBaseShape = {
   security: z.enum(["deny", "allowlist", "full"]).optional(),
   ask: z.enum(["off", "on-miss", "always"]).optional(),
   node: z.string().optional(),
+  nodeHost: z.enum(["allow", "deny"]).optional(),
   nodeOutput: ToolExecNodeOutputSchema,
   pathPrepend: z.array(z.string()).optional(),
   safeBins: z.array(z.string()).optional(),

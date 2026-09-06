@@ -4,7 +4,9 @@
 // nothing reconciles them:
 //
 //   - `tools.exec.host` (config) fixes the permitted host. Requesting any other
-//     host is refused, because the configured host IS the policy.
+//     host is refused, because the configured host IS the policy. The one
+//     exception is the node host, which has its own key (`tools.exec.nodeHost`,
+//     default "allow") -- see ExecHostRoutingParams.nodeHostPolicy.
 //   - the sandbox runtime is resolved per session. `agents.defaults.sandbox.mode`
 //     of "non-main" deliberately leaves the MAIN session unsandboxed, and "off"
 //     leaves every session unsandboxed. See sandbox/runtime-status.ts.
@@ -89,6 +91,19 @@ export interface ExecHostRoutingParams {
   configuredHostIsExplicit: boolean;
   /** Whether a sandbox runtime resolved for this session. */
   sandboxRuntimeAvailable: boolean;
+  /**
+   * `tools.exec.nodeHost` (default "allow"). The node host has a policy of its
+   * own because the other two hosts belong to the instance and the node does
+   * not: a paired Easy Rider computer is the user's own machine, opted in by
+   * them, with its own local access-mode gate as the boundary. Under the plain
+   * host rule an agent could only ever reach it by making node the default host
+   * for EVERY command, which is the opposite of what asking for it once means.
+   *
+   * "allow" routes an explicit `host: "node"` to the node whatever the
+   * configured host is. "deny" leaves the plain host-mismatch refusal in place,
+   * so today's behaviour is exactly what `deny` restores.
+   */
+  nodeHostPolicy: "allow" | "deny";
 }
 
 /**
@@ -98,7 +113,8 @@ export interface ExecHostRoutingParams {
  */
 const OPERATOR_FIX_KEYS = [
   'agents.defaults.sandbox.mode: "all" -- give this session a sandbox runtime',
-  'tools.exec.host: "gateway" or "node" -- allow execution outside the sandbox',
+  'tools.exec.host: "gateway" -- allow execution outside the sandbox',
+  'tools.exec.nodeHost: "allow" -- let host="node" reach a paired Easy Rider computer',
   "agents.list[].tools.exec.host -- per-agent override for this agent",
 ];
 
@@ -138,7 +154,16 @@ function noExecutionRoute(params: { requestedHost?: ExecHost; configuredHost: Ex
  * allows it.
  */
 export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostRoutingDecision {
-  const { requestedHost, configuredHost, configuredHostIsExplicit, sandboxRuntimeAvailable } = params;
+  const { requestedHost, configuredHost, configuredHostIsExplicit, sandboxRuntimeAvailable, nodeHostPolicy } = params;
+
+  // An allowed node request is decided before anything else, including the #386
+  // contradiction: that condition is about this instance having no reachable
+  // host, and the user's own computer is not this instance's sandbox policy to
+  // refuse. Sandbox and gateway requests fall through to the checks below
+  // unchanged.
+  if (requestedHost === "node" && nodeHostPolicy === "allow") {
+    return { kind: "run", host: "node" };
+  }
 
   if (configuredHost === "sandbox" && configuredHostIsExplicit && !sandboxRuntimeAvailable) {
     return { kind: "refuse", refusal: noExecutionRoute({ requestedHost, configuredHost }) };
@@ -151,9 +176,17 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
         code: "host_not_allowed",
         // Names the REQUESTED host as the key to set. The old message named the
         // configured host, i.e. the value that was already refusing the call.
+        //
+        // A denied node request names its own key instead: telling the operator
+        // to set tools.exec.host="node" would move EVERY command onto the user's
+        // computer to allow the one that asked for it.
         message:
-          `exec host not allowed (requested ${requestedHost}; configured tools.exec.host=${configuredHost}). ` +
-          `Set tools.exec.host="${requestedHost}" to allow it, or omit host to run on ${configuredHost}.`,
+          requestedHost === "node"
+            ? `exec host not allowed (requested node; tools.exec.nodeHost="deny"). ` +
+              `Set tools.exec.nodeHost="allow" to let this agent run commands on the user's Easy Rider computer, ` +
+              `or omit host to run on ${configuredHost}.`
+            : `exec host not allowed (requested ${requestedHost}; configured tools.exec.host=${configuredHost}). ` +
+              `Set tools.exec.host="${requestedHost}" to allow it, or omit host to run on ${configuredHost}.`,
         nextAction: "use_configured_host",
         requestedHost,
         configuredHost,
