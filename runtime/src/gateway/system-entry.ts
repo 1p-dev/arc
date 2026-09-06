@@ -16,6 +16,7 @@ import {
   SessionStore,
   type SessionEntry,
 } from "../config/sessions.js";
+import { recordLoopHolder } from "../infra/loop-holders.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../sessions/model-fit-check.js";
@@ -201,7 +202,9 @@ export function appendSystemEntryToSessionManager(
 /** Append through the canonical system-entry shape when the caller already
  * resolved the transcript and must avoid a second session lookup. */
 export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscriptParams): AppendSystemEntryResult {
+  const startedAt = Date.now();
   if (params.idempotencyKey && transcriptHasIdempotencyKey(params.transcriptPath, params.idempotencyKey)) {
+    recordLoopHolder("system-entry:idempotent", Date.now() - startedAt);
     return { ok: true };
   }
 
@@ -214,7 +217,7 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
     ...(params.data ? { data: params.data } : {}),
   };
 
-  return appendInjectedUserMessageToTranscript({
+  const appended = appendInjectedUserMessageToTranscript({
     transcriptPath: params.transcriptPath,
     message: formatSystemEntryText(params.text),
     provenance: SYSTEM_ENTRY_PROVENANCE,
@@ -227,6 +230,20 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
+  // This is the whole of the writer's synchronous work, and the name says which
+  // of its two paths ran. The 196 lane could not close because a 873-1623 ms
+  // block per burst window named no lane, and no instrument in the runtime could
+  // attribute synchronous work outside the command queue. With this one it named
+  // itself, its call site and its cause in a single string --
+  // `system-entry:whole-file:sequence_seed_unavailable`, 1170 ms, which is the
+  // reading that removed that fallback reason from the tail writer entirely.
+  // The remaining names are the file-shape refusals, and each is worth seeing:
+  // a tenant paying a whole-file parse per notice is a transcript to look at.
+  recordLoopHolder(
+    appended.tailFallbackReason ? `system-entry:whole-file:${appended.tailFallbackReason}` : "system-entry:tail",
+    Date.now() - startedAt,
+  );
+  return appended;
 }
 
 /**

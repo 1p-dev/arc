@@ -42,6 +42,7 @@ import {
   RIDER_CLICK_BUTTONS,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
+  RIDER_CONTROL_UNDECLARED_MESSAGE,
   riderControlMessageFailure,
   riderControlPayloadFailure,
   riderUndeliveredActionText,
@@ -194,8 +195,14 @@ async function resolveRiderComputer(
  * an error: nothing failed, the capability is simply not there.
  */
 function unsupportedResult(computer: RiderComputer, command: string) {
-  const message = undeclaredCommandMessage(computer.node, command, RIDER_CONTROL_CAPABILITY_LABEL[command]);
-  return message ? textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command }) : null;
+  const generic = undeclaredCommandMessage(computer.node, command, RIDER_CONTROL_CAPABILITY_LABEL[command]);
+  if (!generic) {
+    return null;
+  }
+  // The gate above decided whether to say anything; a verb with a next move
+  // worth naming only changes the words.
+  const message = RIDER_CONTROL_UNDECLARED_MESSAGE[command] ?? generic;
+  return textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command });
 }
 
 async function invokeRiderCommand(params: {

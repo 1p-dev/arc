@@ -62,9 +62,18 @@ export type NodeShellRunResult = {
   error?: NodeShellError;
 };
 
+/**
+ * `shell` is read here but not promised by the companion: `FULL-ACCESS.md`
+ * documents the start reply as `{runId, started, session}`, while the finished
+ * result carries `shell: {name, version}`. A companion that reports it at start
+ * lets the streaming line name the shell straight away; one that does not
+ * leaves it absent and the line says the shell is pending. Nothing is
+ * substituted either way.
+ */
 export type NodeShellStartAck = {
   runId?: string;
   started: boolean;
+  shell?: { name?: string; version?: string };
   session: NodeShellSession;
   error?: NodeShellError;
 };
@@ -147,9 +156,13 @@ export function parseNodeShellStartAck(payload: unknown): NodeShellStartAck | nu
   if (!obj) {
     return null;
   }
+  const shell = record(obj.shell);
+  const shellName = optionalText(shell?.name);
+  const shellVersion = optionalText(shell?.version);
   return {
     runId: optionalText(obj.runId),
     started: obj.started === true,
+    ...(shellName || shellVersion ? { shell: { name: shellName, version: shellVersion } } : {}),
     session: parseSession(obj.session),
     error: parseError(obj.error),
   };

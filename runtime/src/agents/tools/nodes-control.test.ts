@@ -17,6 +17,7 @@ import {
   readVerifyMatch,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
+  RIDER_CONTROL_UNDECLARED_MESSAGE,
   riderControlFailureText,
   riderControlMessageFailure,
   riderControlPayloadFailure,
@@ -76,6 +77,32 @@ describe("control verbs", () => {
       expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
     }
     expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
+  });
+
+  // A companion can ship ui.snapshot and not ui.verify, so the two refusals land
+  // seconds apart on the same computer. Sharing one label made the second read as
+  // a contradiction of the first ("cannot read the elements of a window" about a
+  // window just read), which is the probe that found this.
+  it("does not tell a computer that just answered ui.snapshot that it cannot read a window", () => {
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND]).toBe("reading the elements of a window");
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).toBe("checking what a window shows");
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]).not.toBe(
+      RIDER_CONTROL_CAPABILITY_LABEL[UI_SNAPSHOT_COMMAND],
+    );
+  });
+
+  it("names the wire verb and the way round for a missing ui.verify", () => {
+    expect(RIDER_CONTROL_UNDECLARED_MESSAGE[UI_VERIFY_COMMAND]).toBe(
+      "this computer does not offer checking what a window shows (ui.verify); " +
+        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
+    );
+  });
+
+  // The override is for the one verb whose absence has a next move. Every other
+  // verb keeps the generic sentence, so a new entry here is a deliberate act
+  // rather than something a label change drags in.
+  it("overrides the whole sentence for ui.verify only", () => {
+    expect(Object.keys(RIDER_CONTROL_UNDECLARED_MESSAGE)).toEqual([UI_VERIFY_COMMAND]);
   });
 });
 

@@ -92,34 +92,67 @@ describe("appendTranscriptEntryByTail", () => {
     return { file: transcript(content), lastId };
   }
 
-  it("refuses until the sequence seed is warm, then appends onto the leaf", async () => {
+  it("appends onto the leaf with no seed at all, and certifies once it has one", async () => {
     const { file, lastId } = ordinaryTranscript();
     const before = fs.readFileSync(file);
 
-    // Cold: no seed, no append, and the file is untouched.
-    expect(appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("cold") })).toBeNull();
-    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    // Cold. This used to refuse, and refusing was the defect: a sequence seed is
+    // an accelerator, and sending the caller into `SessionManager.open` to learn
+    // a number the append does not need cost 1170 ms of held event loop for one
+    // project-move notice on a 96 MB transcript. The entry lands, on the right
+    // leaf, unseeded, and with no sequence to report.
+    const cold = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("cold") });
+    expect(cold).not.toBeNull();
+    expect(cold?.seeded).toBe(false);
+    expect(cold?.messageSeq).toBeUndefined();
+    expect(cold?.entryId).toMatch(UUID);
 
-    expect(await seedSessionTranscriptSeqAsync(file)).toBe(true);
-    const appended = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("warm") });
-    expect(appended).not.toBeNull();
-    expect(appended?.entryId).toMatch(UUID);
-    expect(appended?.messageSeq).toBe(4);
-
-    const raw = fs.readFileSync(file);
-    expect(raw.subarray(0, before.length).equals(before)).toBe(true);
-    const written = JSON.parse(raw.toString("utf8").trimEnd().split("\n").at(-1) ?? "") as {
+    const afterCold = fs.readFileSync(file);
+    expect(afterCold.subarray(0, before.length).equals(before)).toBe(true);
+    const coldWritten = JSON.parse(afterCold.toString("utf8").trimEnd().split("\n").at(-1) ?? "") as {
       type: string;
       id: string;
       parentId: string;
       timestamp: string;
       message: { content: string };
     };
-    expect(written.type).toBe("message");
-    expect(written.id).toBe(appended?.entryId);
-    expect(written.parentId).toBe(lastId);
-    expect(written.message.content).toBe("warm");
-    expect(Number.isNaN(Date.parse(written.timestamp))).toBe(false);
+    expect(coldWritten.type).toBe("message");
+    expect(coldWritten.id).toBe(cold?.entryId);
+    expect(coldWritten.parentId).toBe(lastId);
+    expect(coldWritten.message.content).toBe("cold");
+    expect(Number.isNaN(Date.parse(coldWritten.timestamp))).toBe(false);
+
+    // Seeded, the same call certifies and reports the sequence: the accelerator
+    // is a gain when it is available, never a condition of writing.
+    expect(await seedSessionTranscriptSeqAsync(file)).toBe(true);
+    const warm = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("warm") });
+    expect(warm?.seeded).toBe(true);
+    expect(warm?.entryId).toMatch(UUID);
+    expect(warm?.messageSeq).toBe(5);
+    expect(SessionManager.open(file).getEntry(warm?.entryId ?? "")?.parentId).toBe(cold?.entryId);
+  });
+
+  it("tells the mutation bus when it appends unseeded, so trackers stop trusting themselves", async () => {
+    // The unseeded append is a raw write behind whatever in-memory state
+    // other readers hold. Invalidating is what makes it safe: a tracker that was
+    // counting sequences for this file must re-derive rather than count on from
+    // a number that no longer describes the file.
+    const { file } = ordinaryTranscript();
+    await seedSessionTranscriptSeqAsync(file);
+    const manager = SessionManager.open(file);
+    installSessionTranscriptSeqTracker(manager);
+    const beforeRaw = manager.appendMessage(systemMessage("through the manager"));
+    expect(getSessionTranscriptSeqForEntry(manager, beforeRaw)).toBe(4);
+
+    // Lose the seed the way a concurrent writer does, then append unseeded.
+    resetSessionTranscriptSeqSeedCacheForTest();
+    const raw = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("raw") });
+    expect(raw?.seeded).toBe(false);
+
+    // The tracker's next append cannot report a sequence: it knows the file
+    // moved under it. Silence here is the honest answer; a number would be wrong.
+    const afterRaw = manager.appendMessage(systemMessage("after the raw write"));
+    expect(getSessionTranscriptSeqForEntry(manager, afterRaw)).toBeUndefined();
   });
 
   it("chains successive appends and leaves pi reading one unbroken branch", async () => {
@@ -238,21 +271,24 @@ describe("appendTranscriptEntryByTail", () => {
     expect(appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("yes") })).not.toBeNull();
   });
 
-  it("refuses when the transcript moved under the seed", async () => {
+  it("appends onto what another writer added when the transcript moved under the seed", async () => {
     const { file } = ordinaryTranscript();
     await seedSessionTranscriptSeqAsync(file);
-    // Another writer got there first: the leaf this process would compute is
-    // right, but the sequence it holds is not, so it must not certify anything.
+    // Another writer got there first: the leaf this process reads is right, but
+    // the sequence it holds is not. It writes onto the new leaf and certifies
+    // nothing -- which is the ordinary case on a busy session, and used to be a
+    // whole-file parse on the event loop.
     fs.appendFileSync(file, messageLine("dddddddd", "00000003"));
-    const before = fs.readFileSync(file);
-    expect(appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("nope") })).toBeNull();
-    expect(fs.readFileSync(file).equals(before)).toBe(true);
-
-    // Control: reseed against the file as it now is and the append lands.
-    await seedSessionTranscriptSeqAsync(file);
     const appended = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("yes") });
-    expect(appended?.messageSeq).toBe(5);
+    expect(appended?.seeded).toBe(false);
+    expect(appended?.messageSeq).toBeUndefined();
     expect(SessionManager.open(file).getEntry(appended?.entryId ?? "")?.parentId).toBe("dddddddd");
+
+    // Control: seeded against the file as it now is, the same call certifies.
+    await seedSessionTranscriptSeqAsync(file);
+    const seeded = appendTranscriptEntryByTail({ transcriptPath: file, message: systemMessage("seeded") });
+    expect(seeded?.seeded).toBe(true);
+    expect(seeded?.messageSeq).toBe(6);
   });
 
   it("refuses an empty file and a missing one", async () => {
@@ -284,9 +320,17 @@ describe("appendTranscriptEntryByTail", () => {
       return reasons;
     }
 
-    it("reports the seed, the header, the partial line and the moved file", async () => {
+    it("reports the header, the partial line and the empty file, and stays silent for a cold seed", async () => {
+      // A cold seed is NOT a fallback reason any more, and this is the case that
+      // says so: the writer takes the tail path unseeded rather than sending a
+      // 96 MB transcript through `SessionManager.open` to learn a sequence.
       const cold = ordinaryTranscript();
-      expect(reasonFor(cold.file)).toEqual(["sequence_seed_unavailable"]);
+      expect(reasonFor(cold.file)).toEqual([]);
+
+      const moved = ordinaryTranscript();
+      await seedSessionTranscriptSeqAsync(moved.file);
+      fs.appendFileSync(moved.file, messageLine("dddddddd", "00000003"));
+      expect(reasonFor(moved.file)).toEqual([]);
 
       const legacy = transcript(`${headerLine(root, 1)}${messageLine("aaaaaaaa", null)}`);
       await seedSessionTranscriptSeqAsync(legacy);
@@ -296,16 +340,11 @@ describe("appendTranscriptEntryByTail", () => {
       await seedSessionTranscriptSeqAsync(partial);
       expect(reasonFor(partial)).toEqual(["partial_last_line"]);
 
-      // A file that moved after the seed is caught by the seed's own currency
-      // check, so it names the seed rather than the read. `file_changed_under_read`
-      // is the narrower race -- a write between the plan and the `fstat` -- and
-      // stays a distinct reason because a reading that sees it is looking at a
-      // different problem.
-      const moved = ordinaryTranscript();
-      await seedSessionTranscriptSeqAsync(moved.file);
-      fs.appendFileSync(moved.file, messageLine("dddddddd", "00000003"));
-      expect(reasonFor(moved.file)).toEqual(["sequence_seed_unavailable"]);
-
+      // `file_changed_under_read` is the one reason with no case here, and
+      // deliberately: it is a write that lands between two `fstat` calls of this
+      // function, microseconds apart, which no fixture can schedule from inside
+      // the same thread. It was uncovered before this lane too, for the same
+      // reason. Everything a fixture CAN arrange is arranged.
       const empty = transcript("");
       expect(await seedSessionTranscriptSeqAsync(empty)).toBe(true);
       expect(reasonFor(empty)).toEqual(["empty_transcript_file"]);

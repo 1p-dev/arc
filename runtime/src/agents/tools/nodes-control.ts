@@ -62,11 +62,34 @@ export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = {
  */
 export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
   [UI_SNAPSHOT_COMMAND]: "reading the elements of a window",
-  [UI_VERIFY_COMMAND]: "reading the elements of a window",
+  [UI_VERIFY_COMMAND]: "checking what a window shows",
   [INPUT_CLICK_COMMAND]: "clicking, typing and scrolling",
   [INPUT_TYPE_COMMAND]: "clicking, typing and scrolling",
   [INPUT_KEY_COMMAND]: "clicking, typing and scrolling",
   [INPUT_SCROLL_COMMAND]: "clicking, typing and scrolling",
+};
+
+/**
+ * The whole sentence, for a verb whose absence has a next move worth naming.
+ *
+ * `ui.verify` is the one verb here a companion can lack while everything around
+ * it works: `ui.snapshot` shipped first, so a computer answers a snapshot and
+ * then says it cannot verify, seconds apart. The generic sentence read as a
+ * contradiction -- both verbs shared one label, so the model was told it could
+ * not read the elements of a window it had just read -- and it offered no way
+ * forward. This one names the wire verb (the thing an owner checks the
+ * companion's version against), drops "or a headless node" (a headless node
+ * does not answer `ui.snapshot` either), and names the two verbs that do the
+ * same job by other means.
+ *
+ * The gate stays `undeclaredCommandMessage`: a node that declared nothing at
+ * all is not denying anything, and this map replaces the sentence, never the
+ * decision to say it.
+ */
+export const RIDER_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
+  [UI_VERIFY_COMMAND]:
+    `this computer does not offer ${RIDER_CONTROL_CAPABILITY_LABEL[UI_VERIFY_COMMAND]} (${UI_VERIFY_COMMAND}); ` +
+    "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
 };
 
 /** The buttons `input.click` takes. */
