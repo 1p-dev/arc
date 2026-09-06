@@ -73,17 +73,46 @@ export class NodeRegistry {
       pathEnv,
       connectedAtMs: Date.now(),
     };
+    // A reconnecting computer arrives on a NEW socket while its old one is
+    // still half-open: the server learns the old connection is dead only when
+    // the ping timeout or the RST lands, which is often long after the new
+    // hello has completed. One node id therefore has two connections for a
+    // window. The superseded one loses its conn mapping here, so its eventual
+    // close cannot be mistaken for this session's.
+    const superseded = this.nodesById.get(nodeId);
+    if (superseded && superseded.connId !== client.connId) {
+      this.nodesByConn.delete(superseded.connId);
+    }
     this.nodesById.set(nodeId, session);
     this.nodesByConn.set(client.connId, nodeId);
     return session;
   }
 
+  /**
+   * Drop the session this CONNECTION registered, and only that one.
+   *
+   * The conn check is the whole point. Without it, the late close of a
+   * superseded socket deleted `nodesById[nodeId]` -- the entry the reconnect
+   * had just written -- and a computer that was sitting there connected
+   * vanished from `listConnected()`. Nothing put it back until it reconnected
+   * again, so `node.list` reported the live machine as `connected: false` with
+   * its caps cleared, and `oc_nodes devices` called it an offline node-host
+   * (live probe, 2026-09-06).
+   *
+   * Returns null for a connection that no longer owns its node id: the caller
+   * (`teardownNodeConnection`) then leaves the live node's remote inventory,
+   * subscriptions and overview watch alone, which is the same reason.
+   */
   unregister(connId: string): string | null {
     const nodeId = this.nodesByConn.get(connId);
     if (!nodeId) {
       return null;
     }
     this.nodesByConn.delete(connId);
+    const current = this.nodesById.get(nodeId);
+    if (current && current.connId !== connId) {
+      return null;
+    }
     this.nodesById.delete(nodeId);
     for (const [id, pending] of this.pendingInvokes.entries()) {
       if (pending.nodeId !== nodeId) {
