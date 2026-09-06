@@ -186,21 +186,28 @@ export const deviceHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { deviceId } = params as { deviceId: string };
+    const { deviceId, revoke } = params as { deviceId: string; revoke?: boolean };
     if (isReservedGatewayDevice(deviceId, resolveReservedGatewayDeviceId())) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE));
       return;
     }
-    const removed = await removePairedDevice(deviceId);
+    const revokes = revoke !== false;
+    const removed = await removePairedDevice(deviceId, undefined, { revoke: revokes });
     if (!removed) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
       return;
     }
-    context.logGateway.info(`device pairing removed device=${removed.deviceId}`);
+    context.logGateway.info(`device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"}`);
     // [patch:g1] Cut off the revoked device's live socket immediately, so it
     // cannot keep using an already-open connection until it reconnects.
-    context.closeDeviceConnections(removed.deviceId, 1008, "device removed");
-    respond(true, removed, undefined);
+    // A non-revoking removal is a clean-up rather than an eviction, so it gets
+    // the normal close code the companion reads as "forgotten, do not retry".
+    context.closeDeviceConnections(
+      removed.deviceId,
+      revokes ? 1008 : 1000,
+      revokes ? "device removed" : "device unpaired",
+    );
+    respond(true, { ...removed, revoked: revokes }, undefined);
   },
   "device.token.rotate": async ({ params, respond, context, client }) => {
     if (!validateDeviceTokenRotateParams(params)) {

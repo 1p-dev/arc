@@ -107,7 +107,12 @@ export const RIDER_CLIENT = {
  * operator for the same header. Anything a companion needs must be in one of
  * those two sets, never in the operator-only remainder.
  */
-export const RIDER_GATEWAY_METHODS = ["node.invoke.result", "node.event", "instance.overview"] as const;
+export const RIDER_GATEWAY_METHODS = [
+  "node.invoke.result",
+  "node.event",
+  "instance.overview",
+  "node.unpair.self",
+] as const;
 
 /**
  * What `tools.exec.nodeHost` means when nobody has set it.

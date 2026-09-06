@@ -46,6 +46,7 @@ import { logsHandlers } from "./server-methods/logs.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
+import { nodeUnpairHandlers } from "./server-methods/nodes-unpair.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
 import { observeHandlers } from "./server-methods/observe.js";
 import { onboardHandlers } from "./server-methods/onboard.js";
@@ -216,6 +217,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...updateHandlers,
   ...nodeHandlers,
   ...nodePendingHandlers,
+  ...nodeUnpairHandlers,
   ...pushHandlers,
   ...sendHandlers,
   ...sidebarHandlers,

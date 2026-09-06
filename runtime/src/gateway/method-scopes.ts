@@ -26,6 +26,9 @@ const NODE_ROLE_METHODS = new Set([
   "node.canvas.capability.refresh",
   "node.pending.pull",
   "node.pending.ack",
+  // A companion signing out forgets its own pairing. Node-only on purpose:
+  // the subject is the calling connection, so there is no deviceId to abuse.
+  "node.unpair.self",
   "skills.bins",
 ]);
 

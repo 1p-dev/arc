@@ -664,7 +664,30 @@ export async function rejectDevicePairing(
   });
 }
 
-export async function removePairedDevice(deviceId: string, baseDir?: string): Promise<{ deviceId: string } | null> {
+/**
+ * Drop a paired device record.
+ *
+ * `revoke` decides whether the deviceId also joins the permanent denylist that
+ * `isDeviceRevoked` reads, and the two callers mean genuinely different things.
+ *
+ * An operator removing a device from the Devices page means "this device must
+ * not come back", so that path denylists: a browser that still holds a live
+ * sidecar session would otherwise mint a fresh bootstrap token and silently
+ * re-pair seconds later.
+ *
+ * A device removing ITSELF -- Easy Rider signing out on the user's own computer,
+ * or an agent forgetting a stale pairing -- means "forget this pairing". The
+ * denylist is permanent by design, so using it there would burn that computer's
+ * device identity: the same machine signs in again the next day, is refused,
+ * and mints a new deviceId, which is exactly how one computer ends up with
+ * several rows on the Devices page (operator finding, 2026-09-06).
+ */
+export async function removePairedDevice(
+  deviceId: string,
+  baseDir?: string,
+  options?: { revoke?: boolean },
+): Promise<{ deviceId: string } | null> {
+  const revoke = options?.revoke ?? true;
   return await withLock(async () => {
     const state = await loadState(baseDir);
     const normalized = normalizeDeviceId(deviceId);
@@ -672,8 +695,10 @@ export async function removePairedDevice(deviceId: string, baseDir?: string): Pr
       return null;
     }
     delete state.pairedByDeviceId[normalized];
-    // [patch:g1] Denylist so a still-open browser cannot silently re-pair.
-    state.revokedDeviceIds.add(normalized);
+    if (revoke) {
+      // [patch:g1] Denylist so a still-open browser cannot silently re-pair.
+      state.revokedDeviceIds.add(normalized);
+    }
     await persistState(state, baseDir);
     return { deviceId: normalized };
   });
@@ -937,17 +962,4 @@ export async function isDeviceRevoked(deviceId: string, baseDir?: string): Promi
   }
   const state = await loadState(baseDir);
   return state.revokedDeviceIds.has(normalized);
-}
-
-export async function clearDevicePairing(deviceId: string, baseDir?: string): Promise<boolean> {
-  return await withLock(async () => {
-    const state = await loadState(baseDir);
-    const normalizedId = normalizeDeviceId(deviceId);
-    if (!state.pairedByDeviceId[normalizedId]) {
-      return false;
-    }
-    delete state.pairedByDeviceId[normalizedId];
-    await persistState(state, baseDir);
-    return true;
-  });
 }

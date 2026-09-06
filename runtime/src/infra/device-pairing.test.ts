@@ -5,7 +5,6 @@ import { describe, expect, test } from "vitest";
 import { issueDeviceBootstrapToken, verifyDeviceBootstrapToken } from "./device-bootstrap.js";
 import {
   approveDevicePairing,
-  clearDevicePairing,
   ensureDeviceToken,
   getPairedDevice,
   isDeviceRevoked,
@@ -563,13 +562,18 @@ describe("device pairing tokens", () => {
     await expect(removePairedDevice("device-1", baseDir)).resolves.toBeNull();
   });
 
-  test("clears paired device state by device id", async () => {
+  test("clears paired device state without denylisting when revoke is false", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.read"]);
 
-    await expect(clearDevicePairing("device-1", baseDir)).resolves.toBe(true);
+    await expect(removePairedDevice("device-1", baseDir, { revoke: false })).resolves.toEqual({
+      deviceId: "device-1",
+    });
     await expect(getPairedDevice("device-1", baseDir)).resolves.toBeNull();
-    await expect(clearDevicePairing("device-1", baseDir)).resolves.toBe(false);
+    // The whole point of the parameter: the identity is forgotten, not burned,
+    // so the same computer can pair again after a fresh sign-in.
+    await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(false);
+    await expect(removePairedDevice("device-1", baseDir, { revoke: false })).resolves.toBeNull();
   });
 });
 

@@ -200,6 +200,7 @@ const BASE_METHODS = [
   "node.invoke",
   "node.pending.pull",
   "node.pending.ack",
+  "node.unpair.self",
   "node.invoke.result",
   "node.event",
   "node.canvas.capability.refresh",
