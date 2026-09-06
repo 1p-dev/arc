@@ -37,7 +37,8 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { useAgentList } from "@/monitors/hooks";
-import { CompactLayoutContext } from "./contexts";
+import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
+import { cn } from "@/lib/utils";
 import {
   extractAudioParts,
   extractFileParts,
@@ -84,6 +85,8 @@ function ReplyIndicator() {
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const squeezed = useContext(CompactLayoutContext);
+  // Room for the avatar outside the reading column (see OutboardAvatarsContext).
+  const outboard = useContext(OutboardAvatarsContext);
   const { agentName } = useChatComposer();
   const agents = useAgentList();
   const { settings: siteSettings, initials: operatorInitials, userAvatarUrl } = useSiteSettings();
@@ -416,11 +419,15 @@ export const UserMessage = memo(function UserMessage() {
       draggable={false}
     />
   );
-  const desktopOperatorAvatar = !squeezed
+  const desktopOperatorAvatar = !squeezed && outboard
     ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
     : null;
+  const operatorNameClass = cn(
+    "hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight",
+    outboard && "md:block",
+  );
   const mobileOperatorIdentity = (
-    <div className="flex items-center justify-end gap-2 pt-3 pb-1 mr-1 md:hidden">
+    <div className={cn("flex items-center justify-end gap-2 pt-3 pb-1 mr-1", outboard && "md:hidden")}>
       <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
         {operatorName}
       </span>
@@ -451,7 +458,7 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
+        <div className={operatorNameClass}>
           {operatorName}
         </div>
         <div className="group/message-copy relative mt-2 text-foreground text-base max-w-full">
@@ -531,7 +538,7 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
+        <div className={operatorNameClass}>
           {operatorName}
         </div>
         {/* w-fit so the bubble hugs the images. Each image sizes to its own
@@ -589,7 +596,7 @@ export const UserMessage = memo(function UserMessage() {
         {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         {mobileOperatorIdentity}
-        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
+        <div className={operatorNameClass}>
           {operatorName}
         </div>
       {interruptedAt && (

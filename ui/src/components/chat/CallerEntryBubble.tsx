@@ -11,7 +11,8 @@
 
 import { useContext } from "react";
 import { AudioLines, Phone } from "lucide-react";
-import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
+import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
+import { cn } from "@/lib/utils";
 import { VoicePanel } from "@/components/chat/VoicePanel";
 import { callerIdentityLabel } from "@/lib/telephony-calls";
 
@@ -32,20 +33,22 @@ export function CallerEntryBubble({ number, text }: { number?: string; text: str
   // Squeezed side-chat (next to a wide preview): the assistant drops its
   // avatar there and keeps the name; the caller row does the same.
   const squeezed = useContext(CompactLayoutContext);
+  // Room for the glyph outside the reading column (see OutboardAvatarsContext).
+  const outboard = useContext(OutboardAvatarsContext);
   const words = text.trim();
   if (!words) return null;
   const identity = callerIdentityLabel(number);
   return (
     <div className="flex items-start gap-3" data-caller-entry="true">
-      {!squeezed && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}
+      {!squeezed && outboard && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
+        <div className={cn("flex items-center gap-2 pt-3 pb-1", outboard && "md:hidden")}>
           {!squeezed && <CallerGlyph className="" />}
           <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">{identity}</span>
         </div>
         <div
           data-caller-label
-          className="hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight md:block"
+          className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight", outboard && "md:block")}
         >
           {identity}
         </div>
