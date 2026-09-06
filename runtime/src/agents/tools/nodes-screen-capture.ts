@@ -25,6 +25,7 @@ import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
 import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { riderToolLabel } from "../../infra/rider-mode.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 
 /**
@@ -254,17 +255,24 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
  * A refusal the model must be able to act on rather than retry.
  *
  * The companion answers a failed Observe verb with a `RIDER_*` code, and each
- * one has a different next move: a mode the owner has to raise, a target that
- * has gone, a driver permission only the owner can grant, or a capture that
- * genuinely failed and is worth one more attempt. Collapsing them into "screen
- * capture failed" is how an agent ends up retrying something that will never
- * work.
+ * one has a different next move: a mode the owner has to raise, a tool they
+ * have not ticked, a target that has gone, a driver permission only the owner
+ * can grant, or a capture that genuinely failed and is worth one more attempt.
+ * Collapsing them into "screen capture failed" is how an agent ends up retrying
+ * something that will never work.
+ *
+ * `RIDER_TOOL_NOT_GRANTED` lives here rather than in one family's own reading
+ * because every family can meet it: in Advanced access the person ticks the
+ * tools one at a time, so a screenshot, a click and a file read are each
+ * refused by an unticked box, and all three need the same sentence.
  */
 export function riderScreenFailureText(params: {
   code?: string;
   message?: string;
   mode?: string;
   needs?: string;
+  /** The tool the companion named, in the contract's spelling. */
+  tool?: string;
 }): string | null {
   const code = params.code?.trim();
   if (!code?.startsWith("RIDER_")) {
@@ -275,6 +283,14 @@ export function riderScreenFailureText(params: {
   switch (code) {
     case "RIDER_MODE_REFUSED":
       return `the user's Easy Rider is in ${params.mode ?? "a lower mode"}; this needs ${params.needs ?? "Observe"} or higher; ask the user to raise it, do not retry`;
+    case "RIDER_TOOL_NOT_GRANTED": {
+      // The mode is already the right one: the box beside this tool is not
+      // ticked. Sending the owner to the mode picker instead is a loop.
+      const label = params.tool?.trim() ? riderToolLabel(params.tool) : "";
+      return label
+        ? `Easy Rider on this computer does not have ${label} ticked; ask the user to tick ${label} on the connection page, do not retry`
+        : `Easy Rider on this computer does not have this tool ticked${detail}; ask the user to tick it on the connection page, do not retry`;
+    }
     case "RIDER_TARGET_NOT_FOUND":
       return `that display or window is not there any more${detail}; list displays or windows again and pick from what comes back`;
     case "RIDER_DRIVER_UNAVAILABLE":
@@ -284,6 +300,24 @@ export function riderScreenFailureText(params: {
     default:
       return said || code;
   }
+}
+
+/**
+ * The structured half of a refusal document: `{code, message, details}`.
+ *
+ * The wire contract puts what a sentence has to name -- the tool, the root, the
+ * granted roots -- in `details` and leaves `message` as prose
+ * (`planning/easy-rider/PLAN.md` section 6, settled 2026-09-07). Reading the
+ * prose for those facts is how a refusal ends up saying `Projects is read-only
+ * is read-only`.
+ */
+export function riderRefusalDetails(error: Record<string, unknown>): Record<string, unknown> {
+  return asRecord(error.details);
+}
+
+/** The tool an unticked-box refusal names, in the contract's spelling. */
+export function riderRefusalTool(error: Record<string, unknown>): string | undefined {
+  return asString(riderRefusalDetails(error).tool)?.trim() || undefined;
 }
 
 /**
@@ -301,7 +335,7 @@ export function riderPayloadFailure(payload: unknown, mode?: string, needs?: str
   if (!code) {
     return null;
   }
-  return riderScreenFailureText({ code, message: asString(error.message), mode, needs });
+  return riderScreenFailureText({ code, message: asString(error.message), mode, needs, tool: riderRefusalTool(error) });
 }
 
 export function riderMessageFailure(message: string, mode?: string, needs?: string): string | null {

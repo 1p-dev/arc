@@ -220,7 +220,7 @@ describe("createNodesTool Easy Rider file actions", () => {
   });
 
   it("asks for the grant to change rather than for a shell, on a read-only root", async () => {
-    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_FS_READ_ONLY", root: "Projects" } } });
+    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_FS_READ_ONLY", details: { root: "Projects" } } } });
     const tool = createNodesTool();
 
     await expect(
@@ -228,12 +228,12 @@ describe("createNodesTool Easy Rider file actions", () => {
     ).rejects.toThrow("Projects is read-only; ask the user to change the grant");
   });
 
-  it("asks for Files to be ticked when the computer is already in Advanced access", async () => {
-    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+  it("asks for Files to be ticked when the box, not the mode, is what refused", async () => {
+    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
-      "the user's Easy Rider is in Advanced access with Files not ticked; ask the user to tick Files on the connection page, do not retry",
+      "Easy Rider on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
 

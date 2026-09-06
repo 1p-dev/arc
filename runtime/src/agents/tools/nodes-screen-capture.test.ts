@@ -294,6 +294,28 @@ describe("rider refusals", () => {
     expect(RIDER_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Control");
   });
 
+  it("sends an unticked tool to the box, not to the mode picker", () => {
+    // Advanced access is a checklist, so the mode can be right while the box
+    // beside this tool is not ticked. The refusal names the box the person
+    // will see on the connection page, not the wire spelling.
+    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "screen" })).toBe(
+      "Easy Rider on this computer does not have See the screen ticked; " +
+        "ask the user to tick See the screen on the connection page, do not retry",
+    );
+    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "act" })).toContain("Act on the screen");
+    // A companion newer than this gateway names a tool it has never heard of.
+    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "camera" })).toContain("have camera ticked");
+    expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED" })).toBe(
+      "Easy Rider on this computer does not have this tool ticked; ask the user to tick it on the connection page, do not retry",
+    );
+  });
+
+  it("takes the tool out of the refusal's details, where the contract puts it", () => {
+    expect(
+      riderPayloadFailure({ ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
+    ).toContain("does not have Files ticked");
+  });
+
   it("gives each other code its own next move", () => {
     expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
     expect(riderScreenFailureText({ code: "RIDER_DRIVER_UNAVAILABLE" })).toContain("Screen Recording");

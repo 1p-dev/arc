@@ -26,7 +26,7 @@ The name is the computer, the middle is the access mode its owner has chosen, an
 [Easy Rider on host.example.com: Advanced access: screen, act, files (Documents rw, Projects r)]
 ```
 
-Read it before you plan: `screen` is looking, `act` is clicking and typing, `shell` is commands, `files` is the `fs_` actions on the folders in the brackets. A tool that is not listed is not available on that computer, and a refusal is the only thing that will tell you otherwise.
+Read it before you plan: `screen` is looking, `act` is clicking and typing, `shell` is commands, `files` is the `fs_` actions on the folders in the brackets. A tool that is not listed is not ticked, and using it comes back as `RIDER_TOOL_NOT_GRANTED` naming the box its owner has to tick. That is a different answer from a mode that is too low, which asks them to raise the mode instead.
 
 ## The call
 
@@ -178,7 +178,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 | `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They granted that folder for reading. Ask them to change the grant. Never write it through the shell instead. |
 | `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | Wrong name or wrong folder. List the folder it should be in and read the name from what comes back. |
 | `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes` instead of the whole file. |
-| `the user's Easy Rider is in Advanced access with Files not ticked` (`RIDER_MODE_REFUSED`) | The mode is already right and the Files tick is not on. Ask them to tick Files, not to raise the mode. |
+| `Easy Rider on this computer does not have <tool> ticked` (`RIDER_TOOL_NOT_GRANTED`) | The mode is already right and that box on the checklist is not ticked. Ask them to tick it. Raising the mode is not the control that fixes this. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
 | `exec host=node has N attached computers to choose from` | Ask the person which computer they mean, then pass `node`. |

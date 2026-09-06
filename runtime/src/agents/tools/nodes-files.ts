@@ -30,7 +30,7 @@ import { resolveCliName } from "../../cli/cli-name.js";
 import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
 import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
-import { riderScreenFailureText } from "./nodes-screen-capture.js";
+import { riderRefusalDetails, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
 
 /**
  * The four verbs come from the contract, not from a second spelling of them
@@ -356,20 +356,21 @@ export async function writeFsReadPayloadToFile(filePath: string, read: RiderFsRe
  * not be read" is how an agent ends up asking somebody to raise their access
  * mode over a typo in a path.
  *
- * The codes every half of Rider shares -- `RIDER_MODE_REFUSED` above all --
- * fall through to the Observe wording, with one exception. A computer already
- * in Advanced access that refuses a Files verb is not asking to be raised: the
- * Files tick is simply not on, and telling its owner to raise the mode sends
- * them to a control that will not fix it.
+ * The codes every part of Rider shares fall through to the Observe wording:
+ * `RIDER_MODE_REFUSED` when the mode itself is too low, and
+ * `RIDER_TOOL_NOT_GRANTED` when the mode is right and the Files box is not
+ * ticked. Those two are not interchangeable and the companion sends whichever
+ * one is true, which is why neither is read here.
  */
 export function riderFilesFailureText(params: {
   code?: string;
   message?: string;
   mode?: string;
   needs?: string;
-  /** The granted folders as the computer advertises them, `Documents rw, Projects r`. */
+  tool?: string;
+  /** The granted folders, from `details.roots` or from the computer's own caps. */
   roots?: string;
-  /** The root a read-only refusal names, when the computer named one. */
+  /** The root a read-only refusal names, from `details.root`. */
   root?: string;
 }): string | null {
   const code = params.code?.trim();
@@ -391,13 +392,24 @@ export function riderFilesFailureText(params: {
       return `there is nothing at that path${detail}; list the folder it should be in and read the name from what comes back`;
     case "RIDER_FS_TOO_LARGE":
       return `that read is more than the computer will send in one call${detail}; read a smaller range with offset/maxBytes`;
-    case "RIDER_MODE_REFUSED":
-      return params.mode === "Advanced access"
-        ? "the user's Easy Rider is in Advanced access with Files not ticked; ask the user to tick Files on the connection page, do not retry"
-        : riderScreenFailureText(params);
     default:
       return riderScreenFailureText(params);
   }
+}
+
+/**
+ * The granted folders a refusal names, from `details.roots`.
+ *
+ * A list or one string, because either is a reasonable thing for the companion
+ * to send and neither is worth a round of contract argument. Anything else is
+ * an absence, which the caller then fills from the caps it already holds.
+ */
+export function readRefusalRoots(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    const names = value.map((entry) => asString(entry)?.trim()).filter((entry): entry is string => Boolean(entry));
+    return names.length > 0 ? names.join(", ") : undefined;
+  }
+  return asString(value)?.trim() || undefined;
 }
 
 /**
@@ -420,13 +432,20 @@ export function riderFilesPayloadFailure(
   if (!code) {
     return null;
   }
+  // `details` is where the contract puts the facts a sentence has to name; the
+  // message beside them is prose, and reading it for a root is how a refusal
+  // ends up saying `Projects is read-only is read-only`.
+  const details = riderRefusalDetails(error);
+  const root = asString(details.root)?.trim();
+  const advertised = readRefusalRoots(details.roots);
   return riderFilesFailureText({
     code,
     ...(asString(error.message) === undefined ? {} : { message: asString(error.message) }),
     ...(mode === undefined ? {} : { mode }),
     ...(needs === undefined ? {} : { needs }),
-    ...(roots === undefined ? {} : { roots }),
-    ...(asString(error.root)?.trim() ? { root: asString(error.root)?.trim() } : {}),
+    ...(riderRefusalTool(error) === undefined ? {} : { tool: riderRefusalTool(error) }),
+    ...(advertised || roots ? { roots: advertised || roots } : {}),
+    ...(root ? { root } : {}),
   });
 }
 

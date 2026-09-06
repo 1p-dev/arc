@@ -27,6 +27,7 @@ import {
   parseFsReadPayload,
   parseFsStatPayload,
   parseFsWritePayload,
+  readRefusalRoots,
   RIDER_FILES_MODE_NEEDED,
   riderFilesFailureText,
   riderFilesMessageFailure,
@@ -316,16 +317,14 @@ describe("riderFilesFailureText", () => {
     );
   });
 
-  it("asks for the mode to be raised, unless it is already the mode with the tick", () => {
+  it("keeps the two refusals apart: a mode too low, and a box not ticked", () => {
     expect(riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Control", needs: "Advanced access" })).toBe(
       "the user's Easy Rider is in Control; this needs Advanced access or higher; ask the user to raise it, do not retry",
     );
-    // Already in Advanced access: raising the mode is not the control that
-    // fixes this, and sending somebody to it is a loop.
-    expect(
-      riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Advanced access", needs: "Advanced access" }),
-    ).toBe(
-      "the user's Easy Rider is in Advanced access with Files not ticked; ask the user to tick Files on the connection page, do not retry",
+    // The mode is already right and the box is not ticked, so the answer is
+    // the box: sending somebody to the mode picker here is a loop.
+    expect(riderFilesFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "files", mode: "Advanced access" })).toBe(
+      "Easy Rider on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
 
@@ -349,10 +348,29 @@ describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
     );
   });
 
-  it("takes the root out of the error document when the computer named one", () => {
-    expect(riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_FS_READ_ONLY", root: "Projects" } })).toBe(
-      "Projects is read-only; ask the user to change the grant",
-    );
+  it("takes the root and the roots out of details, not out of the prose", () => {
+    expect(
+      riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_FS_READ_ONLY", details: { root: "Projects" } } }),
+    ).toBe("Projects is read-only; ask the user to change the grant");
+    // details.roots is the computer's own answer, and it beats the caps the
+    // gateway holds, which can be a reconnect behind it.
+    expect(
+      riderFilesPayloadFailure(
+        { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS", details: { roots: ["Documents", "Projects"] } } },
+        undefined,
+        undefined,
+        "Documents rw",
+      ),
+    ).toContain("(Documents, Projects)");
+    expect(readRefusalRoots("Documents, Projects")).toBe("Documents, Projects");
+    expect(readRefusalRoots([])).toBeUndefined();
+    expect(readRefusalRoots(undefined)).toBeUndefined();
+  });
+
+  it("names the tool an unticked box refused, from the same details", () => {
+    expect(
+      riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_TOOL_NOT_GRANTED", details: { tool: "files" } } }),
+    ).toContain("ask the user to tick Files on the connection page");
   });
 
   it("stays quiet on a result that worked", () => {

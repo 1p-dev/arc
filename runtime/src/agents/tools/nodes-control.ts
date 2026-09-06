@@ -25,7 +25,7 @@
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
-import { asId, riderScreenFailureText } from "./nodes-screen-capture.js";
+import { asId, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
 
 /**
  * The five verbs come from the contract, not from a second spelling of them
@@ -578,6 +578,7 @@ export function riderControlFailureText(params: {
   message?: string;
   mode?: string;
   needs?: string;
+  tool?: string;
 }): string | null {
   const code = params.code?.trim();
   if (!code?.startsWith("RIDER_")) {
@@ -620,7 +621,13 @@ export function riderControlPayloadFailure(payload: unknown, mode?: string, need
   if (!code) {
     return null;
   }
-  return riderControlFailureText({ code, message: asString(error.message), mode, needs });
+  return riderControlFailureText({
+    code,
+    message: asString(error.message),
+    mode,
+    needs,
+    tool: riderRefusalTool(error),
+  });
 }
 
 export function riderControlMessageFailure(message: string, mode?: string, needs?: string): string | null {

@@ -70,6 +70,26 @@ export function riderModeLabel(mode: RiderMode): string {
   return MODE_LABELS[mode];
 }
 
+/**
+ * What the Advanced access checklist calls each tool.
+ *
+ * A refusal telling somebody to tick a box has to name the box they will see,
+ * not the wire spelling: `act` is "Act on the screen" on the connection page.
+ * An unknown name is passed through rather than guessed at, since a companion
+ * newer than this gateway may tick something it has never heard of.
+ */
+const TOOL_LABELS: Record<RiderTool, string> = {
+  screen: "See the screen",
+  act: "Act on the screen",
+  shell: "Run commands",
+  files: "Files",
+};
+
+export function riderToolLabel(tool: string): string {
+  const known = RIDER_TOOLS.find((candidate) => candidate === tool.trim().toLowerCase());
+  return known ? TOOL_LABELS[known] : tool.trim();
+}
+
 /** The words the companion's own gate uses, so both refusals read the same. */
 export function riderModeRefusalMessage(computer: string, mode: RiderMode): string {
   return `Easy Rider on ${computer} is in ${riderModeLabel(mode)}; shell commands need Full access`;
