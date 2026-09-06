@@ -794,6 +794,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.attempt",
     "cron.resetAttempts",
     "sessions.patch",
+    // Reading the model's own copy of a session is owner territory: the capture
+    // holds the exact provider-bound message array, prompts and all.
+    "sessions.modelCopy.list",
+    "sessions.modelCopy.read",
     "sessions.reload",
     "sessions.repoint",
     "sessions.reset",

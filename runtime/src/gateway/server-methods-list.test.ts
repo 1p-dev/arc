@@ -350,6 +350,8 @@ const ADVERTISED = [
   "sessions.messages.open",
   "sessions.messages.subscribe",
   "sessions.messages.unsubscribe",
+  "sessions.modelCopy.list",
+  "sessions.modelCopy.read",
   "sessions.patch",
   "sessions.preview",
   "sessions.reload",
