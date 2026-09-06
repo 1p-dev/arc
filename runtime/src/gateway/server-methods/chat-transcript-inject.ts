@@ -1,9 +1,21 @@
+import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { flushSessionManagerWithoutAssistant } from "../../agents/pi-embedded-runner/session-manager-init.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail } from "../../sessions/transcript-tail-append.js";
 import { stampExternalUserMessageTurn } from "../../sessions/turn-stamping.js";
+
+/**
+ * The fallback from the bounded tail write to the whole-file `SessionManager`
+ * path was silent: no line, no counter, and every refusal reason unobservable
+ * from outside the process. The 0.3.195 shakedown was asked to count the falls
+ * back and had to report "0 by structure, not by measurement" -- a dead search
+ * that reads exactly like a clean result (abnormality N6). One info line,
+ * naming the reason, so the next reading counts something real.
+ */
+const logTranscriptTail = createSubsystemLogger("transcript-tail");
 
 type AppendMessageArg = Parameters<SessionManager["appendMessage"]>[0];
 
@@ -159,6 +171,13 @@ export function appendInjectedUserMessageToTranscript(params: {
       const appended = appendTranscriptEntryByTail({
         transcriptPath: params.transcriptPath,
         message: messageBody,
+        onFallback: (reason) => {
+          // The transcript's own file name only: the path carries the state
+          // directory, which differs per host and is never a log's business.
+          logTranscriptTail.info(
+            `fell back to the SessionManager path: reason=${reason} transcript=${path.basename(params.transcriptPath)}`,
+          );
+        },
       });
       if (appended) {
         emitSessionTranscriptUpdate({

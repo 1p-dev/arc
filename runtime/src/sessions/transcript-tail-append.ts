@@ -55,6 +55,37 @@ export type TranscriptTailAppendResult = {
   messageSeq?: number;
 };
 
+/**
+ * Why this transcript was not eligible for the bounded tail write, and the
+ * caller must open a `SessionManager` over the whole file instead.
+ *
+ * The fallback used to be silent: no log, no counter, and every refusal reason
+ * unobservable from outside the process. The 0.3.195 shakedown was asked to
+ * count the falls back and could only report "0 by structure, not by
+ * measurement" -- a dead search that reads exactly like a clean result
+ * (abnormality N6). These names are what the one info line at the caller
+ * carries, so the next reading counts something real.
+ */
+export type TailAppendFallbackReason =
+  /** The raw sequence for this file could not be seeded or proved current. */
+  | "sequence_seed_unavailable"
+  /** The file changed between the seed and the read: another writer is active. */
+  | "file_changed_under_read"
+  /** Zero bytes on disk. */
+  | "empty_transcript_file"
+  /** Open or read failed (missing, unreadable, a directory). */
+  | "transcript_unreadable"
+  /** The session header is absent or written by a version this writer cannot mirror. */
+  | "header_not_current"
+  /** The last line has no terminator: the file is mid-write or truncated. */
+  | "partial_last_line"
+  /** A JSON scalar line, which pi indexes and this writer cannot mirror safely. */
+  | "unparseable_tail_entry"
+  /** The leaf entry carries no usable id to hang the new entry from. */
+  | "leaf_entry_without_id"
+  /** The scan reached its ceiling without finding an entry boundary. */
+  | "tail_scan_window_exhausted";
+
 type TranscriptEnds = {
   /** Id of the last non-session entry, or null for a header-only transcript. */
   leafId: string | null;
@@ -112,14 +143,14 @@ function headerIsCurrent(fd: number, size: number): boolean {
  * which walks every entry in file order and leaves `leafId` on the last one that
  * is not the session header.
  */
-function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefined {
+function readTranscriptEnds(fd: number, size: number): TranscriptEnds | TailAppendFallbackReason {
   if (!headerIsCurrent(fd, size)) {
-    return undefined;
+    return "header_not_current";
   }
   const lastByte = readAt(fd, 1, size - 1);
   if (!lastByte || lastByte[0] !== 0x0a) {
     // A file that does not end on a line boundary is mid-write or truncated.
-    return undefined;
+    return "partial_last_line";
   }
 
   for (let window = TAIL_SCAN_BYTES; ; window = Math.min(window * 8, MAX_TAIL_SCAN_BYTES)) {
@@ -127,7 +158,7 @@ function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefine
     const start = size - length;
     const buffer = readAt(fd, length, start);
     if (!buffer) {
-      return undefined;
+      return "transcript_unreadable";
     }
     let text: string;
     if (start === 0) {
@@ -137,7 +168,7 @@ function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefine
       const firstNewline = buffer.indexOf(0x0a);
       if (firstNewline === -1) {
         if (length >= MAX_TAIL_SCAN_BYTES || length >= size) {
-          return undefined;
+          return "tail_scan_window_exhausted";
         }
         continue;
       }
@@ -151,12 +182,13 @@ function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefine
         continue;
       }
       if (entry === null) {
-        return undefined; // a JSON scalar line: pi would index it, we cannot mirror that safely
+        // A JSON scalar line: pi would index it, we cannot mirror that safely.
+        return "unparseable_tail_entry";
       }
       if (entry.type === "session") {
         continue; // the header, and any stray duplicate, is skipped by _buildIndex
       }
-      return typeof entry.id === "string" && entry.id ? { leafId: entry.id } : undefined;
+      return typeof entry.id === "string" && entry.id ? { leafId: entry.id } : "leaf_entry_without_id";
     }
 
     // No entry in the window. Only a transcript whose whole content we just read
@@ -165,7 +197,7 @@ function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefine
       return { leafId: null };
     }
     if (length >= MAX_TAIL_SCAN_BYTES || length >= size) {
-      return undefined;
+      return "tail_scan_window_exhausted";
     }
   }
 }
@@ -173,38 +205,55 @@ function readTranscriptEnds(fd: number, size: number): TranscriptEnds | undefine
 /**
  * Append `message` as a child of the current leaf. Returns null when this
  * transcript is not eligible and the caller must use `SessionManager`.
+ *
+ * `onFallback` is called exactly once, with the reason, on every null return.
+ * It exists because the fallback used to be silent -- see
+ * `TailAppendFallbackReason`, and abnormality N6 of the 0.3.195 shakedown.
  */
 export function appendTranscriptEntryByTail(params: {
   transcriptPath: string;
   message: TailAppendableMessage;
+  onFallback?: (reason: TailAppendFallbackReason) => void;
 }): TranscriptTailAppendResult | null {
+  const fallback = (reason: TailAppendFallbackReason): null => {
+    try {
+      params.onFallback?.(reason);
+    } catch {
+      // A caller's own logging must never turn a fallback into a failure.
+    }
+    return null;
+  };
+
   // The sequence seed first: it is a pure in-memory lookup, and without it the
   // append could not report the entry's sequence without reading the whole file.
   const plan = planTailTranscriptAppend(params.transcriptPath);
   if (!plan) {
-    return null;
+    return fallback("sequence_seed_unavailable");
   }
 
-  let ends: TranscriptEnds | undefined;
+  let ends: TranscriptEnds | TailAppendFallbackReason;
   let fd: number | undefined;
   try {
     fd = openSync(plan.path, "r");
     const stat = fstatSync(fd, { bigint: true });
     // The seed was validated against this file a moment ago; if the size moved
     // between the two reads another writer is active and the leaf is not ours.
-    if (Number(stat.size) !== plan.snapshot.size || plan.snapshot.size === 0) {
-      return null;
+    if (plan.snapshot.size === 0) {
+      return fallback("empty_transcript_file");
+    }
+    if (Number(stat.size) !== plan.snapshot.size) {
+      return fallback("file_changed_under_read");
     }
     ends = readTranscriptEnds(fd, plan.snapshot.size);
   } catch {
-    return null;
+    return fallback("transcript_unreadable");
   } finally {
     if (fd !== undefined) {
       closeSync(fd);
     }
   }
-  if (!ends) {
-    return null;
+  if (typeof ends === "string") {
+    return fallback(ends);
   }
 
   const entry: SessionMessageEntry = {
