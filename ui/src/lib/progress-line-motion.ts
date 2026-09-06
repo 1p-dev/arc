@@ -655,7 +655,13 @@ export function createDomStage(
       old.style.position = "absolute";
       old.style.left = `${el.offsetLeft}px`;
       old.style.top = `${el.offsetTop}px`;
-      old.style.width = `${el.offsetWidth}px`;
+      // The exact width, not the rounded offsetWidth: a copy a fraction
+      // narrower than its letters would truncate them to an ellipsis, the
+      // stray "..." seen on the first sweep (operator, 2026-09-06). And the
+      // copy never clips at all; it is the old words as they stood.
+      old.style.width = `${el.getBoundingClientRect().width}px`;
+      old.style.overflow = "visible";
+      old.style.textOverflow = "clip";
       old.style.pointerEvents = "none";
       parent?.append(old);
       write(entry);
