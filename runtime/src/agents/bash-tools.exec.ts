@@ -1140,7 +1140,7 @@ export function createExecTool(
                   run.session.pid ?? "n/a"
                 }). ${
                   callbackRegistered
-                    ? "Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. Restarts will clear this callback."
+                    ? "Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. Restarts will clear this callback. Before you finish, tell the user in one short sentence that the command is still running and the chat will carry on by itself when it completes."
                     : "No completion callback was registered for this run. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
                 }`,
               },
