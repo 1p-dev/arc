@@ -13,12 +13,18 @@ export type ProgressHint = { text: string; kind: ProgressHintKind };
 /** The separator between a step's verb and the thing it names. */
 export const PROGRESS_HINT_SEPARATOR = " · ";
 
-/** Classes for the words on the progress line (the page's own theme). */
+/**
+ * Classes for the words on the progress line (the page's own theme). Skills
+ * and tools sit far apart on the wheel, violet against orange, since those
+ * two are the ones read side by side (operator, 2026-09-06: "skills and tools
+ * should look more different"); commands take a cool grey so they stay clear
+ * of the orange.
+ */
 export const PROGRESS_HINT_LINE_CLASS: Record<ProgressHintKind, string> = {
   skill: "text-violet-600 dark:text-violet-400",
-  tool: "text-sky-600 dark:text-sky-400",
+  tool: "text-orange-600 dark:text-orange-400",
   file: "text-emerald-600 dark:text-emerald-400",
-  command: "text-amber-600 dark:text-amber-400",
+  command: "text-slate-600 dark:text-slate-400",
   query: "text-fuchsia-600 dark:text-fuchsia-400",
   url: "text-cyan-600 dark:text-cyan-400",
   name: "text-foreground",
@@ -27,9 +33,9 @@ export const PROGRESS_HINT_LINE_CLASS: Record<ProgressHintKind, string> = {
 /** Classes for the same words in the log's dark console. */
 export const PROGRESS_HINT_CONSOLE_CLASS: Record<ProgressHintKind, string> = {
   skill: "text-violet-300",
-  tool: "text-sky-300",
+  tool: "text-orange-300",
   file: "text-emerald-300",
-  command: "text-amber-300",
+  command: "text-slate-300",
   query: "text-fuchsia-300",
   url: "text-cyan-300",
   name: "text-gray-100",
