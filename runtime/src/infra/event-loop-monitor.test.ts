@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enqueueCommandInLane, takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import {
   EVENT_LOOP_BLOCKED_THRESHOLD_MS,
   EVENT_LOOP_CHECK_MS,
@@ -85,6 +86,49 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(`[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
+  });
+
+  it("names the busiest lane of the window it blocked in", async () => {
+    // The 0.3.196 tenant's `[event-loop] blocked for 11023ms` named nothing, and
+    // that is what cost three releases: every other timing in the log is wall
+    // time measured across awaits, so on a congested loop a workspace crawl, a
+    // turn phase and an RPC response all inflate together and every one of them
+    // reads as a suspect. Lane time is work that actually ran.
+    //
+    // The clock is scripted here, so the lane task's recorded duration is the
+    // scripted advance rather than anything this box was doing at the time.
+    takeBusiestLaneSinceLastRead(); // drop whatever an earlier case left
+    const lane = "session:agent:main:dashboard:monitor-case";
+
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    // The lane task IS the block: it advances the scripted clock by 900 ms, so
+    // the next tick measures 900 - 200 and the lane it names is the one that
+    // spent them. Nothing here depends on what this box was doing at the time.
+    await enqueueCommandInLane(lane, async () => {
+      clock += 900;
+    });
+    ticks[0]?.();
+
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest lane in that window: ${lane} (1 task(s), 900ms))`,
+    );
+  });
+
+  it("says nothing about lanes when none ran in the window", () => {
+    takeBusiestLaneSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.();
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    ticks[0]?.();
+
+    // A block with no lane behind it says so by omission rather than by naming
+    // an innocent lane from some earlier window.
     expect(log.warn).toHaveBeenCalledWith(`[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
   });
 

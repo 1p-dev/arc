@@ -23,6 +23,7 @@
  */
 
 import type { PluginLogger } from "../plugins/types.js";
+import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /** How often the monitor samples the loop. */
@@ -53,8 +54,19 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     const now = Date.now();
     const lag = now - lastCheck - EVENT_LOOP_CHECK_MS;
     lastCheck = now;
+    // Drained on every tick, warning or not: the record has to describe the last
+    // sampling window, not everything since the last block.
+    const busiest = takeBusiestLaneSinceLastRead();
     if (lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS) {
-      log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
+      // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
+      // cost three releases on its own, because every other timing in the log is
+      // wall time measured across awaits and inflates with the congestion --
+      // a 244-file workspace crawl reported 12842ms in that window and had
+      // contributed nothing to it. Lane time is work that actually ran.
+      const suspect = busiest
+        ? `; busiest lane in that window: ${busiest.lane} (${busiest.tasks} task(s), ${busiest.ms}ms)`
+        : "";
+      log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);
   // Never the reason a process stays alive.
