@@ -26,6 +26,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
+  // `changeSessionProjects` writes its moved-chat notice through the warmed
+  // sibling, which pays the transcript's cold read asynchronously before the
+  // synchronous writer opens it. Same spy: the double must name the export the
+  // code under test actually imports, or the module fails to link.
+  appendSystemEntryWarm: mocks.appendSystemEntry,
 }));
 
 vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({

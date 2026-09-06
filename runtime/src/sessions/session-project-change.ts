@@ -4,7 +4,8 @@ import {
   sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
-import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
+import { isSqliteBusyError } from "../easy-db/write-slot.js";
+import { appendSystemEntryWarm, type AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import { clearSessionSkillStateForProjectChange, type ClearedSessionSkillState } from "./session-skill-state.js";
@@ -51,6 +52,39 @@ export function assignInitialSessionProject(sessionKey: string, projectId: strin
   return assignment;
 }
 
+/** How long to wait before the one retry below. */
+const PROJECT_ASSIGNMENT_RETRY_PAUSE_MS = 250;
+
+/**
+ * The assignment, with one retry after a lost lock race.
+ *
+ * `sessionIndexSetProjectIdsAsync` waits out a competing writer for five
+ * seconds and then raises the same `SQLITE_BUSY` the connection's pragma would
+ * have raised. That refusal reaches the RPC caller as an error, which is
+ * correct and must stay -- a contended write must never answer with a silent
+ * success or with nothing at all. But a five-second convoy is a transient, and
+ * making the operator repeat the call by hand is a poor answer to one.
+ *
+ * Exactly one retry, off the event loop. The body takes the write lock with
+ * `BEGIN IMMEDIATE` as its first act and rolls both stores back on failure, so
+ * an attempt that lost the race changed nothing and the assignment it
+ * recomputes is idempotent. A second refusal is the caller's to see.
+ */
+async function assignProjectWithOneRetry(
+  sessionKeys: string[],
+  projectId: string,
+): Promise<SessionProjectAssignment[]> {
+  try {
+    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
+  } catch (error) {
+    if (!isSqliteBusyError(error)) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, PROJECT_ASSIGNMENT_RETRY_PAUSE_MS));
+    return await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
+  }
+}
+
 function projectChangeNoticeText(previousProjectName: string | null, projectName: string | null): string {
   const previous = previousProjectName ?? "the previous project";
   const next = projectName ?? "the destination project";
@@ -67,13 +101,11 @@ function projectChangeNoticeText(previousProjectName: string | null, projectName
  *
  * The project store and session index move first. Every changed chat then has
  * its project-sensitive skill state cleared and receives a durable transcript
- * notice. `appendSystemEntry` is transcript-only: this function never submits a
+ * notice. `appendSystemEntryWarm` is transcript-only: this function never submits a
  * user message or starts an agent turn.
  */
 export async function changeSessionProjects(sessionKeys: string[], projectId: string): Promise<SessionProjectChange[]> {
-  // Async caller, so the wait for a competing writer's lock is awaited rather
-  // than spun on the event-loop thread. See sessionIndexSetProjectIdsAsync.
-  const assignments = await sessionIndexSetProjectIdsAsync(sessionKeys, projectId);
+  const assignments = await assignProjectWithOneRetry(sessionKeys, projectId);
   const changed: SessionProjectChange[] = [];
 
   for (const assignment of assignments) {
@@ -88,7 +120,14 @@ export async function changeSessionProjects(sessionKeys: string[], projectId: st
       assignment.sessionKey,
     );
     const changedAt = Date.now();
-    const notice = appendSystemEntry({
+    // Warmed: the synchronous writer loads and parses the whole transcript, and
+    // `session_index.setProjects` does that once per moved chat. At 0.3.193 the
+    // RPC answered in 4607 ms and 7454 ms, each exactly spanning an
+    // `[event-loop] blocked` warning; the 193 lane took the SQLite half of that
+    // off the loop and this takes the transcript half. Not the session-lane
+    // writer: the `project` tool reaches here from inside the lane of the very
+    // session it is moving.
+    const notice = await appendSystemEntryWarm({
       sessionKey: assignment.sessionKey,
       type: "system-notice",
       severity: "info",
