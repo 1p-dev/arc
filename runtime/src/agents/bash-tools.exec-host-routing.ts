@@ -111,6 +111,16 @@ export interface ExecHostRoutingParams {
  * because the agent cannot apply any of them -- they exist so the escalation
  * carries something the operator can act on directly.
  */
+/**
+ * Operator-facing, and byte-identical whichever way the call reached this
+ * state: the sandbox default could not be met, so the command ran on the
+ * runtime host. It is logged once per tool instance, never returned in the tool
+ * result.
+ */
+const NO_SANDBOX_RUNTIME_WARNING =
+  "Warning: no sandbox runtime is available for this session, so this command ran on the gateway host. " +
+  "Set tools.exec.host explicitly to make the execution host deliberate.";
+
 const OPERATOR_FIX_KEYS = [
   'agents.defaults.sandbox.mode: "all" -- give this session a sandbox runtime',
   'tools.exec.host: "gateway" -- allow execution outside the sandbox',
@@ -169,7 +179,29 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
     return { kind: "refuse", refusal: noExecutionRoute({ requestedHost, configuredHost }) };
   }
 
-  if (requestedHost && requestedHost !== configuredHost) {
+  // The implicit sandbox default with no runtime behind it. This is the state
+  // where an omitted host already runs on the runtime host with the warning
+  // below, so it states no policy about where a command may run, and it cannot
+  // refuse a caller who names that same host.
+  //
+  // The 0.3.196 shakedown found the asymmetry that follows from treating it as
+  // one (N10): omitting `host` ran and warned "Set tools.exec.host explicitly
+  // to make the execution host deliberate", while `host="gateway"` -- the very
+  // host the omitted call had just used -- was refused against a
+  // `tools.exec.host` nobody had set, and told to "omit host to run on
+  // sandbox", which is not what omitting it does. Both forms now take the same
+  // decision under the same policy, and the refusal below can only name a
+  // policy that exists.
+  const implicitSandboxWithoutRuntime =
+    configuredHost === "sandbox" && !configuredHostIsExplicit && !sandboxRuntimeAvailable;
+  // Scoped to the gateway host, which is where the implicit fallback actually
+  // lands. `node` is not this exemption's business: it has its own key above,
+  // and a `tools.exec.nodeHost: "deny"` IS a policy statement that must still
+  // refuse here. A requested sandbox falls through to the fail-closed branch
+  // below either way.
+  const requestNamesTheImplicitFallbackHost = implicitSandboxWithoutRuntime && requestedHost === "gateway";
+
+  if (requestedHost && requestedHost !== configuredHost && !requestNamesTheImplicitFallbackHost) {
     return {
       kind: "refuse",
       refusal: {
@@ -180,13 +212,27 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
         // A denied node request names its own key instead: telling the operator
         // to set tools.exec.host="node" would move EVERY command onto the user's
         // computer to allow the one that asked for it.
+        //
+        // For the other hosts it also says WHERE the refusing host came from:
+        // `tools.exec.host` when the operator set it, and the session's own
+        // default when they did not (a connected command forces the runtime host
+        // by design), so a caller is never sent to look for a config key that is
+        // not there.
         message:
           requestedHost === "node"
-            ? `exec host not allowed (requested node; tools.exec.nodeHost="deny"). ` +
-              `Set tools.exec.nodeHost="allow" to let this agent run commands on the user's Easy Rider computer, ` +
-              `or omit host to run on ${configuredHost}.`
-            : `exec host not allowed (requested ${requestedHost}; configured tools.exec.host=${configuredHost}). ` +
-              `Set tools.exec.host="${requestedHost}" to allow it, or omit host to run on ${configuredHost}.`,
+            ? [
+                `exec host not allowed (requested node; tools.exec.nodeHost="deny").`,
+                `Set tools.exec.nodeHost="allow" to let this agent run commands on the user's Easy Rider computer,`,
+                `or omit host to run on ${configuredHost}.`,
+              ].join(" ")
+            : [
+                `exec host not allowed (requested ${requestedHost}; ${
+                  configuredHostIsExplicit
+                    ? `configured tools.exec.host=${configuredHost}`
+                    : `this session resolves to ${configuredHost} by default and tools.exec.host is not set`
+                }).`,
+                `Set tools.exec.host="${requestedHost}" to allow it, or omit host to run on ${configuredHost}.`,
+              ].join(" "),
         nextAction: "use_configured_host",
         requestedHost,
         configuredHost,
@@ -218,13 +264,14 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
     // Implicit default only: the host was never configured or requested, so the
     // command runs on the runtime host as it always has. Warn so the degraded
     // isolation is visible instead of silent.
-    return {
-      kind: "run",
-      host,
-      warning:
-        "Warning: no sandbox runtime is available for this session, so this command ran on the gateway host. " +
-        "Set tools.exec.host explicitly to make the execution host deliberate.",
-    };
+    return { kind: "run", host, warning: NO_SANDBOX_RUNTIME_WARNING };
+  }
+
+  // The same state reached by naming the host the implicit default already
+  // lands on. Same decision, same warning, so the operator sees the missing
+  // sandbox runtime whichever way the agent asked.
+  if (implicitSandboxWithoutRuntime && host === "gateway") {
+    return { kind: "run", host, warning: NO_SANDBOX_RUNTIME_WARNING };
   }
 
   return { kind: "run", host };
