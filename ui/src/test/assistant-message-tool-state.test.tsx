@@ -873,7 +873,7 @@ describe("the log before the first step", () => {
     resetSequencesForTest();
   });
 
-  it("opens from the first Thinking, empty, and says so", () => {
+  it("opens from the first Thinking, empty, and says Thinking", () => {
     testState.message = {
       id: "assistant-thinking-only",
       content: [],
@@ -892,7 +892,7 @@ describe("the log before the first step", () => {
       screen.getByRole("button", { name: "Show what's happening" }).click();
     });
     const log = screen.getByRole("region", { name: "What's happening" });
-    expect(log).toHaveTextContent("Nothing yet");
+    expect(log).toHaveTextContent("Thinking");
     expect(log).not.toHaveTextContent("steps");
   });
 });

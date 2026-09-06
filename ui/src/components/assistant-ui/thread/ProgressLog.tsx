@@ -350,7 +350,7 @@ export function ProgressLog({
             ))}
             {count === 0 && (
               // Opened from the first "Thinking", before any step has landed.
-              <p className="py-1 italic text-muted-foreground">Nothing yet</p>
+              <p className="py-1 italic text-muted-foreground">Thinking</p>
             )}
           </div>
         </div>
