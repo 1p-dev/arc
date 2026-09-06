@@ -420,6 +420,7 @@ describe("exec notifyOnExit", () => {
     expect(text).toContain("The chat is free for other work");
     expect(text).toContain("Do not poll for completion");
     expect(text).toContain("Restarts will clear this callback");
+    expect(text).toContain("tell the user in one short sentence that the command is still running");
     await waitForCompletion(sessionId);
   });
 
