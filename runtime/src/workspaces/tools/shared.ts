@@ -6,6 +6,7 @@
 
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
+import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
@@ -169,7 +170,14 @@ export async function flowdownCompilePlanLockMessage(
   const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
   const hitsPlan = targets.some((target) => {
     const resolved = path.resolve(target.ref.uri, target.relPath);
-    return resolved === planPath || (target.subtree === true && planPath.startsWith(`${resolved}${path.sep}`));
+    // Two routes to one file. The job's workspace uri and the caller's ref can
+    // be different spellings of the same directory -- `~/.openclaw` is a
+    // symlink onto `~/.easy` on every migrated host -- and a `===` plus a
+    // `startsWith` calls them different files, which is the shape that stopped
+    // the runtime booting on deploy 93. The canon API folds the spellings.
+    // `isWithin` is true for the target itself as well, so the subtree arm only
+    // ever widens the first one.
+    return isSamePath(resolved, planPath) || (target.subtree === true && isWithin(resolved, planPath));
   });
   if (!hitsPlan) {
     return null;
