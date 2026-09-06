@@ -23,6 +23,7 @@ import { upsertPresence } from "../../../infra/system-presence.js";
 import { loadVoiceWakeConfig } from "../../../infra/voicewake.js";
 import { rawDataToString } from "../../../infra/ws.js";
 import type { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { getEasyBuildInfo } from "../../../platform/build-info.js";
 import { roleScopesAllow } from "../../../shared/operator-scope-compat.js";
 import { isGatewayCliClient, isWebchatClient } from "../../../utils/message-channel.js";
 import { resolveRuntimeServiceVersion } from "../../../version.js";
@@ -1063,12 +1064,20 @@ export function attachGatewayWsMessageHandler(params: {
           canvasHostUrl && canvasCapability
             ? (buildCanvasScopedHostUrl(canvasHostUrl, canvasCapability) ?? canvasHostUrl)
             : canvasHostUrl;
+        // Resolved once per process behind the cache, so this is a field read
+        // on the handshake path, not a disk read per connection.
+        const helloBuildInfo = getEasyBuildInfo();
         const helloOk = {
           type: "hello-ok",
           protocol: PROTOCOL_VERSION,
           server: {
+            // `version` keeps its established meaning (the runtime service
+            // version, which deployments override with EASY_VERSION); the
+            // commit and build time come from the runtime's own build stamp.
             version: resolveRuntimeServiceVersion(process.env),
             connId,
+            commit: helloBuildInfo.commit,
+            builtAt: helloBuildInfo.builtAt,
           },
           features: {
             methods: localRuntimeCapability ? [...localRuntimeCapability.allowedMethods] : gatewayMethods,

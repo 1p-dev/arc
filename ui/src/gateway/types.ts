@@ -97,6 +97,12 @@ export interface ServerInfo {
   version: string;
   host: string;
   connId: string;
+  /** The commit the connected gateway was built from. Absent on gateways
+   *  predating the field, so a profile shows the version alone. */
+  commit?: string;
+  /** ISO-8601 build time of the connected gateway, as its build stamped it.
+   *  Absent on older gateways, and "unknown" on an unstamped source build. */
+  builtAt?: string;
 }
 
 export interface GatewayPolicy {

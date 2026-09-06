@@ -1,7 +1,9 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { getEasyBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { resolveRuntimeServiceVersion } from "../version.js";
 import { createEasyAuthHttpHandler, type EasyAuthHttpHandler } from "./easy-auth-http.js";
 import { EASY_AUTH_BOOTSTRAP_SCOPES, createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
 
@@ -427,6 +429,7 @@ describe("easy auth HTTP handler", () => {
         service,
         readinessReader: async () => warmup,
         now: () => new Date("2026-07-16T12:00:00.000Z"),
+        buildIdentity: () => ({ version: "0.3.195", commit: "c4665d9" }),
       });
 
     const ready = await dispatch(handlerFor({ status: "ready", elapsedMs: 1234 }), {
@@ -440,6 +443,8 @@ describe("easy auth HTTP handler", () => {
       warmup: "ready",
       elapsedMs: 1234,
       timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
     });
 
     const starting = await dispatch(handlerFor(null), { path: "/health" });
@@ -451,6 +456,8 @@ describe("easy auth HTTP handler", () => {
       warmup: "starting",
       elapsedMs: null,
       timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
     });
 
     const failed = await dispatch(handlerFor({ status: "failed", error: "warmup failed", elapsedMs: 42 }), {
@@ -465,7 +472,30 @@ describe("easy auth HTTP handler", () => {
       error: "warmup failed",
       elapsedMs: 42,
       timestamp: "2026-07-16T12:00:00.000Z",
+      version: "0.3.195",
+      commit: "c4665d9",
     });
+  });
+
+  // The pins above inject a fake identity, which would let a broken default
+  // pass unnoticed. This is the control: with nothing injected, /health must
+  // report the running runtime's real version and commit.
+  it("reports the running runtime's own version and commit by default", async () => {
+    const service = await createService();
+    const handler = createEasyAuthHttpHandler({
+      service,
+      readinessReader: async () => ({ status: "ready", elapsedMs: 1 }),
+    });
+
+    const health = await dispatch(handler, { path: "/health" });
+    expect(health.status).toBe(200);
+    const body = parseJson(health) as { version?: unknown; commit?: unknown };
+    expect(body.version).toBe(resolveRuntimeServiceVersion(process.env));
+    expect(body.commit).toBe(getEasyBuildInfo().commit);
+    expect(typeof body.version).toBe("string");
+    expect((body.version as string).length).toBeGreaterThan(0);
+    expect(typeof body.commit).toBe("string");
+    expect((body.commit as string).length).toBeGreaterThan(0);
   });
 
   it("stops reading the warmup file once a terminal state is observed", async () => {

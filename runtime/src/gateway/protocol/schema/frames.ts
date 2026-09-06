@@ -77,6 +77,12 @@ export const HelloOkSchema = Type.Object(
       {
         version: NonEmptyString,
         connId: NonEmptyString,
+        // The build behind `version`, so a client's stored profile for this
+        // gateway knows which build it is talking to right now. Optional
+        // because this same type is how a client reads the hello of a gateway
+        // that may predate these fields.
+        commit: Type.Optional(NonEmptyString),
+        builtAt: Type.Optional(NonEmptyString),
       },
       { additionalProperties: false },
     ),

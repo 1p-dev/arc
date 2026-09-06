@@ -2,6 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { getEasyBuildInfo } from "../platform/build-info.js";
+import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE, type EasyAuthService, type EasyAuthUser } from "./easy-auth-service.js";
 import { parseGatewayRole, type GatewayRole } from "./role-policy.js";
 
@@ -9,6 +11,13 @@ export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
 export const DEFAULT_EASY_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
 export const DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER = "X-Internal-Secret";
 export const DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS = 750;
+
+/**
+ * The gateway build a client is talking to. `/health` is what clients poll
+ * before and during warm-up, so it reports this alongside readiness: a stored
+ * profile learns the gateway's build without waiting for a handshake.
+ */
+export type EasyAuthBuildIdentity = { version: string; commit: string };
 
 export type EasyAuthReadinessReader = (path: string) => unknown;
 export type EasyAuthGatewayProbe = () => boolean | Promise<boolean>;
@@ -25,6 +34,7 @@ export type EasyAuthHttpHandlerOptions = {
   readinessReader?: EasyAuthReadinessReader;
   warmupReadTimeoutMs?: number;
   now?: () => Date;
+  buildIdentity?: () => EasyAuthBuildIdentity;
 };
 
 type JsonObject = Record<string, unknown>;
@@ -313,14 +323,26 @@ async function readWarmupState(
   }
 }
 
+/**
+ * The same pair the handshake puts in its hello document: `version` is the
+ * runtime service version (EASY_VERSION-overridable), the commit is the
+ * runtime's own build stamp. Kept identical so a client polling `/health` and a
+ * client reading `hello-ok` never disagree about which gateway they are on.
+ */
+function defaultBuildIdentity(): EasyAuthBuildIdentity {
+  return { version: resolveRuntimeServiceVersion(), commit: getEasyBuildInfo().commit };
+}
+
 async function handleHealth(params: {
   res: ServerResponse;
   readWarmup: () => Promise<GatewayWarmupState | null>;
   now: () => Date;
+  buildIdentity: () => EasyAuthBuildIdentity;
 }): Promise<void> {
   const warmup = await params.readWarmup();
   const normalizedStatus = warmup?.status.toLowerCase();
   const timestamp = params.now().toISOString();
+  const { version, commit } = params.buildIdentity();
   if (warmup && normalizedStatus === "ready") {
     sendJson(params.res, 200, {
       ready: true,
@@ -329,6 +351,8 @@ async function handleHealth(params: {
       warmup: warmup.status,
       elapsedMs: warmup.elapsedMs,
       timestamp,
+      version,
+      commit,
     });
     return;
   }
@@ -341,6 +365,8 @@ async function handleHealth(params: {
       error: warmup.error,
       elapsedMs: warmup.elapsedMs,
       timestamp,
+      version,
+      commit,
     });
     return;
   }
@@ -351,6 +377,8 @@ async function handleHealth(params: {
     warmup: warmup?.status ?? "starting",
     elapsedMs: warmup?.elapsedMs ?? null,
     timestamp,
+    version,
+    commit,
   });
 }
 
@@ -612,6 +640,7 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
       ? options.warmupReadTimeoutMs
       : DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS;
   const now = options.now ?? (() => new Date());
+  const buildIdentity = options.buildIdentity ?? defaultBuildIdentity;
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
@@ -658,7 +687,7 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
 
     try {
       if (route.kind === "health") {
-        await handleHealth({ res, readWarmup, now });
+        await handleHealth({ res, readWarmup, now, buildIdentity });
       } else if (route.kind === "users" || route.kind === "user") {
         await handleUsersRoute({ route, req, res, service: options.service, maxJsonBodyBytes });
       } else if (isInternalRoute(route)) {

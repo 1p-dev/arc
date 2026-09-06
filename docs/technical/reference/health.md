@@ -34,7 +34,9 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
   "runtime": "ready",
   "warmup": "ready",
   "elapsedMs": "integer or null",
-  "timestamp": "ISO 8601 string"
+  "timestamp": "ISO 8601 string",
+  "version": "gateway version string",
+  "commit": "gateway build commit"
 }
 ```
 
@@ -48,7 +50,9 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
   "warmup": "failed",
   "error": "string or null",
   "elapsedMs": "integer or null",
-  "timestamp": "ISO 8601 string"
+  "timestamp": "ISO 8601 string",
+  "version": "gateway version string",
+  "commit": "gateway build commit"
 }
 ```
 
@@ -61,11 +65,15 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
   "runtime": "warming up",
   "warmup": "warm-up status, or starting when none was read",
   "elapsedMs": "integer or null",
-  "timestamp": "ISO 8601 string"
+  "timestamp": "ISO 8601 string",
+  "version": "gateway version string",
+  "commit": "gateway build commit"
 }
 ```
 
 The warm-up statuses are `idle`, `starting`, `ready` and `failed`; a state file whose `status` field is missing reads as `idle`.
+
+All three branches carry `version` and `commit`, so a client learns which build it is polling before the gateway is ready to hold a socket. They are the same pair the handshake reports as `server.version` and `server.commit`: the runtime service version, which a deployment overrides with `EASY_VERSION`, and the commit from the runtime's build stamp. On an unstamped source checkout the commit reads `dev`.
 
 `/healthz`, always:
 
