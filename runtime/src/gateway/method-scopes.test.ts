@@ -33,6 +33,8 @@ describe("method scope resolution", () => {
     // owner-only on both halves, read included.
     ["sessions.modelCopy.list", ["operator.admin"]],
     ["sessions.modelCopy.read", ["operator.admin"]],
+    ["sessions.harnessRequests.list", ["operator.admin"]],
+    ["sessions.harnessRequests.read", ["operator.admin"]],
     ["chat.deliveryStatus", ["operator.read"]],
     ["chat.reports.list", ["operator.read"]],
     ["chat.deleteMessage", ["operator.write"]],

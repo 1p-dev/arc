@@ -153,6 +153,8 @@ const BASE_METHODS = [
   "sessions.cache_status",
   "sessions.modelCopy.list",
   "sessions.modelCopy.read",
+  "sessions.harnessRequests.list",
+  "sessions.harnessRequests.read",
   "sessions.patch",
   "sessions.reload",
   "sessions.repoint",

@@ -13,6 +13,7 @@ import {
 } from "../compaction-prompt.js";
 import { testHarnessContextWindow } from "./catalog.js";
 import {
+  HARNESS_NO_NEW_MESSAGES,
   TestHarnessState,
   type ActiveTestHarnessCooldown,
   type ClaimedTestHarnessStep,
@@ -227,6 +228,58 @@ function allRoleText(items: unknown, roles: readonly string[]): string {
     .map((item) => textFromContent(item.content))
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * Every user-role message text a request carries, oldest first, RAW.
+ *
+ * Raw because the whole point of the echo is to show what the model was handed:
+ * the mid-turn header and the team-chat marker are the evidence a delivery
+ * arrived, and `cleanUserText` exists to strip exactly that kind of framing.
+ */
+function userMessageTexts(protocol: WireProtocol, body: unknown): string[] {
+  if (!isRecord(body)) {
+    return [];
+  }
+  const items = protocol === "openai-responses" ? body.input : body.messages;
+  if (typeof items === "string") {
+    const text = items.trim();
+    return text ? [text] : [];
+  }
+  if (!Array.isArray(items)) {
+    return [];
+  }
+  return items
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .filter((item) => item.role === "user")
+    .map((item) => textFromContent(item.content).trim())
+    .filter(Boolean);
+}
+
+/** Bound on the echoed text, so one long delivery cannot make an unbounded reply. */
+const MAX_ECHO_CHARS = 8_000;
+
+/**
+ * The user messages in `current` that `previous` did not carry, as a multiset
+ * difference: a message repeated once more than before is new, which is what a
+ * repeated delivery actually is.
+ */
+export function echoNewMessagesText(current: readonly string[], previous: readonly string[]): string {
+  const outstanding = new Map<string, number>();
+  for (const text of previous) {
+    outstanding.set(text, (outstanding.get(text) ?? 0) + 1);
+  }
+  const fresh: string[] = [];
+  for (const text of current) {
+    const seen = outstanding.get(text) ?? 0;
+    if (seen > 0) {
+      outstanding.set(text, seen - 1);
+      continue;
+    }
+    fresh.push(text);
+  }
+  const joined = fresh.join("\n");
+  return joined ? joined.slice(0, MAX_ECHO_CHARS) : HARNESS_NO_NEW_MESSAGES;
 }
 
 /** A positive integer cap from whichever field the wire uses, else absent. */
@@ -574,7 +627,26 @@ function chunkDelay(step: TestHarnessStep): number {
   return "chunkDelayMs" in step ? (step.chunkDelayMs ?? 0) : 0;
 }
 
+/**
+ * The streamed pieces of a text reply.
+ *
+ * `chunks: N` cuts the text into exactly N pieces (fewer only when the text is
+ * shorter than N characters, which is the most it can be cut into). Without it
+ * the old rule stands: whitespace pieces when a chunk delay is set, one piece
+ * otherwise.
+ */
 function textChunks(step: TestHarnessStep, output: ResolvedOutput): string[] {
+  const requested = "chunks" in step ? step.chunks : undefined;
+  if (requested !== undefined && output.text.length > 0) {
+    const count = Math.max(1, Math.min(requested, output.text.length));
+    const pieces: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const from = Math.round((index * output.text.length) / count);
+      const to = Math.round(((index + 1) * output.text.length) / count);
+      pieces.push(output.text.slice(from, to));
+    }
+    return pieces;
+  }
   return chunkDelay(step) > 0 ? output.text.split(/(\s+)/).filter(Boolean) : [output.text];
 }
 
@@ -1143,6 +1215,21 @@ function writeCooldown(
   );
 }
 
+/** A truncated body, a body of the wrong shape, or no body at all -- all with a 200. */
+function writeMalformedBody(res: http.ServerResponse, shape: "invalid-json" | "wrong-schema" | "empty"): void {
+  if (shape === "empty") {
+    res.writeHead(200, { "content-type": "application/json", "content-length": "0" });
+    res.end();
+    return;
+  }
+  const payload =
+    shape === "wrong-schema"
+      ? JSON.stringify({ harness: "wrong-schema", note: "no field any wire path defines" })
+      : '{"id":"chatcmpl-harness","object":"chat.completion","choices":[{"index":0,"message":';
+  res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload) });
+  res.end(payload);
+}
+
 function overflowFailure(protocol: WireProtocol, estimate: number, window: number, modelId: string): FailureSpec {
   return {
     status: 400,
@@ -1162,8 +1249,18 @@ async function respondToWireRequest(
 ): Promise<string | undefined> {
   if (step.type === "fail") {
     const failure = failureFromValue(step.status ?? step.mode, step.message);
-    writeFailure(res, wire.protocol, failure);
+    writeFailure(
+      res,
+      wire.protocol,
+      failure,
+      step.retryAfterSeconds === undefined ? undefined : { "retry-after": String(step.retryAfterSeconds) },
+    );
     return failure.code;
+  }
+  if (step.type === "malformed_body") {
+    const shape = step.shape ?? "invalid-json";
+    writeMalformedBody(res, shape);
+    return `malformed_body:${shape}`;
   }
   if (contextWindow === undefined) {
     writeFailure(res, wire.protocol, {
@@ -1318,6 +1415,26 @@ function isWirePath(pathname: string): boolean {
   );
 }
 
+/**
+ * The user messages of the last request captured under the first of these keys
+ * that has one. The keys are tried in the order the capture is written under
+ * them, so a scenario posted against an explicit id and a run driven by session
+ * headers both find their own previous request.
+ */
+function previousUserMessageTexts(state: TestHarnessState, keys: readonly (string | undefined)[]): string[] {
+  for (const key of keys) {
+    if (!key) {
+      continue;
+    }
+    const captures = state.getCaptures(key);
+    const last = captures.at(-1);
+    if (last) {
+      return userMessageTexts(last.protocol, last.body);
+    }
+  }
+  return [];
+}
+
 async function handleWire(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -1350,7 +1467,25 @@ async function handleWire(
   const candidates = [context.explicitScenarioId, ...compactionCandidates, context.sessionId, context.runId, "default"];
   let cooldown = state.getActiveCooldown(candidates);
   const claimed: ClaimedTestHarnessStep | undefined = cooldown ? undefined : state.claimStep(candidates);
-  const step = claimed?.step ?? (cooldown ? undefined : commandStep(wire.userText)) ?? defaultStep(wire);
+  const chosen = claimed?.step ?? (cooldown ? undefined : commandStep(wire.userText)) ?? defaultStep(wire);
+  // Read before the capture below is recorded: `recordCapture` pushes into the
+  // stored array, so afterwards "the previous request" is this one.
+  const step =
+    chosen.type === "echo_new_messages"
+      ? {
+          ...chosen,
+          type: "text" as const,
+          text: echoNewMessagesText(
+            userMessageTexts(wire.protocol, wire.body),
+            previousUserMessageTexts(state, [
+              context.explicitScenarioId,
+              context.sessionId,
+              context.runId,
+              claimed?.scenarioId,
+            ]),
+          ),
+        }
+      : chosen;
   if (!cooldown && step.type === "cooldown") {
     const cooldownId = claimed?.scenarioId ?? candidates.find(Boolean) ?? "default";
     cooldown = state.startCooldown(cooldownId, step.minutes);

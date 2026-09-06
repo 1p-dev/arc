@@ -54,6 +54,16 @@ export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | unde
   return handle;
 }
 
+/**
+ * The running harness's capture store, when the provider is enabled in this
+ * process. `undefined` means the gate is off and nothing is listening -- a
+ * different answer from "this session made no requests", and the only one of
+ * the two that is not a defect to report as empty.
+ */
+export function testHarnessServerState(): TestHarnessServerHandle["state"] | undefined {
+  return globalHarnessState().handle?.state;
+}
+
 export function registerTestHarnessProvider(registry: Pick<ModelRegistry, "registerProvider">): boolean {
   if (!isTestHarnessProviderEnabled()) {
     return false;

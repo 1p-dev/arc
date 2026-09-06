@@ -219,6 +219,12 @@ Read the captures after each delivery and assert four things, each of them its o
 - **no message is the header alone**;
 - **zero secret-shaped strings** anywhere in the payload, with the same match run once over a planted secret so the zero is a reading rather than a broken pattern.
 
+**A deterministic receiver, where the instance has one.** Those four assertions need a receiver that is mid-turn while a delivery arrives, and with a real model the lane takes as long as the model does. On a build running `EASY_TEST_HARNESS_PROVIDER=1` the `easy-test-harness` provider is a receiver that takes the turn in milliseconds and records every request it is handed. Pin the receiver's session to `easy-test-harness/chat-128k` and post a mid-turn pause against its session key: one step holds a request open and answers with a tool call, which is the seam a delivery is injected at, and the step after it replies with the messages that arrived while the request was open. Deliver into the session while the pause holds. The reply then names the delivery in the model's own words, and `sessions.harnessRequests.list { key }` and `sessions.harnessRequests.read { key, id }` read the payload back with the same projection and redaction as the model copy, from the provider's own side of the wire.
+
+The scenario is posted from the runtime host, because the harness serves loopback only. Where the harness is not enabled, run the lane as written above with a real model; the four assertions are the same either way.
+
+This is the one place a probe is pointed at a harness agent on purpose. The harness is the instrument here, not the subject: every assertion is about the payload it recorded, never about work it did. The lane table's rule against dispatching a probe to a harness agent holds everywhere else.
+
 ### Verdicts land in files, not in replies
 
 **A helper's reply cannot reach you during the turn that dispatched it.** `teammate` returns as soon as the queue durably accepts the brief; the helper runs afterwards and its reply is injected into this chat later, as its own event. A driver that dispatches a wave and then waits for answers inside that same turn will always see an empty transcript, conclude the probes failed, and -- worse -- clean up helpers that had not started yet. That destroys the evidence and reports a fault that never happened.

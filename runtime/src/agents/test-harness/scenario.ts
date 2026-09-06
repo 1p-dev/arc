@@ -11,10 +11,38 @@ interface TimedStep {
   delayMs?: number;
   /** Delay between streamed text chunks. */
   chunkDelayMs?: number;
+  /**
+   * Exactly how many chunks the streamed text arrives in. Without it the text
+   * is split on whitespace when `chunkDelayMs` is set, so the chunk count is a
+   * property of the text rather than of the test; with it a test can say "four
+   * chunks, 50 ms apart" and mean it.
+   */
+  chunks?: number;
 }
 
 export type TestHarnessStep =
   | (TimedStep & { type: "text"; text: string })
+  | (TimedStep & {
+      /**
+       * Reply with the message texts THIS request carries that the previous
+       * request for the same key did not. Steering injects at the next
+       * tool-call seam, so a delivery made while an earlier request was held
+       * open lands in this one: pairing a delayed `tool_call` with this step is
+       * the mid-turn pause, and its reply is the proof the delivery reached the
+       * model. `HARNESS_NO_NEW_MESSAGES` when nothing arrived.
+       */
+      type: "echo_new_messages";
+    })
+  | {
+      /**
+       * A 200 the client cannot use: `invalid-json` is a truncated body,
+       * `wrong-schema` is valid JSON carrying none of the fields any wire
+       * defines, `empty` is a zero-length body. For the paths that handle a
+       * provider answering successfully with rubbish.
+       */
+      type: "malformed_body";
+      shape?: "invalid-json" | "wrong-schema" | "empty";
+    }
   | (TimedStep & {
       type: "tool_call";
       name: string;
@@ -41,7 +69,18 @@ export type TestHarnessStep =
       stop?: "refusal" | "sensitive";
       explanation?: string;
     })
-  | { type: "fail"; status?: number; mode?: string; message?: string }
+  | {
+      type: "fail";
+      status?: number;
+      mode?: string;
+      message?: string;
+      /**
+       * `Retry-After` on this one response. Unlike `cooldown` it holds nothing
+       * down, so the next request is served: this is the instrument for a retry
+       * that must SUCCEED on the second attempt.
+       */
+      retryAfterSeconds?: number;
+    }
   | { type: "cooldown"; minutes: number; message?: string }
   | { type: "disconnect"; delayMs?: number; afterChunks?: number }
   | (TimedStep & { type: "stall"; durationMs: number; text?: string })
@@ -130,6 +169,35 @@ const MAX_DELAY_MS = 60_000;
 const MAX_COOLDOWN_MINUTES = 24 * 60;
 /** Enough to overrun any compactor cap in the catalogue; bounded so a scenario cannot ask for gigabytes. */
 const MAX_CHECKPOINT_PAD_TOKENS = 200_000;
+const MAX_CHUNKS = 100;
+const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+
+/** The `echo_new_messages` reply when the previous request carried everything. */
+export const HARNESS_NO_NEW_MESSAGES = "No new messages arrived during the pause.";
+
+/**
+ * The mid-turn pause: hold one provider request open for `durationMs` and
+ * answer it with a tool call, then answer the NEXT request with whatever
+ * arrived in the meantime. Two steps because two provider requests -- pi drains
+ * a steered message after the current turn's tool calls finish, immediately
+ * before the next model call, so the delivery cannot appear in the request that
+ * was already in flight.
+ */
+export function midTurnPauseSteps(params: {
+  durationMs: number;
+  toolName?: string;
+  toolArguments?: Record<string, unknown>;
+}): TestHarnessStep[] {
+  return [
+    {
+      type: "tool_call",
+      name: params.toolName ?? "harness_pause",
+      arguments: params.toolArguments ?? { reason: "mid-turn pause" },
+      delayMs: Math.max(0, Math.floor(params.durationMs)),
+    },
+    { type: "echo_new_messages" },
+  ];
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -139,8 +207,15 @@ function finiteInteger(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
 }
 
-function timing(value: Record<string, unknown>): TimedStep {
+function timing(value: Record<string, unknown>, index: number): TimedStep {
   const result: TimedStep = {};
+  if (value.chunks !== undefined) {
+    const chunks = value.chunks;
+    if (typeof chunks !== "number" || !Number.isInteger(chunks) || chunks < 1) {
+      throw new Error(`steps[${index}].chunks must be a positive integer`);
+    }
+    result.chunks = Math.min(chunks, MAX_CHUNKS);
+  }
   if (value.delayMs !== undefined) {
     result.delayMs = Math.min(finiteInteger(value.delayMs), MAX_DELAY_MS);
   }
@@ -170,10 +245,23 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
     throw new Error(`steps[${index}] must be an object`);
   }
   const type = requiredString(value.type, `steps[${index}].type`);
-  const timed = timing(value);
+  const timed = timing(value, index);
   switch (type) {
     case "text":
       return { type, text: requiredString(value.text, `steps[${index}].text`), ...timed };
+    case "echo_new_messages":
+      return { type, ...timed };
+    case "malformed_body": {
+      if (
+        value.shape !== undefined &&
+        value.shape !== "invalid-json" &&
+        value.shape !== "wrong-schema" &&
+        value.shape !== "empty"
+      ) {
+        throw new Error(`steps[${index}].shape must be "invalid-json", "wrong-schema" or "empty"`);
+      }
+      return { type, ...(value.shape === undefined ? {} : { shape: value.shape }) };
+    }
     case "tool_call": {
       const args = value.arguments;
       if (args !== undefined && typeof args !== "string" && !isRecord(args)) {
@@ -217,11 +305,21 @@ function normalizeStep(value: unknown, index: number): TestHarnessStep {
       if (status !== undefined && (status < 400 || status > 599)) {
         throw new Error(`steps[${index}].status must be between 400 and 599`);
       }
+      const retryAfter = value.retryAfterSeconds;
+      if (
+        retryAfter !== undefined &&
+        (typeof retryAfter !== "number" || !Number.isFinite(retryAfter) || retryAfter < 1)
+      ) {
+        throw new Error(`steps[${index}].retryAfterSeconds must be a positive number`);
+      }
       return {
         type,
         ...(status === undefined ? {} : { status }),
         ...(typeof value.mode === "string" ? { mode: value.mode } : {}),
         ...(typeof value.message === "string" ? { message: value.message } : {}),
+        ...(retryAfter === undefined
+          ? {}
+          : { retryAfterSeconds: Math.min(Math.floor(retryAfter), MAX_RETRY_AFTER_SECONDS) }),
       };
     }
     case "cooldown": {

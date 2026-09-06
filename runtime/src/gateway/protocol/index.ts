@@ -282,6 +282,10 @@ import {
   SessionsModelCopyListParamsSchema,
   type SessionsModelCopyReadParams,
   SessionsModelCopyReadParamsSchema,
+  type SessionsHarnessRequestsListParams,
+  SessionsHarnessRequestsListParamsSchema,
+  type SessionsHarnessRequestsReadParams,
+  SessionsHarnessRequestsReadParamsSchema,
   type SessionGroupGetParams,
   SessionGroupGetParamsSchema,
   type SessionsPatchParams,
@@ -414,6 +418,12 @@ export const validateSessionsModelCopyListParams = ajv.compile<SessionsModelCopy
 );
 export const validateSessionsModelCopyReadParams = ajv.compile<SessionsModelCopyReadParams>(
   SessionsModelCopyReadParamsSchema,
+);
+export const validateSessionsHarnessRequestsListParams = ajv.compile<SessionsHarnessRequestsListParams>(
+  SessionsHarnessRequestsListParamsSchema,
+);
+export const validateSessionsHarnessRequestsReadParams = ajv.compile<SessionsHarnessRequestsReadParams>(
+  SessionsHarnessRequestsReadParamsSchema,
 );
 export const validateSessionGroupGetParams = ajv.compile<SessionGroupGetParams>(SessionGroupGetParamsSchema);
 export const validateSessionsPatchParams = ajv.compile<SessionsPatchParams>(SessionsPatchParamsSchema);
@@ -608,6 +618,8 @@ export {
   SessionsCacheStatusParamsSchema,
   SessionsModelCopyListParamsSchema,
   SessionsModelCopyReadParamsSchema,
+  SessionsHarnessRequestsListParamsSchema,
+  SessionsHarnessRequestsReadParamsSchema,
   SessionGroupGetParamsSchema,
   SessionsPatchParamsSchema,
   SessionsReloadParamsSchema,
@@ -792,6 +804,8 @@ export type {
   SessionsCacheStatusParams,
   SessionsModelCopyListParams,
   SessionsModelCopyReadParams,
+  SessionsHarnessRequestsListParams,
+  SessionsHarnessRequestsReadParams,
   SessionGroupGetParams,
   SessionsPatchParams,
   SessionsPatchResult,

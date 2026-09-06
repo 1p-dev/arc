@@ -1,0 +1,77 @@
+# The scriptable provider
+
+`easy-test-harness` is the runtime's own model provider for tests that need a model to do something particular. It runs in this process, over loopback, with no credential and no network, and it does exactly what the test tells it to do, turn by turn.
+
+Enable it with `EASY_TEST_HARNESS_PROVIDER=1`. With the gate off the provider is absent from discovery, nothing listens, and the turn path does not know it exists, so an unselected fixture costs nothing.
+
+## What it is
+
+- Registered on the model registry in process by `registerTestHarnessProvider`, credentialled by provider name in `runtime/src/agents/model-auth.ts`. No config entry, no auth profile, no key to place.
+- Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of three wire paths -- OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`) and Anthropic Messages (`anthropic-*`) -- plus a tool-less and a vision model per path.
+- A real HTTP server on `127.0.0.1:19791` (`EASY_TEST_HARNESS_PROVIDER_PORT` moves it), so the request that arrives is the request the runtime actually built.
+
+Select it with a session model override such as `easy-test-harness/chat-128k`. The embedded runner tags every request with the session key and run id, which is how a scenario and its recording find each other.
+
+## Scripting a turn
+
+Post a scenario against the session key. Each provider request consumes one ordered step, so a tool call and the turn that continues after it are two steps.
+
+```bash
+curl -fsS -X PUT http://127.0.0.1:19791/control/scenarios/agent%3Amain%3Aexample \
+  -H 'content-type: application/json' \
+  -d '{"steps":[
+        {"type":"tool_call","name":"read","arguments":{"path":"README.md"}},
+        {"type":"text","text":"done","chunks":4,"chunkDelayMs":25}
+      ]}'
+```
+
+The steps:
+
+| Step | What it does |
+|---|---|
+| `text` | A prose reply. `chunks: N` streams it in exactly N pieces, `chunkDelayMs` spaces them, `delayMs` holds the response before the first byte. |
+| `tool_call` | One call: `name` plus any `arguments`, object or raw string. Any tool the session has. |
+| `malformed_tool_call` | The same with arguments the client cannot parse. |
+| `echo_new_messages` | Reply with the messages this request carries that the previous one did not. See the mid-turn pause below. |
+| `refusal` | A safety stop, `refusal` or `sensitive`. |
+| `fail` | An HTTP failure: a status, or one of the modes `rate-limit`, `overloaded`, `auth`, `billing`, `timeout`, `transport`, `server`. `retryAfterSeconds` adds `Retry-After` to that one response and holds nothing down, so the next attempt is served. |
+| `cooldown` | A 429 with `Retry-After` that keeps the key refused until it expires. |
+| `stall` | No response for `durationMs`, then the reply. A timeout, from the client's side. |
+| `disconnect` | A stream that drops after `afterChunks` chunks. |
+| `malformed_body` | A 200 the client cannot use: `invalid-json`, `wrong-schema` or `empty`. |
+| `checkpoint` | A compaction checkpoint built from the request itself. |
+
+When the script runs out, the harness echoes the last user message, which is what an unscripted turn gets.
+
+## The mid-turn pause
+
+A steered or team-chat message is injected at the next tool-call seam: pi drains it after the current turn's tool calls finish, immediately before the next model call. So a delivery made while a request is in flight appears in the *next* request, and the pause is two steps.
+
+```ts
+import { midTurnPauseSteps } from "../agents/test-harness/scenario.js";
+
+midTurnPauseSteps({ durationMs: 1500 });
+// [ { type: "tool_call", name: "harness_pause", delayMs: 1500 }, { type: "echo_new_messages" } ]
+```
+
+The first step holds one request open for the pause and answers with a tool call, which is the seam. The second answers the request after it with whatever arrived in the meantime, or `No new messages arrived during the pause.` when nothing did. That reply is the proof a delivery reached the model, in the model's own words, with no timing guess in the test.
+
+## Reading what it received
+
+Every request is recorded per session key with its raw body, parsed body, headers in the exact order Node saw them, the protocol, the scenario step it claimed, and the status and code it answered with. The last hundred per key are kept.
+
+- In a test: `listTestHarnessRequests({ key })` and `readTestHarnessRequest({ key, id })` from `runtime/src/agents/test-harness/captures.ts`.
+- On a running instance: `sessions.harnessRequests.list { key, limit }` and `sessions.harnessRequests.read { key, id }`, both `operator.admin`. They project and redact exactly as `sessions.modelCopy` does -- the message array through the shared projection, the whole record through the diagnostic redaction, so a credential-shaped field is dropped and image data becomes a digest and a byte count.
+- Over loopback HTTP: `GET /control/requests/<key>`, `GET /control/requests/all`, `DELETE /control/state/<key>`.
+
+The RPCs answer `enabled: false` when the provider is not enabled in that runtime, which is a different fact from a session that made no requests.
+
+## The other fixture
+
+`easy-dev-fake` (`EASY_DEV_FAKE_PROVIDER=1`) serves its `dev-fake-*` agents, their Model Router pins, its legacy message grammar and the compaction acceptance script. It stays as it is; new protocol, timing, failure and recording behaviour belongs here, where the output cap is honoured and the recording is first-class.
+
+## See also
+
+- [Testing](testing.md)
+- [Providers](../operate/providers.md)
+- the `test-harness-provider` dev skill, for the scenario recipes a test actually writes
