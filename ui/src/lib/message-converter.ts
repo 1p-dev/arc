@@ -2205,9 +2205,12 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // preceding assistant activity. This makes the final continuation response
   // adjacent so the normal assistant merge can keep the whole run together.
   const withoutDuplicateToolsLoadedRows = collapseToolsLoadedContinuations(paired);
+  // ... and the runtime's exec-event entries, which resume a reply after a
+  // yielded command and are no turn of their own.
+  const withoutExecResumeRows = collapseExecResumeEntries(withoutDuplicateToolsLoadedRows);
 
   // Fourth pass: merge consecutive assistant messages into one
-  const merged = mergeConsecutiveAssistant(withoutDuplicateToolsLoadedRows);
+  const merged = mergeConsecutiveAssistant(withoutExecResumeRows);
 
   // Fifth pass: keep rendered system markers out of assistant-ui's indexed
   // message list when there is a stable row immediately before them. They are
@@ -2299,6 +2302,39 @@ function toolResultText(content: ChatContentBlock["content"]): string | null {
  * malformed marker-looking text, window-start markers, and all real user or
  * system boundaries remain untouched.
  */
+/**
+ * A command run with a yield ends the model's turn while it runs; when it
+ * finishes the runtime writes a typed `exec-event` system entry and resumes
+ * the agent in a new turn. The entry is the runtime's own bookkeeping, not a
+ * new conversation turn, so it is no boundary between the reply's cards:
+ * the streaming merge keeps adding to the reply across it, and the converter
+ * folds it into the reply the way it folds a tools-load continuation
+ * (operator, 2026-09-06).
+ */
+export function isExecResumeEntry(msg: RawChatMessage): boolean {
+  return msg.system?.type === "exec-event";
+}
+
+function collapseExecResumeEntries(messages: RawChatMessage[]): RawChatMessage[] {
+  const result: RawChatMessage[] = [];
+  for (const msg of messages) {
+    const previous = result.length > 0 ? result[result.length - 1] : null;
+    if (!isExecResumeEntry(msg) || !previous || previous.role !== "assistant") {
+      result.push(msg);
+      continue;
+    }
+    // Hidden, its seqs kept only for the pagination floor: delete, rewind and
+    // fork target the visible assistant records, not the runtime's entry.
+    const coveredSeqs = [
+      ...(previous.coveredSeqs ?? []),
+      ...(msg.coveredSeqs ?? []),
+      ...(msg.transcriptSeqs ?? []),
+    ];
+    if (coveredSeqs.length > 0) result[result.length - 1] = { ...previous, coveredSeqs };
+  }
+  return result;
+}
+
 function collapseToolsLoadedContinuations(messages: RawChatMessage[]): RawChatMessage[] {
   const result: RawChatMessage[] = [];
 
