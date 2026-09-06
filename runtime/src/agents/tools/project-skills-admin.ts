@@ -3,6 +3,7 @@ import {
   createProjectSkill,
   deleteProjectSkillPermanently,
   moveProjectSkill,
+  readProjectSkillsConfig,
   restoreTrashedProjectSkill,
   setProjectSkillVisibility,
   trashProjectSkill,
@@ -81,6 +82,49 @@ function destinationRef(raw: Record<string, unknown>): ProjectSkillRef {
   };
 }
 
+/**
+ * Force is the operator's mark. A forced skill has its whole SKILL.md injected
+ * into every call on the project, so an agent that grants itself one spends the
+ * operator's tokens on every turn that follows. The platform has no generic
+ * approval a tool can raise for it -- `exec.approval.*` is exec-shaped and
+ * `operator_ask` answers in prose -- so this tool refuses and names the route.
+ * Deliberately no argument grants it: a flag the caller sets is the caller's
+ * word, not the operator's confirmation. The operator's own path, the
+ * `project.skills.set_visibility` RPC behind project settings, is unchanged.
+ */
+function assertForceIsTheOperators(visibility: unknown, name: string): void {
+  if (visibility !== "force") {
+    return;
+  }
+  throw new Error(
+    `project_skill_force_requires_operator: forcing "${name}" loads its whole SKILL.md into every call on this project, roughly 200-2000 tokens each turn. No argument to this tool is the operator's confirmation. Ask with operator_ask, then have the operator set Always loaded for the skill in project settings.`,
+  );
+}
+
+/**
+ * The hint budget, from the same cost model: an agent's whole hint list is ten
+ * skills and each hint spends 15-30 tokens of every prompt, so a project that
+ * hints everything eats the budget the agent needs for its own. Agents drift
+ * into this rather than decide it -- one more hint always looks free on the
+ * turn it is set -- so the tool counts. Re-marking a skill that is already
+ * hinted adds nothing to the prompt and is not refused. The operator's project
+ * settings are not limited; this is the agent's door alone.
+ */
+const PROJECT_HINT_CEILING = 10;
+
+async function assertHintFitsTheBudget(visibility: unknown, target: ProjectSkillRef): Promise<void> {
+  if (visibility !== "hint" || target.library !== "skills") {
+    return;
+  }
+  const { hinted } = await readProjectSkillsConfig(target.projectId);
+  if (hinted.includes(target.name) || hinted.length < PROJECT_HINT_CEILING) {
+    return;
+  }
+  throw new Error(
+    `project_skill_hint_ceiling_reached: this project already hints ${hinted.length} skills (${hinted.join(", ")}), and each one spends 15-30 tokens of every prompt on the project. Demote one to search with set_visibility before hinting "${target.name}", or ask the operator which of them earns the space.`,
+  );
+}
+
 function result(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
 }
@@ -90,7 +134,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
     name: "project_skills_admin",
     label: "Manage Project Skills",
     description:
-      "Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. Omit project to use the current chat project. Project skill names cannot shadow protected nano-* skills.",
+      "Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. Omit project to use the current chat project. Project skill names cannot shadow protected nano-* skills. Visibility is prompt budget rather than preference: leave a new skill searchable unless the operator asked for more.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -120,7 +164,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
           type: "string",
           enum: ["force", "hint", "search", "routed"],
           description:
-            "Required for set_visibility. Optional on create and update, where it is applied as part of the write; omit it to keep the default (search for skills, routed for skill-data) on create and the current mark on update. Routed belongs to skill-data and to nothing else.",
+            "Required for set_visibility. Optional on create and update, where it is applied as part of the write; omit it to keep the default (search for skills, routed for skill-data) on create and the current mark on update. Routed belongs to skill-data and to nothing else. Spend it with care: search costs nothing until an agent searches and suits nearly every skill; hint spends roughly 15-30 tokens of every prompt on this project, so it is for the few skills an agent must know about without searching, and ten hinted skills is the project ceiling; force injects the whole SKILL.md into every call, roughly 200-2000 tokens each turn, so it needs the operator's confirmation -- ask with operator_ask and have the operator set Always loaded in project settings.",
         },
         destination_project: { type: "string" },
         destination_skill: { type: "string" },
@@ -141,6 +185,10 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
         }
 
         const source = ref(raw, sessionKey);
+        if (action === "create" || action === "update" || action === "set_visibility") {
+          assertForceIsTheOperators(raw.visibility, source.name);
+          await assertHintFitsTheBudget(raw.visibility, source);
+        }
         if (action === "create" || action === "update") {
           const mutate = action === "create" ? createProjectSkill : updateProjectSkill;
           return result({
