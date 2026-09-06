@@ -748,21 +748,19 @@ describe("a sweep cut off by the next step", () => {
     const { createDomStage, writeLetters } = await import("@/lib/progress-line-motion");
     // Web Animations that never finish, so the sweep stays in flight.
     const cancelled: string[] = [];
-    const animate = function (this: HTMLElement) {
-      const el = this;
-      return {
+    const neverFinishing = (el: HTMLElement): Animation =>
+      ({
         finished: new Promise<never>(() => {}),
         cancel: () => {
           cancelled.push(el.textContent ?? "");
         },
-      } as unknown as Animation;
-    };
+      }) as unknown as Animation;
     const proto = HTMLElement.prototype as unknown as { animate?: unknown; getAnimations?: unknown };
     const hadAnimate = proto.animate;
     const hadGet = proto.getAnimations;
     const live = new Map<HTMLElement, Animation>();
-    proto.animate = function (this: HTMLElement, ...args: unknown[]) {
-      const animation = (animate as (this: HTMLElement, ...a: unknown[]) => Animation).apply(this, args);
+    proto.animate = function (this: HTMLElement) {
+      const animation = neverFinishing(this);
       live.set(this, animation);
       return animation;
     };
