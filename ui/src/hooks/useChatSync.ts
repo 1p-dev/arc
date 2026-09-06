@@ -38,6 +38,7 @@ import type {
 import {
   classifyHiddenSyntheticInput,
   mapRawChatMessages,
+  isExecResumeEntry,
 } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -6786,6 +6787,9 @@ export function useChatSync(
       if (lastAssistantIdx < 0 && timelineServer[i].role === "assistant") {
         lastAssistantIdx = i;
       }
+      // The runtime's exec-event entry resumes the reply after a yielded
+      // command: the live text that follows it belongs to the same card.
+      if (isExecResumeEntry(timelineServer[i])) continue;
       if (lastBoundaryIdx < 0 && timelineServer[i].role === "system") {
         lastBoundaryIdx = i;
       }

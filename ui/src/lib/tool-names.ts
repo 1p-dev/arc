@@ -265,6 +265,9 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   oc_vault_manage: "Managing the vault",
   gateway: "Talking to the runtime",
   site_admin: "Administering the site",
+  // The nodes tool: the verb is the device, the hint what it was asked to do.
+  nodes: "Node",
+  oc_nodes: "Node",
 };
 
 /**
@@ -333,6 +336,11 @@ const TOOL_HINT_KINDS: Record<string, ProgressHintKind> = {
   oc_browser: "url",
   skills_load: "skill",
   tools_load: "tool",
+  nodes: "action",
+  oc_nodes: "action",
+  vault: "action",
+  oc_vault: "action",
+  oc_vault_manage: "action",
   oc_sessions_spawn: "name",
   sessions_spawn: "name",
   task_spawn_worker: "name",

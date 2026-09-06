@@ -5,7 +5,7 @@
 // the kind reads at a glance (operator, 2026-09-06: "skill name might be
 // a colour, and a tool name another colour").
 
-export type ProgressHintKind = "skill" | "tool" | "file" | "command" | "query" | "url" | "name";
+export type ProgressHintKind = "skill" | "tool" | "file" | "command" | "query" | "url" | "name" | "action";
 
 /** The thing a step names, typed. */
 export type ProgressHint = { text: string; kind: ProgressHintKind };
@@ -29,6 +29,9 @@ export const PROGRESS_HINT_LINE_CLASS: Record<ProgressHintKind, string> = {
   query: "text-fuchsia-600 dark:text-fuchsia-400",
   url: "text-cyan-600 dark:text-cyan-400",
   name: "text-foreground",
+  // What a node or the vault was asked to do (the tool's action and its
+  // subject): the tools' colour, at the operator's word.
+  action: "text-orange-600 dark:text-orange-400",
 };
 
 /**

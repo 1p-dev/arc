@@ -206,6 +206,17 @@ export function toolHint(toolName: string, args: Record<string, unknown> | undef
       return clip(firstList(args, ["tools", "toolsets", "names"]).map(loadedToolLabel).join(", "));
     case "name":
       return clip(firstString(args, ["label", "title", "agentId", "task", "name"]));
+    case "action": {
+      // Action-taking tools (nodes, the vault): the action as words ("camera
+      // snap", "access request") and its subject after a colon, the command a
+      // node ran or the item the vault was asked about (operator, 2026-09-06:
+      // "show the command value of action for the nodes tool, like we do for
+      // skills / tools", "and do something for the vault command too").
+      const action = firstString(args, ["action"]).replace(/_/g, " ");
+      const subject =
+        firstList(args, ["command"]).join(" ") || firstString(args, ["name", "query", "ref", "item", "label"]);
+      return clip(subject ? `${action}: ${subject}` : action);
+    }
     default:
       return "";
   }
