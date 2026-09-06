@@ -275,14 +275,22 @@ export function ProgressLog({
   open,
   id,
   onClose,
+  live = false,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
   id: string;
   /** The header closes the panel when this is given. */
   onClose?: () => void;
+  /**
+   * The reply is still running: the panel is "What's happening", filling as
+   * the steps land, and wears the app's rotating border while it does
+   * (operator, 2026-09-06). Settled, it is "What happened".
+   */
+  live?: boolean;
 }) {
   const count = entries.length;
+  const title = live ? "What's happening" : "What happened";
   // The panel always slides: it mounts collapsed and opens on the next
   // frame when asked to be open, and it stays mounted while closed so the
   // slide shut can play. Closed, it is empty height and inert.
@@ -298,41 +306,53 @@ export function ProgressLog({
   const header = (
     <>
       <History className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="text-foreground">What happened</span>
-      <span className="text-muted-foreground/60">·</span>
-      <span className="tabular-nums text-muted-foreground">
-        {count} {count === 1 ? "step" : "steps"}
-      </span>
+      <span className="text-foreground">{title}</span>
+      {count > 0 && (
+        <>
+          <span className="text-muted-foreground/60">·</span>
+          <span className="tabular-nums text-muted-foreground">
+            {count} {count === 1 ? "step" : "steps"}
+          </span>
+        </>
+      )}
       {onClose && <ChevronDown className="ml-auto h-3.5 w-3.5 rotate-180 text-muted-foreground" aria-hidden="true" />}
     </>
   );
   const headerClass = "flex w-full items-center gap-2 border-b border-border/60 bg-muted/50 px-3 py-2 text-left text-xs font-medium";
   return (
     <AnimatedCollapse open={slidOpen}>
-      <div
-        id={id}
-        role="region"
-        aria-label="What happened"
-        aria-hidden={!open}
-        {...(open ? {} : { inert: "" })}
-        className="mb-2 overflow-hidden rounded-xl border border-border/70 bg-muted/30 shadow-sm dark:bg-muted/20"
-      >
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Hide what happened"
-            className={cn(headerClass, "cursor-pointer transition-colors hover:bg-muted/70")}
-          >
-            {header}
-          </button>
-        ) : (
-          <div className={headerClass}>{header}</div>
-        )}
-        <div className="px-3 py-2 text-[13px]">
-          {entries.map((entry) => (
-            <ProgressLogRow key={entry.id} entry={entry} />
-          ))}
+      {/* The glow is an overlay ring 2 px outside the panel (search-border-glow),
+          so the wrapper keeps 2 px of margin for it to show inside the slide. */}
+      <div className={cn("m-0.5 mb-2 rounded-xl", live && "search-border-glow")} data-progress-log-live={live || undefined}>
+        <div
+          id={id}
+          role="region"
+          aria-label={title}
+          aria-hidden={!open}
+          {...(open ? {} : { inert: "" })}
+          className="overflow-hidden rounded-xl border border-border/70 bg-muted/30 shadow-sm dark:bg-muted/20"
+        >
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Hide ${live ? "what's happening" : "what happened"}`}
+              className={cn(headerClass, "cursor-pointer transition-colors hover:bg-muted/70")}
+            >
+              {header}
+            </button>
+          ) : (
+            <div className={headerClass}>{header}</div>
+          )}
+          <div className="px-3 py-2 text-[13px]">
+            {entries.map((entry) => (
+              <ProgressLogRow key={entry.id} entry={entry} />
+            ))}
+            {count === 0 && (
+              // Opened from the first "Thinking", before any step has landed.
+              <p className="py-1 italic text-muted-foreground">Nothing yet</p>
+            )}
+          </div>
         </div>
       </div>
     </AnimatedCollapse>

@@ -240,8 +240,8 @@ export function ProgressLine({
         <button
           type="button"
           onClick={onOpenLog}
-          aria-label="Show what happened"
-          title="Show what happened"
+          aria-label="Show what's happening"
+          title="Show what's happening"
           className="absolute inset-0 cursor-pointer rounded-md bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         />
       )}

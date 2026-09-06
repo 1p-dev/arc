@@ -168,7 +168,7 @@ describe("assistant tool activity hand-off", () => {
     renderRunningToolMessage({ ok: true });
 
     expect(currentProgressLabel()).toBe("Thinking");
-    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What's happening" })).not.toBeInTheDocument();
     expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
   });
 
@@ -176,16 +176,16 @@ describe("assistant tool activity hand-off", () => {
     renderRunningToolMessage();
 
     expect(currentProgressLabel()).toBe("Searching memory · status");
-    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What's happening" })).not.toBeInTheDocument();
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    expect(screen.getByRole("region", { name: "What happened" })).toHaveTextContent("Searching memory · status");
+    expect(screen.getByRole("region", { name: "What's happening" })).toHaveTextContent("Searching memory · status");
     // With the log open the line is hidden (the log is live and ahead of it)
     // but keeps its place, ready for when the log closes.
     expect(screen.getByTestId("progress-line")).toHaveClass("invisible");
     act(() => {
-      screen.getByRole("button", { name: "Hide what happened" }).click();
+      screen.getByRole("button", { name: "Hide what's happening" }).click();
     });
     expect(screen.getByTestId("progress-line")).not.toHaveClass("invisible");
   });
@@ -538,9 +538,9 @@ describe("a gateway interruption mid-run", () => {
     expect(words).toHaveClass("text-destructive");
     // Never a step of the record: the log has only what the run did.
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    expect(screen.getByRole("region", { name: "What happened" })).not.toHaveTextContent("Gateway interrupted");
+    expect(screen.getByRole("region", { name: "What's happening" })).not.toHaveTextContent("Gateway interrupted");
   });
 
   it("shows nothing of the sort once the reply has settled", () => {
@@ -713,9 +713,9 @@ describe("the line's wording for the old file names", () => {
     );
     expect(currentProgressLabel()).toBe("Reading file · easy.json");
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    const log = screen.getByRole("region", { name: "What happened" });
+    const log = screen.getByRole("region", { name: "What's happening" });
     expect(log).toHaveTextContent("Reading file · openclaw.json");
     expect(log).not.toHaveTextContent("easy.json");
   });
@@ -798,9 +798,101 @@ describe("the colour of the thing a step names", () => {
     expect(Array.from(hintLetters).map((letter) => letter.textContent).join("")).toBe("notes.md");
     expect(line.querySelector('.progress-line__letter:not([data-hint])')?.textContent).toBe("R");
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    const log = screen.getByRole("region", { name: "What happened" });
+    const log = screen.getByRole("region", { name: "What's happening" });
     expect(log.querySelector('[data-hint="file"]')).toHaveTextContent("notes.md");
+  });
+});
+
+describe("a reply that has just started", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("is the avatar with the line beside it and no name, until content arrives", () => {
+    testState.message = {
+      id: "assistant-starting",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "context_search",
+          args: { query: "status" },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const { container } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector("[data-reply-starting]")).not.toBeNull();
+    expect(screen.queryByText("Mai")).not.toBeInTheDocument();
+    expect(currentProgressLabel()).toBe("Searching memory · status");
+    // A note is a step, not content: still starting.
+    act(() => {
+      testState.message = {
+        ...testState.message,
+        content: [...(testState.message?.content as unknown[]), { type: "text", text: "[*] Reading what came back" }],
+      };
+      testState.emitMessageChange();
+    });
+    expect(container.querySelector("[data-reply-starting]")).not.toBeNull();
+    // The first prose: the name appears, the line moves to the footer, the words go on.
+    act(() => {
+      testState.message = {
+        ...testState.message,
+        content: [
+          ...(testState.message?.content as unknown[]).slice(0, 1),
+          { type: "tool-call", toolCallId: "tool-2", toolName: "context_search", args: { query: "again" } },
+          { type: "text", text: "Here is what I found so far." },
+          { type: "tool-call", toolCallId: "tool-3", toolName: "context_search", args: { query: "more" } },
+        ],
+      };
+      testState.emitMessageChange();
+    });
+    expect(container.querySelector("[data-reply-starting]")).toBeNull();
+    expect(screen.getAllByText("Mai").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("progress-line")).toBeInTheDocument();
+  });
+});
+
+describe("the log before the first step", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("opens from the first Thinking, empty, and says so", () => {
+    testState.message = {
+      id: "assistant-thinking-only",
+      content: [],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(currentProgressLabel()).toBe("Thinking");
+    act(() => {
+      screen.getByRole("button", { name: "Show what's happening" }).click();
+    });
+    const log = screen.getByRole("region", { name: "What's happening" });
+    expect(log).toHaveTextContent("Nothing yet");
+    expect(log).not.toHaveTextContent("steps");
   });
 });
