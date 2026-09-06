@@ -81,6 +81,25 @@ function destinationRef(raw: Record<string, unknown>): ProjectSkillRef {
   };
 }
 
+/**
+ * Force is the operator's mark. A forced skill has its whole SKILL.md injected
+ * into every call on the project, so an agent that grants itself one spends the
+ * operator's tokens on every turn that follows. The platform has no generic
+ * approval a tool can raise for it -- `exec.approval.*` is exec-shaped and
+ * `operator_ask` answers in prose -- so this tool refuses and names the route.
+ * Deliberately no argument grants it: a flag the caller sets is the caller's
+ * word, not the operator's confirmation. The operator's own path, the
+ * `project.skills.set_visibility` RPC behind project settings, is unchanged.
+ */
+function assertForceIsTheOperators(visibility: unknown, name: string): void {
+  if (visibility !== "force") {
+    return;
+  }
+  throw new Error(
+    `project_skill_force_requires_operator: forcing "${name}" loads its whole SKILL.md into every call on this project, roughly 200-2000 tokens each turn. No argument to this tool is the operator's confirmation. Ask with operator_ask, then have the operator set Always loaded for the skill in project settings.`,
+  );
+}
+
 function result(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
 }
@@ -141,6 +160,9 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
         }
 
         const source = ref(raw, sessionKey);
+        if (action === "create" || action === "update" || action === "set_visibility") {
+          assertForceIsTheOperators(raw.visibility, source.name);
+        }
         if (action === "create" || action === "update") {
           const mutate = action === "create" ? createProjectSkill : updateProjectSkill;
           return result({
