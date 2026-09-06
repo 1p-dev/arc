@@ -56,12 +56,13 @@ export const PROGRESS_MOTION = {
   /**
    * A thinking line that has held this long sweeps to another phrasing in
    * place, letter by letter left to right: a little motion, not a new step
-   * (operator, 2026-09-06: "just for thinking lines"; settled at 4 s after
-   * testing at 2 s). The sweep is a fade only, no vertical
+   * (operator, 2026-09-06: "just for thinking lines"; 2 s again for testing
+   * the rule that a sweep finishes before the next line moves). The sweep is
+   * a fade only, no vertical
    * movement: each old letter fades out over sweepLetterMs as the new one
    * fades in behind it, the next letter starting sweepStaggerMs later.
    */
-  thinkingRefreshMs: 4000,
+  thinkingRefreshMs: 2000,
   sweepLetterMs: 220,
   sweepStaggerMs: 28,
   /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
@@ -200,7 +201,7 @@ export interface ProgressStage {
   sweep?(entry: ProgressEntry): Promise<void>;
 }
 
-type State = "empty" | "entering" | "resting" | "exiting";
+type State = "empty" | "entering" | "resting" | "exiting" | "sweeping";
 
 export type ProgressLineControllerOptions = {
   /** The hold for a step, given how many steps wait behind it. */
@@ -348,16 +349,23 @@ export class ProgressLineController {
     const shown = this.present({ ...this.current, label: "Thinking" });
     this.current = shown;
     trace("sweep", `${shown.id} -> "${shown.label}"`);
+    // The sweep is a motion like any other: nothing else moves until it has
+    // landed, and whatever queued meanwhile goes the moment it has.
+    this.state = "sweeping";
     if (this.stage.sweep) await this.stage.sweep(shown);
     else this.stage.setEntry(shown);
-    if (this.stopped || this.state !== "resting") return;
+    if (this.stopped) return;
+    if (this.state === "sweeping") this.state = "resting";
+    trace("sweep-done", `${shown.id} "${shown.label}"`);
     this.armThinkingRefresh();
+    this.evaluate();
   }
 
   private evaluate(): void {
     if (this.stopped) return;
-    // A motion in flight re-evaluates when it lands.
-    if (this.state === "entering" || this.state === "exiting") return;
+    // A motion in flight re-evaluates when it lands; a thinking sweep is one
+    // too: the next line waits for it (operator, 2026-09-06).
+    if (this.state === "entering" || this.state === "exiting" || this.state === "sweeping") return;
 
     this.skipBacklog();
     const next = pickNextEntry(this.latest, this.shownIds, this.current?.id ?? null);

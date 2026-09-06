@@ -135,7 +135,12 @@ function recordingStage() {
     },
     sweep(entry) {
       log.push(`sweep:${entry.label}`);
-      return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        pending.push(() => {
+          log.push("swept");
+          resolve();
+        });
+      });
     },
   };
   const land = async () => {
@@ -702,6 +707,7 @@ describe("the thinking line's sweep", () => {
     expect(first).toHaveLength(1);
     expect(first[0]).not.toBe("sweep:Thinking");
     expect(controller.shown?.label).toBe(first[0]?.slice("sweep:".length));
+    await land();
     // The same words offered again change nothing.
     controller.offer([thinking]);
     expect(log.filter((line) => line.startsWith("set:"))).toHaveLength(1);
@@ -710,6 +716,7 @@ describe("the thinking line's sweep", () => {
       await flush();
     });
     expect(log.filter((line) => line.startsWith("sweep:"))).toHaveLength(2);
+    await land();
     // A tool takes over: no sweep on its words.
     controller.offer([tool("a", "Reading file · a.md")]);
     act(() => {
@@ -790,5 +797,36 @@ describe("a sweep cut off by the next step", () => {
       proto.animate = hadAnimate;
       proto.getAnimations = hadGet;
     }
+  });
+});
+
+describe("a sweep in flight when the next step arrives", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("finishes before the words leave, and the next step goes the moment it has", async () => {
+    const { stage, log, land } = recordingStage();
+    const controller = new ProgressLineController(stage, { random: () => 0 });
+    controller.offer([thinking]);
+    await land();
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_MOTION.thinkingRefreshMs);
+      await flush();
+    });
+    expect(log.at(-1)?.startsWith("sweep:")).toBe(true);
+    // A tool arrives, and its hold on the thinking words is long over.
+    controller.offer([tool("a", "Reading file · a.md")]);
+    await act(async () => {
+      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS * 2);
+      await flush();
+    });
+    expect(log.filter((line) => line === "exit")).toHaveLength(0);
+    // The sweep lands: the words leave at once.
+    await land();
+    expect(log.slice(-2)).toEqual(["swept", "exit"]);
   });
 });
