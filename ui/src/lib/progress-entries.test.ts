@@ -398,3 +398,31 @@ describe("the thing a step names, typed", () => {
     expect(entry?.verb).toBeUndefined();
   });
 });
+
+describe("the nodes tool", () => {
+  it("names the action as words, with the command a run ran", () => {
+    const [run] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "n1", toolName: "nodes", args: { action: "run", node: "host.example.com", command: ["pwsh", "-Command", "Get-Date"] }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(run).toMatchObject({ label: "Node · run: pwsh -Command Get-Date", verb: "Node", hint: { text: "run: pwsh -Command Get-Date", kind: "action" } });
+    const [snap] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "n2", toolName: "oc_nodes", args: { action: "camera_snap", node: "phone" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(snap).toMatchObject({ label: "Node · camera snap", hint: { text: "camera snap", kind: "action" } });
+  });
+
+  it("names the vault's action and the item it concerns the same way", () => {
+    const [read] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "v1", toolName: "oc_vault", args: { action: "read", name: "OPENAI_API_KEY" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(read).toMatchObject({ label: "Using the vault · read: OPENAI_API_KEY", hint: { text: "read: OPENAI_API_KEY", kind: "action" } });
+    const [search] = buildProgressEntries(
+      [{ type: "tool-call", toolCallId: "v2", toolName: "oc_vault", args: { action: "access_request", query: "brevo" }, result: "x" }],
+      { isRunning: false },
+    );
+    expect(search?.hint).toEqual({ text: "access request: brevo", kind: "action" });
+  });
+});
