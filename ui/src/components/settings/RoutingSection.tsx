@@ -51,6 +51,7 @@ import {
   type RoutingUnavailableModel,
 } from "@/gateway/routing";
 import { useAgentList, useConnectedModels } from "@/monitors/hooks";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 import {
   FLOWDOWN_PREVIEW_SCENARIOS,
   matchAgentScenario,
@@ -1420,7 +1421,7 @@ export function RoutingSection() {
             class also owns its host's position -- fine here, in-flow). */}
         <div className="relative z-[1] flex flex-col items-center text-center gap-4 px-6 py-8">
           <img
-            src="/easy-mark.svg"
+            src={EASY_MARK_DATA_URI}
             alt=""
             aria-hidden
             draggable={false}

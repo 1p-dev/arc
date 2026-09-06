@@ -19,6 +19,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
 
@@ -159,7 +160,7 @@ export default function AdminSidebar({
           {railed
             ? (
               <img
-                src="/easy-mark.svg"
+                src={EASY_MARK_DATA_URI}
                 alt="easy"
                 draggable={false}
                 className="h-7 w-7 select-none"

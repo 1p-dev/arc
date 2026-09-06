@@ -25,6 +25,36 @@ import { sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import {
+  clickParams,
+  describeRiderAction,
+  describeRiderVerify,
+  describeUiSnapshot,
+  INPUT_CLICK_COMMAND,
+  INPUT_KEY_COMMAND,
+  INPUT_SCROLL_COMMAND,
+  INPUT_TYPE_COMMAND,
+  isWindowId,
+  keyParams,
+  parseRiderActionPayload,
+  parseRiderVerifyPayload,
+  parseUiSnapshotPayload,
+  readVerifyMatch,
+  RIDER_CLICK_BUTTONS,
+  RIDER_CONTROL_CAPABILITY_LABEL,
+  RIDER_CONTROL_MODE_NEEDED,
+  riderControlMessageFailure,
+  riderControlPayloadFailure,
+  riderUndeliveredActionText,
+  scrollParams,
+  typeParams,
+  UI_SNAPSHOT_COMMAND,
+  UI_VERIFY_COMMAND,
+  uiSnapshotParams,
+  verifyParams,
+  verifyPredicate,
+  windowParam,
+} from "./nodes-control.js";
+import {
   compactDisplays,
   compactWindows,
   describeScreenCapture,
@@ -63,6 +93,12 @@ const NODES_TOOL_ACTIONS = [
   "screen_capture",
   "displays",
   "windows",
+  "ui_snapshot",
+  "ui_verify",
+  "input_click",
+  "input_type",
+  "input_key",
+  "input_scroll",
   "location_get",
   "notifications_list",
   "notifications_action",
@@ -73,6 +109,14 @@ const NODES_TOOL_ACTIONS = [
   "run",
   "invoke",
 ] as const;
+
+/** The four input verbs, by the action name the model asks for them under. */
+const INPUT_ACTION_COMMANDS = {
+  input_click: INPUT_CLICK_COMMAND,
+  input_type: INPUT_TYPE_COMMAND,
+  input_key: INPUT_KEY_COMMAND,
+  input_scroll: INPUT_SCROLL_COMMAND,
+} as const;
 
 const NOTIFY_PRIORITIES = ["passive", "active", "timeSensitive"] as const;
 const NOTIFY_DELIVERIES = ["system", "overlay", "auto"] as const;
@@ -122,7 +166,7 @@ async function invokeNodeCommandPayload(params: {
  * An Easy Rider computer plus the access mode it is advertising, so a refusal
  * can name the mode the owner has to raise instead of saying "some mode".
  */
-type RiderComputer = { node: NodeListNode; mode?: string; needs: string };
+type RiderComputer = { node: NodeListNode; mode?: string; needs: string; control: boolean };
 
 async function resolveRiderComputer(
   gatewayOpts: GatewayCallOptions,
@@ -133,10 +177,15 @@ async function resolveRiderComputer(
     ? await resolveNode(gatewayOpts, node)
     : pickRiderComputer(await listNodes(gatewayOpts), command);
   const mode = readRiderModeFromCaps(resolved.caps);
+  const control = RIDER_CONTROL_MODE_NEEDED[command];
   return {
     node: resolved,
     mode: mode ? riderModeLabel(mode) : undefined,
-    needs: RIDER_MODE_NEEDED[command] ?? "Observe",
+    needs: control ?? RIDER_MODE_NEEDED[command] ?? "Observe",
+    // Which half of Rider answered decides which vocabulary a refusal reads in:
+    // `RIDER_STALE_ELEMENT` is meaningless from a screenshot, and
+    // `RIDER_CAPTURE_FAILED` is meaningless from a click.
+    control: control !== undefined,
   };
 }
 
@@ -145,7 +194,7 @@ async function resolveRiderComputer(
  * an error: nothing failed, the capability is simply not there.
  */
 function unsupportedResult(computer: RiderComputer, command: string) {
-  const message = undeclaredCommandMessage(computer.node, command);
+  const message = undeclaredCommandMessage(computer.node, command, RIDER_CONTROL_CAPABILITY_LABEL[command]);
   return message ? textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command }) : null;
 }
 
@@ -161,7 +210,8 @@ async function invokeRiderCommand(params: {
     command: params.command,
     commandParams: params.commandParams,
   });
-  const refusal = riderPayloadFailure(payload, params.computer.mode, params.computer.needs);
+  const failure = params.computer.control ? riderControlPayloadFailure : riderPayloadFailure;
+  const refusal = failure(payload, params.computer.mode, params.computer.needs);
   if (refusal) {
     throw new Error(refusal);
   }
@@ -256,6 +306,70 @@ async function screenCaptureResult(params: {
   return await sanitizeToolResultImages(result, "nodes:screen_capture", params.imageSanitization);
 }
 
+/**
+ * Which window a Control verb acts on.
+ *
+ * The model names it the way a person would: the id it read out of `windows` or
+ * a snapshot, or part of the title. A bare number is already an id, and taking
+ * it as one saves an input verb a `windows.list` round trip on somebody's
+ * computer before every single click.
+ */
+async function resolveControlWindow(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  window: string;
+}): Promise<string | number> {
+  const wanted = params.window.trim();
+  if (isWindowId(wanted)) {
+    return windowParam(wanted);
+  }
+  const listed = await invokeRiderCommand({
+    gatewayOpts: params.gatewayOpts,
+    computer: params.computer,
+    command: WINDOWS_LIST_COMMAND,
+  });
+  return windowParam(resolveWindowId(parseWindowsPayload(listed), wanted));
+}
+
+/**
+ * One input verb, end to end: refuse what the computer does not offer, build
+ * and validate the verb's own params, resolve the window, invoke, then read the
+ * action document back as one line.
+ *
+ * The verb's params are built BEFORE the window is resolved so a malformed call
+ * -- a click with neither an element nor a coordinate -- is refused here rather
+ * than after a listing has already run on the person's machine.
+ */
+async function riderInputResult(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  command: string;
+  window: string;
+  verbParams: Record<string, unknown>;
+}): Promise<AgentToolResult<unknown>> {
+  const unsupported = unsupportedResult(params.computer, params.command);
+  if (unsupported) {
+    return unsupported;
+  }
+  const window = await resolveControlWindow({
+    gatewayOpts: params.gatewayOpts,
+    computer: params.computer,
+    window: params.window,
+  });
+  const payload = await invokeRiderCommand({
+    gatewayOpts: params.gatewayOpts,
+    computer: params.computer,
+    command: params.command,
+    commandParams: { window, ...params.verbParams },
+  });
+  const action = parseRiderActionPayload(payload);
+  const undelivered = riderUndeliveredActionText(action);
+  if (undelivered) {
+    throw new Error(undelivered);
+  }
+  return textResult(describeRiderAction(action), action);
+}
+
 function isPairingRequiredMessage(message: string): boolean {
   const lower = message.toLowerCase();
   return lower.includes("pairing required") || lower.includes("not_paired");
@@ -269,6 +383,12 @@ function extractPairingRequestId(message: string): string | null {
   const value = (match[1] ?? "").trim();
   return value.length > 0 ? value : null;
 }
+
+/** Which element a `ui_verify` predicate means: its role, its label, or both. */
+const VERIFY_ELEMENT_SCHEMA = Type.Object({
+  role: Type.Optional(Type.String()),
+  label: Type.Optional(Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." })),
+});
 
 // Flattened schema: runtime validates per-action requirements.
 const NodesToolSchema = Type.Object({
@@ -308,13 +428,48 @@ const NodesToolSchema = Type.Object({
   ),
   window: Type.Optional(
     Type.String({
-      description: "screen_capture: a window id from the windows action, or part of its title.",
+      description:
+        "screen_capture and the ui_/input_ actions: a window id from the windows action, or part of its title.",
     }),
   ),
   verbose: Type.Optional(
     Type.Boolean({
       description: "displays/windows: return every field the computer sent, bounds included.",
     }),
+  ),
+  // ui_snapshot / ui_verify / input_* (Easy Rider Control)
+  query: Type.Optional(
+    Type.String({ description: "ui_snapshot: keep only the elements whose label contains this, plus their parents." }),
+  ),
+  maxElements: Type.Optional(Type.Number({ description: "ui_snapshot: how many elements the computer sends back." })),
+  element: Type.Optional(
+    Type.String({ description: "input_*: an element token from the last ui_snapshot of this window." }),
+  ),
+  x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
+  y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
+  button: optionalStringEnum(RIDER_CLICK_BUTTONS, { description: "input_click: defaults to left." }),
+  text: Type.Optional(Type.String({ description: "input_type: the text to type." })),
+  keys: Type.Optional(Type.String({ description: 'input_key: "return", "ctrl+s"; modifiers first, one key last.' })),
+  dx: Type.Optional(Type.Number({ description: "input_scroll: lines, positive right. One axis per call." })),
+  dy: Type.Optional(Type.Number({ description: "input_scroll: lines, positive down. One axis per call." })),
+  foreground: Type.Optional(
+    Type.Boolean({
+      description:
+        "input_*: take the real pointer and keyboard. Needs the user's Allow once in Easy Rider, or auto takeover.",
+    }),
+  ),
+  exists: Type.Optional(VERIFY_ELEMENT_SCHEMA),
+  valueEquals: Type.Optional(
+    Type.Object({
+      role: Type.Optional(Type.String()),
+      label: Type.Optional(Type.String()),
+      value: Type.String(),
+    }),
+  ),
+  enabled: Type.Optional(VERIFY_ELEMENT_SCHEMA),
+  selected: Type.Optional(VERIFY_ELEMENT_SCHEMA),
+  verifyTimeoutMs: Type.Optional(
+    Type.Number({ description: "ui_verify: how long the computer waits for the predicate to come true." }),
   ),
   // location_get
   maxAgeMs: Type.Optional(Type.Number()),
@@ -363,6 +518,7 @@ export function createNodesTool(options?: {
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
+      "ui_snapshot lists a window's elements and input_click/input_type/input_key/input_scroll act on them by token (needs Control or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args) => {
@@ -374,11 +530,13 @@ export function createNodesTool(options?: {
       let riderMode: string | undefined;
       let riderNeeds: string | undefined;
       let riderCall = false;
+      let riderControlCall = false;
       const riderComputer = async (command: string, node?: string): Promise<RiderComputer> => {
         const computer = await resolveRiderComputer(gatewayOpts, node ?? readStringParam(params, "node"), command);
         riderMode = computer.mode;
         riderNeeds = computer.needs;
         riderCall = true;
+        riderControlCall = computer.control;
         return computer;
       };
 
@@ -813,6 +971,104 @@ export function createNodesTool(options?: {
               action === "displays" ? compactDisplays(payload, verbose) : compactWindows(payload, verbose),
             );
           }
+          case "ui_snapshot": {
+            const computer = await riderComputer(UI_SNAPSHOT_COMMAND);
+            const unsupported = unsupportedResult(computer, UI_SNAPSHOT_COMMAND);
+            if (unsupported) {
+              return unsupported;
+            }
+            const window = await resolveControlWindow({
+              gatewayOpts,
+              computer,
+              window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
+            });
+            const payload = await invokeRiderCommand({
+              gatewayOpts,
+              computer,
+              command: UI_SNAPSHOT_COMMAND,
+              commandParams: {
+                window,
+                ...uiSnapshotParams({
+                  query: readStringParam(params, "query"),
+                  maxElements:
+                    typeof params.maxElements === "number" && Number.isFinite(params.maxElements)
+                      ? params.maxElements
+                      : undefined,
+                }),
+              },
+            });
+            const snapshot = parseUiSnapshotPayload(payload);
+            return textResult(describeUiSnapshot(snapshot), snapshot);
+          }
+          case "ui_verify": {
+            const computer = await riderComputer(UI_VERIFY_COMMAND);
+            const unsupported = unsupportedResult(computer, UI_VERIFY_COMMAND);
+            if (unsupported) {
+              return unsupported;
+            }
+            const predicate = verifyPredicate({
+              exists: readVerifyMatch(params, "exists"),
+              valueEquals: readVerifyMatch(params, "valueEquals"),
+              enabled: readVerifyMatch(params, "enabled"),
+              selected: readVerifyMatch(params, "selected"),
+            });
+            const window = await resolveControlWindow({
+              gatewayOpts,
+              computer,
+              window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
+            });
+            const payload = await invokeRiderCommand({
+              gatewayOpts,
+              computer,
+              command: UI_VERIFY_COMMAND,
+              commandParams: {
+                window,
+                ...verifyParams({
+                  predicate,
+                  timeoutMs:
+                    typeof params.verifyTimeoutMs === "number" && Number.isFinite(params.verifyTimeoutMs)
+                      ? params.verifyTimeoutMs
+                      : undefined,
+                }),
+              },
+            });
+            const verified = parseRiderVerifyPayload(payload);
+            return textResult(describeRiderVerify(verified, predicate), { ...verified, predicate });
+          }
+          case "input_click":
+          case "input_type":
+          case "input_key":
+          case "input_scroll": {
+            const command = INPUT_ACTION_COMMANDS[action];
+            const computer = await riderComputer(command);
+            const foreground = params.foreground === true;
+            const element = readStringParam(params, "element");
+            const number = (key: string) => {
+              const raw = params[key];
+              return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+            };
+            const verbParams =
+              action === "input_click"
+                ? clickParams({
+                    element,
+                    x: number("x"),
+                    y: number("y"),
+                    button: readStringParam(params, "button"),
+                    foreground,
+                  })
+                : action === "input_type"
+                  ? typeParams({ text: readStringParam(params, "text"), element, foreground })
+                  : action === "input_key"
+                    ? keyParams({ keys: readStringParam(params, "keys"), foreground })
+                    : scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
+            return await riderInputResult({
+              gatewayOpts,
+              computer,
+              command,
+              window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
+              verbParams,
+            });
+          }
           case "location_get": {
             const node = readStringParam(params, "node", { required: true });
             const maxAgeMs =
@@ -1033,7 +1289,8 @@ export function createNodesTool(options?: {
         // A refusal the companion sent as a gateway error rather than a payload
         // reads the same as one that came back in the payload.
         if (riderCall) {
-          message = riderMessageFailure(message, riderMode, riderNeeds) ?? message;
+          const failure = riderControlCall ? riderControlMessageFailure : riderMessageFailure;
+          message = failure(message, riderMode, riderNeeds) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

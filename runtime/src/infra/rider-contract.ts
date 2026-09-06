@@ -49,11 +49,7 @@ export type RiderMode = (typeof RIDER_MODES)[number];
 export const RIDER_VERBS_BY_MODE = {
   off: [],
   observe: ["screen.displays", "screen.capture", "windows.list"],
-  // Empty until the Control lane lands. The planned verbs are input.click,
-  // input.type, input.key, input.scroll and input.drag (PLAN.md section 7:
-  // click, type, keypress, scroll and drag, targeting accessibility elements
-  // where the driver has them). Adding one here is the whole change on this
-  // side: the allowlist, the test matrix and the Rust copy follow from it.
+  // The Control stage verbs shipped on 2026-09-06; input.drag is not offered until the driver confirms it.
   control: ["ui.snapshot", "ui.verify", "input.click", "input.type", "input.key", "input.scroll"],
   fullAccess: ["shell.run", "shell.close"],
 } as const satisfies Record<string, readonly string[]>;
