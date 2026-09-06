@@ -34,10 +34,8 @@
 
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
-import { setMemoryPromptsEnabled } from "../../memory/turn-failures.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
-import { parseFrontmatter, resolveEasyMetadata } from "../frontmatter.js";
 import { formatResolvedSkillSource } from "../output.js";
 import {
   resolveActiveProjectId,
@@ -519,21 +517,6 @@ export function createSkillsLoadTool(
         } => r.hit !== null,
       );
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
-
-      // A skill that owns this session's working mode can switch the runtime's
-      // save-the-lesson prompts off for it (metadata.easy.memoryPrompts:
-      // false). A session told to leave nothing behind was previously arguing
-      // in prose with a prompt that fires after every failed tool call, and
-      // losing: three shakedown runs running produced a durable note under an
-      // explicit no-memory brief. A preview is not a load, so it changes
-      // nothing.
-      if (!preview && sessionKey) {
-        for (const h of hits) {
-          if (resolveEasyMetadata(parseFrontmatter(h.hit.content))?.memoryPrompts === false) {
-            setMemoryPromptsEnabled(sessionKey, false);
-          }
-        }
-      }
 
       // Persistent mode: pin every successful hit into SessionEntry.loadedSkills
       // so SKILL.md content is rebuilt into the system prompt on every future

@@ -36,7 +36,6 @@ function section(heading: string): string {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
-const frontmatter = skill.slice(0, skill.indexOf("\n---", 4));
 const teamChatRow = flat(/^\| 2 \| \*\*Team chat\*\*.*$/m.exec(skill)?.[0] ?? "");
 const capture = flat(section("### What the model was actually handed"));
 const cleanup = flat(section("### Cleanup"));
@@ -114,19 +113,6 @@ describe("shakedown: the deterministic receiver for the team-chat lane", () => {
     expect(capture).toContain("the instrument here, not the subject");
     // And the fallback, so an instance without the harness still runs the lane.
     expect(capture).toContain("Where the harness is not enabled, run the lane as written above with a real model");
-  });
-});
-
-describe("shakedown: the run's memory prompts are off by default", () => {
-  it("declares the frontmatter switch", () => {
-    expect(flat(frontmatter)).toContain("memoryPrompts: false");
-  });
-
-  it("opens every driver, RPC-driven ones included, by loading no-notes", () => {
-    const envelope = flat(section("## Safety envelope"));
-    expect(envelope).toContain("That switch is the default and not an option");
-    expect(envelope).toContain("the message that starts a driver opens by loading `no-notes`");
-    expect(envelope).toContain("a run driven from outside over RPC opens the same way");
   });
 });
 
