@@ -508,6 +508,12 @@ function play(el: Animatable, keyframes: Keyframe[], options: KeyframeAnimationO
   );
 }
 
+/** Cancel every Web Animation on an element (none in jsdom). */
+function cancelAnimations(el: HTMLElement): void {
+  if (typeof el.getAnimations !== "function") return;
+  for (const animation of el.getAnimations()) animation.cancel();
+}
+
 /**
  * A stage over one element: it holds the words, and rises them in and out.
  * The element's own style carries the resting state between motions.
