@@ -162,3 +162,27 @@ describe("project_skills_admin visibility", () => {
     expect(await readProjectSkillsConfig(project.id)).toEqual({ version: 1, forceLoaded: [ref.name], hinted: [] });
   });
 });
+
+/**
+ * The schema is prompt-visible byte for byte, so it is where the cost of each
+ * mark has to be said. The numbers come from the tiered-skills-visibility cost
+ * model: a forced skill spends 200-2000 tokens of every prompt, a hint 15-30,
+ * and search nothing until an agent searches.
+ */
+describe("project_skills_admin visibility guidance", () => {
+  const visibility = tool.parameters.properties.visibility;
+
+  it("asks for care in the tool description", () => {
+    expect(tool.description).toContain("Visibility is prompt budget");
+    expect(tool.description).toContain("leave a new skill searchable unless the operator asked for more");
+  });
+
+  it("prices every tier in the argument description", () => {
+    expect(visibility.description).toContain("search costs nothing until an agent searches");
+    expect(visibility.description).toContain("15-30 tokens of every prompt");
+    expect(visibility.description).toContain("ten hinted skills is the project ceiling");
+    expect(visibility.description).toContain("200-2000 tokens each turn");
+    expect(visibility.description).toContain("needs the operator's confirmation");
+    expect(visibility.description).toContain("operator_ask");
+  });
+});

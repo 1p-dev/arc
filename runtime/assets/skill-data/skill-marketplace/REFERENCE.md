@@ -123,7 +123,7 @@ The download is step zero, not the goal. Steps 2 to 4 are where a hub result bec
      --dest "<workspace>/skills/{skill-name}" --dry-run
    ```
    Review the dry-run output, then run without `--dry-run`.
-4. **Install/refresh:** For project scope, call `project_skills_admin` with the complete staged bundle and chosen visibility. For workspace/shared scope, call `skills_refresh` after the helper completes.
+4. **Install/refresh:** For project scope, call `project_skills_admin` with the complete staged bundle. A newly installed skill stays searchable unless the operator asked for a hint. For workspace/shared scope, call `skills_refresh` after the helper completes.
 
 ### Install mechanics — ClawHub (direct-hosted)
 

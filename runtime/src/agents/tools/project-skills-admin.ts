@@ -90,7 +90,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
     name: "project_skills_admin",
     label: "Manage Project Skills",
     description:
-      "Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. Omit project to use the current chat project. Project skill names cannot shadow protected nano-* skills.",
+      "Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. Omit project to use the current chat project. Project skill names cannot shadow protected nano-* skills. Visibility is prompt budget rather than preference: leave a new skill searchable unless the operator asked for more.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -120,7 +120,7 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
           type: "string",
           enum: ["force", "hint", "search", "routed"],
           description:
-            "Required for set_visibility. Optional on create and update, where it is applied as part of the write; omit it to keep the default (search for skills, routed for skill-data) on create and the current mark on update. Routed belongs to skill-data and to nothing else.",
+            "Required for set_visibility. Optional on create and update, where it is applied as part of the write; omit it to keep the default (search for skills, routed for skill-data) on create and the current mark on update. Routed belongs to skill-data and to nothing else. Spend it with care: search costs nothing until an agent searches and suits nearly every skill; hint spends roughly 15-30 tokens of every prompt on this project, so it is for the few skills an agent must know about without searching, and ten hinted skills is the project ceiling; force injects the whole SKILL.md into every call, roughly 200-2000 tokens each turn, so it needs the operator's confirmation -- ask with operator_ask and have the operator set Always loaded in project settings.",
         },
         destination_project: { type: "string" },
         destination_skill: { type: "string" },

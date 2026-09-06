@@ -15,4 +15,10 @@ describe("projects skill", () => {
     expect(skill).toContain("A reference alone does not prove ownership");
     expect(skill).toContain("does not discover or cascade related work automatically");
   });
+
+  it("prices the visibility marks so no agent spends the prompt by accident", () => {
+    expect(skill).toContain("Visibility is prompt budget");
+    expect(skill).toContain("15-30 tokens of every prompt");
+    expect(skill).toContain("only the operator can set it");
+  });
 });
