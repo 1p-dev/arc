@@ -3,6 +3,7 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../../config/paths.js";
 import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
+import { runSqliteWrite } from "../../easy-db/write-slot.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { canonicalModelKey } from "../model-key.js";
@@ -67,6 +68,51 @@ export function closeRoutingStore(): void {
     // already closed
   }
   state = null;
+}
+
+/**
+ * The connection's `busy_timeout`, and so the default budget an asynchronous
+ * writer waits before giving up. It is the floor for every synchronous writer
+ * that cannot reach `runRoutingDbWrite`, and it is a blocking wait: SQLite
+ * spins it on the event-loop thread.
+ */
+export const ROUTING_DB_BUSY_TIMEOUT_MS = 5_000;
+
+/**
+ * Run a write against `routing.db` without parking the event loop on a
+ * competing writer's lock.
+ *
+ * `routing.db` is the store this lane could prove cross-process contention on
+ * rather than assume it: traced with a `node:sqlite` interposer, a plain
+ * `easy models list` opens this file read-write and executes
+ * `INSERT INTO routing_settings`. The comment at `open()` already said so --
+ * "a CLI command against a running runtime" -- and it is why the pragma was
+ * put there in the first place (#563). The pragma answered the wrong half of
+ * the problem: it stopped the CLI's lock turning into a `SQLITE_BUSY`, and
+ * paid for it with up to five seconds of stopped event loop on the gateway
+ * side of the same contention.
+ *
+ * `run` is retried after a busy failure, so it must take the write lock as its
+ * first act (`BEGIN IMMEDIATE`, or a single statement) and must not have
+ * written anything by the time it can fail busy. A DEFERRED `BEGIN` -- which
+ * `writeRoutingTable` uses -- does NOT qualify, for the reason the 0.3.194
+ * lane gave when it left `dbDeleteKeys` on the pragma.
+ *
+ * Returns null when the store is unavailable, matching `open()`'s fail-open
+ * contract: routing degrades to the platform default chain rather than
+ * crash-looping the runtime.
+ */
+export function runRoutingDbWrite<T>(run: (db: DatabaseSync) => T, opts?: { budgetMs?: number }): Promise<T | null> {
+  const s = open();
+  if (!s) {
+    return Promise.resolve(null);
+  }
+  return runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    budgetMs: opts?.budgetMs,
+    run: () => run(s.db),
+  });
 }
 
 function routingDbPath(): string {
@@ -220,7 +266,7 @@ function open(): StoreState | null {
     // statements that follow it, and the WAL pragma is itself a write on a
     // database that is not already in WAL. 5000 matches the value the sessions,
     // usage and easy-db stores already use.
-    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
     db.exec("PRAGMA journal_mode = WAL;");
     migrate(db);
     state = { db, revision: 1, statements: new Map() };
@@ -306,6 +352,90 @@ export function maintainRoutingStore(params?: { liveSessionKeys?: ReadonlySet<st
     // Cleared flags change what the compiler skips; nudge live UI surfaces
     // (Ignored pills, the shrink banner) to refetch. Log-only before the
     // runtime wires the event sink, so the boot-time pass is harmless.
+    emitRouteEvent({ type: "route.table_updated" });
+  }
+  return { expiredActivations, sweptSessionRows, agedUnavailable };
+}
+
+/**
+ * The same maintenance pass, waiting out a competing writer on the event
+ * loop's terms rather than inside SQLite's blocking `busy_timeout`.
+ *
+ * This is the pass that runs on a `setInterval` for the life of the process
+ * (`gateway/server-maintenance.ts`), and it ends in
+ * `PRAGMA wal_checkpoint(TRUNCATE)` -- a checkpoint that wants the file to
+ * itself. On the pragma that is the worst single blocker in this store: a
+ * timer callback that can stop the whole runtime for five seconds because a
+ * CLI invocation happened to be writing `routing_settings` at that moment.
+ * Nothing waits on this pass, so there is no reason for the loop to.
+ *
+ * Each step is its own slot call rather than one wrapper around the lot,
+ * because `runSqliteWrite` retries `run` in full: the deletes are idempotent
+ * by predicate and safe to repeat, but re-running the sweep's read-then-delete
+ * loop or the event decision after a partial pass is not the same operation.
+ * Split this way every retry is a retry of one idempotent statement.
+ */
+export async function maintainRoutingStoreAsync(params?: { liveSessionKeys?: ReadonlySet<string> }): Promise<{
+  expiredActivations: number;
+  sweptSessionRows: number;
+  agedUnavailable: number;
+}> {
+  const s = open();
+  if (!s) {
+    return { expiredActivations: 0, sweptSessionRows: 0, agedUnavailable: 0 };
+  }
+  const now = Date.now();
+  let mutated = false;
+
+  const expired = await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => stmt(s, `DELETE FROM routing_activations WHERE expires_at <= ?`).run(now),
+  });
+  const expiredActivations = Number(expired.changes ?? 0);
+  mutated ||= expiredActivations > 0;
+
+  let sweptSessionRows = 0;
+  if (params?.liveSessionKeys) {
+    const liveSessionKeys = params.liveSessionKeys;
+    sweptSessionRows = await runSqliteWrite({
+      db: s.db,
+      busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+      run: () => sweepSessionRoutingRowsInternal(s, liveSessionKeys),
+    });
+    mutated ||= sweptSessionRows > 0;
+  }
+
+  const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
+  const aged = await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () =>
+      stmt(s, `DELETE FROM routing_unavailable WHERE reason = 'model_not_found' AND created_at <= ?`).run(monthAgo),
+  });
+  const agedUnavailable = Number(aged.changes ?? 0);
+  mutated ||= agedUnavailable > 0;
+
+  try {
+    // The checkpoint is the reason this twin exists. Its own failure stays as
+    // harmless as it was -- the next pass retries -- but now the waiting for
+    // it happens in JavaScript.
+    await runSqliteWrite({
+      db: s.db,
+      busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+      run: () => {
+        s.db.exec("PRAGMA optimize;");
+        s.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      },
+    });
+  } catch {
+    // checkpoint contention is harmless; the next pass retries
+  }
+
+  if (mutated) {
+    bump(s);
+  }
+  if (agedUnavailable > 0) {
     emitRouteEvent({ type: "route.table_updated" });
   }
   return { expiredActivations, sweptSessionRows, agedUnavailable };
@@ -525,6 +655,45 @@ export function setSessionRoute(sessionKey: string, use: RoutingListRef | null):
       .run(sessionKey, JSON.stringify(use), Date.now());
   }
   bump(s);
+}
+
+/**
+ * The same per-chat route, waiting out a competing writer off the loop.
+ *
+ * `routing.session.set` is an ordinary RPC on an `async` handler, so there is
+ * no reason for it to spend the contention inside the C call. One statement
+ * either way, so the retry contract holds by construction.
+ */
+export function setSessionRouteAsync(sessionKey: string, use: RoutingListRef | null): Promise<void> {
+  return runRoutingDbWrite((db) => {
+    if (use === null) {
+      db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
+    } else {
+      db.prepare(
+        `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
+      ).run(sessionKey, JSON.stringify(use), Date.now());
+    }
+    bumpCurrent();
+  }).then(() => undefined);
+}
+
+/**
+ * The same cleanup, off the loop. Two deletes by predicate, each idempotent,
+ * so a retried attempt is the same operation. Runs on session delete and on
+ * session reset, both `async`.
+ */
+export async function deleteSessionRoutingRowsAsync(sessionKey: string): Promise<void> {
+  await runRoutingDbWrite((db) => db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey));
+  await runRoutingDbWrite((db) => db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey));
+  bumpCurrent();
+}
+
+/** Bump the revision of the live store, if there is one. */
+function bumpCurrent(): void {
+  if (state) {
+    bump(state);
+  }
 }
 
 /** Remove all rows for a deleted/reset chat. Wired into session deletion. */

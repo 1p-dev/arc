@@ -1,0 +1,174 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  holdWriteLockFromAnotherProcess,
+  reportMeasurement,
+  startLoopLagProbe,
+  type WriteLockHolder,
+} from "../../easy-db/contended-write.test-helpers.js";
+import {
+  closeRoutingStore,
+  deleteSessionRoutingRowsAsync,
+  maintainRoutingStore,
+  maintainRoutingStoreAsync,
+  getSessionRoute,
+  setRoutingDbPathForTests,
+  setSessionRoute,
+  setSessionRouteAsync,
+} from "./store.js";
+
+/**
+ * `routing.db` is the store this lane could PROVE cross-process contention on
+ * rather than infer it.
+ *
+ * Traced with a `node:sqlite` interposer loaded into the CLI with `--require`,
+ * a plain `easy models list` opens `<state>/routing.db` read-write and runs
+ * `INSERT INTO routing_settings`. So the competing writer here is not a
+ * hypothetical: it is the command an operator or an agent runs, against a
+ * running gateway, on the same file. The store's own comment at `open()` said
+ * as much when the pragma was added (#563) -- "a CLI command against a running
+ * runtime" -- and the pragma is what turns that moment into a stopped process.
+ *
+ * The lock is taken from a SEPARATE PROCESS because these writes are
+ * synchronous: a second connection in this process could never release its
+ * lock while the thread sat inside the wait.
+ */
+
+const HOLD_MS = 1_500;
+const BLOCK_CEILING_MS = 400;
+
+describe("routing.db writes under cross-process contention", () => {
+  let root: string;
+  let dbFile: string;
+  let holder: WriteLockHolder | null = null;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "routing-contended-"));
+    dbFile = path.join(root, "routing.db");
+    setRoutingDbPathForTests(dbFile);
+    // Open and migrate before the holder exists: the first open is itself a
+    // series of writes, and this measures the steady-state statement.
+    setSessionRoute("agent:main:warmup", { list: "fast" });
+  });
+
+  afterEach(() => {
+    holder?.stop();
+    holder = null;
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  });
+
+  it("CONTROL: the synchronous per-chat route write stops the loop", { timeout: 60_000 }, async () => {
+    // The instrument, proved able to fail. This is what
+    // `routing.session.set` did on every call before this lane.
+    holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
+    const probe = startLoopLagProbe();
+    const started = Date.now();
+    let threw: unknown;
+    try {
+      setSessionRoute("agent:main:control", { list: "fast" });
+    } catch (error) {
+      threw = error;
+    }
+    const spent = Date.now() - started;
+    await probe.settle();
+
+    reportMeasurement("setSessionRoute CONTROL", {
+      spent,
+      worstBlock: probe.worst(),
+      ticks: probe.ticks(),
+      threw: threw ? "yes" : "no",
+    });
+
+    expect(spent).toBeGreaterThan(HOLD_MS / 2);
+    expect(probe.worst()).toBeGreaterThan(HOLD_MS / 2);
+    expect(probe.ticks()).toBeLessThan(10);
+  });
+
+  it("setSessionRouteAsync waits it out without stopping the loop", { timeout: 60_000 }, async () => {
+    holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
+    const probe = startLoopLagProbe();
+    const started = Date.now();
+    await setSessionRouteAsync("agent:main:contended", { list: "fast" });
+    const spent = Date.now() - started;
+    await probe.settle();
+
+    reportMeasurement("setSessionRouteAsync", { spent, worstBlock: probe.worst(), ticks: probe.ticks() });
+
+    // The route still lands: the tolerance for contention is unchanged.
+    expect(getSessionRoute("agent:main:contended")).toBeTruthy();
+    expect(spent).toBeGreaterThan(HOLD_MS / 2);
+    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(probe.ticks()).toBeGreaterThan(10);
+  });
+
+  it("deleteSessionRoutingRowsAsync waits it out without stopping the loop", { timeout: 60_000 }, async () => {
+    setSessionRoute("agent:main:doomed", { list: "fast" });
+    holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
+    const probe = startLoopLagProbe();
+    await deleteSessionRoutingRowsAsync("agent:main:doomed");
+    await probe.settle();
+
+    reportMeasurement("deleteSessionRoutingRowsAsync", { worstBlock: probe.worst(), ticks: probe.ticks() });
+
+    expect(getSessionRoute("agent:main:doomed")).toBeUndefined();
+    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(probe.ticks()).toBeGreaterThan(10);
+  });
+
+  it("CONTROL: the maintenance pass on the pragma stops the loop on its checkpoint", { timeout: 60_000 }, async () => {
+    // `maintainRoutingStore` ends in `PRAGMA wal_checkpoint(TRUNCATE)`, which
+    // wants the file to itself. On a `setInterval` that is the worst single
+    // blocker in this store: a timer callback nothing is waiting for, able to
+    // stop the runtime for the whole of the pragma's tolerance.
+    holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
+    const probe = startLoopLagProbe();
+    const started = Date.now();
+    maintainRoutingStore();
+    const spent = Date.now() - started;
+    await probe.settle();
+
+    reportMeasurement("maintainRoutingStore CONTROL", {
+      spent,
+      worstBlock: probe.worst(),
+      ticks: probe.ticks(),
+    });
+
+    expect(probe.worst()).toBeGreaterThan(HOLD_MS / 2);
+    expect(probe.ticks()).toBeLessThan(10);
+  });
+
+  it("maintainRoutingStoreAsync keeps the loop alive through the same pass", { timeout: 60_000 }, async () => {
+    holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
+    const probe = startLoopLagProbe();
+    const result = await maintainRoutingStoreAsync();
+    await probe.settle();
+
+    reportMeasurement("maintainRoutingStoreAsync", { worstBlock: probe.worst(), ticks: probe.ticks() });
+
+    // The pass still reports its counts: the shape of the answer is unchanged.
+    expect(result).toEqual({
+      expiredActivations: expect.any(Number),
+      sweptSessionRows: expect.any(Number),
+      agedUnavailable: expect.any(Number),
+    });
+    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(probe.ticks()).toBeGreaterThan(10);
+  });
+
+  it("uncontended writes are unchanged", { timeout: 30_000 }, async () => {
+    const probe = startLoopLagProbe();
+    await setSessionRouteAsync("agent:main:quiet", { list: "fast" });
+    await maintainRoutingStoreAsync();
+    await probe.settle();
+    expect(getSessionRoute("agent:main:quiet")).toBeTruthy();
+    expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
+  });
+});
