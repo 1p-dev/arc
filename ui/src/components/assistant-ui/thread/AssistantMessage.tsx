@@ -557,6 +557,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // line beside it, centred on it: no name, no empty body. The name and the
   // full layout come with the content (operator, 2026-09-06). The line keeps
   // its sequence across the move: it re-attaches by the chat's key.
+  // As the first content lands the line moves house, from beside the avatar
+  // to the footer, and goes at once rather than blurring away under the new
+  // text (operator, 2026-09-06: "instant vanish" over that).
   const starting = isRunning && visibleSegments.length === 0 && !showArtifactIndicator;
   if (starting) {
     return (

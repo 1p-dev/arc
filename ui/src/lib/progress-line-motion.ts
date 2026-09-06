@@ -736,13 +736,6 @@ const sequences = new Map<string, ProgressLineController>();
  * otherwise started. A line that remounts (its card replaced under it) gets
  * the running sequence back rather than a new one starting over it.
  */
-/** Whether a sequence is running for the chat: a line mounting into it
- *  while inactive is a line that must blur away rather than vanish. */
-export function hasSequence(key: string): boolean {
-  const controller = sequences.get(key);
-  return Boolean(controller && !controller.isStopped);
-}
-
 export function acquireSequence(
   key: string,
   stage: ProgressStage,

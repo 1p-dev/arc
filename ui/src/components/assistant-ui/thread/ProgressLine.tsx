@@ -21,7 +21,6 @@ import {
   PROGRESS_DISSOLVE_MS,
   acquireSequence,
   createDomStage,
-  hasSequence,
   progressMotionStyle,
   releaseSequence,
   restartSequence,
@@ -64,13 +63,7 @@ export function ProgressLine({
   hidden?: boolean;
   className?: string;
 }) {
-  // A line that mounts inactive over a running sequence is the line moving
-  // house as the first content lands (the starting layout giving way to the
-  // full one): it takes the words over and blurs away, rather than vanishing
-  // (operator, 2026-09-06: "when the text comes in it just vanishes").
-  const [phase, setPhase] = useState<"live" | "dissolving" | "gone">(() =>
-    active ? "live" : hasSequence(sequenceKey) ? "dissolving" : "gone",
-  );
+  const [phase, setPhase] = useState<"live" | "dissolving" | "gone">(active ? "live" : "gone");
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   // The blur-in plays for a new sequence: a line that took over a running
@@ -128,10 +121,13 @@ export function ProgressLine({
         // small v), in the text's own colour but lighter, a little way off
         // the last letter (operator, 2026-09-06).
         const mark = document.createElement("span");
-        mark.className = `${MARK_CLASS} relative -top-px ml-2.5 inline-block align-middle text-foreground/15`;
+        // A zero-height box on the baseline, the chevron hung above it: the
+        // mark then adds nothing to the line box, which had lifted the words
+        // a pixel off the spinner (operator, 2026-09-06).
+        mark.className = `${MARK_CLASS} relative ml-2.5 inline-block h-0 align-baseline leading-none text-foreground/15`;
         mark.setAttribute("aria-hidden", "true");
         mark.innerHTML =
-          '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="m6 9 6 6 6-6"/></svg>';
+          '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;position:relative;top:-11px"><path d="m6 9 6 6 6-6"/></svg>';
         el.append(mark);
       }
       el.dataset.entryId = entry?.id ?? "";
