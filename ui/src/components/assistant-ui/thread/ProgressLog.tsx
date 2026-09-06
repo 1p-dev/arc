@@ -25,6 +25,7 @@ import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { parseToolsLoadResult } from "@/lib/tools-loaded";
 import type { ProgressEntry, ProgressToolRef } from "@/lib/progress-entries";
 import { cn } from "@/lib/utils";
+import { PROGRESS_HINT_CONSOLE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
 import { CONSOLE_BG, CONSOLE_HEADER_BG } from "./console-theme";
 import { AnimatedCollapse, CopyablePre } from "./disclosure";
 import { maskSecrets } from "./utils";
@@ -65,6 +66,22 @@ export function ProgressLogToggle({
 }
 
 const ROW = "flex items-start gap-2 py-0.5 leading-relaxed";
+
+/** A step's words: the verb, then the thing it names in its kind's colour. */
+function EntryLabel({ entry, className }: { entry: ProgressEntry; className?: string }) {
+  const parts = splitProgressLabel(entry.label, entry.verb, entry.hint);
+  if (!parts) return <span className={className}>{entry.label}</span>;
+  return (
+    <span className={className}>
+      {parts.verb}
+      <span className="text-gray-500">{PROGRESS_HINT_SEPARATOR}</span>
+      <span className={PROGRESS_HINT_CONSOLE_CLASS[parts.hint.kind]} data-hint={parts.hint.kind}>
+        {parts.hint.text}
+      </span>
+      {parts.suffix}
+    </span>
+  );
+}
 const ROW_ICON = "mt-[3px] h-3 w-3 shrink-0";
 
 function StatusMark({ status }: { status: ProgressEntry["status"] }) {
@@ -87,7 +104,7 @@ function NoteRow({ entry }: { entry: ProgressEntry }) {
   return (
     <div className={cn(ROW, "text-gray-100")}>
       <Sparkles className={cn(ROW_ICON, "text-cyan-300")} aria-hidden="true" />
-      <span className="min-w-0 break-words">{entry.label}</span>
+      <EntryLabel entry={entry} className="min-w-0 break-words" />
     </div>
   );
 }
@@ -115,7 +132,7 @@ function ConsoleRow({ entry }: { entry: ProgressEntry }) {
   return (
     <div className={cn(ROW, "text-gray-300")}>
       <Terminal className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
-      <span className="min-w-0 truncate">{entry.label}</span>
+      <EntryLabel entry={entry} className="min-w-0 truncate" />
       <StatusMark status={entry.status} />
       <span className="text-[11px] text-gray-500">shown above</span>
     </div>
@@ -220,7 +237,7 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
         )}
       >
         <Wrench className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
-        <span className="min-w-0 truncate">{entry.label}</span>
+        <EntryLabel entry={entry} className="min-w-0 truncate" />
         {openable && (
           // Right beside the words it opens, not at the row's far end.
           <ChevronDown

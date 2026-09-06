@@ -301,7 +301,9 @@ describe("internal runtime message widgets", () => {
     render(<ProgressLog entries={entries} open id="log-tools-load" />);
     // The call expands into "Loading tool" (from its args) and "Loaded tool"
     // (from its result); the last of them carries the call's detail.
-    expect(screen.getByText("Loading tool · Link session to task")).toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loading tool · Link session to task"),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Loaded tool · Link session to task/ }));
 
     expect(screen.getByText("Tools loaded")).toBeInTheDocument();

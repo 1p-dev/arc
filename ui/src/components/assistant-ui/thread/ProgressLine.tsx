@@ -15,6 +15,7 @@ import { chatDebug } from "@/lib/chat-debug";
 import { cn } from "@/lib/utils";
 import type { ProgressEntry } from "@/lib/progress-entries";
 import { progressLineWording } from "@/lib/progress-line-wording";
+import { PROGRESS_HINT_LINE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
 import {
   PROGRESS_DISSOLVE_MS,
   acquireSequence,
@@ -94,8 +95,21 @@ export function ProgressLine({
     const el = wordsRef.current;
     if (!mounted || !el) return;
     const stage = createDomStage(el, (entry) => {
-      // The line's wording for the step; the log keeps the real name.
-      writeLetters(el, progressLineWording(entry?.label ?? ""));
+      // The line's wording for the step; the log keeps the real name. The
+      // thing the step names wears its kind's colour.
+      const parts = entry ? splitProgressLabel(entry.label, entry.verb, entry.hint) : null;
+      if (parts) {
+        const hintText = progressLineWording(parts.hint.text);
+        const head = `${parts.verb}${PROGRESS_HINT_SEPARATOR}`;
+        writeLetters(el, `${head}${hintText}${progressLineWording(parts.suffix)}`, {
+          start: head.length,
+          end: head.length + hintText.length,
+          kind: parts.hint.kind,
+          className: PROGRESS_HINT_LINE_CLASS[parts.hint.kind],
+        });
+      } else {
+        writeLetters(el, progressLineWording(entry?.label ?? ""));
+      }
       el.dataset.entryId = entry?.id ?? "";
       el.dataset.kind = entry?.kind ?? "";
       setShown(entry);

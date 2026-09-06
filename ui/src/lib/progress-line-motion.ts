@@ -53,6 +53,17 @@ export const PROGRESS_MOTION = {
   ripplePauseMs: 2000,
   /** How far a letter dips. */
   rippleDipOpacity: 0.35,
+  /**
+   * A thinking line that has held this long sweeps to another phrasing in
+   * place, letter by letter left to right: a little motion, not a new step
+   * (operator, 2026-09-06: "maybe every 7s - and this is just for thinking
+   * lines"). Each letter takes sweepLetterMs, the next starting sweepStaggerMs
+   * after it, the new letter following its old one by a third of the time.
+   */
+  thinkingRefreshMs: 7000,
+  sweepLetterMs: 240,
+  sweepStaggerMs: 28,
+  sweepTravelPx: 6,
   /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
   speed: 1,
 } as const;
@@ -68,6 +79,22 @@ export const THINKING_PHRASES = [
   "Working it out",
   "Considering the next step",
   "Mulling it over",
+  // The fifteen added with the 7 s sweep (2026-09-06), for the operator to prune.
+  "Weighing it up",
+  "Thinking it through",
+  "Turning it over",
+  "Piecing it together",
+  "Gathering my thoughts",
+  "Working on it",
+  "Taking stock",
+  "Lining things up",
+  "Reasoning it out",
+  "Following the thread",
+  "Checking the details",
+  "Looking closer",
+  "Sorting it out",
+  "Puzzling it out",
+  "Chewing it over",
 ] as const;
 
 /** Marks the words while the ripple runs (the stage animates the letters). */
@@ -79,16 +106,28 @@ const LETTER_CLASS = "progress-line__letter";
  * its index for the ripple's stagger. Spaces stay plain text so the line
  * wraps and truncates as text does.
  */
-export function writeLetters(el: HTMLElement, label: string): void {
+/** A span of the label's characters that names a thing, and its colour classes. */
+export type LetterHint = { start: number; end: number; kind: string; className: string };
+
+/**
+ * Write a label as one span per letter (the ripple and the sweep move them
+ * one by one). The letters inside `hint` wear the hint's classes and carry
+ * its kind, so the thing a step names reads in its colour.
+ */
+export function writeLetters(el: HTMLElement, label: string, hint?: LetterHint): void {
   el.replaceChildren();
   let index = 0;
+  let position = 0;
   for (const char of label) {
+    const inHint = Boolean(hint && position >= hint.start && position < hint.end);
+    position += 1;
     if (char === " ") {
       el.append(" ");
       continue;
     }
     const letter = document.createElement("span");
-    letter.className = LETTER_CLASS;
+    letter.className = inHint && hint ? `${LETTER_CLASS} ${hint.className}` : LETTER_CLASS;
+    if (inHint && hint) letter.dataset.hint = hint.kind;
     letter.style.setProperty("--i", String(index));
     letter.textContent = char;
     el.append(letter);
@@ -158,6 +197,12 @@ export interface ProgressStage {
   enter(): Promise<void>;
   /** The words rise away. */
   exit(): Promise<void>;
+  /**
+   * The words on show change in place, letter by letter left to right: the
+   * old letters rise away as the new ones rise in behind them. A thinking
+   * line that has held a while moves this way to another phrasing.
+   */
+  sweep?(entry: ProgressEntry): Promise<void>;
 }
 
 type State = "empty" | "entering" | "resting" | "exiting";
@@ -188,6 +233,8 @@ export class ProgressLineController {
   private restedAt = 0;
   private latest: readonly ProgressEntry[] = [];
   private holdTimer: unknown = null;
+  /** The thinking line's sweep to another phrasing, due after its rest. */
+  private refreshTimer: unknown = null;
   private stopped = false;
   private stage: ProgressStage;
   private readonly holdFor: (entry: ProgressEntry, queued: number) => number;
@@ -251,6 +298,7 @@ export class ProgressLineController {
     if (!this.stopped) trace("stop", `state=${this.state} current=${idOf(this.current)}`);
     this.stopped = true;
     this.clearHold();
+    this.clearRefresh();
   }
 
   /** The words a step shows: the thinking tail wears the phrase in use. */
@@ -276,6 +324,39 @@ export class ProgressLineController {
       this.unschedule(this.holdTimer);
       this.holdTimer = null;
     }
+  }
+
+  private clearRefresh(): void {
+    if (this.refreshTimer !== null) {
+      this.unschedule(this.refreshTimer);
+      this.refreshTimer = null;
+    }
+  }
+
+  /**
+   * While the thinking line rests, every thinkingRefreshMs it sweeps to
+   * another phrasing in place: motion for the eye, never a new step. Any
+   * other line, and any exit, ends it.
+   */
+  private armThinkingRefresh(): void {
+    this.clearRefresh();
+    if (!this.current || this.current.id !== PROGRESS_THINKING_ID) return;
+    this.refreshTimer = this.schedule(() => {
+      this.refreshTimer = null;
+      void this.sweepThinking();
+    }, scaled(PROGRESS_MOTION.thinkingRefreshMs));
+  }
+
+  private async sweepThinking(): Promise<void> {
+    if (this.stopped || this.state !== "resting" || !this.current || this.current.id !== PROGRESS_THINKING_ID) return;
+    this.nextThinkingPhrase();
+    const shown = this.present({ ...this.current, label: "Thinking" });
+    this.current = shown;
+    trace("sweep", `${shown.id} -> "${shown.label}"`);
+    if (this.stage.sweep) await this.stage.sweep(shown);
+    else this.stage.setEntry(shown);
+    if (this.stopped || this.state !== "resting") return;
+    this.armThinkingRefresh();
   }
 
   private evaluate(): void {
@@ -329,6 +410,7 @@ export class ProgressLineController {
   private async swap(): Promise<void> {
     this.state = "exiting";
     this.clearHold();
+    this.clearRefresh();
     await this.stage.exit();
     if (this.stopped) {
       trace("exit-done", "stopped meanwhile; nothing arrives");
@@ -381,6 +463,7 @@ export class ProgressLineController {
     this.state = "resting";
     this.restedAt = this.now();
     trace("rest", `${entry.id} holds ${this.holdFor(entry, this.queued())}ms (queued=${this.queued()})`);
+    this.armThinkingRefresh();
     this.evaluate();
   }
 
@@ -539,6 +622,54 @@ export function createDomStage(
       return Promise.all([move, fade]).then(() => {
         // Gone, until the next words arrive.
         el.style.opacity = "0";
+      });
+    },
+    sweep(entry) {
+      // The old letters stay in place, in a copy laid over the words, and
+      // rise away one by one from the left while the new letters rise in
+      // behind them a beat later. The copy is placed by the offsets the
+      // words already have, so it lands exactly over them.
+      shownLabel = entry.label;
+      stopRipple();
+      const parent = el.parentElement;
+      const old = el.cloneNode(true) as HTMLElement;
+      old.setAttribute("aria-hidden", "true");
+      old.style.position = "absolute";
+      old.style.left = `${el.offsetLeft}px`;
+      old.style.top = `${el.offsetTop}px`;
+      old.style.width = `${el.offsetWidth}px`;
+      old.style.pointerEvents = "none";
+      parent?.append(old);
+      write(entry);
+      const { sweepLetterMs, sweepStaggerMs, sweepTravelPx } = PROGRESS_MOTION;
+      const leaving = Array.from(old.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+      const arriving = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+      const outs = leaving.map((letter, index) =>
+        play(
+          letter,
+          [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: `translateY(${-sweepTravelPx}px)` }],
+          { duration: scaled(sweepLetterMs), delay: scaled(index * sweepStaggerMs), easing: "ease-in" },
+        ),
+      );
+      const ins = arriving.map((letter, index) =>
+        play(
+          letter,
+          [{ opacity: 0, transform: `translateY(${sweepTravelPx}px)` }, { opacity: 1, transform: "translateY(0)" }],
+          {
+            duration: scaled(sweepLetterMs),
+            delay: scaled(index * sweepStaggerMs + sweepLetterMs / 3),
+            easing: "ease-out",
+          },
+        ),
+      );
+      return Promise.all([...outs, ...ins]).then(() => {
+        old.remove();
+        // The letters keep nothing of the sweep: the ripple owns their opacity.
+        for (const letter of arriving) {
+          letter.style.removeProperty("opacity");
+          letter.style.removeProperty("transform");
+        }
+        if (atRest) armRipple();
       });
     },
     cancel() {

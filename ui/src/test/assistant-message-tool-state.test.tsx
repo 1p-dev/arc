@@ -762,3 +762,45 @@ describe("the avatar when the thread has no room outside the column", () => {
     expect(header?.querySelector("img")).not.toBeNull();
   });
 });
+
+describe("the colour of the thing a step names", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("colours the file on the line by kind and the same words in the log", () => {
+    testState.message = {
+      id: "assistant-coloured-hint",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "workspace_read_file",
+          args: { path: "docs/notes.md" },
+        },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(currentProgressLabel()).toBe("Reading file · notes.md");
+    const line = screen.getByTestId("progress-line");
+    const hintLetters = line.querySelectorAll('.progress-line__letter[data-hint="file"]');
+    expect(Array.from(hintLetters).map((letter) => letter.textContent).join("")).toBe("notes.md");
+    expect(line.querySelector('.progress-line__letter:not([data-hint])')?.textContent).toBe("R");
+    act(() => {
+      screen.getByRole("button", { name: "Show what happened" }).click();
+    });
+    const log = screen.getByRole("region", { name: "What happened" });
+    expect(log.querySelector('[data-hint="file"]')).toHaveTextContent("notes.md");
+  });
+});

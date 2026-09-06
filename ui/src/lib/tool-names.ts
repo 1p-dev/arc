@@ -2,6 +2,8 @@
 // progress log and the tool detail panels all read from here so a tool is
 // called the same thing everywhere it appears.
 
+import type { ProgressHintKind } from "./progress-hints";
+
 /** Map raw runtime tool names to human-friendly labels. */
 export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   // Easy core -- filesystem
@@ -272,21 +274,76 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
  */
 export const TOOL_LIST_EXPANSIONS: Record<
   string,
-  { keys: string[]; label: string; item: (raw: string) => string }
+  { keys: string[]; label: string; kind: ProgressHintKind; item: (raw: string) => string }
 > = {
   skills_load: {
     keys: ["names", "skills", "name", "skill"],
     label: "Using skill",
+    kind: "skill",
     item: humaniseName,
   },
   tools_load: {
     keys: ["tools", "toolsets", "names"],
     label: "Loading tool",
+    kind: "tool",
     // The display name as written ("Search the web"), never Title Cased;
     // an unknown tool reads as words with the oc_ plumbing prefix dropped.
     item: (raw) => TOOL_DISPLAY_NAMES[raw] ?? humaniseName(raw.replace(/^oc_/, "")),
   },
 };
+
+/**
+ * The kind of thing each tool names beside its verb, which decides both the
+ * argument the hint is read from and the colour it wears. A tool not listed
+ * names nothing on the line.
+ */
+const TOOL_HINT_KINDS: Record<string, ProgressHintKind> = {
+  read: "file",
+  write: "file",
+  edit: "file",
+  apply_patch: "file",
+  read_file: "file",
+  summarise_file: "file",
+  serve_file: "file",
+  workspace_read_file: "file",
+  workspace_write_file: "file",
+  workspace_edit_file: "file",
+  workspace_delete_file: "file",
+  workspace_preview: "file",
+  workspace_move_file: "file",
+  workspace_create_directory: "file",
+  workspace_delete_directory: "file",
+  exec: "command",
+  bash: "command",
+  oc_exec: "command",
+  cli_mirror: "command",
+  web_search: "query",
+  memory_search: "query",
+  context_search: "query",
+  workspace_search: "query",
+  skills_search: "query",
+  tools_search: "query",
+  search: "query",
+  search_query: "query",
+  sandbox_search: "query",
+  sandbox_memory_search: "query",
+  web_fetch: "url",
+  preview_url: "url",
+  browser: "url",
+  oc_browser: "url",
+  skills_load: "skill",
+  tools_load: "tool",
+  oc_sessions_spawn: "name",
+  sessions_spawn: "name",
+  task_spawn_worker: "name",
+  job_create: "name",
+  task_add: "name",
+};
+
+/** What kind of thing a tool names on the line, or null when it names nothing. */
+export function toolHintKind(toolName: string): ProgressHintKind | null {
+  return TOOL_HINT_KINDS[toolName] ?? null;
+}
 
 function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
