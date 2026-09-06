@@ -195,15 +195,21 @@ describe("resource notice subscribers", () => {
           subject.emit();
           writer.settle({ ok: true });
           await drainMicrotasks();
-          const params = writer.append.mock.calls[0]?.[0] as Record<string, unknown>;
+          const params = writer.append.mock.calls[0]?.[0] as {
+            sessionKey?: string;
+            type?: string;
+            rollupKey?: string;
+            text?: string;
+            idempotencyKey?: string;
+          };
           expect(params).toMatchObject({
             sessionKey: SESSION_KEY,
             type: "resource-pressure",
             rollupKey: subject.rollupKey,
           });
-          expect(String(params.text ?? "")).not.toBe("");
+          expect(params.text ?? "").not.toBe("");
           // Salted with the sample timestamp, never a per-boot counter.
-          expect(String(params.idempotencyKey ?? "")).toContain("1000");
+          expect(params.idempotencyKey ?? "").toContain("1000");
         } finally {
           unsub();
         }

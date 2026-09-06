@@ -130,7 +130,7 @@ async function deliverExecEvent(
   });
   const call = deliverSystemSessionInputMock.mock.calls[0]?.[0];
   expect(call, `${event} wrote no session entry`).toBeDefined();
-  return { text: String(call!.input.text), call };
+  return { text: String(call.input.text), call };
 }
 
 describe("node exec events never write the raw command (#682)", () => {

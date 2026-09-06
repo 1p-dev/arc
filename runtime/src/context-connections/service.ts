@@ -1254,7 +1254,7 @@ export function createContextConnectionsService(
           code: "source_unavailable",
           message:
             `Source ${sourceId} no longer exists on its Fold endpoint` +
-            `${source.availabilityReason ? ` (${source.availabilityReason})` : ""}` +
+            (source.availabilityReason ? ` (${source.availabilityReason})` : "") +
             `${source.availabilityCheckedAt ? `, since ${source.availabilityCheckedAt}` : ""}. ` +
             `Remove it with action remove_stale, or re-create the project in Fold.`,
           entityType: "source",

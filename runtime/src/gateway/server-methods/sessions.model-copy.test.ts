@@ -92,7 +92,7 @@ function seedCapture(file: string, body: unknown): string {
 
 describe("sessions.modelCopy.list", () => {
   it("refuses a session that does not exist", async () => {
-    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"]!, { key: MISSING_KEY });
+    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"], { key: MISSING_KEY });
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
@@ -102,7 +102,7 @@ describe("sessions.modelCopy.list", () => {
 
   it("answers for a session with the capture off: not capturing, nothing captured", async () => {
     mocks.entry = { sessionId: `${SESSION_ID}-off`, updatedAt: Date.now() };
-    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"]!, { key: KEY });
+    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"], { key: KEY });
     expect(respond).toHaveBeenCalledWith(
       true,
       expect.objectContaining({ ok: true, key: KEY, capturing: false, entries: [] }),
@@ -124,7 +124,7 @@ describe("sessions.modelCopy.list", () => {
       messageCount: 4,
       capturedAt: "2026-09-06T00:00:01.000Z",
     });
-    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"]!, { key: KEY });
+    const respond = await invoke(sessionsHandlers["sessions.modelCopy.list"], { key: KEY });
     expect(respond).toHaveBeenCalledTimes(1);
     const payload = respond.mock.calls[0][1] as {
       capturing: boolean;
@@ -151,7 +151,7 @@ describe("sessions.modelCopy.read", () => {
       messageCount: 1,
       messages: [{ index: 0, role: "user", text: "what the model was handed" }],
     });
-    const respond = await invoke(sessionsHandlers["sessions.modelCopy.read"]!, { key: KEY, file: "run-b-1.json" });
+    const respond = await invoke(sessionsHandlers["sessions.modelCopy.read"], { key: KEY, file: "run-b-1.json" });
     expect(respond).toHaveBeenCalledTimes(1);
     const payload = respond.mock.calls[0][1] as { file: string; capture: { messages: Array<{ text: string }> } };
     expect(payload.file).toBe("run-b-1.json");
@@ -161,7 +161,7 @@ describe("sessions.modelCopy.read", () => {
   it("refuses a file name that is a path, and one that is simply absent", async () => {
     mocks.entry = { sessionId: SESSION_ID, updatedAt: Date.now(), captureModelCopy: true };
     for (const file of ["../../../easy.json", "run-nope-1.json"]) {
-      const respond = await invoke(sessionsHandlers["sessions.modelCopy.read"]!, { key: KEY, file });
+      const respond = await invoke(sessionsHandlers["sessions.modelCopy.read"], { key: KEY, file });
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,

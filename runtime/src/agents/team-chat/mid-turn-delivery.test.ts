@@ -171,7 +171,7 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     // F8, inside one run: the teammate turn that started the run is attributed
     // on the request that delivered it AND on every request after it.
     expect(countMarkers(textOf([contexts[0]?.messages?.[0] as AgentMessage]))).toBe(1);
-    expect(countMarkers(textOf([delivered[0] as AgentMessage]))).toBe(1);
+    expect(countMarkers(textOf([delivered[0]]))).toBe(1);
 
     // The typed guidance still arrives beside it, and is not merged into it.
     const guidance = delivered.at(-1) as AgentMessage;

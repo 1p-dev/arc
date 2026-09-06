@@ -48,7 +48,7 @@ describe("provider discovery notices (shakedown F4)", () => {
         status: 401,
       });
       expect(append).toHaveBeenCalledTimes(1);
-      const entry = append.mock.calls[0]![0] as Record<string, unknown>;
+      const entry = append.mock.calls[0][0];
       expect(entry.sessionKey).toBe("agent:main:main");
       expect(entry.type).toBe("connection-status");
       expect(entry.severity).toBe("error");

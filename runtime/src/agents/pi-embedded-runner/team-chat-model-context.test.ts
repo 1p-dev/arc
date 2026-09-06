@@ -124,8 +124,7 @@ describe("team-chat model context", () => {
   // The mid-turn steer writes its own attribution into its content. Marking it
   // again gave the model the header twice.
   it("does not mark a mid-turn envelope that already carries the header", () => {
-    const midTurn =
-      '[Mid-turn message from agent "main" — it arrived while you were working]\n\n' + `${MARKER}\n\nStand down`;
+    const midTurn = `[Mid-turn message from agent "main" — it arrived while you were working]\n\n${MARKER}\n\nStand down`;
     const messages = [teammateTurn(midTurn)];
 
     const annotated = annotateIncomingTeamChatMessagesForModel(messages);

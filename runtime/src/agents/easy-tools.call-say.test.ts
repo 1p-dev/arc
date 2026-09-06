@@ -38,7 +38,10 @@ describe("call_say registration", () => {
 
   it("takes exactly text and end, so nothing about a call is addressable", () => {
     const tool = createEasyTools({ agentSessionKey: "agent:support:test" }).find((t) => t.name === "call_say");
-    const properties = (tool?.parameters as { properties: Record<string, unknown> }).properties;
+    if (!tool) {
+      throw new Error("call_say is not registered for a voice-capable agent");
+    }
+    const properties = (tool.parameters as { properties: Record<string, unknown> }).properties;
 
     expect(Object.keys(properties)).toEqual(["text", "end"]);
   });

@@ -72,7 +72,7 @@ export function describeResolverStderrLine(stderr: string): string | undefined {
   }
   const lines = stderr.split(/\r?\n/);
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const collapsed = lines[index].replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+    const collapsed = lines[index].replace(/\p{Cc}+/gu, " ").trim();
     if (!collapsed) {
       continue;
     }

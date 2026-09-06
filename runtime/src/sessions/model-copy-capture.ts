@@ -343,7 +343,7 @@ export function pruneModelCopyCaptures(dir: string, cap: number): void {
     // Oldest first. Several requests of one run land inside the same
     // millisecond, so the tiebreak reads the request number NUMERICALLY: a
     // plain string sort puts `-10` before `-9` and prunes the wrong capture.
-    .sort(compareCapturesOldestFirst);
+    .toSorted(compareCapturesOldestFirst);
   for (const entry of dated.slice(0, Math.max(0, dated.length - cap))) {
     try {
       fs.unlinkSync(path.join(dir, entry.name));

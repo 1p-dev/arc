@@ -12,7 +12,11 @@ import {
 import type { ConnectionService } from "./service.js";
 import type { ConnectionRuntime } from "./types.js";
 
-function runtime(): ConnectionRuntime {
+// `satisfies` rather than a `: ConnectionRuntime` annotation. The annotation
+// makes every member a METHOD, so reading one off the fixture to assert on the
+// spy is an unbound-method reference. The fixture is a bag of spies: let it be
+// typed as one, and still be checked against the interface.
+function runtime() {
   return {
     catalogue: vi.fn(async () => []),
     requirements: vi.fn(async () => ({})),
@@ -40,7 +44,7 @@ function runtime(): ConnectionRuntime {
       accessToken: "access-token", // secret-scan-ok: fixture
       accessTokenExpiresAt: Date.now() + 60_000,
     })),
-  };
+  } satisfies ConnectionRuntime;
 }
 
 function service(connectionRuntime: ConnectionRuntime): ConnectionService {

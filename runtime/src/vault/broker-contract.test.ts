@@ -60,7 +60,7 @@ function readGoStructs(): Map<string, GoStruct> {
         structs.set(opening[1], current);
         continue;
       }
-      if (current && /^\}/u.test(line)) {
+      if (current && line.startsWith("}")) {
         current = undefined;
         continue;
       }
@@ -283,7 +283,9 @@ describe("easy-vault broker registration over the socket", () => {
   const closers: Array<() => void> = [];
 
   afterEach(() => {
-    while (closers.length > 0) closers.pop()?.();
+    while (closers.length > 0) {
+      closers.pop()?.();
+    }
   });
 
   const MAGIC = Buffer.from("EVLT", "ascii");
@@ -309,7 +311,9 @@ describe("easy-vault broker registration over the socket", () => {
       while (buffered.byteLength >= HEADER_BYTES) {
         const length = buffered.readUInt32BE(16);
         const total = HEADER_BYTES + length;
-        if (buffered.byteLength < total) return;
+        if (buffered.byteLength < total) {
+          return;
+        }
         const kind = buffered[5] ?? 0;
         const streamId = buffered.readBigUInt64BE(8);
         const payload = Buffer.from(buffered.subarray(HEADER_BYTES, total));
