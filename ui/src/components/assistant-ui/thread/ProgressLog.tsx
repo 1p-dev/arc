@@ -358,8 +358,12 @@ export function ProgressLog({
             {live && tail && (
               // The run beyond its steps: "Thinking" before the first one,
               // "Writing" while the answer streams (operator, 2026-09-06).
-              <p className="py-1 italic text-muted-foreground" data-progress-tail={tail.id}>
-                {tail.label}
+              <p className={cn(ROW, "italic text-muted-foreground")} data-progress-tail={tail.id}>
+                <Loader2
+                  className={cn(ROW_ICON, "animate-spin motion-reduce:animate-none", tail.status === "failed" ? "text-destructive" : "text-muted-foreground/70")}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">{tail.label}</span>
               </p>
             )}
           </div>
