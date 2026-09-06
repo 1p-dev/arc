@@ -371,6 +371,18 @@ export async function loadCompactHooksHarness(): Promise<{
     };
   });
 
+  // Compaction's session load goes through this seam now
+  // (`sessions/session-manager-open.ts`), so the double above would otherwise be
+  // reached only through its own fallback -- a case passing for the wrong
+  // reason. Routed to the same object the `SessionManager.open` double returns.
+  vi.doMock("../../sessions/session-manager-open.js", () => ({
+    openSessionManagerOffLoop: vi.fn(async () => {
+      const sessionManager: Record<string, unknown> = {};
+      sessionManagerRef.current = sessionManager;
+      return { manager: sessionManager, path: "preloaded" as const, loopMs: 0 };
+    }),
+  }));
+
   vi.doMock("../pi-agent-session.runtime.js", () => ({
     createHeadlessAgentSession: vi.fn(createMockAgentSession),
   }));

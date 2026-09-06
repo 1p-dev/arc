@@ -3,7 +3,7 @@ import os from "node:os";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
 import {
-  SessionManager,
+  type SessionManager,
   buildSessionContext,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
@@ -54,6 +54,7 @@ import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { type enqueueCommand, enqueueCommandInLane } from "../../process/command-queue.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../routing/session-key.js";
+import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import { resolveUserPath } from "../../utils.js";
@@ -1230,7 +1231,15 @@ export async function compactEmbeddedPiSessionDirect(
         provider,
         modelId,
       });
-      const sessionManager = guardSessionManager(SessionManager.open(params.sessionFile), {
+      // Off the loop, for the reason `sessions/session-manager-open.ts` gives:
+      // a compaction is a queued task on the session's lane exactly as a turn
+      // is, over the same transcript, and its whole-file open is charged to the
+      // loop as one indivisible block.
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "compaction:session-load");
+      if (sessionOpen.path !== "preloaded") {
+        log.info(`[session-load] whole-file open: compaction path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`);
+      }
+      const sessionManager = guardSessionManager(sessionOpen.manager, {
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,

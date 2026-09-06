@@ -43,21 +43,37 @@ const state = resolveGlobalSingleton<EventLoopMonitorState>(
 );
 
 /**
- * The busier of the queue's own per-lane accounting and everything outside it.
+ * How the two windows are reported.
  *
  * Two windows rather than one shared map, because `process/command-queue.ts` is
  * a leaf that every entrypoint and every plugin seam pulls in, and it should not
  * take an import for a diagnostic it does not use. They are drained together and
- * compared here, which is the only place either is read.
+ * described here, which is the only place either is read.
+ *
+ * BOTH are named when both ran, and that is the 0.3.197 correction. The busier
+ * of the two used to win and the other was dropped, which loses the answer in
+ * precisely the case that matters: a synchronous section inside a lane task is
+ * charged to the section AND to the lane that ran it, the lane's wall time is
+ * always the larger number, so the lane won every comparison and the call site
+ * was never printed. The tenant's worst block named
+ * `session:agent:main:main (1 task(s), 12948ms)` and no call at all.
  */
-function pickBusier(lane: LoopHolderActivity | null, holder: LoopHolderActivity | null): LoopHolderActivity | null {
+function describeLane(lane: ReturnType<typeof takeBusiestLaneSinceLastRead>): string {
   if (!lane) {
-    return holder;
+    return "";
   }
+  // The synchronous share, because the lane total is WALL time: a task that
+  // awaited a model for two minutes occupied its lane for two minutes and the
+  // loop for none of it. This is the number that says whether a lane task IS
+  // the block or merely shares a window with it.
+  return `; busiest lane in that window: ${lane.lane} (${lane.tasks} task(s), ${lane.ms}ms, ${lane.syncMs}ms of it synchronous)`;
+}
+
+function describeHolder(holder: LoopHolderActivity | null): string {
   if (!holder) {
-    return lane;
+    return "";
   }
-  return holder.ms > lane.ms ? holder : lane;
+  return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${holder.ms}ms)`;
 }
 
 /**
@@ -78,21 +94,17 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     // only the one that would have won leaves the other accumulating.
     const busiestLane = takeBusiestLaneSinceLastRead();
     const busiestHolder = takeBusiestLoopHolderSinceLastRead();
-    const busiest = pickBusier(
-      busiestLane ? { name: busiestLane.lane, holds: busiestLane.tasks, ms: busiestLane.ms } : null,
-      busiestHolder,
-    );
     if (lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS) {
       // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
       // cost three releases on its own, because every other timing in the log is
       // wall time measured across awaits and inflates with the congestion --
       // a 244-file workspace crawl reported 12842ms in that window and had
       // contributed nothing to it. A holder's time is work that actually ran:
-      // a queued lane task under its lane name, a synchronous section outside
-      // the queue under its own call site and outcome.
-      const suspect = busiest
-        ? `; busiest holder in that window: ${busiest.name} (${busiest.holds} hold(s), ${busiest.ms}ms)`
-        : "";
+      // a queued lane task under its lane name and its synchronous share, and a
+      // named synchronous section under its own call site and outcome. Both,
+      // because a section runs INSIDE a lane task and printing only the louder
+      // of the two prints the lane and drops the call.
+      const suspect = `${describeLane(busiestLane)}${describeHolder(busiestHolder)}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);

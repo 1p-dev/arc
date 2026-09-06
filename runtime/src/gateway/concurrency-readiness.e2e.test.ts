@@ -967,10 +967,36 @@ describe("gateway under a concurrent-turn burst", () => {
         samples = await probe.stop();
       }
 
-      const { blocks } = readBlocksSince(logFile, logOffset);
+      const { blocks, lines } = readBlocksSince(logFile, logOffset);
       const worstBlockMs = blocks.length > 0 ? Math.max(...blocks) : 0;
       const slowProbes = samples.filter((sample) => sample.latencyMs > MAX_PROBE_MS);
       const failedProbes = samples.filter((sample) => sample.status === 0);
+      // The 0.3.197 half of this case. Five turns on the 96 MB transcript is
+      // five session loads, and a session load used to be
+      // `SessionManager.open`: a whole-file read and `JSON.parse` in pi's
+      // constructor, synchronous, inside the turn's own lane task. The 0.3.196
+      // budget above bounds what the QUEUE sums to and can do nothing about one
+      // task's own prefix, which is why the tenant's worst block was
+      // `session:agent:main:main (1 task(s), 12948ms)` with `queueAhead=0`.
+      //
+      // A TRIPWIRE, AND SAY SO. The clause below is not the proof of that fix,
+      // because this fixture does not currently reach it: measured on
+      // 2026-09-07, the burst case above moves the main chat into a project, and
+      // the next `chat.send` to `agent:dev:main` starts a FRESH chat, so these
+      // five turns run on a new 5 KB transcript while the 96 MB one sits
+      // untouched (same mtime before and after, and a new transcript file
+      // appears). The comment at QUEUE_SESSION_KEY claims these turns pay a
+      // whole-file session load; they do not, and have not since the burst case
+      // learnt to move the chat.
+      //
+      // The proof of the fix is the unit guard with its control
+      // (`sessions/session-manager-open.test.ts`, `agents/session-file-repair.test.ts`).
+      // This clause costs nothing, needs no fixture of its own, and fires the day
+      // a turn here does open a long transcript: since
+      // `sessions/session-manager-open.ts` names its own outcome to the
+      // loop-holder window, a whole-file load is over the monitor's 200 ms
+      // threshold at this size and every block line in the window says so.
+      const sessionLoadBlocks = lines.filter((line) => line.includes("session-load:whole-file"));
       const evidence = JSON.stringify({
         blocks,
         probes: samples.length,
@@ -978,9 +1004,13 @@ describe("gateway under a concurrent-turn burst", () => {
       });
 
       report(`[concurrency] queued lane, 1 holding + 4 queued ${evidence}`);
+      for (const line of lines) {
+        report(`[concurrency]   ${line}`);
+      }
 
       expect(samples.length, `probe samples (${evidence})`).toBeGreaterThan(12);
       expect(statuses, "the held turn and the four queued behind it").toEqual(["ok", "ok", "ok", "ok", "ok"]);
+      expect(sessionLoadBlocks, `blocks charged to a whole-file session load (${evidence})`).toEqual([]);
       expect(
         failedProbes.map((sample) => sample.error),
         `readiness probes that never answered (${evidence})`,

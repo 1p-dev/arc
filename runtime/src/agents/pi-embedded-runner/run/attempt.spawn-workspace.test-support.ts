@@ -88,6 +88,19 @@ vi.mock("../../sandbox.js", () => ({
   resolveSandboxContext: (...args: unknown[]) => hoisted.resolveSandboxContextMock(...args),
 }));
 
+// The turn's session load goes through this seam now, not through
+// `SessionManager.open` at the call site (`sessions/session-manager-open.ts`).
+// Routed to the same mock, so `attempt.session-access-guard.test.ts` still
+// asserts something: a double of a module the code no longer calls is inert,
+// and the case would then pass for the wrong reason.
+vi.mock("../../../sessions/session-manager-open.js", () => ({
+  openSessionManagerOffLoop: async (...args: unknown[]) => ({
+    manager: hoisted.sessionManagerOpenMock(...args),
+    path: "preloaded" as const,
+    loopMs: 0,
+  }),
+}));
+
 vi.mock("../../session-tool-result-guard-wrapper.js", () => ({
   guardSessionManager: () => hoisted.sessionManager,
 }));
