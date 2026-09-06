@@ -15,6 +15,7 @@ import {
 } from "@/lib/progress-line-motion";
 import {
   PROGRESS_HOLD_LONG_MS,
+  PROGRESS_HOLD_MIN_MS,
   PROGRESS_HOLD_SHORT_MS,
   backlogToSkip,
   pickNextEntry,
@@ -22,6 +23,8 @@ import {
 } from "@/lib/progress-queue";
 
 const note = (id: string, label: string): ProgressEntry => ({ id, kind: "note", label, status: "done" });
+/** A short hold halved under a backlog, never below the floor. */
+const HALF_SHORT = Math.max(PROGRESS_HOLD_MIN_MS, PROGRESS_HOLD_SHORT_MS / 2);
 const tool = (id: string, label: string, status: ProgressEntry["status"] = "running"): ProgressEntry => ({
   id,
   kind: "tool",
@@ -581,7 +584,9 @@ describe("a backlog of steps", () => {
     const entry = note("n", "Comparing every flight and hotel for the whole of October, then pricing them");
     expect(progressHoldFor(entry, 1)).toBe(PROGRESS_HOLD_LONG_MS);
     expect(progressHoldFor(entry, 2)).toBe(PROGRESS_HOLD_LONG_MS / 2);
-    expect(progressHoldFor(thinking, 5)).toBe(PROGRESS_HOLD_SHORT_MS / 2);
+    expect(progressHoldFor(thinking, 5)).toBe(HALF_SHORT);
+    // Never below the floor, halved or not.
+    expect(HALF_SHORT).toBeGreaterThanOrEqual(PROGRESS_HOLD_MIN_MS);
   });
 
   it("cuts a rest short when a queue forms behind the words on show", async () => {
@@ -592,7 +597,7 @@ describe("a backlog of steps", () => {
     // Two steps queue behind the one on show: the hold is now half.
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B"), tool("c", "C")]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2 - 1);
+      vi.advanceTimersByTime(HALF_SHORT - 1);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
@@ -608,11 +613,11 @@ describe("a backlog of steps", () => {
     await land();
     controller.offer([tool("a", "Reading file · a.md", "done"), tool("b", "B")]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.slice(3)).toEqual([]);
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.slice(3)).toEqual(["exit"]);
   });
@@ -661,7 +666,7 @@ describe("skipping a deep backlog", () => {
     ]);
     // B, C and D are skipped at once; two remain, so the hold is halved.
     act(() => {
-      vi.advanceTimersByTime(PROGRESS_HOLD_SHORT_MS / 2);
+      vi.advanceTimersByTime(HALF_SHORT);
     });
     expect(log.at(-1)).toBe("exit");
     await land();
