@@ -42,6 +42,7 @@ import type {
 } from "../../../plugins/types.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
+import { createModelCopyCapture } from "../../../sessions/model-copy-capture.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
@@ -2107,14 +2108,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // Dynamically loaded tools stay dispatchable but are kept out of the
     // system prompt so a mid-session tools_load cannot rewrite the cached
     // system segment (the tools_load result announces them instead).
-    const sessionLoadedToolNames = params.sessionKey
-      ? ((
-          getSessionEntry(
-            resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
-            params.sessionKey,
-          ) as { loadedTools?: string[] } | undefined
-        )?.loadedTools ?? [])
-      : [];
+    // One point read of this session's stored row, shared by the loaded-tool
+    // names below and the model-copy capture switch further down: the capture
+    // costs nothing at all when it is off, not even a metadata check.
+    const sessionStoreEntry = params.sessionKey
+      ? getSessionEntry(resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }), params.sessionKey)
+      : undefined;
+    const sessionLoadedToolNames = (sessionStoreEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [];
     const allowedToolNames = collectAllowedToolNames({
       tools: effectiveTools,
       clientTools,
@@ -2747,6 +2747,31 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           runId: params.runId,
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
         });
+      }
+
+      // The provider copy of THIS session's requests, switched on by session
+      // metadata (`sessions.patch { captureModelCopy: true }`) rather than an
+      // environment variable or a config write, so a live install can be read
+      // without a restart. Installed here for the same reason as the telephony
+      // capture: everything above transforms the context on its way in, the
+      // team-chat annotator included, so this is the last view before the
+      // provider. Off unless the session asked; the entry was already read
+      // above, so the off path costs nothing. See sessions/model-copy-capture.ts.
+      const modelCopyCapture = createModelCopyCapture({
+        entry: sessionStoreEntry,
+        agentId: sessionAgentId,
+        sessionId: activeSession.sessionId,
+        runId: params.runId,
+        ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+        provider: params.provider,
+        modelId: params.modelId,
+        modelApi: params.model.api,
+        onError: (error) => {
+          log.warn(`[model-copy] capture write failed: ${error instanceof Error ? error.message : String(error)}`);
+        },
+      });
+      if (modelCopyCapture) {
+        activeSession.agent.streamFunction = modelCopyCapture.wrapStreamFn(activeSession.agent.streamFunction);
       }
 
       // Ollama with OpenAI-compatible API needs num_ctx in payload.options.

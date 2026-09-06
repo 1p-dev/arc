@@ -164,6 +164,12 @@ export const SessionsPatchParamsSchema = Type.Object(
     subagentRoutingScope: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     sendPolicy: Type.Optional(Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Null()])),
     groupActivation: Type.Optional(Type.Union([Type.Literal("mention"), Type.Literal("always"), Type.Null()])),
+    /**
+     * Switch the provider-copy capture on or off for this one session. `null`
+     * clears it. The capture writes every model request's message array under
+     * the agent's state directory, read back through `sessions.modelCopy.*`.
+     */
+    captureModelCopy: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
   },
   { additionalProperties: false },
 );
@@ -220,6 +226,27 @@ export const SessionsReloadParamsSchema = Type.Object({}, { additionalProperties
 // see if it's filling up or under-performing without grepping logs. Returns
 // size + maxSize, hits/misses/evictions, hit rate.
 export const SessionsCacheStatusParamsSchema = Type.Object({}, { additionalProperties: false });
+
+// The provider-copy capture (`sessions/model-copy-capture.ts`): what the model
+// was actually handed for one session, switched on by
+// `sessions.patch { captureModelCopy: true }` and read back here, so a reading
+// lane never needs the filesystem and no restart is ever involved.
+export const SessionsModelCopyListParamsSchema = Type.Object(
+  {
+    key: NonEmptyString,
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  },
+  { additionalProperties: false },
+);
+
+export const SessionsModelCopyReadParamsSchema = Type.Object(
+  {
+    key: NonEmptyString,
+    /** A file name from `sessions.modelCopy.list`. Never a path. */
+    file: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
 
 export const SessionGroupGetParamsSchema = Type.Object({ key: NonEmptyString }, { additionalProperties: false });
 

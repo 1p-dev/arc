@@ -581,6 +581,18 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  // The provider-copy capture, session-scoped and off by default. Stored only
+  // when true: `false` and `null` both mean "not capturing", and leaving the
+  // field out of the entry keeps the off path a plain absence.
+  if ("captureModelCopy" in patch) {
+    const raw = patch.captureModelCopy;
+    if (raw === null || raw === false) {
+      delete next.captureModelCopy;
+    } else if (raw === true) {
+      next.captureModelCopy = true;
+    }
+  }
+
   if ("groupActivation" in patch) {
     const raw = patch.groupActivation;
     if (raw === null) {

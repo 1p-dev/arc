@@ -188,6 +188,14 @@ export type SessionEntry = {
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
+  /**
+   * Capture the provider copy for this session: every model request's message
+   * array, written under the agent's own state directory and read back through
+   * `sessions.modelCopy.list` / `.read`. Off unless explicitly true. This is
+   * the only switch on the platform that shows what the MODEL received without
+   * a restart or a config write -- see `sessions/model-copy-capture.ts`.
+   */
+  captureModelCopy?: boolean;
   queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;
