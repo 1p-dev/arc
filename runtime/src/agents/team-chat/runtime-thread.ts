@@ -7,7 +7,6 @@ import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
-import { inheritMemoryPrompts } from "../memory/turn-failures.js";
 import { jsonResult } from "../tools/common.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
@@ -292,10 +291,6 @@ async function createTeamChatSession(params: { oriented: OrientedThread; deps: T
       timeoutMs: 10_000,
     });
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
-    // ...and its no-trace working mode, if it has one (see subagent-spawn).
-    // First contact mints the recipient's session key here, so this is the one
-    // moment a teammate target can be stamped with its opener's regime.
-    inheritMemoryPrompts(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
   } catch (error) {
     try {
       await params.deps.callGateway({

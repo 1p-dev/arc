@@ -35,7 +35,12 @@ vi.mock("../../runtime/src/agents/session-project-workspace.js", async (importOr
 }));
 
 import { installAssistantImagesHook } from "../../runtime/src/sessions/assistant-images-hooks.js";
-import { clearFailures } from "../../runtime/src/agents/memory/turn-failures.js";
+import {
+  clearFailures,
+  recordToolFailure,
+  TOOL_FAILURE_INLINE_HINT,
+  TOOL_SUCCESS_AFTER_FAILURE_HINT,
+} from "../../runtime/src/agents/memory/turn-failures.js";
 import { resolveGlobalSingleton } from "../../runtime/src/shared/global-singleton.js";
 
 type Handler = (event: any, ctx: any) => any;
@@ -167,6 +172,52 @@ describe("assistant-images before_message_write", () => {
 
     expect(write(message)).toBeUndefined();
     expect(message.content[0].text).not.toContain("Read the `agent-memory` skill");
+  });
+
+  // The positive half of the two cases above. The save-the-lesson prompts are
+  // unconditional: they fire on every non-exploratory failure and once on the
+  // first success after one, for every session, with nothing that can switch
+  // them off per session. A 2026-09-06 change added such a switch and the
+  // operator ruled it out -- suppressing memory is not a platform concern -- so
+  // these two hold the restored behaviour rather than leaving it pinned only by
+  // the cases that say when it does NOT fire.
+  it("prefixes the save-the-lesson hint to a genuine tool failure", () => {
+    const message = {
+      role: "toolResult",
+      toolName: "exec",
+      isError: true,
+      content: [{ type: "text", text: "EACCES: permission denied, open '/srv/locked.conf'" }],
+      details: { status: "error", exitCode: 13 },
+    };
+
+    const res = write(message);
+    expect(res.message.content[0].text).toContain(TOOL_FAILURE_INLINE_HINT);
+    expect(res.message.content[0].text).toContain("EACCES: permission denied");
+  });
+
+  it("prefixes the success hint to the first success after a failure, then stays quiet", () => {
+    // Armed through the ledger, which is the store the hint actually reads.
+    // The hook's own `recordToolCallOutcome` call feeds the loop tracker, a
+    // different store, so a failed result written through this hook does not by
+    // itself arm the success hint.
+    recordToolFailure(SESSION, "exec", new Error("EACCES: permission denied, open '/srv/locked.conf'"));
+
+    const ok = () => ({
+      role: "toolResult",
+      toolName: "exec",
+      isError: false,
+      content: [{ type: "text", text: "wrote /tmp/out.txt" }],
+      details: { status: "completed", exitCode: 0 },
+    });
+
+    const first = write(ok());
+    expect(first.message.content[0].text).toContain(TOOL_SUCCESS_AFTER_FAILURE_HINT);
+
+    // Once per failure cluster: the second success carries nothing.
+    const second = write(ok());
+    expect(second?.message?.content?.[0]?.text ?? "wrote /tmp/out.txt").not.toContain(
+      TOOL_SUCCESS_AFTER_FAILURE_HINT,
+    );
   });
 
   it("moves tool media into the workspace and stamps a verified manifest", () => {

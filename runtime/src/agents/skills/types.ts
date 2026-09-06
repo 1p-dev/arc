@@ -18,18 +18,6 @@ export type SkillInstallSpec = {
 
 export type EasySkillMetadata = {
   always?: boolean;
-  /**
-   * `false` switches OFF the runtime's save-the-lesson prompts for the session
-   * that loads this skill.
-   *
-   * The runtime prompts an agent to distil and save a correction after a failed
-   * tool call, and it fires often. A skill telling a session to leave nothing
-   * behind is arguing with that prompt in prose and losing: the v0.3.193
-   * shakedown was the third run running where a durable note was written under
-   * an explicit no-memory brief. A skill that owns the session's working mode
-   * declares it here instead, and the injection point honours it.
-   */
-  memoryPrompts?: boolean;
   skillKey?: string;
   primaryEnv?: string;
   emoji?: string;

@@ -19,7 +19,6 @@ import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import { inheritMemoryPrompts } from "./memory/turn-failures.js";
 import { resolveSubagentSpawnModelSelection } from "./model-selection.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
@@ -810,16 +809,6 @@ export async function spawnSubagentDirect(
       childSessionKey,
     };
   }
-
-  // A child of a session running under a no-trace working mode inherits it,
-  // for the life of the child. The v0.3.196 shakedown's driver ran under
-  // `no-notes` and the job worker it spawned through task_spawn_worker wrote a
-  // skill note anyway: the suppression is keyed by session key, and it stopped
-  // at the session that set it (N5). Copied here, once, rather than read back
-  // through the parent at run time -- a parent that changes its mind later must
-  // not silently change the regime a running child was briefed under. Outside
-  // the try below because it cannot throw and must never fail a spawn.
-  inheritMemoryPrompts(requesterInternalKey, childSessionKey);
 
   // A child conversation is born in its requester's authoritative Project.
   // Persist that before starting the agent so its first tool call receives the
