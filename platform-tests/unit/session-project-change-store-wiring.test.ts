@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
+  // The moved-chat notice goes through the warmed sibling; same spy.
+  appendSystemEntryWarm: mocks.appendSystemEntry,
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";

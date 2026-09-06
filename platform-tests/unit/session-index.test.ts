@@ -27,6 +27,9 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 // with it the channel extensions, which this lane cannot resolve.
 vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
+  // `session_index.setProject` reaches `changeSessionProjects`, which writes
+  // its notice through the warmed sibling.
+  appendSystemEntryWarm: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
 const sessionStoreMocks = vi.hoisted(() => ({

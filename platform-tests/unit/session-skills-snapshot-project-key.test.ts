@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
+  // The moved-chat notice goes through the warmed sibling; same spy.
+  appendSystemEntryWarm: mocks.appendSystemEntry,
 }));
 
 import { bumpSkillsSnapshotVersion } from "../../runtime/src/agents/skills/refresh.js";
