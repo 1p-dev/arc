@@ -24,7 +24,6 @@ import {
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
-import { buildMemorySuppressedNotice } from "../memory/turn-failures.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import {
   arePromptCataloguesHidden,
@@ -266,15 +265,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
     const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
-    // A session under a no-trace working mode says so in its own prompt, every
-    // turn. Empty for every other session, so it costs nothing and moves no
-    // prompt bytes for anyone who did not ask for it. It has to be threaded
-    // through EVERY return below, not just the modern builder: a per-turn
-    // section added only to the custom path drops silently out of the legacy
-    // fallback (2026-05-29).
-    const memorySuppressedNotice = sessionKey ? buildMemorySuppressedNotice(sessionKey) : "";
-    const primaryMemoryFinalContext =
-      [memorySuppressedNotice, primaryMemoryReadSection].filter(Boolean).join("\n\n") || undefined;
+    const primaryMemoryFinalContext = primaryMemoryReadSection || undefined;
 
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
@@ -326,8 +317,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
     const legacyFinalSystemContext =
-      [agentSpecificSkillsPrompt, memorySuppressedNotice, primaryMemoryReadSection].filter(Boolean).join("\n\n") ||
-      undefined;
+      [agentSpecificSkillsPrompt, primaryMemoryReadSection].filter(Boolean).join("\n\n") || undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -501,7 +491,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         runtimeFooter,
         customAppend,
         agentSpecificSkillsPrompt,
-        memorySuppressedNotice,
         primaryMemoryReadSection,
       ];
       return sections.filter(Boolean).join("\n\n") || undefined;
