@@ -10,7 +10,7 @@
 // showed are what the ProgressLog opens to afterwards.
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { chatDebug } from "@/lib/chat-debug";
 import { cn } from "@/lib/utils";
 import type { ProgressEntry } from "@/lib/progress-entries";
@@ -225,9 +225,9 @@ export function ProgressLine({
       {/* The stage: taller than the words by the travel above and below,
           never clipping, so the words rise from just under their place and
           leave just over it. */}
-      {/* The stage takes the words' own width (shrinking, never growing, so
-          long words still truncate), and the chevron sits right after them. */}
-      <span className="progress-line__stage relative flex h-full min-w-0 items-center">
+      {/* No chevron beside the words: one was tried and, standing still while
+          the words move, looked wrong (operator, 2026-09-06). */}
+      <span className="progress-line__stage relative flex h-full min-w-0 flex-1 items-center">
         <span
           ref={wordsRef}
           // pr: truncation clips with overflow hidden, which would also cut
@@ -236,11 +236,6 @@ export function ProgressLine({
           style={{ opacity: 0 }}
         />
       </span>
-      {onOpenLog && !hidden && (
-        // A light chevron beside the words: the line opens the log
-        // (operator, 2026-09-06).
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" aria-hidden="true" />
-      )}
       {onOpenLog && !dissolving && !hidden && (
         // A real button over the line, so the click has a keyboard path and
         // a name; the words and spinner stay as they are underneath.
