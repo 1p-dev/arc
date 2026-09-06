@@ -323,6 +323,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Approval strategy for when exec commands require human confirmation before running. Use stricter ask behavior in shared channels and lower-friction settings in private operator contexts.",
   "tools.exec.node":
     "Node binding configuration for exec tooling when command execution is delegated through connected nodes. Use explicit node binding only when multi-node routing is required.",
+  "tools.exec.nodeHost":
+    'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
   "tools.agentToAgent":
     "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which agents may participate on either side.",
   "tools.agentToAgent.enabled":

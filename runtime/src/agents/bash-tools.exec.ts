@@ -517,6 +517,9 @@ export function createExecTool(
           configuredHost,
           configuredHostIsExplicit: defaults?.host !== undefined,
           sandboxRuntimeAvailable: Boolean(defaults?.sandbox),
+          // Default "allow": a paired Easy Rider computer is the user's own
+          // opt-in, and its local access mode is the gate that matters.
+          nodeHostPolicy: defaults?.nodeHost ?? "allow",
         });
         if (routing.kind === "refuse") {
           throw new Error(routing.refusal.message);

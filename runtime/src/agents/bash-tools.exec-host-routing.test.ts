@@ -19,6 +19,7 @@ describe("resolveExecHostRouting", () => {
       configuredHost: "sandbox",
       configuredHostIsExplicit: true,
       sandboxRuntimeAvailable: false,
+      nodeHostPolicy: "allow",
     } as const;
 
     it("refuses a plain call as its own named condition, not a generic failure", () => {
@@ -103,6 +104,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "sandbox",
         configuredHostIsExplicit: false,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision.kind).toBe("refuse");
@@ -120,6 +122,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "gateway",
         configuredHostIsExplicit: true,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision.kind).toBe("refuse");
@@ -139,6 +142,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "sandbox",
         configuredHostIsExplicit: false,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision.kind).toBe("refuse");
@@ -158,6 +162,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "sandbox",
         configuredHostIsExplicit: false,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision.kind).toBe("run");
@@ -175,6 +180,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "sandbox",
         configuredHostIsExplicit: true,
         sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision).toEqual({ kind: "run", host: "sandbox" });
@@ -185,6 +191,7 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "gateway",
         configuredHostIsExplicit: true,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision).toEqual({ kind: "run", host: "gateway" });
@@ -196,9 +203,135 @@ describe("resolveExecHostRouting", () => {
         configuredHost: "gateway",
         configuredHostIsExplicit: true,
         sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
       });
 
       expect(decision).toEqual({ kind: "run", host: "gateway" });
+    });
+  });
+
+  describe("the node host has its own policy (tools.exec.nodeHost)", () => {
+    // Found live on mai, 2026-09-06: a chat asked exec with host="node" and was
+    // told `configured tools.exec.host=sandbox`, so the only way to run one
+    // command on the user's own computer was to make node the default host for
+    // every command. The node is not the instance's to withhold -- it is paired
+    // by the user and gated by its own local access mode.
+
+    it("routes an explicit node request under a configured sandbox host", () => {
+      const decision = resolveExecHostRouting({
+        requestedHost: "node",
+        configuredHost: "sandbox",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "allow",
+      });
+
+      expect(decision).toEqual({ kind: "run", host: "node" });
+    });
+
+    it("routes an explicit node request under a configured gateway host", () => {
+      const decision = resolveExecHostRouting({
+        requestedHost: "node",
+        configuredHost: "gateway",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
+      });
+
+      expect(decision).toEqual({ kind: "run", host: "node" });
+    });
+
+    it("is not blocked by the #386 sandbox contradiction", () => {
+      // The contradiction is about this instance having no reachable host. The
+      // user's computer is reachable, so a node request must not inherit it.
+      const decision = resolveExecHostRouting({
+        requestedHost: "node",
+        configuredHost: "sandbox",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "allow",
+      });
+
+      expect(decision).toEqual({ kind: "run", host: "node" });
+    });
+
+    it("refuses under deny, naming nodeHost rather than the default host", () => {
+      const decision = resolveExecHostRouting({
+        requestedHost: "node",
+        configuredHost: "sandbox",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: true,
+        nodeHostPolicy: "deny",
+      });
+
+      expect(decision.kind).toBe("refuse");
+      if (decision.kind !== "refuse") {
+        return;
+      }
+      expect(decision.refusal.code).toBe("host_not_allowed");
+      expect(decision.refusal.message).toContain('exec host not allowed (requested node; tools.exec.nodeHost="deny")');
+      expect(decision.refusal.message).toContain('Set tools.exec.nodeHost="allow"');
+      // Never the old advice: that moves EVERY command onto the user's computer.
+      expect(decision.refusal.message).not.toContain('Set tools.exec.host="node"');
+    });
+
+    it("keeps node working under deny when node IS the configured host", () => {
+      // deny restores the plain host rule and nothing more, so a config that
+      // already ran everything on the node is untouched by the new key.
+      const decision = resolveExecHostRouting({
+        requestedHost: "node",
+        configuredHost: "node",
+        configuredHostIsExplicit: true,
+        sandboxRuntimeAvailable: false,
+        nodeHostPolicy: "deny",
+      });
+
+      expect(decision).toEqual({ kind: "run", host: "node" });
+    });
+
+    it("leaves a gateway request refused under a configured sandbox host", () => {
+      // The policy is about the node host only; gateway keeps the host rule.
+      for (const nodeHostPolicy of ["allow", "deny"] as const) {
+        const decision = resolveExecHostRouting({
+          requestedHost: "gateway",
+          configuredHost: "sandbox",
+          configuredHostIsExplicit: false,
+          sandboxRuntimeAvailable: true,
+          nodeHostPolicy,
+        });
+
+        expect(decision.kind).toBe("refuse");
+        if (decision.kind !== "refuse") {
+          return;
+        }
+        expect(decision.refusal.code).toBe("host_not_allowed");
+        expect(decision.refusal.message).toContain('Set tools.exec.host="gateway"');
+      }
+    });
+
+    it("leaves calls that name no host unchanged under either policy", () => {
+      for (const nodeHostPolicy of ["allow", "deny"] as const) {
+        expect(
+          resolveExecHostRouting({
+            configuredHost: "sandbox",
+            configuredHostIsExplicit: true,
+            sandboxRuntimeAvailable: true,
+            nodeHostPolicy,
+          }),
+        ).toEqual({ kind: "run", host: "sandbox" });
+
+        const degraded = resolveExecHostRouting({
+          configuredHost: "sandbox",
+          configuredHostIsExplicit: false,
+          sandboxRuntimeAvailable: false,
+          nodeHostPolicy,
+        });
+        expect(degraded.kind).toBe("run");
+        if (degraded.kind !== "run") {
+          return;
+        }
+        expect(degraded.warning).toContain("gateway host");
+      }
     });
   });
 
@@ -211,16 +344,19 @@ describe("resolveExecHostRouting", () => {
       for (const requestedHost of [undefined, ...hosts]) {
         for (const configuredHostIsExplicit of [true, false]) {
           for (const sandboxRuntimeAvailable of [true, false]) {
-            const decision = resolveExecHostRouting({
-              requestedHost,
-              configuredHost,
-              configuredHostIsExplicit,
-              sandboxRuntimeAvailable,
-            });
-            if (decision.kind !== "refuse") {
-              continue;
+            for (const nodeHostPolicy of ["allow", "deny"] as const) {
+              const decision = resolveExecHostRouting({
+                requestedHost,
+                configuredHost,
+                configuredHostIsExplicit,
+                sandboxRuntimeAvailable,
+                nodeHostPolicy,
+              });
+              if (decision.kind !== "refuse") {
+                continue;
+              }
+              expect(decision.refusal.message).not.toContain(`Set tools.exec.host="${configuredHost}"`);
             }
-            expect(decision.refusal.message).not.toContain(`Set tools.exec.host="${configuredHost}"`);
           }
         }
       }

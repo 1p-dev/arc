@@ -41,6 +41,7 @@ tools.exec.host          -- execution host strategy (local vs delegated)
 tools.exec.security      -- sandbox/approval posture selector
 tools.exec.ask           -- approval strategy
 tools.exec.node          -- node binding (for delegated exec)
+tools.exec.nodeHost      -- allow | deny (default allow): may a call ask for host="node"
 tools.exec.applyPatch.enabled                        (experimental, OpenAI models)
 tools.exec.applyPatch.workspaceOnly                  -- default true; false is dangerous
 tools.exec.applyPatch.allowModels                    -- e.g. ["gpt-5.2", "openai/gpt-5.2"]
@@ -53,6 +54,8 @@ tools.exec.safeBinTrustedDirs                        -- extra trusted dirs (PATH
 tools.exec.safeBinProfiles                           -- per-binary positional limits + allowed/denied flags
 tools.exec.approvalRunningNoticeMs
 ```
+
+**`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Easy Rider computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
 
 **`tools.exec.strictInlineEval: true`** is a sensible hardening default. It downgrades blanket allowlists to ask-each-time for inline-eval forms.
 

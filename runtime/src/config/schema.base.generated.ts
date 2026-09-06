@@ -5144,6 +5144,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         node: {
                           type: "string",
                         },
+                        nodeHost: {
+                          type: "string",
+                          enum: ["allow", "deny"],
+                        },
                         nodeOutput: {
                           type: "object",
                           properties: {
@@ -7809,6 +7813,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               },
               node: {
                 type: "string",
+              },
+              nodeHost: {
+                type: "string",
+                enum: ["allow", "deny"],
               },
               nodeOutput: {
                 type: "object",
@@ -17554,6 +17562,10 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Disk Watch Paths",
       help: "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
       tags: ["storage"],
+    },
+    "tools.exec.nodeHost": {
+      help: 'Whether an explicit host="node" may run on the user\'s Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.',
+      tags: ["tools"],
     },
     "models.providers.*.headers.*": {
       sensitive: true,

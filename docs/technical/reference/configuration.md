@@ -1071,6 +1071,7 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.exec.cleanupMs` | integer |  |  | next read |
 | `tools.exec.host` | `sandbox` \| `gateway` \| `node` |  | Selects execution host strategy for shell commands, typically controlling local vs delegated execution environment. | next read |
 | `tools.exec.node` | string |  | Node binding configuration for exec tooling when command execution is delegated through connected nodes. | next read |
+| `tools.exec.nodeHost` | `allow` \| `deny` | `allow` | Whether an explicit `host="node"` may run on the user's Easy Rider computer whatever `tools.exec.host` is set to. `deny` refuses it unless node is also the configured default host. Per-agent override: `agents.list[].tools.exec.nodeHost`. | next read |
 | `tools.exec.notifyOnExit` | boolean |  | When true (default), an ordinary interactive exec registers an in-memory completion callback after backgrounding. | next read |
 | `tools.exec.notifyOnExitEmptySuccess` | boolean |  | Deprecated compatibility setting. | next read |
 | `tools.exec.pathPrepend` | string[] |  | Directories to prepend to PATH for exec runs (runtime/sandbox). | next read |

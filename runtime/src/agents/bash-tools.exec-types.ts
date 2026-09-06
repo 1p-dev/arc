@@ -8,6 +8,8 @@ export type ExecToolDefaults = {
   security?: ExecSecurity;
   ask?: ExecAsk;
   node?: string;
+  /** Whether an explicit host="node" is allowed whatever `host` is (tools.exec.nodeHost, default "allow"). */
+  nodeHost?: "allow" | "deny";
   /** Shown, retained and wire output limits for host=node (tools.exec.nodeOutput). */
   nodeOutput?: NodeOutputConfig;
   pathPrepend?: string[];
