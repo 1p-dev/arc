@@ -230,6 +230,60 @@ describe("instance.overview payload", () => {
     expect(overview.agents[0].heartbeat).toBeUndefined();
   });
 
+  it("treats a health cache with no agent roster as an empty roster", async () => {
+    // The cache is primed but carries no `agents`: the roster is empty, and the
+    // config fallback stays reserved for "no cache at all" so this method and
+    // the hello frame cannot disagree about who the agents are.
+    mocks.getSlimHealthCache.mockReturnValue({
+      ok: true,
+      ts: 1_700_000_100_000,
+      defaultAgentId: "main",
+    } as unknown as SlimHealthSummary);
+
+    const overview = await buildInstanceOverview(client({ role: "operator" }));
+
+    expect(overview.agents).toEqual([]);
+    // The rest of the payload is unaffected: this is a missing roster, not a
+    // broken read.
+    expect(overview.sessions).toEqual({ count: 4 });
+    expect(overview.site).toEqual({ name: "Acme", accentColor: "#123456", hasLogo: true });
+  });
+
+  it("treats a health cache whose agents are not an array as an empty roster", async () => {
+    mocks.getSlimHealthCache.mockReturnValue({
+      ok: true,
+      ts: 1_700_000_100_000,
+      defaultAgentId: "main",
+      agents: null,
+    } as unknown as SlimHealthSummary);
+
+    const overview = await buildInstanceOverview(client({ role: "operator" }));
+
+    expect(overview.agents).toEqual([]);
+  });
+
+  it("keeps the rows it can read when one cached agent is half-formed", async () => {
+    mocks.getSlimHealthCache.mockReturnValue({
+      ok: true,
+      ts: 1_700_000_100_000,
+      defaultAgentId: "main",
+      // No sessions, no isDefault, and a row with no id at all.
+      agents: [{ agentId: "main", name: "Main" }, {}],
+    } as unknown as SlimHealthSummary);
+
+    const overview = await buildInstanceOverview(client({ role: "operator" }));
+
+    expect(overview.agents).toEqual([
+      {
+        id: "main",
+        name: "Main",
+        isDefault: false,
+        avatarUrl: "/__avatars__/main?v=abc",
+        sessions: { count: 0 },
+      },
+    ]);
+  });
+
   it("still answers when the branding read fails", async () => {
     mocks.readSiteSettings.mockRejectedValue(new Error("no settings file"));
 
@@ -378,6 +432,26 @@ describe("instance.overview.changed delivery", () => {
     expect(broadcast).toHaveBeenCalledTimes(2);
   });
 
+  it("skips the event and does not throw when the build fails", async () => {
+    const broadcast = vi.fn();
+    const nodeSendEvent = vi.fn();
+    // Registered before the failure, so a watcher exists to be skipped.
+    await callMethod(client({ role: "node", deviceId: "node-called" }));
+    const emit = createInstanceOverviewEmitter({ broadcast, nodeSendEvent });
+    mocks.getStatusSummary.mockRejectedValue(new Error("status unavailable"));
+
+    await expect(emit()).resolves.toBeUndefined();
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(nodeSendEvent).not.toHaveBeenCalled();
+
+    // A skip, not a stop: the next trigger sends once the cause clears.
+    mocks.getStatusSummary.mockResolvedValue(statusSummary());
+    await emit();
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(nodeSendEvent).toHaveBeenCalledTimes(1);
+  });
+
   it("does not treat a moving uptime as a change", async () => {
     const broadcast = vi.fn();
     const emit = createInstanceOverviewEmitter({ broadcast, nodeSendEvent: vi.fn() });
@@ -441,5 +515,32 @@ describe("instance.overview.changed coalescing", () => {
   it("does nothing when no emitter is installed", () => {
     setInstanceOverviewEmitter(null);
     expect(() => notifyInstanceOverviewChanged()).not.toThrow();
+  });
+});
+
+describe("instance.overview.changed trigger safety", () => {
+  // Real timers: the point is what the process sees after the microtask queue
+  // drains, and an unhandled rejection is reported on a real turn of the loop.
+  it("never leaves an unhandled rejection when the installed emitter fails", async () => {
+    const seen: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      seen.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const emitter = vi.fn(async () => {
+        throw new Error("emit boom");
+      });
+      setInstanceOverviewEmitter(emitter);
+
+      expect(() => notifyInstanceOverviewChanged()).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // The failing path really ran -- otherwise the empty list proves nothing.
+      expect(emitter).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

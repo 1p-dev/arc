@@ -19,6 +19,8 @@
  *    whether their change was material -- the fingerprint decides.
  */
 
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+
 const COALESCE_WINDOW_MS = 2_000;
 
 export type InstanceOverviewEmitter = () => Promise<void> | void;
@@ -29,6 +31,9 @@ let emitter: InstanceOverviewEmitter | null = null;
 let lastEmitAtMs = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 let emitInFlight = false;
+
+const logInstanceOverviewEvents = createSubsystemLogger("gateway/instance-overview");
+const warnedEmitFailures = new Set<string>();
 
 /** Record that this node asked for the overview on its current connection. */
 export function markInstanceOverviewNodeWatcher(nodeId: string): void {
@@ -62,9 +67,20 @@ function runEmitter(): void {
   }
   lastEmitAtMs = Date.now();
   emitInFlight = true;
+  // Nothing awaits this. An emitter that rejects has nowhere to report to and
+  // becomes one unhandled rejection per trigger, and the trigger fires on every
+  // health refresh and config reload. The installed emitter reports its own
+  // build failures; this catch is the backstop, so that ANY emitter, however
+  // installed, cannot turn a trigger into an unhandled rejection.
   void (async () => {
     try {
       await emitter?.();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!warnedEmitFailures.has(message)) {
+        warnedEmitFailures.add(message);
+        logInstanceOverviewEvents.warn(`instance overview emit failed: ${message}`);
+      }
     } finally {
       emitInFlight = false;
     }
@@ -101,6 +117,7 @@ export function resetInstanceOverviewEventsForTest(): void {
   emitter = null;
   lastEmitAtMs = 0;
   emitInFlight = false;
+  warnedEmitFailures.clear();
   if (pendingTimer) {
     clearTimeout(pendingTimer);
     pendingTimer = null;
