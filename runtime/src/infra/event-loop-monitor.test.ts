@@ -114,13 +114,58 @@ describe("startEventLoopMonitor", () => {
       clock += 900;
     });
     // ...and a cheaper synchronous holder in the same window, from the other
-    // map. The two windows are compared, so the lane still wins.
+    // map. BOTH are named: a section runs inside a lane task, the lane's wall
+    // total is always the larger number, and a comparison would therefore print
+    // the lane and drop the call every time.
     recordLoopHolder("system-entry:tail", 4);
     ticks[0]?.();
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest holder in that window: ${lane} (1 hold(s), 900ms))`,
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
+        `; busiest lane in that window: ${lane} (1 task(s), 900ms, 900ms of it synchronous)` +
+        `; busiest synchronous section: system-entry:tail (1 hold(s), 4ms))`,
+    );
+  });
+
+  it("separates a lane task that HELD the loop from one that merely took a while", async () => {
+    // The 0.3.197 tenant's worst block read
+    // `blocked for 12848ms ... session:agent:main:main (1 task(s), 12948ms)`,
+    // and that line cannot distinguish the two cases below. Lane totals are
+    // WALL time: a turn that waited thirteen seconds on a model occupied its
+    // lane for thirteen seconds and the loop for none of them. The synchronous
+    // share is the number that says which happened, and it is what sent this
+    // lane to `SessionManager.open` rather than to another elimination.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    // A task that spends its whole life awaiting: the scripted clock advances
+    // AFTER the first await, so its prefix is nothing.
+    await enqueueCommandInLane("session:agent:main:awaiting", async () => {
+      await Promise.resolve();
+      clock += 900;
+    });
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
+        `; busiest lane in that window: session:agent:main:awaiting (1 task(s), 900ms, 0ms of it synchronous))`,
+    );
+
+    // The same 900 ms, spent before the first await.
+    log.warn.mockClear();
+    await enqueueCommandInLane("session:agent:main:holding", async () => {
+      clock += 900;
+      await Promise.resolve();
+    });
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
+        `; busiest lane in that window: session:agent:main:holding (1 task(s), 900ms, 900ms of it synchronous))`,
     );
   });
 
@@ -143,7 +188,8 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms; busiest holder in that window: system-entry:whole-file:header_not_current (1 hold(s), 850ms))`,
+      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
+        `; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms))`,
     );
   });
 

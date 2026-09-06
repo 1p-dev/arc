@@ -5,7 +5,6 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 // chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
 // plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
 import "../../prompt/register-core-hooks.js";
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
@@ -43,6 +42,7 @@ import type {
 import { isCronSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../../../sessions/input-provenance.js";
 import { createModelCopyCapture } from "../../../sessions/model-copy-capture.js";
+import { openSessionManagerOffLoop } from "../../../sessions/session-manager-open.js";
 import { joinPresentTextSegments } from "../../../shared/text/join-segments.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
@@ -2347,7 +2347,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // length and is a prime "delay before the response starts" suspect.
       const sessionLoadStartedAt = Date.now();
       await prewarmSessionFile(params.sessionFile);
-      sessionManager = guardSessionManager(SessionManager.open(params.sessionFile), {
+      // Read and parsed off the loop (`sessions/session-manager-open.ts`). This
+      // is the 0.3.197 tenant's worst block: ONE task on the main session's lane
+      // held the thread for 12848 ms with `queueAhead=0`, which is a turn paying
+      // `SessionManager.open` over a transcript of the order of 100 MB. The
+      // 0.3.196 drain budget bounds what a lane's queue sums to and cannot bound
+      // one task's own synchronous prefix.
+      const sessionOpen = await openSessionManagerOffLoop(params.sessionFile, "turn:session-load");
+      if (sessionOpen.path !== "preloaded") {
+        log.info(
+          `[session-load] whole-file open: run=${params.runId} path=${sessionOpen.path} loopMs=${sessionOpen.loopMs}`,
+        );
+      }
+      sessionManager = guardSessionManager(sessionOpen.manager, {
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,

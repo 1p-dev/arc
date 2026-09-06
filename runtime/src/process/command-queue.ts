@@ -142,7 +142,7 @@ const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
 type LaneWidthGovernor = (lane: string, configured: number, stats?: { queued: number; active: number }) => number;
 
 /** Time a lane's completed tasks occupied it inside one loop-monitor window. */
-type LaneActivity = { tasks: number; ms: number };
+type LaneActivity = { tasks: number; ms: number; syncMs: number };
 
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
@@ -177,14 +177,15 @@ const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
  * cost the runtime can carry always -- and always is the only time it helps,
  * because nobody can arm an instrument for a block they have not had yet.
  */
-function recordLaneActivity(lane: string, durationMs: number): void {
+function recordLaneActivity(lane: string, durationMs: number, synchronousMs: number): void {
   const existing = queueState.laneActivity.get(lane);
   if (existing) {
     existing.tasks += 1;
     existing.ms += durationMs;
+    existing.syncMs += synchronousMs;
     return;
   }
-  queueState.laneActivity.set(lane, { tasks: 1, ms: durationMs });
+  queueState.laneActivity.set(lane, { tasks: 1, ms: durationMs, syncMs: synchronousMs });
 }
 
 /**
@@ -192,11 +193,11 @@ function recordLaneActivity(lane: string, durationMs: number): void {
  * tick whether or not it warns, so the window is always the last tick and never
  * an unbounded accumulation.
  */
-export function takeBusiestLaneSinceLastRead(): { lane: string; tasks: number; ms: number } | null {
-  let best: { lane: string; tasks: number; ms: number } | null = null;
+export function takeBusiestLaneSinceLastRead(): { lane: string; tasks: number; ms: number; syncMs: number } | null {
+  let best: { lane: string; tasks: number; ms: number; syncMs: number } | null = null;
   for (const [lane, activity] of queueState.laneActivity) {
     if (!best || activity.ms > best.ms) {
-      best = { lane, tasks: activity.tasks, ms: activity.ms };
+      best = { lane, tasks: activity.tasks, ms: activity.ms, syncMs: activity.syncMs };
     }
   }
   queueState.laneActivity.clear();
@@ -407,10 +408,37 @@ function drainLane(lane: string) {
         state.activeTaskIds.add(taskId);
         void (async () => {
           const startTime = Date.now();
+          // The task's SYNCHRONOUS PREFIX, separately from its wall duration.
+          //
+          // A lane task is an async function, so calling it runs its body on
+          // this thread until its first real await and then hands back a
+          // promise: that stretch is loop time and nothing else is. Wall
+          // duration is not -- a task that awaited a model for two minutes held
+          // the loop for none of it -- and the difference is the whole
+          // diagnosis. The 0.3.197 tenant's worst block reported
+          // `session:agent:main:main (1 task(s), 12948ms)` beside
+          // `blocked for 12848ms`, and nothing in that line said whether the
+          // task HELD the loop for thirteen seconds or merely took thirteen
+          // seconds while something else did. Two `Date.now()` calls settle it.
+          //
+          // It is a floor, not a total: work between two of the task's awaits
+          // is loop time this cannot see. A prefix close to the block is proof;
+          // a small one moves the search on rather than closing it.
+          //
+          // Measured INSIDE the existing try, not around it: `entry.task` is
+          // typed async but a caller can hand in a plain function that throws
+          // on the spot, and lifting the call out would turn that into an
+          // unhandled rejection on a void-ed promise instead of the lane
+          // error the queue has always reported. A synchronous throw leaves the
+          // mark unset, and the catch then charges the whole (equally
+          // synchronous) duration.
+          let synchronousMs: number | undefined;
           try {
-            const result = await entry.task();
+            const pending = entry.task();
+            synchronousMs = Date.now() - startTime;
+            const result = await pending;
             const durationMs = Date.now() - startTime;
-            recordLaneActivity(lane, durationMs);
+            recordLaneActivity(lane, durationMs, synchronousMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             if (completedCurrentGeneration) {
               diag.debug(
@@ -421,7 +449,7 @@ function drainLane(lane: string) {
             entry.resolve(result);
           } catch (err) {
             const durationMs = Date.now() - startTime;
-            recordLaneActivity(lane, durationMs);
+            recordLaneActivity(lane, durationMs, synchronousMs ?? durationMs);
             const completedCurrentGeneration = completeTask(state, taskId, taskGeneration);
             const isProbeLane = lane.startsWith("auth-probe:") || lane.startsWith("session:probe-");
             if (!isProbeLane) {
