@@ -13,7 +13,7 @@ const agentRunStarts = new Map<string, number>();
 const pendingAgentRunErrors = new Map<string, PendingAgentRunError>();
 let agentRunListenerStarted = false;
 
-type AgentRunSnapshot = {
+export type AgentRunSnapshot = {
   runId: string;
   status: "ok" | "error" | "timeout";
   startedAt?: number;
@@ -138,6 +138,33 @@ function ensureAgentRunListener() {
 function getCachedAgentRun(runId: string) {
   pruneAgentRunCache();
   return agentRunCache.get(runId);
+}
+
+/**
+ * Start recording terminal lifecycle outcomes now.
+ *
+ * The listener is process-wide and idempotent, and `waitForAgentJob` installs
+ * it too -- but it installs it when somebody WAITS, which for a chat run is
+ * after the run has already begun and can be after it has already failed. A
+ * caller that will read the outcome later says so before the run starts.
+ */
+export function ensureAgentRunTracking() {
+  ensureAgentRunListener();
+}
+
+/**
+ * This run's observed terminal outcome, or undefined if none was observed.
+ *
+ * A terminal `error` is normally parked for `AGENT_RUN_ERROR_RETRY_GRACE_MS` so
+ * that a following `start` can cancel a premature one, which is why the cache
+ * alone is not the whole answer. A caller reading this at the point the run's
+ * own dispatch has finished is past that question -- no further `start` is
+ * coming for this run -- so the parked snapshot counts, and the recorded one
+ * wins over it because it is the later observation.
+ */
+export function readAgentRunTerminalOutcome(runId: string): AgentRunSnapshot | undefined {
+  ensureAgentRunListener();
+  return getCachedAgentRun(runId) ?? getPendingAgentRunError(runId)?.snapshot;
 }
 
 export async function waitForAgentJob(params: {
