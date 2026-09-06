@@ -13,6 +13,7 @@ import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
+import { recordNodeUse } from "../../infra/node-usage.js";
 import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
@@ -103,8 +104,11 @@ async function invokeNodeCommandPayload(params: {
   nodeId?: string;
   command: string;
   commandParams?: Record<string, unknown>;
+  /** The chat that asked, so a later mode change on this computer can reach it. */
+  sessionKey?: string;
 }): Promise<unknown> {
   const nodeId = params.nodeId ?? (await resolveNodeId(params.gatewayOpts, params.node));
+  recordNodeUse({ nodeId, sessionKey: params.sessionKey });
   const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", params.gatewayOpts, {
     nodeId,
     command: params.command,
@@ -429,6 +433,7 @@ export function createNodesTool(options?: {
               throw new Error("title or body required");
             }
             const nodeId = await resolveNodeId(gatewayOpts, node);
+            recordNodeUse({ nodeId, sessionKey });
             await callGatewayTool("node.invoke", gatewayOpts, {
               nodeId,
               command: "system.notify",
@@ -472,6 +477,7 @@ export function createNodesTool(options?: {
             const details: Array<Record<string, unknown>> = [];
 
             for (const facing of facings) {
+              recordNodeUse({ nodeId, sessionKey });
               const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
                 nodeId,
                 command: "camera.snap",
@@ -553,6 +559,7 @@ export function createNodesTool(options?: {
               typeof params.quality === "number" && Number.isFinite(params.quality)
                 ? params.quality
                 : DEFAULT_PHOTOS_QUALITY;
+            recordNodeUse({ nodeId, sessionKey });
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "photos.latest",
@@ -646,6 +653,7 @@ export function createNodesTool(options?: {
             const command = NODE_READ_ACTION_COMMANDS[action];
             const payloadRaw = await invokeNodeCommandPayload({
               gatewayOpts,
+              sessionKey,
               node,
               command,
             });
@@ -667,6 +675,7 @@ export function createNodesTool(options?: {
             }
             const payloadRaw = await invokeNodeCommandPayload({
               gatewayOpts,
+              sessionKey,
               node,
               command: "notifications.actions",
               commandParams: {
@@ -695,6 +704,7 @@ export function createNodesTool(options?: {
             const includeAudio = typeof params.includeAudio === "boolean" ? params.includeAudio : true;
             const deviceId =
               typeof params.deviceId === "string" && params.deviceId.trim() ? params.deviceId.trim() : undefined;
+            recordNodeUse({ nodeId, sessionKey });
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "camera.clip",
@@ -743,6 +753,7 @@ export function createNodesTool(options?: {
             const screenIndex =
               typeof params.screenIndex === "number" && Number.isFinite(params.screenIndex) ? params.screenIndex : 0;
             const includeAudio = typeof params.includeAudio === "boolean" ? params.includeAudio : true;
+            recordNodeUse({ nodeId, sessionKey });
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: SCREEN_RECORD_COMMAND,
@@ -818,6 +829,7 @@ export function createNodesTool(options?: {
                 : undefined;
             const payload = await invokeNodeCommandPayload({
               gatewayOpts,
+              sessionKey,
               node,
               command: "location.get",
               commandParams: {
@@ -861,6 +873,7 @@ export function createNodesTool(options?: {
             const invokeTimeoutMs = parseTimeoutMs(params.invokeTimeoutMs);
             const needsScreenRecording =
               typeof params.needsScreenRecording === "boolean" ? params.needsScreenRecording : undefined;
+            recordNodeUse({ nodeId, sessionKey });
             const prepareRaw = await callGatewayTool<{ payload?: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "system.run.prepare",
@@ -890,6 +903,7 @@ export function createNodesTool(options?: {
 
             // First attempt without approval flags.
             try {
+              recordNodeUse({ nodeId, sessionKey });
               const raw = await callGatewayTool<{ payload?: unknown }>("node.invoke", gatewayOpts, {
                 nodeId,
                 command: "system.run",
@@ -945,6 +959,7 @@ export function createNodesTool(options?: {
             }
 
             // Retry with the approval decision.
+            recordNodeUse({ nodeId, sessionKey });
             const raw = await callGatewayTool<{ payload?: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
               command: "system.run",
@@ -996,6 +1011,7 @@ export function createNodesTool(options?: {
             }
             const invokeParams = parseInvokeParamsJson(params.invokeParamsJson);
             const invokeTimeoutMs = parseTimeoutMs(params.invokeTimeoutMs);
+            recordNodeUse({ nodeId, sessionKey });
             const raw = await callGatewayTool("node.invoke", gatewayOpts, {
               nodeId,
               command: invokeCommand,

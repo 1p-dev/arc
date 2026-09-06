@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { registerNodeShellRun } from "../infra/node-shell-runs.js";
+import { recordNodeUse } from "../infra/node-usage.js";
 import { RIDER_FULL_ACCESS, readRiderModeFromCaps, riderModeRefusalMessage } from "../infra/rider-mode.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
@@ -253,6 +254,11 @@ export async function executeNodeShellCommand(
         "shell.close ends the whole shell, so the running command stopped and the next command starts in a fresh shell with the working directory reset.",
     };
   };
+
+  // This chat is now one of the conversations driving that computer, which is
+  // what makes it worth telling when the computer changes mode underneath it
+  // (`infra/node-usage.ts`).
+  recordNodeUse({ nodeId, sessionKey: params.sessionKey });
 
   let payload: unknown;
   try {

@@ -101,6 +101,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "vault-approval",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
+  // An Easy Rider computer changed access mode. Passive: it is written into the
+  // sessions that used that computer recently so the next turn plans against
+  // the mode the computer is in now, and it starts no turn of its own -- a
+  // person flipping the tray menu is not asking the agent for anything.
+  "rider-mode-changed",
   "cli-watchdog", // a CLI-backed run stalled and its originating chat should recover
   "acp-progress", // an ACP child emitted progress or completed and its parent chat should resume
   "tool-call-recovery", // retry a provider-rejected malformed tool call through a fresh turn

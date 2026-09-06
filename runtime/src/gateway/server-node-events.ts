@@ -13,10 +13,11 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import { parseRiderMode, withRiderModeCap } from "../infra/rider-mode.js";
+import { parseRiderMode, readRiderModeFromCaps, withRiderModeCap, type RiderMode } from "../infra/rider-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
+import { announceRiderModeChange } from "./rider-mode-entry.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
 import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
 import { loadSessionEntry, migrateAndPruneGatewaySessionStoreKey } from "./session-utils.js";
@@ -566,13 +567,32 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       if (!mode) {
         return;
       }
-      ctx.updateNodeCaps?.(nodeId, (caps) => withRiderModeCap(caps, mode));
+      // The registry's own capability is what the gateway last told the agent,
+      // so it -- not the companion's claim -- decides whether anything changed.
+      // Read it inside the update, which is the one place that sees the caps
+      // before and after. A node the registry does not have falls back to the
+      // mode the event reports it was in.
+      let registryMode: RiderMode | undefined;
+      const updated =
+        ctx.updateNodeCaps?.(nodeId, (caps) => {
+          registryMode = readRiderModeFromCaps(caps);
+          return withRiderModeCap(caps, mode);
+        }) ?? false;
+      const previousMode = updated ? registryMode : parseRiderMode(obj?.previousMode);
       const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
       ctx.logGateway.warn(
         `node ${nodeId} Easy Rider mode is now ${mode}` +
           (typeof obj?.previousMode === "string" ? ` (was ${obj.previousMode})` : "") +
           (closed ? `; ${closed} shell session(s) closed` : ""),
       );
+      // The standing prompt line only reaches a chat on its next turn, so the
+      // sessions that were driving this computer are told directly.
+      announceRiderModeChange({
+        nodeId,
+        mode,
+        ...(previousMode ? { previousMode } : {}),
+        ...(closed !== undefined ? { closedShellSessions: closed } : {}),
+      });
       return;
     }
     case "shell.output":
