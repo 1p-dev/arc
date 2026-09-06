@@ -45,6 +45,7 @@ import {
   readModelCopyCapture,
 } from "../../sessions/model-copy-capture.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
+import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
@@ -133,12 +134,36 @@ import { assertValidParams } from "./validation.js";
 
 const sessionGroupLog = createSubsystemLogger("session-group");
 
-function requireSessionKey(key: unknown, respond: RespondFn): string | null {
+/**
+ * The one session-key gate for `sessions.*`.
+ *
+ * `fieldName` is the parameter the caller actually sent, so a refusal names it
+ * rather than always saying "key".
+ *
+ * A key built from empty segments is refused here. The 0.3.197 shakedown
+ * (N7) patched `agent:general:dashboard:` -- the uuid missing -- and got
+ * `ok:true` with an entry CREATED for it; the same string took
+ * `session_index.pin`'s pinned count from 23 to 24. A key with no id must not
+ * address a row, and must not make one.
+ */
+function requireSessionKey(key: unknown, respond: RespondFn, fieldName = "key"): string | null {
   const raw =
     typeof key === "string" ? key : typeof key === "number" ? String(key) : typeof key === "bigint" ? String(key) : "";
   const normalized = raw.trim();
   if (!normalized) {
-    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "key required"));
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${fieldName} required`));
+    return null;
+  }
+  if (!isWellFormedSessionKey(normalized)) {
+    respond(
+      false,
+      undefined,
+      errorShape(
+        ErrorCodes.INVALID_REQUEST,
+        `${fieldName} ${JSON.stringify(normalized)} is not a session key: every segment must be non-empty ` +
+          `(for example agent:<agentId>:<kind>:<id>).`,
+      ),
+    );
     return null;
   }
   return normalized;
@@ -976,7 +1001,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.title.set": async ({ params, respond }) => {
     const p = params && typeof params === "object" ? params : {};
-    const sessionKey = requireSessionKey(p.sessionKey, respond);
+    const sessionKey = requireSessionKey(p.sessionKey, respond, "sessionKey");
     if (!sessionKey) {
       return;
     }
@@ -2731,7 +2756,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.get": ({ params, respond }) => {
     const p = params;
-    const key = requireSessionKey(p.key ?? p.sessionKey, respond);
+    const key = requireSessionKey(p.key ?? p.sessionKey, respond, p.key === undefined ? "sessionKey" : "key");
     if (!key) {
       return;
     }

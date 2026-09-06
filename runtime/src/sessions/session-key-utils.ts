@@ -27,6 +27,33 @@ export function normalizeSessionKey(sessionKey: string | undefined | null): stri
 }
 
 /**
+ * Does this string actually ADDRESS a session?
+ *
+ * A key is built from non-empty segments joined by colons
+ * (`agent:<id>:<kind>:<uuid>`, `discord:<account>:guild-x:channel-y`), and every
+ * constructor here sanitises its parts. Nothing produces an empty segment
+ * deliberately, so one means the caller lost a part on the way in.
+ *
+ * The 0.3.197 shakedown found what an unchecked one does (N7):
+ * `agent:general:dashboard:` -- the uuid missing -- was accepted by
+ * `sessions.patch` with `ok:true` and CREATED an entry, and `session_index.pin`
+ * on the same string took the pinned count from 23 to 24. A key with no id
+ * addressed a row. Same family as the 0.3.196 mixed-case defect that
+ * `normalizeSessionKey` closed: a malformed address must not quietly become a
+ * new row.
+ *
+ * This is a shape check, not an existence check: it says the string names A
+ * session, never that the session is there.
+ */
+export function isWellFormedSessionKey(sessionKey: string | undefined | null): boolean {
+  const folded = normalizeSessionKey(sessionKey);
+  if (!folded) {
+    return false;
+  }
+  return folded.split(":").every((segment) => segment.trim().length > 0);
+}
+
+/**
  * Parse agent-scoped session keys in a canonical, case-insensitive way.
  * Returned values are normalized to lowercase for stable comparisons/routing.
  */

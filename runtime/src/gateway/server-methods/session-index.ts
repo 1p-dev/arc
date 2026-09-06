@@ -38,7 +38,7 @@ import {
   emitSessionIndexUpdated,
 } from "../../infra/domain-events/publishers.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
-import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -69,7 +69,40 @@ function toWireSessionRow(row: SessionIndexRow) {
  * or blank key so the existing required-parameter refusals are unchanged.
  */
 function readSessionKey(value: unknown): string {
-  return typeof value === "string" ? normalizeSessionKey(value) : "";
+  if (typeof value !== "string") {
+    return "";
+  }
+  const folded = normalizeSessionKey(value);
+  // A key with an empty segment does not address a row; it CREATES one
+  // (0.3.197 shakedown N7). Refused here rather than at the store, so every
+  // `session_index.*` verb answers the same way.
+  return isWellFormedSessionKey(folded) ? folded : "";
+}
+
+/**
+ * The one refusal for a session key this method cannot use.
+ *
+ * Missing stays byte-identical to what callers already parse; a key that was
+ * supplied but malformed says so instead, and names the field and the shape, so
+ * "you sent nothing" and "you sent something that is not a session key" are not
+ * the same answer.
+ */
+function refuseSessionKey(
+  respond: (ok: boolean, payload?: unknown) => void,
+  value: unknown,
+  missingError = "missing sessionKey",
+): void {
+  const supplied = typeof value === "string" ? value.trim() : "";
+  if (supplied) {
+    respond(false, {
+      error: "invalid_request",
+      message:
+        `sessionKey ${JSON.stringify(supplied)} is not a session key: every segment must be non-empty ` +
+        `(for example agent:<agentId>:<kind>:<id>).`,
+    });
+    return;
+  }
+  respond(false, { error: missingError, message: "sessionKey is required." });
 }
 
 function readSessionKeysParam(params: unknown): string[] {
@@ -83,6 +116,21 @@ function readExactSessionKeys(params: unknown): string[] {
   return [...new Set(readSessionKeysParam(params).filter(Boolean))];
 }
 
+/**
+ * The malformed entries in a batch, in the caller's own spelling. A bulk verb
+ * refuses the whole call rather than silently doing part of it: dropping a
+ * malformed key would report success for a session the caller named.
+ */
+function malformedSessionKeys(params: unknown): string[] {
+  const value = params && typeof params === "object" ? (params as Record<string, unknown>).sessionKeys : undefined;
+  return Array.isArray(value)
+    ? value
+        .filter((key): key is string => typeof key === "string" && key.trim().length > 0)
+        .filter((key) => !isWellFormedSessionKey(key))
+        .map((key) => key.trim())
+    : [];
+}
+
 export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Pinned sessions (via session index) ---
 
@@ -90,7 +138,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const { label } = (params ?? {}) as { label?: string };
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -105,7 +153,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.unpin": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -120,7 +168,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.archive": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -136,6 +184,17 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKeys = readExactSessionKeys(params);
     if (sessionKeys.length === 0) {
       respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
+      return;
+    }
+    const malformed = malformedSessionKeys(params);
+    if (malformed.length > 0) {
+      respond(false, {
+        error: "invalid_request",
+        sessionKeys: malformed,
+        message:
+          `sessionKeys contains ${malformed.length} entr${malformed.length === 1 ? "y" : "ies"} that are not ` +
+          `session keys: every segment must be non-empty (for example agent:<agentId>:<kind>:<id>).`,
+      });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
@@ -162,7 +221,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.unarchive": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -178,7 +237,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKey = readSessionKey(params?.sessionKey);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      respond(false, { error: "session_key_required", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey, "session_key_required");
       return;
     }
     if (!projectId) {
@@ -199,6 +258,17 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (sessionKeys.length === 0) {
       respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
+      return;
+    }
+    const malformed = malformedSessionKeys(params);
+    if (malformed.length > 0) {
+      respond(false, {
+        error: "invalid_request",
+        sessionKeys: malformed,
+        message:
+          `sessionKeys contains ${malformed.length} entr${malformed.length === 1 ? "y" : "ies"} that are not ` +
+          `session keys: every segment must be non-empty (for example agent:<agentId>:<kind>:<id>).`,
+      });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
@@ -230,7 +300,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const sessionKey = readSessionKey(params?.sessionKey);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      respond(false, { error: "session_key_required", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey, "session_key_required");
       return;
     }
     if (!projectId) {
@@ -251,7 +321,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.delete": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     respond(false, {
@@ -264,7 +334,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.restore": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -285,7 +355,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.purge": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     respond(false, {
@@ -298,7 +368,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.markRead": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -318,7 +388,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     const { preview } = (params ?? {}) as { preview?: Record<string, unknown> | null };
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
@@ -419,7 +489,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.get": async ({ params, respond }: any) => {
     const sessionKey = readSessionKey(params?.sessionKey);
     if (!sessionKey) {
-      respond(false, { error: "missing sessionKey", message: "sessionKey is required." });
+      refuseSessionKey(respond, params?.sessionKey);
       return;
     }
     try {
