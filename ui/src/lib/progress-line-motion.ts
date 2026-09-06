@@ -79,7 +79,7 @@ export const THINKING_PHRASES = [
   "Working it out",
   "Considering the next step",
   "Mulling it over",
-  // The eleven the operator kept of the fifteen added with the sweep (2026-09-06).
+  // The ten the operator kept of the fifteen added with the sweep (2026-09-06).
   "Weighing it up",
   "Thinking it through",
   "Turning it over",
@@ -87,7 +87,6 @@ export const THINKING_PHRASES = [
   "Working on it",
   "Lining things up",
   "Reasoning it out",
-  "Following the thread",
   "Checking the details",
   "Looking closer",
   "Sorting it out",
