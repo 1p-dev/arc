@@ -265,6 +265,20 @@ export function buildResourceStatusPayload(
     memory: {
       usedMiB: mib(snapshot.memory.workingSetBytes),
       limitMiB: mib(snapshot.memory.limitBytes),
+      // The percentage is measured against the effective ceiling, which is
+      // the container limit unless the machine cannot honour it. Named only
+      // when it differs, so an agent reading `usedMiB / limitMiB` and getting
+      // a different number is told why rather than left to guess.
+      ...(typeof snapshot.memory.ceilingBytes === "number" &&
+      typeof snapshot.memory.limitBytes === "number" &&
+      snapshot.memory.ceilingBytes < snapshot.memory.limitBytes
+        ? {
+            ceilingMiB: mib(snapshot.memory.ceilingBytes),
+            ceilingNote:
+              "The percentage is measured against this ceiling, not the container limit: it is what the" +
+              " machine can honour today. Shedding agent work is the only lever here; the container limit is not.",
+          }
+        : {}),
       percentOfLimit: typeof snapshot.memory.fraction === "number" ? Math.round(snapshot.memory.fraction * 100) : null,
     },
     cpu: snapshot.cpu,

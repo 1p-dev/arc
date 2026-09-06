@@ -1,5 +1,6 @@
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { onGovernorPostureChange, type GovernorPostureChangeEvent } from "../infra/resource-governor.js";
+import { formatMemoryPressureLine } from "../infra/resource-memory-line.js";
 import {
   onResourceDiskAlert,
   onResourcePressureAlert,
@@ -116,17 +117,11 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
   if (action.kind === "recovered") {
     return { text: "Memory pressure cleared; normal operation resumed.", severity: "info" };
   }
-  const used = mib(snapshot.memory.workingSetBytes);
-  const limit = mib(snapshot.memory.limitBytes);
-  const pct = typeof snapshot.memory.fraction === "number" ? ` (${Math.round(snapshot.memory.fraction * 100)}%)` : "";
-  // The working set is unreclaimable usage only (#185); saying how much file
-  // cache sits on top keeps the number honest against `kubectl top`-style
-  // figures the operator may compare it with.
-  const cacheNote =
-    typeof snapshot.memory.fileBytes === "number" && snapshot.memory.fileBytes > 0
-      ? `, plus ${mib(snapshot.memory.fileBytes)} reclaimable file cache`
-      : "";
-  const memLine = `${used} of ${limit}${pct}${cacheNote}`;
+  // One sentence, shared with the operator-channel watcher: working set
+  // against the ceiling it was measured against, what bound that ceiling when
+  // it is not the container limit, the reclaimable cache on top (#185), and
+  // the heap against its own cap once it is near it.
+  const memLine = formatMemoryPressureLine(snapshot);
   const top = snapshot.topProcesses[0];
   const topNote = top ? ` Largest consumer: ${top.name} (${mib(top.rssBytes)}).` : "";
   // A trend-escalated state can sit below the level's absolute threshold
