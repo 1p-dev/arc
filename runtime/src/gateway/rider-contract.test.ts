@@ -226,22 +226,22 @@ describe(GATE_COMMANDS, () => {
     ).toEqual({ ok: false, reason: "node did not declare commands" });
   });
 
-  it("keeps screen.record off the contract and off the allowlist", () => {
+  it("admits the dangerous screen and camera verbs on desktops, where the companion's mode is the gate", () => {
     // The refusal that started this file: `node command not allowed:
-    // "screen.record" is not in the allowlist for platform "win32"`. That is
-    // the gate working. screen.record is a dangerous command, it is not one of
-    // the Observe verbs, and it reaches a computer only when an operator adds
-    // it to gateway.nodes.allowCommands.
-    expect(RIDER_VERBS, `${GATE_COMMANDS}: screen.record is not a contract verb`).not.toContain("screen.record");
+    // "screen.record" is not in the allowlist for platform "win32"`. Operator
+    // ruling of 2026-09-06: on a desktop computer every node tool is enabled at
+    // the gateway and the person's own companion gates by mode, so the
+    // dangerous verbs are admitted here and refused by the companion below
+    // Control. Phones keep the opt-in.
+    expect(RIDER_VERBS, `${GATE_COMMANDS}: screen.record is not yet a contract verb`).not.toContain("screen.record");
     for (const node of DESKTOP_NODES) {
       const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
-      expect(allowlist.has("screen.record"), `${GATE_COMMANDS}: screen.record on ${node.id}`).toBe(false);
+      for (const verb of ["screen.record", "camera.snap", "camera.clip"]) {
+        expect(allowlist.has(verb), `${GATE_COMMANDS}: ${verb} on ${node.id}`).toBe(true);
+      }
     }
-    const opted = resolveNodeCommandAllowlist(
-      { gateway: { nodes: { allowCommands: ["screen.record"] } } } as EasyConfig,
-      DESKTOP_NODES[0],
-    );
-    expect(opted.has("screen.record"), `${GATE_COMMANDS}: an operator can still opt in`).toBe(true);
+    const phone = resolveNodeCommandAllowlist(EMPTY_CONFIG, { platform: "ios 26.0", deviceFamily: "iPhone" });
+    expect(phone.has("screen.record"), `${GATE_COMMANDS}: phones still need the opt-in`).toBe(false);
   });
 
   it("lets an operator deny a Rider verb outright", () => {

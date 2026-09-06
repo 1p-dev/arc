@@ -47,8 +47,8 @@ describe("Easy Rider observe commands", () => {
     }
   });
 
-  it("screen.record stays a dangerous command needing explicit allow", () => {
+  it("screen.record is admitted on desktops, where the companion's mode is the gate", () => {
     const allowlist = resolveNodeCommandAllowlist({}, DESKTOP[0]);
-    expect(allowlist.has("screen.record")).toBe(false);
+    expect(allowlist.has("screen.record")).toBe(true);
   });
 });

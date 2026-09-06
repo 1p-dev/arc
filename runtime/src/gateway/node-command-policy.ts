@@ -89,10 +89,17 @@ type PlatformId = RiderDesktopPlatform | "ios" | "android" | "unknown";
 // 2026-09-06 was a verb present for one desktop and missing for another, and
 // there is no such thing as a Rider verb that only Windows may be sent. A
 // platform that needs more (macOS, below) adds to this, never replaces it.
-const DESKTOP_DEFAULTS = Object.fromEntries(RIDER_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS]])) as Record<
-  RiderDesktopPlatform,
-  string[]
->;
+//
+// Operator ruling, 2026-09-06: on a desktop computer every node tool is enabled
+// at the gateway, the dangerous screen and camera verbs included. The person's
+// own Easy Rider companion is the gate, through the mode they chose in its tray
+// (Off admits nothing, Observe the read-only views, Control the actions), and
+// a headless node host only ever receives what it declared. Phones keep the
+// opt-in below, because their apps have no such gate.
+const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
+const DESKTOP_DEFAULTS = Object.fromEntries(
+  RIDER_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),
+) as Record<RiderDesktopPlatform, string[]>;
 
 const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
   ...DESKTOP_DEFAULTS,
@@ -133,7 +140,9 @@ const PLATFORM_DEFAULTS: Record<PlatformId, string[]> = {
     ...REMINDERS_COMMANDS,
     ...PHOTOS_COMMANDS,
     ...MOTION_COMMANDS,
-    ...SYSTEM_COMMANDS,
+    // The desktop set, never a private copy of it: a Rider verb that reaches
+    // Windows and Linux reaches a Mac too.
+    ...DESKTOP_DEFAULTS.macos,
   ],
   // Fail-safe: unknown metadata should not receive host exec defaults.
   unknown: [...UNKNOWN_PLATFORM_COMMANDS],
