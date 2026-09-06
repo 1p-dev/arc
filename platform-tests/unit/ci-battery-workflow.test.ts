@@ -168,6 +168,12 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // and twenty bespoke boundary guards -- ran in no lane either, and three of
     // them were red on main when the lane that added this measured them.
     expect(lanes).toContain("runtime-boundaries");
+    // The seventh is a pin on the other hole the 0.3.193 and 0.3.194 shakedowns
+    // opened: the event-loop blocks that took a readiness probe with them were
+    // reproducible only by driving concurrent turns at a live tenant, so both
+    // shipped through a green battery. runtime-concurrency is that shape, and
+    // it is named here so it cannot leave the table quietly either.
+    expect(lanes).toContain("runtime-concurrency");
     expect(lanes.length).toBeGreaterThanOrEqual(15);
     expect(new Set(lanes).size).toBe(lanes.length);
   });

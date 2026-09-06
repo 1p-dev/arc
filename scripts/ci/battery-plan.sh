@@ -35,10 +35,13 @@ artefacts=0
 identity=0
 
 case "$LANE" in
-  runtime-unit | runtime-gateway | runtime-gateway-full-boot | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime | runtime-lint | runtime-boundaries)
+  runtime-unit | runtime-gateway | runtime-gateway-full-boot | runtime-concurrency | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime | runtime-lint | runtime-boundaries)
     # runtime-boundaries needs the runtime tree and NOT runtime_build: all 27 of
     # its steps read source, package.json and the extension trees. Measured, not
     # assumed -- the whole chain was run green in a worktree with no dist at all.
+    # runtime-concurrency boots the real gateway in process, which
+    # runtime-gateway already does on this same rule: the runtime tree and
+    # nothing else. No dist (it imports source), and no artefacts.
     runtime=1
     ;;
   ui | ui-build | ui-dev-boot | tc-ui)

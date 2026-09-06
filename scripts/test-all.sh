@@ -175,6 +175,24 @@ add_lane runtime-gateway    runtime "pnpm test:gateway"
 # work is what this lane pays back: it forces the opt-in off and boots the whole
 # thing, so nothing that was covered by the accident stops being covered.
 add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
+# THE SHAPE A PERSON HAD TO DRIVE BY HAND. Both event-loop blocks that shipped
+# through a green battery -- 9182 ms at 0.3.193 and 10628 ms at 0.3.194, each
+# taking a readiness probe with it -- were found only by a shakedown lane firing
+# concurrent turns at a tenant while polling /readyz. No lane had that shape, so
+# no lane could have caught either. This one has it: a real gateway on the
+# env-gated easy-test-harness model server, six concurrent chat.send turns to
+# six sessions, a session_index.setProject and a resource-pressure notice inside
+# the window, a /readyz probe every 250 ms on a worker thread, and the gateway's
+# own `[event-loop] blocked for` lines read back from its log. The criteria are
+# the shakedown's: longest block under 2000 ms, no probe over 1000 ms, six turns
+# completing. It is RED on the commit before the 194 fix and green on main, and
+# it prints the margin it ran with.
+#
+# Its own lane and not part of runtime-gateway: the file is `*.e2e.test.ts`, so
+# the base vitest config excludes it and neither gateway lane collects it. It
+# costs one cold full boot (73-110 s on the dev box) and must not be folded into
+# a lane whose 300-odd suites already share one.
+add_lane runtime-concurrency runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/concurrency-readiness.e2e.test.ts"
 add_lane runtime-channels   runtime "pnpm test:channels"
 add_lane runtime-extensions runtime "pnpm test:extensions"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to

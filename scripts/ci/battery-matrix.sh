@@ -84,6 +84,14 @@ while read -r lane; do
     # own pin adds, so it gets the same 45 with the headroom that already had.
     runtime-gateway | runtime-gateway-full-boot) t=45 ;;
     runtime-auto-reply) t=40 ;;
+    # One file, one cold full boot, six turns and a 96 MB fixture: 110s on the
+    # dev box (2026-09-06), so ~6.5 min at the runtime lanes' measured 3.5x.
+    # The ceiling is roughly 4x that rather than 2x, because the cost this lane
+    # pays is the one the gateway lanes' own note records as pathological on a
+    # cold hosted worker -- the FIRST full runtime boot in a worker measured
+    # 128s there against 1.7s for the next one. That adds minutes, not
+    # quarter-hours, so 25 rather than the 45 the big gateway lanes carry.
+    runtime-concurrency) t=25 ;;
     runtime-commands) t=30 ;;
     runtime-browser) t=25 ;;
     ui | ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;
