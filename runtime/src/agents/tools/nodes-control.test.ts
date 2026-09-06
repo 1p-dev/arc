@@ -1,0 +1,451 @@
+import { describe, expect, it } from "vitest";
+import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import {
+  clickParams,
+  describeRiderAction,
+  describeRiderVerify,
+  describeUiSnapshot,
+  INPUT_CLICK_COMMAND,
+  INPUT_KEY_COMMAND,
+  INPUT_SCROLL_COMMAND,
+  INPUT_TYPE_COMMAND,
+  isWindowId,
+  keyParams,
+  parseRiderActionPayload,
+  parseRiderVerifyPayload,
+  parseUiSnapshotPayload,
+  readVerifyMatch,
+  RIDER_CONTROL_CAPABILITY_LABEL,
+  RIDER_CONTROL_MODE_NEEDED,
+  riderControlFailureText,
+  riderControlMessageFailure,
+  riderControlPayloadFailure,
+  riderUndeliveredActionText,
+  scrollParams,
+  typeParams,
+  UI_SNAPSHOT_COMMAND,
+  UI_VERIFY_COMMAND,
+  uiSnapshotParams,
+  verifyParams,
+  verifyPredicate,
+  windowParam,
+} from "./nodes-control.js";
+
+const NOTEPAD = { id: "331942", title: "Untitled - Notepad", process: "Notepad.exe", focused: true };
+
+const SNAPSHOT_PAYLOAD = {
+  window: { ...NOTEPAD, pid: 8123, bounds: { x: 0, y: 0, w: 1440, h: 900 }, display: "1" },
+  snapshotId: "snap-9f2",
+  elements: [
+    { token: "e0", index: 0, role: "Window", label: "Untitled - Notepad", depth: 0 },
+    {
+      token: "e1",
+      index: 1,
+      role: "Document",
+      label: "Text editor",
+      value: "hello",
+      enabled: true,
+      frame: { x: 1, y: 75, w: 1430, h: 678 },
+      depth: 2,
+      parentIndex: 0,
+    },
+    { token: "e2", index: 4, role: "Button", label: "Add New Tab", enabled: true, depth: 3, parentIndex: 0 },
+  ],
+  totalElementCount: 32,
+  returnedElementCount: 3,
+  capturedAtMs: 1_757_000_000_000,
+};
+
+describe("control verbs", () => {
+  it("are the contract's, not a second spelling of them", () => {
+    expect([...RIDER_VERBS_BY_MODE.control].toSorted()).toEqual(
+      [
+        UI_SNAPSHOT_COMMAND,
+        UI_VERIFY_COMMAND,
+        INPUT_CLICK_COMMAND,
+        INPUT_TYPE_COMMAND,
+        INPUT_KEY_COMMAND,
+        INPUT_SCROLL_COMMAND,
+      ].toSorted(),
+    );
+  });
+
+  it("all sit at Control, and name a capability rather than a wire verb", () => {
+    for (const verb of RIDER_VERBS_BY_MODE.control) {
+      expect(RIDER_CONTROL_MODE_NEEDED[verb]).toBe("Control");
+      expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
+    }
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
+  });
+});
+
+describe("parseUiSnapshotPayload", () => {
+  it("reads the window, the snapshot id and every element that carries a token", () => {
+    const snapshot = parseUiSnapshotPayload(SNAPSHOT_PAYLOAD);
+    expect(snapshot.window).toEqual(NOTEPAD);
+    expect(snapshot.snapshotId).toBe("snap-9f2");
+    expect(snapshot.totalElementCount).toBe(32);
+    expect(snapshot.elements[1]).toEqual({
+      token: "e1",
+      index: 1,
+      role: "Document",
+      label: "Text editor",
+      value: "hello",
+      enabled: true,
+      depth: 2,
+      parentIndex: 0,
+    });
+  });
+
+  it("keeps a numeric window id as text", () => {
+    const snapshot = parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, window: { id: 331_942 } });
+    expect(snapshot.window).toEqual({ id: "331942" });
+  });
+
+  it("drops a row with no token rather than listing one nothing can act on", () => {
+    const snapshot = parseUiSnapshotPayload({
+      ...SNAPSHOT_PAYLOAD,
+      elements: [{ index: 0, role: "Window" }, SNAPSHOT_PAYLOAD.elements[2]],
+    });
+    expect(snapshot.elements.map((element) => element.token)).toEqual(["e2"]);
+  });
+
+  it("refuses a payload with no window, no snapshot id or no elements", () => {
+    expect(() => parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, window: {} })).toThrow("invalid ui.snapshot payload");
+    expect(() => parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, snapshotId: "" })).toThrow(
+      "invalid ui.snapshot payload",
+    );
+    expect(() => parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, elements: undefined })).toThrow(
+      "invalid ui.snapshot payload",
+    );
+  });
+});
+
+describe("describeUiSnapshot", () => {
+  it("names the window and lays the elements out as a table", () => {
+    expect(describeUiSnapshot(parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, totalElementCount: 3 }))).toBe(
+      [
+        'window 331942 "Untitled - Notepad" (Notepad.exe), snapshot snap-9f2: 3 elements.',
+        "",
+        "index  role      label               value  token",
+        "0      Window    Untitled - Notepad         e0",
+        "1      Document  Text editor         hello  e1",
+        "4      Button    Add New Tab                e2",
+      ].join("\n"),
+    );
+  });
+
+  it("says the computer sent only part of the window, and how to ask for more", () => {
+    const text = describeUiSnapshot(parseUiSnapshotPayload(SNAPSHOT_PAYLOAD));
+    expect(text.split("\n")[0]).toBe(
+      'window 331942 "Untitled - Notepad" (Notepad.exe), snapshot snap-9f2: showing 3 of 32 elements; pass query to narrow it, or maxElements to send more.',
+    );
+  });
+
+  it("caps the rows it prints and says it capped them", () => {
+    const many = {
+      ...SNAPSHOT_PAYLOAD,
+      totalElementCount: 5,
+      elements: Array.from({ length: 5 }, (_, index) => ({ token: `e${index}`, index, role: "Button" })),
+    };
+    const text = describeUiSnapshot(parseUiSnapshotPayload(many), 2);
+    expect(text.split("\n")[0]).toContain("showing 2 of 5 elements; pass query to narrow it");
+    expect(text).toContain("e1");
+    expect(text).not.toContain("e2");
+  });
+
+  it("counts a long value instead of printing the document into the transcript", () => {
+    const text = describeUiSnapshot(
+      parseUiSnapshotPayload({
+        ...SNAPSHOT_PAYLOAD,
+        totalElementCount: 1,
+        elements: [{ token: "e1", index: 0, role: "Document", label: "Text editor", value: "x".repeat(4000) }],
+      }),
+    );
+    expect(text).toContain("(4000 chars)");
+    expect(text).not.toContain("xxxxxxxxxx");
+  });
+
+  it("flattens a label onto one line so it cannot break the table", () => {
+    const text = describeUiSnapshot(
+      parseUiSnapshotPayload({
+        ...SNAPSHOT_PAYLOAD,
+        totalElementCount: 1,
+        elements: [{ token: "e1", index: 0, role: "Text", label: "Save\n  changes?" }],
+      }),
+    );
+    expect(text).toContain("Save changes?");
+    expect(text.split("\n")).toHaveLength(4);
+  });
+
+  it("says nothing matched rather than printing an empty table", () => {
+    const text = describeUiSnapshot(parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, elements: [] }));
+    expect(text).toContain("Nothing matched.");
+  });
+});
+
+describe("input action documents", () => {
+  const confirmed = {
+    action: "input.type",
+    effect: "confirmed",
+    route: "accessibility",
+    mode: "background",
+    target: { kind: "window", id: 331_942, title: "Untitled - Notepad", element: "e1" },
+    evidence: "value_readback",
+    pointerMoved: false,
+  };
+
+  it("reads the whole document and keeps a numeric target id as text", () => {
+    expect(parseRiderActionPayload(confirmed)).toEqual({
+      action: "input.type",
+      effect: "confirmed",
+      route: "accessibility",
+      mode: "background",
+      target: { kind: "window", id: "331942", title: "Untitled - Notepad", element: "e1" },
+      evidence: "value_readback",
+      pointerMoved: false,
+    });
+  });
+
+  it("refuses a document with no action or no effect", () => {
+    expect(() => parseRiderActionPayload({ action: "input.click" })).toThrow("invalid input action payload");
+    expect(() => parseRiderActionPayload({ effect: "confirmed" })).toThrow("invalid input action payload");
+  });
+
+  it("reports a confirmed action as done", () => {
+    expect(describeRiderAction(parseRiderActionPayload(confirmed))).toBe(
+      'input.type confirmed via accessibility on window 331942 "Untitled - Notepad" (element e1), background, the pointer did not move, evidence value_readback.',
+    );
+  });
+
+  it("reports an unverifiable action as delivered, and names what settles it", () => {
+    expect(
+      describeRiderAction(
+        parseRiderActionPayload({
+          action: "input.click",
+          effect: "unverifiable",
+          route: "global_input",
+          mode: "foreground",
+          target: { kind: "window", id: 331_942, element: "e2" },
+          pointerMoved: true,
+          acquired: true,
+        }),
+      ),
+    ).toBe(
+      "input.click delivered via global_input (unverifiable) on window 331942 (element e2), foreground, the pointer moved, took the foreground; verify with ui_verify or ui_snapshot before relying on it.",
+    );
+  });
+
+  it("does not guess whether the pointer moved", () => {
+    const text = describeRiderAction(parseRiderActionPayload({ action: "input.key", effect: "confirmed" }));
+    expect(text).toBe("input.key confirmed on the window.");
+    expect(text).not.toContain("pointer");
+  });
+
+  it("passes confirmed, unverifiable and partial through as delivered", () => {
+    for (const effect of ["confirmed", "unverifiable", "partial"]) {
+      expect(riderUndeliveredActionText({ action: "input.click", effect })).toBeNull();
+    }
+  });
+
+  it("refuses to report a suspected_noop or a refusal as an action that happened", () => {
+    expect(
+      riderUndeliveredActionText({ action: "input.click", effect: "suspected_noop", route: "synthetic_events" }),
+    ).toBe(
+      "Easy Rider could not confirm the action took effect (suspected_noop, over synthetic_events); take a screenshot or snapshot to check before retrying",
+    );
+    expect(riderUndeliveredActionText({ action: "input.click", effect: "refused" })).toContain(
+      "could not confirm the action took effect",
+    );
+  });
+});
+
+describe("ui.verify", () => {
+  it("builds a predicate from the one parameter that was asked", () => {
+    expect(verifyPredicate({ exists: { role: "Button", label: "Save" } })).toEqual({
+      kind: "element_exists",
+      role: "Button",
+      label: "Save",
+    });
+    expect(verifyPredicate({ valueEquals: { label: "Text editor", value: "hello" } })).toEqual({
+      kind: "element_value_equals",
+      label: "Text editor",
+      value: "hello",
+    });
+    expect(verifyPredicate({ enabled: { label: "Save" } })).toEqual({ kind: "element_enabled", label: "Save" });
+    expect(verifyPredicate({ selected: { label: "Inbox" } })).toEqual({ kind: "element_selected", label: "Inbox" });
+  });
+
+  it("asks whether the window is open when nothing else was asked", () => {
+    expect(verifyPredicate({})).toEqual({ kind: "window_exists" });
+  });
+
+  it("refuses two predicates in one call, and a predicate naming no element", () => {
+    expect(() => verifyPredicate({ exists: { label: "Save" }, enabled: { label: "Save" } })).toThrow(
+      "ui_verify takes one of exists, valueEquals, enabled or selected, not several",
+    );
+    expect(() => verifyPredicate({ exists: {} })).toThrow("ui_verify needs role or label");
+    expect(() => verifyPredicate({ valueEquals: { label: "Text editor" } })).toThrow(
+      "ui_verify valueEquals needs the value to compare against",
+    );
+  });
+
+  it("compares against an empty string when that is what was asked", () => {
+    expect(verifyPredicate({ valueEquals: { label: "Text editor", value: "" } })).toEqual({
+      kind: "element_value_equals",
+      label: "Text editor",
+      value: "",
+    });
+  });
+
+  it("takes the predicate parameters as objects and names a wrong shape", () => {
+    expect(readVerifyMatch({ exists: { role: "Button", label: " Save " } }, "exists")).toEqual({
+      role: "Button",
+      label: "Save",
+    });
+    expect(readVerifyMatch({}, "exists")).toBeUndefined();
+    expect(() => readVerifyMatch({ exists: "Save" }, "exists")).toThrow("ui_verify exists takes an object");
+  });
+
+  it("sends the predicate and only the timeout that was set", () => {
+    expect(verifyParams({ predicate: { kind: "window_exists" } })).toEqual({ predicate: { kind: "window_exists" } });
+    expect(verifyParams({ predicate: { kind: "window_exists" }, timeoutMs: 2000 })).toEqual({
+      predicate: { kind: "window_exists" },
+      timeoutMs: 2000,
+    });
+  });
+
+  it("reads the three statuses and refuses anything else", () => {
+    expect(parseRiderVerifyPayload({ status: "satisfied" })).toEqual({ status: "satisfied" });
+    expect(parseRiderVerifyPayload({ status: "unknown", reason: "the window went away" })).toEqual({
+      status: "unknown",
+      reason: "the window went away",
+    });
+    expect(() => parseRiderVerifyPayload({ status: "probably" })).toThrow("invalid ui.verify payload");
+    expect(() => parseRiderVerifyPayload({})).toThrow("invalid ui.verify payload");
+  });
+
+  it("says what was asked, and sends the model to look when the answer is not yes", () => {
+    const predicate = { kind: "element_value_equals", label: "Text editor", value: "hello" } as const;
+    expect(describeRiderVerify({ status: "satisfied" }, predicate)).toBe('satisfied: "Text editor" reads "hello".');
+    expect(describeRiderVerify({ status: "unsatisfied", reason: 'reads ""' }, predicate)).toBe(
+      'not satisfied: "Text editor" reads "hello" (reads ""); the action has not taken effect, snapshot the window to see what is there.',
+    );
+    expect(describeRiderVerify({ status: "unknown" }, { kind: "window_exists" })).toBe(
+      "could not tell whether the window is open; snapshot the window and read it yourself.",
+    );
+  });
+});
+
+describe("input params", () => {
+  it("clicks by element token or by window pixels, never by both and never by half a point", () => {
+    expect(clickParams({ element: "e2" })).toEqual({ element: "e2" });
+    expect(clickParams({ x: 40, y: 12, button: "right" })).toEqual({ x: 40, y: 12, button: "right" });
+    expect(() => clickParams({ element: "e2", x: 40, y: 12 })).toThrow("pass element or x and y, not both");
+    expect(() => clickParams({})).toThrow("input_click needs element (a token from ui_snapshot) or x and y");
+    expect(() => clickParams({ x: 40 })).toThrow("input_click by coordinates needs both x and y");
+  });
+
+  it("takes a click at the origin as a click, not as a missing coordinate", () => {
+    expect(clickParams({ x: 0, y: 0 })).toEqual({ x: 0, y: 0 });
+  });
+
+  it("needs something to type and something to press", () => {
+    expect(typeParams({ text: "hello", element: "e1" })).toEqual({ text: "hello", element: "e1" });
+    expect(() => typeParams({})).toThrow("input_type needs text");
+    expect(keyParams({ keys: "ctrl+s" })).toEqual({ keys: "ctrl+s" });
+    expect(() => keyParams({ keys: "  " })).toThrow('input_key needs keys, like "return" or "ctrl+s"');
+  });
+
+  it("scrolls one axis per call", () => {
+    expect(scrollParams({ dy: 3 })).toEqual({ dy: 3 });
+    expect(scrollParams({ dx: -2 })).toEqual({ dx: -2 });
+    expect(() => scrollParams({ dx: 1, dy: 1 })).toThrow("input_scroll takes dx or dy, one axis per call");
+    expect(() => scrollParams({})).toThrow("input_scroll needs dx or dy");
+  });
+
+  it("turns foreground into the takeover pair, and sends neither otherwise", () => {
+    expect(clickParams({ element: "e2", foreground: true })).toEqual({
+      element: "e2",
+      background: false,
+      takeover: true,
+    });
+    expect(typeParams({ text: "hi", foreground: false })).toEqual({ text: "hi" });
+    expect(keyParams({ keys: "return", foreground: true })).toMatchObject({ background: false, takeover: true });
+    expect(scrollParams({ dy: 1, foreground: true })).toMatchObject({ background: false, takeover: true });
+  });
+
+  it("sends only the snapshot options that were set", () => {
+    expect(uiSnapshotParams({})).toEqual({});
+    expect(uiSnapshotParams({ query: "Save", maxElements: 200 })).toEqual({ query: "Save", maxElements: 200 });
+  });
+
+  it("takes a bare number as a window id and anything else as a title", () => {
+    expect(isWindowId("331942")).toBe(true);
+    expect(isWindowId("-1")).toBe(true);
+    expect(isWindowId("invoices")).toBe(false);
+    expect(windowParam("331942")).toBe(331_942);
+    expect(windowParam("invoices")).toBe("invoices");
+  });
+});
+
+describe("control refusals", () => {
+  it("tells the model to ask for the foreground rather than to retry", () => {
+    expect(riderControlFailureText({ code: "RIDER_TAKEOVER_REQUIRED" })).toBe(
+      "this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover), then retry with foreground: true",
+    );
+    expect(riderControlFailureText({ code: "RIDER_TAKEOVER_REQUIRED", message: "the user denied it" })).toContain(
+      "(the user denied it)",
+    );
+  });
+
+  it("tells the model to wait when the user has taken control", () => {
+    expect(riderControlFailureText({ code: "RIDER_PAUSED_BY_USER" })).toBe(
+      "the user has taken control; wait for them to hand back",
+    );
+  });
+
+  it("sends the model back to a snapshot after a hand-back and for a stale token", () => {
+    expect(riderControlFailureText({ code: "RIDER_REOBSERVE_REQUIRED" })).toBe(
+      "snapshot the window again before acting",
+    );
+    expect(riderControlFailureText({ code: "RIDER_STALE_ELEMENT" })).toBe("snapshot again, the element token is stale");
+  });
+
+  it("keeps the older companion's unverified refusal, with Cua's detail", () => {
+    expect(riderControlFailureText({ code: "RIDER_ACTION_UNVERIFIED", message: "delivery_failed" })).toBe(
+      "Easy Rider could not confirm the action took effect (delivery_failed); take a screenshot or snapshot to check before retrying",
+    );
+  });
+
+  it("gives the two delivery refusals their own next move", () => {
+    expect(riderControlFailureText({ code: "RIDER_BACKGROUND_UNAVAILABLE" })).toContain(
+      "retry with foreground: true, which asks the user to allow it once",
+    );
+    expect(riderControlFailureText({ code: "RIDER_ACTION_FAILED", message: "no accelerator" })).toBe(
+      "the action failed before anything was delivered (no accelerator); snapshot the window again and check the target before retrying",
+    );
+  });
+
+  it("names Control in a mode refusal, in the Observe half's own words", () => {
+    expect(riderControlFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe", needs: "Control" })).toBe(
+      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("passes an unrecognised RIDER_ code through and ignores anything else", () => {
+    expect(riderControlFailureText({ code: "RIDER_SOMETHING_NEW", message: "nope" })).toBe("nope");
+    expect(riderControlFailureText({ code: "ETIMEDOUT" })).toBeNull();
+  });
+
+  it("reads a refusal out of the payload and out of a thrown gateway message", () => {
+    expect(riderControlPayloadFailure({ ok: false, error: { code: "RIDER_PAUSED_BY_USER" } })).toBe(
+      "the user has taken control; wait for them to hand back",
+    );
+    expect(riderControlPayloadFailure({ status: "satisfied" })).toBeNull();
+    expect(riderControlMessageFailure("node.invoke failed: RIDER_STALE_ELEMENT")).toContain(
+      "the element token is stale",
+    );
+    expect(riderControlMessageFailure("connection closed")).toBeNull();
+  });
+});

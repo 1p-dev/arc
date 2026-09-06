@@ -99,8 +99,14 @@ export type RiderWindow = {
   focused?: boolean;
 };
 
-/** An id is a string on a display and a number on a window; both read as text. */
-function asId(value: unknown): string | undefined {
+/**
+ * An id is a string on a display and a number on a window; both read as text.
+ *
+ * Exported because `nodes-control.ts` reads window ids out of the same
+ * companion's payloads, and two spellings of "a window id may arrive as a
+ * number" is how one of them ends up rendering `[object Object]`.
+ */
+export function asId(value: unknown): string | undefined {
   if (typeof value === "string") {
     const trimmed = value.trim();
     return trimmed || undefined;
@@ -315,13 +321,13 @@ export function riderMessageFailure(message: string, mode?: string, needs?: stri
  * no command list -- is not judged here. Silence is not a denial, so the call
  * goes out and the computer's own refusal is the honest answer.
  */
-export function undeclaredCommandMessage(node: NodeListNode, command: string): string | null {
+export function undeclaredCommandMessage(node: NodeListNode, command: string, label?: string): string | null {
   const declared = Array.isArray(node.commands) ? node.commands : [];
   if (declared.length === 0 || declared.includes(command)) {
     return null;
   }
-  const label = RIDER_CAPABILITY_LABEL[command] ?? command;
-  return `this computer does not offer ${label}; it may be an older Easy Rider or a headless node`;
+  const shown = label ?? RIDER_CAPABILITY_LABEL[command] ?? command;
+  return `this computer does not offer ${shown}; it may be an older Easy Rider or a headless node`;
 }
 
 /**

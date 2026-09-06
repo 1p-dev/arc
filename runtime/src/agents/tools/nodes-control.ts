@@ -1,0 +1,712 @@
+/**
+ * The Easy Rider Control verbs as the `nodes` tool sees them: `ui.snapshot`
+ * and the four input verbs it feeds.
+ *
+ * The wire shapes belong to the companion, and which access mode admits each
+ * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
+ * comes back, the params that go out, and the words a refusal reaches the model
+ * in -- the same split `nodes-screen-capture.ts` holds for Observe, and it
+ * borrows that module's refusal wording for the codes both halves share.
+ *
+ * Parsing is tolerant in one direction only: a missing field becomes an absence
+ * the result text can state honestly, never a substituted default. A snapshot
+ * with no `token` on a row would have the model act on an element it cannot
+ * name, and an action document with no `effect` would have the tool report a
+ * click nobody confirmed.
+ *
+ * The one rule that governs everything here: a delivered action is not a
+ * verified one. Cua confirms a value written through an element and little
+ * else on Windows, so a click, a key and a scroll come back `unverifiable` by
+ * contract -- delivered, not proven. Those read as successes that say so and
+ * name the next move (`ui.verify`, or another snapshot); only `suspected_noop`
+ * and `refused` are refusals. An action reported as done when nothing happened
+ * is the failure this module exists to stop.
+ */
+
+import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
+import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { asId, riderScreenFailureText } from "./nodes-screen-capture.js";
+
+/**
+ * The five verbs come from the contract, not from a second spelling of them
+ * here. `controlVerb` accepts only a name the contract's Control list carries,
+ * so a verb renamed or dropped there is a compile error in this file rather
+ * than a `node command not allowed` on somebody's computer.
+ */
+type ControlVerb = (typeof RIDER_VERBS_BY_MODE.control)[number];
+const controlVerb = <T extends ControlVerb>(verb: T): T => verb;
+
+export const UI_SNAPSHOT_COMMAND = controlVerb("ui.snapshot");
+export const UI_VERIFY_COMMAND = controlVerb("ui.verify");
+export const INPUT_CLICK_COMMAND = controlVerb("input.click");
+export const INPUT_TYPE_COMMAND = controlVerb("input.type");
+export const INPUT_KEY_COMMAND = controlVerb("input.key");
+export const INPUT_SCROLL_COMMAND = controlVerb("input.scroll");
+
+/** The lowest access mode that admits each verb, in the tray's own words. */
+export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = {
+  [UI_SNAPSHOT_COMMAND]: "Control",
+  [UI_VERIFY_COMMAND]: "Control",
+  [INPUT_CLICK_COMMAND]: "Control",
+  [INPUT_TYPE_COMMAND]: "Control",
+  [INPUT_KEY_COMMAND]: "Control",
+  [INPUT_SCROLL_COMMAND]: "Control",
+};
+
+/**
+ * What a verb is called when telling somebody their computer does not do it.
+ *
+ * A companion advertises every verb whatever mode it is in, so a missing one is
+ * an older Easy Rider that shipped before the Control stage -- for which the
+ * useful sentence names the capability, not the wire verb.
+ */
+export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
+  [UI_SNAPSHOT_COMMAND]: "reading the elements of a window",
+  [UI_VERIFY_COMMAND]: "reading the elements of a window",
+  [INPUT_CLICK_COMMAND]: "clicking, typing and scrolling",
+  [INPUT_TYPE_COMMAND]: "clicking, typing and scrolling",
+  [INPUT_KEY_COMMAND]: "clicking, typing and scrolling",
+  [INPUT_SCROLL_COMMAND]: "clicking, typing and scrolling",
+};
+
+/** The buttons `input.click` takes. */
+export const RIDER_CLICK_BUTTONS = ["left", "right", "middle"] as const;
+
+/** How many snapshot rows reach the model before the rest are summarised away. */
+export const MAX_SNAPSHOT_ROWS = 60;
+
+/** Longer than this and a value is counted rather than quoted in the table. */
+const MAX_TABLE_VALUE_CHARS = 40;
+
+export type RiderElement = {
+  token: string;
+  index?: number;
+  role?: string;
+  label?: string;
+  value?: string;
+  enabled?: boolean;
+  depth?: number;
+  parentIndex?: number;
+};
+
+export type RiderSnapshotWindow = {
+  id: string;
+  title?: string;
+  process?: string;
+  focused?: boolean;
+};
+
+export type RiderUiSnapshot = {
+  window: RiderSnapshotWindow;
+  snapshotId: string;
+  elements: RiderElement[];
+  totalElementCount?: number;
+};
+
+function parseSnapshotWindow(value: unknown): RiderSnapshotWindow | undefined {
+  const obj = asRecord(value);
+  const id = asId(obj.id);
+  if (!id) {
+    return undefined;
+  }
+  const title = asString(obj.title)?.trim();
+  const process = asString(obj.process)?.trim();
+  const focused = asBoolean(obj.focused);
+  return {
+    id,
+    ...(title ? { title } : {}),
+    ...(process ? { process } : {}),
+    ...(focused === undefined ? {} : { focused }),
+  };
+}
+
+/**
+ * A row with no token is dropped rather than numbered, because the token is the
+ * only handle an input verb takes: a row the model cannot act on is noise in a
+ * table it is reading in order to act.
+ */
+function parseElement(value: unknown): RiderElement | undefined {
+  const obj = asRecord(value);
+  const token = asString(obj.token)?.trim();
+  if (!token) {
+    return undefined;
+  }
+  const index = asNumber(obj.index);
+  const role = asString(obj.role)?.trim();
+  const label = asString(obj.label)?.trim();
+  const value_ = asString(obj.value);
+  const enabled = asBoolean(obj.enabled);
+  const depth = asNumber(obj.depth);
+  const parentIndex = asNumber(obj.parentIndex);
+  return {
+    token,
+    ...(index === undefined ? {} : { index }),
+    ...(role ? { role } : {}),
+    ...(label ? { label } : {}),
+    ...(value_ === undefined ? {} : { value: value_ }),
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(depth === undefined ? {} : { depth }),
+    ...(parentIndex === undefined ? {} : { parentIndex }),
+  };
+}
+
+export function parseUiSnapshotPayload(value: unknown): RiderUiSnapshot {
+  const obj = asRecord(value);
+  const window = parseSnapshotWindow(obj.window);
+  const snapshotId = asString(obj.snapshotId)?.trim();
+  if (!window || !snapshotId || !Array.isArray(obj.elements)) {
+    throw new Error("invalid ui.snapshot payload");
+  }
+  const elements: RiderElement[] = [];
+  for (const row of obj.elements) {
+    const element = parseElement(row);
+    if (element) {
+      elements.push(element);
+    }
+  }
+  const totalElementCount = asNumber(obj.totalElementCount);
+  return {
+    window,
+    snapshotId,
+    elements,
+    ...(totalElementCount === undefined ? {} : { totalElementCount }),
+  };
+}
+
+/** A label or value on one line, so a cell cannot break the table it sits in. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A whole document read out of a text editor is a value, and printing it turns
+ * a table into a transcript. The count is the honest short form: it says there
+ * is a value and how big it is, and the model asks for the field itself if it
+ * wants it.
+ */
+function tableValue(value: string | undefined): string {
+  if (value === undefined) {
+    return "";
+  }
+  const flat = oneLine(value);
+  if (!flat) {
+    return "";
+  }
+  return flat.length <= MAX_TABLE_VALUE_CHARS ? flat : `(${flat.length} chars)`;
+}
+
+function renderTable(headers: readonly string[], rows: readonly (readonly string[])[]): string {
+  const widths = headers.map((header, column) =>
+    rows.reduce((width, row) => Math.max(width, (row[column] ?? "").length), header.length),
+  );
+  const line = (cells: readonly string[]) =>
+    cells
+      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+      .join("  ")
+      .trimEnd();
+  return [line(headers), ...rows.map(line)].join("\n");
+}
+
+function describeSnapshotWindow(window: RiderSnapshotWindow): string {
+  return [`window ${window.id}`, window.title ? `"${window.title}"` : "", window.process ? `(${window.process})` : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * The snapshot as the model reads it: one header line saying what was looked at
+ * and how much of it is here, then the element table.
+ *
+ * Two caps can bite, and both are stated. The companion's `maxElements` decides
+ * how many elements crossed the wire, and `MAX_SNAPSHOT_ROWS` decides how many
+ * reach the transcript. A silent cap would have the model conclude a control it
+ * cannot see is not on the screen.
+ */
+export function describeUiSnapshot(snapshot: RiderUiSnapshot, maxRows: number = MAX_SNAPSHOT_ROWS): string {
+  const returned = snapshot.elements.length;
+  const total = snapshot.totalElementCount;
+  const inWindow = total !== undefined && total > returned ? total : returned;
+  const rows = snapshot.elements.slice(0, Math.max(0, maxRows));
+  const target = `${describeSnapshotWindow(snapshot.window)}, snapshot ${snapshot.snapshotId}`;
+  const header =
+    rows.length === inWindow
+      ? `${target}: ${inWindow} element${inWindow === 1 ? "" : "s"}.`
+      : `${target}: showing ${rows.length} of ${inWindow} elements; pass query to narrow it, or maxElements to send more.`;
+  if (rows.length === 0) {
+    return `${header} Nothing matched.`;
+  }
+  const table = renderTable(
+    ["index", "role", "label", "value", "token"],
+    rows.map((element) => [
+      element.index === undefined ? "" : String(element.index),
+      element.role ?? "",
+      oneLine(element.label ?? ""),
+      tableValue(element.value),
+      element.token,
+    ]),
+  );
+  return `${header}\n\n${table}`;
+}
+
+export type RiderActionTarget = {
+  kind: string;
+  id?: string;
+  title?: string;
+  element?: string;
+};
+
+export type RiderActionResult = {
+  action: string;
+  effect: string;
+  route?: string;
+  mode?: string;
+  target?: RiderActionTarget;
+  evidence?: string;
+  pointerMoved?: boolean;
+  acquired?: boolean;
+};
+
+function parseActionTarget(value: unknown): RiderActionTarget | undefined {
+  const obj = asRecord(value);
+  const kind = asString(obj.kind)?.trim();
+  const id = asId(obj.id);
+  const title = asString(obj.title)?.trim();
+  const element = asString(obj.element)?.trim();
+  if (!kind && !id && !title && !element) {
+    return undefined;
+  }
+  return {
+    kind: kind || "window",
+    ...(id ? { id } : {}),
+    ...(title ? { title } : {}),
+    ...(element ? { element } : {}),
+  };
+}
+
+export function parseRiderActionPayload(value: unknown): RiderActionResult {
+  const obj = asRecord(value);
+  const action = asString(obj.action)?.trim();
+  const effect = asString(obj.effect)?.trim();
+  if (!action || !effect) {
+    throw new Error("invalid input action payload");
+  }
+  const route = asString(obj.route)?.trim();
+  const mode = asString(obj.mode)?.trim();
+  const evidence = asString(obj.evidence)?.trim();
+  const pointerMoved = asBoolean(obj.pointerMoved);
+  const acquired = asBoolean(obj.acquired);
+  return {
+    action,
+    effect,
+    ...(route ? { route } : {}),
+    ...(mode ? { mode } : {}),
+    ...(parseActionTarget(obj.target) ? { target: parseActionTarget(obj.target) } : {}),
+    ...(evidence ? { evidence } : {}),
+    ...(pointerMoved === undefined ? {} : { pointerMoved }),
+    ...(acquired === undefined ? {} : { acquired }),
+  };
+}
+
+function describeActionTarget(target: RiderActionTarget | undefined): string {
+  if (!target) {
+    return "the window";
+  }
+  return [
+    `${target.kind}${target.id ? ` ${target.id}` : ""}`,
+    target.title ? `"${target.title}"` : "",
+    target.element ? `(element ${target.element})` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** `confirmed` is proven; these two are delivered and not yet proven. */
+export const RIDER_CONFIRMED_EFFECT = "confirmed";
+export const RIDER_DELIVERED_EFFECTS = [RIDER_CONFIRMED_EFFECT, "unverifiable", "partial"] as const;
+
+/**
+ * The one line an action comes back as: what was done, over which route,
+ * whether the person watching saw the pointer jump, and -- when the computer
+ * could not prove the action landed -- what to do about that.
+ *
+ * `unverifiable` is the ordinary answer on Windows, not a failure: Cua only
+ * confirms a value written through an element, so a click, a key and a scroll
+ * are delivered and unproven by contract, and the next snapshot is what
+ * decides. The line says "delivered", never "done", and names the two verbs
+ * that can settle it, because an agent that reads an unverifiable click as a
+ * click carries on down a branch that never happened.
+ *
+ * `pointerMoved` is omitted rather than read as false when the computer did not
+ * send it: whether somebody's mouse moved is not a thing to guess at.
+ */
+export function describeRiderAction(result: RiderActionResult): string {
+  const proven = result.effect.toLowerCase() === RIDER_CONFIRMED_EFFECT;
+  const route = result.route ? ` via ${result.route}` : "";
+  const head = proven ? `${result.action} confirmed${route}` : `${result.action} delivered${route} (${result.effect})`;
+  const clauses: string[] = [`${head} on ${describeActionTarget(result.target)}`];
+  if (result.mode) {
+    clauses.push(result.mode);
+  }
+  if (result.pointerMoved !== undefined) {
+    clauses.push(result.pointerMoved ? "the pointer moved" : "the pointer did not move");
+  }
+  if (result.evidence) {
+    clauses.push(`evidence ${result.evidence}`);
+  }
+  if (result.acquired) {
+    clauses.push("took the foreground");
+  }
+  const line = clauses.join(", ");
+  return proven ? `${line}.` : `${line}; verify with ui_verify or ui_snapshot before relying on it.`;
+}
+
+/**
+ * An action document that says nothing was delivered.
+ *
+ * The companion answers `suspected_noop` and `refused` with a refusal code of
+ * its own, so this should never fire; it fires anyway, because the alternative
+ * is a tool that reports a click that never happened as one that did.
+ */
+export function riderUndeliveredActionText(result: RiderActionResult): string | null {
+  const effect = result.effect.toLowerCase();
+  if (RIDER_DELIVERED_EFFECTS.some((delivered) => delivered === effect)) {
+    return null;
+  }
+  const detail = [result.effect, result.route ? `over ${result.route}` : "", result.evidence ?? ""]
+    .filter(Boolean)
+    .join(", ");
+  return riderControlFailureText({ code: "RIDER_ACTION_UNVERIFIED", message: detail });
+}
+
+/**
+ * `ui.verify` is the answer to "did that click do anything?".
+ *
+ * A snapshot answers it too, and costs a table of every element in the window;
+ * a verify asks one question and comes back with one word, which is what an
+ * agent checking its own work usually wants. `unknown` is a real third answer
+ * and is not folded into `unsatisfied`: the computer could not tell, which is
+ * a reason to look rather than a reason to conclude nothing happened.
+ */
+export const RIDER_VERIFY_STATUSES = ["satisfied", "unsatisfied", "unknown"] as const;
+export type RiderVerifyStatus = (typeof RIDER_VERIFY_STATUSES)[number];
+
+export type RiderVerifyResult = { status: RiderVerifyStatus; reason?: string };
+
+export function parseRiderVerifyPayload(value: unknown): RiderVerifyResult {
+  const obj = asRecord(value);
+  const status = asString(obj.status)?.trim().toLowerCase();
+  const known = RIDER_VERIFY_STATUSES.find((candidate) => candidate === status);
+  if (!known) {
+    throw new Error("invalid ui.verify payload");
+  }
+  const reason = asString(obj.reason)?.trim();
+  return { status: known, ...(reason ? { reason } : {}) };
+}
+
+/**
+ * The predicate kinds `ui.verify` takes, and the shape they travel in:
+ * `{kind, role?, label?, value?}`. `label` matches the way `ui.snapshot`'s
+ * `query` does -- the element whose label contains it -- so one spelling of
+ * "find the element" serves both verbs.
+ */
+export type RiderVerifyPredicate = {
+  kind: "window_exists" | "element_exists" | "element_value_equals" | "element_enabled" | "element_selected";
+  role?: string;
+  label?: string;
+  value?: string;
+};
+
+export type RiderElementMatch = { role?: string; label?: string };
+
+/**
+ * One predicate per call. Two would need an answer per predicate, and a single
+ * `satisfied` covering both is exactly the ambiguity a verify exists to remove.
+ */
+export function verifyPredicate(params: {
+  exists?: RiderElementMatch;
+  valueEquals?: RiderElementMatch & { value?: string };
+  enabled?: RiderElementMatch;
+  selected?: RiderElementMatch;
+}): RiderVerifyPredicate {
+  const asked: Array<{ kind: RiderVerifyPredicate["kind"]; match: RiderElementMatch & { value?: string } }> = [];
+  if (params.exists) {
+    asked.push({ kind: "element_exists", match: params.exists });
+  }
+  if (params.valueEquals) {
+    asked.push({ kind: "element_value_equals", match: params.valueEquals });
+  }
+  if (params.enabled) {
+    asked.push({ kind: "element_enabled", match: params.enabled });
+  }
+  if (params.selected) {
+    asked.push({ kind: "element_selected", match: params.selected });
+  }
+  if (asked.length > 1) {
+    throw new Error("ui_verify takes one of exists, valueEquals, enabled or selected, not several");
+  }
+  const only = asked[0];
+  if (!only) {
+    return { kind: "window_exists" };
+  }
+  const role = only.match.role?.trim();
+  const label = only.match.label?.trim();
+  if (!role && !label) {
+    throw new Error("ui_verify needs role or label to say which element it means");
+  }
+  const value = only.match.value;
+  if (only.kind === "element_value_equals" && value === undefined) {
+    throw new Error("ui_verify valueEquals needs the value to compare against");
+  }
+  return {
+    kind: only.kind,
+    ...(role ? { role } : {}),
+    ...(label ? { label } : {}),
+    ...(only.kind === "element_value_equals" && value !== undefined ? { value } : {}),
+  };
+}
+
+export function verifyParams(params: { predicate: RiderVerifyPredicate; timeoutMs?: number }): Record<string, unknown> {
+  return {
+    predicate: params.predicate,
+    ...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }),
+  };
+}
+
+/**
+ * One of the four predicate parameters as it arrives from the model: an object
+ * or nothing. A string where an object belongs is a mistake worth naming, not a
+ * predicate to invent.
+ */
+export function readVerifyMatch(
+  params: Record<string, unknown>,
+  key: string,
+): (RiderElementMatch & { value?: string }) | undefined {
+  const raw = params[key];
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`ui_verify ${key} takes an object, like {role: "Button", label: "Save"}`);
+  }
+  const obj = raw as Record<string, unknown>;
+  const role = asString(obj.role)?.trim();
+  const label = asString(obj.label)?.trim();
+  const value = asString(obj.value);
+  return {
+    ...(role ? { role } : {}),
+    ...(label ? { label } : {}),
+    ...(value === undefined ? {} : { value }),
+  };
+}
+
+/** The predicate in the words somebody reading the result would use. */
+export function describeVerifyPredicate(predicate: RiderVerifyPredicate): string {
+  const element =
+    [predicate.role, predicate.label ? `"${predicate.label}"` : ""].filter(Boolean).join(" ") || "element";
+  switch (predicate.kind) {
+    case "window_exists":
+      return "the window is open";
+    case "element_exists":
+      return `${element} is there`;
+    case "element_value_equals":
+      return `${element} reads "${predicate.value ?? ""}"`;
+    case "element_enabled":
+      return `${element} is enabled`;
+    case "element_selected":
+      return `${element} is selected`;
+  }
+}
+
+/**
+ * The verify as one line, and the only line in this module that may state an
+ * action worked. `unsatisfied` and `unknown` both end in "look", never in
+ * "try again": pressing the same button twice is how an agent doubles an
+ * action that did land.
+ */
+export function describeRiderVerify(result: RiderVerifyResult, predicate: RiderVerifyPredicate): string {
+  const asked = describeVerifyPredicate(predicate);
+  const reason = result.reason ? ` (${result.reason})` : "";
+  switch (result.status) {
+    case "satisfied":
+      return `satisfied: ${asked}${reason}.`;
+    case "unsatisfied":
+      return `not satisfied: ${asked}${reason}; the action has not taken effect, snapshot the window to see what is there.`;
+    case "unknown":
+      return `could not tell whether ${asked}${reason}; snapshot the window and read it yourself.`;
+  }
+}
+
+/**
+ * A refusal the model must be able to act on rather than retry.
+ *
+ * Every Control code has a different next move, and they are not
+ * interchangeable: a takeover needs the person to press Allow once, a pause
+ * needs them to hand back, a stale token needs another snapshot, and an
+ * unverified action needs the agent to go and LOOK rather than press again.
+ * Retrying is the wrong move for all of them, which is why none of these
+ * sentences ends in "try again".
+ *
+ * The codes both halves of Rider share -- `RIDER_MODE_REFUSED` above all --
+ * fall through to the Observe wording, so the same refusal reads the same
+ * whichever verb met it.
+ */
+export function riderControlFailureText(params: {
+  code?: string;
+  message?: string;
+  mode?: string;
+  needs?: string;
+}): string | null {
+  const code = params.code?.trim();
+  if (!code?.startsWith("RIDER_")) {
+    return null;
+  }
+  const said = params.message?.trim();
+  const detail = said ? ` (${said})` : "";
+  switch (code) {
+    case "RIDER_TAKEOVER_REQUIRED":
+      return `this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover), then retry with foreground: true${detail}`;
+    case "RIDER_PAUSED_BY_USER":
+      return `the user has taken control; wait for them to hand back${detail}`;
+    case "RIDER_REOBSERVE_REQUIRED":
+      return `snapshot the window again before acting${detail}`;
+    case "RIDER_ACTION_UNVERIFIED":
+      return `Easy Rider could not confirm the action took effect${detail}; take a screenshot or snapshot to check before retrying`;
+    case "RIDER_STALE_ELEMENT":
+      return `snapshot again, the element token is stale${detail}`;
+    case "RIDER_BACKGROUND_UNAVAILABLE":
+      return `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
+    case "RIDER_ACTION_FAILED":
+      return `the action failed before anything was delivered${detail}; snapshot the window again and check the target before retrying`;
+    default:
+      return riderScreenFailureText(params);
+  }
+}
+
+/**
+ * A `RIDER_*` refusal reaches the tool two ways: inside the payload, the way
+ * `shell.run` reports one, or as a thrown gateway error carrying the code in
+ * its message. Both are the same refusal and must read the same.
+ */
+export function riderControlPayloadFailure(payload: unknown, mode?: string, needs?: string): string | null {
+  const obj = asRecord(payload);
+  if (obj.ok === true) {
+    return null;
+  }
+  const error = asRecord(obj.error);
+  const code = asString(error.code);
+  if (!code) {
+    return null;
+  }
+  return riderControlFailureText({ code, message: asString(error.message), mode, needs });
+}
+
+export function riderControlMessageFailure(message: string, mode?: string, needs?: string): string | null {
+  const match = message.match(/RIDER_[A-Z_]+/);
+  if (!match) {
+    return null;
+  }
+  return riderControlFailureText({ code: match[0], mode, needs });
+}
+
+/** A bare number is a window id already; anything else is a title to look up. */
+export function isWindowId(value: string): boolean {
+  return /^-?\d+$/.test(value.trim());
+}
+
+/** Window ids travel as numbers on Windows and as strings everywhere else. */
+export function windowParam(id: string): string | number {
+  return isWindowId(id) ? Number(id) : id;
+}
+
+/**
+ * `foreground: true` is the tool's whole takeover vocabulary.
+ *
+ * The companion's two fields say different things -- `background: false` asks
+ * for the real pointer and keyboard, `takeover: true` says put the prompt up
+ * and wait for an answer -- and one without the other is a refusal the model
+ * cannot fix. So the tool sends them together or sends neither, and neither is
+ * the companion's own default of a background action.
+ */
+function foregroundParams(foreground?: boolean): Record<string, unknown> {
+  return foreground ? { background: false, takeover: true } : {};
+}
+
+/**
+ * The builders below leave `window` to the caller on purpose: resolving a
+ * window title costs a `windows.list` round trip on the person's computer, and
+ * a call that is malformed anyway should be refused before it is spent.
+ */
+export type RiderWindowTarget = { foreground?: boolean };
+
+export function uiSnapshotParams(params: { query?: string; maxElements?: number }): Record<string, unknown> {
+  return {
+    ...(params.query ? { query: params.query } : {}),
+    ...(params.maxElements === undefined ? {} : { maxElements: params.maxElements }),
+  };
+}
+
+/**
+ * A click is by element token or by window pixels, never by both and never by
+ * half a coordinate: an `x` with no `y` would otherwise reach the companion as
+ * a click at the top of the window.
+ */
+export function clickParams(
+  params: RiderWindowTarget & { element?: string; x?: number; y?: number; button?: string },
+): Record<string, unknown> {
+  const hasPoint = params.x !== undefined || params.y !== undefined;
+  if (params.element && hasPoint) {
+    throw new Error("pass element or x and y, not both");
+  }
+  if (!params.element && !hasPoint) {
+    throw new Error("input_click needs element (a token from ui_snapshot) or x and y in window pixels");
+  }
+  if (hasPoint && (params.x === undefined || params.y === undefined)) {
+    throw new Error("input_click by coordinates needs both x and y, in window pixels");
+  }
+  return {
+    ...(params.element ? { element: params.element } : { x: params.x, y: params.y }),
+    ...(params.button ? { button: params.button } : {}),
+    ...foregroundParams(params.foreground),
+  };
+}
+
+export function typeParams(params: RiderWindowTarget & { text?: string; element?: string }): Record<string, unknown> {
+  const text = params.text ?? "";
+  if (!text) {
+    throw new Error("input_type needs text");
+  }
+  return {
+    text,
+    ...(params.element ? { element: params.element } : {}),
+    ...foregroundParams(params.foreground),
+  };
+}
+
+export function keyParams(params: RiderWindowTarget & { keys?: string }): Record<string, unknown> {
+  const keys = params.keys?.trim();
+  if (!keys) {
+    throw new Error('input_key needs keys, like "return" or "ctrl+s": modifiers first, one key last');
+  }
+  return {
+    keys,
+    ...foregroundParams(params.foreground),
+  };
+}
+
+/**
+ * One axis per call, because the companion scrolls one axis per call: a request
+ * carrying both would silently lose one of them.
+ */
+export function scrollParams(params: RiderWindowTarget & { dx?: number; dy?: number }): Record<string, unknown> {
+  const { dx, dy } = params;
+  if (dx !== undefined && dy !== undefined) {
+    throw new Error("input_scroll takes dx or dy, one axis per call");
+  }
+  if (dx === undefined && dy === undefined) {
+    throw new Error("input_scroll needs dx or dy, in lines, positive down and right");
+  }
+  return {
+    ...(dx === undefined ? { dy } : { dx }),
+    ...foregroundParams(params.foreground),
+  };
+}

@@ -1,9 +1,9 @@
 ---
 name: easy-rider-use
 parent: desktop-router
-description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
+description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing and scrolling in it, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, exec, node, shell, powershell, vault, observe, full-access]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, exec, node, shell, powershell, vault, observe, control, full-access]
 metadata:
   easy:
     emoji: "⌨️"
@@ -18,7 +18,7 @@ Easy Rider is the companion app on someone's own Windows PC or Mac. When one is 
 [Easy Rider on Frank's PC: Full access, PowerShell 7]
 ```
 
-The name is the computer, the middle is the access mode its owner has chosen in the tray, and the last part is the shell it will use. Commands need **Full access**; screenshots need **Observe** or higher. No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
+The name is the computer, the middle is the access mode its owner has chosen in the tray, and the last part is the shell it will use. Commands need **Full access**; clicking and typing need **Control**; screenshots need **Observe** or higher. No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
 
 ## The call
 
@@ -95,6 +95,43 @@ The picture itself comes back too when you can see pictures, and it is written t
 
 What you are looking at is somebody's own desktop, their private mail and open documents included. Say what you are looking for before you take one, and describe what answers the question rather than everything on the screen.
 
+## Acting on the screen
+
+Clicking and typing need **Control**. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
+
+- `nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
+- `nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
+- `nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
+- `nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
+- `nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
+
+A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
+
+### Delivered is not done
+
+The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key and a scroll are delivered and unproven, and the result says exactly that:
+
+```
+input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background, the pointer did not move; verify with ui_verify or ui_snapshot before relying on it.
+```
+
+That is an ordinary result, not a failure. What settles it is looking:
+
+- `nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. The other predicates are `valueEquals: { label, value }`, `enabled: { label }` and `selected: { label }`, one per call; with none of them it asks whether the window is still open. `verifyTimeoutMs` gives the answer time to come true.
+- another `ui_snapshot`, when you want to see what changed rather than check one thing.
+
+Only a `satisfied` verify or a snapshot showing the change proves an action landed. `unsatisfied` and `unknown` both mean look again, never press again: pressing again is how one click becomes two orders, two emails or two deletions.
+
+### The foreground
+
+Every input verb runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Easy Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking.
+
+### What bites on Windows
+
+- A hotkey is refused outright on a modern app (Notepad, Settings, Calculator) unless it exposes the accelerator. Click the element instead.
+- Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
+- What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
+
 ## When it refuses
 
 | What you see | What it means |
@@ -105,6 +142,15 @@ What you are looking at is somebody's own desktop, their private mail and open d
 | `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved between the listing and the capture. List displays or windows again and pick from what comes back. |
 | `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | The OS has not granted screen capture. On macOS the owner grants Screen Recording in System Settings > Privacy & Security and restarts Easy Rider. Wait until they say they have. |
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | The capture itself failed. One more attempt is reasonable, then tell them. |
+| `the user's Easy Rider is in <mode>; this needs Control or higher` (`RIDER_MODE_REFUSED`) | The tray is below Control. Ask them to raise it, then continue. Retrying changes nothing. |
+| `this computer does not offer clicking, typing and scrolling` | An Easy Rider from before the Control stage. No mode change helps; say so. |
+| `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt, or to turn on auto takeover, then retry with `foreground: true`. |
+| `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop acting and wait; say what you were part-way through. |
+| `snapshot the window again before acting` (`RIDER_REOBSERVE_REQUIRED`) | They handed back. Look at the window as it is now rather than replaying what you saw before. |
+| `snapshot again, the element token is stale` (`RIDER_STALE_ELEMENT`) | The token came from a superseded snapshot. Take a fresh one and use its tokens. |
+| `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | That surface drops background input. Retry with `foreground: true`, which asks them to allow it once. |
+| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | Nothing was delivered. Snapshot or capture the window and see where things stand before trying anything else. |
+| `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Often a hotkey the app does not expose. Snapshot the window and click the element instead. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
 | `exec host=node has N attached computers to choose from` | Ask the person which computer they mean, then pass `node`. |
@@ -126,7 +172,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `nodes` tool ends
 
-`nodes` owns looking and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture` above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every command on a paired computer goes through `exec` with `host: "node"`.
+`nodes` owns the screen and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 
