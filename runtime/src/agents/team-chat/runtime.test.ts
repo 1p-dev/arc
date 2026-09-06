@@ -572,7 +572,11 @@ describe("agent chat runtime", () => {
         },
       },
     });
-    expect(deliverSessionInput.mock.calls[0]?.[0]).not.toHaveProperty("steerMode");
+    // OPERATOR RULING 2026-09-06: a teammate's reply reaches a busy receiver on
+    // its CURRENT turn. Steer-first is how it gets past the durable queue's head
+    // rule; without it a reply behind other deliveries is not looked at until
+    // the receiver is idle (0.3.197 shakedown B2: it landed as turn 4 of 4).
+    expect(deliverSessionInput.mock.calls[0]?.[0]?.steerMode).toBe("interrupt");
     const deliveredInput = deliverSessionInput.mock.calls[0]?.[0]?.input;
     expect(deliveredInput?.kind).toBe("user");
     expect((result.details as { replyId: string }).replyId).toBe(

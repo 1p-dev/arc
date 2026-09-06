@@ -265,11 +265,13 @@ describe("exec host env validation", () => {
     });
     const text = normalizeText(result.content.find((c) => c.type === "text")?.text);
     expect(text).toContain("ok");
-    // The missing sandbox runtime is a standing config condition, reported once
-    // to the runtime log (#386). It must never prefix the tool output: callers
-    // parse that text, and a banner on every command corrupts them.
-    expect(text).not.toContain("Warning:");
-    expect(text).not.toContain("gateway host");
+    // 0.3.197 shakedown N5: the sentence is addressed to the CALLER ("Set
+    // tools.exec.host explicitly"), and it used to reach only the runtime log,
+    // four times verbatim on the tenant against zero in any tool result. It is
+    // now in both -- but still ONCE per tool instance (#386's reason stands: a
+    // banner on every command corrupts callers that parse the output).
+    expect(text).toContain("no sandbox runtime is available for this session");
+    expect(text).toContain("gateway host");
 
     // 0.3.196 shakedown N10. The call above OMITTED host and ran on the gateway
     // host; naming that host runs too, because the implicit sandbox default
@@ -282,6 +284,7 @@ describe("exec host env validation", () => {
     });
     const explicitText = normalizeText(explicit.content.find((c) => c.type === "text")?.text);
     expect(explicitText).toContain("ok");
+    // Said once per tool instance: the second call carries no banner.
     expect(explicitText).not.toContain("Warning:");
   });
 

@@ -8,7 +8,11 @@
 // refusal it had just come from.
 
 import { describe, expect, it } from "vitest";
-import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import {
+  elevatedNodeHostRefusal,
+  nodeHostUnavailableRefusal,
+  resolveExecHostRouting,
+} from "./bash-tools.exec-host-routing.js";
 
 describe("resolveExecHostRouting", () => {
   describe("#386: sandbox configured as policy, but no runtime for the session", () => {
@@ -523,5 +527,61 @@ describe("resolveExecHostRouting", () => {
         }
       }
     }
+  });
+});
+
+/**
+ * The 0.3.197 shakedown's N4. `host: "node"` on an instance with no attached
+ * computer produced an ordinary approval preamble reading `Host: gateway`,
+ * naming no policy key and no missing node -- indistinguishable from a call
+ * that never asked for the node at all. A caller asking for the user's own
+ * computer must be told the computer is not there, and must never be given the
+ * gateway instead without being told.
+ */
+describe("host=node when there is no computer to run it on", () => {
+  it("names the policy that permitted it and says the gateway did not run it", () => {
+    const refusal = nodeHostUnavailableRefusal({ configuredHost: "sandbox" });
+
+    expect(refusal.code).toBe("node_unavailable");
+    expect(refusal.requestedHost).toBe("node");
+    expect(refusal.message).toContain("tools.exec.nodeHost");
+    expect(refusal.message).toContain("node registry is empty");
+    expect(refusal.message).toContain("did NOT run on the gateway host");
+    // A missing computer is not something the agent can fix by retrying.
+    expect(refusal.nextAction).toBe("escalate_to_operator");
+    expect(refusal.message).toContain("nextAction: escalate_to_operator");
+  });
+
+  it("keeps the selector's own sentence when nodes are paired but none can serve", () => {
+    const refusal = nodeHostUnavailableRefusal({
+      configuredHost: "gateway",
+      detail: 'exec host=node: no paired node matches "laptop".',
+    });
+
+    expect(refusal.message).toContain('no paired node matches "laptop"');
+    expect(refusal.message).toContain("tools.exec.nodeHost");
+    expect(refusal.message).not.toContain("node registry is empty");
+  });
+
+  it("does not advise the host that is already refusing, like every other refusal here", () => {
+    for (const configuredHost of ["sandbox", "gateway", "node"] as const) {
+      expect(nodeHostUnavailableRefusal({ configuredHost }).message).not.toContain(
+        `Set tools.exec.host="${configuredHost}"`,
+      );
+    }
+  });
+});
+
+describe("host=node with elevated", () => {
+  it("refuses rather than taking the gateway silently", () => {
+    const refusal = elevatedNodeHostRefusal({ configuredHost: "sandbox" });
+
+    expect(refusal.code).toBe("host_not_allowed");
+    expect(refusal.requestedHost).toBe("node");
+    expect(refusal.message).toContain("elevated: true");
+    expect(refusal.message).toContain("run on the gateway host by design");
+    expect(refusal.message).toContain("Drop elevated");
+    // Same #386 property: never advise setting the host that is refusing.
+    expect(refusal.message).not.toContain('Set tools.exec.host="node"');
   });
 });

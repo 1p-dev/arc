@@ -84,12 +84,14 @@ const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   runSubscribers: new Set<ActiveEmbeddedRunSubscriber>(),
   snapshots: new Map<string, ActiveEmbeddedRunSnapshot>(),
   waiters: new Map<string, Set<EmbeddedRunWaiter>>(),
+  pendingTurns: new Map<string, number>(),
 }));
 const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
 const ACTIVE_EMBEDDED_RUN_INFO = embeddedRunState.runInfo;
 const ACTIVE_EMBEDDED_RUN_SUBSCRIBERS = embeddedRunState.runSubscribers;
 const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
+const PENDING_SESSION_TURNS = embeddedRunState.pendingTurns;
 
 export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
@@ -328,6 +330,48 @@ export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "
   }
 
   return false;
+}
+
+/**
+ * Mark a session as holding a turn that has been dispatched but is not yet on
+ * the session lane, and return the release.
+ *
+ * A dispatched turn spends real time preparing before `runEmbeddedPiAgent`
+ * enqueues it (`[commands/agent] [turn-timing] prepare` measured 100-500 ms on
+ * ai.host.example.com), and during that window nothing is on the lane and no pi run is
+ * registered. A caller asking "is a run coming on this session?" -- the armed
+ * steer's precondition -- would read a quiet lane and answer no. Callers that
+ * dispatch a turn bracket it with this so the answer stays honest from dispatch
+ * to run end.
+ *
+ * Counted, not a flag: two dispatches can overlap on one session key while the
+ * lane serialises them, and the first to finish must not clear the second.
+ */
+export function beginPendingSessionTurn(sessionKey: string): () => void {
+  const key = sessionKey.trim();
+  if (!key) {
+    return () => {};
+  }
+  PENDING_SESSION_TURNS.set(key, (PENDING_SESSION_TURNS.get(key) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    const remaining = (PENDING_SESSION_TURNS.get(key) ?? 0) - 1;
+    if (remaining > 0) {
+      PENDING_SESSION_TURNS.set(key, remaining);
+    } else {
+      PENDING_SESSION_TURNS.delete(key);
+    }
+  };
+}
+
+/** Has a turn been dispatched for this session key and not yet settled? */
+export function hasPendingSessionTurn(sessionKey: string): boolean {
+  const key = sessionKey.trim();
+  return key ? (PENDING_SESSION_TURNS.get(key) ?? 0) > 0 : false;
 }
 
 export function isEmbeddedPiRunActive(sessionId: string): boolean {
