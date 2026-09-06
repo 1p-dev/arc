@@ -122,6 +122,8 @@ type LaneState = {
   generation: number;
   /** A completion-driven re-pump is already scheduled; see `repump`. */
   repumpScheduled: boolean;
+  /** Task time this drain has spent since it last handed the loop a turn. */
+  spentSinceYieldMs: number;
 };
 
 /**
@@ -222,6 +224,7 @@ function getLaneState(lane: string): LaneState {
     draining: false,
     generation: 0,
     repumpScheduled: false,
+    spentSinceYieldMs: 0,
   };
   queueState.lanes.set(lane, created);
   return created;
@@ -316,14 +319,26 @@ function completeTask(state: LaneState, taskId: number, taskGeneration: number):
  * "between two timers-phase visits" is precisely the quantity the gateway's
  * `[event-loop] blocked` line and a kubelet readiness probe both measure.
  *
- * ONLY AFTER A TASK THAT ACTUALLY OCCUPIED THE LANE. A task that finished in
- * under `PUMP_YIELD_AFTER_MS` cannot have built a block worth breaking up, and
- * deferring after it would put a loop turn between every pair of items on lanes
- * that carry cheap ones -- and would make the queue depend on `setImmediate`
- * being real, which under `vi.useFakeTimers()` it is not. Duration is not the
- * same as loop occupancy (a task that awaited I/O for a minute held nothing),
- * but yielding after one of those costs a single loop turn against a task that
- * already took a minute, so the cheap test is the right one.
+ * A BUDGET ON THE DRAIN, NOT A TEST ON ONE TASK. The first build yielded after
+ * any task that had itself taken 50 ms, and that leaves the same defect open at
+ * a smaller grain: 200 queued tasks of 5 ms each are all under the test and
+ * still drain as one 1000 ms block. So the lane accumulates what its drain has
+ * spent since it last yielded, and yields when that crosses
+ * `PUMP_YIELD_BUDGET_MS`. One 4-second task and eleven 5-millisecond ones are
+ * then bounded by the same rule, which is the only rule worth having: the loop
+ * is never held for more than a budget's worth of queued work plus whatever the
+ * single task straddling the boundary costs on its own.
+ *
+ * The budget is not spent on cheap drains. A handful of instant tasks never
+ * reaches it, so lanes that carry cheap items keep their synchronous drain,
+ * pay no timer at all, and do not start depending on `setTimeout` being real --
+ * which under `vi.useFakeTimers()` it is not, and without this two existing
+ * cases in `command-queue.test.ts` hang outright.
+ *
+ * Duration is not the same as loop occupancy: a task that awaited I/O for a
+ * minute held nothing, and still spends the budget. The cost of getting that
+ * wrong is one loop turn against a task that already took a minute, so the
+ * cheap measure is the right one.
  *
  * Ordering is untouched: same FIFO queue, same width, same serialisation. The
  * ENQUEUE path always pumps synchronously, because a task that can start now
@@ -333,13 +348,15 @@ function completeTask(state: LaneState, taskId: number, taskGeneration: number):
  * At most one re-pump is in flight per lane, so a burst of completions on a
  * wide lane schedules one callback rather than one per task.
  */
-const PUMP_YIELD_AFTER_MS = 50;
+const PUMP_YIELD_BUDGET_MS = 50;
 
 function repump(state: LaneState, pump: () => void, taskDurationMs: number): void {
-  if (taskDurationMs < PUMP_YIELD_AFTER_MS) {
+  state.spentSinceYieldMs += taskDurationMs;
+  if (state.spentSinceYieldMs < PUMP_YIELD_BUDGET_MS) {
     pump();
     return;
   }
+  state.spentSinceYieldMs = 0;
   if (state.repumpScheduled) {
     return;
   }
@@ -367,6 +384,11 @@ function drainLane(lane: string) {
 
   const pump = () => {
     try {
+      if (state.queue.length === 0) {
+        // The lane is dry: the next drain starts its budget from zero rather
+        // than inheriting the tail of one that finished minutes ago.
+        state.spentSinceYieldMs = 0;
+      }
       while (state.activeTaskIds.size < resolveEffectiveMaxConcurrent(state) && state.queue.length > 0) {
         const entry = state.queue.shift() as QueueEntry;
         entry.detachAbort?.(); // started: withdrawal is no longer possible
