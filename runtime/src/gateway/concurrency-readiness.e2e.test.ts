@@ -62,8 +62,9 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
-import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
+import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../agents/test-harness/catalog.js";
 import { ensureTestHarnessServerStarted, stopTestHarnessServer } from "../agents/test-harness/registry.js";
+import type { TestHarnessStep } from "../agents/test-harness/scenario.js";
 import { isMinimalTestGateway, MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-gateway-mode.js";
 import { importChats } from "../chat-catalog/store.js";
 import type { ChatImportEntry } from "../chat-catalog/types.js";
@@ -82,6 +83,16 @@ const GIB = 1024 ** 3;
 const AGENT_ID = "dev";
 const MAIN_SESSION_KEY = `agent:${AGENT_ID}:main`;
 const BURST_SESSION_KEYS = [1, 2, 3, 4, 5, 6].map((n) => `agent:${AGENT_ID}:burst-${n}`);
+/**
+ * The 0.3.196 case queues its turns on the MAIN session, whose transcript is the
+ * 96 MB fixture. The tenant's block was on `agent:main:dashboard:...` -- a
+ * long-lived chat -- and a turn on a long transcript pays a synchronous
+ * whole-file load inside its lane task (`[turn-timing] session-load`). Queueing
+ * on a fresh empty session measures the concatenation with nothing to
+ * concatenate: it ran green on the defect (blocks [], 2026-09-06), which is
+ * exactly the "control that cannot fail" this file exists to refuse.
+ */
+const QUEUE_SESSION_KEY = MAIN_SESSION_KEY;
 
 /**
  * The reading-3 criteria, in the units the shakedown measured them in -- and
@@ -827,6 +838,86 @@ describe("gateway under a concurrent-turn burst", () => {
     },
   );
 
+  it(
+    "four turns queued on one session lane drain without summing into one block",
+    { timeout: CASE_BUDGET_MS },
+    async () => {
+      // THE 0.3.196 SHAPE, read off `runfull.log` rather than off the summary.
+      //
+      //   16:54:06.567  run end: the 106 s turn releases the lane
+      //   16:54:06.907  lane wait exceeded: waitedMs=95664 queueAhead=3
+      //   16:54:09.496  lane wait exceeded: waitedMs=77129 queueAhead=2
+      //   16:54:11.454  lane wait exceeded: waitedMs=65036 queueAhead=1
+      //   16:54:15.497  lane wait exceeded: waitedMs=46584 queueAhead=0
+      //   16:54:17.937  [event-loop] blocked for 11023ms
+      //
+      // 11023 ms back from 17.937 lands on the first of those lines, and all
+      // four were emitted while the lag monitor's 200 ms interval could not
+      // run: they are one macrotask. `command-queue.ts` dequeues at the top of
+      // `pump()` and calls `pump()` again from the completion continuation of
+      // the task it just ran -- a MICROTASK -- so N queued tasks put their
+      // synchronous prefixes end to end and the loop sees their SUM. The
+      // tenant's four prefixes were 2589 / 1958 / 4043 / 2440 ms.
+      //
+      // Everything here is the real thing: real turns, a real model server, the
+      // real lane. The hold is scripted on the harness provider (one slow step,
+      // then fast ones), which is how a long turn is held open without a real
+      // model taking two minutes over it.
+      const holdMs = 8_000;
+      await putHarnessScenario(QUEUE_SESSION_KEY, [
+        { type: "text", text: "holding the lane", delayMs: holdMs },
+        { type: "text", text: "queued 1" },
+        { type: "text", text: "queued 2" },
+        { type: "text", text: "queued 3" },
+        { type: "text", text: "queued 4" },
+      ]);
+
+      const logOffset = logSize(logFile);
+      const probe = startReadinessProbe(gatewayPort);
+      let samples: ProbeSample[] = [];
+      let statuses: string[] = [];
+
+      try {
+        await idle(1_000);
+
+        const stamp = Date.now();
+        const holding = sendTurn(client, QUEUE_SESSION_KEY, `hold-${stamp}`);
+        // Long enough for the hold to be the lane's active task, short enough
+        // that the four behind it are queued while it still runs.
+        await idle(2_000);
+        const queued = [1, 2, 3, 4].map((n) => sendTurn(client, QUEUE_SESSION_KEY, `queued-${stamp}-${n}`));
+
+        statuses = await Promise.all([holding, ...queued]);
+      } finally {
+        samples = await probe.stop();
+      }
+
+      const { blocks } = readBlocksSince(logFile, logOffset);
+      const worstBlockMs = blocks.length > 0 ? Math.max(...blocks) : 0;
+      const slowProbes = samples.filter((sample) => sample.latencyMs > MAX_PROBE_MS);
+      const failedProbes = samples.filter((sample) => sample.status === 0);
+      const evidence = JSON.stringify({
+        blocks,
+        probes: samples.length,
+        worstProbeMs: Math.max(0, ...samples.map((sample) => sample.latencyMs)),
+      });
+
+      report(`[concurrency] queued lane, 1 holding + 4 queued ${evidence}`);
+
+      expect(samples.length, `probe samples (${evidence})`).toBeGreaterThan(12);
+      expect(statuses, "the held turn and the four queued behind it").toEqual(["ok", "ok", "ok", "ok", "ok"]);
+      expect(
+        failedProbes.map((sample) => sample.error),
+        `readiness probes that never answered (${evidence})`,
+      ).toEqual([]);
+      expect(
+        slowProbes.map((sample) => sample.latencyMs),
+        `readiness probes over ${MAX_PROBE_MS}ms (${evidence})`,
+      ).toEqual([]);
+      expect(worstBlockMs, `longest event-loop block (${evidence})`).toBeLessThan(MAX_LOOP_BLOCK_MS);
+    },
+  );
+
   it("the two instruments catch a block that is put in front of them", { timeout: CASE_BUDGET_MS }, async () => {
     // The control for the case above, and it is not optional: "no block over
     // the ceiling and no probe over the ceiling" is exactly what a broken
@@ -879,4 +970,22 @@ async function waitForPressureNotice(file: string, budgetMs: number): Promise<vo
     await idle(500);
   }
   throw new Error("the pressure notice never reached the main transcript");
+}
+
+/**
+ * Script the harness provider for one session key.
+ *
+ * The runtime stamps `x-easy-harness-session` with the session KEY
+ * (`test-harness/stream-wrapper.ts`), so a scenario posted under that key is
+ * claimed step by step by that session's turns, in order.
+ */
+async function putHarnessScenario(sessionKey: string, steps: TestHarnessStep[]): Promise<void> {
+  const response = await fetch(`${testHarnessOrigin()}/control/scenarios/${encodeURIComponent(sessionKey)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ steps }),
+  });
+  if (response.status !== 201) {
+    throw new Error(`the harness refused the scenario: ${response.status} ${await response.text()}`);
+  }
 }
