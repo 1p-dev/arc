@@ -29,7 +29,7 @@ import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
-import { sessionIndexSetProjectIds } from "../chat-catalog/session-index.js";
+import { sessionIndexSetProjectIdsAsync } from "../chat-catalog/session-index.js";
 import { deleteChats, importChats } from "../chat-catalog/store.js";
 import type { ChatImportEntry } from "../chat-catalog/types.js";
 import { loadConfig } from "../config/config.js";
@@ -165,12 +165,14 @@ function rewriteHeaderLine(
  * Restore one chat into this instance: transcript, runtime row, title,
  * catalogue row and Project membership, in that order.
  *
- * The Project stamp goes through `sessionIndexSetProjectIds` rather than
+ * The Project stamp goes through `sessionIndexSetProjectIdsAsync` rather than
  * `assignInitialSessionProject` or `changeSessionProject`. The first refuses a
  * chat that has already produced messages, which every restored chat has; the
  * second appends a "this chat moved project" notice to the transcript, which
  * would edit the conversation we are restoring. A restore is neither of those
- * events, so it writes the membership primitive both of them use.
+ * events, so it writes the membership primitive both of them use -- through the
+ * asynchronous form, because a restore is already `async` and the synchronous
+ * one waits for a competing writer inside SQLite with the event loop stopped.
  */
 export async function restoreChatSession(input: RestoreChatSessionInput): Promise<RestoreChatSessionResult> {
   const agentId = input.agentId.trim();
@@ -228,7 +230,7 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   // Membership first, then the catalogue row: `importChats` mirrors whatever
   // `session_projects` says, so stamping afterwards would leave the row's
   // mirror on Default until the next reconcile.
-  sessionIndexSetProjectIds([sessionKey], input.projectId);
+  await sessionIndexSetProjectIdsAsync([sessionKey], input.projectId);
 
   const timestamp = new Date(now).toISOString();
   importChats([

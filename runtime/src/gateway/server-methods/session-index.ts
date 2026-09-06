@@ -227,7 +227,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const assignment = assignInitialSessionProject(sessionKey, projectId);
+      const assignment = await assignInitialSessionProject(sessionKey, projectId);
       respond(true, { ok: true, assignment });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

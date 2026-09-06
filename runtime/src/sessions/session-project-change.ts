@@ -1,6 +1,5 @@
 import {
   sessionIndexGet,
-  sessionIndexSetProjectIds,
   sessionIndexSetProjectIdsAsync,
   type SessionProjectAssignment,
 } from "../chat-catalog/session-index.js";
@@ -21,8 +20,21 @@ export type SessionProjectChange = SessionProjectAssignment & {
  * Stamp a newly-created chat before its first turn. This deliberately does not
  * clear skills or append a moved-chat notice because no prior Project context
  * has been used. Existing chats must use changeSessionProject instead.
+ *
+ * Asynchronous because the write is. The 193 lane left this on the connection's
+ * blocking `busy_timeout` because the shakedown evidence named the reassignment
+ * RPC and not this one, and because making it `async` ripples through an
+ * injected-dependency contract. That reasoning does not survive a second
+ * reading: the pragma's wait is a sleep-retry loop on the event-loop thread,
+ * measured here at 4983 ms of dead loop against a nine-second cross-process
+ * holder, and it is the same easy.db connection whichever caller reaches it.
+ * A stamp that no evidence has named yet is still a stamp that can stop the
+ * process for five seconds; the ripple is four call sites and a type.
  */
-export function assignInitialSessionProject(sessionKey: string, projectId: string): SessionProjectAssignment {
+export async function assignInitialSessionProject(
+  sessionKey: string,
+  projectId: string,
+): Promise<SessionProjectAssignment> {
   const key = sessionKey.trim();
   if (!key) {
     throw new Error("session_key_required");
@@ -43,7 +55,7 @@ export function assignInitialSessionProject(sessionKey: string, projectId: strin
   if (started && getSessionProjectId(key) !== targetProjectId) {
     throw new Error("session_already_started_use_set_project");
   }
-  const assignment = sessionIndexSetProjectIds([key], targetProjectId)[0];
+  const assignment = (await sessionIndexSetProjectIdsAsync([key], targetProjectId))[0];
   emitSessionIndexUpdated(key, {
     action: "project",
     projectId: assignment.projectId,

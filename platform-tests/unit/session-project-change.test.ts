@@ -70,12 +70,12 @@ afterEach(() => {
 });
 
 describe("session project changes", () => {
-  it("assigns a new chat before its first turn without writing a moved-chat notice", () => {
+  it("assigns a new chat before its first turn without writing a moved-chat notice", async () => {
     const project = createProject({ name: "Initial destination" });
     const other = createProject({ name: "Other destination" });
     const sessionKey = "agent:main:aa:initial-project";
 
-    expect(assignInitialSessionProject(sessionKey, project.id)).toMatchObject({
+    expect(await assignInitialSessionProject(sessionKey, project.id)).toMatchObject({
       sessionKey,
       projectId: project.id,
       changed: true,
@@ -89,8 +89,8 @@ describe("session project changes", () => {
     getEasyDb().prepare(
       "UPDATE session_index SET messageCount = 1, firstText = 'started' WHERE sessionKey = ?",
     ).run(sessionKey);
-    expect(assignInitialSessionProject(sessionKey, project.id).changed).toBe(false);
-    expect(() => assignInitialSessionProject(sessionKey, other.id)).toThrow(
+    expect((await assignInitialSessionProject(sessionKey, project.id)).changed).toBe(false);
+    await expect(assignInitialSessionProject(sessionKey, other.id)).rejects.toThrow(
       "session_already_started_use_set_project",
     );
     expect(mocks.appendSystemEntry).not.toHaveBeenCalled();

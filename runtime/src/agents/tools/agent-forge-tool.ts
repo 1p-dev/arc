@@ -230,7 +230,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
       if (welcomeMeeting) {
         const welcomeSessionKey = `agent:${outcome.agentId}:aa:welcome`;
         try {
-          assignInitialSessionProject(welcomeSessionKey, projectIds[0]);
+          await assignInitialSessionProject(welcomeSessionKey, projectIds[0]);
           welcomeUrl = `/chat/${welcomeSessionKey.replaceAll(":", "/")}`;
         } catch (error) {
           welcomeProjectWarning =
