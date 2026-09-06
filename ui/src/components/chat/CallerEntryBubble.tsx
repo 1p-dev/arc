@@ -42,7 +42,7 @@ export function CallerEntryBubble({ number, text }: { number?: string; text: str
     <div className="flex items-start gap-3" data-caller-entry="true">
       {!squeezed && outboard && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}
       <div className="min-w-0 flex-1">
-        <div className={cn("flex items-center gap-2 pt-3 pb-2", outboard && "md:hidden")}>
+        <div className={cn("flex items-center gap-2 pt-3 pb-1", outboard && "md:hidden")}>
           {!squeezed && <CallerGlyph className="" />}
           <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">{identity}</span>
         </div>
@@ -52,7 +52,10 @@ export function CallerEntryBubble({ number, text }: { number?: string; text: str
         >
           {identity}
         </div>
-        <div className="text-foreground text-base">
+        {/* The air under the identity row is added here rather than on the row
+            (the telephony lane pins the row's pb-1); the desktop label carries
+            its own mb-1.5. */}
+        <div className={cn("text-foreground text-base mt-1", outboard && "md:mt-0")}>
           <VoicePanel tone="caller" icon={<AudioLines className="h-3.5 w-3.5" strokeWidth={2.25} />} label="Spoken">
             {words}
           </VoicePanel>
