@@ -525,6 +525,18 @@ export function createDomStage(
   /** The words are at rest (landed or settled): new words re-arm the ripple. */
   let atRest = false;
   let shownLabel: string | null = null;
+  /** A sweep in flight: the copy of the old letters laid over the words, and
+   *  every letter it animates, so any other motion can cut it off at once. */
+  let sweeping: { old: HTMLElement; letters: HTMLElement[] } | null = null;
+  const cancelSweep = () => {
+    if (!sweeping) return;
+    for (const letter of sweeping.letters) {
+      cancelAnimations(letter);
+      letter.style.removeProperty("opacity");
+    }
+    sweeping.old.remove();
+    sweeping = null;
+  };
   const stopRipple = () => {
     if (rippleTimer !== null) {
       clearTimeout(rippleTimer);
@@ -559,6 +571,7 @@ export function createDomStage(
   };
   return {
     setEntry(entry) {
+      cancelSweep();
       const label = entry?.label ?? "";
       if (label === shownLabel) return;
       shownLabel = label;
@@ -573,12 +586,14 @@ export function createDomStage(
       armRipple();
     },
     hide() {
+      cancelSweep();
       atRest = false;
       stopRipple();
       el.style.opacity = "0";
       el.style.transform = "translateY(0)";
     },
     enter() {
+      cancelSweep();
       atRest = false;
       el.style.opacity = "0";
       el.style.transform = `translateY(${travel}px)`;
@@ -602,6 +617,7 @@ export function createDomStage(
       });
     },
     exit() {
+      cancelSweep();
       atRest = false;
       stopRipple();
       const move = run(
@@ -624,6 +640,7 @@ export function createDomStage(
       // rise away one by one from the left while the new letters rise in
       // behind them a beat later. The copy is placed by the offsets the
       // words already have, so it lands exactly over them.
+      cancelSweep();
       shownLabel = entry.label;
       stopRipple();
       const parent = el.parentElement;
@@ -639,6 +656,8 @@ export function createDomStage(
       const { sweepLetterMs, sweepStaggerMs } = PROGRESS_MOTION;
       const leaving = Array.from(old.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
       const arriving = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
+      const run = { old, letters: [...leaving, ...arriving] };
+      sweeping = run;
       // A wipe from the left: at each letter's turn the old one fades out
       // and the new one fades in over it, nothing moving up or down.
       const outs = leaving.map((letter, index) =>
@@ -656,6 +675,9 @@ export function createDomStage(
         }),
       );
       return Promise.all([...outs, ...ins]).then(() => {
+        // Cut off by another motion meanwhile: that motion owns the words now.
+        if (sweeping !== run) return;
+        sweeping = null;
         old.remove();
         // The letters keep nothing of the sweep: the ripple owns their opacity.
         for (const letter of arriving) letter.style.removeProperty("opacity");
@@ -663,6 +685,7 @@ export function createDomStage(
       });
     },
     cancel() {
+      cancelSweep();
       stopRipple();
       if (typeof el.getAnimations === "function") {
         for (const animation of el.getAnimations()) animation.cancel();

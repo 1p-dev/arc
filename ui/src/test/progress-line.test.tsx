@@ -742,3 +742,55 @@ describe("the thinking line's sweep", () => {
     stage_el.remove();
   });
 });
+
+describe("a sweep cut off by the next step", () => {
+  it("drops the old letters' copy and their animations the moment the words leave", async () => {
+    const { createDomStage, writeLetters } = await import("@/lib/progress-line-motion");
+    // Web Animations that never finish, so the sweep stays in flight.
+    const cancelled: string[] = [];
+    const animate = function (this: HTMLElement) {
+      const el = this;
+      return {
+        finished: new Promise<never>(() => {}),
+        cancel: () => {
+          cancelled.push(el.textContent ?? "");
+        },
+      } as unknown as Animation;
+    };
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown; getAnimations?: unknown };
+    const hadAnimate = proto.animate;
+    const hadGet = proto.getAnimations;
+    const live = new Map<HTMLElement, Animation>();
+    proto.animate = function (this: HTMLElement, ...args: unknown[]) {
+      const animation = (animate as (this: HTMLElement, ...a: unknown[]) => Animation).apply(this, args);
+      live.set(this, animation);
+      return animation;
+    };
+    proto.getAnimations = function (this: HTMLElement) {
+      const animation = live.get(this);
+      return animation ? [animation] : [];
+    };
+    try {
+      const stage_el = document.createElement("span");
+      stage_el.className = "relative";
+      const el = document.createElement("span");
+      stage_el.append(el);
+      document.body.append(stage_el);
+      const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
+      stage.setEntry(thinking);
+      const entered = stage.enter();
+      // The entrance never lands under these fake animations; the sweep is what we test.
+      void entered;
+      void stage.sweep?.({ ...thinking, label: "Weighing it up" });
+      expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(1);
+      // The next step arrives: the copy goes and every sweeping letter is cancelled at once.
+      void stage.exit();
+      expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(0);
+      expect(cancelled.length).toBeGreaterThanOrEqual("Thinking".length + "Weighing it up".replace(/ /g, "").length);
+      stage_el.remove();
+    } finally {
+      proto.animate = hadAnimate;
+      proto.getAnimations = hadGet;
+    }
+  });
+});
