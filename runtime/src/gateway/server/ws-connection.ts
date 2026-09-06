@@ -14,6 +14,7 @@ import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-me
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
 import { getHealthVersion, incrementPresenceVersion } from "./health-state.js";
+import { clearInstanceOverviewNodeWatcher } from "./instance-overview-events.js";
 import { broadcastPresenceSnapshot } from "./presence-events.js";
 import { attachGatewayWsMessageHandler, type WsOriginCheckMetrics } from "./ws-connection/message-handler.js";
 import type { GatewayWsClient } from "./ws-types.js";
@@ -232,6 +233,9 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
         if (nodeId) {
           removeRemoteNodeInfo(nodeId);
           context.nodeUnsubscribeAll(nodeId);
+          // The overview watch is per CONNECTION, like the subscriptions above:
+          // a reconnecting companion asks again before it is pushed to.
+          clearInstanceOverviewNodeWatcher(nodeId);
         }
       }
       logWs("out", "close", {

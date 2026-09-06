@@ -29,6 +29,22 @@ const NODE_ROLE_METHODS = new Set([
   "skills.bins",
 ]);
 
+/**
+ * Methods both roles may call. This set exists so a node can be given a
+ * specific read without being handed the operator surface: `NODE_ROLE_METHODS`
+ * above stays the closed node set, and widening it would have been the wrong
+ * move -- a member of that set is node-ONLY, so putting a shared read in it
+ * takes the method away from operators instead of sharing it.
+ *
+ * A method belongs here only when both roles genuinely need the same answer.
+ * `instance.overview` is the first: the Easy Rider companion connects as a
+ * node, the web client as an operator, and both draw the same instance header
+ * (operator ruling, 2026-09-06). It stays classified for the operator side as
+ * well -- READ in METHOD_SCOPE_GROUPS -- so a read-only operator token can call
+ * it and a write-scoped one is not required.
+ */
+const DUAL_ROLE_METHODS = new Set(["instance.overview"]);
+
 const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
   [APPROVALS_SCOPE]: [
     "exec.approval.list",
@@ -93,6 +109,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apikeys.list",
     "endpoints.list",
     "tools.catalog",
+    // The instance header the companion, the extension and the chat windows all
+    // draw. A read: version, agents, counts, branding. Nodes reach it through
+    // DUAL_ROLE_METHODS; this entry is the operator side of the same method.
+    "instance.overview",
     "agents.list",
     "agent.identity.get",
     // Homepage prompt rotator -- a read of the agent's example-prompts file
@@ -872,6 +892,10 @@ export function isWriteMethod(method: string): boolean {
 
 export function isNodeRoleMethod(method: string): boolean {
   return NODE_ROLE_METHODS.has(method);
+}
+
+export function isDualRoleMethod(method: string): boolean {
+  return DUAL_ROLE_METHODS.has(method);
 }
 
 export function isAdminOnlyMethod(method: string): boolean {

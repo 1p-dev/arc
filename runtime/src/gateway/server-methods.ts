@@ -41,6 +41,7 @@ import { faultsHandlers } from "./server-methods/faults.js";
 import { foldSourcesHandlers } from "./server-methods/fold-sources.js";
 import { foldHandlers } from "./server-methods/fold.js";
 import { healthHandlers } from "./server-methods/health.js";
+import { instanceOverviewHandlers } from "./server-methods/instance-overview.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -158,6 +159,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...projectSetupHandlers,
   ...voicewakeHandlers,
   ...healthHandlers,
+  ...instanceOverviewHandlers,
   ...channelsHandlers,
   ...channelPairingHandlers,
   ...chatAppendHandlers,

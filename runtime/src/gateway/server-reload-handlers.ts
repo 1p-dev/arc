@@ -25,6 +25,7 @@ import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js
 import type { HookClientIpConfig } from "./server-http.js";
 import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
+import { notifyInstanceOverviewChanged } from "./server/instance-overview-events.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 // Trailing-edge debounce window for the model-catalogue reset + router
@@ -234,6 +235,14 @@ export function createGatewayReloadHandlers(params: {
     } else if (plan.noopPaths.length > 0) {
       params.logReload.info(`config change applied (dynamic reads: ${plan.noopPaths.join(", ")})`);
     }
+
+    // Agent identity -- a rename, an emoji, a new avatar file -- is config, and
+    // a config reload is the only hook it has: there is no dedicated
+    // identity-changed event in the gateway. Called for every applied reload
+    // rather than only the hot ones, because an identity edit can land in the
+    // dynamic-read path and never reach `hotReasons`; the overview's own
+    // fingerprint drops the reloads that changed nothing it shows.
+    notifyInstanceOverviewChanged();
 
     params.setState(nextState);
   };

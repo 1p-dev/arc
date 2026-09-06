@@ -73,6 +73,15 @@ export function buildGatewaySnapshot(): Snapshot {
   };
 }
 
+/**
+ * The instant this runtime process started, as the hello snapshot reports it.
+ * Exported so other surfaces (`instance.overview`) quote the same marker rather
+ * than deriving a second one that drifts from it by the boot time.
+ */
+export function getGatewayBootedAtMs(): number {
+  return BOOTED_AT_MS;
+}
+
 export function getHealthCache(): HealthSummary | null {
   return healthCache;
 }

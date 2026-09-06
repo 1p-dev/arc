@@ -17,9 +17,11 @@ import {
   ORPHAN_INDEX_SWEEP_INTERVAL_MS,
   TICK_INTERVAL_MS,
 } from "./server-constants.js";
+import { createInstanceOverviewEmitter } from "./server-methods/instance-overview.js";
 import type { DedupeEntry } from "./server-shared.js";
 import { formatError } from "./server-utils.js";
 import { setBroadcastHealthUpdate } from "./server/health-state.js";
+import { notifyInstanceOverviewChanged, setInstanceOverviewEmitter } from "./server/instance-overview-events.js";
 import { pruneUsageEvents } from "./usage-db/store.js";
 
 export function startGatewayMaintenanceTimers(params: {
@@ -32,6 +34,8 @@ export function startGatewayMaintenanceTimers(params: {
     },
   ) => void;
   nodeSendToAllSubscribed: (event: string, payload: unknown) => void;
+  /** Raw per-node send, for fan-outs that address their own set of nodes. */
+  nodeSendEvent: (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => void;
   getPresenceVersion: () => number;
   getHealthVersion: () => number;
   refreshGatewayHealthSnapshot: (opts?: { probe?: boolean }) => Promise<HealthSummary>;
@@ -56,6 +60,16 @@ export function startGatewayMaintenanceTimers(params: {
   usageRetention: ReturnType<typeof setInterval>;
   orphanIndexSweep: ReturnType<typeof setInterval>;
 } {
+  // `instance.overview.changed` -- operators by broadcast, node watchers one by
+  // one. The emitter owns the "did anything actually change" question, so the
+  // triggers below can fire on suspicion alone.
+  setInstanceOverviewEmitter(
+    createInstanceOverviewEmitter({
+      broadcast: (event, payload) => params.broadcast(event, payload),
+      nodeSendEvent: params.nodeSendEvent,
+    }),
+  );
+
   setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
     params.broadcast("health", snap, {
       stateVersion: {
@@ -64,6 +78,10 @@ export function startGatewayMaintenanceTimers(params: {
       },
     });
     params.nodeSendToAllSubscribed("health", snap);
+    // The roster this snapshot carries -- ids, names, which is default -- is the
+    // bulk of the overview, so every refresh is a candidate. The fingerprint in
+    // the emitter decides whether anything actually moved.
+    notifyInstanceOverviewChanged();
   });
 
   // periodic keepalive

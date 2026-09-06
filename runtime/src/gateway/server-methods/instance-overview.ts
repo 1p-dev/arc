@@ -1,0 +1,259 @@
+/**
+ * `instance.overview` -- one read of "what is this instance", for every shell
+ * that has to draw an instance before it can draw anything else.
+ *
+ * The Easy Rider companion's Connections page needs a gateway's version and
+ * uptime, its agents with names and avatars, session counts and the signed-in
+ * user, and so will the browser extension and the chat windows. Operator ruling
+ * (2026-09-06, planning/easy-rider/PLAN.md section 6): centralise that in one
+ * gateway method rather than have each surface assemble it from four calls.
+ *
+ * It is callable by BOTH gateway roles -- the companion connects as a `node`,
+ * the web client as an `operator` -- which is why the method is named in
+ * `DUAL_ROLE_METHODS` (method-scopes.ts). That set exists so a node can be given
+ * this one read without being handed the operator surface: the closed node set
+ * is unchanged, so `agents.list` and the rest stay operator-only.
+ *
+ * Nothing here computes a fact of its own. The agent roster is the same slim
+ * health snapshot the hello frame carries, the avatar URLs are the ones
+ * `agents.list` returns, the counts are `status`'s, and the site fields are the
+ * ones `/__branding__` serves. A second implementation of any of those would be
+ * a second answer to drift from.
+ */
+import { readBrandingIndex } from "../../branding/materialise.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
+import { getStatusSummary } from "../../commands/status.js";
+import { loadConfig } from "../../config/config.js";
+import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
+import { resolveRuntimeServiceVersion } from "../../version.js";
+import { peekProcessEasyAuthService } from "../easy-auth-process.js";
+import { parseGatewayRole } from "../role-policy.js";
+import { getGatewayBootedAtMs, getSlimHealthCache } from "../server/health-state.js";
+import {
+  listInstanceOverviewNodeWatchers,
+  markInstanceOverviewNodeWatcher,
+} from "../server/instance-overview-events.js";
+import { listAgentsForGateway } from "../session-utils.js";
+import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
+
+export const INSTANCE_OVERVIEW_METHOD = "instance.overview";
+export const INSTANCE_OVERVIEW_CHANGED_EVENT = "instance.overview.changed";
+
+export type InstanceOverviewAgent = {
+  id: string;
+  name?: string;
+  isDefault: boolean;
+  /** Relative, exactly as `agents.list` gives it: `/__avatars__/<id>?v=<fingerprint>`. */
+  avatarUrl?: string;
+  sessions: { count: number };
+  heartbeat?: { enabled: boolean; every: string; model?: string };
+};
+
+export type InstanceOverviewUser = { id: string; username: string };
+
+export type InstanceOverview = {
+  server: { version: string; commit?: string; builtAt?: string; uptimeMs: number; bootedAtMs: number };
+  site: { name: string; accentColor?: string; hasLogo: boolean };
+  agents: InstanceOverviewAgent[];
+  sessions: { count: number };
+  models?: { default?: string };
+  user?: InstanceOverviewUser;
+};
+
+/**
+ * Avatar URLs by agent id, from the builder `agents.list` uses. Only agents with
+ * a configured avatar have one, which is why the field is optional here too --
+ * a caller that draws a fallback face must be able to tell "no avatar" from
+ * "avatar not resolved yet", and an invented URL would 404 instead.
+ */
+function avatarUrlsByAgentId(): Map<string, string> {
+  const urls = new Map<string, string>();
+  const { agents } = listAgentsForGateway(loadConfig());
+  for (const agent of agents) {
+    const url = agent.identity?.avatarUrl;
+    if (url) {
+      urls.set(agent.id, url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * The agent rows. The slim health cache is the roster whenever it exists, so
+ * this method and the hello frame never disagree about which agents there are.
+ * Before the first refresh primes it (the boot window) the config roster stands
+ * in, with the counts it cannot know left at zero rather than guessed.
+ */
+function buildAgentRows(): InstanceOverviewAgent[] {
+  const avatarUrls = avatarUrlsByAgentId();
+  const slim = getSlimHealthCache();
+  if (slim) {
+    return slim.agents.map((agent) => {
+      const row: InstanceOverviewAgent = {
+        id: agent.agentId,
+        isDefault: agent.isDefault,
+        sessions: { count: agent.sessions.count },
+        heartbeat: agent.heartbeat,
+      };
+      if (agent.name !== undefined) {
+        row.name = agent.name;
+      }
+      const avatarUrl = avatarUrls.get(agent.agentId);
+      if (avatarUrl) {
+        row.avatarUrl = avatarUrl;
+      }
+      return row;
+    });
+  }
+  const { defaultId, agents } = listAgentsForGateway(loadConfig());
+  return agents.map((agent) => {
+    const row: InstanceOverviewAgent = {
+      id: agent.id,
+      isDefault: agent.id === defaultId,
+      sessions: { count: 0 },
+    };
+    if (agent.name !== undefined) {
+      row.name = agent.name;
+    }
+    const avatarUrl = avatarUrls.get(agent.id);
+    if (avatarUrl) {
+      row.avatarUrl = avatarUrl;
+    }
+    return row;
+  });
+}
+
+/** The site fields `/__branding__` serves, read the same way it reads them. */
+async function buildSite(): Promise<InstanceOverview["site"]> {
+  const stateDir = resolveEasyStateDir();
+  try {
+    const settings = await readSiteSettings(stateDir);
+    const client = toClientSettings(settings, await readBrandingIndex(stateDir), { includeHelpUrl: false });
+    const site: InstanceOverview["site"] = { name: settings.siteName, hasLogo: client.hasSiteLogo };
+    if (settings.accentColor) {
+      site.accentColor = settings.accentColor;
+    }
+    return site;
+  } catch {
+    // Branding is decoration. An unreadable settings file must not deny a
+    // companion the version and agent roster it connected for.
+    return { name: "", hasLogo: false };
+  }
+}
+
+/**
+ * The user behind an operator connection, or undefined. Node connections never
+ * get one: a companion is a computer, not a person, and its pairing names a
+ * device rather than a session. Undefined is a normal answer for an operator
+ * too -- direct-mode and CLI clients carry a token, not a sign-in.
+ */
+function resolveConnectionUser(client: GatewayClient | null): InstanceOverviewUser | undefined {
+  const deviceId = client?.connect?.device?.id?.trim();
+  if (!deviceId) {
+    return undefined;
+  }
+  const user = peekProcessEasyAuthService()?.getUserByDeviceId(deviceId);
+  return user ? { id: user.id, username: user.username } : undefined;
+}
+
+/**
+ * Build the payload. `client` is omitted by the event path, which fans one
+ * payload out to many connections and so cannot carry a per-connection `user`.
+ */
+export async function buildInstanceOverview(client?: GatewayClient | null): Promise<InstanceOverview> {
+  const build = getEasyBuildInfo();
+  // `includeSensitive: true`, then two scalars taken out of it by hand. The
+  // redacting projection blanks `sessions.defaults.model` along with the session
+  // store PATHS and the recent-session detail, and it is the paths and the
+  // detail that made it sensitive -- a default model name is already a READ
+  // through `models.list`. Reading the unredacted summary and copying only the
+  // count and the model name puts nothing on the wire the redaction protects.
+  const status = await getStatusSummary({ includeSensitive: true });
+  const overview: InstanceOverview = {
+    server: {
+      version: resolveRuntimeServiceVersion(process.env),
+      uptimeMs: Math.round(process.uptime() * 1000),
+      bootedAtMs: getGatewayBootedAtMs(),
+    },
+    site: await buildSite(),
+    agents: buildAgentRows(),
+    sessions: { count: status.sessions.count },
+  };
+  if (build.commit) {
+    overview.server.commit = build.commit;
+  }
+  if (build.builtAt) {
+    overview.server.builtAt = build.builtAt;
+  }
+  const defaultModel = status.sessions.defaults.model;
+  if (defaultModel) {
+    overview.models = { default: defaultModel };
+  }
+  const role = parseGatewayRole(client?.connect?.role ?? "operator");
+  if (role === "operator") {
+    const user = resolveConnectionUser(client ?? null);
+    if (user) {
+      overview.user = user;
+    }
+  }
+  return overview;
+}
+
+/**
+ * Build the function that sends `instance.overview.changed`. It refuses to send
+ * an event whose material fields match the last one, so a trigger may fire on
+ * any suspicion -- a health refresh, a config reload -- without having to work
+ * out whether the change was visible here.
+ *
+ * `uptimeMs` is deliberately outside the fingerprint. It moves on every build,
+ * so including it would make every refresh "a change" and turn the trigger into
+ * a 30-second timer that coalesced nothing.
+ *
+ * The event carries no `user`: one payload fans out to many connections, and
+ * that field differs per connection. It stays on the method's reply.
+ */
+export function createInstanceOverviewEmitter(deps: {
+  broadcast: (event: string, payload: unknown) => void;
+  nodeSendEvent: (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => void;
+}): () => Promise<void> {
+  let lastFingerprint: string | null = null;
+  return async () => {
+    const overview = await buildInstanceOverview();
+    const fingerprint = JSON.stringify([
+      overview.server.version,
+      overview.server.commit ?? null,
+      overview.site,
+      overview.agents,
+      overview.sessions.count,
+      overview.models?.default ?? null,
+    ]);
+    if (fingerprint === lastFingerprint) {
+      return;
+    }
+    lastFingerprint = fingerprint;
+    deps.broadcast(INSTANCE_OVERVIEW_CHANGED_EVENT, overview);
+    const watchers = listInstanceOverviewNodeWatchers();
+    if (watchers.length === 0) {
+      return;
+    }
+    const payloadJSON = JSON.stringify(overview);
+    for (const nodeId of watchers) {
+      deps.nodeSendEvent({ nodeId, event: INSTANCE_OVERVIEW_CHANGED_EVENT, payloadJSON });
+    }
+  };
+}
+
+export const instanceOverviewHandlers: GatewayRequestHandlers = {
+  [INSTANCE_OVERVIEW_METHOD]: async ({ client, respond }) => {
+    // A node that has asked once is pushed to for the rest of its connection.
+    // Registering here rather than through a separate subscribe call is the
+    // point: one method call is the whole contract, so a companion cannot end
+    // up reading a snapshot it never learns has gone stale.
+    if (parseGatewayRole(client?.connect?.role ?? "operator") === "node") {
+      const nodeId = client?.connect?.device?.id ?? client?.connect?.client?.id ?? "";
+      markInstanceOverviewNodeWatcher(nodeId);
+    }
+    respond(true, await buildInstanceOverview(client), undefined);
+  },
+};

@@ -23,4 +23,15 @@ describe("gateway role policy", () => {
     expect(isRoleAuthorizedForMethod("operator", "node.pending.drain")).toBe(false);
     expect(isRoleAuthorizedForMethod("operator", "node.event")).toBe(false);
   });
+
+  test("shares the dual-role set with both roles without widening either one", () => {
+    expect(isRoleAuthorizedForMethod("node", "instance.overview")).toBe(true);
+    expect(isRoleAuthorizedForMethod("operator", "instance.overview")).toBe(true);
+    // Sharing one read must not have handed nodes the operator surface.
+    for (const method of ["agents.list", "status", "health", "sessions.list", "config.get", "agent"]) {
+      expect(isRoleAuthorizedForMethod("node", method), method).toBe(false);
+    }
+    // Nor operators the node surface.
+    expect(isRoleAuthorizedForMethod("operator", "node.pending.pull")).toBe(false);
+  });
 });

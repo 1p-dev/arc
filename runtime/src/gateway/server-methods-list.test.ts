@@ -160,6 +160,7 @@ const ADVERTISED = [
   "gateway.restart",
   "health",
   "health.ready",
+  "instance.overview",
   "instructions.get",
   "instructions.limits",
   "instructions.set",

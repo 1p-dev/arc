@@ -1,4 +1,4 @@
-import { isNodeRoleMethod } from "./method-scopes.js";
+import { isDualRoleMethod, isNodeRoleMethod } from "./method-scopes.js";
 
 export const GATEWAY_ROLES = ["operator", "node"] as const;
 
@@ -16,6 +16,11 @@ export function roleCanSkipDeviceIdentity(role: GatewayRole, sharedAuthOk: boole
 }
 
 export function isRoleAuthorizedForMethod(role: GatewayRole, method: string): boolean {
+  // Checked first: a shared method is neither node-only nor operator-only, and
+  // both of the tests below would refuse one of the two roles.
+  if (isDualRoleMethod(method)) {
+    return true;
+  }
   if (isNodeRoleMethod(method)) {
     return role === "node";
   }

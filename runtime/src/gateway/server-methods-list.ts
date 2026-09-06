@@ -306,6 +306,11 @@ export const GATEWAY_EVENTS = [
   "exec.approval.resolved",
   "routing.event",
   "engram.coordinator.updated",
+  // The instance header changed: same payload as the `instance.overview` reply,
+  // minus the per-connection `user` (one fan-out cannot carry a field that
+  // differs per recipient). Broadcast to operators; pushed to a node only once
+  // it has called the method on its current connection.
+  "instance.overview.changed",
   "ui.prefs.updated",
   GATEWAY_EVENT_UPDATE_AVAILABLE,
 ];

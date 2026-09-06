@@ -99,6 +99,8 @@ Events are pushed on the same socket by the broadcaster in `runtime/src/gateway/
 
 Two optional fields help a client reason about ordering. `seq` is a counter incremented per broadcast, and `stateVersion` carries `presence` and `health` revision numbers so a client can tell a stale snapshot from a current one. Broadcasts targeted at specific connections carry no `seq`.
 
+One event is gated on having asked for it rather than on a subscription or a scope. `instance.overview.changed` reaches an operator as an ordinary broadcast (guarded at READ scope), and reaches a node only once that node has called `instance.overview` on its current connection via the per-watcher fan-out.
+
 Backpressure is enforced per connection. A client whose send buffer passes the 50 MiB ceiling is skipped for events marked droppable (`tick` is one) and otherwise closed with code 1008 and the reason `slow consumer`.
 
 ## Where the request and response model leaks
