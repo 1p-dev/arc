@@ -1,4 +1,4 @@
-import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { DomainEvent, DomainEventQuery, DomainEventRecord, DomainEventSink } from "./types.js";
 
@@ -36,25 +36,57 @@ function parsePayload(value: unknown): Record<string, unknown> | undefined {
   }
 }
 
+/**
+ * Append one event to the outbox, waiting out a competing writer off the loop.
+ *
+ * This is the busiest write in the product: the `sqlite-store` sink is the
+ * first INLINE sink on the bus, so `publishDomainEvent` runs it synchronously
+ * on the stack of whichever handler emitted the event -- every chat move,
+ * every session patch, every job and workspace mutation.
+ *
+ * `orchestration.db` opens with `PRAGMA busy_timeout = 5000`, which is a
+ * sleep-retry loop inside the C call on the thread that runs the event loop,
+ * and another PROCESS can hold this file's WAL writer lock (a CLI invocation,
+ * a sandboxed runtime principal, the container preflight). Left on the pragma,
+ * one contended INSERT stopped the whole gateway for the length of the
+ * contention: the 0.3.195 shakedown's `session_index.setProject` answered in
+ * 7226 ms with `[event-loop] blocked for 6732ms` on the very next line, and
+ * did so on all eight of the run's calls, on a chat with no conversation in
+ * it, under load and on a quiet box alike. Reproduced against the real gateway
+ * with a 3000 ms cross-process holder: a 3011 ms response, a 2898 ms block and
+ * a 2780 ms readiness probe, against a probe timeout of one second.
+ *
+ * Through the write slot the waiting happens in JavaScript between attempts,
+ * with the loop handed back. The tolerance for contention is unchanged -- the
+ * budget is the same five seconds the pragma allowed, and a holder that
+ * outlives it raises the same `SQLITE_BUSY`, which reaches the same
+ * `[events] sink sqlite-store failed` line. The retry contract holds: this is
+ * a single `INSERT`, so it takes the write lock as its first act and has
+ * written nothing when it fails busy. And an UNCONTENDED write still runs
+ * synchronously on the caller's stack, because `runSqliteWrite`'s first
+ * attempt is before any `await`, so the ordinary path is what it always was.
+ */
 export async function appendDomainEvent(event: DomainEvent): Promise<number> {
-  const db = getOrchestrationDb();
-  const result = db
-    .prepare(
-      `INSERT INTO domain_events (type, scopeKey, entityType, entityId, jobId, workspaceId, taskId, runId, payload, createdAt)
+  const result = await runOrchestrationWrite(
+    () =>
+      getOrchestrationDb()
+        .prepare(
+          `INSERT INTO domain_events (type, scopeKey, entityType, entityId, jobId, workspaceId, taskId, runId, payload, createdAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      event.type ?? null,
-      event.scopeKey ?? null,
-      event.entityType ?? null,
-      event.entityId ?? null,
-      event.jobId ?? null,
-      event.workspaceId ?? null,
-      event.taskId ?? null,
-      event.runId ?? null,
-      event.payload ? JSON.stringify(event.payload) : null,
-      event.createdAt ?? null,
-    ) as { lastInsertRowid?: number | bigint };
+        )
+        .run(
+          event.type ?? null,
+          event.scopeKey ?? null,
+          event.entityType ?? null,
+          event.entityId ?? null,
+          event.jobId ?? null,
+          event.workspaceId ?? null,
+          event.taskId ?? null,
+          event.runId ?? null,
+          event.payload ? JSON.stringify(event.payload) : null,
+          event.createdAt ?? null,
+        ) as { lastInsertRowid?: number | bigint },
+  );
 
   const raw = result.lastInsertRowid;
   return typeof raw === "bigint" ? Number(raw) : (raw ?? 0);

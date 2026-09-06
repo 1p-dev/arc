@@ -266,4 +266,91 @@ describe("appendTranscriptEntryByTail", () => {
     expect(appendTranscriptEntryByTail({ transcriptPath: missing, message: systemMessage("nope") })).toBeNull();
     expect(fs.existsSync(missing)).toBe(false);
   });
+
+  /**
+   * Abnormality N6 of the 0.3.195 shakedown: the fallback was silent, so the
+   * reading that was asked to count it could only answer "0 by structure, not
+   * by measurement" -- a dead search that reads exactly like a clean result.
+   * Every refusal now names itself, once, and the eligible path names nothing.
+   */
+  describe("names why it fell back", () => {
+    function reasonFor(file: string): string[] {
+      const reasons: string[] = [];
+      appendTranscriptEntryByTail({
+        transcriptPath: file,
+        message: systemMessage("nope"),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      return reasons;
+    }
+
+    it("reports the seed, the header, the partial line and the moved file", async () => {
+      const cold = ordinaryTranscript();
+      expect(reasonFor(cold.file)).toEqual(["sequence_seed_unavailable"]);
+
+      const legacy = transcript(`${headerLine(root, 1)}${messageLine("aaaaaaaa", null)}`);
+      await seedSessionTranscriptSeqAsync(legacy);
+      expect(reasonFor(legacy)).toEqual(["header_not_current"]);
+
+      const partial = transcript(`${headerLine(root)}${messageLine("aaaaaaaa", null)}{"type":"message","id":"bbbb`);
+      await seedSessionTranscriptSeqAsync(partial);
+      expect(reasonFor(partial)).toEqual(["partial_last_line"]);
+
+      // A file that moved after the seed is caught by the seed's own currency
+      // check, so it names the seed rather than the read. `file_changed_under_read`
+      // is the narrower race -- a write between the plan and the `fstat` -- and
+      // stays a distinct reason because a reading that sees it is looking at a
+      // different problem.
+      const moved = ordinaryTranscript();
+      await seedSessionTranscriptSeqAsync(moved.file);
+      fs.appendFileSync(moved.file, messageLine("dddddddd", "00000003"));
+      expect(reasonFor(moved.file)).toEqual(["sequence_seed_unavailable"]);
+
+      const empty = transcript("");
+      expect(await seedSessionTranscriptSeqAsync(empty)).toBe(true);
+      expect(reasonFor(empty)).toEqual(["empty_transcript_file"]);
+    });
+
+    it("reports the scan ceiling and a scalar tail line", async () => {
+      const huge = "z".repeat(5 * 1024 * 1024);
+      const ceiling = transcript(
+        `${headerLine(root)}${messageLine("aaaaaaaa", null)}${messageLine("bbbbbbbb", "aaaaaaaa", huge)}`,
+      );
+      await seedSessionTranscriptSeqAsync(ceiling);
+      expect(reasonFor(ceiling)).toEqual(["tail_scan_window_exhausted"]);
+
+      const scalar = transcript(`${headerLine(root)}${messageLine("aaaaaaaa", null)}42\n`);
+      await seedSessionTranscriptSeqAsync(scalar);
+      expect(reasonFor(scalar)).toEqual(["unparseable_tail_entry"]);
+    });
+
+    it("says nothing when the tail path is taken", async () => {
+      const { file } = ordinaryTranscript();
+      await seedSessionTranscriptSeqAsync(file);
+      const reasons: string[] = [];
+      const appended = appendTranscriptEntryByTail({
+        transcriptPath: file,
+        message: systemMessage("yes"),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(appended).not.toBeNull();
+      expect(reasons).toEqual([]);
+    });
+
+    it("a throwing reporter does not turn a fallback into a failure", async () => {
+      const legacy = transcript(`${headerLine(root, 1)}${messageLine("aaaaaaaa", null)}`);
+      await seedSessionTranscriptSeqAsync(legacy);
+      const before = fs.readFileSync(legacy);
+      expect(
+        appendTranscriptEntryByTail({
+          transcriptPath: legacy,
+          message: systemMessage("nope"),
+          onFallback: () => {
+            throw new Error("the logger is broken");
+          },
+        }),
+      ).toBeNull();
+      expect(fs.readFileSync(legacy).equals(before)).toBe(true);
+    });
+  });
 });

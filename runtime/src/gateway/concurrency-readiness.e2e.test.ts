@@ -53,6 +53,7 @@
  * the 10628 ms; the fixture is sized so the parse alone is over budget.
  */
 
+import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -64,7 +65,10 @@ import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { ensureTestHarnessServerStarted, stopTestHarnessServer } from "../agents/test-harness/registry.js";
 import { isMinimalTestGateway, MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-gateway-mode.js";
+import { importChats } from "../chat-catalog/store.js";
+import type { ChatImportEntry } from "../chat-catalog/types.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
+import { resolveOrchestrationDbPath } from "../easy-db/orchestration-store.js";
 import type { CgroupReader } from "../infra/resource-cgroup.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { resetLogger } from "../logging/logger.js";
@@ -108,6 +112,28 @@ const PROBE_EVERY_MS = 250;
  * that cannot fail on the code it was written for is not a guard.
  */
 const TRANSCRIPT_BYTES = 96 * MB;
+
+/**
+ * The 0.3.195 shape, in its own numbers.
+ *
+ * That shakedown's `session_index.setProject` answered in 3420-7226 ms with an
+ * `[event-loop] blocked` warning of comparable size on the very next line, on
+ * all eight of the run's calls -- every one of them on a chat created seconds
+ * earlier with NO transcript at all, against an index of 5742 rows. So neither
+ * transcript size nor the 194 mechanism explains it, and the case above cannot
+ * catch it: it moves the main chat, whose transcript is the fixture.
+ *
+ * What does explain it is the last thing the handler does. The move publishes a
+ * domain event, and the bus's first INLINE sink writes it to
+ * `orchestration.db` -- a store another PROCESS can hold the WAL writer lock on
+ * (a CLI invocation, a sandboxed runtime principal, the container preflight).
+ * On the pragma that write was a sleep-retry loop on the event-loop thread. So
+ * the fixture here is a real cross-process lock holder, and the index is sized
+ * to the tenant's so nothing about the reading is smaller than what shipped.
+ */
+const INDEX_ROWS = 5_788;
+const ROWS_ON_PROJECT = 398;
+const LOCK_HOLD_MS = 3_000;
 
 /** A cold full boot in a cold worker measured 98s on the dev box (2026-09-06). */
 const BOOT_BUDGET_MS = scaleTestTimeout(600_000);
@@ -234,6 +260,51 @@ function readBlocksSince(logFile: string, offsetBytes: number): { blocks: number
     blocks.push(Number(match[1]));
   }
   return { blocks, nextOffset };
+}
+
+/**
+ * Take `orchestration.db`'s WAL writer lock from a SEPARATE PROCESS.
+ *
+ * Separate, because the write under test is synchronous: a second connection in
+ * this process could never release its lock while the thread sat inside the
+ * pragma's wait, so the case would deadlock and prove the opposite of what it
+ * claims. Returns once the lock is genuinely taken, never on a promise the
+ * child has not honoured.
+ */
+async function holdOrchestrationWriteLock(holdMs: number): Promise<ChildProcess> {
+  const file = resolveOrchestrationDbPath();
+  const marker = `${file}.e2e-locked`;
+  try {
+    fs.rmSync(marker, { force: true });
+  } catch {
+    // best effort
+  }
+  const source = `
+    const { DatabaseSync } = require("node:sqlite");
+    const fs = require("node:fs");
+    const db = new DatabaseSync(${JSON.stringify(file)});
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("CREATE TABLE IF NOT EXISTS lock_probe (k TEXT PRIMARY KEY);");
+    db.exec("BEGIN IMMEDIATE;");
+    db.exec("INSERT OR REPLACE INTO lock_probe (k) VALUES ('held');");
+    fs.writeFileSync(${JSON.stringify(marker)}, "held");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${holdMs});
+    db.exec("COMMIT;");
+    db.close();
+  `;
+  const child = spawn(process.execPath, ["-e", source], { stdio: "ignore" });
+  const deadline = Date.now() + 30_000;
+  while (!fs.existsSync(marker)) {
+    if (Date.now() > deadline) {
+      child.kill();
+      throw new Error("the orchestration lock holder never took its lock");
+    }
+    if (child.exitCode !== null) {
+      throw new Error(`the orchestration lock holder exited early (${child.exitCode})`);
+    }
+    await idle(20);
+  }
+  return child;
 }
 
 function logSize(logFile: string): number {
@@ -638,6 +709,111 @@ describe("gateway under a concurrent-turn burst", () => {
       expect(turnStatuses, "the six turns").toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
       // ...and they were turns, not refusals wearing the shape of turns.
       expect(modelCalls, `wire calls the harness server served (${evidence})`).toBeGreaterThanOrEqual(6);
+      expect(
+        failedProbes.map((sample) => sample.error),
+        `readiness probes that never answered (${evidence})`,
+      ).toEqual([]);
+      expect(
+        slowProbes.map((sample) => sample.latencyMs),
+        `readiness probes over ${MAX_PROBE_MS}ms (${evidence})`,
+      ).toEqual([]);
+      expect(worstBlockMs, `longest event-loop block (${evidence})`).toBeLessThan(MAX_LOOP_BLOCK_MS);
+    },
+  );
+
+  it(
+    "a project move on a chat with no transcript, at index scale, with another process on the store",
+    { timeout: CASE_BUDGET_MS },
+    async () => {
+      // Index at tenant scale. Written straight into the catalogue rather than
+      // through 5,788 RPCs: the gateway is in this process, so it is the same
+      // connection the handler will read.
+      const seeded: ChatImportEntry[] = [];
+      for (let index = 0; index < INDEX_ROWS; index += 1) {
+        const stamp = new Date(Date.UTC(2026, 6, 29) + index * 60_000).toISOString();
+        seeded.push({
+          sessionKey: `agent:${AGENT_ID}:scale-${index}`,
+          sessionId: `scale-${index}`,
+          agentId: AGENT_ID,
+          title: `scale ${index}`,
+          messageCount: 4,
+          lastTextAt: stamp,
+          createdAt: stamp,
+          updatedAt: stamp,
+        });
+      }
+      importChats(seeded);
+
+      const project = await client.request<{ project?: { id?: string } }>("project.create", {
+        name: `no-transcript-${Date.now()}`,
+      });
+      const projectId = project?.project?.id;
+      expect(typeof projectId).toBe("string");
+      await client.request("session_index.setProjects", {
+        sessionKeys: seeded.slice(0, ROWS_ON_PROJECT).map((entry) => entry.sessionKey),
+        projectId,
+      });
+
+      // The chat that moves: created by the RPC, exactly as the shakedown's
+      // were, so it has a store entry, a session id and a transcript holding
+      // nothing but its header.
+      const created = await client.request<{ key?: string; sessionId?: string }>("sessions.create", {
+        agentId: AGENT_ID,
+        label: "no transcript",
+      });
+      const sessionKey = String(created?.key ?? "");
+      const sessionId = String(created?.sessionId ?? "");
+      expect(sessionKey).not.toBe("");
+      const transcriptPath = path.join(resolveSessionTranscriptsDirForAgent(AGENT_ID), `${sessionId}.jsonl`);
+      // Load-bearing, and it corrects the shakedown's own reading: the tenant's
+      // calls were described as having "no transcript at all", and in fact
+      // `sessions.create` binds a session generation, which lays down the
+      // header. Either way there is no CONVERSATION in it, so neither transcript
+      // size nor the 0.3.194 parse can be what costs seconds here -- and without
+      // this assertion the case would be the one above wearing a different name.
+      const transcriptBody = fs.existsSync(transcriptPath) ? fs.readFileSync(transcriptPath, "utf8") : "";
+      expect(transcriptBody.length, `a fresh chat's transcript (${transcriptPath})`).toBeLessThan(4096);
+      expect(transcriptBody).not.toContain('"type":"message"');
+
+      const logOffset = logSize(logFile);
+      const probe = startReadinessProbe(gatewayPort);
+      let holder: ChildProcess | null = null;
+      let samples: ProbeSample[] = [];
+      let spentMs = 0;
+      let moved: { ok?: boolean } | undefined;
+
+      try {
+        await idle(1_000);
+        holder = await holdOrchestrationWriteLock(LOCK_HOLD_MS);
+        const startedAt = Date.now();
+        moved = await client.request<{ ok?: boolean }>("session_index.setProject", { sessionKey, projectId });
+        spentMs = Date.now() - startedAt;
+        // Stay in the window until the holder has let go, so the probe covers
+        // the whole contention and not just the answer.
+        await idle(LOCK_HOLD_MS);
+      } finally {
+        holder?.kill();
+        samples = await probe.stop();
+      }
+
+      const { blocks } = readBlocksSince(logFile, logOffset);
+      const worstBlockMs = blocks.length > 0 ? Math.max(...blocks) : 0;
+      const slowProbes = samples.filter((sample) => sample.latencyMs > MAX_PROBE_MS);
+      const failedProbes = samples.filter((sample) => sample.status === 0);
+      const evidence = JSON.stringify({
+        spentMs,
+        blocks,
+        probes: samples.length,
+        worstProbeMs: Math.max(0, ...samples.map((sample) => sample.latencyMs)),
+      });
+
+      report(`[concurrency] no-transcript move, index=${INDEX_ROWS} ${evidence}`);
+
+      expect(samples.length, `probe samples (${evidence})`).toBeGreaterThan(4);
+      expect(moved?.ok, `the move (${evidence})`).toBe(true);
+      // The response no longer spans the contention: on the tenant it was
+      // 3420-7226 ms against a 5000 ms pragma.
+      expect(spentMs, `session_index.setProject response (${evidence})`).toBeLessThan(MAX_PROBE_MS);
       expect(
         failedProbes.map((sample) => sample.error),
         `readiness probes that never answered (${evidence})`,

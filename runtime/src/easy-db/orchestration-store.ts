@@ -36,6 +36,7 @@ import {
   resetInterruptedSemanticLints,
 } from "./orchestration-schema.js";
 import { resolveOrchestrationDbPath } from "./orchestration-store-path.js";
+import { runSqliteWrite } from "./write-slot.js";
 
 export { resolveOrchestrationDbPath } from "./orchestration-store-path.js";
 
@@ -315,22 +316,30 @@ export function getOrchestrationDb(): DatabaseSync {
   // default for WAL (FULL is overkill; it doubles fsync cost without a
   // survivability gain for this workload). With one connection per process
   // the historical write convoy is gone, but the pragmas stay: WAL is still
-  // required, and busy_timeout remains the floor for every writer on this
-  // connection -- another process CAN hold this file (the container preflight,
-  // a CLI invocation, a sandboxed runtime principal).
+  // required, and busy_timeout remains the floor for every writer that cannot
+  // reach `runOrchestrationWrite` -- another process CAN hold this file (the
+  // container preflight, a CLI invocation, a sandboxed runtime principal).
   //
   // It is not, however, "cheap insurance", which is what this comment used to
   // claim. The pragma's wait is a sleep-retry loop on the event-loop thread:
   // measured, a contended `BEGIN IMMEDIATE` here spends the full five seconds
   // and blocks the loop for 4856 ms of them before throwing anyway. That is
   // abnormality N3 of the 0.3.193 shakedown. Any write here that can be reached
-  // from an async caller should wait for the lock through `runSqliteWrite`
-  // (`easy-db/write-slot.ts`, which carries the mechanism and the
-  // measurements) rather than inside the pragma. No orchestration write does
-  // yet: a wrapper for this connection was added with the helper in 2026-09-05
-  // and removed unused a day later, because the two shakedowns' evidence names
-  // `easy.db` and `sessions.db` and neither converting an untested write path
-  // nor keeping a caller-less wrapper is a way to be ready for the third.
+  // from an async caller goes through `runOrchestrationWrite`
+  // (`easy-db/write-slot.ts` carries the mechanism and the measurements)
+  // rather than waiting inside the pragma.
+  //
+  // The wrapper was removed once, on 2026-09-06, as caller-less: the reading
+  // was that the 193 and 194 shakedowns' evidence named `easy.db` and
+  // `sessions.db` and no orchestration write was reached from an `async`
+  // caller. The second half of that was wrong, and 0.3.195's shakedown is what
+  // it cost. `infra/domain-events/store.ts`'s `appendDomainEvent` IS such a
+  // caller, and it is on the write path of EVERY mutation in the product: the
+  // `sqlite-store` sink is the first INLINE sink on the domain-event bus, so
+  // this INSERT runs synchronously on the stack of whichever handler emitted
+  // the event. In the 0.3.195 capture all eight `session_index.setProject`
+  // responses -- under load and on a quiet box alike -- are followed on the
+  // very next line by an `[event-loop] blocked` warning of comparable size.
   try {
     conn.exec("PRAGMA journal_mode = WAL");
     conn.exec(`PRAGMA busy_timeout = ${ORCHESTRATION_BUSY_TIMEOUT_MS}`);
@@ -358,6 +367,25 @@ export function getOrchestrationDb(): DatabaseSync {
  * either way, only the blocking differs.
  */
 export const ORCHESTRATION_BUSY_TIMEOUT_MS = 5_000;
+
+/**
+ * Run a write against the orchestration store without parking the event loop
+ * on a competing writer's lock.
+ *
+ * Use this from any `async` caller. `run` is retried after a busy failure, so
+ * it must take the write lock as its first act -- `BEGIN IMMEDIATE`, or a
+ * single statement -- and must not have written anything by the time it can
+ * fail busy. Synchronous callers keep the pragma's blocking wait; the two
+ * agree on when they give up.
+ */
+export function runOrchestrationWrite<T>(run: () => T, opts?: { budgetMs?: number }): Promise<T> {
+  return runSqliteWrite({
+    db: getOrchestrationDb(),
+    busyTimeoutMs: ORCHESTRATION_BUSY_TIMEOUT_MS,
+    budgetMs: opts?.budgetMs,
+    run,
+  });
+}
 
 export function closeOrchestrationDb(): void {
   closeCurrentConnection();
