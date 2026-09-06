@@ -64,6 +64,7 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import {
@@ -433,7 +434,16 @@ export function AgentRuntimeProvider({
 
   // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).
-  useSurfacePresence(effectiveKey, presenceSurface);
+  //
+  // A compact window says what it really is: a Rider chat window or the
+  // extension's side panel, with the host environment it reported in its URL.
+  // It replaces the default webchat viewer only -- a panel that named its own
+  // surface (site-assist, forge) keeps it, since it is a viewer inside the
+  // window rather than the window itself.
+  const presentation = usePresentation();
+  const riderSurface = presentation.compact ? presentation.surface : null;
+  const surface = riderSurface && presenceSurface === "webchat" ? riderSurface : presenceSurface;
+  useSurfacePresence(effectiveKey, surface, surface === riderSurface ? presentation.env : null);
 
   // Convert SessionMessage[] to RawChatMessage[] for useChatSync seed
   const seedMessages: RawChatMessage[] | undefined = useMemo(() => {

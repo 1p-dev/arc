@@ -52,11 +52,13 @@ import {
   useGatewayClients,
 } from "./PassthroughIndicator";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
+import CompactLayout from "./CompactLayout";
 import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
 import { ProjectSelector } from "./ProjectSelector";
@@ -1854,7 +1856,22 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
 }
 
 
+/**
+ * The app shell, or none of it.
+ *
+ * `?presentation=compact` on a chat route asks for the chat alone -- a native
+ * Easy Rider window or the extension's side panel brings its own chrome
+ * (ui/src/lib/presentation.ts). The choice is made by rendering a different
+ * component rather than by gating the shell from inside it, so every hook in
+ * AppShellLayout stays unconditional and none of its polling runs in a window
+ * that shows no topbar.
+ */
 export default function Layout() {
+  const { compact } = usePresentation();
+  return compact ? <CompactLayout /> : <AppShellLayout />;
+}
+
+function AppShellLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();

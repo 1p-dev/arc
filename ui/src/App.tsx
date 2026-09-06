@@ -15,6 +15,7 @@ import { BootstrapGate, TestBootstrapChat } from "./components/setup/BootstrapGa
 import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
 import { NotesProvider } from "./contexts/NotesContext";
+import { PresentationProvider } from "./contexts/PresentationContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -119,6 +120,10 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
+        {/* Reads ?presentation=compact off the chat routes, so the layout can
+            drop the app shell for a native Easy Rider window or the extension
+            side panel, and the chat can report which surface it is. */}
+        <PresentationProvider>
         <ProjectProvider>
         <PageSubtitleProvider>
         <SiteAssistProvider>
@@ -309,6 +314,7 @@ const App = () => (
         </SiteAssistProvider>
         </PageSubtitleProvider>
         </ProjectProvider>
+        </PresentationProvider>
         </BrowserRouter>
         </SiteSettingsProvider>
       </GatewayProvider>

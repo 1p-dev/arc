@@ -23,14 +23,47 @@ export function computeInlineScriptHashes(html: string): string[] {
   return hashes;
 }
 
-export function buildControlUiCspHeader(opts?: { inlineScriptHashes?: string[] }): string {
+/**
+ * Frame ancestors an operator has pinned for the compact presentation
+ * (`ui.frameAncestors`, empty by default, which keeps `'none'`). Values are
+ * origins the Control UI may be framed by -- an Easy Rider extension's
+ * `chrome-extension://<id>`, say. Anything carrying a separator or whitespace
+ * is dropped rather than escaped: a source with a `;` in it would end the
+ * directive and start another one, and no legitimate origin contains one.
+ */
+export function sanitizeFrameAncestors(values: readonly string[] | undefined): string[] {
+  if (!values?.length) {
+    return [];
+  }
+  const clean: string[] = [];
+  for (const value of values) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (!trimmed || /[\s;,]/u.test(trimmed)) {
+      continue;
+    }
+    clean.push(trimmed);
+  }
+  return clean;
+}
+
+export function buildControlUiCspHeader(opts?: {
+  inlineScriptHashes?: string[];
+  frameAncestors?: readonly string[];
+}): string {
   const hashes = opts?.inlineScriptHashes;
   const scriptSrc = hashes?.length ? `script-src 'self' ${hashes.map((h) => `'${h}'`).join(" ")}` : "script-src 'self'";
+  const frameAncestors = sanitizeFrameAncestors(opts?.frameAncestors);
   return [
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
-    "frame-ancestors 'none'",
+    // Default is 'none': nothing may frame the Control UI. An operator opens a
+    // specific origin only for the compact presentation route, which is where
+    // the caller passes frameAncestors (control-ui.ts).
+    frameAncestors.length ? `frame-ancestors ${frameAncestors.join(" ")}` : "frame-ancestors 'none'",
     // blob: AudioWorklet processors are loaded with
     // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on
     // its own (ui/src/components/voice/wsClient.ts).

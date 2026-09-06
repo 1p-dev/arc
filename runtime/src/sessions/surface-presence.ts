@@ -54,6 +54,12 @@ export type SurfaceAttachment = {
   refreshedAt: string;
   /** Standing-line fragment override; falls back to the descriptor label. */
   label?: string;
+  /**
+   * One identifier the descriptor folds into its own label (the computer a
+   * Rider window runs on, the page the extension has attached). Capped and
+   * trimmed by whoever accepts it; static for the attachment's life.
+   */
+  meta?: string;
   /** Extra standing-context lines owned by the surface (voice speech stack). */
   extraLines?: string[];
   /**
@@ -79,7 +85,15 @@ type AttachInput = Omit<SurfaceAttachment, "attachedAt" | "refreshedAt">;
  * typed start-prime and lane-serialised end entries, including per-call
  * idempotency.
  */
-const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean; skill?: string }> = {
+type SurfaceDescriptor = {
+  label: string;
+  entryWorthy: boolean;
+  skill?: string;
+  /** Label for an attachment that reported `meta` (see SurfaceAttachment). */
+  withMeta?: (meta: string) => string;
+};
+
+const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
   webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
   voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
   "site-assist": {
@@ -93,9 +107,21 @@ const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean;
     label: "site-assist panel (operator is browsing the Easy app with this chat alongside)",
     entryWorthy: false,
   },
-  "easy-rider": {
-    label: "easy-rider browser extension (operator's live browser session)",
+  "rider-desktop": {
+    // Entry-worthy: a native companion window is a real arrival, and one
+    // window is one long-lived viewer -- nothing like the site-assist remount
+    // storm. The meta is the computer, so the model reads which machine the
+    // person is sitting at (planning/easy-rider/PLAN.md section 6).
+    label: "rider-desktop (native chat window in the Easy Rider companion)",
     entryWorthy: true,
+    withMeta: (meta) => `rider-desktop (native chat window on ${meta})`,
+  },
+  "rider-browser": {
+    // Entry-worthy, same reasoning; replaces the never-called `easy-rider` id.
+    // The meta is the origin of the tab the operator attached, when they have.
+    label: "rider-browser (Easy Rider extension, operator's live browser session)",
+    entryWorthy: true,
+    withMeta: (meta) => `rider-browser (Easy Rider extension, attached to ${meta})`,
   },
   forge: {
     // Registry-only (NOT entry-worthy): the forge catalogue is a passive
@@ -110,7 +136,90 @@ const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean;
 
 /** Dynamic surfaces the presence RPC accepts. Voice attaches through its own
  *  session lifecycle (voice.session.start/end), never through the RPC. */
-export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "easy-rider", "forge"]);
+export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "rider-desktop", "rider-browser", "forge"]);
+
+/**
+ * The environment identifiers an attachment may report, rendered as ONE extra
+ * line under the surface fragment (planning/easy-rider/PLAN.md section 6).
+ * Allowlisted by name and capped by length: these are identifiers a client
+ * knows about itself -- never credentials, never free text.
+ */
+export const SURFACE_ENV_KEYS = [
+  "os",
+  "osVersion",
+  "device",
+  "app",
+  "appVersion",
+  "browser",
+  "browserVersion",
+] as const;
+
+export type SurfaceEnvKey = (typeof SURFACE_ENV_KEYS)[number];
+export type SurfaceEnv = Partial<Record<SurfaceEnvKey, string>>;
+
+/** Per value, not per object: one long string cannot push the standing line
+ *  into a paragraph, and seven of them still fit on one line. */
+export const SURFACE_ENV_VALUE_MAX = 64;
+
+/** Trim, cap and drop everything that is not an allowlisted string value.
+ *  Returns undefined when nothing survives, so callers can skip the line. */
+export function sanitizeSurfaceEnv(input: unknown): SurfaceEnv | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  const source = input as Record<string, unknown>;
+  const env: SurfaceEnv = {};
+  let kept = 0;
+  for (const key of SURFACE_ENV_KEYS) {
+    const value = source[key];
+    if (typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim().slice(0, SURFACE_ENV_VALUE_MAX);
+    if (!trimmed) {
+      continue;
+    }
+    env[key] = trimmed;
+    kept += 1;
+  }
+  return kept > 0 ? env : undefined;
+}
+
+function withVersion(name: string | undefined, version: string | undefined): string | undefined {
+  if (!name) {
+    return undefined;
+  }
+  return version ? `${name} ${version}` : name;
+}
+
+/**
+ * The one environment line, e.g.
+ * `[Easy Rider desktop 1.2.0 on Windows 11, host.example.com]` or
+ * `[Easy Rider extension 0.4 in Chrome 140 on Windows 11]`. Static for the
+ * attachment's life, so it costs one prefix rebuild per transition and no
+ * per-turn churn.
+ */
+export function formatSurfaceEnvLine(env: SurfaceEnv): string | undefined {
+  const app = withVersion(env.app, env.appVersion);
+  const browser = withVersion(env.browser, env.browserVersion);
+  const os = withVersion(env.os, env.osVersion);
+
+  const parts: string[] = [];
+  if (app) {
+    parts.push(app);
+  }
+  if (browser) {
+    parts.push(parts.length ? `in ${browser}` : browser);
+  }
+  if (os) {
+    parts.push(parts.length ? `on ${os}` : os);
+  }
+  let line = parts.join(" ");
+  if (env.device) {
+    line = line ? `${line}, ${env.device}` : env.device;
+  }
+  return line ? `[${line}]` : undefined;
+}
 
 /** Dynamic records older than this without a refresh are swept (the UI
  *  refreshes every 60s while a viewer stays open; a crashed tab never sends
@@ -143,8 +252,15 @@ function prioritizeSurfaceSession(sessionKey: string): void {
   }
 }
 
-function descriptorFor(surface: string): { label: string; entryWorthy: boolean; skill?: string } {
+function descriptorFor(surface: string): SurfaceDescriptor {
   return SURFACE_DESCRIPTORS[surface] ?? { label: surface, entryWorthy: false };
+}
+
+/** The standing-line fragment for a surface, folding in the attachment's meta
+ *  when the descriptor knows where to put it. */
+function surfaceLabel(surface: string, meta?: string): string {
+  const descriptor = descriptorFor(surface);
+  return meta && descriptor.withMeta ? descriptor.withMeta(meta) : descriptor.label;
 }
 
 function sessionMap(sessionKey: string): Map<string, SurfaceAttachment> {
@@ -212,6 +328,7 @@ export function attachSurface(sessionKey: string, input: AttachInput): SurfaceAt
       event: "attached",
       instanceId: record.instanceId,
       skill: descriptor.skill,
+      meta: record.meta,
     });
   }
   return record;
@@ -250,7 +367,7 @@ export function detachSurface(sessionKey: string, surface: string, instanceId: s
 
   const descriptor = descriptorFor(surface);
   if (descriptor.entryWorthy) {
-    recordSurfaceChange({ sessionKey, surface, event: "detached", instanceId });
+    recordSurfaceChange({ sessionKey, surface, event: "detached", instanceId, meta: existing.meta });
   }
   return true;
 }
@@ -323,6 +440,7 @@ export function recordSurfaceChange(opts: {
   instanceId: string;
   text?: string;
   skill?: string;
+  meta?: string;
   type?: SystemEntryType;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -331,14 +449,15 @@ export function recordSurfaceChange(opts: {
 }): ReturnType<typeof appendSystemEntry> {
   const descriptor = descriptorFor(opts.surface);
   const skill = opts.skill ?? descriptor.skill;
+  const label = surfaceLabel(opts.surface, opts.meta);
   const text =
     opts.text ??
     (opts.event === "attached"
-      ? `Surface attached: ${descriptor.label}.` +
+      ? `Surface attached: ${label}.` +
         (skill
           ? ` [e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "${skill}") before your next reply, then follow its rules while this surface is attached. [/e:INSTRUCTIONS]`
           : "")
-      : `Surface detached: ${descriptor.label}. Its formatting rules no longer apply.`);
+      : `Surface detached: ${label}. Its formatting rules no longer apply.`);
 
   return appendSystemEntry({
     sessionKey: opts.sessionKey,
@@ -369,7 +488,7 @@ export function buildSurfaceContext(sessionKey: string, isFirstTurn: boolean): s
     return undefined;
   }
 
-  const fragments = surfaces.map((s) => s.label ?? descriptorFor(s.surface).label);
+  const fragments = surfaces.map((s) => s.label ?? surfaceLabel(s.surface, s.meta));
   const lines = [`[Active surfaces: ${fragments.join(" | ")}]`];
 
   for (const s of surfaces) {

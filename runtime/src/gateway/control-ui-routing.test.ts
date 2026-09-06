@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyControlUiRequest } from "./control-ui-routing.js";
+import { classifyControlUiRequest, isCompactPresentationRequest } from "./control-ui-routing.js";
 
 describe("classifyControlUiRequest", () => {
   describe("root-mounted control ui", () => {
@@ -129,5 +129,57 @@ describe("classifyControlUiRequest", () => {
         }),
       ).toEqual(expected);
     });
+  });
+});
+
+describe("isCompactPresentationRequest", () => {
+  // The gateway needs this before any script runs, to answer the document with
+  // the right frame-ancestors; the web UI owns the same rule in
+  // ui/src/lib/presentation.ts for what it renders.
+  it.each([
+    { name: "a blank agent chat", pathname: "/chat/main", search: "?presentation=compact", expected: true },
+    {
+      name: "an exact conversation",
+      pathname: "/chat/agent/main/aa/1f2e",
+      search: "?presentation=compact&surface=rider-desktop&os=Windows",
+      expected: true,
+    },
+    { name: "the bare chat route", pathname: "/chat", search: "?presentation=compact", expected: true },
+    { name: "a chat route without the flag", pathname: "/chat/main", search: "", expected: false },
+    { name: "another presentation value", pathname: "/chat/main", search: "?presentation=full", expected: false },
+    // The flag never strips the shell off a page that is not a chat, and never
+    // opens frame-ancestors anywhere else.
+    {
+      name: "an admin page carrying the flag",
+      pathname: "/admin/gateway",
+      search: "?presentation=compact",
+      expected: false,
+    },
+    { name: "the home route carrying the flag", pathname: "/", search: "?presentation=compact", expected: false },
+    {
+      name: "a path that merely starts with chat",
+      pathname: "/chatter",
+      search: "?presentation=compact",
+      expected: false,
+    },
+  ])("$name", ({ pathname, search, expected }) => {
+    expect(isCompactPresentationRequest({ basePath: "", pathname, search })).toBe(expected);
+  });
+
+  it("reads the route under a mounted base path", () => {
+    expect(
+      isCompactPresentationRequest({
+        basePath: "/openclaw",
+        pathname: "/openclaw/chat/main",
+        search: "?presentation=compact",
+      }),
+    ).toBe(true);
+    expect(
+      isCompactPresentationRequest({
+        basePath: "/openclaw",
+        pathname: "/openclaw/admin",
+        search: "?presentation=compact",
+      }),
+    ).toBe(false);
   });
 });

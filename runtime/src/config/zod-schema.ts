@@ -404,6 +404,7 @@ export const EasySchema = z
     ui: z
       .object({
         seamColor: HexColorSchema.optional(),
+        frameAncestors: z.array(z.string().min(1).max(200)).max(10).optional(),
         assistant: z
           .object({
             name: z.string().max(50).optional(),

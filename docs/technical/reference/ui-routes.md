@@ -19,6 +19,8 @@ A group whose children are all gated off disappears with them. Two rows, New cha
 
 **Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.
 
+**Compact presentation.** A chat route also takes `?presentation=compact`, which renders that one chat with all its widgets and drops the sidebar, top bar and navigation. It is what a native Easy Rider window and the browser extension's side panel load, so the chat is the real web UI rather than a second implementation. The flag works on `/chat/<agentId>` and `/chat/<sessionPath>` and is ignored everywhere else. The same URL carries `surface=rider-desktop` or `surface=rider-browser`, which the window reports through surface presence, and the environment identifiers `os`, `osVersion`, `device`, `app`, `appVersion`, `browser` and `browserVersion`, each trimmed and capped at 64 characters and never credentials. Framing is still refused unless an operator lists an origin in `ui.frameAncestors`, which applies to this route alone.
+
 **ID-bearing routes.** Routes are written exactly as `ui/src/App.tsx` declares them. A `:name` segment is a router parameter you replace with a real id, and a trailing `*` is a splat the page parses itself, so it covers more than one path. The two agent-facing route maps, the `web-ui-pages` and `admin-ui-pages` skills, write the same placeholders in angle brackets, as `/jobs/<jobId>`.
 
 **Labels.** Two labels here are written as they will read rather than as the code spells them today: the Admin group `Instance` is written Installation, and the Admin page labelled `Gateway` at `/admin/gateway` is written Runtime. The code still carries the older labels, and the page header on that route reads `Maintenance`.
@@ -48,7 +50,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 ## Admin routes
 
-26 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+27 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -77,13 +79,14 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
 | `/admin/voice` | Admin > Models > Voice | none | Voice health and the default voice assignments. |
 
-### Connections
+### Communications
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/alerts` | Admin > Connections > Alerts | none | What the platform contacts you about, and where it arrives. |
-| `/admin/channels` | Admin > Connections > Communications | none | Messaging and email connections: connect, test and inspect status. |
-| `/admin/webhooks` | Admin > Connections > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
+| `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
+| `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
+| `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
+| `/admin/webhooks` | Admin > Communications > Webhooks | none | Inbound webhook endpoints that trigger flows and agents. |
 
 ### Security
 
@@ -115,7 +118,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-42 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+43 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -138,6 +141,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat; three or more segments starting with `agent` are a saved session. |
+| `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer to this installation, then hand the companion back a one-time code. |
 | `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job, opened on its run history. |
 | `/cron/:jobId/:runTs` | A run row in a scheduled job's history. | One past run of a scheduled job. |
 | `/debug/sessions` | By URL only. | The conversation inspector: raw sessions as the runtime stores them. |
