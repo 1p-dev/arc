@@ -8,6 +8,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
 import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat) and resumed-session routes. Everything else shows it --
@@ -82,7 +83,7 @@ export default function SiteAssistButton() {
           mark SVG is transparent, so the navy circle shows through. */}
       <span className="absolute inset-0 z-[1] rounded-full overflow-hidden flex items-center justify-center">
         <img
-          src="/easy-mark.svg"
+          src={EASY_MARK_DATA_URI}
           alt=""
           aria-hidden
           draggable={false}

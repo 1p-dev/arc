@@ -9,8 +9,9 @@ import {
   getProjectInitialsColor,
 } from "@/lib/project-avatar";
 import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
-const EASY_MARK_URL = "/easy-mark.svg";
+const EASY_MARK_URL = EASY_MARK_DATA_URI;
 
 const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",

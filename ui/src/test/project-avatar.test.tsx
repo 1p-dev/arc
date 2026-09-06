@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 describe("ProjectAvatar", () => {
   it("uses the Easy square mark for the Default Project's default avatar", () => {
@@ -18,7 +19,7 @@ describe("ProjectAvatar", () => {
       />,
     );
 
-    expect(container.querySelector('img[src="/easy-mark.svg"]')).toBeInTheDocument();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(EASY_MARK_DATA_URI);
   });
 
   it("keeps the regular default icon for other projects", () => {
@@ -32,7 +33,7 @@ describe("ProjectAvatar", () => {
       />,
     );
 
-    expect(container.querySelector('img[src="/easy-mark.svg"]')).not.toBeInTheDocument();
+    expect(container.querySelector("img")?.getAttribute("src")).not.toBe(EASY_MARK_DATA_URI);
     expect(container.querySelector("svg")).toBeInTheDocument();
   });
 
@@ -47,7 +48,7 @@ describe("ProjectAvatar", () => {
       />,
     );
 
-    expect(container.querySelector('img[src="/easy-mark.svg"]')).not.toBeInTheDocument();
+    expect(container.querySelector("img")?.getAttribute("src")).not.toBe(EASY_MARK_DATA_URI);
     expect(container.querySelector("svg")).toBeInTheDocument();
   });
 });

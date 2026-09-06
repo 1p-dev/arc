@@ -35,6 +35,7 @@ import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "./SiteAssistMobileTabs";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 /** Append the site-context marker to the outgoing text at send time (the
  *  operator's bubble shows displayText, without it). Module scope keeps the
@@ -142,7 +143,7 @@ function GreeterBody() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-10 text-center">
       <img
-        src="/easy-mark.svg"
+        src={EASY_MARK_DATA_URI}
         alt=""
         aria-hidden
         draggable={false}

@@ -1,5 +1,6 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
+import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 type AgentLike = {
   id?: string;
@@ -10,11 +11,11 @@ type AgentLike = {
 const BG_POOL = ["232351", "4338ca", "5b21b6", "1e3a8a", "0c4a6e", "3730a3"];
 
 // The lead "Easy" agent (id "main") shows the brand mark rather than a
-// generated avatar. It's a transparent square SVG (ui/public/easy-mark.svg)
+// generated avatar. It's a transparent square SVG (src/lib/easy-mark.ts)
 // so it sits in the round avatar container and picks up whatever surface is
 // behind it. Identified by stable agent id, so a rename never loses it.
 const EASY_AGENT_ID = "main";
-const EASY_MARK_AVATAR = "/easy-mark.svg";
+const EASY_MARK_AVATAR = EASY_MARK_DATA_URI;
 
 // Module-level cache: the GatewayProvider calls `setGatewayBaseUrl(client.httpBaseUrl)`
 // once it knows where the runtime HTTP endpoint lives. Without this, relative URLs
