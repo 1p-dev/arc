@@ -89,13 +89,18 @@ const WRITE_SLOT_CALL = /run(?:EasyDb|Orchestration|SessionsDb|Routing|Sqlite)Wr
  * - `cross-process-observed` -- traced in this lane with a `node:sqlite`
  *   interposer loaded into the CLI with `--require`: another process really
  *   opens the file read-write and executes write statements.
- * - `cross-process-by-design` -- a non-gateway writer exists by design
- *   (the `easy-vault` launcher and broker; the debug probe
+ * - `cross-process-by-design` -- a non-gateway writer exists in the tree but
+ *   was not observed running here: the operator probe
  *   `scripts/probes/debug/wipe-session-index.sh`, which runs
- *   `sqlite3 "$DB" "DELETE FROM session_index;"`), but was not observed here.
- * - `gateway-only` -- no non-gateway opener found in the tree. The pragma is
- *   still set, and still a blocking wait, but nothing in this repository can
- *   make it fire.
+ *   `sqlite3 "$DB" "DELETE FROM session_index;"` on `orchestration.db`.
+ * - `gateway-only` -- no non-gateway opener found anywhere in this repository.
+ *   The pragma is still set and still a blocking wait, but nothing here can
+ *   make it fire. Absence of a writer in the tree is NOT proof there is none:
+ *   an operator at a shell, a backup tool, or two runtime processes overlapping
+ *   on one volume during a rolling restart are all invisible to this scan, and
+ *   the last of those is the leading unexplained candidate for the tenant
+ *   blocks the 0.3.193-195 lanes measured. This class means "nothing in the
+ *   repository", not "nothing".
  */
 type Contention = "cross-process-observed" | "cross-process-by-design" | "gateway-only" | "none";
 
@@ -173,8 +178,8 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       file: "sessions.db",
       busyTimeoutMs: 5_000,
       writable: true,
-      contention: "cross-process-by-design",
-      note: "Converted by the 0.3.194 lane at its one chokepoint (`persistResolvedSessionEntry` through `runSessionsDbWrite`). `dbDeleteKeys` stays on the pragma: it opens a DEFERRED transaction, which the retry contract does not cover.",
+      contention: "gateway-only",
+      note: "Converted by the 0.3.194 lane at its one chokepoint (`persistResolvedSessionEntry` through `runSessionsDbWrite`); `dbDeleteKeys` stays on the pragma because it opens a DEFERRED transaction, outside the retry contract. The only non-gateway toucher in the repository is `scripts/probes/debug/grab-session.sh`, and it reads with `sqlite3 -readonly`.",
     },
     {
       file: "sessions.db",
@@ -189,8 +194,8 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       file: "easy.db",
       busyTimeoutMs: 5_000,
       writable: true,
-      contention: "cross-process-by-design",
-      note: "The 0.3.193 lane converted the session index here; this lane converted the per-turn external-user stamp. No non-gateway WRITER was observed on this file, which is worth saying plainly: the contention the earlier lanes measured was produced by a synthetic holder, and the tenant's holder was never identified.",
+      contention: "gateway-only",
+      note: "The 0.3.193 lane converted the session index here; this lane converted the per-turn external-user stamp. Both are right -- an off-loop wait costs nothing and removes a five-second stall if a holder ever appears -- but the class is honest: no non-gateway opener of this file exists in the repository. The 0.3.193 attribution of the tenant's blocks to `session_index.setProject` was superseded by the 0.3.195 lane, which traced them to `orchestration.db` instead.",
     },
   ],
   "easy-db/orchestration-store.ts": [
@@ -259,8 +264,8 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       file: "vault.db",
       busyTimeoutMs: 5_000,
       writable: true,
-      contention: "cross-process-by-design",
-      note: "The `easy-vault` launcher and broker are separate processes on this file; `write-slot.ts` names them as a holder. Three writes fire per secret-using tool call (`getUseBinding` and `listUseBindings` write while settling expiry, `touchUseBinding`, `appendAudit`), two of them hidden inside methods that read. The biggest unconverted surface in the census: 112 write sites, and `#audit` is synchronous with about forty callers. Named for a lane of its own.",
+      contention: "gateway-only",
+      note: "`write-slot.ts` names 'an easy-vault wrapper opening the same file' as a holder. It is not one: `services/vault/cmd/easy-vault` is a Go binary that reaches the broker over a unix socket (SO_PEERCRED), and the whole Go tree imports no SQLite driver. So the gateway is the only process on this file. Three writes still fire per secret-using tool call (`getUseBinding` and `listUseBindings` write while settling expiry, `touchUseBinding`, `appendAudit`), two of them hidden inside methods that read -- 112 write sites and a synchronous `#audit` with about forty callers -- but on this evidence the pragma cannot fire, so converting them buys nothing measurable.",
     },
   ],
   "voice/telephony/line-store.ts": [
@@ -275,7 +280,7 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
 };
 
 type WriteRoute = "slot" | "sync";
-type WriteModuleEntry = { store: string; route: WriteRoute };
+type WriteModuleEntry = { store: string; route: WriteRoute; note?: string };
 
 /**
  * Every module in the tree that executes a SQLite write, the store it writes,
@@ -292,15 +297,46 @@ type WriteModuleEntry = { store: string; route: WriteRoute };
  * a world that has moved on.
  */
 const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
-  // ---- not a SQLite write: the pattern matched prose or a constant (8) ----
-  "cli/update-cli/update-command.ts": { store: "not-sqlite", route: "sync" },
-  "easy-db/write-slot.ts": { store: "not-sqlite", route: "slot" },
-  "extensions/feishu/src/docx-batch-insert.ts": { store: "not-sqlite", route: "sync" },
-  "extensions/feishu/src/docx.ts": { store: "not-sqlite", route: "sync" },
-  "flowdown/runtime/provider-vault.ts": { store: "not-sqlite", route: "sync" },
-  "migrations/types.ts": { store: "not-sqlite", route: "sync" },
-  "sessions/session-project-change.ts": { store: "not-sqlite", route: "sync" },
-  "trash/report-prune.ts": { store: "not-sqlite", route: "sync" },
+  // ---- not a SQLite write (8) ----
+  // The scan is deliberately wider than it is precise: it is better for a
+  // guard to catch prose and be told why than to miss a statement. Each of
+  // these says what the pattern actually matched.
+  "cli/update-cli/update-command.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "prose: `Update channel set to ...` reads as `UPDATE <table> SET`.",
+  },
+  "easy-db/write-slot.ts": {
+    store: "not-sqlite",
+    route: "slot",
+    note: "the slot itself. Its docstring quotes `BEGIN IMMEDIATE` while explaining the retry contract; it executes no statement of its own.",
+  },
+  "extensions/feishu/src/docx-batch-insert.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "the Feishu document API's batch insert, not SQL.",
+  },
+  "extensions/feishu/src/docx.ts": { store: "not-sqlite", route: "sync", note: "the Feishu document API, not SQL." },
+  "flowdown/runtime/provider-vault.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "prose: a comment about calls that `delete from the map being walked`.",
+  },
+  "migrations/types.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "the migration contract's docstring, which quotes `BEGIN IMMEDIATE` to say a migration must not open one.",
+  },
+  "sessions/session-project-change.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "calls the session-index writers (through the asynchronous one since the 0.3.193 lane) but issues no statement itself; the SQL is in a comment.",
+  },
+  "trash/report-prune.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "exports `REPORT_PRUNE_SEED_SQL`, an INSERT used to seed fixtures. A constant, never executed by this module.",
+  },
 
   // ---- auth-lock (1) ----
   "agents/auth-profiles/auth-store-transaction-lock.ts": { store: "auth-lock", route: "sync" },
@@ -509,6 +545,16 @@ describe("the SQLite write census", () => {
     expect(found).toEqual(declared);
   });
 
+  it("makes every 'not a SQLite write' claim say what the pattern matched", () => {
+    // The cheapest way to defeat this guard is to dismiss a real writer as a
+    // false positive. An entry that claims the scan misfired has to say how.
+    const dismissed = Object.entries(SQLITE_WRITE_MODULES).filter(([, entry]) => entry.store === "not-sqlite");
+    expect(dismissed.length).toBeGreaterThan(0);
+    for (const [module, entry] of dismissed) {
+      expect((entry.note ?? "").length, `${module}: say what the pattern actually matched`).toBeGreaterThan(20);
+    }
+  });
+
   it("holds every module recorded as routed through the write slot to it", () => {
     for (const [module, entry] of Object.entries(SQLITE_WRITE_MODULES)) {
       if (entry.route !== "slot") {
@@ -535,11 +581,10 @@ describe("the SQLite write census", () => {
     }
   });
 
-  it("leaves no cross-process store's hot writes undeclared", () => {
-    // Every store whose file another process can write is either converted or
-    // carries a note saying why not. The assertion is on the SHAPE of the
-    // record, not on the decision: a lane may decide to leave a write
-    // synchronous, but it may not leave the reason unwritten.
+  it("makes every cross-process claim cite what was observed", () => {
+    // The class of a store decides whether its pragma can fire at all, so it
+    // is the load-bearing judgement in this file. `observed` must name the
+    // trace; every cross-process store must record its tolerance.
     const crossProcess = Object.entries(SQLITE_CONNECTIONS).flatMap(([module, connections]) =>
       connections
         .filter(
@@ -548,9 +593,15 @@ describe("the SQLite write census", () => {
         )
         .map((connection) => ({ module, connection })),
     );
-    expect(crossProcess.length).toBeGreaterThan(5);
+    expect(crossProcess.length).toBeGreaterThan(2);
     for (const { module, connection } of crossProcess) {
       expect(connection.busyTimeoutMs, `${module}: a cross-process store must record its tolerance`).not.toBeNull();
+      if (connection.contention === "cross-process-observed") {
+        expect(
+          /Traced|already doing the right thing/.test(connection.note),
+          `${module}: 'observed' means someone watched it happen -- name what was traced`,
+        ).toBe(true);
+      }
     }
   });
 });
