@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  __testingArmedSteers,
+  ARMED_STEER_MAX_WAIT_MS,
+  armSteerForNextRun,
+  cancelArmedSteer,
+} from "./steering-armed.js";
+
+/**
+ * The armed-steer registry on its own: ordering, the two ways an entry leaves
+ * without being delivered, and the guarantee that an entry is pushed once.
+ *
+ * The scheduler is deliberately ignorant of runs and lanes -- it only calls the
+ * `push` and `laneBusy` closures the steering handler supplies -- so these
+ * cases need no pi run and no command queue.
+ */
+
+function entry(
+  overrides: Partial<Parameters<typeof armSteerForNextRun>[0]> & { steerId: string; sessionId: string },
+): Parameters<typeof armSteerForNextRun>[0] {
+  return {
+    push: () => false,
+    laneBusy: () => true,
+    armedAt: 0,
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  __testingArmedSteers.reset();
+});
+
+describe("armed mid-turn steers", () => {
+  it("pushes an armed steer as soon as a run takes it, exactly once", () => {
+    let accepting = false;
+    const push = vi.fn(() => accepting);
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", push }));
+
+    __testingArmedSteers.sweep(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(__testingArmedSteers.size()).toBe(1);
+
+    accepting = true;
+    __testingArmedSteers.sweep(2);
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(__testingArmedSteers.size()).toBe(0);
+
+    // Nothing left to push: a later sweep cannot deliver it a second time.
+    __testingArmedSteers.sweep(3);
+    expect(push).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps arrival order on one session and never lets a later steer overtake", () => {
+    const pushed: string[] = [];
+    let accepting = false;
+    for (const steerId of ["first", "second", "third"]) {
+      armSteerForNextRun(
+        entry({
+          steerId,
+          sessionId: "session-a",
+          push: () => {
+            if (!accepting) {
+              return false;
+            }
+            pushed.push(steerId);
+            return true;
+          },
+        }),
+      );
+    }
+
+    // Refused: the head holds the session's place, so nothing behind it is tried.
+    __testingArmedSteers.sweep(1);
+    expect(pushed).toEqual([]);
+
+    accepting = true;
+    __testingArmedSteers.sweep(2);
+    expect(pushed).toEqual(["first", "second", "third"]);
+  });
+
+  it("expires an entry when the session's lane goes quiet, so the caller takes its own turn", () => {
+    const onExpired = vi.fn();
+    let busy = true;
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", laneBusy: () => busy, onExpired }));
+
+    __testingArmedSteers.sweep(1);
+    expect(onExpired).not.toHaveBeenCalled();
+
+    busy = false;
+    __testingArmedSteers.sweep(2);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(__testingArmedSteers.size()).toBe(0);
+  });
+
+  it("expires an entry on a lane that stays busy but never yields a steerable run", () => {
+    const onExpired = vi.fn();
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", onExpired, armedAt: 1_000 }));
+
+    __testingArmedSteers.sweep(1_000 + ARMED_STEER_MAX_WAIT_MS - 1);
+    expect(onExpired).not.toHaveBeenCalled();
+
+    __testingArmedSteers.sweep(1_000 + ARMED_STEER_MAX_WAIT_MS);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels without expiring, because a cancelled delivery must not start a turn either", () => {
+    const onExpired = vi.fn();
+    const push = vi.fn(() => true);
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", push, onExpired }));
+
+    expect(cancelArmedSteer("s1")).toBe(true);
+    expect(cancelArmedSteer("s1")).toBe(false);
+    expect(onExpired).not.toHaveBeenCalled();
+
+    __testingArmedSteers.sweep(1);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("holds each session's queue separately", () => {
+    const pushed: string[] = [];
+    armSteerForNextRun(
+      entry({
+        steerId: "a1",
+        sessionId: "session-a",
+        push: () => false,
+      }),
+    );
+    armSteerForNextRun(
+      entry({
+        steerId: "b1",
+        sessionId: "session-b",
+        push: () => {
+          pushed.push("b1");
+          return true;
+        },
+      }),
+    );
+
+    // Session A is stuck; session B is not held up by it.
+    __testingArmedSteers.sweep(1);
+    expect(pushed).toEqual(["b1"]);
+    expect(__testingArmedSteers.size()).toBe(1);
+  });
+
+  it("runs a sweeper only while something is armed", () => {
+    expect(__testingArmedSteers.hasSweeper()).toBe(false);
+    armSteerForNextRun(entry({ steerId: "s1", sessionId: "session-a", push: () => true }));
+    expect(__testingArmedSteers.hasSweeper()).toBe(true);
+    __testingArmedSteers.sweep(1);
+    expect(__testingArmedSteers.hasSweeper()).toBe(false);
+  });
+
+  it("expires an entry whose push throws rather than retrying it forever", () => {
+    const onExpired = vi.fn();
+    armSteerForNextRun(
+      entry({
+        steerId: "s1",
+        sessionId: "session-a",
+        push: () => {
+          throw new Error("run went away");
+        },
+        onExpired,
+      }),
+    );
+    __testingArmedSteers.sweep(1);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(__testingArmedSteers.size()).toBe(0);
+  });
+});

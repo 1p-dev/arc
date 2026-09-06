@@ -1,4 +1,5 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
+import { getQueueSize } from "../process/command-queue.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
@@ -8,12 +9,15 @@ import {
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
   type EmbeddedRunOrigin,
+  type EmbeddedSteerMessage,
   type EmbeddedSteerRejectReason,
-  steerEmbeddedPiAgentMessage,
+  isEmbeddedPiRunActive,
   steerEmbeddedPiMessages,
 } from "./pi-embedded-runner/runs.js";
+import { armSteerForNextRun } from "./steering-armed.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
 
 /**
@@ -79,6 +83,126 @@ export function formatMidTurnSteerText(
   return `${header}\n\n${teamChatMarker}${text}`;
 }
 
+/**
+ * Hold this steer for the next run on the session instead of refusing it.
+ *
+ * Only offered when the caller can see the session's turn lane still holding
+ * work, so a run really is coming (see steering-armed.ts). An idle session is
+ * refused exactly as before and the caller starts its own turn.
+ */
+export type SteerNextRunOptions = {
+  /** Canonical session key: the turn lane is keyed by it, not by sessionId. */
+  sessionKey?: string;
+  /** The steer was armed rather than pushed. Its delivery is still pending. */
+  onArmed?: () => void;
+  /** No run collected it. The caller falls back to the turn it would have started. */
+  onExpired?: () => void;
+};
+
+/**
+ * Is a turn running or queued for this session?
+ *
+ * The session lane (`command-queue`, concurrency 1 per session) is where a turn
+ * waits while another runs, so a non-empty lane means another run is coming
+ * even when no pi run is registered for the second or two between the two.
+ */
+export function isSessionTurnLaneBusy(sessionId: string, sessionKey?: string): boolean {
+  const laneKey = sessionKey?.trim() || sessionId;
+  try {
+    if (laneKey && getQueueSize(resolveSessionLane(laneKey)) > 0) {
+      return true;
+    }
+  } catch {
+    // A lane that cannot be read is not evidence that one is coming.
+  }
+  return isEmbeddedPiRunActive(sessionId);
+}
+
+type SteerPushParams = {
+  sessionId: string;
+  messages: readonly EmbeddedSteerMessage[];
+  steerOptions: {
+    origin?: EmbeddedRunOrigin;
+    sessionKey?: string;
+    onRejected?: (reason: MidTurnSteerRejectReason) => void;
+  };
+  /** Undefined for runtime steers, which are not drain-tracked. */
+  steerId?: string;
+  onDrained?: () => void | Promise<void>;
+  onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+  nextRun?: SteerNextRunOptions;
+};
+
+/**
+ * Push one ordered batch into the active run, or -- when the caller opted in
+ * and the session's lane says another run is coming -- arm it for that run.
+ *
+ * Returns true when the steer is the delivery: pushed now, or armed and owned
+ * by this handler until it enters a run or expires.
+ */
+function pushOrArmSteer(params: SteerPushParams): boolean {
+  const { sessionId, messages, steerOptions, steerId, nextRun } = params;
+  let attempts = 0;
+  let lastReason: MidTurnSteerRejectReason | undefined;
+  const push = (): boolean => {
+    attempts += 1;
+    const isFirstAttempt = attempts === 1;
+    lastReason = undefined;
+    const refs = steerEmbeddedPiMessages(sessionId, messages, {
+      ...steerOptions,
+      onRejected: (reason) => {
+        lastReason = reason;
+        // Only the first refusal is reported. An armed steer re-offers itself
+        // every sweep, and reporting each one is the log storm #627 removed.
+        if (isFirstAttempt) {
+          steerOptions.onRejected?.(reason);
+        }
+      },
+    });
+    const ref = refs?.at(-1);
+    if (!ref) {
+      return false;
+    }
+    if (steerId) {
+      // The steer push is synchronous and drain events arrive via pi's async
+      // event loop, so registering here (same tick) cannot race the drain.
+      registerPendingMidTurnSteer({
+        steerId,
+        sessionId,
+        ref,
+        onDrained: params.onDrained,
+        onLost: params.onLost,
+      });
+    }
+    return true;
+  };
+
+  if (push()) {
+    return true;
+  }
+  if (!nextRun) {
+    return false;
+  }
+  // An origin mismatch is an authority refusal, not a timing one: the run that
+  // rejected it is not this steer's run, and waiting cannot make it so.
+  if (lastReason === "origin_mismatch") {
+    return false;
+  }
+  if (!isSessionTurnLaneBusy(sessionId, nextRun.sessionKey)) {
+    return false;
+  }
+  armSteerForNextRun({
+    steerId: steerId ?? generateSecureUuid(),
+    sessionId,
+    push,
+    laneBusy: () => isSessionTurnLaneBusy(sessionId, nextRun.sessionKey),
+    ...(nextRun.onExpired ? { onExpired: nextRun.onExpired } : {}),
+    armedAt: Date.now(),
+  });
+  nextRun.onArmed?.();
+  return true;
+}
+
 function resolveInterSessionSenderAgentId(opts: {
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRecord;
@@ -93,6 +217,11 @@ function resolveInterSessionSenderAgentId(opts: {
  * Inject `text` into the session's active run as a mid-turn message. Returns
  * false when there is no streaming, non-compacting run; callers keep their
  * own fallback (typically the followup queue).
+ *
+ * With `nextRun`, a refusal between two back-to-back turns is not a refusal:
+ * the steer is armed and enters the next run on that session as soon as it is
+ * steerable. `nextRun.onArmed` says that happened, `nextRun.onExpired` says no
+ * run took it and the caller's own fallback applies after all.
  *
  * For user and inter-session sources, `onDrained` fires when pi injects the
  * message at the next tool-call seam, and `onLost(reason)` fires if the run
@@ -118,6 +247,8 @@ export function steerIntoActiveRun(
     displayText?: string;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRecord;
+    /** Hold the steer for the next run rather than refusing it between turns. */
+    nextRun?: SteerNextRunOptions;
   },
 ): boolean {
   const source = opts?.source ?? "user";
@@ -149,27 +280,18 @@ export function steerIntoActiveRun(
     idempotencyKey: `${opts?.clientMessageId ?? steerId ?? generateSecureUuid()}:team-chat-guidance`,
     now: Date.now() + 1,
   });
-  const refs = steerEmbeddedPiMessages(
+  return pushOrArmSteer({
     sessionId,
-    [{ kind: "custom", message: midTurnMessage }, ...(guidance ? [{ kind: "agent" as const, message: guidance }] : [])],
+    messages: [
+      { kind: "custom", message: midTurnMessage },
+      ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
+    ],
     steerOptions,
-  );
-  const ref = refs?.at(-1);
-  if (!ref) {
-    return false;
-  }
-  if (steerId) {
-    // The steer push is synchronous and drain events arrive via pi's async
-    // event loop, so registering here (same tick) cannot race the drain.
-    registerPendingMidTurnSteer({
-      steerId,
-      sessionId,
-      ref,
-      onDrained: opts?.onDrained,
-      onLost: opts?.onLost,
-    });
-  }
-  return true;
+    ...(steerId ? { steerId } : {}),
+    ...(opts?.onDrained ? { onDrained: opts.onDrained } : {}),
+    ...(opts?.onLost ? { onLost: opts.onLost } : {}),
+    ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),
+  });
 }
 
 /**
@@ -187,24 +309,23 @@ export function steerSystemEntryIntoActiveRun(
     origin?: EmbeddedRunOrigin;
     /** Why the active run refused this steer, when it did. */
     onRejected?: (reason: string) => void;
+    /** Hold the steer for the next run rather than refusing it between turns. */
+    nextRun?: SteerNextRunOptions;
   } = {},
 ): boolean {
   const entry = buildSystemEntryMessage(input);
-  const ref = steerEmbeddedPiAgentMessage(sessionId, entry, {
-    ...(opts.origin ? { origin: opts.origin } : {}),
-    ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
-  });
-  if (!ref) {
-    return false;
-  }
-  registerPendingMidTurnSteer({
-    steerId: opts.steerId ?? generateSecureUuid(),
+  return pushOrArmSteer({
     sessionId,
-    ref,
-    onDrained: opts.onDrained,
-    onLost: opts.onLost,
+    messages: [{ kind: "agent", message: entry }],
+    steerOptions: {
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
+    },
+    steerId: opts.steerId ?? generateSecureUuid(),
+    ...(opts.onDrained ? { onDrained: opts.onDrained } : {}),
+    ...(opts.onLost ? { onLost: opts.onLost } : {}),
+    ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),
   });
-  return true;
 }
 
 /** Standing system-prompt guidance explaining the mid-turn injection. */

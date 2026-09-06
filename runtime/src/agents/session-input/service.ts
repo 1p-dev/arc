@@ -43,6 +43,14 @@ type Logger = {
 export type SessionInputSteerCallbacks = {
   onDrained: () => void;
   onLost: (reason: "ended" | "aborted") => void;
+  /**
+   * The steer could not enter a run at this instant, but the session's turn
+   * lane says one is coming, so the steering handler is holding it for that
+   * run. This delivery is still the steer: it has NOT dispatched a turn.
+   */
+  onArmed?: () => void;
+  /** The armed steer was never collected: the queued-turn fallback applies. */
+  onExpired?: () => void;
 };
 
 export type SessionInputDeliveryDeps = {
@@ -51,6 +59,12 @@ export type SessionInputDeliveryDeps = {
   hasPersisted: (item: QueuedSessionInput) => boolean | Promise<boolean>;
   /** Active-run fast path. The callbacks settle the durable queue lease. */
   trySteer: (item: QueuedSessionInput, callbacks: SessionInputSteerCallbacks) => boolean;
+  /**
+   * Release a steer this delivery armed for the next run. Called when the
+   * delivery stops caring (cancelled, or the service is stopping), so an armed
+   * steer can never enter a run after its row has gone back on the queue.
+   */
+  releaseArmedSteer?: (item: QueuedSessionInput) => void;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
@@ -575,6 +589,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         );
       }
 
+      // True while the steering handler holds this input for the next run on
+      // the session rather than for a run that is streaming now.
+      let armed = false;
       const steerOutcome =
         item.payload.steerMode === "defer"
           ? "not-active"
@@ -594,9 +611,20 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 const accepted = deps.trySteer(item, {
                   onDrained: () => settle("drained"),
                   onLost: (reason) => settle(reason),
+                  onArmed: () => {
+                    armed = true;
+                  },
+                  // No run collected the armed steer, so this delivery starts
+                  // the turn it would have started had the handler refused.
+                  onExpired: () => settle("not-active"),
                 });
                 if (accepted) {
-                  dispatchedDeliveries.add(item.deliveryId);
+                  // An armed steer has dispatched nothing yet, so it must stay
+                  // cancellable; its capacity slot is still freed, because it
+                  // is waiting on another session's run, not holding one.
+                  if (!armed) {
+                    dispatchedDeliveries.add(item.deliveryId);
+                  }
                   releaseCapacity(item.deliveryId);
                 } else {
                   settle("not-active");
@@ -608,6 +636,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 settle("not-active");
               }
             });
+      if (armed) {
+        // Whatever happens next -- the steer drained, it expired into a turn,
+        // the delivery was cancelled -- nothing may collect it a second time.
+        deps.releaseArmedSteer?.(item);
+      }
 
       if (stopped || steerOutcome === "stopped") {
         return;
