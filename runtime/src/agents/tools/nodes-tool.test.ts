@@ -7,7 +7,12 @@ const gatewayMocks = vi.hoisted(() => ({
 
 const nodeUtilsMocks = vi.hoisted(() => ({
   resolveNodeId: vi.fn(async () => "node-1"),
-  resolveNode: vi.fn(async () => ({ nodeId: "node-1", remoteIp: "127.0.0.1" })),
+  resolveNode: vi.fn(
+    async (): Promise<{ nodeId: string; remoteIp?: string; commands?: string[]; caps?: string[] }> => ({
+      nodeId: "node-1",
+      remoteIp: "127.0.0.1",
+    }),
+  ),
   listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[] }>),
   resolveNodeIdFromList: vi.fn(() => "node-1"),
 }));
@@ -25,6 +30,12 @@ const nodesCameraMocks = vi.hoisted(() => ({
   })),
   writeCameraClipPayloadToFile: vi.fn(),
   writeCameraPayloadToFile: vi.fn(async () => undefined),
+  writeBase64ToFile: vi.fn(async (filePath: string) => ({ path: filePath, bytes: 4 })),
+}));
+
+const screenCaptureMocks = vi.hoisted(() => ({
+  screenCaptureTempPath: vi.fn(() => "/tmp/easy-screen-capture-1.png"),
+  writeScreenCapturePayloadToFile: vi.fn(async (filePath: string) => ({ path: filePath, bytes: 70 })),
 }));
 
 const screenMocks = vi.hoisted(() => ({
@@ -58,6 +69,16 @@ vi.mock("../../cli/nodes-camera.js", () => ({
   parseCameraSnapPayload: nodesCameraMocks.parseCameraSnapPayload,
   writeCameraClipPayloadToFile: nodesCameraMocks.writeCameraClipPayloadToFile,
   writeCameraPayloadToFile: nodesCameraMocks.writeCameraPayloadToFile,
+  writeBase64ToFile: nodesCameraMocks.writeBase64ToFile,
+}));
+
+// Only the two file-system calls are doubled: the parsing, the compact views
+// and the refusal wording are the real ones, so this suite tests the wiring
+// against the same code the agent runs.
+vi.mock("./nodes-screen-capture.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./nodes-screen-capture.js")>()),
+  screenCaptureTempPath: screenCaptureMocks.screenCaptureTempPath,
+  writeScreenCapturePayloadToFile: screenCaptureMocks.writeScreenCapturePayloadToFile,
 }));
 
 vi.mock("../../cli/nodes-screen.js", () => ({
@@ -245,5 +266,290 @@ describe("createNodesTool screen_record duration guardrails", () => {
       { type: "text", text: "MEDIA:/tmp/photo-1.jpg" },
       { type: "text", text: "MEDIA:/tmp/photo-2.jpg" },
     ]);
+  });
+});
+
+// A real 1x1 PNG: the image block goes through sanitizeToolResultImages, which
+// decodes it, so a placeholder string would be testing the wrong thing.
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+const CAPTURE_PAYLOAD = {
+  format: "png",
+  base64: ONE_PIXEL_PNG,
+  width: 1920,
+  height: 1080,
+  scale: 2,
+  target: { kind: "display", id: "1" },
+  capturedAtMs: 1_757_000_000_000,
+  downscaledFrom: { width: 3840, height: 2160 },
+};
+
+function riderPc(mode = "observe") {
+  return {
+    nodeId: "pc-1",
+    displayName: "Frank's PC",
+    connected: true,
+    commands: ["screen.capture", "screen.displays", "windows.list"],
+    caps: [`rider.mode:${mode}`],
+  };
+}
+
+describe("createNodesTool Easy Rider observe actions", () => {
+  beforeEach(() => {
+    gatewayMocks.callGatewayTool.mockReset();
+    gatewayMocks.readGatewayCallOptions.mockReset();
+    gatewayMocks.readGatewayCallOptions.mockReturnValue({});
+    nodeUtilsMocks.listNodes.mockReset();
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
+    nodeUtilsMocks.resolveNode.mockReset();
+    nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "node-1", remoteIp: "127.0.0.1" });
+    screenCaptureMocks.screenCaptureTempPath.mockClear();
+    screenCaptureMocks.writeScreenCapturePayloadToFile.mockClear();
+  });
+
+  it("writes the PNG, reports MEDIA:<path> and shows the picture to a model that can see", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: CAPTURE_PAYLOAD });
+    const tool = createNodesTool({ modelHasVision: true });
+
+    const result = await tool.execute("call-1", { action: "screen_capture", maxWidth: 1600 });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({
+        nodeId: "pc-1",
+        command: "screen.capture",
+        params: expect.objectContaining({ maxWidth: 1600 }),
+      }),
+    );
+    expect(screenCaptureMocks.writeScreenCapturePayloadToFile).toHaveBeenCalledWith(
+      "/tmp/easy-screen-capture-1.png",
+      ONE_PIXEL_PNG,
+    );
+    expect(result?.content).toEqual([
+      { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
+      { type: "text", text: "MEDIA:/tmp/easy-screen-capture-1.png" },
+      { type: "image", data: ONE_PIXEL_PNG, mimeType: "image/png" },
+    ]);
+    expect(result?.details).toEqual({
+      path: "/tmp/easy-screen-capture-1.png",
+      width: 1920,
+      height: 1080,
+      scale: 2,
+      target: { kind: "display", id: "1" },
+      capturedAtMs: 1_757_000_000_000,
+      downscaledFrom: { width: 3840, height: 2160 },
+      media: { mediaUrls: ["/tmp/easy-screen-capture-1.png"] },
+    });
+  });
+
+  it("still names the capture for a model with no vision, and sends it no image", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: CAPTURE_PAYLOAD });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "screen_capture" });
+
+    expect(result?.content).toEqual([
+      { type: "text", text: "Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160." },
+      { type: "text", text: "MEDIA:/tmp/easy-screen-capture-1.png" },
+    ]);
+  });
+
+  it("routes a raw invoke of screen.capture down the media path instead of into the transcript", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload: CAPTURE_PAYLOAD });
+    const tool = createNodesTool({ modelHasVision: false });
+
+    const result = await tool.execute("call-1", {
+      action: "invoke",
+      invokeCommand: "screen.capture",
+      invokeParamsJson: JSON.stringify({ display: "2", maxWidth: 1200 }),
+    });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({
+        command: "screen.capture",
+        params: expect.objectContaining({ display: "2", maxWidth: 1200 }),
+      }),
+    );
+    expect(screenCaptureMocks.writeScreenCapturePayloadToFile).toHaveBeenCalledOnce();
+    const texts = (result?.content ?? []).map((block) => ("text" in block ? block.text : ""));
+    expect(texts).toContain("MEDIA:/tmp/easy-screen-capture-1.png");
+    for (const text of texts) {
+      expect(text).not.toContain(ONE_PIXEL_PNG);
+    }
+  });
+
+  it("still blocks a raw invoke of the other media commands", async () => {
+    const tool = createNodesTool();
+    await expect(
+      tool.execute("call-1", { action: "invoke", node: "macbook", invokeCommand: "camera.snap" }),
+    ).rejects.toThrow(/use action="camera_snap"/);
+  });
+
+  it("finds a window by part of its title before capturing it", async () => {
+    gatewayMocks.callGatewayTool.mockImplementation(async (_method, _opts, payload) => {
+      if (payload?.command === "windows.list") {
+        return {
+          payload: {
+            windows: [
+              { id: 331942, title: "Invoices - Excel", process: "EXCEL.EXE", focused: true },
+              { id: 44, title: "Inbox - Outlook", process: "OUTLOOK.EXE", focused: false },
+            ],
+          },
+        };
+      }
+      return { payload: { ...CAPTURE_PAYLOAD, target: { kind: "window", id: 331942, title: "Invoices - Excel" } } };
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "screen_capture", window: "invoices" });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({
+        command: "screen.capture",
+        params: expect.objectContaining({ window: 331942 }),
+      }),
+    );
+    expect(result?.content?.[0]).toEqual({
+      type: "text",
+      text: 'Captured window 331942 "Invoices - Excel" at 1920x1080, scale 2, downscaled from 3840x2160.',
+    });
+  });
+
+  it("lists displays without their bounds", async () => {
+    gatewayMocks.callGatewayTool.mockResolvedValue({
+      payload: {
+        displays: [
+          { id: "1", name: "Built-in", bounds: { x: 0, y: 0, width: 3840, height: 2160 }, scale: 2, primary: true },
+        ],
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "displays" });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({ command: "screen.displays", nodeId: "pc-1" }),
+    );
+    expect(result?.details).toEqual({ displays: [{ id: "1", name: "Built-in", scale: 2, primary: true }] });
+  });
+
+  it("lists windows compactly, and keeps every field when verbose", async () => {
+    const payload = {
+      windows: [
+        {
+          id: 44,
+          title: "Inbox - Outlook",
+          process: "OUTLOOK.EXE",
+          pid: 902,
+          bounds: { x: 0, y: 0, width: 800, height: 600 },
+          display: "1",
+          focused: true,
+        },
+      ],
+    };
+    gatewayMocks.callGatewayTool.mockResolvedValue({ payload });
+    const tool = createNodesTool();
+
+    const compact = await tool.execute("call-1", { action: "windows" });
+    expect(compact?.details).toEqual({
+      windows: [{ id: "44", title: "Inbox - Outlook", process: "OUTLOOK.EXE", focused: true }],
+    });
+
+    const verbose = await tool.execute("call-2", { action: "windows", verbose: true });
+    expect(verbose?.details).toEqual(payload);
+  });
+
+  it("turns a mode refusal in the payload into an instruction, naming the mode", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("off")]);
+    gatewayMocks.callGatewayTool.mockResolvedValue({
+      payload: { ok: false, error: { code: "RIDER_MODE_REFUSED", message: "mode is Off" } },
+    });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "screen_capture" })).rejects.toThrow(
+      "the user's Easy Rider is in Off; this needs Observe or higher; ask the user to raise it, do not retry",
+    );
+    expect(screenCaptureMocks.writeScreenCapturePayloadToFile).not.toHaveBeenCalled();
+  });
+
+  it("reads the same refusal out of a thrown gateway error", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("control")]);
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_MODE_REFUSED"));
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "displays" })).rejects.toThrow(
+      "the user's Easy Rider is in Control; this needs Observe or higher",
+    );
+  });
+
+  it("says so when the computer never offered screen capture", async () => {
+    nodeUtilsMocks.resolveNode.mockResolvedValueOnce({ nodeId: "pc-1", commands: ["shell.run"] });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "screen_capture", node: "pc-1" });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer screen capture; it may be an older Easy Rider or a headless node",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("says so when the computer never offered screen recording, and never invokes it", async () => {
+    nodeUtilsMocks.resolveNode.mockResolvedValueOnce({ nodeId: "pc-1", commands: ["screen.capture"] });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "screen_record", node: "pc-1" });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer screen recording; it may be an older Easy Rider or a headless node",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("records the screen when the computer declares it, and names Control in a mode refusal", async () => {
+    nodeUtilsMocks.resolveNode.mockResolvedValue({
+      nodeId: "pc-1",
+      commands: ["screen.record"],
+      caps: ["rider.mode:observe"],
+    });
+    gatewayMocks.callGatewayTool.mockResolvedValue({
+      payload: { ok: false, error: { code: "RIDER_MODE_REFUSED" } },
+    });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "screen_record", node: "pc-1" })).rejects.toThrow(
+      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+    );
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      {},
+      expect.objectContaining({ command: "screen.record" }),
+    );
+  });
+
+  it("refuses to guess which computer to photograph", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([
+      riderPc(),
+      { ...riderPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
+    ]);
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "screen_capture" })).rejects.toThrow(
+      /2 computers can run screen\.capture/,
+    );
   });
 });

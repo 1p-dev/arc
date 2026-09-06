@@ -1,0 +1,364 @@
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import {
+  compactDisplays,
+  compactWindows,
+  describeScreenCapture,
+  parseDisplaysPayload,
+  parseScreenCapturePayload,
+  parseWindowsPayload,
+  pickRiderComputer,
+  resolveWindowId,
+  RIDER_MODE_NEEDED,
+  riderMessageFailure,
+  riderPayloadFailure,
+  riderScreenFailureText,
+  SCREEN_CAPTURE_COMMAND,
+  SCREEN_DISPLAYS_COMMAND,
+  SCREEN_RECORD_COMMAND,
+  screenCaptureTempPath,
+  undeclaredCommandMessage,
+  WINDOWS_LIST_COMMAND,
+  writeScreenCapturePayloadToFile,
+} from "./nodes-screen-capture.js";
+
+// A real 1x1 PNG, so the write test proves a PNG landed rather than proving a
+// string was passed along.
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const tmpDirs: string[] = [];
+
+async function makeTmpDir(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nodes-screen-capture-"));
+  tmpDirs.push(dir);
+  return dir;
+}
+
+afterAll(async () => {
+  for (const dir of tmpDirs) {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("observe verbs", () => {
+  it("are the contract's, not a second spelling of them", () => {
+    expect([...RIDER_VERBS_BY_MODE.observe].toSorted()).toEqual(
+      [SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND].toSorted(),
+    );
+  });
+});
+
+describe("parseScreenCapturePayload", () => {
+  it("reads the full capture payload the companion sends", () => {
+    const payload = parseScreenCapturePayload({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 1920,
+      height: 1080,
+      scale: 2,
+      target: { kind: "display", id: "1", title: "Built-in Retina Display" },
+      capturedAtMs: 1_757_000_000_000,
+      downscaledFrom: { width: 3840, height: 2160 },
+    });
+
+    expect(payload).toEqual({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 1920,
+      height: 1080,
+      scale: 2,
+      target: { kind: "display", id: "1", title: "Built-in Retina Display" },
+      capturedAtMs: 1_757_000_000_000,
+      downscaledFrom: { width: 3840, height: 2160 },
+    });
+  });
+
+  it("keeps a numeric window id as text and omits what was not sent", () => {
+    const payload = parseScreenCapturePayload({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 1440,
+      height: 900,
+      target: { kind: "window", id: 331_942, title: "Invoices - Excel" },
+    });
+
+    expect(payload.target).toEqual({ kind: "window", id: "331942", title: "Invoices - Excel" });
+    expect(payload).not.toHaveProperty("scale");
+    expect(payload).not.toHaveProperty("downscaledFrom");
+    expect(payload).not.toHaveProperty("capturedAtMs");
+  });
+
+  it("refuses a payload missing the picture or its dimensions", () => {
+    expect(() => parseScreenCapturePayload({ format: "png", width: 10, height: 10 })).toThrow(
+      "invalid screen.capture payload",
+    );
+    expect(() => parseScreenCapturePayload({ format: "png", base64: ONE_PIXEL_PNG, width: 10 })).toThrow(
+      "invalid screen.capture payload",
+    );
+    expect(() => parseScreenCapturePayload(null)).toThrow("invalid screen.capture payload");
+  });
+
+  it("drops a malformed downscaledFrom rather than inventing one", () => {
+    const payload = parseScreenCapturePayload({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 800,
+      height: 600,
+      downscaledFrom: { width: 1600 },
+    });
+    expect(payload).not.toHaveProperty("downscaledFrom");
+  });
+});
+
+describe("describeScreenCapture", () => {
+  it("names the display, the size, the scale and the original size", () => {
+    const text = describeScreenCapture({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 1920,
+      height: 1080,
+      scale: 2,
+      target: { kind: "display", id: "1" },
+      downscaledFrom: { width: 3840, height: 2160 },
+    });
+    expect(text).toBe("Captured display 1 at 1920x1080, scale 2, downscaled from 3840x2160.");
+  });
+
+  it("names a window by its title", () => {
+    const text = describeScreenCapture({
+      format: "png",
+      base64: ONE_PIXEL_PNG,
+      width: 1440,
+      height: 900,
+      target: { kind: "window", id: "331942", title: "Invoices - Excel" },
+    });
+    expect(text).toBe('Captured window 331942 "Invoices - Excel" at 1440x900.');
+  });
+
+  it("says screen when the computer named no target", () => {
+    expect(describeScreenCapture({ format: "png", base64: ONE_PIXEL_PNG, width: 800, height: 600 })).toBe(
+      "Captured screen at 800x600.",
+    );
+  });
+});
+
+describe("displays and windows", () => {
+  const displaysPayload = {
+    displays: [
+      { id: "1", name: "Built-in", bounds: { x: 0, y: 0, width: 3840, height: 2160 }, scale: 2, primary: true },
+      { id: "2", name: "Dell U2720Q", bounds: { x: 3840, y: 0, width: 2560, height: 1440 }, scale: 1, primary: false },
+    ],
+  };
+  const windowsPayload = {
+    windows: [
+      {
+        id: 331_942,
+        title: "Invoices - Excel",
+        process: "EXCEL.EXE",
+        pid: 8123,
+        bounds: { x: 0, y: 0, width: 1440, height: 900 },
+        display: "1",
+        focused: true,
+      },
+      { id: 44, title: "Inbox - Outlook", process: "OUTLOOK.EXE", pid: 902, focused: false },
+    ],
+  };
+
+  it("keeps id, name, scale and primary and drops bounds", () => {
+    expect(parseDisplaysPayload(displaysPayload)).toEqual([
+      { id: "1", name: "Built-in", scale: 2, primary: true },
+      { id: "2", name: "Dell U2720Q", scale: 1, primary: false },
+    ]);
+    expect(compactDisplays(displaysPayload)).toEqual({
+      displays: [
+        { id: "1", name: "Built-in", scale: 2, primary: true },
+        { id: "2", name: "Dell U2720Q", scale: 1, primary: false },
+      ],
+    });
+  });
+
+  it("keeps id, title, process and focused and drops bounds", () => {
+    expect(compactWindows(windowsPayload)).toEqual({
+      windows: [
+        { id: "331942", title: "Invoices - Excel", process: "EXCEL.EXE", focused: true },
+        { id: "44", title: "Inbox - Outlook", process: "OUTLOOK.EXE", focused: false },
+      ],
+    });
+  });
+
+  it("hands back every field the computer sent when verbose", () => {
+    expect(compactDisplays(displaysPayload, true)).toBe(displaysPayload);
+    expect(compactWindows(windowsPayload, true)).toBe(windowsPayload);
+  });
+
+  it("skips rows with no id rather than inventing one", () => {
+    expect(parseWindowsPayload({ windows: [{ title: "ghost" }, { id: 7 }] })).toEqual([{ id: "7" }]);
+    expect(parseDisplaysPayload({})).toEqual([]);
+  });
+});
+
+describe("resolveWindowId", () => {
+  const windows = [
+    { id: "331942", title: "Invoices - Excel", process: "EXCEL.EXE" },
+    { id: "44", title: "Inbox - Outlook", process: "OUTLOOK.EXE" },
+    { id: "45", title: "Drafts - Outlook", process: "OUTLOOK.EXE" },
+  ];
+
+  it("takes an exact id", () => {
+    expect(resolveWindowId(windows, "44")).toBe("44");
+  });
+
+  it("takes a title substring, case-insensitively", () => {
+    expect(resolveWindowId(windows, "invoices")).toBe("331942");
+  });
+
+  it("refuses an ambiguous title and lists the candidates", () => {
+    expect(() => resolveWindowId(windows, "Outlook")).toThrow(/matches 2 windows/);
+    expect(() => resolveWindowId(windows, "Outlook")).toThrow(/44 Inbox - Outlook/);
+  });
+
+  it("refuses an unknown title and says what is open", () => {
+    expect(() => resolveWindowId(windows, "Photoshop")).toThrow(/no open window matches "Photoshop"/);
+    expect(() => resolveWindowId(windows, "Photoshop")).toThrow(/Invoices - Excel/);
+  });
+});
+
+describe("pickRiderComputer", () => {
+  const command = "screen.capture";
+
+  it("uses the one connected computer that serves the verb", () => {
+    const picked = pickRiderComputer(
+      [
+        { nodeId: "phone-1", connected: true, commands: ["camera.snap"] },
+        { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["screen.capture"] },
+      ],
+      command,
+    );
+    expect(picked.nodeId).toBe("pc-1");
+  });
+
+  it("refuses when nothing serves it", () => {
+    expect(() => pickRiderComputer([{ nodeId: "phone-1", commands: ["camera.snap"] }], command)).toThrow(
+      /no connected computer serves screen\.capture/,
+    );
+  });
+
+  it("refuses to guess between two computers and names them", () => {
+    expect(() =>
+      pickRiderComputer(
+        [
+          { nodeId: "pc-1", displayName: "Frank's PC", connected: true, commands: ["screen.capture"] },
+          { nodeId: "mac-1", displayName: "Ada's Mac", connected: true, commands: ["screen.capture"] },
+        ],
+        command,
+      ),
+    ).toThrow(/2 computers can run screen\.capture \(Frank's PC, Ada's Mac\); pass node/);
+  });
+
+  it("ignores a computer that is not connected", () => {
+    expect(() =>
+      pickRiderComputer(
+        [
+          { nodeId: "pc-1", connected: false, commands: ["screen.capture"] },
+          { nodeId: "mac-1", connected: false, commands: ["screen.capture"] },
+        ],
+        command,
+      ),
+    ).toThrow(/no connected computer serves/);
+  });
+});
+
+describe("rider refusals", () => {
+  it("turns a mode refusal into the one instruction that helps", () => {
+    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Off" })).toBe(
+      "the user's Easy Rider is in Off; this needs Observe or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("falls back honestly when the mode is unknown", () => {
+    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED" })).toContain(
+      "in a lower mode; this needs Observe or higher",
+    );
+  });
+
+  it("names the mode the verb actually needs", () => {
+    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe", needs: "Control" })).toBe(
+      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+    );
+    expect(RIDER_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe");
+    expect(RIDER_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Control");
+  });
+
+  it("gives each other code its own next move", () => {
+    expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
+    expect(riderScreenFailureText({ code: "RIDER_DRIVER_UNAVAILABLE" })).toContain("Screen Recording");
+    expect(riderScreenFailureText({ code: "RIDER_CAPTURE_FAILED" })).toContain("one retry is reasonable");
+  });
+
+  it("keeps what the computer said as detail", () => {
+    expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND", message: "window 44 closed" })).toContain(
+      "(window 44 closed)",
+    );
+  });
+
+  it("passes an unrecognised RIDER_ code through and ignores anything else", () => {
+    expect(riderScreenFailureText({ code: "RIDER_SOMETHING_NEW", message: "nope" })).toBe("nope");
+    expect(riderScreenFailureText({ code: "ETIMEDOUT" })).toBeNull();
+    expect(riderScreenFailureText({})).toBeNull();
+  });
+
+  it("reads a refusal out of the payload and leaves a good capture alone", () => {
+    expect(riderPayloadFailure({ ok: false, error: { code: "RIDER_MODE_REFUSED" } }, "Observe")).toContain(
+      "is in Observe",
+    );
+    expect(riderPayloadFailure({ format: "png", base64: ONE_PIXEL_PNG, width: 1, height: 1 })).toBeNull();
+    expect(riderPayloadFailure({ ok: true })).toBeNull();
+  });
+
+  it("reads a refusal out of a thrown gateway message", () => {
+    expect(riderMessageFailure("node.invoke failed: RIDER_MODE_REFUSED", "Control")).toContain("is in Control");
+    expect(riderMessageFailure("connection closed")).toBeNull();
+  });
+});
+
+describe("undeclaredCommandMessage", () => {
+  it("says the computer does not offer the capability", () => {
+    expect(undeclaredCommandMessage({ nodeId: "pc-1", commands: ["shell.run"] }, SCREEN_CAPTURE_COMMAND)).toBe(
+      "this computer does not offer screen capture; it may be an older Easy Rider or a headless node",
+    );
+    expect(undeclaredCommandMessage({ nodeId: "pc-1", commands: ["shell.run"] }, SCREEN_RECORD_COMMAND)).toBe(
+      "this computer does not offer screen recording; it may be an older Easy Rider or a headless node",
+    );
+  });
+
+  it("stays quiet when the verb is declared", () => {
+    expect(
+      undeclaredCommandMessage({ nodeId: "pc-1", commands: [SCREEN_CAPTURE_COMMAND] }, SCREEN_CAPTURE_COMMAND),
+    ).toBeNull();
+  });
+
+  it("does not read silence as a denial", () => {
+    expect(undeclaredCommandMessage({ nodeId: "pc-1" }, SCREEN_CAPTURE_COMMAND)).toBeNull();
+    expect(undeclaredCommandMessage({ nodeId: "pc-1", commands: [] }, SCREEN_CAPTURE_COMMAND)).toBeNull();
+  });
+});
+
+describe("screen capture files", () => {
+  it("names the file after the CLI and writes a real PNG", async () => {
+    const tmpDir = await makeTmpDir();
+    const filePath = screenCaptureTempPath({ ext: "png", tmpDir, id: "abc" });
+    expect(filePath).toBe(path.join(tmpDir, "easy-screen-capture-abc.png"));
+
+    const written = await writeScreenCapturePayloadToFile(filePath, ONE_PIXEL_PNG);
+    expect(written.path).toBe(filePath);
+
+    const bytes = await fs.readFile(filePath);
+    expect(bytes.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(bytes.length).toBe(written.bytes);
+  });
+});

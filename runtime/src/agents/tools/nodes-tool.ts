@@ -13,6 +13,7 @@ import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
+import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -20,13 +21,35 @@ import { resolveSessionAgentId } from "../agent-scope.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { sanitizeToolResultImages } from "../tool-images.js";
-import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
+import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
-import { listNodes, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
+import {
+  compactDisplays,
+  compactWindows,
+  describeScreenCapture,
+  parseScreenCapturePayload,
+  parseWindowsPayload,
+  pickRiderComputer,
+  RIDER_MODE_NEEDED,
+  resolveWindowId,
+  riderMessageFailure,
+  riderPayloadFailure,
+  SCREEN_CAPTURE_COMMAND,
+  SCREEN_DISPLAYS_COMMAND,
+  SCREEN_RECORD_COMMAND,
+  screenCaptureTempPath,
+  undeclaredCommandMessage,
+  WINDOWS_LIST_COMMAND,
+  writeScreenCapturePayloadToFile,
+} from "./nodes-screen-capture.js";
+import { runNodesDeviceAction } from "./nodes-tool.devices.js";
+import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
 
 const NODES_TOOL_ACTIONS = [
   "status",
   "describe",
+  "devices",
+  "forget",
   "pending",
   "approve",
   "reject",
@@ -36,6 +59,9 @@ const NODES_TOOL_ACTIONS = [
   "camera_clip",
   "photos_latest",
   "screen_record",
+  "screen_capture",
+  "displays",
+  "windows",
   "location_get",
   "notifications_list",
   "notifications_action",
@@ -57,6 +83,9 @@ const MEDIA_INVOKE_ACTIONS = {
   "camera.clip": "camera_clip",
   "photos.latest": "photos_latest",
   "screen.record": "screen_record",
+  // A raw invoke of screen.capture would put a whole PNG in the transcript as
+  // base64. The dedicated action writes it to disk and hands back MEDIA:<path>.
+  "screen.capture": "screen_capture",
 } as const;
 const NODE_READ_ACTION_COMMANDS = {
   camera_list: "camera.list",
@@ -70,11 +99,12 @@ type GatewayCallOptions = ReturnType<typeof readGatewayCallOptions>;
 
 async function invokeNodeCommandPayload(params: {
   gatewayOpts: GatewayCallOptions;
-  node: string;
+  node?: string;
+  nodeId?: string;
   command: string;
   commandParams?: Record<string, unknown>;
 }): Promise<unknown> {
-  const nodeId = await resolveNodeId(params.gatewayOpts, params.node);
+  const nodeId = params.nodeId ?? (await resolveNodeId(params.gatewayOpts, params.node));
   const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", params.gatewayOpts, {
     nodeId,
     command: params.command,
@@ -82,6 +112,144 @@ async function invokeNodeCommandPayload(params: {
     idempotencyKey: crypto.randomUUID(),
   });
   return raw?.payload ?? {};
+}
+
+/**
+ * An Easy Rider computer plus the access mode it is advertising, so a refusal
+ * can name the mode the owner has to raise instead of saying "some mode".
+ */
+type RiderComputer = { node: NodeListNode; mode?: string; needs: string };
+
+async function resolveRiderComputer(
+  gatewayOpts: GatewayCallOptions,
+  node: string | undefined,
+  command: string,
+): Promise<RiderComputer> {
+  const resolved = node
+    ? await resolveNode(gatewayOpts, node)
+    : pickRiderComputer(await listNodes(gatewayOpts), command);
+  const mode = readRiderModeFromCaps(resolved.caps);
+  return {
+    node: resolved,
+    mode: mode ? riderModeLabel(mode) : undefined,
+    needs: RIDER_MODE_NEEDED[command] ?? "Observe",
+  };
+}
+
+/**
+ * A computer that never advertised the verb, answered as a result rather than
+ * an error: nothing failed, the capability is simply not there.
+ */
+function unsupportedResult(computer: RiderComputer, command: string) {
+  const message = undeclaredCommandMessage(computer.node, command);
+  return message ? textResult(message, { status: "unsupported", nodeId: computer.node.nodeId, command }) : null;
+}
+
+async function invokeRiderCommand(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  command: string;
+  commandParams?: Record<string, unknown>;
+}): Promise<unknown> {
+  const payload = await invokeNodeCommandPayload({
+    gatewayOpts: params.gatewayOpts,
+    nodeId: params.computer.node.nodeId,
+    command: params.command,
+    commandParams: params.commandParams,
+  });
+  const refusal = riderPayloadFailure(payload, params.computer.mode, params.computer.needs);
+  if (refusal) {
+    throw new Error(refusal);
+  }
+  return payload;
+}
+
+function parseInvokeParamsJson(raw: unknown): unknown {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text) {
+    return {};
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`invokeParamsJson must be valid JSON: ${message}`, { cause: err });
+  }
+}
+
+/**
+ * `screen.capture` down the media path: the PNG goes to the managed temp dir
+ * and the model gets a sentence, a `MEDIA:<path>` marker and -- only if it can
+ * see -- the image itself. The base64 never reaches the transcript.
+ */
+async function screenCaptureResult(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  display?: string;
+  window?: string;
+  maxWidth?: number;
+  modelHasVision?: boolean;
+  imageSanitization: ReturnType<typeof resolveImageSanitizationLimits>;
+}): Promise<AgentToolResult<unknown>> {
+  const unsupported = unsupportedResult(params.computer, SCREEN_CAPTURE_COMMAND);
+  if (unsupported) {
+    return unsupported;
+  }
+  if (params.display && params.window) {
+    throw new Error("pass display or window, not both");
+  }
+  let windowTarget: string | number | undefined;
+  if (params.window) {
+    const listed = await invokeRiderCommand({
+      gatewayOpts: params.gatewayOpts,
+      computer: params.computer,
+      command: WINDOWS_LIST_COMMAND,
+    });
+    const id = resolveWindowId(parseWindowsPayload(listed), params.window);
+    windowTarget = /^-?\d+$/.test(id) ? Number(id) : id;
+  }
+  const raw = await invokeRiderCommand({
+    gatewayOpts: params.gatewayOpts,
+    computer: params.computer,
+    command: SCREEN_CAPTURE_COMMAND,
+    commandParams: {
+      display: params.display,
+      window: windowTarget,
+      maxWidth: params.maxWidth,
+    },
+  });
+  const payload = parseScreenCapturePayload(raw);
+  if (payload.format.toLowerCase() !== "png") {
+    throw new Error(`unsupported screen.capture format: ${payload.format}`);
+  }
+  const filePath = screenCaptureTempPath({ ext: "png" });
+  await writeScreenCapturePayloadToFile(filePath, payload.base64);
+  // The sentence lands whatever the model is; the picture only when it can see.
+  const content: AgentToolResult<unknown>["content"] = [
+    { type: "text", text: describeScreenCapture(payload) },
+    { type: "text", text: `MEDIA:${filePath}` },
+  ];
+  if (params.modelHasVision) {
+    content.push({
+      type: "image",
+      data: payload.base64,
+      mimeType: imageMimeFromFormat(payload.format) ?? "image/png",
+    });
+  }
+  const result: AgentToolResult<unknown> = {
+    content,
+    details: {
+      path: filePath,
+      width: payload.width,
+      height: payload.height,
+      ...(payload.scale === undefined ? {} : { scale: payload.scale }),
+      ...(payload.target ? { target: payload.target } : {}),
+      ...(payload.capturedAtMs === undefined ? {} : { capturedAtMs: payload.capturedAtMs }),
+      ...(payload.downscaledFrom ? { downscaledFrom: payload.downscaledFrom } : {}),
+      media: { mediaUrls: [filePath] },
+    },
+  };
+  return await sanitizeToolResultImages(result, "nodes:screen_capture", params.imageSanitization);
 }
 
 function isPairingRequiredMessage(message: string): boolean {
@@ -128,6 +296,22 @@ const NodesToolSchema = Type.Object({
   fps: Type.Optional(Type.Number()),
   screenIndex: Type.Optional(Type.Number()),
   outPath: Type.Optional(Type.String()),
+  // screen_capture / displays / windows (Easy Rider computers)
+  display: Type.Optional(
+    Type.String({
+      description: "screen_capture: display id from the displays action. Omit for the primary display.",
+    }),
+  ),
+  window: Type.Optional(
+    Type.String({
+      description: "screen_capture: a window id from the windows action, or part of its title.",
+    }),
+  ),
+  verbose: Type.Optional(
+    Type.Boolean({
+      description: "displays/windows: return every field the computer sent, bounds included.",
+    }),
+  ),
   // location_get
   maxAgeMs: Type.Optional(Type.Number()),
   locationTimeoutMs: Type.Optional(Type.Number()),
@@ -173,12 +357,26 @@ export function createNodesTool(options?: {
     name: "nodes",
     ownerOnly: true,
     description:
-      "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke).",
+      "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke). " +
+      "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
+      "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const action = readStringParam(params, "action", { required: true });
       const gatewayOpts = readGatewayCallOptions(params);
+      // Remembered so a RIDER_* refusal thrown by the gateway can still name
+      // the mode the computer was advertising when the call went out.
+      let riderMode: string | undefined;
+      let riderNeeds: string | undefined;
+      let riderCall = false;
+      const riderComputer = async (command: string, node?: string): Promise<RiderComputer> => {
+        const computer = await resolveRiderComputer(gatewayOpts, node ?? readStringParam(params, "node"), command);
+        riderMode = computer.mode;
+        riderNeeds = computer.needs;
+        riderCall = true;
+        return computer;
+      };
 
       try {
         switch (action) {
@@ -189,6 +387,18 @@ export function createNodesTool(options?: {
             const nodeId = await resolveNodeId(gatewayOpts, node);
             return jsonResult(await callGatewayTool("node.describe", gatewayOpts, { nodeId }));
           }
+          case "devices":
+          case "forget":
+            return await runNodesDeviceAction(action, {
+              gatewayOpts,
+              params,
+              agentId,
+              sessionKey,
+              turnSourceChannel,
+              turnSourceTo,
+              turnSourceAccountId,
+              turnSourceThreadId,
+            });
           case "pending":
             return jsonResult(await callGatewayTool("node.pair.list", gatewayOpts, {}));
           case "approve": {
@@ -515,7 +725,12 @@ export function createNodesTool(options?: {
           }
           case "screen_record": {
             const node = readStringParam(params, "node", { required: true });
-            const nodeId = await resolveNodeId(gatewayOpts, node);
+            const computer = await riderComputer(SCREEN_RECORD_COMMAND, node);
+            const unsupported = unsupportedResult(computer, SCREEN_RECORD_COMMAND);
+            if (unsupported) {
+              return unsupported;
+            }
+            const nodeId = computer.node.nodeId;
             const durationMs = Math.min(
               typeof params.durationMs === "number" && Number.isFinite(params.durationMs)
                 ? params.durationMs
@@ -530,7 +745,7 @@ export function createNodesTool(options?: {
             const includeAudio = typeof params.includeAudio === "boolean" ? params.includeAudio : true;
             const raw = await callGatewayTool<{ payload: unknown }>("node.invoke", gatewayOpts, {
               nodeId,
-              command: "screen.record",
+              command: SCREEN_RECORD_COMMAND,
               params: {
                 durationMs,
                 screenIndex,
@@ -540,6 +755,10 @@ export function createNodesTool(options?: {
               },
               idempotencyKey: crypto.randomUUID(),
             });
+            const recordRefusal = riderPayloadFailure(raw?.payload, computer.mode, computer.needs);
+            if (recordRefusal) {
+              throw new Error(recordRefusal);
+            }
             const payload = parseScreenRecordPayload(raw?.payload);
             const filePath =
               typeof params.outPath === "string" && params.outPath.trim()
@@ -556,6 +775,32 @@ export function createNodesTool(options?: {
                 hasAudio: payload.hasAudio,
               },
             };
+          }
+          case "screen_capture": {
+            return await screenCaptureResult({
+              gatewayOpts,
+              computer: await riderComputer(SCREEN_CAPTURE_COMMAND),
+              display: readStringParam(params, "display"),
+              window: readStringOrNumberParam(params, "window"),
+              maxWidth:
+                typeof params.maxWidth === "number" && Number.isFinite(params.maxWidth) ? params.maxWidth : undefined,
+              modelHasVision: options?.modelHasVision,
+              imageSanitization,
+            });
+          }
+          case "displays":
+          case "windows": {
+            const command = action === "displays" ? SCREEN_DISPLAYS_COMMAND : WINDOWS_LIST_COMMAND;
+            const computer = await riderComputer(command);
+            const unsupported = unsupportedResult(computer, command);
+            if (unsupported) {
+              return unsupported;
+            }
+            const payload = await invokeRiderCommand({ gatewayOpts, computer, command });
+            const verbose = params.verbose === true;
+            return jsonResult(
+              action === "displays" ? compactDisplays(payload, verbose) : compactWindows(payload, verbose),
+            );
           }
           case "location_get": {
             const node = readStringParam(params, "node", { required: true });
@@ -715,28 +960,41 @@ export function createNodesTool(options?: {
             return jsonResult(raw?.payload ?? {});
           }
           case "invoke": {
-            const node = readStringParam(params, "node", { required: true });
-            const nodeId = await resolveNodeId(gatewayOpts, node);
             const invokeCommand = readStringParam(params, "invokeCommand", { required: true });
             const invokeCommandNormalized = invokeCommand.trim().toLowerCase();
+            // screen.capture is not blocked and redirected like the other media
+            // commands: it is simply run down the media path, because a raw
+            // invoke of it is a reasonable thing for a model to reach for and
+            // costing it a turn buys nothing. Whichever way it is called, the
+            // PNG lands on disk and only the marker reaches the transcript.
+            if (invokeCommandNormalized === SCREEN_CAPTURE_COMMAND) {
+              const invoked = parseInvokeParamsJson(params.invokeParamsJson);
+              const invokeArgs =
+                invoked && typeof invoked === "object" && !Array.isArray(invoked)
+                  ? (invoked as Record<string, unknown>)
+                  : {};
+              return await screenCaptureResult({
+                gatewayOpts,
+                computer: await riderComputer(SCREEN_CAPTURE_COMMAND),
+                display: readStringParam(invokeArgs, "display"),
+                window: readStringOrNumberParam(invokeArgs, "window"),
+                maxWidth:
+                  typeof invokeArgs.maxWidth === "number" && Number.isFinite(invokeArgs.maxWidth)
+                    ? invokeArgs.maxWidth
+                    : undefined,
+                modelHasVision: options?.modelHasVision,
+                imageSanitization,
+              });
+            }
+            const node = readStringParam(params, "node", { required: true });
+            const nodeId = await resolveNodeId(gatewayOpts, node);
             const dedicatedAction = MEDIA_INVOKE_ACTIONS[invokeCommandNormalized as keyof typeof MEDIA_INVOKE_ACTIONS];
             if (dedicatedAction && !options?.allowMediaInvokeCommands) {
               throw new Error(
                 `invokeCommand "${invokeCommand}" returns media payloads and is blocked to prevent base64 context bloat; use action="${dedicatedAction}"`,
               );
             }
-            const invokeParamsJson = typeof params.invokeParamsJson === "string" ? params.invokeParamsJson.trim() : "";
-            let invokeParams: unknown = {};
-            if (invokeParamsJson) {
-              try {
-                invokeParams = JSON.parse(invokeParamsJson);
-              } catch (err) {
-                const message = err instanceof Error ? err.message : String(err);
-                throw new Error(`invokeParamsJson must be valid JSON: ${message}`, {
-                  cause: err,
-                });
-              }
-            }
+            const invokeParams = parseInvokeParamsJson(params.invokeParamsJson);
             const invokeTimeoutMs = parseTimeoutMs(params.invokeTimeoutMs);
             const raw = await callGatewayTool("node.invoke", gatewayOpts, {
               nodeId,
@@ -756,6 +1014,11 @@ export function createNodesTool(options?: {
           gatewayOpts.gatewayUrl && gatewayOpts.gatewayUrl.trim() ? gatewayOpts.gatewayUrl.trim() : "default";
         const agentLabel = agentId ?? "unknown";
         let message = err instanceof Error ? err.message : String(err);
+        // A refusal the companion sent as a gateway error rather than a payload
+        // reads the same as one that came back in the payload.
+        if (riderCall) {
+          message = riderMessageFailure(message, riderMode, riderNeeds) ?? message;
+        }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);
           const approveHint = requestId
