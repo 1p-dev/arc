@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { onSessionTranscriptUpdate, type SessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { resetSessionTranscriptSeqSeedCacheForTest } from "../sessions/transcript-seq.js";
 import { appendSystemEntryToTranscript } from "./system-entry.js";
@@ -25,11 +25,37 @@ import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
  * The notices reach this through `appendSystemEntryInSessionLane`, whose two
  * steps are `prepareTranscriptForSystemEntryAppend` and then the writer, so both
  * are measured together: moving work from one to the other would prove nothing.
+ *
+ * HOW THE TIMING IS ASSERTED, and why not in milliseconds. The first version of
+ * this case demanded an absolute worst gap under 50 ms. That is a statement
+ * about how quiet the machine is, not about the append: on this box, which runs
+ * several lanes at once, it failed about one run in three, and it was the one
+ * non-box-local red of the 0.3.195 memory-ceiling gate with the product path
+ * untouched. So the tail path is now measured against a CONTROL taken on the
+ * same box moments later -- the full `SessionManager` path, which a synchronous
+ * caller with a cold seed still takes -- on a copy of the same fixture. Load
+ * slows both arms, so the ratio survives what a millisecond bound cannot, and
+ * the control must clear a floor of its own or the comparison would mean
+ * nothing. The property is pinned a second time with no clock in it at all:
+ * the bounded writer reads its two scan windows and never the file.
  */
 
 const MB = 1024 * 1024;
 /** The tenant's main transcript was modelled at ~60 MB; 48 MB is the 194 lane's fixture. */
 const TRANSCRIPT_BYTES = 48 * MB;
+/**
+ * The full path must really block in the same conditions, or a box on which
+ * nothing blocks at all would satisfy the ratio below by doing nothing.
+ */
+const CONTROL_FLOOR_MS = 50;
+/** How many times better than the full path beside it the tail path must be. */
+const TAIL_MARGIN = 4;
+/**
+ * What the bounded writer may read for one keyless append: a 64 KB header scan,
+ * a 128 KB tail window, one byte for the line terminator. A notice carrying an
+ * idempotency key adds one more bounded tail read (1 MB) before any of it.
+ */
+const TAIL_READ_CEILING_BYTES = 1 * MB;
 
 function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => number; stop: () => void } {
   let worst = 0;
@@ -51,6 +77,23 @@ function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => nu
 function idle(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/**
+ * Bytes this process has read, counted by the kernel: every read syscall,
+ * including the ones pi makes inside the dependency, which no wrapper we could
+ * put around our own `fs` calls would ever see. Linux only -- the case that
+ * uses it skips where the counter is absent.
+ */
+function charsRead(): number | undefined {
+  try {
+    const match = /^rchar:\s*(\d+)$/m.exec(fs.readFileSync("/proc/self/io", "utf8"));
+    return match ? Number(match[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const HAS_KERNEL_IO_COUNTER = charsRead() !== undefined;
 
 function hexId(index: number): string {
   return index.toString(16).padStart(8, "0");
@@ -119,19 +162,36 @@ function writeTranscript(
 }
 
 describe("appendSystemEntryToTranscript on a large transcript", () => {
-  let root: string;
+  let fixtureRoot: string;
   let source: string;
+  let sourceBytes: number;
   let fixture: { entryCount: number; lastEntryId: string };
+  let root: string;
   let updates: SessionTranscriptUpdate[];
   let unsubscribe: () => void;
 
+  beforeAll(() => {
+    // tmpfs when the box has it: 48 MB on the disk dominates the measurement the
+    // fixture is here to make. No case mutates the source -- every one works on
+    // its own copy -- so it is written once for the file, not once per case.
+    const base = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
+    fixtureRoot = fs.mkdtempSync(path.join(base, "system-entry-block-source-"));
+    source = path.join(fixtureRoot, "source.jsonl");
+    fixture = writeTranscript(source, TRANSCRIPT_BYTES);
+    sourceBytes = fs.statSync(source).size;
+  });
+
+  afterAll(() => {
+    try {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  });
+
   beforeEach(() => {
-    // tmpfs when the box has it: the fixture is written and re-copied per case,
-    // and 48 MB of that on the disk dominates the measurement it is here to make.
     const base = fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir();
     root = fs.mkdtempSync(path.join(base, "system-entry-block-"));
-    source = path.join(root, "source.jsonl");
-    fixture = writeTranscript(source, TRANSCRIPT_BYTES);
     resetSessionTranscriptSeqSeedCacheForTest();
     updates = [];
     unsubscribe = onSessionTranscriptUpdate((update) => {
@@ -186,23 +246,72 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
     await idle(60);
     warmProbe.stop();
 
+    // THE CONTROL, taken last so its own heap churn cannot inflate the arms
+    // above it: one notice from a synchronous caller with a cold seed, on a copy
+    // of the same fixture. That is the product's full `SessionManager` path --
+    // the parse this change exists to keep off the loop -- measured on this box
+    // in these conditions rather than assumed to cost a particular number of
+    // milliseconds.
+    const controlFile = freshCopy("control.jsonl");
+    const controlProbe = startLoopLagProbe();
+    await idle(60);
+    const control = notice(controlFile, "control notice");
+    await idle(60);
+    controlProbe.stop();
+
     // eslint-disable-next-line no-console
     console.log(
-      `[append-block] cold worst=${coldProbe.worst()}ms ticks=${coldProbe.ticks()} warm worst=${warmProbe.worst()}ms ticks=${warmProbe.ticks()}`,
+      `[append-block] cold worst=${coldProbe.worst()}ms ticks=${coldProbe.ticks()} warm worst=${warmProbe.worst()}ms ticks=${warmProbe.ticks()} control worst=${controlProbe.worst()}ms ticks=${controlProbe.ticks()}`,
     );
 
     expect(cold.ok).toBe(true);
     expect(warm.ok).toBe(true);
-    // Both notices went through the bounded tail writer, not SessionManager.
+    expect(control.ok).toBe(true);
+    // Both notices went through the bounded tail writer; the control did not,
+    // which is what makes it the control and not a second sample.
     expect(cold.messageId).toMatch(UUID);
     expect(warm.messageId).toMatch(UUID);
-    expect(coldProbe.worst()).toBeLessThan(50);
-    expect(warmProbe.worst()).toBeLessThan(50);
+    expect(control.messageId).toMatch(PI_SHORT_ID);
+    // The full path blocked the loop here, now, on this fixture.
+    expect(controlProbe.worst()).toBeGreaterThan(CONTROL_FLOOR_MS);
+    // And the tail path is a different order of thing beside it.
+    expect(coldProbe.worst() * TAIL_MARGIN).toBeLessThan(controlProbe.worst());
+    expect(warmProbe.worst() * TAIL_MARGIN).toBeLessThan(controlProbe.worst());
+  }, 120_000);
+
+  it.skipIf(!HAS_KERNEL_IO_COUNTER)("reads its two scan windows, not the transcript", async () => {
+    // The same property with no clock in it, so it holds on any machine at any
+    // load: the bounded writer reads the head and the tail and nothing between.
+    const file = freshCopy("bytes.jsonl");
+    await prepareTranscriptForSystemEntryAppend(file);
+    const tailBefore = charsRead() ?? 0;
+    const tail = notice(file, "tail notice");
+    const tailBytes = (charsRead() ?? 0) - tailBefore;
+
+    // CONTROL, on a copy of the same fixture: the full path, whose whole cost is
+    // that it reads all of it. Without this the byte bound above could be met by
+    // a counter that sees nothing -- the way a byte control that measured the
+    // FIXTURE rather than the reader once did (lane fix-transcript-warm-test-timing).
+    const controlFile = freshCopy("bytes-control.jsonl");
+    const controlBefore = charsRead() ?? 0;
+    const control = notice(controlFile, "control notice");
+    const controlBytes = (charsRead() ?? 0) - controlBefore;
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[append-block] tail read=${tailBytes}B control read=${controlBytes}B fixture=${sourceBytes}B`,
+    );
+
+    expect(tail.messageId).toMatch(UUID);
+    expect(control.messageId).toMatch(PI_SHORT_ID);
+    expect(tailBytes).toBeGreaterThan(0);
+    expect(tailBytes).toBeLessThan(TAIL_READ_CEILING_BYTES);
+    expect(controlBytes).toBeGreaterThanOrEqual(sourceBytes);
   }, 120_000);
 
   it("keeps the parent chain, the file and a later full load intact", async () => {
     const file = freshCopy("chain.jsonl");
-    const sourceBytes = fs.readFileSync(source);
+    const sourceContent = fs.readFileSync(source);
     await prepareTranscriptForSystemEntryAppend(file);
 
     const first = notice(file, "first notice");
@@ -213,7 +322,7 @@ describe("appendSystemEntryToTranscript on a large transcript", () => {
 
     const raw = fs.readFileSync(file);
     // Nothing before the append was touched: the file grew, byte for byte.
-    expect(raw.subarray(0, sourceBytes.length).equals(sourceBytes)).toBe(true);
+    expect(raw.subarray(0, sourceContent.length).equals(sourceContent)).toBe(true);
 
     const lines = raw.toString("utf8").trimEnd().split("\n");
     const firstEntry = JSON.parse(lines[lines.length - 2]) as { id: string; parentId: string; type: string };
