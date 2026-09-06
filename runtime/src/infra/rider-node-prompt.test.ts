@@ -27,9 +27,9 @@ describe("buildRiderNodeFragment", () => {
   });
 
   it("renders without a shell when the computer reports none", () => {
-    expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:observe"] })).toBe(
-      "[Easy Rider on Frank's MacBook: Observe]",
-    );
+    expect(
+      buildRiderNodeFragment({ nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:observe"] }),
+    ).toBe("[Easy Rider on Frank's MacBook: Observe]");
   });
 
   it("says nothing about a node that reports no mode", () => {

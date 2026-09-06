@@ -19,8 +19,8 @@ import {
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
-import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
+import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 import { DEFAULT_NOTIFY_TAIL_CHARS, createApprovalSlug, normalizeNotifyOutput } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";

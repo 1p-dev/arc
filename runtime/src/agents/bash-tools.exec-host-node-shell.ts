@@ -14,6 +14,12 @@ import {
   type ProcessSession,
 } from "./bash-process-registry.js";
 import {
+  type NodeOutputConfig,
+  type NodeOutputLimits,
+  resolveNodeOutputLimits,
+  resolveNodeWireClampBytes,
+} from "./bash-tools.exec-node-output.js";
+import {
   NODE_SHELL_MODE_REFUSED_CODE,
   nodeShellRefusal,
   normalizeNodeShellName,
@@ -22,12 +28,6 @@ import {
   type NodeShellRunParams,
   type NodeShellRunResult,
 } from "./bash-tools.exec-node-shell-contract.js";
-import {
-  type NodeOutputConfig,
-  type NodeOutputLimits,
-  resolveNodeOutputLimits,
-  resolveNodeWireClampBytes,
-} from "./bash-tools.exec-node-output.js";
 import { buildNodeShellResultText, buildNodeShellStartedText } from "./bash-tools.exec-node-shell-result.js";
 import { prepareNodeShellSecrets, type NodeShellSecrets } from "./bash-tools.exec-node-shell-vault.js";
 import { registerExecCompletionCallback, type ExecProcessOutcome } from "./bash-tools.exec-runtime.js";

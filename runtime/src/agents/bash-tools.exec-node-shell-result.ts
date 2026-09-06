@@ -1,6 +1,6 @@
 import { formatDurationCompact } from "../infra/format-time/format-duration.ts";
-import type { NodeShellRunResult, NodeShellSession } from "./bash-tools.exec-node-shell-contract.js";
 import { formatByteCap, formatCount, formatRetention, splitShownBudget } from "./bash-tools.exec-node-output.js";
+import type { NodeShellRunResult, NodeShellSession } from "./bash-tools.exec-node-shell-contract.js";
 
 /**
  * Turn a `shell.run` result into the text the model reads.
@@ -98,9 +98,7 @@ export function buildStreamTruncationMarker(cut: NodeStreamCut): string {
     }
   }
   if (cut.companionCapped) {
-    clauses.push(
-      `the computer capped the output at ${formatByteCap(cut.wireClampBytes)}, so the rest was never sent`,
-    );
+    clauses.push(`the computer capped the output at ${formatByteCap(cut.wireClampBytes)}, so the rest was never sent`);
   }
   const head = `output truncated: showing first ${formatCount(cut.shown)} of ${formatCount(cut.produced)} chars`;
   return `[${[head, ...clauses].join("; ")}]`;

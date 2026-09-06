@@ -192,12 +192,8 @@ describe("the result the model reads", () => {
     // registry holds the rest -- if the registry held only what was shown,
     // the marker's "process log reads the rest" would be a lie.
     const long = `${"a".repeat(1_000)}${"b".repeat(9_000)}`;
-    mocks.callGatewayTool.mockResolvedValue(
-      runResult({ stdout: long, totalBytes: { stdout: 10_000, stderr: 0 } }),
-    );
-    const result = await executeNodeShellCommand(
-      baseParams({ nodeOutput: { defaultOutputChars: 1_000 } }),
-    );
+    mocks.callGatewayTool.mockResolvedValue(runResult({ stdout: long, totalBytes: { stdout: 10_000, stderr: 0 } }));
+    const result = await executeNodeShellCommand(baseParams({ nodeOutput: { defaultOutputChars: 1_000 } }));
     const text = result.content[0].type === "text" ? result.content[0].text : "";
     expect(text).toContain("showing first 1,000 of 10,000 chars");
     expect(text).not.toContain("b".repeat(10));
