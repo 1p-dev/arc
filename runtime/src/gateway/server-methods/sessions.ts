@@ -2472,7 +2472,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (deleted && !purgeTranscript) {
       // Model Router: the chat's per-session route + any activation die with
       // the session.
-      deleteSessionRoutingRows(target.canonicalKey ?? key);
+      await deleteSessionRoutingRows(target.canonicalKey ?? key);
     }
 
     let purged: string[] = [];
@@ -2624,7 +2624,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (!preserveCurrentGeneration) {
         // Permanent retries may begin after the store row has already gone.
         try {
-          deleteSessionRoutingRows(target.canonicalKey ?? key);
+          await deleteSessionRoutingRows(target.canonicalKey ?? key);
         } catch (error) {
           if (deleted) {
             emitSessionDeleteChangedBestEffort(context, target.canonicalKey);

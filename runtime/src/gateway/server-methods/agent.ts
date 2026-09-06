@@ -1234,7 +1234,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (resolvedSessionKey && inputProvenance?.kind === "external_user") {
       try {
         const externalAgentId = resolveAgentIdFromSessionKey(resolvedSessionKey);
-        recordExternalUserActivity({
+        await recordExternalUserActivity({
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });

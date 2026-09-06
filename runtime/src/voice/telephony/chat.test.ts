@@ -25,7 +25,7 @@ describe("ensureTelephonyChat", () => {
       { sessionKey: "agent:main:voice:call-9", agentId: "main" },
       {
         loadSessionEntry: (() => ({ entry: undefined })) as never,
-        recordExternalUserActivity: ((input: { sessionKey: string; agentId: string }) => {
+        recordExternalUserActivity: (async (input: { sessionKey: string; agentId: string }) => {
           order.push(`row:${input.sessionKey}:${input.agentId}`);
           return "chat-9";
         }) as never,

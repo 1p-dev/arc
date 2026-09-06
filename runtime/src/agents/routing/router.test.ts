@@ -89,7 +89,7 @@ describe("routing store", () => {
     expect(`${updated.primary.provider}/${updated.primary.model}`).toBe(GPT);
   });
 
-  it("resolves precedence: activation > per-chat > rules > default", () => {
+  it("resolves precedence: activation > per-chat > rules > default", async () => {
     freshStore();
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "main" }], use: { models: [GPT] } }],
@@ -99,7 +99,7 @@ describe("routing store", () => {
 
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
 
-    setSessionRoute(ctx.sessionId, { models: [HAIKU] });
+    await setSessionRoute(ctx.sessionId, { models: [HAIKU] });
     const sessionRoute = resolveRoute({ cfg: {}, context: ctx });
     expect(sessionRoute.source).toBe("session");
     expect(sessionRoute.primary.model).toBe("claude-haiku-4-5-20251001");
@@ -110,7 +110,7 @@ describe("routing store", () => {
     deactivateRoute({ sessionKey: ctx.sessionId, owner: "voice" });
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("session");
 
-    setSessionRoute(ctx.sessionId, null);
+    await setSessionRoute(ctx.sessionId, null);
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
   });
 
@@ -674,17 +674,17 @@ describe("routing store", () => {
     }
   });
 
-  it("sweeps per-chat rows for dead sessions and deletes rows with the session", () => {
+  it("sweeps per-chat rows for dead sessions and deletes rows with the session", async () => {
     freshStore();
-    setSessionRoute("agent:main:alive", { models: [GPT] });
-    setSessionRoute("agent:main:dead", { models: [SONNET] });
+    await setSessionRoute("agent:main:alive", { models: [GPT] });
+    await setSessionRoute("agent:main:dead", { models: [SONNET] });
     activateRoute({ sessionKey: "agent:main:dead", use: { models: [GPT] }, owner: "voice" });
 
     expect(sweepSessionRoutingRows(new Set(["agent:main:alive"]))).toBe(2);
     expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe("session");
     expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:dead" } }).source).toBe("platform");
 
-    deleteSessionRoutingRows("agent:main:alive");
+    await deleteSessionRoutingRows("agent:main:alive");
     expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe("platform");
   });
 
@@ -790,10 +790,10 @@ describe("routing store", () => {
     }
   });
 
-  it("a fully collapsed per-chat pin falls through but carries its dropped report", () => {
+  it("a fully collapsed per-chat pin falls through but carries its dropped report", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET] } });
-    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
@@ -909,10 +909,10 @@ describe("quarantine last-resort demotion", () => {
     }
   });
 
-  it("keeps a collapsed per-chat pin usable after the healthy chain (agency-agent#346)", () => {
+  it("keeps a collapsed per-chat pin usable after the healthy chain (agency-agent#346)", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET] } });
-    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
@@ -925,10 +925,10 @@ describe("quarantine last-resort demotion", () => {
     expect(route.restoredQuarantined).toEqual([GPT]);
   });
 
-  it("appends a model dropped by two tiers only once", () => {
+  it("appends a model dropped by two tiers only once", async () => {
     freshStore();
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
-    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    await setSessionRoute("agent:main:pinned", { models: [GPT] });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
     const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
@@ -1809,10 +1809,10 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(collectRoutedModelKeys({} as EasyConfig).has(GPT)).toBe(true);
   });
 
-  it("an explicit session pin is NOT filtered -- it fails loudly instead", () => {
+  it("an explicit session pin is NOT filtered -- it fails loudly instead", async () => {
     freshStore();
     connectProvider("anthropic");
-    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    await setSessionRoute("agent:main:pinned", { models: [GPT] });
 
     // A deliberate per-chat pick must not be silently rerouted: the operator
     // gets a clear auth error from dispatch instead of a different model.

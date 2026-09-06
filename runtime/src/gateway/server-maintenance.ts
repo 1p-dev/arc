@@ -1,5 +1,5 @@
 import path from "node:path";
-import { maintainRoutingStore } from "../agents/routing/store.js";
+import { maintainRoutingStoreAsync } from "../agents/routing/store.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -194,7 +194,7 @@ export function startGatewayMaintenanceTimers(params: {
     } catch (err) {
       params.logHealth.error(`routing maintenance key collection failed: ${formatError(err)}`);
     }
-    maintainRoutingStore(liveSessionKeys ? { liveSessionKeys } : undefined);
+    await maintainRoutingStoreAsync(liveSessionKeys ? { liveSessionKeys } : undefined);
   };
 
   const routingMaintenance = setInterval(

@@ -328,7 +328,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     const { sessionKey, use } = params as { sessionKey: string; use?: unknown };
     try {
       if (use === null || use === undefined) {
-        setSessionRoute(sessionKey, null);
+        await setSessionRoute(sessionKey, null);
         respond(true, { ok: true, cleared: true }, undefined);
         return;
       }
@@ -341,7 +341,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      setSessionRoute(sessionKey, parsed.data);
+      await setSessionRoute(sessionKey, parsed.data);
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -414,6 +414,6 @@ export const routingHandlers: GatewayRequestHandlers = {
  * session (per-chat route + any activation). Exported for the sessions delete
  * path; the periodic maintenance sweep covers anything this misses.
  */
-export function onSessionDeletedCleanupRouting(sessionKey: string): void {
-  deleteSessionRoutingRows(sessionKey);
+export function onSessionDeletedCleanupRouting(sessionKey: string): Promise<void> {
+  return deleteSessionRoutingRows(sessionKey);
 }

@@ -41,7 +41,7 @@ export async function ensureTelephonyChat(
   if (existing) {
     return { created: false, sessionId: existing };
   }
-  resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
+  await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
   return { created: true, sessionId: target.sessionId };
 }

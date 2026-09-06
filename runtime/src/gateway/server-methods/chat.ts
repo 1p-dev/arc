@@ -1688,7 +1688,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
       if (inputProvenance.kind === "external_user") {
         try {
-          recordExternalUserActivity({ sessionKey, agentId, activityAtMs: now });
+          await recordExternalUserActivity({ sessionKey, agentId, activityAtMs: now });
         } catch (error) {
           context.logGateway.warn(
             `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closeEasyDb, getEasyDb, runEasyDbWrite, setEasyDbPathForTests } from "../easy-db/database.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
@@ -814,8 +814,41 @@ export type ExternalUserActivityInput = {
   activityAtMs?: number;
 };
 
-/** Record a genuine external-user ingress on one exact canonical session. */
-export function recordExternalUserActivity(input: ExternalUserActivityInput): string {
+/**
+ * Record a genuine external-user ingress on one exact canonical session.
+ *
+ * The unconditional per-turn write on `easy.db`: every inbound message from an
+ * external user -- webchat `chat.send`, the `agent` RPC, a telephony call's
+ * first turn -- lands one upsert here before anything else happens. The 0.3.194
+ * lane named it as one of the two per-turn writes still on the connection's
+ * blocking `busy_timeout` and converted only the other (`sessions.db`), because
+ * that window's evidence named `sessions.db`.
+ *
+ * It waits out a competing writer on the event loop's terms rather than inside
+ * SQLite's pragma, which is a sleep-retry loop on the thread that runs the
+ * loop. Retry-safe: one statement, so it takes the write lock as its first act
+ * and has written nothing when it fails busy. Tolerance is unchanged -- the
+ * same 5000 ms budget the pragma allowed, the same `SQLITE_BUSY` past it.
+ *
+ * ── WHY THIS IS ONE FUNCTION AND NOT A SYNC/ASYNC PAIR ───────────────────
+ * The 0.3.193-195 lanes each kept the synchronous export and added an
+ * `...Async` twin beside it, because each had callers that could not `await`.
+ * This one has none: all three production call sites are `async` handlers.
+ *
+ * A twin here would be actively harmful, and briefly was. Every existing
+ * double of this module names `recordExternalUserActivity` -- `agent.test.ts`
+ * with a bare factory, `chat.directive-tags.test.ts` spreading the original --
+ * and a twin moves the seam: the handlers import the other name, the doubles
+ * intercept nothing, and four gateway tests recorded "Number of calls: 0"
+ * while the real write went past them to the real store. A double of a module
+ * the code no longer calls is inert, and the test then passes or fails for the
+ * wrong reason. One export, one seam, one way to write this row.
+ *
+ * Validation still throws SYNCHRONOUSLY, before the promise exists, so a
+ * caller asserting on a bad argument sees a throw rather than a rejection --
+ * the argument contract is unchanged.
+ */
+export function recordExternalUserActivity(input: ExternalUserActivityInput): Promise<string> {
   const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
   const agentId = requiredText(input.agentId, "chat_agent_id_required");
   const activityAtMs = input.activityAtMs ?? Date.now();
@@ -823,17 +856,19 @@ export function recordExternalUserActivity(input: ExternalUserActivityInput): st
     throw new Error("chat_external_user_activity_time_invalid");
   }
   const activityAt = new Date(activityAtMs).toISOString();
-  getChatCatalogDb()
-    .prepare(
-      `INSERT INTO session_index
+  return runEasyDbWrite(() => {
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index
        (sessionKey, sessionId, agentId, lastExternalUserAt, createdAt, updatedAt)
      VALUES (?, '', ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        lastExternalUserAt = excluded.lastExternalUserAt,
        updatedAt = excluded.updatedAt`,
-    )
-    .run(sessionKey, agentId, activityAt, activityAt, activityAt);
-  return activityAt;
+      )
+      .run(sessionKey, agentId, activityAt, activityAt, activityAt);
+    return activityAt;
+  });
 }
 
 export type EngramSessionContextChatInput = {
