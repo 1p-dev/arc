@@ -192,8 +192,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
 
   const inner = (
     <>
-      {/* No extra air under the name here: the reply below sits in its own bubble. */}
-      <div className="flex min-w-0 items-center gap-1.5 pt-3 text-xs font-semibold leading-tight tracking-tight text-foreground">
+      {/* mb-1.5: a little air between the name and the reply under it (operator, 2026-09-06: "the spacing is good for team chat"). */}
+      <div className="flex min-w-0 items-center gap-1.5 pt-3 mb-1.5 text-xs font-semibold leading-tight tracking-tight text-foreground">
         {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
         {teamChat?.direction === "notice" ? (
           "Team chat"
