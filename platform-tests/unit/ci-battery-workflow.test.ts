@@ -163,6 +163,11 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // 27 lint errors standing on main. It is named here so it cannot leave the
     // table quietly again.
     expect(lanes).toContain("runtime-lint");
+    // The sixth is the REST of that hole. `runtime-lint` was the ninth step of
+    // `pnpm check`; the other twenty-seven -- the generator pins, the formatter
+    // and twenty bespoke boundary guards -- ran in no lane either, and three of
+    // them were red on main when the lane that added this measured them.
+    expect(lanes).toContain("runtime-boundaries");
     expect(lanes.length).toBeGreaterThanOrEqual(15);
     expect(new Set(lanes).size).toBe(lanes.length);
   });
@@ -513,6 +518,76 @@ describe("a lane's row is test-all.sh's answer, carried out unaltered", () => {
       "Test Files  1 passed (1)",
     );
     expect(runLane(atColumnZero, "runtime-commands")).toContain('column of "Test Files": 1');
+  });
+});
+
+describe("the battery runs all of runtime's `pnpm check`, not part of it", () => {
+  /** The `check` chain as script names, read from the package that owns it. */
+  const checkChain = (): string[] => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "runtime/package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    return pkg.scripts.check!.split("&&").map((step) => step.trim().replace(/^pnpm /, ""));
+  };
+
+  it("gives runtime-boundaries the whole chain minus the steps other lanes own", () => {
+    // Derived, never copied. If someone adds a guard to `check` and this list
+    // does not grow, the derivation has broken and the guard is outside the
+    // battery -- which is the hole this lane closed, arriving a second time.
+    const derived = execFileSync("node", ["scripts/run-check-boundaries.mjs", "--list"], {
+      cwd: join(ROOT, "runtime"),
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter(Boolean);
+    const chain = checkChain();
+    expect(derived).toEqual(chain.filter((step) => step !== "typecheck" && step !== "lint"));
+    // The control that the comparison is not two empty lists agreeing, and that
+    // the chain really is much more than the two steps with their own lanes.
+    expect(derived.length).toBeGreaterThanOrEqual(25);
+    expect(derived).toContain("lint:paths:comparison-centralised");
+    expect(derived).toContain("check:pi-patch-pins");
+    expect(derived).toContain("format:check");
+  });
+
+  it("skips exactly the two steps whose own lanes run them, and those lanes exist", () => {
+    const chain = checkChain();
+    const derived = new Set(
+      execFileSync("node", ["scripts/run-check-boundaries.mjs", "--list"], {
+        cwd: join(ROOT, "runtime"),
+        encoding: "utf8",
+      })
+        .split("\n")
+        .filter(Boolean),
+    );
+    const skipped = chain.filter((step) => !derived.has(step));
+    expect(skipped.sort()).toEqual(["lint", "typecheck"]);
+    // A skip is only safe while the lane named as the owner is in the table.
+    // Drop tc-runtime or runtime-lint without noticing this and `pnpm check`'s
+    // type-check or linter leaves the battery silently.
+    const lanes = declaredLanes();
+    expect(lanes).toContain("tc-runtime");
+    expect(lanes).toContain("runtime-lint");
+  });
+
+  it("declares the lane with that command, and needs no build to run it", () => {
+    const row = sh(join(ROOT, "scripts/test-all.sh"), ["--list"])
+      .split("\n")
+      .find((line) => line.startsWith("runtime-boundaries "));
+    expect(row).toBeDefined();
+    expect(row).toContain("runtime");
+    expect(row).toContain("pnpm check:boundaries");
+    // Every step reads source, package.json and the extension trees. Asserted
+    // because a lane given runtime_build it does not need costs the battery a
+    // full build on every run.
+    const needs = Object.fromEntries(
+      sh(join(ROOT, "scripts/ci/battery-plan.sh"), ["runtime-boundaries"])
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split("=") as [string, string]),
+    );
+    expect(needs.runtime).toBe("1");
+    expect(needs.runtime_build).toBe("0");
   });
 });
 

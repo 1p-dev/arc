@@ -91,6 +91,12 @@ while read -r lane; do
     # oxlint --type-aware: 16s on the dev box, and it installs nothing beyond
     # the runtime tree it lints.
     runtime-lint) t=15 ;;
+    # The other 27 steps of `pnpm check`: 66s on the dev box end to end, the
+    # slowest single step 12.6s (format:check). Several parse the whole
+    # TypeScript tree, so they sit with the lanes budgeted at 3.5x rather than
+    # near 2x -- ~4.5 min hosted, and 20 is the ceiling with the headroom the
+    # other cheap lanes carry.
+    runtime-boundaries) t=20 ;;
     search-indexer) t=15 ;;
     runtime-e2e) t=90 ;;
     *) t=$DEFAULT_TIMEOUT ;;
@@ -101,8 +107,9 @@ while read -r lane; do
   case "$lane" in
     # A linter runs no tests, so a per-test timeout has no reader here. Named
     # BEFORE the runtime glob rather than left to inherit a 3 that nothing
-    # honours: a number with no reader reads as coverage.
-    runtime-lint) s=$DEFAULT_SCALE ;;
+    # honours: a number with no reader reads as coverage. The boundary checks
+    # are the same kind of lane and are named for the same reason.
+    runtime-lint | runtime-boundaries) s=$DEFAULT_SCALE ;;
     runtime-*) s=3 ;;
     *) s=$DEFAULT_SCALE ;;
   esac
