@@ -79,22 +79,18 @@ export const THINKING_PHRASES = [
   "Working it out",
   "Considering the next step",
   "Mulling it over",
-  // The fifteen added with the 7 s sweep (2026-09-06), for the operator to prune.
+  // The eleven the operator kept of the fifteen added with the sweep (2026-09-06).
   "Weighing it up",
   "Thinking it through",
   "Turning it over",
   "Piecing it together",
-  "Gathering my thoughts",
   "Working on it",
-  "Taking stock",
   "Lining things up",
   "Reasoning it out",
   "Following the thread",
   "Checking the details",
   "Looking closer",
   "Sorting it out",
-  "Puzzling it out",
-  "Chewing it over",
 ] as const;
 
 /** Marks the words while the ripple runs (the stage animates the letters). */
