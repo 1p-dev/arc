@@ -1,6 +1,10 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { deriveCodeChallenge } from "../infra/device-code.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
@@ -560,5 +564,265 @@ describe("easy auth HTTP handler", () => {
     const stalled = await dispatch(handler, { path: "/health" });
     expect(stalled.status).toBe(503);
     expect((parseJson(stalled) as { status: string }).status).toBe("starting");
+  });
+});
+
+/**
+ * Browser sign-in for a desktop companion (Easy Rider), both halves.
+ *
+ * The page the user approves holds the session and calls `/api/auth/device-code`
+ * with it; the companion holds the PKCE verifier and calls
+ * `/api/auth/device-exchange` with no session at all. Neither call is any use
+ * without the other, which is the point of the split, so these tests keep the
+ * two halves apart on purpose.
+ */
+describe("device sign-in endpoints", () => {
+  const VERIFIER = "rider-verifier-that-is-long-enough-for-pkce-1";
+  const CHALLENGE = deriveCodeChallenge(VERIFIER);
+
+  const approval = {
+    state: "state-nonce-value-from-rider",
+    codeChallenge: CHALLENGE,
+    redirectUri: "http://127.0.0.1:53125/callback",
+    deviceName: "Frank's PC",
+    platform: "windows",
+  };
+
+  let baseDir: string;
+  let clock = 0;
+
+  async function createDeviceCodeService(): Promise<EasyAuthService> {
+    return await createEasyAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async ({ roles }) => `${roles.join("+")}-bootstrap`,
+    });
+  }
+
+  async function signIn(handler: EasyAuthHttpHandler): Promise<string> {
+    const login = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: "admin-password" },
+    });
+    return (parseJson(login) as { token: string }).token;
+  }
+
+  async function requestCode(
+    handler: EasyAuthHttpHandler,
+    sessionToken: string,
+    body: Record<string, unknown> = approval,
+  ): Promise<TestResponse> {
+    return await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body,
+    });
+  }
+
+  function storedCodes(): Record<string, Record<string, unknown>> {
+    const file = path.join(baseDir, "devices", "device-codes.json");
+    if (!existsSync(file)) {
+      return {};
+    }
+    return JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, unknown>>;
+  }
+
+  beforeEach(() => {
+    baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-http-device-code-"));
+    clock = 1_700_000_000_000;
+  });
+
+  afterEach(() => {
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it("issues a code to the approving session and exchanges it for both bootstraps", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const issued = await requestCode(handler, sessionToken);
+    expect(issued.status).toBe(200);
+    const { code } = parseJson(issued) as { code: string };
+    expect(code).toHaveLength(43);
+    // Nothing but the code comes back: the page has no business holding a
+    // credential the companion is about to redeem.
+    expect(Object.keys(parseJson(issued) as object)).toEqual(["code"]);
+
+    // The approval is stored against the signed-in user, with the state nonce
+    // the companion will check when the browser lands back on its loopback.
+    const stored = Object.values(storedCodes());
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      userId: "seed-user",
+      state: approval.state,
+      challenge: CHALLENGE,
+      redirectUri: approval.redirectUri,
+      deviceName: "Frank's PC",
+      platform: "windows",
+      attempts: 0,
+    });
+
+    // The exchange carries no session: only the code and the verifier.
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "rider-device-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toEqual({
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin" },
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+    });
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("refuses a wrong verifier without spending the code, and a replay after it is spent", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const wrong = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: `${VERIFIER}-wrong`, deviceId: "rider-device-1" },
+    });
+    expect(wrong.status).toBe(400);
+    expect(parseJson(wrong)).toEqual({ error: "Invalid or expired code" });
+
+    // A single typo does not cost the companion its sign-in.
+    const right = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "rider-device-1" },
+    });
+    expect(right.status).toBe(200);
+
+    const replay = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "rider-device-1" },
+    });
+    expect(replay.status).toBe(400);
+    expect(parseJson(replay)).toEqual({ error: "Invalid or expired code" });
+  });
+
+  it("refuses a code once its five minutes are up", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    clock += 5 * 60 * 1000 + 1;
+    const expired = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "rider-device-1" },
+    });
+    expect(expired.status).toBe(400);
+    expect(parseJson(expired)).toEqual({ error: "Invalid or expired code" });
+  });
+
+  it("mints nothing for a redirect that is not the companion's own loopback", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const redirectUri of [
+      "http://evil.example.test/callback",
+      "http://127.0.0.1.evil.example.test/callback",
+      "https://127.0.0.1:53125/callback",
+      "file:///tmp/callback",
+      "not-a-url",
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...approval, redirectUri });
+      expect(refused.status, redirectUri).toBe(400);
+      expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("refuses a malformed approval before it reaches the store", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const bad: Record<string, unknown>[] = [
+      { ...approval, state: "too-short" },
+      { ...approval, state: "a".repeat(129) },
+      { ...approval, state: "state nonce with spaces!" },
+      { ...approval, codeChallenge: CHALLENGE.slice(0, 42) },
+      { ...approval, deviceName: "   " },
+      { ...approval, deviceName: "d".repeat(65) },
+      { ...approval, platform: "freebsd" },
+      { ...approval, platform: undefined },
+    ];
+    for (const body of bad) {
+      const refused = await requestCode(handler, sessionToken, body);
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("needs a session for the code and refuses a malformed exchange", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+
+    const anonymous = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      body: approval,
+    });
+    expect(anonymous.status).toBe(401);
+
+    const bogus = await requestCode(handler, "not-a-session-token");
+    expect(bogus.status).toBe(401);
+    expect(storedCodes()).toEqual({});
+
+    for (const body of [
+      { codeVerifier: VERIFIER },
+      { code: "abc", codeVerifier: "too-short" },
+      { code: "abc", codeVerifier: "a".repeat(129) },
+      { code: "abc", codeVerifier: VERIFIER, deviceId: 7 },
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body,
+      });
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+      expect(parseJson(refused)).toEqual({ error: "Invalid request" });
+    }
+  });
+
+  it("spends the code rather than half-pairing when a bootstrap cannot be minted", async () => {
+    const service = await createEasyAuthService({
+      seedUsername: "admin",
+      seedPassword: "admin-password",
+      gatewayUrl: "wss://gateway.example.test",
+      deviceBootstrapBaseDir: baseDir,
+      now: () => clock,
+      bootstrapIssuer: async () => {
+        throw new Error("bootstrap store unavailable");
+      },
+    });
+    const handler = createEasyAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER },
+    });
+    expect(exchanged.status).toBe(503);
+    expect(parseJson(exchanged)).toEqual({ error: "Bootstrap unavailable" });
+    expect(storedCodes()).toEqual({});
   });
 });

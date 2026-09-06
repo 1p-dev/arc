@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
+import {
+  issueDeviceCode,
+  redeemDeviceCode,
+  type DeviceCodePlatform,
+  type DeviceCodeRedeemResult,
+} from "../infra/device-code.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRole } from "./role-policy.js";
@@ -92,6 +98,20 @@ export type EasyAuthBootstrapIssuer = (params: {
   scopes: readonly string[];
 }) => Promise<{ token: string; expiresAtMs: number } | string | null | undefined>;
 
+/**
+ * What the `/connect-device` page approves: the companion's own PKCE
+ * challenge, loopback redirect and state nonce, plus the computer it is
+ * naming. The user id is the signed-in session's, never the request's.
+ */
+export type EasyAuthDeviceCodeRequest = {
+  userId: string;
+  state: string;
+  challenge: string;
+  redirectUri: string;
+  deviceName: string;
+  platform: DeviceCodePlatform;
+};
+
 export type EasyAuthServiceOptions = {
   env?: NodeJS.ProcessEnv;
   seedUsername?: string;
@@ -124,6 +144,9 @@ export interface EasyAuthService {
   deleteUser(id: string): boolean;
 
   issueBootstrapToken(role?: GatewayRole): Promise<string | null>;
+
+  issueDeviceCode(request: EasyAuthDeviceCodeRequest): Promise<string | null>;
+  redeemDeviceCode(params: { code: string; codeVerifier: string }): Promise<DeviceCodeRedeemResult>;
 }
 
 const SEED_USERNAME_ENV_NAMES = [
@@ -498,6 +521,38 @@ export class InMemoryEasyAuthService implements EasyAuthService {
       return typeof token === "string" && token.trim().length > 0 ? token : null;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Both halves of browser sign-in share the bootstrap store's base directory
+   * and this service's clock, so a test drives expiry with the same fake clock
+   * it uses for session lifetimes.
+   */
+  async issueDeviceCode(request: EasyAuthDeviceCodeRequest): Promise<string | null> {
+    try {
+      const record = await issueDeviceCode({
+        baseDir: this.deviceBootstrapBaseDir,
+        now: this.now,
+        ...request,
+      });
+      return record.code;
+    } catch {
+      return null;
+    }
+  }
+
+  async redeemDeviceCode(params: { code: string; codeVerifier: string }): Promise<DeviceCodeRedeemResult> {
+    try {
+      return await redeemDeviceCode({
+        baseDir: this.deviceBootstrapBaseDir,
+        now: this.now,
+        code: params.code,
+        codeVerifier: params.codeVerifier,
+      });
+    } catch {
+      // A store that cannot be read or written must not hand out tokens.
+      return { ok: false, reason: "code_invalid" };
     }
   }
 

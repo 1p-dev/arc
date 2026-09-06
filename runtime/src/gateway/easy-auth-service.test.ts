@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
 import {
   EASY_AUTH_BOOTSTRAP_PROFILES,
   EASY_AUTH_BOOTSTRAP_ROLES,
@@ -7,6 +11,8 @@ import {
   createEasyAuthService,
   resolveEasyAuthEnvironment,
 } from "./easy-auth-service.js";
+
+const VERIFIER = "rider-verifier-that-is-long-enough-for-pkce-1";
 
 describe("easy auth service", () => {
   it("prefers canonical environment names and accepts legacy aliases", () => {
@@ -194,5 +200,70 @@ describe("easy auth service", () => {
       },
     });
     await expect(service.issueBootstrapToken()).resolves.toBeNull();
+  });
+
+  it("issues a device sign-in code bound to the approving user and spends it once", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-device-code-"));
+    let clock = 1_700_000_000_000;
+    try {
+      const service = await createEasyAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        deviceBootstrapBaseDir: baseDir,
+        now: () => clock,
+      });
+
+      const code = await service.issueDeviceCode({
+        userId: "seed-user",
+        state: "state-nonce-value",
+        challenge: deriveCodeChallenge(VERIFIER),
+        redirectUri: "http://localhost:53125/callback",
+        deviceName: "Frank's PC",
+        platform: "windows",
+      });
+      expect(code).toBeTruthy();
+
+      const redeemed = await service.redeemDeviceCode({ code: code!, codeVerifier: VERIFIER });
+      expect(redeemed.ok && redeemed.record).toMatchObject({
+        userId: "seed-user",
+        state: "state-nonce-value",
+        redirectUri: "http://localhost:53125/callback",
+      });
+      await expect(service.redeemDeviceCode({ code: code!, codeVerifier: VERIFIER })).resolves.toEqual({
+        ok: false,
+        reason: "code_invalid",
+      });
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
+  });
+
+  it("expires a device sign-in code on the service's own clock", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-device-code-ttl-"));
+    let clock = 1_700_000_000_000;
+    try {
+      const service = await createEasyAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        deviceBootstrapBaseDir: baseDir,
+        now: () => clock,
+      });
+      const code = await service.issueDeviceCode({
+        userId: "seed-user",
+        state: "state-nonce-value",
+        challenge: deriveCodeChallenge(VERIFIER),
+        redirectUri: "http://127.0.0.1:53125/callback",
+        deviceName: "Frank's PC",
+        platform: "macos",
+      });
+
+      clock += DEVICE_CODE_TTL_MS + 1;
+      await expect(service.redeemDeviceCode({ code: code!, codeVerifier: VERIFIER })).resolves.toEqual({
+        ok: false,
+        reason: "code_invalid",
+      });
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
   });
 });

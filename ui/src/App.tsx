@@ -47,6 +47,7 @@ const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
 const AllAgentsInstructions = lazyWithRetry(() => import("./pages/agents/AllAgentsInstructions"));
+const ConnectDevice = lazyWithRetry(() => import("./pages/ConnectDevice"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
 const Index = lazyWithRetry(() => import("./pages/Index"));
 const JobSelector = lazyWithRetry(() => import("./pages/JobSelector"));
@@ -277,6 +278,11 @@ const App = () => (
                       <Route key={`${from}/*`} path={`${from}/*`} element={<LegacyRouteRedirect />} />
                     ))}
                   </Route>
+                  {/* Easy Rider's consent step. Outside <Layout> -- it is one
+                      card the user answers and leaves -- but inside the auth
+                      gate above, so an unauthenticated visit gets the login
+                      form at this same URL and the query survives it. */}
+                  <Route path="/connect-device" element={<ConnectDevice />} />
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>

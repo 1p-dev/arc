@@ -1,0 +1,208 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { safeEqualSecret } from "../security/secret-equal.js";
+import {
+  createAsyncLock,
+  pruneExpiredPending,
+  readJsonFile,
+  resolvePairingPaths,
+  writeJsonAtomic,
+} from "./pairing-files.js";
+import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
+
+/**
+ * One-time authorisation codes for the browser sign-in a desktop companion
+ * uses (Easy Rider). The companion opens the instance's `/connect-device` page
+ * in the user's own browser; on approval the page asks the auth API for a code
+ * bound to the PKCE challenge, the loopback redirect and the state nonce the
+ * companion generated, and the companion redeems that code for its bootstrap
+ * tokens without ever seeing a password.
+ *
+ * The records live in the same store family as the device bootstrap tokens
+ * (`devices/` under the state directory, atomic JSON writes, one async lock)
+ * so both halves of that flow are revoked, pruned and inspected together.
+ */
+
+export const DEVICE_CODE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Redemption attempts a single code survives. The code itself is 32 random
+ * bytes, so this is not what makes guessing hopeless; it is what stops a code
+ * that leaked into a URL bar or a log from being ground against a list of
+ * candidate verifiers.
+ */
+export const DEVICE_CODE_MAX_ATTEMPTS = 3;
+
+export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux"] as const;
+export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
+
+export type DeviceCodeRecord = {
+  code: string;
+  /** Issue time in epoch ms; the field name the shared pruner reads. */
+  ts: number;
+  userId: string;
+  state: string;
+  challenge: string;
+  redirectUri: string;
+  deviceName: string;
+  platform: DeviceCodePlatform;
+  createdAt: string;
+  attempts: number;
+};
+
+export type DeviceCodeIssueParams = {
+  baseDir?: string;
+  now?: () => number;
+  userId: string;
+  state: string;
+  challenge: string;
+  redirectUri: string;
+  deviceName: string;
+  platform: DeviceCodePlatform;
+};
+
+export type DeviceCodeRedeemParams = {
+  baseDir?: string;
+  now?: () => number;
+  code: string;
+  codeVerifier: string;
+};
+
+export type DeviceCodeRedeemFailure = "code_invalid" | "verifier_mismatch" | "too_many_attempts";
+
+export type DeviceCodeRedeemResult =
+  | { ok: true; record: DeviceCodeRecord }
+  | { ok: false; reason: DeviceCodeRedeemFailure };
+
+type DeviceCodeStateFile = Record<string, DeviceCodeRecord>;
+
+const withLock = createAsyncLock();
+
+function resolveDeviceCodePath(baseDir?: string): string {
+  return path.join(resolvePairingPaths(baseDir, "devices").dir, "device-codes.json");
+}
+
+function isPlatform(value: unknown): value is DeviceCodePlatform {
+  return typeof value === "string" && (DEVICE_CODE_PLATFORMS as readonly string[]).includes(value);
+}
+
+/** The S256 challenge for a verifier: base64url of its SHA-256 digest. */
+export function deriveCodeChallenge(codeVerifier: string): string {
+  return createHash("sha256").update(codeVerifier).digest("base64url");
+}
+
+function normalizeRecord(entry: unknown, fallbackKey: string): DeviceCodeRecord | null {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return null;
+  }
+  const record = entry as Partial<DeviceCodeRecord>;
+  const code = typeof record.code === "string" && record.code.trim().length > 0 ? record.code : fallbackKey;
+  const ts = typeof record.ts === "number" ? record.ts : 0;
+  if (
+    typeof record.userId !== "string" ||
+    typeof record.state !== "string" ||
+    typeof record.challenge !== "string" ||
+    typeof record.redirectUri !== "string" ||
+    typeof record.deviceName !== "string" ||
+    !isPlatform(record.platform)
+  ) {
+    return null;
+  }
+  return {
+    code,
+    ts,
+    userId: record.userId,
+    state: record.state,
+    challenge: record.challenge,
+    redirectUri: record.redirectUri,
+    deviceName: record.deviceName,
+    platform: record.platform,
+    createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date(ts).toISOString(),
+    attempts: typeof record.attempts === "number" && record.attempts > 0 ? record.attempts : 0,
+  };
+}
+
+async function loadState(baseDir: string | undefined, nowMs: number): Promise<DeviceCodeStateFile> {
+  const raw = (await readJsonFile<DeviceCodeStateFile>(resolveDeviceCodePath(baseDir))) ?? {};
+  const state: DeviceCodeStateFile = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return state;
+  }
+  for (const [key, entry] of Object.entries(raw)) {
+    const record = normalizeRecord(entry, key);
+    if (record) {
+      state[key] = record;
+    }
+  }
+  pruneExpiredPending(state, nowMs, DEVICE_CODE_TTL_MS);
+  return state;
+}
+
+async function persistState(state: DeviceCodeStateFile, baseDir?: string): Promise<void> {
+  await writeJsonAtomic(resolveDeviceCodePath(baseDir), state);
+}
+
+export async function issueDeviceCode(params: DeviceCodeIssueParams): Promise<DeviceCodeRecord> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const issuedAtMs = now();
+    const state = await loadState(params.baseDir, issuedAtMs);
+    const record: DeviceCodeRecord = {
+      code: generatePairingToken(),
+      ts: issuedAtMs,
+      userId: params.userId,
+      state: params.state,
+      challenge: params.challenge,
+      redirectUri: params.redirectUri,
+      deviceName: params.deviceName,
+      platform: params.platform,
+      createdAt: new Date(issuedAtMs).toISOString(),
+      attempts: 0,
+    };
+    state[record.code] = record;
+    await persistState(state, params.baseDir);
+    return record;
+  });
+}
+
+/**
+ * Redeem a code once.
+ *
+ * A match consumes the record before returning it, so a replay of the same
+ * code finds nothing. A wrong verifier costs the code one of its attempts and
+ * burns it outright on the last one: the companion that owns the verifier
+ * never needs a second try, so anything that does is not the companion.
+ */
+export async function redeemDeviceCode(params: DeviceCodeRedeemParams): Promise<DeviceCodeRedeemResult> {
+  const now = params.now ?? Date.now;
+  return await withLock(async () => {
+    const nowMs = now();
+    const providedCode = params.code.trim();
+    if (providedCode.length === 0) {
+      return { ok: false, reason: "code_invalid" };
+    }
+    const state = await loadState(params.baseDir, nowMs);
+    const found = Object.entries(state).find(([, candidate]) => verifyPairingToken(providedCode, candidate.code));
+    if (!found) {
+      // Loading prunes anything past its TTL, so expiry arrives here as a code
+      // that does not exist -- which is also what a guess looks like, and the
+      // caller must not be able to tell those apart.
+      return { ok: false, reason: "code_invalid" };
+    }
+    const [key, record] = found;
+    if (!safeEqualSecret(deriveCodeChallenge(params.codeVerifier), record.challenge)) {
+      const attempts = record.attempts + 1;
+      if (attempts >= DEVICE_CODE_MAX_ATTEMPTS) {
+        delete state[key];
+        await persistState(state, params.baseDir);
+        return { ok: false, reason: "too_many_attempts" };
+      }
+      state[key] = { ...record, attempts };
+      await persistState(state, params.baseDir);
+      return { ok: false, reason: "verifier_mismatch" };
+    }
+    delete state[key];
+    await persistState(state, params.baseDir);
+    return { ok: true, record };
+  });
+}

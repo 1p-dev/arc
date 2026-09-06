@@ -1,10 +1,17 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { DEVICE_CODE_PLATFORMS, type DeviceCodePlatform } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { logInfo, logWarn } from "../logger.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
-import { DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE, type EasyAuthService, type EasyAuthUser } from "./easy-auth-service.js";
+import {
+  DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE,
+  type EasyAuthDeviceCodeRequest,
+  type EasyAuthService,
+  type EasyAuthUser,
+} from "./easy-auth-service.js";
 import { parseGatewayRole, type GatewayRole } from "./role-policy.js";
 
 export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
@@ -45,6 +52,8 @@ type EasyAuthRoute =
   | { kind: "refresh" }
   | { kind: "logout" }
   | { kind: "me" }
+  | { kind: "device-code" }
+  | { kind: "device-exchange" }
   | { kind: "gateway-status" }
   | { kind: "device-revoke"; id: string }
   | { kind: "users" }
@@ -65,6 +74,8 @@ const PUBLIC_METHODS: Record<Exclude<EasyAuthRoute["kind"], `internal-${string}`
   refresh: "POST",
   logout: "POST",
   me: "GET",
+  "device-code": "POST",
+  "device-exchange": "POST",
   "gateway-status": "GET",
   "device-revoke": "POST",
   users: "GET, POST",
@@ -146,6 +157,10 @@ function matchRoute(pathname: string): EasyAuthRoute | null {
       return { kind: "logout" };
     case "/api/auth/me":
       return { kind: "me" };
+    case "/api/auth/device-code":
+      return { kind: "device-code" };
+    case "/api/auth/device-exchange":
+      return { kind: "device-exchange" };
     case "/api/auth/gateway-status":
       return { kind: "gateway-status" };
     case "/api/users":
@@ -258,6 +273,99 @@ function resolveBootstrapRole(body: JsonObject): GatewayRole | typeof INVALID_BO
     return DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE;
   }
   return parseGatewayRole(raw) ?? INVALID_BOOTSTRAP_ROLE;
+}
+
+/**
+ * Browser sign-in for a desktop companion, validated exactly once, here.
+ *
+ * Everything below is checked against the published contract rather than
+ * merely parsed: a state nonce of the agreed size, an S256 challenge of the
+ * agreed length, a loopback redirect the browser is allowed to be sent to, a
+ * computer name short enough to render, and one of the three platforms. A
+ * request that misses any of them mints nothing.
+ */
+const DEVICE_CODE_STATE_MIN_LENGTH = 16;
+const DEVICE_CODE_STATE_MAX_LENGTH = 128;
+const DEVICE_CODE_CHALLENGE_LENGTH = 43;
+const DEVICE_CODE_DEVICE_NAME_MAX_LENGTH = 64;
+const DEVICE_CODE_VERIFIER_MIN_LENGTH = 43;
+const DEVICE_CODE_VERIFIER_MAX_LENGTH = 128;
+const DEVICE_CODE_DEVICE_ID_MAX_LENGTH = 200;
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]+$/;
+
+/**
+ * The only hosts a `/connect-device` approval may be redirected to. The
+ * companion listens on a random loopback port, so nothing else can be a
+ * legitimate destination and anything else is an open redirect.
+ */
+export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
+
+function isDeviceCodePlatform(value: unknown): value is DeviceCodePlatform {
+  return typeof value === "string" && (DEVICE_CODE_PLATFORMS as readonly string[]).includes(value);
+}
+
+function isBase64UrlOfLength(value: unknown, min: number, max: number): value is string {
+  return typeof value === "string" && value.length >= min && value.length <= max && BASE64URL_PATTERN.test(value);
+}
+
+function isLoopbackRedirectUri(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0) {
+    return false;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "http:" && (DEVICE_CODE_REDIRECT_HOSTS as readonly string[]).includes(url.hostname.toLowerCase())
+  );
+}
+
+function parseDeviceCodeRequest(body: JsonObject): Omit<EasyAuthDeviceCodeRequest, "userId"> | null {
+  const state = getJsonValue(body, "state");
+  const challenge = getJsonValue(body, "codeChallenge");
+  const redirectUri = getJsonValue(body, "redirectUri");
+  const deviceNameValue = getJsonValue(body, "deviceName");
+  const platform = getJsonValue(body, "platform");
+  if (!isBase64UrlOfLength(state, DEVICE_CODE_STATE_MIN_LENGTH, DEVICE_CODE_STATE_MAX_LENGTH)) {
+    return null;
+  }
+  if (!isBase64UrlOfLength(challenge, DEVICE_CODE_CHALLENGE_LENGTH, DEVICE_CODE_CHALLENGE_LENGTH)) {
+    return null;
+  }
+  if (!isLoopbackRedirectUri(redirectUri)) {
+    return null;
+  }
+  if (typeof deviceNameValue !== "string") {
+    return null;
+  }
+  const deviceName = deviceNameValue.trim();
+  if (deviceName.length === 0 || deviceName.length > DEVICE_CODE_DEVICE_NAME_MAX_LENGTH) {
+    return null;
+  }
+  if (!isDeviceCodePlatform(platform)) {
+    return null;
+  }
+  return { state, challenge, redirectUri, deviceName, platform };
+}
+
+function isCodeVerifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length >= DEVICE_CODE_VERIFIER_MIN_LENGTH &&
+    value.length <= DEVICE_CODE_VERIFIER_MAX_LENGTH &&
+    PKCE_VERIFIER_PATTERN.test(value)
+  );
+}
+
+function isOptionalDeviceId(value: unknown): value is string | undefined | null {
+  if (value === undefined || value === null) {
+    return true;
+  }
+  return typeof value === "string" && value.length <= DEVICE_CODE_DEVICE_ID_MAX_LENGTH;
 }
 
 function basicUser(user: EasyAuthUser): Pick<EasyAuthUser, "id" | "username" | "role"> {
@@ -456,6 +564,90 @@ async function handleAuthRoute(params: {
       bootstrapRole,
       gatewayUrl: service.gatewayUrl,
       user: basicUser(session.user),
+    });
+    return;
+  }
+
+  if (route.kind === "device-code") {
+    // The signed-in browser is the authorisation here: the page has just shown
+    // the user which computer is asking, and this call is their answer. The
+    // code is bound to that session's user, never to a user id in the body.
+    const sessionToken = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = sessionToken ? service.validateToken(sessionToken) : null;
+    if (!user) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const request = parseDeviceCodeRequest(body);
+    if (!request) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const code = await service.issueDeviceCode({ userId: user.id, ...request });
+    if (!code) {
+      logWarn(`easy-auth: device code could not be stored for user ${user.id}`);
+      sendJson(res, 503, { error: "Device code unavailable" });
+      return;
+    }
+    logInfo(
+      `easy-auth: device code issued for user ${user.username} (${user.id}), device "${request.deviceName}" on ${request.platform}`,
+    );
+    sendJson(res, 200, { code });
+    return;
+  }
+
+  if (route.kind === "device-exchange") {
+    // No bearer: the companion holds the code and the verifier, and nothing
+    // else. Possession of both is the proof, and the code is spent either way.
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const code = getJsonValue(body, "code");
+    const codeVerifier = getJsonValue(body, "codeVerifier"); // secret-scan-ok: authenticated request input
+    const deviceId = getJsonValue(body, "deviceId");
+    if (typeof code !== "string" || !isCodeVerifier(codeVerifier) || !isOptionalDeviceId(deviceId)) {
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const redeemed = await service.redeemDeviceCode({ code, codeVerifier });
+    if (!redeemed.ok) {
+      // One answer for a bad code, a wrong verifier, a replay and an expiry:
+      // the caller learns only that this attempt bought nothing.
+      logWarn(`easy-auth: device code exchange refused (${redeemed.reason})`);
+      sendJson(res, 400, { error: "Invalid or expired code" });
+      return;
+    }
+    const user = service.getUser(redeemed.record.userId);
+    if (!user) {
+      logWarn(`easy-auth: device code exchange found no user ${redeemed.record.userId}`);
+      sendJson(res, 400, { error: "Invalid or expired code" });
+      return;
+    }
+    const bootstrapToken = await service.issueBootstrapToken("node");
+    const operatorBootstrapToken = await service.issueBootstrapToken("operator");
+    if (!bootstrapToken || !operatorBootstrapToken) {
+      // The code is already spent, so the companion signs in again rather than
+      // retrying: handing back a half-usable pairing would be worse.
+      logWarn(`easy-auth: device code exchange could not mint bootstrap tokens for user ${user.id}`);
+      sendJson(res, 503, { error: "Bootstrap unavailable" });
+      return;
+    }
+    const deviceIdSuffix = typeof deviceId === "string" && deviceId.length > 0 ? ` id ${deviceId}` : "";
+    logInfo(
+      `easy-auth: device code redeemed for user ${user.username} (${user.id}), ` +
+        `device "${redeemed.record.deviceName}"${deviceIdSuffix}`,
+    );
+    sendJson(res, 200, {
+      gatewayUrl: service.gatewayUrl,
+      user: { id: user.id, username: user.username },
+      bootstrapToken, // secret-scan-ok: generated single-use bootstrap token
+      bootstrapRole: "node",
+      operatorBootstrapToken, // secret-scan-ok: generated single-use bootstrap token
     });
     return;
   }

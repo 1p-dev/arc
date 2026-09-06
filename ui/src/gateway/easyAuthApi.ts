@@ -33,10 +33,22 @@ function extractBodyMessage(body: unknown): string | undefined {
   return undefined;
 }
 
+/** What `/connect-device` sends when the user approves a companion. */
+export interface DeviceCodeRequest {
+  state: string;
+  codeChallenge: string;
+  redirectUri: string;
+  deviceName: string;
+  platform: string;
+}
+
 export interface EasyAuthApi {
   // deviceId binds this session to the browser's device so an operator can
   // revoke it server-side.
   login(username: string, password: string, deviceId?: string): Promise<EasyAuthLoginResponse>;
+  // The approval half of Easy Rider's browser sign-in: this session says yes,
+  // and the runtime hands back a one-time code the companion redeems itself.
+  createDeviceCode(request: DeviceCodeRequest): Promise<{ code: string }>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   refresh(): Promise<EasyAuthLoginResponse | null>;
@@ -106,6 +118,13 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
       return request<EasyAuthLoginResponse>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password, deviceId }),
+      });
+    },
+
+    async createDeviceCode(approval: DeviceCodeRequest): Promise<{ code: string }> {
+      return request<{ code: string }>("/api/auth/device-code", {
+        method: "POST",
+        body: JSON.stringify(approval),
       });
     },
 
