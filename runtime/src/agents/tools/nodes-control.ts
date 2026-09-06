@@ -1,6 +1,6 @@
 /**
  * The Easy Rider Control verbs as the `nodes` tool sees them: `ui.snapshot`
- * and the four input verbs it feeds.
+ * and the five input verbs it feeds.
  *
  * The wire shapes belong to the companion, and which access mode admits each
  * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
@@ -28,10 +28,10 @@ import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
 import { asId, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
 
 /**
- * The five verbs come from the contract, not from a second spelling of them
- * here. `controlVerb` accepts only a name the contract's Control list carries,
- * so a verb renamed or dropped there is a compile error in this file rather
- * than a `node command not allowed` on somebody's computer.
+ * The verbs come from the contract, not from a second spelling of them here.
+ * `controlVerb` accepts only a name the contract's Control list carries, so a
+ * verb renamed or dropped there is a compile error in this file rather than a
+ * `node command not allowed` on somebody's computer.
  */
 type ControlVerb = (typeof RIDER_VERBS_BY_MODE.control)[number];
 const controlVerb = <T extends ControlVerb>(verb: T): T => verb;
@@ -42,6 +42,7 @@ export const INPUT_CLICK_COMMAND = controlVerb("input.click");
 export const INPUT_TYPE_COMMAND = controlVerb("input.type");
 export const INPUT_KEY_COMMAND = controlVerb("input.key");
 export const INPUT_SCROLL_COMMAND = controlVerb("input.scroll");
+export const INPUT_DRAG_COMMAND = controlVerb("input.drag");
 
 /** The lowest access mode that admits each verb, in the tray's own words. */
 export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = {
@@ -51,6 +52,7 @@ export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = {
   [INPUT_TYPE_COMMAND]: "Control",
   [INPUT_KEY_COMMAND]: "Control",
   [INPUT_SCROLL_COMMAND]: "Control",
+  [INPUT_DRAG_COMMAND]: "Control",
 };
 
 /**
@@ -67,6 +69,10 @@ export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
   [INPUT_TYPE_COMMAND]: "clicking, typing and scrolling",
   [INPUT_KEY_COMMAND]: "clicking, typing and scrolling",
   [INPUT_SCROLL_COMMAND]: "clicking, typing and scrolling",
+  // Its own label, not the click's: an owner told their computer cannot click
+  // would go looking at a mode that is already right. Every companion serving
+  // the other four can be one that does not drag.
+  [INPUT_DRAG_COMMAND]: "dragging and drawing",
 };
 
 /**
@@ -92,7 +98,7 @@ export const RIDER_CONTROL_UNDECLARED_MESSAGE: Record<string, string> = {
     "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead",
 };
 
-/** The buttons `input.click` takes. */
+/** The buttons `input.click` and `input.drag` hold down. */
 export const RIDER_CLICK_BUTTONS = ["left", "right", "middle"] as const;
 
 /** How many snapshot rows reach the model before the rest are summarised away. */
@@ -697,6 +703,107 @@ export function clickParams(
     ...(params.element ? { element: params.element } : { x: params.x, y: params.y }),
     ...(params.button ? { button: params.button } : {}),
     ...foregroundParams(params.foreground),
+  };
+}
+
+/** A point in the window's own pixels, from its top-left. */
+export type RiderDragPoint = { x: number; y: number };
+
+/** One end of a drag: an element from the last snapshot, or a point. */
+export type RiderDragEnd = { element: string } | RiderDragPoint;
+
+function readDragPoint(value: unknown, what: string): RiderDragPoint {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`input_drag ${what} takes an object, like {x: 40, y: 12} in window pixels`);
+  }
+  const obj = value as Record<string, unknown>;
+  const x = asNumber(obj.x);
+  const y = asNumber(obj.y);
+  if (x === undefined || y === undefined) {
+    throw new Error(`input_drag ${what} needs both x and y, in window pixels`);
+  }
+  return { x, y };
+}
+
+/**
+ * Where a drag starts or ends, as it arrives from the model.
+ *
+ * An element and a point are the same two routes a click takes, and the same
+ * rule holds: one or the other, never both and never half a point. The two
+ * ends are read separately because they need not match -- dragging a file onto
+ * a button is a point to an element -- and the error names the end that is
+ * wrong, since "input_drag needs a point" about a call carrying `from` reads
+ * as a contradiction.
+ */
+export function readDragEnd(params: Record<string, unknown>, end: "from" | "to"): RiderDragEnd {
+  const element = asString(params[`${end}Element`])?.trim();
+  const point = params[end];
+  const hasPoint = point !== undefined && point !== null;
+  if (element && hasPoint) {
+    throw new Error(`pass ${end} or ${end}Element, not both`);
+  }
+  if (element) {
+    return { element };
+  }
+  if (!hasPoint) {
+    throw new Error(
+      `input_drag needs ${end} (a point {x, y} in window pixels) or ${end}Element (a token from ui_snapshot)`,
+    );
+  }
+  return readDragPoint(point, end);
+}
+
+/**
+ * The points a drag travels through on its way, for a stroke that is not a
+ * straight line.
+ *
+ * An empty list is no waypoints rather than a malformed call: the drag from
+ * one end to the other is still a whole drag. A path of hundreds of points is
+ * not what this is for -- a drawing is several short drags, each verified --
+ * and the companion decides what it can deliver.
+ */
+export function readDragPath(params: Record<string, unknown>): RiderDragPoint[] | undefined {
+  const raw = params.dragPath;
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error("input_drag dragPath takes a list of points, like [{x: 40, y: 12}, {x: 80, y: 30}]");
+  }
+  if (raw.length === 0) {
+    return undefined;
+  }
+  return raw.map((point, index) => readDragPoint(point, `dragPath point ${index + 1}`));
+}
+
+/**
+ * A drag always takes the foreground, and says so rather than being asked.
+ *
+ * There is no accessibility route to a drag: a stroke on a canvas, a slider and
+ * a file dropped on a folder are pointer movement, and the element tree has no
+ * word for any of them. `background: true` on this verb would be a request the
+ * computer can only refuse, so the tool sends the takeover pair every time and
+ * the person is asked once -- which is why `foreground` is not a parameter here
+ * the way it is on the other four.
+ */
+export function dragParams(params: {
+  from: RiderDragEnd;
+  to: RiderDragEnd;
+  path?: readonly RiderDragPoint[];
+  button?: string;
+  durationMs?: number;
+}): Record<string, unknown> {
+  const { durationMs } = params;
+  if (durationMs !== undefined && !(durationMs > 0)) {
+    throw new Error("input_drag durationMs is how long the pointer takes to travel; it must be above zero");
+  }
+  return {
+    from: params.from,
+    to: params.to,
+    ...(params.path?.length ? { path: [...params.path] } : {}),
+    ...(params.button ? { button: params.button } : {}),
+    ...(durationMs === undefined ? {} : { durationMs }),
+    ...foregroundParams(true),
   };
 }
 

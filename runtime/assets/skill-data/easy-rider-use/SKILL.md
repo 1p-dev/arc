@@ -1,9 +1,9 @@
 ---
 name: easy-rider-use
 parent: desktop-router
-description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing and scrolling in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
+description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, files, folder, exec, node, shell, powershell, vault, observe, control, advanced-access, full-access]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe, control, advanced-access, full-access]
 metadata:
   easy:
     emoji: "⌨️"
@@ -112,12 +112,15 @@ Clicking and typing need **Control**. Elements come first: `ui_snapshot` lists w
 - `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
 - `oc_nodes { action: "input_key", window: 331942, keys: "ctrl+s" }` -- modifiers first, one key last.
 - `oc_nodes { action: "input_scroll", window: 331942, dy: 3 }` -- lines, positive down and right, one axis per call.
+- `oc_nodes { action: "input_drag", window: 331942, from: { x: 120, y: 300 }, to: { x: 480, y: 300 } }` -- a stroke, a slider, or one thing dropped on another. `fromElement` and `toElement` take snapshot tokens in place of either point, `dragPath` is a list of points to travel through on the way, `durationMs` is how long the pointer takes, and `button` is the one held down.
 
 A token belongs to the snapshot it came from. Take a newer snapshot of that window and the old tokens are stale.
 
+Drawing, dragging and anything on a canvas has no accessibility route: use `input_drag`, which takes the foreground because there is no other way to move a pointer, and a drawing of several steps is several short drags rather than one long path.
+
 ### Delivered is not done
 
-The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key and a scroll are delivered and unproven, and the result says exactly that:
+The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key, a scroll and a drag are delivered and unproven, and the result says exactly that:
 
 ```
 input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background, the pointer did not move; verify with ui_verify or ui_snapshot before relying on it.
@@ -132,7 +135,7 @@ Only a `satisfied` verify or a snapshot showing the change proves an action land
 
 ### The foreground
 
-Every input verb runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Easy Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking.
+Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Easy Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
 
 ### What bites on Windows
 
@@ -167,12 +170,13 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | The capture itself failed. One more attempt is reasonable, then tell them. |
 | `the user's Easy Rider is in <mode>; this needs Control or higher` (`RIDER_MODE_REFUSED`) | The tray is below Control. Ask them to raise it, then continue. Retrying changes nothing. |
 | `this computer does not offer clicking, typing and scrolling` | An Easy Rider from before the Control stage. No mode change helps; say so. |
+| `this computer does not offer dragging and drawing` | That Easy Rider clicks and types but does not drag. No mode change helps, and there is no other route to a stroke: say what cannot be done rather than approximating it with clicks. |
 | `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt, or to turn on auto takeover, then retry with `foreground: true`. |
 | `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop acting and wait; say what you were part-way through. |
 | `snapshot the window again before acting` (`RIDER_REOBSERVE_REQUIRED`) | They handed back. Look at the window as it is now rather than replaying what you saw before. |
 | `snapshot again, the element token is stale` (`RIDER_STALE_ELEMENT`) | The token came from a superseded snapshot. Take a fresh one and use its tokens. |
 | `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | That surface drops background input. Retry with `foreground: true`, which asks them to allow it once. |
-| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | Nothing was delivered. Snapshot or capture the window and see where things stand before trying anything else. |
+| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | The action went out and the computer could not prove what it did. Look before anything else: `ui_verify`, or a snapshot or capture of the window. Never repeat the action on the strength of this. |
 | `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Often a hotkey the app does not expose. Snapshot the window and click the element instead. |
 | `that path is outside the folders the user granted (...)` (`RIDER_FS_OUTSIDE_ROOTS`) | The path is not in any granted folder, and the message names the ones that are. Ask them to add it on the connection page; another path spelling will not get in. |
 | `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They granted that folder for reading. Ask them to change the grant. Never write it through the shell instead. |
@@ -201,7 +205,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 

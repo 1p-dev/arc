@@ -44,6 +44,7 @@ const CONTROL_COMMANDS = [
   "input.type",
   "input.key",
   "input.scroll",
+  "input.drag",
 ];
 
 function riderPc(mode = "control") {
@@ -233,6 +234,136 @@ describe("createNodesTool Easy Rider control actions", () => {
     expect(invokedWith("input.key")).toMatchObject({ params: { window: 331_942, keys: "ctrl+s" } });
     expect(invokedWith("input.scroll")).toMatchObject({ params: { window: 331_942, dy: 3 } });
     expect(invokedWith("input.scroll")?.params).not.toHaveProperty("dx");
+  });
+
+  // The Paint attempt on mai: there is no element to click for a stroke, so the
+  // model had nothing to reach for. A drag is the whole of the answer, and it
+  // takes the pointer without being asked because there is no other way to draw.
+  it("drags between two points and takes the foreground without being asked", async () => {
+    answerWith({
+      "input.drag": {
+        action: "input.drag",
+        effect: "unverifiable",
+        route: "global_input",
+        mode: "foreground",
+        target: { kind: "window", id: 331_942, title: "Untitled - Paint" },
+        pointerMoved: true,
+        acquired: true,
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_drag",
+      window: "331942",
+      from: { x: 120, y: 300 },
+      to: { x: 480, y: 300 },
+      durationMs: 400,
+    });
+
+    expect(invokedWith("input.drag")).toMatchObject({
+      nodeId: "pc-1",
+      params: {
+        window: 331_942,
+        from: { x: 120, y: 300 },
+        to: { x: 480, y: 300 },
+        durationMs: 400,
+        background: false,
+        takeover: true,
+      },
+    });
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: 'input.drag delivered via global_input (unverifiable) on window 331942 "Untitled - Paint", foreground, the pointer moved, took the foreground; verify with ui_verify or ui_snapshot before relying on it.',
+      },
+    ]);
+  });
+
+  it("drags one element onto another, through the points it was given", async () => {
+    answerWith({ "input.drag": { action: "input.drag", effect: "unverifiable", route: "global_input" } });
+    const tool = createNodesTool();
+
+    await tool.execute("call-1", {
+      action: "input_drag",
+      window: "331942",
+      fromElement: "e2",
+      toElement: "e5",
+      dragPath: [{ x: 200, y: 320 }],
+      button: "right",
+    });
+
+    expect(invokedWith("input.drag")).toMatchObject({
+      params: {
+        window: 331_942,
+        from: { element: "e2" },
+        to: { element: "e5" },
+        path: [{ x: 200, y: 320 }],
+        button: "right",
+      },
+    });
+  });
+
+  it("refuses a drag with one end missing before it costs a listing", async () => {
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_drag", window: "paint", from: { x: 1, y: 2 } }),
+    ).rejects.toThrow("input_drag needs to (a point {x, y} in window pixels) or toElement (a token from ui_snapshot)");
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  // Every companion in the field today serves the other four input verbs and
+  // not this one, so this is the answer a drag gets until the driver ships it.
+  // The control below is what makes the refusal about the verb.
+  it("says so when the computer does not offer dragging, and still clicks", async () => {
+    const noDrag = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "input.drag") };
+    nodeUtilsMocks.resolveNode.mockResolvedValue(noDrag);
+    nodeUtilsMocks.listNodes.mockResolvedValue([noDrag]);
+    answerWith({ "input.click": { action: "input.click", effect: "unverifiable", route: "accessibility" } });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_drag",
+      node: "pc-1",
+      window: "331942",
+      from: { x: 1, y: 2 },
+      to: { x: 3, y: 4 },
+    });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer dragging and drawing; it may be an older Easy Rider or a headless node",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+
+    const clicked = await tool.execute("call-2", {
+      action: "input_click",
+      node: "pc-1",
+      window: "331942",
+      element: "e2",
+    });
+    expect(clicked?.content?.[0]).toMatchObject({ text: expect.stringContaining("input.click delivered") });
+  });
+
+  it("reads a drag's refusals through the same table as a click's", async () => {
+    answerWith({
+      "input.drag": { ok: false, error: { code: "RIDER_TAKEOVER_REQUIRED", message: "the user denied it" } },
+    });
+    const tool = createNodesTool();
+    const drag = { action: "input_drag", window: "331942", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } };
+
+    await expect(tool.execute("call-1", drag)).rejects.toThrow(
+      "this action needs the foreground; ask the user to allow it once in Easy Rider (or turn on auto takeover)",
+    );
+
+    answerWith({ "input.drag": { ok: false, error: { code: "RIDER_BACKGROUND_UNAVAILABLE" } } });
+    await expect(tool.execute("call-2", drag)).rejects.toThrow("does not take background input for that action");
+
+    answerWith({ "input.drag": { action: "input.drag", effect: "suspected_noop", route: "global_input" } });
+    await expect(tool.execute("call-3", drag)).rejects.toThrow("could not confirm the action took effect");
   });
 
   it("verifies one predicate and answers with the status line", async () => {

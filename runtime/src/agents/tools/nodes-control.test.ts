@@ -5,7 +5,9 @@ import {
   describeRiderAction,
   describeRiderVerify,
   describeUiSnapshot,
+  dragParams,
   INPUT_CLICK_COMMAND,
+  INPUT_DRAG_COMMAND,
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
@@ -14,6 +16,8 @@ import {
   parseRiderActionPayload,
   parseRiderVerifyPayload,
   parseUiSnapshotPayload,
+  readDragEnd,
+  readDragPath,
   readVerifyMatch,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
@@ -67,6 +71,7 @@ describe("control verbs", () => {
         INPUT_TYPE_COMMAND,
         INPUT_KEY_COMMAND,
         INPUT_SCROLL_COMMAND,
+        INPUT_DRAG_COMMAND,
       ].toSorted(),
     );
   });
@@ -77,6 +82,16 @@ describe("control verbs", () => {
       expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
     }
     expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
+  });
+
+  // Every companion shipping today serves the other four input verbs and not
+  // this one, so its refusal is the one an owner actually meets. Under the
+  // click's label it would read as "cannot click" on a computer that clicks.
+  it("names dragging as its own capability, not as clicking", () => {
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).toBe("dragging and drawing");
+    expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_DRAG_COMMAND]).not.toBe(
+      RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND],
+    );
   });
 
   // A companion can ship ui.snapshot and not ui.verify, so the two refusals land
@@ -413,6 +428,95 @@ describe("input params", () => {
     expect(isWindowId("invoices")).toBe(false);
     expect(windowParam("331942")).toBe(331_942);
     expect(windowParam("invoices")).toBe("invoices");
+  });
+});
+
+describe("input_drag params", () => {
+  const TAKEOVER = { background: false, takeover: true };
+
+  it("drags point to point, element to element, and one to the other", () => {
+    expect(
+      dragParams({
+        from: readDragEnd({ from: { x: 40, y: 12 } }, "from"),
+        to: readDragEnd({ to: { x: 90, y: 60 } }, "to"),
+      }),
+    ).toEqual({ from: { x: 40, y: 12 }, to: { x: 90, y: 60 }, ...TAKEOVER });
+    expect(
+      dragParams({
+        from: readDragEnd({ fromElement: "e2" }, "from"),
+        to: readDragEnd({ toElement: "e5" }, "to"),
+      }),
+    ).toEqual({ from: { element: "e2" }, to: { element: "e5" }, ...TAKEOVER });
+    // A file dragged onto a folder: a point at one end, an element at the other.
+    expect(
+      dragParams({ from: readDragEnd({ from: { x: 40, y: 12 } }, "from"), to: readDragEnd({ toElement: "e5" }, "to") }),
+    ).toEqual({ from: { x: 40, y: 12 }, to: { element: "e5" }, ...TAKEOVER });
+  });
+
+  it("takes a drag from the window's origin as a point, not as a missing one", () => {
+    expect(readDragEnd({ from: { x: 0, y: 0 } }, "from")).toEqual({ x: 0, y: 0 });
+  });
+
+  it("names the end that is wrong rather than the verb", () => {
+    expect(() => readDragEnd({}, "from")).toThrow(
+      "input_drag needs from (a point {x, y} in window pixels) or fromElement (a token from ui_snapshot)",
+    );
+    expect(() => readDragEnd({ from: { x: 40, y: 12 } }, "to")).toThrow("input_drag needs to (a point {x, y}");
+    expect(() => readDragEnd({ to: { x: 1, y: 2 }, toElement: "e5" }, "to")).toThrow("pass to or toElement, not both");
+  });
+
+  it("refuses half a point and a point that is not one", () => {
+    expect(() => readDragEnd({ from: { x: 40 } }, "from")).toThrow("input_drag from needs both x and y");
+    expect(() => readDragEnd({ to: { y: 12 } }, "to")).toThrow("input_drag to needs both x and y");
+    expect(() => readDragEnd({ from: "e2" }, "from")).toThrow("input_drag from takes an object, like {x: 40, y: 12}");
+    expect(() => readDragEnd({ from: [40, 12] }, "from")).toThrow("input_drag from takes an object");
+  });
+
+  it("sends waypoints only when there are some, and refuses a list that is not points", () => {
+    expect(readDragPath({})).toBeUndefined();
+    expect(readDragPath({ dragPath: [] })).toBeUndefined();
+    expect(readDragPath({ dragPath: [{ x: 5, y: 6 }] })).toEqual([{ x: 5, y: 6 }]);
+    expect(() => readDragPath({ dragPath: { x: 5, y: 6 } })).toThrow("input_drag dragPath takes a list of points");
+    // The index is one-based so the message names the point the model wrote,
+    // counting the way the list reads rather than the way the array indexes.
+    expect(() => readDragPath({ dragPath: [{ x: 5, y: 6 }, { x: 9 }] })).toThrow(
+      "input_drag dragPath point 2 needs both x and y",
+    );
+  });
+
+  it("passes the path, the button and the duration through only when they were set", () => {
+    const ends = { from: readDragEnd({ fromElement: "e2" }, "from"), to: readDragEnd({ toElement: "e5" }, "to") };
+    expect(dragParams({ ...ends, path: [{ x: 5, y: 6 }], button: "right", durationMs: 400 })).toEqual({
+      from: { element: "e2" },
+      to: { element: "e5" },
+      path: [{ x: 5, y: 6 }],
+      button: "right",
+      durationMs: 400,
+      ...TAKEOVER,
+    });
+    expect(dragParams({ ...ends, path: [] })).not.toHaveProperty("path");
+  });
+
+  it("refuses a duration that cannot be a duration", () => {
+    const ends = { from: readDragEnd({ fromElement: "e2" }, "from"), to: readDragEnd({ toElement: "e5" }, "to") };
+    for (const durationMs of [0, -1, Number.NaN]) {
+      expect(() => dragParams({ ...ends, durationMs })).toThrow(
+        "input_drag durationMs is how long the pointer takes to travel; it must be above zero",
+      );
+    }
+  });
+
+  // The whole reason this verb is not shaped like the other four: a drawing has
+  // no accessibility route, so there is no background drag to ask for and no
+  // `foreground` to leave out. Sending the pair every time is what makes the
+  // description's promise -- the user is asked once -- true of every call.
+  it("always sends the takeover pair, with nobody having asked for it", () => {
+    const params = dragParams({
+      from: readDragEnd({ from: { x: 1, y: 2 } }, "from"),
+      to: readDragEnd({ to: { x: 3, y: 4 } }, "to"),
+    });
+    expect(params).toMatchObject({ background: false, takeover: true });
+    expect(params).not.toHaveProperty("foreground");
   });
 });
 

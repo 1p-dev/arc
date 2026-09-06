@@ -35,7 +35,9 @@ import {
   describeRiderAction,
   describeRiderVerify,
   describeUiSnapshot,
+  dragParams,
   INPUT_CLICK_COMMAND,
+  INPUT_DRAG_COMMAND,
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
@@ -44,6 +46,8 @@ import {
   parseRiderActionPayload,
   parseRiderVerifyPayload,
   parseUiSnapshotPayload,
+  readDragEnd,
+  readDragPath,
   readVerifyMatch,
   RIDER_CLICK_BUTTONS,
   RIDER_CONTROL_CAPABILITY_LABEL,
@@ -130,6 +134,7 @@ const NODES_TOOL_ACTIONS = [
   "ui_snapshot",
   "ui_verify",
   "input_click",
+  "input_drag",
   "input_type",
   "input_key",
   "input_scroll",
@@ -148,9 +153,10 @@ const NODES_TOOL_ACTIONS = [
   "invoke",
 ] as const;
 
-/** The four input verbs, by the action name the model asks for them under. */
+/** The five input verbs, by the action name the model asks for them under. */
 const INPUT_ACTION_COMMANDS = {
   input_click: INPUT_CLICK_COMMAND,
+  input_drag: INPUT_DRAG_COMMAND,
   input_type: INPUT_TYPE_COMMAND,
   input_key: INPUT_KEY_COMMAND,
   input_scroll: INPUT_SCROLL_COMMAND,
@@ -482,6 +488,44 @@ async function resolveControlWindow(params: {
   return windowParam(resolveWindowId(parseWindowsPayload(listed), wanted));
 }
 
+type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
+
+/**
+ * What each input verb sends, built from the flattened parameters the model
+ * filled in.
+ *
+ * Every one of these throws rather than substituting a default, and the caller
+ * builds them BEFORE resolving the window, so a malformed call is refused
+ * before a `windows.list` has run on somebody's computer.
+ */
+function inputVerbParams(action: InputAction, params: Record<string, unknown>): Record<string, unknown> {
+  const foreground = params.foreground === true;
+  const element = readStringParam(params, "element");
+  const button = readStringParam(params, "button");
+  const number = (key: string) => {
+    const raw = params[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+  };
+  switch (action) {
+    case "input_click":
+      return clickParams({ element, x: number("x"), y: number("y"), button, foreground });
+    case "input_drag":
+      return dragParams({
+        from: readDragEnd(params, "from"),
+        to: readDragEnd(params, "to"),
+        path: readDragPath(params),
+        button,
+        durationMs: number("durationMs"),
+      });
+    case "input_type":
+      return typeParams({ text: readStringParam(params, "text"), element, foreground });
+    case "input_key":
+      return keyParams({ keys: readStringParam(params, "keys"), foreground });
+    case "input_scroll":
+      return scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
+  }
+}
+
 /**
  * One input verb, end to end: refuse what the computer does not offer, build
  * and validate the verb's own params, resolve the window, invoke, then read the
@@ -565,7 +609,12 @@ const NodesToolSchema = Type.Object({
   deviceId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number()),
   duration: Type.Optional(Type.String()),
-  durationMs: Type.Optional(Type.Number({ maximum: 300_000 })),
+  durationMs: Type.Optional(
+    Type.Number({
+      maximum: 300_000,
+      description: "camera_clip/screen_record: how long to record. input_drag: how long the pointer takes to travel.",
+    }),
+  ),
   includeAudio: Type.Optional(Type.Boolean()),
   // screen_record
   fps: Type.Optional(Type.Number()),
@@ -598,7 +647,30 @@ const NodesToolSchema = Type.Object({
   ),
   x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
   y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
-  button: optionalStringEnum(RIDER_CLICK_BUTTONS, { description: "input_click: defaults to left." }),
+  button: optionalStringEnum(RIDER_CLICK_BUTTONS, { description: "input_click and input_drag: defaults to left." }),
+  from: Type.Optional(
+    Type.Object(
+      { x: Type.Number(), y: Type.Number() },
+      { description: "input_drag: where the drag starts, in window pixels from its top-left." },
+    ),
+  ),
+  to: Type.Optional(
+    Type.Object(
+      { x: Type.Number(), y: Type.Number() },
+      { description: "input_drag: where it ends, in window pixels from its top-left." },
+    ),
+  ),
+  fromElement: Type.Optional(
+    Type.String({ description: "input_drag: start on this element instead, a token from ui_snapshot." }),
+  ),
+  toElement: Type.Optional(
+    Type.String({ description: "input_drag: end on this element instead, a token from ui_snapshot." }),
+  ),
+  dragPath: Type.Optional(
+    Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
+      description: "input_drag: points to travel through on the way, for a stroke that is not a straight line.",
+    }),
+  ),
   text: Type.Optional(Type.String({ description: "input_type: the text to type." })),
   keys: Type.Optional(Type.String({ description: 'input_key: "return", "ctrl+s"; modifiers first, one key last.' })),
   dx: Type.Optional(Type.Number({ description: "input_scroll: lines, positive right. One axis per call." })),
@@ -606,7 +678,7 @@ const NodesToolSchema = Type.Object({
   foreground: Type.Optional(
     Type.Boolean({
       description:
-        "input_*: take the real pointer and keyboard. Needs the user's Allow once in Easy Rider, or auto takeover.",
+        "input_click/type/key/scroll: take the real pointer and keyboard. Needs the user's Allow once in Easy Rider, or auto takeover. input_drag always takes it.",
     }),
   ),
   exists: Type.Optional(VERIFY_ELEMENT_SCHEMA),
@@ -683,6 +755,7 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
       "ui_snapshot lists a window's elements and input_click/input_type/input_key/input_scroll act on them by token (needs Control or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
+      "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
@@ -1205,37 +1278,18 @@ export function createNodesTool(options?: {
             return textResult(describeRiderVerify(verified, predicate), { ...verified, predicate });
           }
           case "input_click":
+          case "input_drag":
           case "input_type":
           case "input_key":
           case "input_scroll": {
             const command = INPUT_ACTION_COMMANDS[action];
             const computer = await riderComputer(command);
-            const foreground = params.foreground === true;
-            const element = readStringParam(params, "element");
-            const number = (key: string) => {
-              const raw = params[key];
-              return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
-            };
-            const verbParams =
-              action === "input_click"
-                ? clickParams({
-                    element,
-                    x: number("x"),
-                    y: number("y"),
-                    button: readStringParam(params, "button"),
-                    foreground,
-                  })
-                : action === "input_type"
-                  ? typeParams({ text: readStringParam(params, "text"), element, foreground })
-                  : action === "input_key"
-                    ? keyParams({ keys: readStringParam(params, "keys"), foreground })
-                    : scrollParams({ dx: number("dx"), dy: number("dy"), foreground });
             return await riderInputResult({
               gatewayOpts,
               computer,
               command,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
-              verbParams,
+              verbParams: inputVerbParams(action, params),
             });
           }
           case "fs_list":

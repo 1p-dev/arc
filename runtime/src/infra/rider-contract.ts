@@ -56,8 +56,11 @@ export type RiderMode = (typeof RIDER_MODES)[number];
 export const RIDER_VERBS_BY_MODE = {
   off: [],
   observe: ["screen.displays", "screen.capture", "windows.list"],
-  // The Control stage verbs shipped on 2026-09-06; input.drag is not offered until the driver confirms it.
-  control: ["ui.snapshot", "ui.verify", "input.click", "input.type", "input.key", "input.scroll"],
+  // `input.drag` is the one Control verb with no background route: a drawing, a
+  // slider and anything on a canvas are pointer movement, which the
+  // accessibility layer cannot describe and cannot deliver. It runs in the
+  // foreground or it does not run, and the companion asks its owner first.
+  control: ["ui.snapshot", "ui.verify", "input.click", "input.type", "input.key", "input.scroll", "input.drag"],
   // Files: admissible in Advanced access when a grant covers the path, and in
   // Full access, which inherits it the way every mode inherits the ones below.
   // The roots themselves live on the companion and it enforces them; the
