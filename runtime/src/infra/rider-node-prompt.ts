@@ -1,4 +1,12 @@
-import { readRiderModeFromCaps, riderModeLabel } from "./rider-mode.js";
+import {
+  readRiderFileGrantsFromCaps,
+  readRiderModeFromCaps,
+  readRiderToolsFromCaps,
+  riderFileGrantList,
+  riderModeLabel,
+  type RiderFileGrant,
+  type RiderTool,
+} from "./rider-mode.js";
 
 /**
  * The standing per-computer line the model reads before it plans anything.
@@ -18,10 +26,23 @@ import { readRiderModeFromCaps, riderModeLabel } from "./rider-mode.js";
  * The mode arrives as a `rider.mode:<mode>` capability because the connect
  * frame is closed to extra fields (see `rider-mode.ts`). The shell name, when
  * a companion reports one, arrives the same way as `rider.shell:<name>`; a
- * companion that reports none simply renders without it.
+ * companion that reports none simply renders without it. So do the ticked tools
+ * of an Advanced access connection (`rider.tool:<tool>`) and the folders it has
+ * been granted (`rider.files:<r|rw>:<name>`), which is what lets the line read
+ * `Advanced access: screen, act, files (Documents rw, Projects r)` without a
+ * round trip to the computer.
  */
 
 export const RIDER_SHELL_CAP_PREFIX = "rider.shell:";
+
+/**
+ * How many granted folders reach the line before the rest are counted.
+ *
+ * This is prompt prefix, paid for on every turn of every session that can see
+ * the computer, and somebody may grant a dozen folders. The count is the honest
+ * short form: the model learns there are more and asks the computer.
+ */
+const MAX_FILE_GRANTS_SHOWN = 8;
 
 /** The only shape this module needs from a live node; the gateway registry satisfies it. */
 export type RiderPromptNode = {
@@ -73,6 +94,38 @@ export function readRiderShellFromCaps(caps: readonly string[] | undefined): str
   return undefined;
 }
 
+/** `files (Documents rw, Projects r)`, or "" when no folder is granted. */
+export function describeRiderFileGrants(grants: readonly RiderFileGrant[]): string {
+  if (grants.length === 0) {
+    return "";
+  }
+  const shown = grants.slice(0, MAX_FILE_GRANTS_SHOWN);
+  const hidden = grants.length - shown.length;
+  return `files (${[riderFileGrantList(shown), ...(hidden > 0 ? [`and ${hidden} more`] : [])].join(", ")})`;
+}
+
+/**
+ * `Advanced access: screen, act, files (Documents rw, Projects r)`.
+ *
+ * The grants ride on the `files` entry rather than as a clause of their own,
+ * because in Advanced access they are what "files" means. They are shown only
+ * when the tool is ticked: the person's grants are kept while Run commands is
+ * on and the Files section is hidden, and listing folders a shell is not bound
+ * by would read as a limit that is not there.
+ *
+ * A companion that reports no ticks at all renders the bare label. Nothing
+ * ticked and nothing said are different answers, and only the computer's own
+ * refusal can tell them apart.
+ */
+export function describeAdvancedAccess(tools: readonly RiderTool[], grants: readonly RiderFileGrant[]): string {
+  const label = riderModeLabel("advanced");
+  if (tools.length === 0) {
+    return label;
+  }
+  const rendered = tools.map((tool) => (tool === "files" ? describeRiderFileGrants(grants) || "files" : tool));
+  return `${label}: ${rendered.join(", ")}`;
+}
+
 /**
  * The computer's name as the standing line renders it.
  *
@@ -90,15 +143,32 @@ export function riderComputerNameForNodeId(nodeId: string): string {
   return node ? riderComputerName(node) : nodeId;
 }
 
-/** `[Easy Rider on <computer>: <Mode>, <shell>]`, or "" when the node reports no mode. */
+/**
+ * `[Easy Rider on <computer>: <Mode>, <files>, <shell>]`, or "" when the node
+ * reports no mode.
+ *
+ * In Advanced access the granted folders belong inside the mode label, since
+ * they say what the ticked Files tool covers. In a preset mode they are a
+ * clause of their own after it: Observe's fixed read operations are the
+ * read-only special case of the same grants, and a computer that advertises
+ * none simply renders without the clause.
+ */
 export function buildRiderNodeFragment(node: RiderPromptNode): string {
   const mode = readRiderModeFromCaps(node.caps);
   if (!mode) {
     return "";
   }
   const computer = riderComputerName(node);
+  const grants = readRiderFileGrantsFromCaps(node.caps);
+  const clauses =
+    mode === "advanced"
+      ? [describeAdvancedAccess(readRiderToolsFromCaps(node.caps), grants)]
+      : [riderModeLabel(mode), describeRiderFileGrants(grants)];
   const shell = readRiderShellFromCaps(node.caps);
-  return `[Easy Rider on ${computer}: ${riderModeLabel(mode)}${shell ? `, ${shell}` : ""}]`;
+  if (shell) {
+    clauses.push(shell);
+  }
+  return `[Easy Rider on ${computer}: ${clauses.filter(Boolean).join(", ")}]`;
 }
 
 /**

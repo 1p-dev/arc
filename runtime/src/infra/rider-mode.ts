@@ -18,9 +18,19 @@
  * file is the reading of it.
  */
 
-import { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderMode } from "./rider-contract.js";
+import {
+  RIDER_FILE_ACCESS,
+  RIDER_FILES_CAP_PREFIX,
+  RIDER_MODE_CAP_PREFIX,
+  RIDER_MODES,
+  RIDER_TOOL_CAP_PREFIX,
+  RIDER_TOOLS,
+  type RiderFileAccess,
+  type RiderMode,
+  type RiderTool,
+} from "./rider-contract.js";
 
-export { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderMode };
+export { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderFileAccess, type RiderMode, type RiderTool };
 
 export const RIDER_FULL_ACCESS: RiderMode = "full-access";
 
@@ -28,6 +38,7 @@ const MODE_LABELS: Record<RiderMode, string> = {
   off: "Off",
   observe: "Observe",
   control: "Control",
+  advanced: "Advanced access",
   "full-access": "Full access",
 };
 
@@ -62,6 +73,76 @@ export function riderModeLabel(mode: RiderMode): string {
 /** The words the companion's own gate uses, so both refusals read the same. */
 export function riderModeRefusalMessage(computer: string, mode: RiderMode): string {
   return `Easy Rider on ${computer} is in ${riderModeLabel(mode)}; shell commands need Full access`;
+}
+
+/** One granted folder: the name the person gave it and what they granted on it. */
+export type RiderFileGrant = { name: string; access: RiderFileAccess };
+
+/** A folder name on one line, so a companion cannot break the line it sits in. */
+function grantName(value: string): string {
+  const collapsed = value.replace(/\s+/g, " ").trim();
+  return collapsed.length > 40 ? collapsed.slice(0, 40).trimEnd() : collapsed;
+}
+
+/**
+ * The folders a computer says it has granted, in the order its connection page
+ * lists them.
+ *
+ * Advertised order is kept rather than sorted: it is the person's own list, and
+ * it changes only when they change the grants, which changes every line reading
+ * it anyway. A malformed cap is dropped rather than guessed at, because a grant
+ * the gateway invented would have the model plan work on a folder nobody
+ * opened, and learn otherwise only from a refusal.
+ */
+export function readRiderFileGrantsFromCaps(caps: readonly string[] | undefined): RiderFileGrant[] {
+  if (!Array.isArray(caps)) {
+    return [];
+  }
+  const grants: RiderFileGrant[] = [];
+  const seen = new Set<string>();
+  for (const cap of caps) {
+    if (typeof cap !== "string" || !cap.startsWith(RIDER_FILES_CAP_PREFIX)) {
+      continue;
+    }
+    const rest = cap.slice(RIDER_FILES_CAP_PREFIX.length);
+    const split = rest.indexOf(":");
+    if (split < 0) {
+      continue;
+    }
+    const access = RIDER_FILE_ACCESS.find((candidate) => candidate === rest.slice(0, split).trim().toLowerCase());
+    const name = grantName(rest.slice(split + 1));
+    if (!access || !name || seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    grants.push({ name, access });
+  }
+  return grants;
+}
+
+/** `Documents rw, Projects r` -- the granted folders as one clause. */
+export function riderFileGrantList(grants: readonly RiderFileGrant[]): string {
+  return grants.map((grant) => `${grant.name} ${grant.access}`).join(", ");
+}
+
+/**
+ * The tools an Advanced access connection has ticked, in the contract's order.
+ *
+ * Contract order rather than the order the caps arrived, so a companion that
+ * rebuilds its capability list cannot rewrite every session's cached prompt
+ * prefix by sending the same ticks in a different sequence.
+ */
+export function readRiderToolsFromCaps(caps: readonly string[] | undefined): RiderTool[] {
+  if (!Array.isArray(caps)) {
+    return [];
+  }
+  const ticked = new Set<string>();
+  for (const cap of caps) {
+    if (typeof cap === "string" && cap.startsWith(RIDER_TOOL_CAP_PREFIX)) {
+      ticked.add(cap.slice(RIDER_TOOL_CAP_PREFIX.length).trim().toLowerCase());
+    }
+  }
+  return RIDER_TOOLS.filter((tool) => ticked.has(tool));
 }
 
 export function parseRiderMode(value: unknown): RiderMode | undefined {

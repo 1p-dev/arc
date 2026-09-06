@@ -1,0 +1,294 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const gatewayMocks = vi.hoisted(() => ({
+  callGatewayTool: vi.fn(),
+  readGatewayCallOptions: vi.fn(() => ({})),
+}));
+
+const nodeUtilsMocks = vi.hoisted(() => ({
+  resolveNodeId: vi.fn(async () => "pc-1"),
+  resolveNode: vi.fn(
+    async (): Promise<{ nodeId: string; commands?: string[]; caps?: string[] }> => ({
+      nodeId: "pc-1",
+      commands: [],
+    }),
+  ),
+  listNodes: vi.fn(async () => [] as Array<{ nodeId: string; commands?: string[] }>),
+  resolveNodeIdFromList: vi.fn(() => "pc-1"),
+}));
+
+vi.mock("./gateway.js", () => ({
+  callGatewayTool: gatewayMocks.callGatewayTool,
+  readGatewayCallOptions: gatewayMocks.readGatewayCallOptions,
+}));
+
+vi.mock("./nodes-utils.js", () => ({
+  resolveNodeId: nodeUtilsMocks.resolveNodeId,
+  resolveNode: nodeUtilsMocks.resolveNode,
+  listNodes: nodeUtilsMocks.listNodes,
+  resolveNodeIdFromList: nodeUtilsMocks.resolveNodeIdFromList,
+}));
+
+// Nothing in `nodes-files.ts` is doubled: the parsing, the table, the refusal
+// sentences and the file a large read lands in are the real ones, so this suite
+// proves the wiring against the same code the agent runs.
+const { createNodesTool } = await import("./nodes-tool.js");
+const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
+
+const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
+
+function riderPc(caps: string[] = ["rider.mode:advanced", "rider.tool:files", "rider.files:rw:Documents"]) {
+  return {
+    nodeId: "pc-1",
+    displayName: "host.example.com",
+    connected: true,
+    commands: FILES_COMMANDS,
+    caps,
+  };
+}
+
+/** Answer each verb from one map, so a test says only what it cares about. */
+function answerWith(payloads: Record<string, unknown>) {
+  gatewayMocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+    const command = (args as { command?: string } | undefined)?.command ?? "";
+    if (!(command in payloads)) {
+      throw new Error(`unexpected command ${command}`);
+    }
+    return { payload: payloads[command] };
+  });
+}
+
+function invokedWith(command: string): Record<string, unknown> | undefined {
+  const call = gatewayMocks.callGatewayTool.mock.calls.find(
+    (args) => (args[2] as { command?: string } | undefined)?.command === command,
+  );
+  return call?.[2] as Record<string, unknown> | undefined;
+}
+
+describe("createNodesTool Easy Rider file actions", () => {
+  beforeEach(() => {
+    gatewayMocks.callGatewayTool.mockReset();
+    gatewayMocks.readGatewayCallOptions.mockReset();
+    gatewayMocks.readGatewayCallOptions.mockReturnValue({});
+    nodeUtilsMocks.listNodes.mockReset();
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
+    nodeUtilsMocks.resolveNode.mockReset();
+    nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "pc-1", commands: FILES_COMMANDS });
+  });
+
+  it("lists a folder as a table, folders first", async () => {
+    answerWith({
+      "fs.list": {
+        root: "Documents",
+        path: "<home>/Documents",
+        entries: [
+          { name: "march.pdf", kind: "file", size: 48_213 },
+          { name: "invoices", kind: "dir" },
+        ],
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "fs_list",
+      path: "<home>/Documents",
+      depth: 2,
+      includeHidden: true,
+    });
+
+    expect(invokedWith("fs.list")).toMatchObject({
+      nodeId: "pc-1",
+      params: { path: "<home>/Documents", depth: 2, includeHidden: true },
+    });
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: [
+          "<home>/Documents (in Documents): 2 entries.",
+          "",
+          "name       kind  size",
+          "invoices   dir",
+          "march.pdf  file  48,213",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  it("stats one path and reads a short file straight into the result", async () => {
+    answerWith({
+      "fs.stat": { path: "<home>/Documents/notes.txt", kind: "file", size: 5, readOnly: true },
+      "fs.read": { path: "<home>/Documents/notes.txt", encoding: "utf8", content: "hello", size: 5 },
+    });
+    const tool = createNodesTool();
+
+    const stat = await tool.execute("call-1", { action: "fs_stat", path: "<home>/Documents/notes.txt" });
+    expect(stat?.content).toEqual([
+      { type: "text", text: "<home>/Documents/notes.txt: file, 5 bytes, read-only." },
+    ]);
+
+    const read = await tool.execute("call-2", {
+      action: "fs_read",
+      path: "<home>/Documents/notes.txt",
+      offset: 0,
+      maxBytes: 4096,
+    });
+    expect(invokedWith("fs.read")).toMatchObject({
+      params: { path: "<home>/Documents/notes.txt", offset: 0, maxBytes: 4096 },
+    });
+    expect(read?.content).toEqual([{ type: "text", text: "hello" }]);
+    expect(read?.details).toMatchObject({ encoding: "utf8", bytes: 5 });
+  });
+
+  it("writes a file and says how many bytes landed", async () => {
+    answerWith({ "fs.write": { path: "<home>/Documents/notes.txt", bytesWritten: 11 } });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "fs_write",
+      path: "<home>/Documents/notes.txt",
+      content: "hello world",
+      append: true,
+      createDirs: true,
+    });
+
+    expect(invokedWith("fs.write")).toMatchObject({
+      params: {
+        path: "<home>/Documents/notes.txt",
+        content: "hello world",
+        encoding: "utf8",
+        append: true,
+        createDirs: true,
+      },
+    });
+    expect(result?.content).toEqual([{ type: "text", text: "Appended 11 bytes to <home>/Documents/notes.txt." }]);
+  });
+
+  it("puts a long text file on disk and keeps a readable head in the transcript", async () => {
+    const content = "x".repeat(FS_READ_INLINE_CHARS + 500);
+    answerWith({
+      "fs.read": {
+        path: "<home>/Documents/big.csv",
+        encoding: "utf8",
+        content,
+        size: 4_000_000,
+        truncated: true,
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/big.csv" });
+
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[0]).toBe("Read 20,500 of 4,000,000 bytes of text from <home>/Documents/big.csv.");
+    expect(texts[1]).toHaveLength(FS_READ_INLINE_CHARS);
+    expect(texts[2]).toContain("file truncated: showing first 20,000 of 20,500 chars");
+    expect(texts[2]).toContain("so read on with offset=20500");
+    const media = texts[3] ?? "";
+    expect(media.startsWith("MEDIA:")).toBe(true);
+    const filePath = media.slice("MEDIA:".length);
+    expect(readFileSync(filePath, "utf8")).toHaveLength(content.length);
+    expect(result?.details).toMatchObject({ localPath: filePath, media: { mediaUrls: [filePath] } });
+  });
+
+  it("never puts binary content in the transcript", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d]).toString("base64");
+    answerWith({ "fs.read": { path: "<home>/Documents/logo.png", encoding: "base64", content: png, size: 5 } });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/logo.png" });
+
+    const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
+    expect(texts[0]).toBe("Read 5 bytes of binary from <home>/Documents/logo.png.");
+    expect(texts).toHaveLength(2);
+    expect(texts.some((text) => text.includes(png))).toBe(false);
+    const filePath = (texts[1] ?? "").slice("MEDIA:".length);
+    expect(filePath.endsWith(".png")).toBe(true);
+    expect([...readFileSync(filePath)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d]);
+  });
+
+  it("names the granted folders when a path falls outside them", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([
+      riderPc(["rider.mode:advanced", "rider.tool:files", "rider.files:rw:Documents", "rider.files:r:Projects"]),
+    ]);
+    answerWith({ "fs.list": { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } } });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
+      "that path is outside the folders the user granted (Documents rw, Projects r); ask the user to add it on the connection page",
+    );
+  });
+
+  it("asks for the grant to change rather than for a shell, on a read-only root", async () => {
+    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_FS_READ_ONLY", root: "Projects" } } });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "fs_write", path: "<home>/Projects/a.txt", content: "hi" }),
+    ).rejects.toThrow("Projects is read-only; ask the user to change the grant");
+  });
+
+  it("asks for Files to be ticked when the computer is already in Advanced access", async () => {
+    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
+      "the user's Easy Rider is in Advanced access with Files not ticked; ask the user to tick Files on the connection page, do not retry",
+    );
+  });
+
+  it("asks for the mode to be raised from a preset that has no files", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:control"])]);
+    answerWith({ "fs.read": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
+      "the user's Easy Rider is in Control; this needs Advanced access or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("reads a files refusal out of a thrown gateway error too", async () => {
+    gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_FS_TOO_LARGE"));
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/big.csv" })).rejects.toThrow(
+      "read a smaller range with offset/maxBytes",
+    );
+  });
+
+  it("says so when the computer is too old to serve files, and never invokes it", async () => {
+    nodeUtilsMocks.resolveNode.mockResolvedValueOnce({ nodeId: "pc-1", commands: ["screen.capture", "windows.list"] });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "fs_list", node: "pc-1", path: "<home>/Documents" });
+
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: "this computer does not offer reading and writing files; it may be an older Easy Rider or a headless node",
+      },
+    ]);
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses a relative path before it costs a call on somebody's computer", async () => {
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_read", path: "Documents/march.pdf" })).rejects.toThrow(
+      /relative and the computer has no working directory/,
+    );
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses to guess which computer to write to", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([
+      riderPc(),
+      { ...riderPc(), nodeId: "mac-1", displayName: "Ada's Mac" },
+    ]);
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "fs_write", path: "<home>/Documents/a.txt", content: "hi" }),
+    ).rejects.toThrow(/2 computers can run fs\.write \(host.example.com, Ada's Mac\); pass node/);
+  });
+});

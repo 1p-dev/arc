@@ -13,8 +13,13 @@ import {
   RIDER_DEFAULT_NODE_HOST_POLICY,
   RIDER_DESKTOP_PLATFORM_WIRE_NAMES,
   RIDER_DESKTOP_PLATFORMS,
+  RIDER_FILE_ACCESS,
+  RIDER_FILES_CAP_PREFIX,
   RIDER_GATEWAY_METHODS,
   RIDER_MODE_CAP_PREFIX,
+  RIDER_MODES,
+  RIDER_TOOL_CAP_PREFIX,
+  RIDER_TOOLS,
   RIDER_VAULT_SUBSTITUTE_CAP,
   RIDER_VERB_MODE_WIRE,
   RIDER_VERBS,
@@ -100,6 +105,7 @@ describe("the Easy Rider contract", () => {
       ...RIDER_VERBS_BY_MODE.off,
       ...RIDER_VERBS_BY_MODE.observe,
       ...RIDER_VERBS_BY_MODE.control,
+      ...RIDER_VERBS_BY_MODE.advanced,
       ...RIDER_VERBS_BY_MODE.fullAccess,
     ];
     expect(new Set(grouped).size, "a verb belongs to one mode, not two").toBe(grouped.length);
@@ -107,6 +113,30 @@ describe("the Easy Rider contract", () => {
     // Off admits nothing, on the companion and here.
     expect(RIDER_VERBS_BY_MODE.off).toEqual([]);
     expect(Object.keys(RIDER_VERB_MODE_WIRE).toSorted()).toEqual(Object.keys(RIDER_VERBS_BY_MODE).toSorted());
+  });
+
+  it("carries the Files verbs as their own mode, which Full access inherits", () => {
+    // The wire contract of `planning/easy-rider/PLAN.md` section 6. Advanced
+    // access is the checklist mode, so its verbs are a list of their own rather
+    // than folded into Control: a connection can have Files ticked and Act not.
+    expect([...RIDER_VERBS_BY_MODE.advanced]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
+    for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+      expect(RIDER_VERBS, `${verb} is served by every companion, whatever mode it is in`).toContain(verb);
+    }
+    expect(RIDER_MODES, "the checklist mode has a wire spelling of its own").toContain("advanced");
+    expect(RIDER_MODES.indexOf("advanced"), "Advanced access sits between Control and Full access").toBe(
+      RIDER_MODES.indexOf("full-access") - 1,
+    );
+    expect(RIDER_VERB_MODE_WIRE.advanced).toBe("advanced");
+  });
+
+  it("names the capabilities a companion reports its ticks and its grants in", () => {
+    // These ride in `caps` for the same reason the mode does: the connect frame
+    // is closed to extra fields, so a field named for them cannot exist.
+    expect(RIDER_FILES_CAP_PREFIX).toBe("rider.files:");
+    expect(RIDER_TOOL_CAP_PREFIX).toBe("rider.tool:");
+    expect([...RIDER_TOOLS]).toEqual(["screen", "act", "shell", "files"]);
+    expect([...RIDER_FILE_ACCESS]).toEqual(["r", "rw"]);
   });
 
   it("is the source the node command constants read from", () => {
@@ -149,6 +179,23 @@ describe(GATE_CONNECT, () => {
       validateConnectParams(connectParamsFromRiderCore({ riderMode: "full-access" })),
       `${GATE_CONNECT}: the frame is closed, so the mode must travel in caps`,
     ).toBe(false);
+  });
+
+  it("accepts an Advanced access frame with its ticks and its folder grants", () => {
+    const ok = validateConnectParams(
+      connectParamsFromRiderCore({
+        caps: [
+          `${RIDER_MODE_CAP_PREFIX}advanced`,
+          `${RIDER_TOOL_CAP_PREFIX}screen`,
+          `${RIDER_TOOL_CAP_PREFIX}act`,
+          `${RIDER_TOOL_CAP_PREFIX}files`,
+          `${RIDER_FILES_CAP_PREFIX}rw:Documents`,
+          `${RIDER_FILES_CAP_PREFIX}r:Projects`,
+        ],
+      }),
+    );
+    expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: the checklist frame must validate`).toEqual([]);
+    expect(ok, `${GATE_CONNECT}: the checklist frame must validate`).toBe(true);
   });
 });
 
@@ -242,6 +289,27 @@ describe(GATE_COMMANDS, () => {
     }
     const phone = resolveNodeCommandAllowlist(EMPTY_CONFIG, { platform: "ios 26.0", deviceFamily: "iPhone" });
     expect(phone.has("screen.record"), `${GATE_COMMANDS}: phones still need the opt-in`).toBe(false);
+  });
+
+  it("allowlists the Files verbs on every desktop and on no phone", () => {
+    // The same loops above already cover these, because `RIDER_VERBS` carries
+    // them; this one names them, so the day a Files verb is dropped from the
+    // contract the failure says `fs.read on windows` rather than a count.
+    for (const node of DESKTOP_NODES) {
+      const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
+      for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+        expect(allowlist.has(verb), `${GATE_COMMANDS}: ${verb} on ${node.id} (${node.platform})`).toBe(true);
+      }
+    }
+    for (const node of NOT_DESKTOP) {
+      const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, {
+        platform: node.platform,
+        deviceFamily: node.deviceFamily,
+      });
+      for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+        expect(allowlist.has(verb), `${GATE_COMMANDS}: ${verb} must not reach ${node.id}`).toBe(false);
+      }
+    }
   });
 
   it("lets an operator deny a Rider verb outright", () => {

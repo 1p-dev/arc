@@ -1,0 +1,363 @@
+// The Easy Rider Files verbs as the `nodes` tool reads them (the wire contract
+// in planning/easy-rider/PLAN.md section 6). The rules this file holds: a
+// payload is read tolerantly in one direction only, a cut listing or read says
+// so, and every refusal names a next move that is not a retry.
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  buildFsReadTruncationMarker,
+  describeFsListing,
+  describeFsReadFile,
+  describeFsStat,
+  describeFsWrite,
+  FS_LIST_COMMAND,
+  FS_READ_COMMAND,
+  FS_STAT_COMMAND,
+  FS_WRITE_COMMAND,
+  fsListParams,
+  fsPath,
+  fsReadBytes,
+  fsReadParams,
+  fsReadTempPath,
+  fsWriteParams,
+  parseFsListPayload,
+  parseFsReadPayload,
+  parseFsStatPayload,
+  parseFsWritePayload,
+  RIDER_FILES_MODE_NEEDED,
+  riderFilesFailureText,
+  riderFilesMessageFailure,
+  riderFilesPayloadFailure,
+  writeFsReadPayloadToFile,
+} from "./nodes-files.js";
+
+const TMP = mkdtempSync(path.join(tmpdir(), "rider-files-"));
+
+afterAll(() => {
+  rmSync(TMP, { recursive: true, force: true });
+});
+
+const LISTING = {
+  root: "Documents",
+  path: "<home>/Documents",
+  entries: [
+    { name: "march.pdf", kind: "file", size: 48_213, modifiedAtMs: 1_757_000_000_000 },
+    { name: "invoices", kind: "dir" },
+    { name: "april.pdf", kind: "file", size: 51_902 },
+  ],
+};
+
+describe("the verbs", () => {
+  it("takes its names from the contract and needs Advanced access", () => {
+    expect([FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND, FS_WRITE_COMMAND]).toEqual([
+      "fs.list",
+      "fs.stat",
+      "fs.read",
+      "fs.write",
+    ]);
+    for (const command of [FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND, FS_WRITE_COMMAND]) {
+      expect(RIDER_FILES_MODE_NEEDED[command]).toBe("Advanced access");
+    }
+  });
+});
+
+describe("parseFsListPayload", () => {
+  it("reads the entries and keeps what the computer did not send absent", () => {
+    const listing = parseFsListPayload(LISTING);
+    expect(listing.root).toBe("Documents");
+    expect(listing.entries).toHaveLength(3);
+    expect(listing.entries[1]).toEqual({ name: "invoices", kind: "dir" });
+    expect(listing.truncated).toBeUndefined();
+  });
+
+  it("drops a row whose kind it cannot place rather than calling it a file", () => {
+    // Reading a socket or a device node as a file is how a read hangs on
+    // somebody's computer, so an unknown kind is dropped, not defaulted.
+    const listing = parseFsListPayload({
+      path: "/tmp",
+      entries: [{ name: "printer", kind: "device" }, { name: "notes.txt", kind: "file" }, { kind: "file" }],
+    });
+    expect(listing.entries).toEqual([{ name: "notes.txt", kind: "file" }]);
+  });
+
+  it("refuses a payload with no path or no entries", () => {
+    expect(() => parseFsListPayload({ entries: [] })).toThrow("invalid fs.list payload");
+    expect(() => parseFsListPayload({ path: "/tmp" })).toThrow("invalid fs.list payload");
+  });
+});
+
+describe("describeFsListing", () => {
+  it("puts folders first, then names in order, with the sizes it was given", () => {
+    expect(describeFsListing(parseFsListPayload(LISTING))).toBe(
+      [
+        "<home>/Documents (in Documents): 3 entries.",
+        "",
+        "name       kind  size",
+        "invoices   dir",
+        "april.pdf  file  51,902",
+        "march.pdf  file  48,213",
+      ].join("\n"),
+    );
+  });
+
+  it("says when the computer stopped early, so a missing file is not read as absent", () => {
+    const text = describeFsListing(parseFsListPayload({ ...LISTING, truncated: true }));
+    expect(text.split("\n")[0]).toBe(
+      "<home>/Documents (in Documents): 3 entries, and the computer stopped there; list a subfolder to see the rest.",
+    );
+  });
+
+  it("answers an empty folder in one line, and counts one entry in the singular", () => {
+    expect(describeFsListing({ path: "/tmp/empty", entries: [] })).toBe("/tmp/empty: 0 entries.");
+    expect(describeFsListing({ path: "/tmp/one", entries: [{ name: "a", kind: "file" }] }).split("\n")[0]).toBe(
+      "/tmp/one: 1 entry.",
+    );
+  });
+});
+
+describe("describeFsStat", () => {
+  it("says what it is, how big, when it changed and whether it can be written", () => {
+    expect(
+      describeFsStat(
+        parseFsStatPayload({
+          path: "<home>/Documents/march.pdf",
+          kind: "file",
+          size: 48_213,
+          modifiedAtMs: 1_757_000_000_000,
+          readOnly: false,
+        }),
+      ),
+    ).toBe("<home>/Documents/march.pdf: file, 48,213 bytes, modified 2025-09-04T15:33:20.000Z, writable.");
+  });
+
+  it("states an absence rather than substituting a default", () => {
+    expect(describeFsStat(parseFsStatPayload({ path: "/tmp/x", kind: "dir" }))).toBe("/tmp/x: dir.");
+    expect(() => parseFsStatPayload({ path: "/tmp/x" })).toThrow("invalid fs.stat payload");
+  });
+});
+
+describe("describeFsWrite", () => {
+  it("says whether it replaced the file or added to it", () => {
+    const written = parseFsWritePayload({ path: "<home>/Documents/notes.txt", bytesWritten: 1204 });
+    expect(describeFsWrite(written)).toBe("Wrote 1,204 bytes to <home>/Documents/notes.txt.");
+    expect(describeFsWrite(written, true)).toBe("Appended 1,204 bytes to <home>/Documents/notes.txt.");
+    expect(() => parseFsWritePayload({ path: "/tmp/x" })).toThrow("invalid fs.write payload");
+  });
+});
+
+describe("parseFsReadPayload", () => {
+  it("takes only the two encodings the contract has", () => {
+    expect(parseFsReadPayload({ path: "/tmp/a", encoding: "utf8", content: "hi", size: 2 })).toEqual({
+      path: "/tmp/a",
+      encoding: "utf8",
+      content: "hi",
+      size: 2,
+    });
+    expect(() => parseFsReadPayload({ path: "/tmp/a", encoding: "latin1", content: "hi" })).toThrow(
+      "invalid fs.read payload",
+    );
+  });
+
+  it("reads an empty file as empty rather than as a failure", () => {
+    expect(parseFsReadPayload({ path: "/tmp/a", encoding: "utf8", content: "" }).content).toBe("");
+  });
+});
+
+describe("buildFsReadTruncationMarker", () => {
+  it("names both losses separately, because the remedies differ", () => {
+    expect(
+      buildFsReadTruncationMarker({
+        shown: 20_000,
+        received: 812_340,
+        receivedBytes: 812_340,
+        size: 4_000_000,
+        companionCapped: true,
+        filePath: "/tmp/easy-fs-read-1.txt",
+      }),
+    ).toBe(
+      "[file truncated: showing first 20,000 of 812,340 chars; " +
+        "the whole of what the computer sent is at /tmp/easy-fs-read-1.txt; " +
+        "the computer capped the read at 812,340 of 4,000,000 bytes, so read on with offset=812340]",
+    );
+  });
+
+  it("says only what happened when the computer sent the whole of it", () => {
+    expect(
+      buildFsReadTruncationMarker({
+        shown: 20_000,
+        received: 40_000,
+        receivedBytes: 40_000,
+        companionCapped: false,
+        filePath: "/tmp/easy-fs-read-2.txt",
+      }),
+    ).toBe(
+      "[file truncated: showing first 20,000 of 40,000 chars; the whole of what the computer sent is at /tmp/easy-fs-read-2.txt]",
+    );
+  });
+});
+
+describe("the file a read lands in", () => {
+  it("keeps the source extension, and refuses to build a name out of anything else", () => {
+    expect(
+      path.basename(
+        fsReadTempPath({ sourcePath: "<home>\\march.PDF", encoding: "base64", tmpDir: TMP, id: "a" }),
+      ),
+    ).toMatch(/-fs-read-a\.pdf$/);
+    expect(path.basename(fsReadTempPath({ sourcePath: "/etc/hosts", encoding: "utf8", tmpDir: TMP, id: "b" }))).toMatch(
+      /-fs-read-b\.txt$/,
+    );
+    expect(
+      path.basename(fsReadTempPath({ sourcePath: "/tmp/backup.2026-09-06", encoding: "base64", tmpDir: TMP, id: "c" })),
+    ).toMatch(/-fs-read-c\.bin$/);
+  });
+
+  it("writes the bytes the computer sent, whichever encoding they arrived in", async () => {
+    const text = fsReadTempPath({ sourcePath: "/tmp/notes.txt", encoding: "utf8", tmpDir: TMP, id: "d" });
+    const written = await writeFsReadPayloadToFile(text, {
+      path: "/tmp/notes.txt",
+      encoding: "utf8",
+      content: "hello",
+    });
+    expect(written.bytes).toBe(5);
+    expect(readFileSync(text, "utf8")).toBe("hello");
+
+    const binary = fsReadTempPath({ sourcePath: "/tmp/a.png", encoding: "base64", tmpDir: TMP, id: "e" });
+    const png = await writeFsReadPayloadToFile(binary, {
+      path: "/tmp/a.png",
+      encoding: "base64",
+      content: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64"),
+    });
+    expect(png.bytes).toBe(4);
+    expect([...readFileSync(binary)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  it("counts the bytes of a read, not its characters", () => {
+    expect(fsReadBytes({ path: "/tmp/a", encoding: "utf8", content: "é" }).length).toBe(2);
+  });
+
+  it("says how much of the file the one it wrote holds", () => {
+    expect(
+      describeFsReadFile({ path: "/tmp/big.csv", encoding: "utf8", content: "x", size: 4_000_000 }, 1_000_000),
+    ).toBe("Read 1,000,000 of 4,000,000 bytes of text from /tmp/big.csv.");
+    expect(describeFsReadFile({ path: "/tmp/a.png", encoding: "base64", content: "x" }, 900)).toBe(
+      "Read 900 bytes of binary from /tmp/a.png.",
+    );
+  });
+});
+
+describe("the params that go out", () => {
+  it("needs a path the computer can resolve, since it has no working directory", () => {
+    expect(fsPath("<home>/Documents", "fs_list")).toBe("<home>/Documents");
+    expect(fsPath("~/Documents", "fs_list")).toBe("~/Documents");
+    expect(fsPath("<home>", "fs_list")).toBe("<home>");
+    expect(() => fsPath("Documents/march.pdf", "fs_read")).toThrow(
+      /relative and the computer has no working directory/,
+    );
+    expect(() => fsPath("  ", "fs_stat")).toThrow("fs_stat needs path");
+  });
+
+  it("sends only what the caller asked for", () => {
+    expect(fsListParams({ path: "/tmp" })).toEqual({ path: "/tmp" });
+    expect(fsListParams({ path: "/tmp", depth: 2, includeHidden: true })).toEqual({
+      path: "/tmp",
+      depth: 2,
+      includeHidden: true,
+    });
+    expect(fsReadParams({ path: "/tmp/a", offset: 0 })).toEqual({ path: "/tmp/a", offset: 0 });
+  });
+
+  it("refuses a range that cannot mean anything", () => {
+    expect(() => fsReadParams({ path: "/tmp/a", offset: -1 })).toThrow("cannot be negative");
+    expect(() => fsReadParams({ path: "/tmp/a", maxBytes: 0 })).toThrow("greater than zero");
+  });
+
+  it("always names the encoding it is writing, and refuses a write with no content", () => {
+    expect(fsWriteParams({ path: "/tmp/a", content: "hi", append: true })).toEqual({
+      path: "/tmp/a",
+      content: "hi",
+      encoding: "utf8",
+      append: true,
+    });
+    expect(fsWriteParams({ path: "/tmp/a", content: "" })).toMatchObject({ content: "", encoding: "utf8" });
+    expect(() => fsWriteParams({ path: "/tmp/a" })).toThrow("fs_write needs content");
+  });
+});
+
+describe("riderFilesFailureText", () => {
+  it("names the folders the user actually granted when a path falls outside them", () => {
+    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS", roots: "Documents rw, Projects r" })).toBe(
+      "that path is outside the folders the user granted (Documents rw, Projects r); ask the user to add it on the connection page",
+    );
+    // No caps to read: the computer's own words are better than nothing.
+    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS", message: "Documents, Projects" })).toContain(
+      "(Documents, Projects)",
+    );
+    expect(riderFilesFailureText({ code: "RIDER_FS_OUTSIDE_ROOTS" })).toContain("(none advertised)");
+  });
+
+  it("names the read-only root, and asks for the grant rather than the mode", () => {
+    expect(riderFilesFailureText({ code: "RIDER_FS_READ_ONLY", root: "Projects" })).toBe(
+      "Projects is read-only; ask the user to change the grant",
+    );
+    expect(riderFilesFailureText({ code: "RIDER_FS_READ_ONLY", message: "Projects" })).toBe(
+      "that folder is read-only (Projects); ask the user to change the grant",
+    );
+  });
+
+  it("sends a missing path to a listing and an oversized read to a smaller range", () => {
+    expect(riderFilesFailureText({ code: "RIDER_FS_NOT_FOUND", message: "no such file" })).toBe(
+      "there is nothing at that path (no such file); list the folder it should be in and read the name from what comes back",
+    );
+    expect(riderFilesFailureText({ code: "RIDER_FS_TOO_LARGE" })).toBe(
+      "that read is more than the computer will send in one call; read a smaller range with offset/maxBytes",
+    );
+  });
+
+  it("asks for the mode to be raised, unless it is already the mode with the tick", () => {
+    expect(riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Control", needs: "Advanced access" })).toBe(
+      "the user's Easy Rider is in Control; this needs Advanced access or higher; ask the user to raise it, do not retry",
+    );
+    // Already in Advanced access: raising the mode is not the control that
+    // fixes this, and sending somebody to it is a loop.
+    expect(
+      riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Advanced access", needs: "Advanced access" }),
+    ).toBe(
+      "the user's Easy Rider is in Advanced access with Files not ticked; ask the user to tick Files on the connection page, do not retry",
+    );
+  });
+
+  it("says nothing about an error that is not a Rider refusal", () => {
+    expect(riderFilesFailureText({ code: "ENOENT" })).toBeNull();
+    expect(riderFilesFailureText({})).toBeNull();
+  });
+});
+
+describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
+  it("reads the same refusal out of a payload and out of a thrown error", () => {
+    const fromPayload = riderFilesPayloadFailure(
+      { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } },
+      "Advanced access",
+      "Advanced access",
+      "Documents rw",
+    );
+    expect(fromPayload).toContain("(Documents rw)");
+    expect(riderFilesMessageFailure("node.invoke failed: RIDER_FS_TOO_LARGE")).toContain(
+      "read a smaller range with offset/maxBytes",
+    );
+  });
+
+  it("takes the root out of the error document when the computer named one", () => {
+    expect(riderFilesPayloadFailure({ ok: false, error: { code: "RIDER_FS_READ_ONLY", root: "Projects" } })).toBe(
+      "Projects is read-only; ask the user to change the grant",
+    );
+  });
+
+  it("stays quiet on a result that worked", () => {
+    expect(riderFilesPayloadFailure({ ok: true, error: { code: "RIDER_FS_NOT_FOUND" } })).toBeNull();
+    expect(riderFilesPayloadFailure({ path: "/tmp/a" })).toBeNull();
+    expect(riderFilesMessageFailure("connection closed")).toBeNull();
+  });
+});

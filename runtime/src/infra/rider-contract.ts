@@ -30,8 +30,15 @@
  * agreement.
  */
 
-/** The access modes, in the order the companion's tray lists them. */
-export const RIDER_MODES = ["off", "observe", "control", "full-access"] as const;
+/**
+ * The access modes, in the order the companion's connection page lists them.
+ *
+ * `advanced` is the per-connection checklist (see `planning/easy-rider/PLAN.md`
+ * section 6): the person ticks the tools rather than taking a preset, so it sits
+ * between Control and Full access and is the only mode whose set of tools is not
+ * fixed by its name. Which ones are ticked rides in the `rider.tool:` caps.
+ */
+export const RIDER_MODES = ["off", "observe", "control", "advanced", "full-access"] as const;
 export type RiderMode = (typeof RIDER_MODES)[number];
 
 /**
@@ -51,6 +58,11 @@ export const RIDER_VERBS_BY_MODE = {
   observe: ["screen.displays", "screen.capture", "windows.list"],
   // The Control stage verbs shipped on 2026-09-06; input.drag is not offered until the driver confirms it.
   control: ["ui.snapshot", "ui.verify", "input.click", "input.type", "input.key", "input.scroll"],
+  // Files: admissible in Advanced access when a grant covers the path, and in
+  // Full access, which inherits it the way every mode inherits the ones below.
+  // The roots themselves live on the companion and it enforces them; the
+  // gateway only ever learns which folders were granted, from the caps below.
+  advanced: ["fs.list", "fs.stat", "fs.read", "fs.write"],
   fullAccess: ["shell.run", "shell.close"],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -61,6 +73,7 @@ export const RIDER_VERB_MODE_WIRE = {
   off: "off",
   observe: "observe",
   control: "control",
+  advanced: "advanced",
   fullAccess: "full-access",
 } as const satisfies Record<RiderVerbModeKey, RiderMode>;
 
@@ -71,6 +84,7 @@ export const RIDER_VERB_MODE_WIRE = {
 export const RIDER_VERBS = [
   ...RIDER_VERBS_BY_MODE.observe,
   ...RIDER_VERBS_BY_MODE.control,
+  ...RIDER_VERBS_BY_MODE.advanced,
   ...RIDER_VERBS_BY_MODE.fullAccess,
 ] as const;
 
@@ -82,6 +96,36 @@ export const RIDER_VAULT_SUBSTITUTE_CAP = "vault.substitute";
  * and there is no node metadata method: `rider.mode:full-access`.
  */
 export const RIDER_MODE_CAP_PREFIX = "rider.mode:";
+
+/**
+ * The tools an Advanced access connection can have ticked, in the order the
+ * checklist and the standing line render them.
+ *
+ * A preset mode says what it admits by its name; Advanced access does not, so
+ * the companion reports the ticked set as `rider.tool:screen`,
+ * `rider.tool:act`, `rider.tool:shell` and `rider.tool:files`. Without them the
+ * agent would read `Advanced access` and know nothing about what it may do,
+ * which is exactly the guessing the standing line exists to stop.
+ */
+export const RIDER_TOOLS = ["screen", "act", "shell", "files"] as const;
+export type RiderTool = (typeof RIDER_TOOLS)[number];
+export const RIDER_TOOL_CAP_PREFIX = "rider.tool:";
+
+/**
+ * A granted folder, as `rider.files:<r|rw>:<folder name>`.
+ *
+ * The companion advertises its grants so the standing line can read
+ * `files (Documents rw, Projects r)` without a round trip. The name is the
+ * folder's display name, never its path: the path is the person's own directory
+ * layout and belongs on their computer, and the gateway has no use for it.
+ *
+ * These caps are informational, like the mode. The companion resolves every
+ * path to its real location and checks it against the roots itself, and its
+ * refusal is the authoritative answer when the caps and reality disagree.
+ */
+export const RIDER_FILES_CAP_PREFIX = "rider.files:";
+export const RIDER_FILE_ACCESS = ["r", "rw"] as const;
+export type RiderFileAccess = (typeof RIDER_FILE_ACCESS)[number];
 
 /** What a companion declares itself to be. It cannot ask to be anything else. */
 export const RIDER_CLIENT = {

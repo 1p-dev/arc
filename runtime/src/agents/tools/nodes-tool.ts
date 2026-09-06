@@ -14,7 +14,12 @@ import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
-import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
+import {
+  readRiderFileGrantsFromCaps,
+  readRiderModeFromCaps,
+  riderFileGrantList,
+  riderModeLabel,
+} from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -55,6 +60,33 @@ import {
   verifyPredicate,
   windowParam,
 } from "./nodes-control.js";
+import {
+  describeFsListing,
+  describeFsReadFile,
+  describeFsStat,
+  describeFsWrite,
+  FS_LIST_COMMAND,
+  FS_READ_COMMAND,
+  FS_STAT_COMMAND,
+  FS_WRITE_COMMAND,
+  FS_READ_INLINE_CHARS,
+  buildFsReadTruncationMarker,
+  fsListParams,
+  fsPath,
+  fsReadBytes,
+  fsReadParams,
+  fsReadTempPath,
+  fsWriteParams,
+  parseFsListPayload,
+  parseFsReadPayload,
+  parseFsStatPayload,
+  parseFsWritePayload,
+  RIDER_FILES_CAPABILITY_LABEL,
+  RIDER_FILES_MODE_NEEDED,
+  riderFilesMessageFailure,
+  riderFilesPayloadFailure,
+  writeFsReadPayloadToFile,
+} from "./nodes-files.js";
 import {
   compactDisplays,
   compactWindows,
@@ -100,6 +132,10 @@ const NODES_TOOL_ACTIONS = [
   "input_type",
   "input_key",
   "input_scroll",
+  "fs_list",
+  "fs_stat",
+  "fs_read",
+  "fs_write",
   "location_get",
   "notifications_list",
   "notifications_action",
@@ -117,6 +153,14 @@ const INPUT_ACTION_COMMANDS = {
   input_type: INPUT_TYPE_COMMAND,
   input_key: INPUT_KEY_COMMAND,
   input_scroll: INPUT_SCROLL_COMMAND,
+} as const;
+
+/** The four Files verbs, by the action name the model asks for them under. */
+const FILES_ACTION_COMMANDS = {
+  fs_list: FS_LIST_COMMAND,
+  fs_stat: FS_STAT_COMMAND,
+  fs_read: FS_READ_COMMAND,
+  fs_write: FS_WRITE_COMMAND,
 } as const;
 
 const NOTIFY_PRIORITIES = ["passive", "active", "timeSensitive"] as const;
@@ -167,7 +211,15 @@ async function invokeNodeCommandPayload(params: {
  * An Easy Rider computer plus the access mode it is advertising, so a refusal
  * can name the mode the owner has to raise instead of saying "some mode".
  */
-type RiderComputer = { node: NodeListNode; mode?: string; needs: string; control: boolean };
+type RiderComputer = {
+  node: NodeListNode;
+  mode?: string;
+  needs: string;
+  control: boolean;
+  files: boolean;
+  /** The granted folders it advertises, so a refusal can name them. */
+  roots: string;
+};
 
 async function resolveRiderComputer(
   gatewayOpts: GatewayCallOptions,
@@ -179,14 +231,18 @@ async function resolveRiderComputer(
     : pickRiderComputer(await listNodes(gatewayOpts), command);
   const mode = readRiderModeFromCaps(resolved.caps);
   const control = RIDER_CONTROL_MODE_NEEDED[command];
+  const files = RIDER_FILES_MODE_NEEDED[command];
   return {
     node: resolved,
     mode: mode ? riderModeLabel(mode) : undefined,
-    needs: control ?? RIDER_MODE_NEEDED[command] ?? "Observe",
-    // Which half of Rider answered decides which vocabulary a refusal reads in:
-    // `RIDER_STALE_ELEMENT` is meaningless from a screenshot, and
-    // `RIDER_CAPTURE_FAILED` is meaningless from a click.
+    needs: files ?? control ?? RIDER_MODE_NEEDED[command] ?? "Observe",
+    // Which part of Rider answered decides which vocabulary a refusal reads in:
+    // `RIDER_STALE_ELEMENT` is meaningless from a screenshot,
+    // `RIDER_CAPTURE_FAILED` is meaningless from a click, and neither of them
+    // is what a path outside the granted folders needs to say.
     control: control !== undefined,
+    files: files !== undefined,
+    roots: riderFileGrantList(readRiderFileGrantsFromCaps(resolved.caps)),
   };
 }
 
@@ -195,7 +251,8 @@ async function resolveRiderComputer(
  * an error: nothing failed, the capability is simply not there.
  */
 function unsupportedResult(computer: RiderComputer, command: string) {
-  const generic = undeclaredCommandMessage(computer.node, command, RIDER_CONTROL_CAPABILITY_LABEL[command]);
+  const label = RIDER_CONTROL_CAPABILITY_LABEL[command] ?? RIDER_FILES_CAPABILITY_LABEL[command];
+  const generic = undeclaredCommandMessage(computer.node, command, label);
   if (!generic) {
     return null;
   }
@@ -217,8 +274,10 @@ async function invokeRiderCommand(params: {
     command: params.command,
     commandParams: params.commandParams,
   });
-  const failure = params.computer.control ? riderControlPayloadFailure : riderPayloadFailure;
-  const refusal = failure(payload, params.computer.mode, params.computer.needs);
+  const { computer } = params;
+  const refusal = computer.files
+    ? riderFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
+    : (computer.control ? riderControlPayloadFailure : riderPayloadFailure)(payload, computer.mode, computer.needs);
   if (refusal) {
     throw new Error(refusal);
   }
@@ -311,6 +370,90 @@ async function screenCaptureResult(params: {
     },
   };
   return await sanitizeToolResultImages(result, "nodes:screen_capture", params.imageSanitization);
+}
+
+/**
+ * `fs.read` down two paths: short text inline, everything else on disk.
+ *
+ * Text a person could read in a chat goes straight into the result, because a
+ * file the model has to fetch from a second place to read at all is a round
+ * trip for nothing. Anything longer, and anything binary, goes to the managed
+ * temp dir and comes back as `MEDIA:<path>` -- the same convention a screen
+ * capture uses. A megabyte of base64 in the transcript is paid for again on
+ * every later turn of the session, and a model that cannot read it pays too.
+ */
+async function fsReadResult(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  path: string;
+  offset?: number;
+  maxBytes?: number;
+}): Promise<AgentToolResult<unknown>> {
+  const unsupported = unsupportedResult(params.computer, FS_READ_COMMAND);
+  if (unsupported) {
+    return unsupported;
+  }
+  const raw = await invokeRiderCommand({
+    gatewayOpts: params.gatewayOpts,
+    computer: params.computer,
+    command: FS_READ_COMMAND,
+    commandParams: fsReadParams({
+      path: params.path,
+      ...(params.offset === undefined ? {} : { offset: params.offset }),
+      ...(params.maxBytes === undefined ? {} : { maxBytes: params.maxBytes }),
+    }),
+  });
+  const read = parseFsReadPayload(raw);
+  const receivedBytes = fsReadBytes(read).length;
+  const details = {
+    path: read.path,
+    encoding: read.encoding,
+    bytes: receivedBytes,
+    ...(read.size === undefined ? {} : { size: read.size }),
+    ...(read.truncated === undefined ? {} : { truncated: read.truncated }),
+  };
+  const overflows = read.content.length > FS_READ_INLINE_CHARS;
+  // Text that fits stays in the transcript, whether or not the computer had to
+  // stop early: writing a short read to a file the model then has to open
+  // would cost a round trip to say what is already in front of it.
+  if (read.encoding === "utf8" && !overflows) {
+    if (read.truncated !== true) {
+      return textResult(read.content, details);
+    }
+    const marker = buildFsReadTruncationMarker({
+      shown: read.content.length,
+      received: read.content.length,
+      receivedBytes,
+      ...(read.size === undefined ? {} : { size: read.size }),
+      companionCapped: true,
+    });
+    return textResult(`${read.content}\n${marker}`, details);
+  }
+  const filePath = fsReadTempPath({ sourcePath: read.path, encoding: read.encoding });
+  const written = await writeFsReadPayloadToFile(filePath, read);
+  // The sentence lands whatever the model is; the file is where the rest is.
+  const content: AgentToolResult<unknown>["content"] = [
+    { type: "text", text: describeFsReadFile(read, written.bytes) },
+  ];
+  if (read.encoding === "utf8") {
+    content.push({ type: "text", text: read.content.slice(0, FS_READ_INLINE_CHARS) });
+    content.push({
+      type: "text",
+      text: buildFsReadTruncationMarker({
+        shown: FS_READ_INLINE_CHARS,
+        received: read.content.length,
+        receivedBytes,
+        ...(read.size === undefined ? {} : { size: read.size }),
+        companionCapped: read.truncated === true,
+        filePath: written.path,
+      }),
+    });
+  }
+  content.push({ type: "text", text: `MEDIA:${written.path}` });
+  return {
+    content,
+    details: { ...details, localPath: written.path, media: { mediaUrls: [written.path] } },
+  };
 }
 
 /**
@@ -478,6 +621,19 @@ const NodesToolSchema = Type.Object({
   verifyTimeoutMs: Type.Optional(
     Type.Number({ description: "ui_verify: how long the computer waits for the predicate to come true." }),
   ),
+  // fs_* (Easy Rider Files, inside the folders the user granted)
+  path: Type.Optional(
+    Type.String({
+      description: "fs_*: an absolute path on the computer, or one starting with ~. Inside a granted folder.",
+    }),
+  ),
+  depth: Type.Optional(Type.Number({ description: "fs_list: how many levels down to list. Defaults to 1." })),
+  includeHidden: Type.Optional(Type.Boolean({ description: "fs_list: include dotfiles and hidden files." })),
+  offset: Type.Optional(Type.Number({ description: "fs_read: bytes from the start of the file to begin at." })),
+  maxBytes: Type.Optional(Type.Number({ description: "fs_read: how many bytes to read in this call." })),
+  content: Type.Optional(Type.String({ description: "fs_write: the text to write." })),
+  append: Type.Optional(Type.Boolean({ description: "fs_write: add to the end instead of replacing the file." })),
+  createDirs: Type.Optional(Type.Boolean({ description: "fs_write: create missing parent folders." })),
   // location_get
   maxAgeMs: Type.Optional(Type.Number()),
   locationTimeoutMs: Type.Optional(Type.Number()),
@@ -526,6 +682,7 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
       "ui_snapshot lists a window's elements and input_click/input_type/input_key/input_scroll act on them by token (needs Control or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
+      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args) => {
@@ -536,14 +693,18 @@ export function createNodesTool(options?: {
       // the mode the computer was advertising when the call went out.
       let riderMode: string | undefined;
       let riderNeeds: string | undefined;
+      let riderRoots: string | undefined;
       let riderCall = false;
       let riderControlCall = false;
+      let riderFilesCall = false;
       const riderComputer = async (command: string, node?: string): Promise<RiderComputer> => {
         const computer = await resolveRiderComputer(gatewayOpts, node ?? readStringParam(params, "node"), command);
         riderMode = computer.mode;
         riderNeeds = computer.needs;
+        riderRoots = computer.roots;
         riderCall = true;
         riderControlCall = computer.control;
+        riderFilesCall = computer.files;
         return computer;
       };
 
@@ -1076,6 +1237,77 @@ export function createNodesTool(options?: {
               verbParams,
             });
           }
+          case "fs_list":
+          case "fs_stat":
+          case "fs_write": {
+            const command = FILES_ACTION_COMMANDS[action];
+            const computer = await riderComputer(command);
+            const unsupported = unsupportedResult(computer, command);
+            if (unsupported) {
+              return unsupported;
+            }
+            const wanted = fsPath(readStringParam(params, "path"), action);
+            const number = (key: string) => {
+              const raw = params[key];
+              return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+            };
+            const boolean = (key: string) => {
+              const raw = params[key];
+              return typeof raw === "boolean" ? raw : undefined;
+            };
+            if (action === "fs_list") {
+              const payload = await invokeRiderCommand({
+                gatewayOpts,
+                computer,
+                command,
+                commandParams: fsListParams({
+                  path: wanted,
+                  ...(number("depth") === undefined ? {} : { depth: number("depth") }),
+                  ...(boolean("includeHidden") === undefined ? {} : { includeHidden: boolean("includeHidden") }),
+                }),
+              });
+              const listing = parseFsListPayload(payload);
+              return textResult(describeFsListing(listing), listing);
+            }
+            if (action === "fs_stat") {
+              const payload = await invokeRiderCommand({
+                gatewayOpts,
+                computer,
+                command,
+                commandParams: { path: wanted },
+              });
+              const stat = parseFsStatPayload(payload);
+              return textResult(describeFsStat(stat), stat);
+            }
+            const append = boolean("append");
+            const payload = await invokeRiderCommand({
+              gatewayOpts,
+              computer,
+              command,
+              commandParams: fsWriteParams({
+                path: wanted,
+                content: params.content,
+                ...(append === undefined ? {} : { append }),
+                ...(boolean("createDirs") === undefined ? {} : { createDirs: boolean("createDirs") }),
+              }),
+            });
+            const written = parseFsWritePayload(payload);
+            return textResult(describeFsWrite(written, append), written);
+          }
+          case "fs_read": {
+            const computer = await riderComputer(FS_READ_COMMAND);
+            const number = (key: string) => {
+              const raw = params[key];
+              return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+            };
+            return await fsReadResult({
+              gatewayOpts,
+              computer,
+              path: fsPath(readStringParam(params, "path"), action),
+              ...(number("offset") === undefined ? {} : { offset: number("offset") }),
+              ...(number("maxBytes") === undefined ? {} : { maxBytes: number("maxBytes") }),
+            });
+          }
           case "location_get": {
             const node = readStringParam(params, "node", { required: true });
             const maxAgeMs =
@@ -1296,8 +1528,14 @@ export function createNodesTool(options?: {
         // A refusal the companion sent as a gateway error rather than a payload
         // reads the same as one that came back in the payload.
         if (riderCall) {
-          const failure = riderControlCall ? riderControlMessageFailure : riderMessageFailure;
-          message = failure(message, riderMode, riderNeeds) ?? message;
+          message =
+            (riderFilesCall
+              ? riderFilesMessageFailure(message, riderMode, riderNeeds, riderRoots)
+              : (riderControlCall ? riderControlMessageFailure : riderMessageFailure)(
+                  message,
+                  riderMode,
+                  riderNeeds,
+                )) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

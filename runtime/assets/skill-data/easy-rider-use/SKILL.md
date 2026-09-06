@@ -1,9 +1,9 @@
 ---
 name: easy-rider-use
 parent: desktop-router
-description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing and scrolling in it, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
+description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing and scrolling in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, exec, node, shell, powershell, vault, observe, control, full-access]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, files, folder, exec, node, shell, powershell, vault, observe, control, advanced-access, full-access]
 metadata:
   easy:
     emoji: "⌨️"
@@ -18,7 +18,15 @@ Easy Rider is the companion app on someone's own Windows PC or Mac. When one is 
 [Easy Rider on Frank's PC: Full access, PowerShell 7]
 ```
 
-The name is the computer, the middle is the access mode its owner has chosen in the tray, and the last part is the shell it will use. Commands need **Full access**; clicking and typing need **Control**; screenshots need **Observe** or higher. No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
+The name is the computer, the middle is the access mode its owner has chosen, and the last part is the shell it will use. Commands need **Full access**; clicking and typing need **Control**; screenshots need **Observe** or higher; files need **Advanced access** with Files ticked, or Full access. No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
+
+**Advanced access** is the mode where the owner ticks the tools one at a time instead of taking a preset, and its line says which ones and which folders:
+
+```
+[Easy Rider on host.example.com: Advanced access: screen, act, files (Documents rw, Projects r)]
+```
+
+Read it before you plan: `screen` is looking, `act` is clicking and typing, `shell` is commands, `files` is the `fs_` actions on the folders in the brackets. A tool that is not listed is not available on that computer, and a refusal is the only thing that will tell you otherwise.
 
 ## The call
 
@@ -132,6 +140,21 @@ Every input verb runs in the background by default and leaves the person's mouse
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
 - What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
 
+## Files on the computer
+
+The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page.
+
+Paths are absolute, or start with `~`. There is no working directory here the way there is in a shell session, so a relative path is refused before the call leaves.
+
+- `nodes { action: "fs_list", path: "~/Documents" }` -- name, kind and size, folders first. `depth` goes further down, 1 by default; `includeHidden` adds dotfiles. A listing that says the computer stopped early has more in it than you can see: list a subfolder rather than assuming the rest is not there.
+- `nodes { action: "fs_stat", path: "~/Documents/march.pdf" }` -- kind, size, modified time, and whether it can be written.
+- `nodes { action: "fs_read", path: "~/Documents/notes.txt" }` -- text short enough to read comes straight back. Anything longer, and anything binary, is written to a file on this side and you get its path; open that rather than asking for the file again. `offset` and `maxBytes` read one range, in bytes.
+- `nodes { action: "fs_write", path: "~/Documents/notes.txt", content: "..." }` -- replaces the file. `append: true` adds to the end, `createDirs: true` makes missing parent folders. The result says how many bytes landed.
+
+`node` names the computer, and matters only when more than one is attached.
+
+**A read-only grant is a decision, not an obstacle.** When a write is refused, ask the owner to change that grant. Do not reach for `exec` to do the same write through a shell, do not copy the file into a writable folder to edit it there, and do not ask them to switch to Full access so the folder limits stop applying. The person chose read-only for that folder; routing round it is doing the thing they said no to.
+
 ## When it refuses
 
 | What you see | What it means |
@@ -151,6 +174,11 @@ Every input verb runs in the background by default and leaves the person's mouse
 | `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | That surface drops background input. Retry with `foreground: true`, which asks them to allow it once. |
 | `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | Nothing was delivered. Snapshot or capture the window and see where things stand before trying anything else. |
 | `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Often a hotkey the app does not expose. Snapshot the window and click the element instead. |
+| `that path is outside the folders the user granted (...)` (`RIDER_FS_OUTSIDE_ROOTS`) | The path is not in any granted folder, and the message names the ones that are. Ask them to add it on the connection page; another path spelling will not get in. |
+| `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They granted that folder for reading. Ask them to change the grant. Never write it through the shell instead. |
+| `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | Wrong name or wrong folder. List the folder it should be in and read the name from what comes back. |
+| `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes` instead of the whole file. |
+| `the user's Easy Rider is in Advanced access with Files not ticked` (`RIDER_MODE_REFUSED`) | The mode is already right and the Files tick is not on. Ask them to tick Files, not to raise the mode. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
 | `exec host=node has N attached computers to choose from` | Ask the person which computer they mean, then pass `node`. |
@@ -172,7 +200,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `nodes` tool ends
 
-`nodes` owns the screen and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the four `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 
