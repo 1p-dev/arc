@@ -276,12 +276,19 @@ export function ProgressLog({
   id,
   onClose,
   live = false,
+  tail,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
   id: string;
   /** The header closes the panel when this is given. */
   onClose?: () => void;
+  /**
+   * What the run is doing beyond its last step, live: the line's transient
+   * tail ("Thinking", "Writing", "In progress"). Shown as a last, muted row
+   * while the panel is live, never part of the record.
+   */
+  tail?: ProgressEntry;
   /**
    * The reply is still running: the panel is "What's happening", filling as
    * the steps land, and wears the app's rotating border while it does
@@ -348,9 +355,12 @@ export function ProgressLog({
             {entries.map((entry) => (
               <ProgressLogRow key={entry.id} entry={entry} />
             ))}
-            {count === 0 && (
-              // Opened from the first "Thinking", before any step has landed.
-              <p className="py-1 italic text-muted-foreground">Thinking</p>
+            {live && tail && (
+              // The run beyond its steps: "Thinking" before the first one,
+              // "Writing" while the answer streams (operator, 2026-09-06).
+              <p className="py-1 italic text-muted-foreground" data-progress-tail={tail.id}>
+                {tail.label}
+              </p>
             )}
           </div>
         </div>

@@ -335,6 +335,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
   );
   const answerStreaming = isAnswerStreaming(progressEntries);
   const lastEntry = progressEntries[progressEntries.length - 1];
+  // The live log's last row: what the run is doing beyond its steps.
+  const liveTailEntry = isRunning && lastEntry?.transient ? lastEntry : undefined;
   const logEntries = useMemo(() => progressLogEntries(progressEntries), [progressEntries]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${message.id}`);
@@ -580,7 +582,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 )}
               </div>
               {showLog && (
-                <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} />
+                <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
               )}
             </div>
           </div>
@@ -751,7 +753,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             running line, in which case it grows as the steps land. It stays
             mounted so opening and closing both slide. */}
         {showLog && (
-          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} />
+          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
         )}
       </MessagePrimitive.Root>
     </div>
