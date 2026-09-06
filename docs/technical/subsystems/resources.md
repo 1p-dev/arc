@@ -11,6 +11,7 @@ The resource monitor (`runtime/src/infra/resource-monitor.ts`) runs one tick loo
 | Signal | Source |
 |---|---|
 | Memory | cgroup `memory.current` minus `file`, so page cache is excluded from the working set |
+| Memory ceiling | the smaller of the cgroup limit and what the machine can still give (`/proc/meminfo` `MemAvailable`), never below current usage plus the reserve |
 | CPU | cgroup throttling percentage, not utilisation |
 | Disk | `statfs` on the state directory, the workspaces root and any configured extra paths |
 | Processes | the largest by RSS, attributed to the run, agent session and command that started them |
@@ -26,9 +27,11 @@ There are four levels, `ok`, `elevated`, `high` and `critical`, and three indepe
 
 | Tracker | elevated | high | critical | De-escalation |
 |---|---|---|---|---|
-| Memory (`resource-pressure.ts`) | 75% of the limit | 85% | 92% | one level per sample, 5 points below the entry threshold |
+| Memory (`resource-pressure.ts`) | 75% of the ceiling | 85% | 92% | one level per sample, 5 points below the entry threshold |
 | CPU (`resource-cpu.ts`) | 25% mean throttling | 50% | not reachable | one level per sample, 10 points below |
 | Disk (`resource-disk.ts`) | 80% used | 90% | 95% | one level per sample, 3 points below |
+
+The percentage is measured against the **effective ceiling** (`runtime/src/infra/resource-memory-ceiling.ts`), not against the container limit alone. A limit is a promise the machine has to keep, and where it cannot -- a container limit larger than the node's own allocatable memory -- every threshold is unreachable, because the host evicts the instance long before the fraction moves. The ceiling is the smaller of the limit and what the machine can still hand out, and it is never below current usage plus the reserve, so a collapsed reading can raise the state to `elevated` but never past it. On an installation whose machine can honour the limit the ceiling *is* the limit and every number is unchanged. Pressure notices name the ceiling, what bound it, and how far usage sits above the memory guaranteed to the instance, which is what a host sheds on first.
 
 Escalation is immediate and de-escalation is hysteretic, so a value near a boundary cannot flap the state. Memory escalates one level early in two more cases: a two-minute slope projecting into the limit within five minutes while usage is above 70%, and a kernel-reported reclaim stall (cgroup `memory.pressure`, `some` avg10 above 10 or `full` above 5), which covers what excluding page cache hides.
 
@@ -55,7 +58,7 @@ Three further levers act alongside the posture.
 
 **Managed browsers** are swept every five minutes: orphans reaped, any owned idle browser released past the idle failsafe (default one hour, `browser.idleFailsafe.idleHours`), and, while the governor enforces `shed` or `halt`, one further release of the longest-idle browser past 30 minutes idle. Releases are recorded as events and marked on the page. See [Managed browser](browser.md).
 
-Command memory is governed always, not only under pressure (`runtime/src/infra/resource-exec-budget.ts`). One command may reserve up to 40% of the memory limit, all active commands share a pool of 50%, and the runtime keeps the greater of 25% or 1 GiB. The admission floor is 384 MiB, or 128 MiB for a lightweight command. Reservations are synchronous and worst-case, so a refusal reports remaining protected budget rather than free memory, and the supervisor kills the whole process tree with reason `memory-limit` if it crosses its grant.
+Command memory is governed always, not only under pressure (`runtime/src/infra/resource-exec-budget.ts`). One command may reserve up to 40% of the same effective ceiling, all active commands share a pool of 50%, and the runtime keeps the greater of 25% or 1 GiB. The fractions are the same on every installation; what differs is the ceiling they apply to, so a machine with nothing left to give refuses a command rather than admitting one it cannot hold. The admission floor is 384 MiB, or 128 MiB for a lightweight command. Reservations are synchronous and worst-case, so a refusal reports remaining protected budget rather than free memory, and the supervisor kills the whole process tree with reason `memory-limit` if it crosses its grant.
 
 ## The disk safeguard
 
@@ -66,6 +69,8 @@ It enters when any watched mount has 1% free or less. Non-main turns and all age
 Before anyone is alerted, a self-help pass runs at disk `high` or above, at most every ten minutes, reclaiming only what a retention rule has already condemned: the history rollup, a cron run-log sweep, a sessions database WAL checkpoint, and npx install trees unused for a fortnight. The disk is re-measured after it, and the alert fires only if pressure survived.
 
 ## History
+
+Every sample records the ceiling beside the limit, and the binding input is written to the event log once at boot and again whenever it changes, so a later reading of the history answers what bounded the instance at the time.
 
 Samples and events go to SQLite at `resource-monitor/history.db` inside the state directory, `~/.easy` on a fresh install, with the runtime as the single writer. Raw samples last 2 hours, one-minute buckets 48 hours and ten-minute buckets 30 days, which keeps a month of history to a few thousand rows; events share the longest window. Retention is overridable under `resources.retention`, and the store fails open: with SQLite unavailable, writes are dropped and reads behave as empty.
 
