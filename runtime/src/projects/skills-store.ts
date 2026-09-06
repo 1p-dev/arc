@@ -54,6 +54,13 @@ export type ProjectSkillFileInput = {
 
 export type ProjectSkillWriteInput = ProjectSkillRef & {
   files: readonly ProjectSkillFileInput[];
+  /**
+   * The mark to give the skill as part of the write. Omitted leaves
+   * `skills-config.json` untouched, so a create lands on the derived default
+   * (`search` for `skills`, `routed` for `skill-data`) and an update keeps
+   * whatever mark the skill already carried.
+   */
+  visibility?: ProjectSkillVisibility;
 };
 
 export type ProjectSkillCopyInput = {
@@ -588,6 +595,82 @@ function visibilityFor(
   return "search";
 }
 
+function assertProjectSkillVisibility(value: unknown): ProjectSkillVisibility {
+  if (!PROJECT_SKILL_VISIBILITIES.includes(value as ProjectSkillVisibility)) {
+    throw new Error("invalid_project_skill_visibility");
+  }
+  return value as ProjectSkillVisibility;
+}
+
+/**
+ * `routed` belongs to the `skill-data` library and to nothing else: a routed
+ * child cannot be forced or hinted, and a searchable skill cannot be routed
+ * without moving library. One rule, so the mark a write asks for and the mark
+ * `set_visibility` asks for are refused on the same grounds.
+ */
+function assertVisibilityForLibrary(
+  library: ProjectSkillLibrary,
+  visibility: ProjectSkillVisibility,
+): ProjectSkillVisibility {
+  if ((library === "skill-data" && visibility !== "routed") || (library === "skills" && visibility === "routed")) {
+    throw new Error("invalid_project_skill_visibility");
+  }
+  return visibility;
+}
+
+/** The mark a write asked for, validated against its library. Null when it asked for none. */
+function requestedVisibility(
+  input: { visibility?: ProjectSkillVisibility },
+  library: ProjectSkillLibrary,
+): ProjectSkillVisibility | null {
+  if (input.visibility == null) {
+    return null;
+  }
+  return assertVisibilityForLibrary(library, assertProjectSkillVisibility(input.visibility));
+}
+
+function nextVisibilityConfig(
+  current: ProjectSkillsConfig,
+  name: string,
+  visibility: ProjectSkillVisibility,
+): ProjectSkillsConfig {
+  const forceLoaded = current.forceLoaded.filter((item) => item !== name);
+  const hinted = current.hinted.filter((item) => item !== name);
+  if (visibility === "force") {
+    forceLoaded.push(name);
+  }
+  if (visibility === "hint") {
+    hinted.push(name);
+  }
+  return normalizeProjectSkillsConfig({ version: PROJECT_SKILLS_CONFIG_VERSION, forceLoaded, hinted });
+}
+
+function sameProjectSkillsConfig(left: ProjectSkillsConfig, right: ProjectSkillsConfig): boolean {
+  const equal = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
+  return equal(left.forceLoaded, right.forceLoaded) && equal(left.hinted, right.hinted);
+}
+
+/**
+ * Apply a write's requested mark. The caller already holds the mutation queue,
+ * so this never enqueues. It returns the previous config for rollback, or null
+ * when the mark was already the one the skill carried and nothing was written
+ * -- `search` on a fresh name and `routed` on a `skill-data` child are the
+ * derived defaults, and neither should leave a config file or an audit row.
+ */
+async function applyRequestedVisibility(
+  projectId: string,
+  name: string,
+  visibility: ProjectSkillVisibility,
+): Promise<ProjectSkillsConfig | null> {
+  const current = await readProjectSkillsConfigInternal(projectId);
+  const next = nextVisibilityConfig(current, name, visibility);
+  if (sameProjectSkillsConfig(current, next)) {
+    return null;
+  }
+  await writeProjectSkillsConfigInternal(projectId, next);
+  return current;
+}
+
 async function metadataForExistingRef(
   ref: ProjectSkillRef,
   config: ProjectSkillsConfig,
@@ -934,12 +1017,18 @@ async function withMutation<T>(run: () => Promise<T>): Promise<T> {
 export async function createProjectSkill(inputValue: ProjectSkillWriteInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(inputValue);
+    // Before staging: an unusable mark must not leave a bundle behind.
+    const visibility = requestedVisibility(inputValue, ref.library);
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
     let committed = false;
+    let previousConfig: ProjectSkillsConfig | null = null;
     try {
       await assertStagedSkillNotesLimit(staged.bundlePath);
       await commitStagedBundle(staged.bundlePath, ref, false);
       committed = true;
+      if (visibility) {
+        previousConfig = await applyRequestedVisibility(ref.projectId, ref.name, visibility);
+      }
       const metadata = await getProjectSkill(ref);
       if (!metadata) {
         throw new Error("project_skill_create_failed");
@@ -951,9 +1040,15 @@ export async function createProjectSkill(inputValue: ProjectSkillWriteInput): Pr
         inspection: staged.inspection,
         scan: compactScan(staged.scan),
       });
+      if (previousConfig) {
+        await appendAudit({ action: "visibility", projectIds: [ref.projectId], destination: ref });
+      }
       emitProjectSkillsChanged([ref]);
       return metadata;
     } catch (error) {
+      if (previousConfig) {
+        await writeProjectSkillsConfigInternal(ref.projectId, previousConfig).catch(() => undefined);
+      }
       if (committed) {
         await fs.rm(resolveProjectSkillDirectory(ref), { recursive: true, force: true }).catch(() => undefined);
         await pruneEmptyProjectContentRoot(ref.projectId).catch(() => undefined);
@@ -968,11 +1063,16 @@ export async function createProjectSkill(inputValue: ProjectSkillWriteInput): Pr
 export async function updateProjectSkill(inputValue: ProjectSkillWriteInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(inputValue);
+    const visibility = requestedVisibility(inputValue, ref.library);
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
     let rollbackPath: string | null = null;
+    let previousConfig: ProjectSkillsConfig | null = null;
     try {
       await assertStagedSkillNotesLimit(staged.bundlePath, resolveProjectSkillDirectory(ref));
       rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
+      if (visibility) {
+        previousConfig = await applyRequestedVisibility(ref.projectId, ref.name, visibility);
+      }
       const metadata = await getProjectSkill(ref);
       if (!metadata) {
         throw new Error("project_skill_update_failed");
@@ -984,12 +1084,18 @@ export async function updateProjectSkill(inputValue: ProjectSkillWriteInput): Pr
         inspection: staged.inspection,
         scan: compactScan(staged.scan),
       });
+      if (previousConfig) {
+        await appendAudit({ action: "visibility", projectIds: [ref.projectId], destination: ref });
+      }
       if (rollbackPath) {
         await fs.rm(rollbackPath, { recursive: true, force: true }).catch(() => undefined);
       }
       emitProjectSkillsChanged([ref]);
       return metadata;
     } catch (error) {
+      if (previousConfig) {
+        await writeProjectSkillsConfigInternal(ref.projectId, previousConfig).catch(() => undefined);
+      }
       if (rollbackPath && (await lstatOrNull(rollbackPath))) {
         const targetPath = resolveProjectSkillDirectory(ref);
         await fs.rm(targetPath, { recursive: true, force: true }).catch(() => undefined);
@@ -1270,33 +1376,14 @@ export async function setProjectSkillVisibility(input: {
     const projectId = assertProjectId(input.projectId);
     requireRegisteredProject(projectId);
     const name = assertProjectSkillName(input.name);
-    if (!PROJECT_SKILL_VISIBILITIES.includes(input.visibility)) {
-      throw new Error("invalid_project_skill_visibility");
-    }
+    const visibility = assertProjectSkillVisibility(input.visibility);
     const resolved = await resolveProjectSkill(projectId, name);
     if (!resolved) {
       throw new Error("project_skill_not_found");
     }
-    if (
-      (resolved.library === "skill-data" && input.visibility !== "routed") ||
-      (resolved.library === "skills" && input.visibility === "routed")
-    ) {
-      throw new Error("invalid_project_skill_visibility");
-    }
+    assertVisibilityForLibrary(resolved.library, visibility);
     const current = await readProjectSkillsConfigInternal(projectId);
-    const forceLoaded = current.forceLoaded.filter((item) => item !== name);
-    const hinted = current.hinted.filter((item) => item !== name);
-    if (input.visibility === "force") {
-      forceLoaded.push(name);
-    }
-    if (input.visibility === "hint") {
-      hinted.push(name);
-    }
-    const next = normalizeProjectSkillsConfig({
-      version: PROJECT_SKILLS_CONFIG_VERSION,
-      forceLoaded,
-      hinted,
-    });
+    const next = nextVisibilityConfig(current, name, visibility);
     await writeProjectSkillsConfigInternal(projectId, next);
     const ref = { projectId, library: resolved.library, name } satisfies ProjectSkillRef;
     try {

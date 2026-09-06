@@ -498,6 +498,58 @@ describe("project skill store", () => {
     });
   });
 
+  it("applies a requested visibility inside the write and refuses one the library cannot carry", async () => {
+    const project = createProject({ name: "Requested" });
+    const ref = { projectId: project.id, library: "skills", name: "requested-skill" } as const;
+    const routed = { projectId: project.id, library: "skill-data", name: "requested-child" } as const;
+    const configPath = path.join(resolveProjectContentRoot(project.id), "skills-config.json");
+
+    expect(await createProjectSkill({ ...writeInput(ref), visibility: "hint" })).toMatchObject({
+      visibility: "hint",
+    });
+    expect(await readProjectSkillsConfig(project.id)).toEqual({ version: 1, forceLoaded: [], hinted: [ref.name] });
+
+    // The mark is part of the write, so the update path both promotes...
+    expect(
+      await updateProjectSkill({ ...writeInput(ref, skillMarkdown(ref.name, "promoted")), visibility: "force" }),
+    ).toMatchObject({ visibility: "force" });
+    // ...and leaves the mark alone when the write does not name one.
+    expect(await updateProjectSkill(writeInput(ref, skillMarkdown(ref.name, "quiet")))).toMatchObject({
+      visibility: "force",
+    });
+    expect(await readProjectSkillsConfig(project.id)).toEqual({ version: 1, forceLoaded: [ref.name], hinted: [] });
+
+    // `search` demotes through the same path.
+    expect(
+      await updateProjectSkill({ ...writeInput(ref, skillMarkdown(ref.name, "demoted")), visibility: "search" }),
+    ).toMatchObject({ visibility: "search" });
+    expect(fs.existsSync(configPath)).toBe(false);
+
+    // A derived default writes no config file at all.
+    expect(await createProjectSkill({ ...writeInput(routed), visibility: "routed" })).toMatchObject({
+      visibility: "routed",
+    });
+    expect(fs.existsSync(configPath)).toBe(false);
+
+    const refused = { projectId: project.id, library: "skills", name: "refused-skill" } as const;
+    await expect(createProjectSkill({ ...writeInput(refused), visibility: "routed" })).rejects.toThrow(
+      "invalid_project_skill_visibility",
+    );
+    await expect(
+      createProjectSkill({
+        ...writeInput({ ...refused, library: "skill-data" }),
+        visibility: "hint",
+      }),
+    ).rejects.toThrow("invalid_project_skill_visibility");
+    await expect(createProjectSkill({ ...writeInput(refused), visibility: "loud" as never })).rejects.toThrow(
+      "invalid_project_skill_visibility",
+    );
+    // Refused before staging: no bundle, no config, and the name stays free.
+    expect(await getProjectSkill(refused)).toBeNull();
+    expect(fs.existsSync(configPath)).toBe(false);
+    await expect(createProjectSkill(writeInput(refused))).resolves.toMatchObject({ visibility: "search" });
+  });
+
   it("copies, moves, trashes, restores and permanently deletes without leaking visibility", async () => {
     const sourceProject = createProject({ name: "Source" });
     const destinationProject = createProject({ name: "Destination" });

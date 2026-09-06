@@ -116,7 +116,12 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
           description:
             "Complete replacement bundle for create/update. Must include SKILL.md. A root NOTES.md holds only concise reusable guidance and is capped at 4 KiB persisted UTF-8; keep job facts and history in the task/session record.",
         },
-        visibility: { type: "string", enum: ["force", "hint", "search", "routed"] },
+        visibility: {
+          type: "string",
+          enum: ["force", "hint", "search", "routed"],
+          description:
+            "Required for set_visibility. Optional on create and update, where it is applied as part of the write; omit it to keep the default (search for skills, routed for skill-data) on create and the current mark on update. Routed belongs to skill-data and to nothing else.",
+        },
         destination_project: { type: "string" },
         destination_skill: { type: "string" },
         destination_library: { type: "string", enum: ["skills", "skill-data"] },
@@ -138,7 +143,13 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
         const source = ref(raw, sessionKey);
         if (action === "create" || action === "update") {
           const mutate = action === "create" ? createProjectSkill : updateProjectSkill;
-          return result({ skill: await mutate({ ...source, files: files(raw.files) }) });
+          return result({
+            skill: await mutate({
+              ...source,
+              files: files(raw.files),
+              ...(raw.visibility == null ? {} : { visibility: raw.visibility as ProjectSkillVisibility }),
+            }),
+          });
         }
         if (action === "copy" || action === "move") {
           const mutate = action === "copy" ? copyProjectSkill : moveProjectSkill;
