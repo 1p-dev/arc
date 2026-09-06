@@ -121,7 +121,7 @@ export function ProgressLine({
         // small v), in the text's own colour but lighter, a little way off
         // the last letter (operator, 2026-09-06).
         const mark = document.createElement("span");
-        mark.className = `${MARK_CLASS} relative -top-px ml-2.5 inline-block align-middle text-foreground/25`;
+        mark.className = `${MARK_CLASS} relative -top-px ml-2.5 inline-block align-middle text-foreground/15`;
         mark.setAttribute("aria-hidden", "true");
         mark.innerHTML =
           '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="m6 9 6 6 6-6"/></svg>';
