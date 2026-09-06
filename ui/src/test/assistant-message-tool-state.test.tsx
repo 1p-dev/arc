@@ -154,7 +154,13 @@ function renderRunningToolMessage(result?: unknown) {
 
 function currentProgressLabel(): string | null {
   const line = screen.queryByTestId("progress-line");
-  return line?.querySelector(".progress-line__words")?.textContent ?? null;
+  const words = line?.querySelector(".progress-line__words");
+  if (!words) return null;
+  // The words without the open-the-log mark appended after them.
+  return Array.from(words.childNodes)
+    .filter((node) => !(node instanceof HTMLElement && node.classList.contains("progress-line__mark")))
+    .map((node) => node.textContent ?? "")
+    .join("");
 }
 
 describe("assistant tool activity hand-off", () => {
@@ -168,7 +174,7 @@ describe("assistant tool activity hand-off", () => {
     renderRunningToolMessage({ ok: true });
 
     expect(currentProgressLabel()).toBe("Thinking");
-    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What's happening" })).not.toBeInTheDocument();
     expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
   });
 
@@ -176,18 +182,20 @@ describe("assistant tool activity hand-off", () => {
     renderRunningToolMessage();
 
     expect(currentProgressLabel()).toBe("Searching memory · status");
-    expect(screen.queryByRole("region", { name: "What happened" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What's happening" })).not.toBeInTheDocument();
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    expect(screen.getByRole("region", { name: "What happened" })).toHaveTextContent("Searching memory · status");
+    expect(screen.getByRole("region", { name: "What's happening" })).toHaveTextContent("Searching memory · status");
     // With the log open the line is hidden (the log is live and ahead of it)
-    // but keeps its place, ready for when the log closes.
+    // and its slot folds away, so the log sits where the line was.
     expect(screen.getByTestId("progress-line")).toHaveClass("invisible");
+    expect(document.querySelector('[data-progress-slot="folded"]')).not.toBeNull();
     act(() => {
-      screen.getByRole("button", { name: "Hide what happened" }).click();
+      screen.getByRole("button", { name: "Hide what's happening" }).click();
     });
     expect(screen.getByTestId("progress-line")).not.toHaveClass("invisible");
+    expect(document.querySelector('[data-progress-slot="open"]')).not.toBeNull();
   });
 
   it("closes the progress line the moment the answer starts streaming", () => {
@@ -536,11 +544,13 @@ describe("a gateway interruption mid-run", () => {
     expect(currentProgressLabel()).toBe("Gateway interrupted");
     const words = screen.getByTestId("progress-line").querySelector(".progress-line__words");
     expect(words).toHaveClass("text-destructive");
-    // Never a step of the record: the log has only what the run did.
+    // Never a step of the record: the live log shows it only as its tail row.
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    expect(screen.getByRole("region", { name: "What happened" })).not.toHaveTextContent("Gateway interrupted");
+    const log = screen.getByRole("region", { name: "What's happening" });
+    expect(log.querySelector('[data-progress-tail="tail:interrupted"]')).toHaveTextContent("Gateway interrupted");
+    expect(log.querySelectorAll("[data-progress-tail]")).toHaveLength(1);
   });
 
   it("shows nothing of the sort once the reply has settled", () => {
@@ -608,8 +618,8 @@ describe("a finished answer while the run goes on", () => {
       vi.advanceTimersByTime(1);
     });
     expect(currentProgressLabel()).toBe("In progress");
-    // Never a step of the record.
-    expect(screen.queryByText("In progress", { selector: "[role=region] *" })).not.toBeInTheDocument();
+    // Never a step of the record: in the live log only as its tail row.
+    expect(document.querySelector('[data-progress-tail="tail:in-progress"]')).toHaveTextContent("In progress");
   });
 
   it("never flashes it when the run ends within the grace", () => {
@@ -713,9 +723,9 @@ describe("the line's wording for the old file names", () => {
     );
     expect(currentProgressLabel()).toBe("Reading file · easy.json");
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    const log = screen.getByRole("region", { name: "What happened" });
+    const log = screen.getByRole("region", { name: "What's happening" });
     expect(log).toHaveTextContent("Reading file · openclaw.json");
     expect(log).not.toHaveTextContent("easy.json");
   });
@@ -798,9 +808,9 @@ describe("the colour of the thing a step names", () => {
     expect(Array.from(hintLetters).map((letter) => letter.textContent).join("")).toBe("notes.md");
     expect(line.querySelector('.progress-line__letter:not([data-hint])')?.textContent).toBe("R");
     act(() => {
-      screen.getByRole("button", { name: "Show what happened" }).click();
+      screen.getByRole("button", { name: "Show what's happening" }).click();
     });
-    const log = screen.getByRole("region", { name: "What happened" });
+    const log = screen.getByRole("region", { name: "What's happening" });
     expect(log.querySelector('[data-hint="file"]')).toHaveTextContent("notes.md");
   });
 });
@@ -862,5 +872,77 @@ describe("a reply that has just started", () => {
     expect(container.querySelector("[data-reply-starting]")).toBeNull();
     expect(screen.getAllByText("Mai").length).toBeGreaterThan(0);
     expect(screen.getByTestId("progress-line")).toBeInTheDocument();
+  });
+});
+
+describe("the log before the first step", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("opens from the first Thinking, empty, and says Thinking", () => {
+    testState.message = {
+      id: "assistant-thinking-only",
+      content: [],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    expect(currentProgressLabel()).toBe("Thinking");
+    act(() => {
+      screen.getByRole("button", { name: "Show what's happening" }).click();
+    });
+    const log = screen.getByRole("region", { name: "What's happening" });
+    expect(log).toHaveTextContent("Thinking");
+    expect(log).not.toHaveTextContent("steps");
+  });
+});
+
+describe("the live log while the answer streams", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  it("ends with Writing while the answer is arriving, and drops it once settled", () => {
+    testState.message = {
+      id: "assistant-writing-log",
+      content: [
+        { type: "tool-call", toolCallId: "tool-1", toolName: "context_search", args: { query: "status" }, result: { ok: true } },
+        { type: "text", text: "Here is what I found so far, and there is more to come." },
+      ],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main", liveTail: true } },
+    };
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+    // The line is closed while the answer streams; the footer toggle opens the log.
+    act(() => {
+      screen.getByRole("button", { name: /Show what happened/ }).click();
+    });
+    const log = screen.getByRole("region", { name: "What's happening" });
+    expect(log.querySelector('[data-progress-tail="tail:writing"]')).toHaveTextContent("Writing");
+    testState.threadIsRunning = false;
+    act(() => {
+      testState.message = { ...testState.message };
+      testState.emitMessageChange();
+    });
+    expect(screen.getByRole("region", { name: "What happened" }).querySelector("[data-progress-tail]")).toBeNull();
   });
 });

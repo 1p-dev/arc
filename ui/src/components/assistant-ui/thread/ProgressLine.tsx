@@ -17,6 +17,7 @@ import type { ProgressEntry } from "@/lib/progress-entries";
 import { progressLineWording } from "@/lib/progress-line-wording";
 import { PROGRESS_HINT_LINE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
 import {
+  MARK_CLASS,
   PROGRESS_DISSOLVE_MS,
   acquireSequence,
   createDomStage,
@@ -75,6 +76,8 @@ export function ProgressLine({
   const stageRef = useRef<ReturnType<typeof createDomStage> | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const canOpenRef = useRef(Boolean(onOpenLog));
+  canOpenRef.current = Boolean(onOpenLog);
   const handoffRef = useRef(handoff);
   handoffRef.current = handoff;
   // Whether this instance has been live at all: a rising edge on a line that
@@ -109,6 +112,20 @@ export function ProgressLine({
         });
       } else {
         writeLetters(el, progressLineWording(entry?.label ?? ""));
+      }
+      // A light chevron as the last character of the words, so it moves
+      // with them (operator, 2026-09-06); not a letter, so the ripple leaves
+      // it alone, and not for the reader.
+      if (entry && canOpenRef.current) {
+        // The house chevron drawn inline (the arrowhead glyph read as a
+        // small v), in the text's own colour but lighter, a little way off
+        // the last letter (operator, 2026-09-06).
+        const mark = document.createElement("span");
+        mark.className = `${MARK_CLASS} ml-2.5 inline-block align-middle text-foreground/35`;
+        mark.setAttribute("aria-hidden", "true");
+        mark.innerHTML =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="m6 9 6 6 6-6"/></svg>';
+        el.append(mark);
       }
       el.dataset.entryId = entry?.id ?? "";
       el.dataset.kind = entry?.kind ?? "";
@@ -225,6 +242,8 @@ export function ProgressLine({
       {/* The stage: taller than the words by the travel above and below,
           never clipping, so the words rise from just under their place and
           leave just over it. */}
+      {/* No chevron beside the words: one was tried and, standing still while
+          the words move, looked wrong (operator, 2026-09-06). */}
       <span className="progress-line__stage relative flex h-full min-w-0 flex-1 items-center">
         <span
           ref={wordsRef}
@@ -240,8 +259,8 @@ export function ProgressLine({
         <button
           type="button"
           onClick={onOpenLog}
-          aria-label="Show what happened"
-          title="Show what happened"
+          aria-label="Show what's happening"
+          title="Show what's happening"
           className="absolute inset-0 cursor-pointer rounded-md bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         />
       )}

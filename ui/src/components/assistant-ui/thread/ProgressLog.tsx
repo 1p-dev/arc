@@ -1,9 +1,11 @@
 // The progress log: everything the progress line showed while a reply ran,
-// opened from a chevron in the reply's footer. It reads as console output in
-// the carbon panel the claw console uses: one line per step, notes as the
-// agent's own words, thoughts as the thinking itself, and each tool step
-// opening to labelled ARGS and RESULT sections. The claw console keeps its
-// panel in the message body, so its row here carries no second copy.
+// opened from a chevron in the reply's footer. A quiet panel in the page's
+// own surfaces and face (operator, 2026-09-06: a console look was "a bit
+// much"): one line per step, notes as the agent's own words, thoughts as the
+// thinking itself, the thing each step names in its kind's colour, and each
+// tool step opening to labelled Args and Result boxes, which alone keep the
+// mono face since they are code. The claw console keeps its panel in the
+// message body, so its row here carries no second copy.
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -11,6 +13,7 @@ import {
   Check,
   ChevronDown,
   FileWarning,
+  History,
   Loader2,
   Sparkles,
   Terminal,
@@ -25,8 +28,7 @@ import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { parseToolsLoadResult } from "@/lib/tools-loaded";
 import type { ProgressEntry, ProgressToolRef } from "@/lib/progress-entries";
 import { cn } from "@/lib/utils";
-import { PROGRESS_HINT_CONSOLE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
-import { CONSOLE_BG, CONSOLE_HEADER_BG } from "./console-theme";
+import { PROGRESS_HINT_LINE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
 import { AnimatedCollapse, CopyablePre } from "./disclosure";
 import { maskSecrets } from "./utils";
 
@@ -74,8 +76,8 @@ function EntryLabel({ entry, className }: { entry: ProgressEntry; className?: st
   return (
     <span className={className}>
       {parts.verb}
-      <span className="text-gray-500">{PROGRESS_HINT_SEPARATOR}</span>
-      <span className={PROGRESS_HINT_CONSOLE_CLASS[parts.hint.kind]} data-hint={parts.hint.kind}>
+      <span className="text-muted-foreground/60">{PROGRESS_HINT_SEPARATOR}</span>
+      <span className={cn("font-medium", PROGRESS_HINT_LINE_CLASS[parts.hint.kind])} data-hint={parts.hint.kind}>
         {parts.hint.text}
       </span>
       {parts.suffix}
@@ -87,23 +89,23 @@ const ROW_ICON = "mt-[3px] h-3 w-3 shrink-0";
 function StatusMark({ status }: { status: ProgressEntry["status"] }) {
   if (status === "failed") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-red-400">
+      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive">
         <X className="h-3 w-3" aria-hidden="true" />
         failed
       </span>
     );
   }
   if (status === "running") {
-    return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-gray-400" aria-label="running" />;
+    return <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" aria-label="running" />;
   }
-  return <Check className="h-3 w-3 shrink-0 text-emerald-400" aria-label="done" />;
+  return <Check className="h-3 w-3 shrink-0 text-emerald-500 dark:text-emerald-400" aria-label="done" />;
 }
 
 /** The agent's own words, as it wrote them. */
 function NoteRow({ entry }: { entry: ProgressEntry }) {
   return (
-    <div className={cn(ROW, "text-gray-100")}>
-      <Sparkles className={cn(ROW_ICON, "text-cyan-300")} aria-hidden="true" />
+    <div className={cn(ROW, "text-foreground")}>
+      <Sparkles className={cn(ROW_ICON, "text-cyan-600 dark:text-cyan-400")} aria-hidden="true" />
       <EntryLabel entry={entry} className="min-w-0 break-words" />
     </div>
   );
@@ -113,13 +115,13 @@ function NoteRow({ entry }: { entry: ProgressEntry }) {
 function ThoughtRow({ entry }: { entry: ProgressEntry }) {
   const text = maskSecrets((entry.text ?? entry.label).trim());
   return (
-    <div className={cn(ROW, "text-gray-400")}>
-      <Brain className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
+    <div className={cn(ROW, "text-muted-foreground")}>
+      <Brain className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
       <div
         data-testid="progress-thought"
-        // The console's own 12px, not the prose plugin's size scale: the
+        // The panel's own 13px, not the prose plugin's size scale: the
         // thought reads at the same size as the rows around it.
-        className="prose prose-invert min-w-0 max-w-none text-[12px] italic leading-relaxed text-gray-400 prose-p:my-0.5 prose-p:text-[12px] prose-p:leading-relaxed prose-strong:text-gray-300 prose-headings:my-1 prose-headings:text-[12px] prose-headings:font-semibold prose-headings:text-gray-300 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-li:text-[12px] prose-code:text-[11px] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+        className="prose dark:prose-invert min-w-0 max-w-none text-[13px] italic leading-relaxed text-muted-foreground prose-p:my-0.5 prose-p:text-[13px] prose-p:leading-relaxed prose-strong:text-foreground/80 prose-headings:my-1 prose-headings:text-[13px] prose-headings:font-semibold prose-headings:text-foreground/80 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-li:text-[13px] prose-code:text-[12px] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       >
         <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{`“${text}”`}</ReactMarkdown>
       </div>
@@ -130,11 +132,11 @@ function ThoughtRow({ entry }: { entry: ProgressEntry }) {
 /** A claw console run: its panel is in the message body. */
 function ConsoleRow({ entry }: { entry: ProgressEntry }) {
   return (
-    <div className={cn(ROW, "text-gray-300")}>
-      <Terminal className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
+    <div className={cn(ROW, "text-foreground/80")}>
+      <Terminal className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
       <EntryLabel entry={entry} className="min-w-0 truncate" />
       <StatusMark status={entry.status} />
-      <span className="text-[11px] text-gray-500">shown above</span>
+      <span className="text-[11px] text-muted-foreground">shown above</span>
     </div>
   );
 }
@@ -142,13 +144,13 @@ function ConsoleRow({ entry }: { entry: ProgressEntry }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-1.5">
-      <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-500">{title}</h4>
+      <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h4>
       {children}
     </section>
   );
 }
 
-const PRE = "rounded bg-black/30 p-2 text-[12px] leading-relaxed text-gray-300";
+const PRE = "rounded-md border border-border/60 bg-background/70 p-2 font-mono text-[12px] leading-relaxed text-foreground/90";
 
 function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressEntry["status"] }) {
   const omission = isToolResultOmission(tool.result) ? tool.result : null;
@@ -169,11 +171,11 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
     <div className="ml-5 pb-1">
       {loaded && (
         <Section title="Tools loaded">
-          <div className="text-[12px] text-gray-300">
+          <div className="text-[13px] text-foreground/80">
             {loaded.toolsets.length > 0 && <p>{loaded.toolsets.join(", ")}</p>}
             {loaded.tools.length > 0 && <p>{loaded.tools.join(", ")}</p>}
             {loaded.toolsets.length === 0 && loaded.tools.length === 0 && (
-              <p className="text-gray-500">Nothing new was attached.</p>
+              <p className="text-muted-foreground">Nothing new was attached.</p>
             )}
           </div>
         </Section>
@@ -185,11 +187,7 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
       )}
       {omission && (
         <Section title="Result">
-          <ChatHistoryOmissionNotice
-            subject="result"
-            bytes={omission.bytes}
-            className="border-white/10 bg-black/20 text-gray-300"
-          />
+          <ChatHistoryOmissionNotice subject="result" bytes={omission.bytes} />
         </Section>
       )}
       {resultText && (
@@ -232,22 +230,22 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
         disabled={!openable}
         className={cn(
           ROW,
-          "w-full text-left text-gray-200",
-          openable ? "cursor-pointer hover:text-white" : "cursor-default",
+          "w-full text-left text-foreground/80",
+          openable ? "cursor-pointer hover:text-foreground" : "cursor-default",
         )}
       >
-        <Wrench className={cn(ROW_ICON, "text-gray-500")} aria-hidden="true" />
+        <Wrench className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
         <EntryLabel entry={entry} className="min-w-0 truncate" />
         {openable && (
           // Right beside the words it opens, not at the row's far end.
           <ChevronDown
-            className={cn(ROW_ICON, "text-gray-500 transition-transform", open && "rotate-180")}
+            className={cn(ROW_ICON, "text-muted-foreground/70 transition-transform", open && "rotate-180")}
             aria-hidden="true"
           />
         )}
         <span className="flex-1" />
         {omission && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-300">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
             <FileWarning className="h-3 w-3" aria-hidden="true" />
             result not displayed
           </span>
@@ -277,14 +275,29 @@ export function ProgressLog({
   open,
   id,
   onClose,
+  live = false,
+  tail,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
   id: string;
   /** The header closes the panel when this is given. */
   onClose?: () => void;
+  /**
+   * What the run is doing beyond its last step, live: the line's transient
+   * tail ("Thinking", "Writing", "In progress"). Shown as a last, muted row
+   * while the panel is live, never part of the record.
+   */
+  tail?: ProgressEntry;
+  /**
+   * The reply is still running: the panel is "What's happening", filling as
+   * the steps land, and wears the app's rotating border while it does
+   * (operator, 2026-09-06). Settled, it is "What happened".
+   */
+  live?: boolean;
 }) {
   const count = entries.length;
+  const title = live ? "What's happening" : "What happened";
   // The panel always slides: it mounts collapsed and opens on the next
   // frame when asked to be open, and it stays mounted while closed so the
   // slide shut can play. Closed, it is empty height and inert.
@@ -299,46 +312,61 @@ export function ProgressLog({
   }, [open]);
   const header = (
     <>
-      <Terminal className="h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
-      <span className="text-gray-100">What happened</span>
-      <span className="text-gray-500">·</span>
-      <span className="tabular-nums text-gray-300">
-        {count} {count === 1 ? "step" : "steps"}
-      </span>
-      {onClose && <ChevronDown className="ml-auto h-3.5 w-3.5 rotate-180 text-gray-400" aria-hidden="true" />}
+      <History className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="text-foreground">{title}</span>
+      {count > 0 && (
+        <>
+          <span className="text-muted-foreground/60">·</span>
+          <span className="tabular-nums text-muted-foreground">
+            {count} {count === 1 ? "step" : "steps"}
+          </span>
+        </>
+      )}
+      {onClose && <ChevronDown className="ml-auto h-3.5 w-3.5 rotate-180 text-muted-foreground" aria-hidden="true" />}
     </>
   );
-  const headerClass = "flex w-full items-center gap-2 border-b border-white/10 px-3 py-1.5 text-left text-xs font-medium";
+  const headerClass = "flex w-full items-center gap-2 border-b border-border/60 bg-muted/50 px-3 py-2 text-left text-xs font-medium";
   return (
     <AnimatedCollapse open={slidOpen}>
-      <div
-        id={id}
-        role="region"
-        aria-label="What happened"
-        aria-hidden={!open}
-        {...(open ? {} : { inert: "" })}
-        className="mb-2 overflow-hidden rounded-lg border border-black/40 shadow-sm"
-        style={{ background: CONSOLE_BG }}
-      >
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Hide what happened"
-            className={cn(headerClass, "cursor-pointer transition-colors hover:brightness-110")}
-            style={{ background: CONSOLE_HEADER_BG }}
-          >
-            {header}
-          </button>
-        ) : (
-          <div className={headerClass} style={{ background: CONSOLE_HEADER_BG }}>
-            {header}
+      {/* The glow is an overlay ring 2 px outside the panel (search-border-glow),
+          so the wrapper keeps 2 px of margin for it to show inside the slide. */}
+      <div className={cn("m-0.5 mb-2 rounded-xl", live && "search-border-glow")} data-progress-log-live={live || undefined}>
+        <div
+          id={id}
+          role="region"
+          aria-label={title}
+          aria-hidden={!open}
+          {...(open ? {} : { inert: "" })}
+          className="overflow-hidden rounded-xl border border-border/70 bg-muted/30 shadow-sm dark:bg-muted/20"
+        >
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Hide ${live ? "what's happening" : "what happened"}`}
+              className={cn(headerClass, "cursor-pointer transition-colors hover:bg-muted/70")}
+            >
+              {header}
+            </button>
+          ) : (
+            <div className={headerClass}>{header}</div>
+          )}
+          <div className="px-3 py-2 text-[13px]">
+            {entries.map((entry) => (
+              <ProgressLogRow key={entry.id} entry={entry} />
+            ))}
+            {live && tail && (
+              // The run beyond its steps: "Thinking" before the first one,
+              // "Writing" while the answer streams (operator, 2026-09-06).
+              <p className={cn(ROW, "italic text-muted-foreground")} data-progress-tail={tail.id}>
+                <Loader2
+                  className={cn(ROW_ICON, "animate-spin motion-reduce:animate-none", tail.status === "failed" ? "text-destructive" : "text-muted-foreground/70")}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0">{tail.label}</span>
+              </p>
+            )}
           </div>
-        )}
-        <div className="px-3 py-2 font-mono text-[12px]">
-          {entries.map((entry) => (
-            <ProgressLogRow key={entry.id} entry={entry} />
-          ))}
         </div>
       </div>
     </AnimatedCollapse>

@@ -747,8 +747,14 @@ describe("the thinking line's sweep", () => {
     const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
     stage.setEntry(thinking);
     await stage.enter();
+    // A mark after the letters vanishes for the sweep and is back after it.
+    const mark = document.createElement("span");
+    mark.className = "progress-line__mark";
+    mark.textContent = "v";
+    el.append(mark);
     await stage.sweep?.({ ...thinking, label: "Weighing it up" });
     expect(el.textContent).toBe("Weighing it up");
+    expect(stage_el.querySelectorAll(".progress-line__mark")).toHaveLength(0);
     expect(stage_el.querySelectorAll("span[aria-hidden]")).toHaveLength(0);
     expect(stage_el.children).toHaveLength(1);
     stage_el.remove();

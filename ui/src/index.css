@@ -1535,8 +1535,8 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 }
 /* The line leaves the way a step does, upward, blurring as it goes. */
 @keyframes progress-line-dissolve {
-  from { opacity: 1; filter: blur(0);   transform: translateY(0); }
-  to   { opacity: 0; filter: blur(6px); transform: translateY(-0.75rem); }
+  from { opacity: 1; filter: blur(0);    transform: translateY(0); }
+  to   { opacity: 0; filter: blur(10px); transform: translateY(-1.25rem); }
 }
 .progress-line--appear {
   animation: progress-line-appear var(--progress-appear-ms) ease-out both;

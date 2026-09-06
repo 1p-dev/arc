@@ -36,7 +36,7 @@ export const PROGRESS_MOTION = {
   /** The whole line blurring in on first appearance. */
   appearMs: 280,
   /** The whole line blurring out when the reply lands. */
-  dissolveMs: 220,
+  dissolveMs: 360,
   /**
    * A step still on show this long after it landed starts the ripple: a
    * wave of opacity across its letters, left to right, to say the run is
@@ -95,6 +95,10 @@ export const THINKING_PHRASES = [
 /** Marks the words while the ripple runs (the stage animates the letters). */
 export const RIPPLE_CLASS = "progress-line__words--ripple";
 const LETTER_CLASS = "progress-line__letter";
+/** A mark the host appends after the letters (the open-the-log chevron):
+ *  not a letter, so the ripple leaves it alone, and hidden while a sweep
+ *  changes the letters under it. */
+export const MARK_CLASS = "progress-line__mark";
 
 /**
  * Write a label into the words element one letter per span, each carrying
@@ -547,6 +551,7 @@ export function createDomStage(
       cancelAnimations(letter);
       letter.style.removeProperty("opacity");
     }
+    for (const mark of el.querySelectorAll<HTMLElement>(`.${MARK_CLASS}`)) mark.style.removeProperty("opacity");
     sweeping.old.remove();
     sweeping = null;
   };
@@ -673,6 +678,12 @@ export function createDomStage(
       parent?.append(old);
       write(entry);
       const { sweepLetterMs, sweepStaggerMs } = PROGRESS_MOTION;
+      // The marks after the letters vanish for the sweep: the copy's goes,
+      // the new one waits hidden until the letters have all changed
+      // (operator, 2026-09-06).
+      for (const mark of old.querySelectorAll(`.${MARK_CLASS}`)) mark.remove();
+      const marks = Array.from(el.querySelectorAll<HTMLElement>(`.${MARK_CLASS}`));
+      for (const mark of marks) mark.style.opacity = "0";
       const leaving = Array.from(old.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
       const arriving = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
       const run = { old, letters: [...leaving, ...arriving] };
@@ -700,6 +711,7 @@ export function createDomStage(
         old.remove();
         // The letters keep nothing of the sweep: the ripple owns their opacity.
         for (const letter of arriving) letter.style.removeProperty("opacity");
+        for (const mark of marks) mark.style.removeProperty("opacity");
         if (atRest) armRipple();
       });
     },
