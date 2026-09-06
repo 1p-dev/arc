@@ -56,13 +56,12 @@ export const PROGRESS_MOTION = {
   /**
    * A thinking line that has held this long sweeps to another phrasing in
    * place, letter by letter left to right: a little motion, not a new step
-   * (operator, 2026-09-06: "just for thinking lines"; 2 s again for testing
-   * the rule that a sweep finishes before the next line moves). The sweep is
-   * a fade only, no vertical
+   * (operator, 2026-09-06: "just for thinking lines"; settled at 5 s after
+   * testing at 2 s). The sweep is a fade only, no vertical
    * movement: each old letter fades out over sweepLetterMs as the new one
    * fades in behind it, the next letter starting sweepStaggerMs later.
    */
-  thinkingRefreshMs: 2000,
+  thinkingRefreshMs: 5000,
   sweepLetterMs: 220,
   sweepStaggerMs: 28,
   /** 1 is the real speed; raise it (4 for a quarter speed) to watch the motion. */
