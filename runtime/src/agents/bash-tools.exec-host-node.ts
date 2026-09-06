@@ -3,6 +3,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
   type ExecApprovalsFile,
   type ExecAsk,
+  type ExecHost,
   type ExecSecurity,
   evaluateShellAllowlist,
   requiresExecApproval,
@@ -19,6 +20,7 @@ import {
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import { nodeHostUnavailableRefusal } from "./bash-tools.exec-host-routing.js";
 import * as execHostShared from "./bash-tools.exec-host-shared.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isRiderShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
@@ -64,6 +66,8 @@ export type ExecuteNodeHostCommandParams = {
   warnings: string[];
   notifySessionKey?: string;
   trustedSafeBinDirs?: ReadonlySet<string>;
+  /** Host the policy resolves to, named in a refusal as the way to run anyway. */
+  configuredHost: ExecHost;
 };
 
 export async function executeNodeHostCommand(
@@ -81,13 +85,17 @@ export async function executeNodeHostCommand(
   const nodeQuery = params.boundNode || params.requestedNode;
   const nodes = await listNodes({});
   if (nodes.length === 0) {
-    throw new Error(
-      "exec host=node requires a paired node (none available). This requires a companion app or node host.",
-    );
+    throw new Error(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
   }
   const selection = selectExecNode({ nodes, query: nodeQuery });
   if (!selection.ok) {
-    throw new Error(selection.message);
+    // Nodes are paired but the request cannot be served by any of them. The
+    // selector's own sentence says which (named, ambiguous, or none capable);
+    // the refusal wraps it so the caller still learns the policy let it through
+    // and the command did not quietly run somewhere else.
+    throw new Error(
+      nodeHostUnavailableRefusal({ configuredHost: params.configuredHost, detail: selection.message }).message,
+    );
   }
   const nodeInfo = selection.node;
   const nodeId = nodeInfo.nodeId;

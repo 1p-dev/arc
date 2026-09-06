@@ -47,7 +47,9 @@ export type ExecHostRefusalCode =
   /** host=sandbox was asked for, but this session has no sandbox runtime. */
   | "sandbox_runtime_unavailable"
   /** #386: sandbox is the configured policy AND has no runtime, so nothing is reachable. */
-  | "no_execution_route";
+  | "no_execution_route"
+  /** host=node was allowed by policy, but no computer is attached to run it. */
+  | "node_unavailable";
 
 export interface ExecHostRefusal {
   code: ExecHostRefusalCode;
@@ -120,6 +122,57 @@ export interface ExecHostRoutingParams {
 const NO_SANDBOX_RUNTIME_WARNING =
   "Warning: no sandbox runtime is available for this session, so this command ran on the gateway host. " +
   "Set tools.exec.host explicitly to make the execution host deliberate.";
+
+/**
+ * `host: "node"` is permitted and there is no computer to run it on.
+ *
+ * The 0.3.197 shakedown found this end of the surface unnamed (N4): a node
+ * request on an instance with no Rider node produced an ordinary approval
+ * preamble reading `Host: gateway`, naming no policy key and no missing node,
+ * so the caller could not tell "the computer you asked for is not here" from
+ * "your command ran somewhere else". Both facts belong in the refusal: the
+ * policy that let the request through, and the registry that has nothing in it.
+ */
+export function nodeHostUnavailableRefusal(params: {
+  configuredHost: ExecHost;
+  /** Nodes are paired but none can run commands; the caller says which. */
+  detail?: string;
+}): ExecHostRefusal {
+  return {
+    code: "node_unavailable",
+    message: [
+      params.detail ??
+        "exec host=node requires a paired computer and none is attached, so nothing was run " +
+          "(the node registry is empty). This requires a companion app or node host.",
+      `tools.exec.nodeHost="allow" permits the request, so this is not a policy refusal: ` +
+        "the command did NOT run on the gateway host instead.",
+      `Attach an Easy Rider computer, or omit host to run on ${params.configuredHost}.`,
+      "nextAction: escalate_to_operator",
+    ].join("\n"),
+    nextAction: "escalate_to_operator",
+    requestedHost: "node",
+    configuredHost: params.configuredHost,
+  };
+}
+
+/**
+ * `elevated: true` forces the gateway host by design, so it cannot also honour
+ * `host: "node"`. Silently taking the gateway is the same defect as N4 in a
+ * different clothes: the caller asked for the user's own computer and would be
+ * told nothing.
+ */
+export function elevatedNodeHostRefusal(params: { configuredHost: ExecHost }): ExecHostRefusal {
+  return {
+    code: "host_not_allowed",
+    message: [
+      "exec host not allowed (requested node with elevated: true; elevated commands run on the gateway host by design).",
+      "Drop elevated to run on the user's Easy Rider computer, or omit host to run elevated on the gateway.",
+    ].join(" "),
+    nextAction: "use_configured_host",
+    requestedHost: "node",
+    configuredHost: params.configuredHost,
+  };
+}
 
 const OPERATOR_FIX_KEYS = [
   'agents.defaults.sandbox.mode: "all" -- give this session a sandbox runtime',

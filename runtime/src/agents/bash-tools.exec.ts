@@ -57,7 +57,7 @@ import { markBackgrounded } from "./bash-process-registry.js";
 import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
-import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
 import {
   DEFAULT_MAX_OUTPUT,
   DEFAULT_PATH,
@@ -511,6 +511,13 @@ export function createExecTool(
       // Elevated forces the runtime host, so it bypasses host routing entirely
       // (it is the one genuine escape from the #386 contradiction below).
       if (elevatedRequested) {
+        // Elevated forces the gateway host, so it cannot also honour a node
+        // request. Taking the gateway silently is N4's defect in other clothes:
+        // the caller asked for the user's own computer and would be told
+        // nothing about where the command actually ran.
+        if (requestedHost === "node") {
+          throw new Error(elevatedNodeHostRefusal({ configuredHost }).message);
+        }
         host = "gateway";
       } else {
         const routing = resolveExecHostRouting({
@@ -527,12 +534,16 @@ export function createExecTool(
         }
         host = routing.host;
         if (routing.warning && !warnedNoSandboxRuntime) {
-          // Operator-facing, and deliberately NOT in the tool result: this is a
-          // standing config condition, not a per-call anomaly, so it would
-          // otherwise prefix every exec output on any instance without a sandbox
-          // and corrupt callers that parse that output. Once per tool instance.
+          // Once per tool instance, and in BOTH places. The log line is for the
+          // operator; the tool result is for the caller the sentence actually
+          // addresses ("Set tools.exec.host explicitly"), which the 0.3.197
+          // shakedown found never saw it (N5): four verbatim occurrences in the
+          // container log, zero in any quoted tool result. Still once, not once
+          // per call, so an instance with no sandbox does not prefix every exec
+          // output and corrupt callers that parse it.
           warnedNoSandboxRuntime = true;
           logWarn(`exec: ${routing.warning}`);
+          warnings.push(routing.warning);
         }
       }
 
@@ -712,6 +723,7 @@ export function createExecTool(
         }
         return executeNodeHostCommand({
           command: params.command,
+          configuredHost,
           workdir,
           requestedWorkdir: params.workdir?.trim() || undefined,
           vaultWorkspaceRoot: path.resolve(trustedWorkspaceRoot ?? workdir),
