@@ -22,7 +22,7 @@ import { cancelPendingFollowupRuns, isQueuedFollowupCancelledError } from "../..
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
-import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { recordExternalUserActivityAsync } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
 import {
   createSessionTranscriptHeader,
@@ -1688,7 +1688,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
       if (inputProvenance.kind === "external_user") {
         try {
-          recordExternalUserActivity({ sessionKey, agentId, activityAtMs: now });
+          await recordExternalUserActivityAsync({ sessionKey, agentId, activityAtMs: now });
         } catch (error) {
           context.logGateway.warn(
             `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,

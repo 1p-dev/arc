@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { closeEasyDb, getEasyDb, runEasyDbWrite, setEasyDbPathForTests } from "../easy-db/database.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
@@ -834,6 +834,29 @@ export function recordExternalUserActivity(input: ExternalUserActivityInput): st
     )
     .run(sessionKey, agentId, activityAt, activityAt, activityAt);
   return activityAt;
+}
+
+/**
+ * The same stamp, waiting out a competing writer on the event loop's terms
+ * rather than inside SQLite's blocking `busy_timeout`.
+ *
+ * This is the unconditional per-turn write on `easy.db`: every inbound message
+ * from an external user -- webchat `chat.send`, the `agent` RPC, a telephony
+ * call's first turn -- lands one upsert here before anything else happens. The
+ * 0.3.194 lane named it as one of the two per-turn writes still on the pragma
+ * and converted only the other (`sessions.db`), because that window's evidence
+ * named `sessions.db`. It is the same defect: a contended upsert stops the
+ * whole process for as long as the competing writer holds the lock, and the
+ * turn is stalled behind it either way.
+ *
+ * Retry-safe: one statement, so it takes the write lock as its first act and
+ * has written nothing when it fails busy. Tolerance is unchanged (the same
+ * 5000 ms budget the pragma allowed), and an uncontended write still runs
+ * synchronously on the caller's stack, because `runSqliteWrite` makes its
+ * first attempt before any `await`.
+ */
+export function recordExternalUserActivityAsync(input: ExternalUserActivityInput): Promise<string> {
+  return runEasyDbWrite(() => recordExternalUserActivity(input));
 }
 
 export type EngramSessionContextChatInput = {

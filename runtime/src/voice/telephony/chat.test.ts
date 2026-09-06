@@ -4,18 +4,18 @@ import { ensureTelephonyChat } from "./chat.js";
 /** A caller's chat is born the way an external sender's is: the catalogue row, then the entry bound to it. */
 describe("ensureTelephonyChat", () => {
   it("leaves an existing chat exactly as it is", async () => {
-    const recordExternalUserActivity = vi.fn();
+    const recordExternalUserActivityAsync = vi.fn();
     const ensureSessionInputTarget = vi.fn();
     const result = await ensureTelephonyChat(
       { sessionKey: "agent:main:main", agentId: "main" },
       {
         loadSessionEntry: (() => ({ entry: { sessionId: "existing-1" } })) as never,
-        recordExternalUserActivity: recordExternalUserActivity as never,
+        recordExternalUserActivityAsync: recordExternalUserActivityAsync as never,
         ensureSessionInputTarget: ensureSessionInputTarget as never,
       },
     );
     expect(result).toEqual({ created: false, sessionId: "existing-1" });
-    expect(recordExternalUserActivity).not.toHaveBeenCalled();
+    expect(recordExternalUserActivityAsync).not.toHaveBeenCalled();
     expect(ensureSessionInputTarget).not.toHaveBeenCalled();
   });
 
@@ -25,7 +25,7 @@ describe("ensureTelephonyChat", () => {
       { sessionKey: "agent:main:voice:call-9", agentId: "main" },
       {
         loadSessionEntry: (() => ({ entry: undefined })) as never,
-        recordExternalUserActivity: ((input: { sessionKey: string; agentId: string }) => {
+        recordExternalUserActivityAsync: (async (input: { sessionKey: string; agentId: string }) => {
           order.push(`row:${input.sessionKey}:${input.agentId}`);
           return "chat-9";
         }) as never,

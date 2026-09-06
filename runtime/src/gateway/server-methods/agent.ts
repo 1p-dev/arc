@@ -10,7 +10,7 @@ import {
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { buildBareSessionResetPrompt } from "../../auto-reply/reply/session-reset-prompt.js";
-import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { recordExternalUserActivityAsync } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -1234,7 +1234,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (resolvedSessionKey && inputProvenance?.kind === "external_user") {
       try {
         const externalAgentId = resolveAgentIdFromSessionKey(resolvedSessionKey);
-        recordExternalUserActivity({
+        await recordExternalUserActivityAsync({
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });
