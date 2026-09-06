@@ -86,7 +86,7 @@ describe("thinking level on chain entries", () => {
     expect(route.thinking).toEqual({ [B]: "off" });
   });
 
-  it("carries levels on a named list, a per-chat route and an activation alike", () => {
+  it("carries levels on a named list, a per-chat route and an activation alike", async () => {
     freshStore();
     writeRoutingTable({
       lists: { fast: { models: [`${A}[minimal]`] } },
@@ -95,7 +95,7 @@ describe("thinking level on chain entries", () => {
     const ctx = { agentId: "main", sessionId: "agent:main:chat-1" };
     expect(resolveRoute({ cfg: {}, context: ctx }).thinking).toEqual({ [A]: "minimal" });
 
-    setSessionRoute(ctx.sessionId, { models: [`${B}[low]`] });
+    await setSessionRoute(ctx.sessionId, { models: [`${B}[low]`] });
     const session = resolveRoute({ cfg: {}, context: ctx });
     expect(session.source).toBe("session");
     expect(session.thinking).toEqual({ [B]: "low" });

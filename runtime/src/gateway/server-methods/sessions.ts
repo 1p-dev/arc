@@ -9,7 +9,7 @@ import {
   isEmbeddedPiRunActive,
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
-import { deleteSessionRoutingRowsAsync } from "../../agents/routing/store.js";
+import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
@@ -2472,7 +2472,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (deleted && !purgeTranscript) {
       // Model Router: the chat's per-session route + any activation die with
       // the session.
-      await deleteSessionRoutingRowsAsync(target.canonicalKey ?? key);
+      await deleteSessionRoutingRows(target.canonicalKey ?? key);
     }
 
     let purged: string[] = [];
@@ -2624,7 +2624,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       if (!preserveCurrentGeneration) {
         // Permanent retries may begin after the store row has already gone.
         try {
-          await deleteSessionRoutingRowsAsync(target.canonicalKey ?? key);
+          await deleteSessionRoutingRows(target.canonicalKey ?? key);
         } catch (error) {
           if (deleted) {
             emitSessionDeleteChangedBestEffort(context, target.canonicalKey);

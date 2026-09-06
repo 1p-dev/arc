@@ -102,7 +102,8 @@ export const ROUTING_DB_BUSY_TIMEOUT_MS = 5_000;
  * contract: routing degrades to the platform default chain rather than
  * crash-looping the runtime. So a writer whose own contract is to THROW on an
  * unavailable store must raise that itself before reaching here, or a refusal
- * turns into a silent success -- `setSessionRouteAsync` is the one that does.
+ * turns into a silent success -- `setSessionRoute` is the one that does, and
+ * it opens the store itself for exactly that reason.
  */
 export function runRoutingDbWrite<T>(run: (db: DatabaseSync) => T, opts?: { budgetMs?: number }): Promise<T | null> {
   const s = open();
@@ -641,38 +642,18 @@ export function getSessionRoute(sessionKey: string | undefined): RoutingListRef 
   return parseJson<RoutingListRef>(row?.use_json);
 }
 
-export function setSessionRoute(sessionKey: string, use: RoutingListRef | null): void {
-  const s = open();
-  if (!s) {
-    throw new Error("routing store unavailable");
-  }
-  if (use === null) {
-    s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
-  } else {
-    s.db
-      .prepare(
-        `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
-      )
-      .run(sessionKey, JSON.stringify(use), Date.now());
-  }
-  bump(s);
-}
-
-/**
- * The same per-chat route, waiting out a competing writer off the loop.
- *
- * `routing.session.set` is an ordinary RPC on an `async` handler, so there is
- * no reason for it to spend the contention inside the C call. One statement
- * either way, so the retry contract holds by construction.
- */
-export async function setSessionRouteAsync(sessionKey: string, use: RoutingListRef | null): Promise<void> {
-  // The synchronous export THROWS when the store is unavailable, and
-  // `routing.session.set` answers that as UNAVAILABLE. Going through
-  // `runRoutingDbWrite`, which resolves null instead, would have turned a
-  // refusal into a silent `{ ok: true }` -- the caller told its route was set
-  // when no row exists. The refusal is part of the contract, so it is raised
-  // here before the slot is reached.
+export async function setSessionRoute(sessionKey: string, use: RoutingListRef | null): Promise<void> {
+  // ONE export, not a sync/async pair. A twin would move the seam every
+  // double of this module names, which is what four gateway tests found the
+  // hard way when the external-user stamp grew one: the callers import the
+  // other name and the double intercepts nothing. `maintainRoutingStore`
+  // keeps its twin because `router.ts` still calls it synchronously at boot;
+  // this one has no such caller.
+  //
+  // The refusal is raised HERE rather than left to `runRoutingDbWrite`, which
+  // resolves null on an unavailable store to match `open()`'s fail-open
+  // contract. `routing.session.set` answers this throw as UNAVAILABLE, and a
+  // null would have turned that refusal into a silent `{ ok: true }`.
   const s = open();
   if (!s) {
     throw new Error("routing store unavailable");
@@ -696,32 +677,25 @@ export async function setSessionRouteAsync(sessionKey: string, use: RoutingListR
   bump(s);
 }
 
-/**
- * The same cleanup, off the loop. Two deletes by predicate, each idempotent,
- * so a retried attempt is the same operation. Runs on session delete and on
- * session reset, both `async`.
- */
-export async function deleteSessionRoutingRowsAsync(sessionKey: string): Promise<void> {
-  await runRoutingDbWrite((db) => db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey));
-  await runRoutingDbWrite((db) => db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey));
-  bumpCurrent();
-}
-
-/** Bump the revision of the live store, if there is one. */
-function bumpCurrent(): void {
-  if (state) {
-    bump(state);
-  }
-}
-
 /** Remove all rows for a deleted/reset chat. Wired into session deletion. */
-export function deleteSessionRoutingRows(sessionKey: string): void {
+export async function deleteSessionRoutingRows(sessionKey: string): Promise<void> {
+  // Two deletes by predicate, each idempotent, so each is its own slot call
+  // and a retried attempt is the same operation. Fail-open like its original:
+  // an unavailable store is nothing to clean up, not an error.
   const s = open();
   if (!s) {
     return;
   }
-  s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
-  s.db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey);
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey),
+  });
+  await runSqliteWrite({
+    db: s.db,
+    busyTimeoutMs: ROUTING_DB_BUSY_TIMEOUT_MS,
+    run: () => s.db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey),
+  });
   bump(s);
 }
 

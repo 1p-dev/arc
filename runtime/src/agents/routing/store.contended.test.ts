@@ -8,15 +8,16 @@ import {
   startLoopLagProbe,
   type WriteLockHolder,
 } from "../../easy-db/contended-write.test-helpers.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   closeRoutingStore,
-  deleteSessionRoutingRowsAsync,
+  deleteSessionRoutingRows,
+  getSessionRoute,
   maintainRoutingStore,
   maintainRoutingStoreAsync,
-  getSessionRoute,
+  ROUTING_DB_BUSY_TIMEOUT_MS,
   setRoutingDbPathForTests,
   setSessionRoute,
-  setSessionRouteAsync,
 } from "./store.js";
 
 /**
@@ -44,13 +45,13 @@ describe("routing.db writes under cross-process contention", () => {
   let dbFile: string;
   let holder: WriteLockHolder | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "routing-contended-"));
     dbFile = path.join(root, "routing.db");
     setRoutingDbPathForTests(dbFile);
     // Open and migrate before the holder exists: the first open is itself a
     // series of writes, and this measures the steady-state statement.
-    setSessionRoute("agent:main:warmup", { list: "fast" });
+    await setSessionRoute("agent:main:warmup", { list: "fast" });
   });
 
   afterEach(() => {
@@ -65,22 +66,45 @@ describe("routing.db writes under cross-process contention", () => {
     }
   });
 
-  it("CONTROL: the synchronous per-chat route write stops the loop", { timeout: 60_000 }, async () => {
-    // The instrument, proved able to fail. This is what
-    // `routing.session.set` did on every call before this lane.
+  it("CONTROL: the same statement on the pragma stops the loop", { timeout: 60_000 }, async () => {
+    // The instrument, proved able to fail: what `routing.session.set` did on
+    // every call before this lane.
+    //
+    // Driven as the raw statement on the store's own connection, because
+    // there is deliberately no synchronous twin left to measure. A twin moves
+    // the seam every double of a module names -- four gateway tests found
+    // that the hard way on the external-user stamp -- so the pair was folded
+    // into one asynchronous export and the RED arm became the statement
+    // itself.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
     const probe = startLoopLagProbe();
     const started = Date.now();
     let threw: unknown;
     try {
-      setSessionRoute("agent:main:control", { list: "fast" });
+      // A second connection to the same file, opened exactly as `open()`
+      // opens the store's: WAL, and the same busy timeout. The store exports
+      // no database handle, and it should not grow one just to be measured.
+      const sqlite = requireNodeSqlite();
+      const control = new sqlite.DatabaseSync(dbFile);
+      try {
+        control.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
+        control.exec("PRAGMA journal_mode = WAL;");
+        control
+          .prepare(
+            `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
+             ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
+          )
+          .run("agent:main:control", JSON.stringify({ list: "fast" }), Date.now());
+      } finally {
+        control.close();
+      }
     } catch (error) {
       threw = error;
     }
     const spent = Date.now() - started;
     await probe.settle();
 
-    reportMeasurement("setSessionRoute CONTROL", {
+    reportMeasurement("the raw route upsert on the pragma CONTROL", {
       spent,
       worstBlock: probe.worst(),
       ticks: probe.ticks(),
@@ -92,15 +116,15 @@ describe("routing.db writes under cross-process contention", () => {
     expect(probe.ticks()).toBeLessThan(10);
   });
 
-  it("setSessionRouteAsync waits it out without stopping the loop", { timeout: 60_000 }, async () => {
+  it("setSessionRoute waits it out without stopping the loop", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
     const probe = startLoopLagProbe();
     const started = Date.now();
-    await setSessionRouteAsync("agent:main:contended", { list: "fast" });
+    await setSessionRoute("agent:main:contended", { list: "fast" });
     const spent = Date.now() - started;
     await probe.settle();
 
-    reportMeasurement("setSessionRouteAsync", { spent, worstBlock: probe.worst(), ticks: probe.ticks() });
+    reportMeasurement("setSessionRoute", { spent, worstBlock: probe.worst(), ticks: probe.ticks() });
 
     // The route still lands: the tolerance for contention is unchanged.
     expect(getSessionRoute("agent:main:contended")).toBeTruthy();
@@ -109,14 +133,14 @@ describe("routing.db writes under cross-process contention", () => {
     expect(probe.ticks()).toBeGreaterThan(10);
   });
 
-  it("deleteSessionRoutingRowsAsync waits it out without stopping the loop", { timeout: 60_000 }, async () => {
-    setSessionRoute("agent:main:doomed", { list: "fast" });
+  it("deleteSessionRoutingRows waits it out without stopping the loop", { timeout: 60_000 }, async () => {
+    await setSessionRoute("agent:main:doomed", { list: "fast" });
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
     const probe = startLoopLagProbe();
-    await deleteSessionRoutingRowsAsync("agent:main:doomed");
+    await deleteSessionRoutingRows("agent:main:doomed");
     await probe.settle();
 
-    reportMeasurement("deleteSessionRoutingRowsAsync", { worstBlock: probe.worst(), ticks: probe.ticks() });
+    reportMeasurement("deleteSessionRoutingRows", { worstBlock: probe.worst(), ticks: probe.ticks() });
 
     expect(getSessionRoute("agent:main:doomed")).toBeUndefined();
     expect(probe.worst()).toBeLessThan(BLOCK_CEILING_MS);
@@ -176,14 +200,12 @@ describe("routing.db writes under cross-process contention", () => {
     setRoutingDbPathForTests(asDirectory);
     // The store's open is fail-open by design, so an unavailable store is a
     // rejection from the writer, not a crash at open.
-    await expect(setSessionRouteAsync("agent:main:nowhere", { list: "fast" })).rejects.toThrow(
-      /routing store unavailable/,
-    );
+    await expect(setSessionRoute("agent:main:nowhere", { list: "fast" })).rejects.toThrow(/routing store unavailable/);
   });
 
   it("uncontended writes are unchanged", { timeout: 30_000 }, async () => {
     const probe = startLoopLagProbe();
-    await setSessionRouteAsync("agent:main:quiet", { list: "fast" });
+    await setSessionRoute("agent:main:quiet", { list: "fast" });
     await maintainRoutingStoreAsync();
     await probe.settle();
     expect(getSessionRoute("agent:main:quiet")).toBeTruthy();

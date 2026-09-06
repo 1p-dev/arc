@@ -450,6 +450,23 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "vault/store.ts": { store: "vault.db", route: "sync" },
 };
 
+/**
+ * `<module>::<syncExportName>` -> why a synchronous export survives with no
+ * caller left beside its `...Async` twin. Every entry is a live trap for the
+ * next person who doubles that module, so each has to earn its place, and the
+ * list is meant to shrink.
+ *
+ * It has already shrunk once. This lane converted `setSessionRoute` and
+ * `deleteSessionRoutingRows` by adding twins, listed them here, and then
+ * folded each pair into one asynchronous export instead -- twelve `await`s in
+ * `router.test.ts` -- because "declared trap" is a worse answer than "no
+ * trap". Prefer the fold. Declare only what belongs to another chunk.
+ */
+const SYNC_TWIN_WITHOUT_CALLER: Record<string, string> = {
+  "chat-catalog/session-index.ts::sessionIndexSetProjectIds":
+    "The 0.3.193 lane's pair, not this one's: `sessionIndexSetProjectId` (singular) still calls it inside the module. Listed rather than changed -- another chunk's surface is not this lane's to fold.",
+};
+
 function listScannedFiles(): string[] {
   const stdout = execFileSync("git", ["-C", repoRoot, "ls-files", "--", ...SCAN_ROOTS], {
     encoding: "utf8",
@@ -579,6 +596,56 @@ describe("the SQLite write census", () => {
         expect(connection.note.length, `${module}: say what the evidence is`).toBeGreaterThan(40);
       }
     }
+  });
+
+  it("does not leave a synchronous twin with no caller: that is a moved seam", () => {
+    // The lesson of this lane's own red gate, made mechanical.
+    //
+    // Converting a write by ADDING an `...Async` export and pointing the
+    // callers at it moves the seam every existing double of the module names.
+    // `agent.test.ts` doubles `chat-catalog/store.js` with a bare factory and
+    // `chat.directive-tags.test.ts` spreads the original: both name
+    // `recordExternalUserActivity`, both stopped intercepting the moment the
+    // handlers imported a twin, and four tests reported "Number of calls: 0"
+    // while the real write went straight past them.
+    //
+    // A twin is right only where a caller genuinely cannot `await`. Where the
+    // synchronous export has no production caller left, the twin buys nothing
+    // and costs a seam -- so it has to be declared here, with the reason it is
+    // still exported, rather than sitting quietly as a trap for the next
+    // person who writes a double.
+    const files = scannedFiles();
+    const undeclared: string[] = [];
+    for (const module of Object.keys(SQLITE_WRITE_MODULES)) {
+      const owner = files.find((file) => file.key === module);
+      if (!owner) {
+        continue;
+      }
+      const twins = [...owner.source.matchAll(/export\s+(?:async\s+)?function\s+(\w+)Async\b/g)].map(
+        (match) => match[1],
+      );
+      for (const syncName of twins) {
+        if (!new RegExp(`export\\s+(?:async\\s+)?function\\s+${syncName}\\b`).test(owner.source)) {
+          continue; // an `...Async` with no synchronous sibling: no seam to move.
+        }
+        // A caller in ANOTHER production module, deliberately. The twin
+        // delegating to its own sibling is not a caller -- that is the shape
+        // the pair has by construction, and counting it would make this
+        // assertion vacuous for exactly the pairs it exists to find.
+        const calledElsewhere = files.some(
+          (file) =>
+            file.key !== module &&
+            new RegExp(`\\b${syncName}\\s*\\(`).test(file.source.replaceAll(`${syncName}Async`, "")),
+        );
+        if (!calledElsewhere && !SYNC_TWIN_WITHOUT_CALLER[`${module}::${syncName}`]) {
+          undeclared.push(`${module}::${syncName}`);
+        }
+      }
+    }
+    expect(
+      undeclared,
+      "a synchronous export with no caller left, beside an `...Async` twin the callers moved to: declare it with the reason it survives, or fold the pair into one function",
+    ).toEqual([]);
   });
 
   it("makes every cross-process claim cite what was observed", () => {

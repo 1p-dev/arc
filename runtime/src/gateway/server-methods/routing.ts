@@ -9,12 +9,12 @@ import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../.
 import {
   activateRoute,
   deactivateRoute,
-  deleteSessionRoutingRowsAsync,
+  deleteSessionRoutingRows,
   getSessionRoute,
   readRoutingTable,
   readUnavailableModels,
   setModelIgnored,
-  setSessionRouteAsync,
+  setSessionRoute,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -328,7 +328,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     const { sessionKey, use } = params as { sessionKey: string; use?: unknown };
     try {
       if (use === null || use === undefined) {
-        await setSessionRouteAsync(sessionKey, null);
+        await setSessionRoute(sessionKey, null);
         respond(true, { ok: true, cleared: true }, undefined);
         return;
       }
@@ -341,7 +341,7 @@ export const routingHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      await setSessionRouteAsync(sessionKey, parsed.data);
+      await setSessionRoute(sessionKey, parsed.data);
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -415,5 +415,5 @@ export const routingHandlers: GatewayRequestHandlers = {
  * path; the periodic maintenance sweep covers anything this misses.
  */
 export function onSessionDeletedCleanupRouting(sessionKey: string): Promise<void> {
-  return deleteSessionRoutingRowsAsync(sessionKey);
+  return deleteSessionRoutingRows(sessionKey);
 }
