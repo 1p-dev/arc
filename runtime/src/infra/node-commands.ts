@@ -1,3 +1,5 @@
+import { RIDER_VERBS_BY_MODE } from "./rider-contract.js";
+
 export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "system.which"] as const;
 
 /**
@@ -7,16 +9,21 @@ export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "sy
  * per call on a headless node host, and these two are a shell process that
  * lives across calls on a person's own computer. A node is only ever sent one
  * of the two, because the exec tool picks the path from what the node declares.
+ *
+ * Owned by `rider-contract.ts`, which the companion's own list is pinned
+ * against: these are the verbs Full access adds.
  */
-export const NODE_SHELL_COMMANDS = ["shell.run", "shell.close"] as const;
+export const NODE_SHELL_COMMANDS = RIDER_VERBS_BY_MODE.fullAccess;
 
 /**
  * The Easy Rider companion's Observe verbs: what is on the screen, read-only.
  * The companion's own mode gate decides whether they are admissible at the
  * moment of dispatch (Off admits nothing); the gateway allowlist only says a
  * desktop platform may be sent them at all.
+ *
+ * Owned by `rider-contract.ts`, as above.
  */
-export const NODE_OBSERVE_COMMANDS = ["screen.displays", "screen.capture", "windows.list"] as const;
+export const NODE_OBSERVE_COMMANDS = RIDER_VERBS_BY_MODE.observe;
 
 export const NODE_SHELL_RUN_COMMAND = "shell.run";
 export const NODE_SHELL_CLOSE_COMMAND = "shell.close";

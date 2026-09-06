@@ -27,6 +27,7 @@ import {
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
 import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
+import { RIDER_DEFAULT_NODE_HOST_POLICY } from "../infra/rider-contract.js";
 import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
 import { logInfo, logWarn } from "../logger.js";
 import {
@@ -519,7 +520,7 @@ export function createExecTool(
           sandboxRuntimeAvailable: Boolean(defaults?.sandbox),
           // Default "allow": a paired Easy Rider computer is the user's own
           // opt-in, and its local access mode is the gate that matters.
-          nodeHostPolicy: defaults?.nodeHost ?? "allow",
+          nodeHostPolicy: defaults?.nodeHost ?? RIDER_DEFAULT_NODE_HOST_POLICY,
         });
         if (routing.kind === "refuse") {
           throw new Error(routing.refusal.message);
