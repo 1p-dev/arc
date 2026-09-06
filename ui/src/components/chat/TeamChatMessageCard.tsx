@@ -14,7 +14,7 @@ import { useNavigate } from "react-router-dom";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
+import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import {
   MessageCopyButton,
   MessageOverflowMenu,
@@ -114,6 +114,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
+  // Room for the avatar outside the reading column (see OutboardAvatarsContext).
+  const outboard = useContext(OutboardAvatarsContext);
   const agents = useAgentList();
   // Marker-parsed records (CLI transcripts, see parseTeamChatModelText in
   // message-converter) name only the OTHER end -- the blank side is this
@@ -191,7 +193,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const inner = (
     <>
       <div className="flex min-w-0 items-center gap-1.5 pt-3 text-xs font-semibold leading-tight tracking-tight text-foreground">
-        {!squeezed && renderSenderAvatar("md:hidden")}
+        {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
         {teamChat?.direction === "notice" ? (
           "Team chat"
         ) : isOutgoing ? (
@@ -303,7 +305,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
 
   return (
     <div className="flex items-start gap-3">
-      {!squeezed && renderSenderAvatar("hidden md:block mt-3 -ml-11")}
+      {!squeezed && outboard && renderSenderAvatar("hidden md:block mt-3 -ml-11")}
       {embedded ? (
         <div className="group flex-1 min-w-0">{inner}</div>
       ) : (

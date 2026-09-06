@@ -6,6 +6,7 @@
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { cn } from "@/lib/utils";
 import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
@@ -41,6 +42,7 @@ import {
   CompactLayoutContext,
   CurrentReplyContext,
   LatestTodoCallContext,
+  OutboardAvatarsContext,
 } from "./contexts";
 import { ClawConsole, UserPromptCardWrapper } from "./activity";
 import { useStableToggle } from "./disclosure";
@@ -293,6 +295,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const squeezed = useContext(CompactLayoutContext);
+  // Room for the avatar outside the reading column; without it the in-row
+  // header (the phone layout) serves at every window size, so nothing sits
+  // past the viewport's edge to grow a horizontal scrollbar.
+  const outboard = useContext(OutboardAvatarsContext);
   const latestTodoCallKey = useContext(LatestTodoCallContext);
   const { showInline: showSubagentsInline } = useSubagentInline();
   const { segments, isRunning, threadIsRunning, content } = useMessageSegments(message);
@@ -544,7 +550,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
           the name -- the narrow column has no room for it. */}
-      {!squeezed && (
+      {!squeezed && outboard && (
         // Keep the avatar outside the desktop reading column, mirroring the
         // operator avatar, so message text stays centred over the composer.
         renderSenderAvatar("hidden md:block mt-3 -ml-11")
@@ -556,7 +562,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             className="absolute right-0 top-[10px] z-10 bg-transparent shadow-none"
           />
         )}
-        <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
+        <div className={cn("flex items-center gap-2 pt-3 pb-1", outboard && "md:hidden")}>
           {!squeezed && renderSenderAvatar("")}
           <button
             type="button"
@@ -567,7 +573,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             {senderDisplayName}
           </button>
         </div>
-        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight md:block">
+        <div className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight", outboard && "md:block")}>
           <button
             type="button"
             onClick={() => navigate(`/agents/${senderAgent.id}`)}

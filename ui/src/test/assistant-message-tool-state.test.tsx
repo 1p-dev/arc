@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
 import { resetSequencesForTest } from "@/lib/progress-line-motion";
 import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
-import { CurrentReplyContext, LatestTodoCallContext } from "@/components/assistant-ui/thread/contexts";
+import { CurrentReplyContext, LatestTodoCallContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
 
 const testState = vi.hoisted(() => ({
@@ -718,5 +718,47 @@ describe("the line's wording for the old file names", () => {
     const log = screen.getByRole("region", { name: "What happened" });
     expect(log).toHaveTextContent("Reading file · openclaw.json");
     expect(log).not.toHaveTextContent("easy.json");
+  });
+});
+
+describe("the avatar when the thread has no room outside the column", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = false;
+    testState.gatewayStatus = "connected";
+    resetSequencesForTest();
+  });
+
+  function renderSettled(room: boolean) {
+    testState.message = {
+      id: `assistant-room-${room}`,
+      content: [{ type: "text", text: "Hey Frank." }],
+      createdAt: new Date("2026-07-14T15:42:05Z"),
+      isLast: true,
+      status: { type: "complete", reason: "stop" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    return render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <OutboardAvatarsContext.Provider value={room}>
+          <AssistantMessage />
+        </OutboardAvatarsContext.Provider>
+      </MemoryRouter>,
+    );
+  }
+
+  it("keeps the outboard avatar and the desktop name while there is room", () => {
+    const { container } = renderSettled(true);
+    expect(container.querySelector("button.-ml-11")).not.toBeNull();
+    const header = screen.getAllByText("Mai")[0].closest("div");
+    expect(header).toHaveClass("md:hidden");
+  });
+
+  it("moves the avatar into the header row when there is none, at every window size", () => {
+    const { container } = renderSettled(false);
+    expect(container.querySelector("button.-ml-11")).toBeNull();
+    const header = screen.getAllByText("Mai")[0].closest("div");
+    expect(header).not.toHaveClass("md:hidden");
+    expect(header?.querySelector("img")).not.toBeNull();
   });
 });

@@ -25,6 +25,28 @@ export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
  *  other form of the chat (full-screen desktop, mobile) untouched. */
 export const CompactLayoutContext = createContext(false);
 
+/**
+ * The reading column is 720 px wide at most and each outboard avatar sits
+ * 44 px outside it (`-ml-11` / `-mr-11`), so the thread's viewport needs
+ * 720 + 2 x 44 = 808 px of client width before both avatars fit inside it;
+ * narrower, the operator avatar on the right runs past the viewport's edge and
+ * the thread grows a horizontal scrollbar (seen with the sidebar open on a
+ * laptop, 2026-09-06). A few px of margin covers the avatar's pop-in scale.
+ */
+export const OUTBOARD_AVATAR_MIN_VIEWPORT_PX = 816;
+
+/** Whether a thread viewport of this client width has room for the outboard avatars. */
+export function hasOutboardAvatarRoom(viewportClientWidth: number): boolean {
+  return viewportClientWidth >= OUTBOARD_AVATAR_MIN_VIEWPORT_PX;
+}
+
+/** True while the thread's viewport has room for avatars outside the reading
+ *  column. Thread measures its viewport and publishes this; below the room
+ *  the message cards use their in-row header (avatar beside the name, the
+ *  phone layout) at every window size instead. Default true keeps standalone
+ *  renders and tests on the wide layout. */
+export const OutboardAvatarsContext = createContext(true);
+
 /** Where the mobile new-chat landing wants the composer's big quick-action row
  *  (Photo / Voice message / Call): under the greeting, in the upper third of
  *  the page, rather than hugging the composer at the bottom of the screen.

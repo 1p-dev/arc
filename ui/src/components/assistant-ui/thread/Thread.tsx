@@ -27,6 +27,8 @@ import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
+  OutboardAvatarsContext,
+  hasOutboardAvatarRoom,
 } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
@@ -715,6 +717,19 @@ const Thread = ({
   const suppressAutoScroll = entryNavigation.state === "loading" || navigationScrollPending;
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  // Whether the viewport is wide enough for the avatars outside the reading
+  // column; measured, because the sidebar and the preview panes decide the
+  // thread's width, not the window's.
+  const [outboardAvatarRoom, setOutboardAvatarRoom] = useState(true);
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   const { sessionKey: runtimeSessionKey } = useChatComposer();
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -1138,6 +1153,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
+    <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
     <HomeQuickActionsSlotContext.Provider value={homeQuickActionsSlot}>
     <LatestTodoCallContext.Provider value={latestTodoCallKey}>
     <CurrentReplyContext.Provider value={latestAssistantMessageId}>
@@ -1398,6 +1414,7 @@ const Thread = ({
     </CurrentReplyContext.Provider>
     </LatestTodoCallContext.Provider>
     </HomeQuickActionsSlotContext.Provider>
+    </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
     </ArtifactStreamingContext.Provider>
