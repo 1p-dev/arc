@@ -361,7 +361,7 @@ export function createNodesTool(options?: {
     name: "nodes",
     ownerOnly: true,
     description:
-      "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke). " +
+      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,

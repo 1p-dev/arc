@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 # Getting Easy Rider connected
 
+**First check they do not already have it.** `nodes` with `devices` lists every computer this instance has paired. A computer listed there but not connected is installed and paired already: it only needs waking, so name it and ask them to open Easy Rider on it and sign in, rather than sending them to install anything. This skill is for a computer that has never been paired.
+
 Easy Rider is a small app that sits in the tray on a person's own computer and connects it to this instance, so agents can work on their machine. **Windows today; macOS follows on the same code**, so tell a Mac user it is coming rather than walking them through steps that do not exist yet.
 
 You are guiding a person through their own screen, one step at a time. Plain words, no internal names, and wait for them after each step. When they are done, `easy-rider-use` is the skill for actually working on the machine.

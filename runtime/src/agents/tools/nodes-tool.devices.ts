@@ -64,6 +64,20 @@ function asFiniteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+/**
+ * Is this computer online right now?
+ *
+ * `node.list` returns a row for every PAIRED computer as well as every
+ * connected one -- an offline companion is present with `connected: false` --
+ * so a row proves the pairing and never a live session. The flag is the only
+ * honest test, and the listing and `forget` both read it through here so they
+ * cannot drift: a computer the listing calls offline is exactly the one
+ * `forget` may remove without asking anybody first.
+ */
+function isConnectedNode(node: NodeListNode | undefined): boolean {
+  return node?.connected === true;
+}
+
 function isNodeRoleRow(row: PairedDeviceRow): boolean {
   if (row.role === "node") {
     return true;
@@ -83,19 +97,33 @@ function isNodeRoleRow(row: PairedDeviceRow): boolean {
  * would hide exactly the stale rows this action exists to find.
  */
 function isRiderCandidate(row: PairedDeviceRow, live: NodeListNode | undefined): boolean {
-  if (live && readRiderModeFromCaps(live.caps)) {
+  if (isConnectedNode(live) && readRiderModeFromCaps(live?.caps)) {
     return true;
   }
   return normalizeGatewayClientId(asString(row.clientId)) === GATEWAY_CLIENT_IDS.NODE_HOST;
 }
 
-function lastSeenMs(row: PairedDeviceRow): number | undefined {
+/**
+ * When was this computer last seen?
+ *
+ * Nothing records a disconnection, so this is assembled from the stamps that
+ * do exist: each token's last use and the pairing date from `device.pair.list`,
+ * plus the `connectedAtMs` a `node.list` row may still carry from the session
+ * that has just ended. The most recent of them is the honest answer, and an
+ * offline computer always has at least the pairing date.
+ */
+function lastSeenMs(row: PairedDeviceRow, live: NodeListNode | undefined): number | undefined {
   const stamps = asArray(row.tokens)
     .map((token) => asFiniteNumber((token as { lastUsedAtMs?: unknown })?.lastUsedAtMs))
     .filter((value): value is number => value !== undefined);
-  const approved = asFiniteNumber(row.approvedAtMs) ?? asFiniteNumber(row.createdAtMs);
-  if (approved !== undefined) {
-    stamps.push(approved);
+  for (const stamp of [
+    asFiniteNumber(row.approvedAtMs),
+    asFiniteNumber(row.createdAtMs),
+    asFiniteNumber(live?.connectedAtMs),
+  ]) {
+    if (stamp !== undefined) {
+      stamps.push(stamp);
+    }
   }
   return stamps.length > 0 ? Math.max(...stamps) : undefined;
 }
@@ -138,16 +166,17 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
     if (!isRiderCandidate(row, live)) {
       continue;
     }
-    const mode = live ? readRiderModeFromCaps(live.caps) : undefined;
+    const connected = isConnectedNode(live);
+    const mode = connected ? readRiderModeFromCaps(live?.caps) : undefined;
     devices.push({
       device,
       name: asString(live?.displayName) ?? asString(row.displayName),
       platform: asString(live?.platform) ?? asString(row.platform),
       kind: mode ? "easy-rider" : "node-host",
-      connected: Boolean(live),
+      connected,
       mode: mode ? riderModeLabel(mode) : undefined,
-      connectedSince: isoOrUndefined(asFiniteNumber(live?.connectedAtMs)),
-      lastSeen: live ? undefined : isoOrUndefined(lastSeenMs(row)),
+      connectedSince: connected ? isoOrUndefined(asFiniteNumber(live?.connectedAtMs)) : undefined,
+      lastSeen: connected ? undefined : isoOrUndefined(lastSeenMs(row, live)),
     });
   }
   devices.sort((a, b) => {
@@ -219,7 +248,7 @@ async function forgetRiderDevice(ctx: NodesDeviceActionContext): Promise<AgentTo
     readStringParam(ctx.params, "device") ??
     readStringParam(ctx.params, "node", { required: true, label: "device (the computer to forget)" });
   const node = await resolveNode(ctx.gatewayOpts, query);
-  const connected = Boolean(node.connected);
+  const connected = isConnectedNode(node);
   if (connected) {
     await confirmForget({ ctx, node });
   }

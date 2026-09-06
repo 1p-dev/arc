@@ -39,6 +39,15 @@ function liveNode(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * A row as `node.list` returns it for a PAIRED computer that is not connected:
+ * present in the list, flagged false, with the caps the gateway clears when
+ * there is no live session behind them.
+ */
+function offlineNode(overrides: Record<string, unknown> = {}) {
+  return liveNode({ connected: false, caps: [], connectedAtMs: undefined, paired: true, ...overrides });
+}
+
 /** The tool returns JSON text; read the structured payload back off the result. */
 function payloadOf(result: { details?: unknown }): Record<string, unknown> {
   return (result as { details: Record<string, unknown> }).details;
@@ -77,6 +86,56 @@ describe("nodes devices", () => {
     });
   });
 
+  it("calls a paired computer offline when node.list flags it offline", () => {
+    // `node.list` returns a row for every PAIRING, not only for a live session,
+    // so an offline computer is present with `connected: false`. Reading the
+    // row's existence instead of its flag listed every paired computer as
+    // connected, with no last-seen stamp on any of them (mai probe 2026-09-06).
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow()] },
+      nodes: [offlineNode()],
+    });
+
+    expect(devices).toEqual([
+      {
+        device: "rider-1",
+        name: "Frank's PC",
+        platform: "win32",
+        kind: "node-host",
+        connected: false,
+        mode: undefined,
+        connectedSince: undefined,
+        lastSeen: new Date(1_757_100_000_000).toISOString(),
+      },
+    ]);
+  });
+
+  it("dates an offline computer from the session that has just ended", () => {
+    // A row that still carries `connectedAtMs` was connected more recently than
+    // the token was last used, so that stamp is the honest last-seen.
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow()] },
+      nodes: [offlineNode({ connectedAtMs: 1_757_200_000_000 })],
+    });
+
+    expect(devices[0]).toMatchObject({
+      connected: false,
+      connectedSince: undefined,
+      lastSeen: new Date(1_757_200_000_000).toISOString(),
+    });
+  });
+
+  it("does not read a stale mode capability as a live session", () => {
+    // Caps left on a disconnected row must not promote it to a connected
+    // companion: the flag decides, and the mode is a live property.
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow()] },
+      nodes: [offlineNode({ caps: ["rider.mode:control"] })],
+    });
+
+    expect(devices[0]).toMatchObject({ connected: false, kind: "node-host", mode: undefined });
+  });
+
   it("includes a headless node host and labels it rather than hiding it", () => {
     // A headless host and a disconnected companion declare the same client id,
     // so the listing labels what it cannot tell apart. Filtering here would hide
@@ -112,10 +171,11 @@ describe("nodes devices", () => {
       paired: {
         paired: [pairedRow({ deviceId: "a-offline", displayName: "A offline" }), pairedRow()],
       },
-      nodes: [liveNode()],
+      nodes: [liveNode(), offlineNode({ nodeId: "a-offline", displayName: "A offline" })],
     });
 
     expect(devices.map((device) => device.device)).toEqual(["rider-1", "a-offline"]);
+    expect(devices.map((device) => device.connected)).toEqual([true, false]);
   });
 });
 
@@ -204,6 +264,28 @@ describe("nodes forget", () => {
       runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "rider-1" } }),
     ).rejects.toThrow(/nobody confirmed/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.remove", expect.anything(), expect.anything());
+  });
+
+  it("needs no approval for a computer node.list knows but flags offline", async () => {
+    // The listing and this action read one predicate, so a row the listing
+    // calls offline is one `forget` removes without interrupting the user --
+    // even with a mode capability still hanging off the row.
+    respondTo({
+      "node.list": { nodes: [offlineNode({ caps: ["rider.mode:control"] })] },
+      "device.pair.remove": { deviceId: "rider-1", revoked: false },
+    });
+
+    const result = await runNodesDeviceAction("forget", {
+      gatewayOpts: GATEWAY_OPTS,
+      params: { device: "rider-1" },
+    });
+
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith(
+      "exec.approval.request",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(payloadOf(result)).toMatchObject({ wasConnected: false, confirmed: false });
   });
 
   it("accepts the computer under the tool's usual `node` parameter too", async () => {

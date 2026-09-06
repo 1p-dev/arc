@@ -94,7 +94,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_nodes",
     description:
-      "Discover and control paired nodes (status/describe/pairing/notify/camera/photos/screen/location/notifications/run/invoke)",
+      "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/notify/camera/photos/location/notifications). On an Easy Rider computer, shell commands go through the exec tool with host node, not run or invoke.",
   },
   { name: "oc_pdf", description: "Analyze PDF documents with a model (single or batch up to 10)" },
   {
