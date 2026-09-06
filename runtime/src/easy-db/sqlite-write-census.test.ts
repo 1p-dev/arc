@@ -1,0 +1,556 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/**
+ * The census of every synchronous SQLite write in the runtime, and the guard
+ * that keeps it true.
+ *
+ * ── WHY ──────────────────────────────────────────────────────────────────
+ * Every writable SQLite connection in this tree but one opens with a non-zero
+ * `PRAGMA busy_timeout`. That pragma is not a hint: it is a sleep-retry loop
+ * inside the C call, on the thread that runs the event loop. A synchronous
+ * write on such a connection stops the whole process -- no timers, no I/O
+ * callbacks, no readiness probe -- for as long as another writer holds the
+ * file's WAL lock, up to the whole timeout, and then may throw anyway.
+ *
+ * Four lanes found four instances of this one at a time (`sessions.db`
+ * upserts, the session index, `assignInitialSessionProject`, the domain-event
+ * outbox), each from a shakedown that happened to name it. This file exists so
+ * the fifth is found by reading rather than by a tenant's stopped gateway.
+ *
+ * ── WHAT IT GUARDS ───────────────────────────────────────────────────────
+ * 1. A new SQLite CONNECTION cannot appear without declaring its file, its
+ *    busy timeout and its contention class.
+ * 2. A connection's busy timeout cannot change without this file changing.
+ * 3. A new module cannot start WRITING to SQLite without an entry saying
+ *    which store it writes and whether it goes through the write slot.
+ * 4. A module recorded as routed through the slot cannot quietly stop.
+ *
+ * ── WHAT IT DOES NOT GUARD, HONESTLY ─────────────────────────────────────
+ * It works per MODULE, not per statement. A module already recorded as
+ * `slot` can gain a synchronous write inside itself and still pass; what it
+ * cannot do is appear from nowhere, or drop the slot altogether. Statement-
+ * level routing is checked where it matters by the `*.contended.test.ts`
+ * suites, which measure the event loop against a real cross-process lock
+ * holder rather than reading the source.
+ *
+ * The same shape, and the same "the list can only shrink" discipline, as
+ * `migrations/marker-writers.test.ts`.
+ */
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "..", "..");
+
+/**
+ * A LIVE root must be there. If `src` ever moved, a scan that quietly found
+ * nothing would leave every assertion below vacuous, so a missing root throws
+ * rather than reading as a clean tree.
+ */
+const SCAN_ROOTS = ["src", "extensions"];
+
+const SKIP_PATTERNS = [
+  /\.test\.tsx?$/,
+  /\.test-helpers\.tsx?$/,
+  /\.test-utils\.tsx?$/,
+  /\.test-harness\.tsx?$/,
+  /\.suite\.tsx?$/,
+  /\.e2e\.tsx?$/,
+  /\.d\.ts$/,
+  /[\\/](?:__tests__|tests|test-utils)[\\/]/,
+];
+
+/**
+ * A SQLite connection being opened, in either spelling the tree uses:
+ * `new sqlite.DatabaseSync(file)` and `new (requireNodeSqlite().DatabaseSync)(file)`.
+ * The second is why a plain `new DatabaseSync(` grep undercounts, and why the
+ * 0.3.193 record's list of nine stores has a member missing.
+ */
+const CONNECTION_OPEN = /\bnew\s+(?:[\w$.]+\.)?DatabaseSync\s*\(|\bnew\s*\(\s*[^;{}]{0,120}?DatabaseSync\s*\)\s*\(/;
+
+/** A statement that takes the write lock. */
+const WRITE_STATEMENT =
+  /\b(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|REPLACE\s+INTO|UPDATE\s+[A-Za-z_][\w.]*\s+SET|DELETE\s+FROM|CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)|DROP\s+(?:TABLE|INDEX|TRIGGER|VIEW)|ALTER\s+TABLE|BEGIN\s+(?:IMMEDIATE|DEFERRED|EXCLUSIVE)|PRAGMA\s+wal_checkpoint)\b/i;
+
+/** Transaction control, which takes or holds the same lock. */
+const TRANSACTION_CONTROL = /\.exec\(\s*[`"'](?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
+
+/** A module reaching the asynchronous write slot rather than the pragma. */
+const WRITE_SLOT_CALL = /run(?:EasyDb|Orchestration|SessionsDb|Routing|Sqlite)Write/;
+
+/**
+ * Contention class: can a process OTHER than the gateway hold this file's WAL
+ * writer lock? Only then can the pragma actually fire, because each of these
+ * files has exactly one writable connection inside the runtime process and a
+ * single thread cannot contend with itself.
+ *
+ * - `cross-process-observed` -- traced in this lane with a `node:sqlite`
+ *   interposer loaded into the CLI with `--require`: another process really
+ *   opens the file read-write and executes write statements.
+ * - `cross-process-by-design` -- a non-gateway writer exists by design
+ *   (the `easy-vault` launcher and broker; the debug probe
+ *   `scripts/probes/debug/wipe-session-index.sh`, which runs
+ *   `sqlite3 "$DB" "DELETE FROM session_index;"`), but was not observed here.
+ * - `gateway-only` -- no non-gateway opener found in the tree. The pragma is
+ *   still set, and still a blocking wait, but nothing in this repository can
+ *   make it fire.
+ */
+type Contention = "cross-process-observed" | "cross-process-by-design" | "gateway-only" | "none";
+
+type ConnectionEntry = {
+  /** The file it opens, as the census names it. */
+  file: string;
+  /** The `busy_timeout` the open sets, or null when it sets none. */
+  busyTimeoutMs: number | null;
+  writable: boolean;
+  contention: Contention;
+  note: string;
+};
+
+/**
+ * Every `DatabaseSync` construction in the tree. Keyed by the module that
+ * makes it; a module that opens two connections lists them in order.
+ */
+const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
+  "agents/auth-profiles/auth-store-transaction-lock.ts": [
+    {
+      file: "<auth profile>.lock",
+      busyTimeoutMs: 0,
+      writable: true,
+      contention: "cross-process-observed",
+      note: "The prior art, and the only connection already doing the right thing: busy_timeout 0 plus an asynchronous poll, because 'DatabaseSync busy waits block the runtime event loop'. The write slot is this lesson applied to the ordinary application stores.",
+    },
+  ],
+  "agents/auth-profiles/onboard-status.ts": [
+    {
+      file: "providers.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly. A reader takes no write lock in WAL mode.",
+    },
+  ],
+  "agents/providers/store.ts": [
+    {
+      file: "providers.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-observed",
+      note: "Traced: EVERY `easy` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
+    },
+  ],
+  "agents/routing/store.ts": [
+    {
+      file: "routing.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-observed",
+      note: "Traced: `easy models list` opens this read-write and runs INSERT INTO routing_settings. The per-request writes and the periodic maintenance pass (which ends in wal_checkpoint(TRUNCATE)) go through the slot.",
+    },
+  ],
+  "agents/team-chat/thread-store.ts": [
+    {
+      file: "team-chat.db",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "Sets journal_mode but NO busy_timeout, so a contended write throws at once instead of blocking. A different defect from this class -- a dropped team-chat thread row rather than a stopped loop -- and not this lane's.",
+    },
+  ],
+  "catalog/cleanup-legacy-model-keys.ts": [
+    {
+      file: "routing.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly.",
+    },
+  ],
+  "config/sessions/sessions-db.ts": [
+    {
+      file: "sessions.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-by-design",
+      note: "Converted by the 0.3.194 lane at its one chokepoint (`persistResolvedSessionEntry` through `runSessionsDbWrite`). `dbDeleteKeys` stays on the pragma: it opens a DEFERRED transaction, which the retry contract does not cover.",
+    },
+    {
+      file: "sessions.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly inspection probe.",
+    },
+  ],
+  "easy-db/database.ts": [
+    {
+      file: "easy.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-by-design",
+      note: "The 0.3.193 lane converted the session index here; this lane converted the per-turn external-user stamp. No non-gateway WRITER was observed on this file, which is worth saying plainly: the contention the earlier lanes measured was produced by a synthetic holder, and the tenant's holder was never identified.",
+    },
+  ],
+  "easy-db/orchestration-store.ts": [
+    {
+      file: "orchestration.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-by-design",
+      note: "The 0.3.195 lane converted the domain-event outbox. The search-indexer sidecar opens this file read-write (SEARCH_INDEXER_PLUGIN_DB_PATH) but only reads, so it is not a writer-lock holder; the writer found in the tree is the operator probe scripts/probes/debug/wipe-session-index.sh.",
+    },
+  ],
+  "gateway/usage-db/database.ts": [
+    {
+      file: "usage.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "gateway-only",
+      note: "`recordUsageEvent` is the fattest per-turn transaction in the census -- BEGIN IMMEDIATE plus two statements on every model call -- but no non-gateway opener of this file exists in the tree, and one connection cannot contend with itself. Left synchronous deliberately; if a second opener ever appears, this entry is where it is noticed.",
+    },
+  ],
+  "infra/resource-store.ts": [
+    {
+      file: "resource-monitor/history.db",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "No busy_timeout: a contended write throws at once. Fail-open by design (a dropped sample, a warning), so it cannot block the loop.",
+    },
+  ],
+  "memory/manager-sync-ops.ts": [
+    {
+      file: "<memory store>.sqlite",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-observed",
+      note: "Traced: `easy memory search` opens this read-write from the CLI and executes sixteen write statements including a whole-index rebuild through a tmp file -- a genuinely long lock hold, and agents run `easy memory` from sandboxes. This is the ninth store of the class; the 0.3.193 record listed `qmd` in its place, which is opened readOnly and never writes. Its writes all sit inside `async` methods, so converting them is local -- named for a lane of its own.",
+    },
+  ],
+  "memory/qmd-manager.ts": [
+    {
+      file: "<qmd index>",
+      busyTimeoutMs: 1_000,
+      writable: false,
+      contention: "none",
+      note: "readOnly. Counted as a member of the class by the 0.3.193 record; it is not one.",
+    },
+  ],
+  "vault/backup.ts": [
+    {
+      file: "vault.db (source)",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly, with the constructor's own `timeout` rather than the pragma.",
+    },
+    {
+      file: "vault.db (snapshot)",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly verification of the snapshot.",
+    },
+  ],
+  "vault/store.ts": [
+    {
+      file: "vault.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "cross-process-by-design",
+      note: "The `easy-vault` launcher and broker are separate processes on this file; `write-slot.ts` names them as a holder. Three writes fire per secret-using tool call (`getUseBinding` and `listUseBindings` write while settling expiry, `touchUseBinding`, `appendAudit`), two of them hidden inside methods that read. The biggest unconverted surface in the census: 112 write sites, and `#audit` is synchronous with about forty callers. Named for a lane of its own.",
+    },
+  ],
+  "voice/telephony/line-store.ts": [
+    {
+      file: "phone-lines.db",
+      busyTimeoutMs: 5_000,
+      writable: true,
+      contention: "gateway-only",
+      note: "`stampCallTurn` runs on every inbound voice turn, but no non-gateway opener of this file exists in the tree.",
+    },
+  ],
+};
+
+type WriteRoute = "slot" | "sync";
+type WriteModuleEntry = { store: string; route: WriteRoute };
+
+/**
+ * Every module in the tree that executes a SQLite write, the store it writes,
+ * and whether it reaches the asynchronous write slot.
+ *
+ * `route: "sync"` is not an accusation. Most of these are boot-time schema
+ * work, operator-rare admin writes, or writes on a `gateway-only` store where
+ * the pragma cannot fire. What the entry buys is that the decision was TAKEN:
+ * a new writer on a cross-process store has to be added here, and adding it is
+ * the moment to ask whether it belongs on the loop.
+ *
+ * The list can only shrink. A module that stops writing fails this test too,
+ * so a deletion has to remove its line rather than leave the census describing
+ * a world that has moved on.
+ */
+const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
+  // ---- not a SQLite write: the pattern matched prose or a constant (8) ----
+  "cli/update-cli/update-command.ts": { store: "not-sqlite", route: "sync" },
+  "easy-db/write-slot.ts": { store: "not-sqlite", route: "slot" },
+  "extensions/feishu/src/docx-batch-insert.ts": { store: "not-sqlite", route: "sync" },
+  "extensions/feishu/src/docx.ts": { store: "not-sqlite", route: "sync" },
+  "flowdown/runtime/provider-vault.ts": { store: "not-sqlite", route: "sync" },
+  "migrations/types.ts": { store: "not-sqlite", route: "sync" },
+  "sessions/session-project-change.ts": { store: "not-sqlite", route: "sync" },
+  "trash/report-prune.ts": { store: "not-sqlite", route: "sync" },
+
+  // ---- auth-lock (1) ----
+  "agents/auth-profiles/auth-store-transaction-lock.ts": { store: "auth-lock", route: "sync" },
+
+  // ---- easy.db+orchestration.db (2) ----
+  "chat-catalog/session-index.ts": { store: "easy.db+orchestration.db", route: "slot" },
+  "trash/chat-trash.ts": { store: "easy.db+orchestration.db", route: "sync" },
+
+  // ---- easy.db (19) ----
+  "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
+  "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
+  "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
+  "connections/store.ts": { store: "easy.db", route: "sync" },
+  "context-sources/store.ts": { store: "easy.db", route: "sync" },
+  "easy-db/database.ts": { store: "easy.db", route: "slot" },
+  "easy-db/schema.ts": { store: "easy.db", route: "sync" },
+  "engram/store.ts": { store: "easy.db", route: "sync" },
+  "gateway/api-keys-store.ts": { store: "easy.db", route: "sync" },
+  "gateway/chat-history-index.ts": { store: "easy.db", route: "sync" },
+  "gateway/compaction-reports-store.ts": { store: "easy.db", route: "sync" },
+  "gateway/usage-db/schema.ts": { store: "easy.db", route: "sync" },
+  "media-understanding/audio-transcript-checkpoints.ts": { store: "easy.db", route: "sync" },
+  "migrations/index.ts": { store: "easy.db", route: "sync" },
+  "projects/browser-profiles.ts": { store: "easy.db", route: "sync" },
+  "projects/store.ts": { store: "easy.db", route: "sync" },
+  "sessions/turn-stamping.ts": { store: "easy.db", route: "sync" },
+  "trash/store.ts": { store: "easy.db", route: "sync" },
+  "ui-prefs/store.ts": { store: "easy.db", route: "sync" },
+
+  // ---- history.db (1) ----
+  "infra/resource-store.ts": { store: "history.db", route: "sync" },
+
+  // ---- memory-store.db (3) ----
+  "memory/manager-embedding-ops.ts": { store: "memory-store.db", route: "sync" },
+  "memory/manager-sync-ops.ts": { store: "memory-store.db", route: "sync" },
+  "memory/memory-schema.ts": { store: "memory-store.db", route: "sync" },
+
+  // ---- orchestration.db (51) ----
+  "agents/registry/create.ts": { store: "orchestration.db", route: "sync" },
+  "agents/registry/delete.ts": { store: "orchestration.db", route: "sync" },
+  "agents/tags/store.ts": { store: "orchestration.db", route: "sync" },
+  "agents/tools/dynamic/executor.ts": { store: "orchestration.db", route: "sync" },
+  "backup/apply-entities.ts": { store: "orchestration.db", route: "sync" },
+  "backup/apply-flows.ts": { store: "orchestration.db", route: "sync" },
+  "backup/apply-knowledge.ts": { store: "orchestration.db", route: "sync" },
+  "backup/audit.ts": { store: "orchestration.db", route: "sync" },
+  "backup/import-run.ts": { store: "orchestration.db", route: "sync" },
+  "backup/registry.ts": { store: "orchestration.db", route: "sync" },
+  "channels/flow-conversation-locks.ts": { store: "orchestration.db", route: "sync" },
+  "channels/operator/registry.ts": { store: "orchestration.db", route: "sync" },
+  "context-sources/service.ts": { store: "orchestration.db", route: "sync" },
+  "dev-fake/index.ts": { store: "orchestration.db", route: "sync" },
+  "easy-db/orchestration-schema.ts": { store: "orchestration.db", route: "sync" },
+  "easy-db/orchestration-store.ts": { store: "orchestration.db", route: "slot" },
+  "flowdown/builds/commit.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/dispatch-permit-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/readiness-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/builds/semantic-lint-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/compile-dispatch-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/ingress/subscriptions.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/ingress/webhook-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/contacts.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/pending-asks.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/run-waits.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/store/provider-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/store/runs.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/store/trigger-registry.ts": { store: "orchestration.db", route: "sync" },
+  "gateway/easy-registrations/runtime/runState.ts": { store: "orchestration.db", route: "sync" },
+  "infra/db-maintenance/sync-operations-retention.ts": { store: "orchestration.db", route: "sync" },
+  "infra/domain-events/store.ts": { store: "orchestration.db", route: "slot" },
+  "infra/webhook-endpoints.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/activities.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/jobs.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/mailbox.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/runs.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/task-sessions.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/tasks.ts": { store: "orchestration.db", route: "sync" },
+  "jobs/store/worker-ledger.ts": { store: "orchestration.db", route: "sync" },
+  "knowledge/fold-heal.ts": { store: "orchestration.db", route: "sync" },
+  "knowledge/fold-manager.ts": { store: "orchestration.db", route: "sync" },
+  "knowledge/memory-systems.ts": { store: "orchestration.db", route: "sync" },
+  "migrations/2026-08-29-engram-orphan-memory-settings.ts": { store: "orchestration.db", route: "sync" },
+  "update-gate/agent-updates.ts": { store: "orchestration.db", route: "sync" },
+  "workspaces/form-providers.ts": { store: "orchestration.db", route: "sync" },
+  "workspaces/manager.ts": { store: "orchestration.db", route: "sync" },
+  "workspaces/sandbox.ts": { store: "orchestration.db", route: "sync" },
+  "workspaces/sync-baselines.ts": { store: "orchestration.db", route: "sync" },
+  "workspaces/sync.ts": { store: "orchestration.db", route: "sync" },
+
+  // ---- phone-lines.db (1) ----
+  "voice/telephony/line-store.ts": { store: "phone-lines.db", route: "sync" },
+
+  // ---- providers.db (1) ----
+  "agents/providers/store.ts": { store: "providers.db", route: "sync" },
+
+  // ---- routing.db (1) ----
+  "agents/routing/store.ts": { store: "routing.db", route: "slot" },
+
+  // ---- sessions.db (2) ----
+  "config/sessions/sessions-db.ts": { store: "sessions.db", route: "slot" },
+  "sessions/passthrough-reaper.ts": { store: "sessions.db", route: "sync" },
+
+  // ---- team-chat.db (1) ----
+  "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
+
+  // ---- usage.db (1) ----
+  "gateway/usage-db/store.ts": { store: "usage.db", route: "sync" },
+
+  // ---- vault.db (1) ----
+  "vault/store.ts": { store: "vault.db", route: "sync" },
+};
+
+function listScannedFiles(): string[] {
+  const stdout = execFileSync("git", ["-C", repoRoot, "ls-files", "--", ...SCAN_ROOTS], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return stdout
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .filter((relativePath) => relativePath.endsWith(".ts") || relativePath.endsWith(".tsx"))
+    .filter((relativePath) => !SKIP_PATTERNS.some((pattern) => pattern.test(relativePath)));
+}
+
+/** `src/a/b.ts` -> `a/b.ts`; `extensions/x/src/y.ts` is left as it is. */
+function censusKey(relativePath: string): string {
+  return relativePath.startsWith("src/") ? relativePath.slice("src/".length) : relativePath;
+}
+
+type ScannedFile = { key: string; source: string };
+
+let scannedCache: ScannedFile[] | null = null;
+function scannedFiles(): ScannedFile[] {
+  if (!scannedCache) {
+    scannedCache = listScannedFiles().map((relativePath) => ({
+      key: censusKey(relativePath),
+      source: fs.readFileSync(path.join(repoRoot, relativePath), "utf8"),
+    }));
+  }
+  return scannedCache;
+}
+
+describe("the SQLite write census", () => {
+  it("scans a live tree", () => {
+    // Without this every assertion below passes on an empty scan.
+    const files = scannedFiles();
+    expect(files.length).toBeGreaterThan(1_000);
+    expect(files.some((file) => file.key === "easy-db/write-slot.ts")).toBe(true);
+  });
+
+  it("knows every SQLite connection the runtime opens", () => {
+    const found = scannedFiles()
+      .filter((file) => CONNECTION_OPEN.test(file.source))
+      .map((file) => file.key)
+      .toSorted();
+    const declared = Object.keys(SQLITE_CONNECTIONS).toSorted();
+    // A new connection must declare its file, its busy timeout and whether a
+    // process other than the gateway can hold its write lock. An entry with no
+    // connection left must go: the census cannot describe a world that moved.
+    expect(found).toEqual(declared);
+  });
+
+  it("pins the busy timeout each connection actually sets", () => {
+    for (const [module, connections] of Object.entries(SQLITE_CONNECTIONS)) {
+      const file = scannedFiles().find((candidate) => candidate.key === module);
+      expect(file, `${module} is declared but not in the tree`).toBeDefined();
+      const source = file?.source ?? "";
+      const timeouts = [...source.matchAll(/PRAGMA\s+busy_timeout\s*=\s*\$?\{?\s*([\w_]+)/gi)].map((match) => match[1]);
+      const declared = connections
+        .map((connection) => connection.busyTimeoutMs)
+        .filter((value): value is number => value !== null);
+      if (declared.length === 0) {
+        // A connection declared as setting no timeout must not quietly gain
+        // one: that would put it into the blocking class unannounced.
+        expect(timeouts, `${module} sets a busy_timeout the census does not record`).toEqual([]);
+        continue;
+      }
+      // The value is written either literally or through a named constant; in
+      // both cases the number must be findable in this module.
+      for (const value of declared) {
+        const literal = new RegExp(`busy_timeout\\s*=\\s*${value}\\b`, "i").test(source);
+        const viaConstant = timeouts.some((name) => {
+          if (/^\d+$/.test(name)) {
+            return Number(name) === value;
+          }
+          const assignment = new RegExp(`${name}\\s*(?::\\s*number\\s*)?=\\s*([\\d_]+)`).exec(source);
+          return assignment ? Number(assignment[1].replaceAll("_", "")) === value : false;
+        });
+        expect(literal || viaConstant, `${module} does not set busy_timeout = ${value}; the census is stale`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it("knows every module that writes to SQLite", () => {
+    const found = scannedFiles()
+      .filter((file) => WRITE_STATEMENT.test(file.source) || TRANSACTION_CONTROL.test(file.source))
+      .map((file) => file.key)
+      .toSorted();
+    const declared = Object.keys(SQLITE_WRITE_MODULES).toSorted();
+    // This is the one that bites. A module that starts writing to a store
+    // fails here until someone records WHICH store and whether the write
+    // belongs on the event loop.
+    expect(found).toEqual(declared);
+  });
+
+  it("holds every module recorded as routed through the write slot to it", () => {
+    for (const [module, entry] of Object.entries(SQLITE_WRITE_MODULES)) {
+      if (entry.route !== "slot") {
+        continue;
+      }
+      const file = scannedFiles().find((candidate) => candidate.key === module);
+      expect(
+        file && WRITE_SLOT_CALL.test(file.source),
+        `${module} is recorded as routed through the write slot but no longer reaches it`,
+      ).toBe(true);
+    }
+  });
+
+  it("records a contention class for every writable connection", () => {
+    for (const [module, connections] of Object.entries(SQLITE_CONNECTIONS)) {
+      for (const connection of connections) {
+        if (!connection.writable) {
+          expect(connection.contention, `${module}: a read-only connection takes no write lock`).toBe("none");
+          continue;
+        }
+        expect(connection.contention, `${module}: a writable connection needs a contention class`).not.toBe("none");
+        expect(connection.note.length, `${module}: say what the evidence is`).toBeGreaterThan(40);
+      }
+    }
+  });
+
+  it("leaves no cross-process store's hot writes undeclared", () => {
+    // Every store whose file another process can write is either converted or
+    // carries a note saying why not. The assertion is on the SHAPE of the
+    // record, not on the decision: a lane may decide to leave a write
+    // synchronous, but it may not leave the reason unwritten.
+    const crossProcess = Object.entries(SQLITE_CONNECTIONS).flatMap(([module, connections]) =>
+      connections
+        .filter(
+          (connection) =>
+            connection.contention === "cross-process-observed" || connection.contention === "cross-process-by-design",
+        )
+        .map((connection) => ({ module, connection })),
+    );
+    expect(crossProcess.length).toBeGreaterThan(5);
+    for (const { module, connection } of crossProcess) {
+      expect(connection.busyTimeoutMs, `${module}: a cross-process store must record its tolerance`).not.toBeNull();
+    }
+  });
+});
