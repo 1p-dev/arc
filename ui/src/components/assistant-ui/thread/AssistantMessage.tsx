@@ -558,27 +558,32 @@ export const AssistantMessage = memo(function AssistantMessage() {
       <div className="flex items-start gap-3" data-reply-starting="true">
         {!squeezed && outboard && renderSenderAvatar("hidden md:block -mt-px -ml-11")}
         <MessagePrimitive.Root className="group relative flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          {/* The log opens beside the avatar, in the line's place: the line's
+              box folds away and the panel takes the column (operator,
+              2026-09-06). */}
+          <div className={cn("flex gap-2", logOpen ? "items-start" : "items-center")}>
             {!squeezed && renderSenderAvatar(outboard ? "md:hidden" : "")}
-            <div
-              data-progress-slot={logOpen ? "folded" : "open"}
-              className={cn("relative min-w-0 flex-1", logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
-            >
-              {lineMounted && (
-                <ProgressLine
-                  entries={progressEntries}
-                  active={lineActive}
-                  sequenceKey={sessionKey}
-                  handoff={handingOff}
-                  onOpenLog={showLog ? toggleLog : undefined}
-                  hidden={logOpen}
-                />
+            <div className="min-w-0 flex-1">
+              <div
+                data-progress-slot={logOpen ? "folded" : "open"}
+                className={cn("relative", logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+              >
+                {lineMounted && (
+                  <ProgressLine
+                    entries={progressEntries}
+                    active={lineActive}
+                    sequenceKey={sessionKey}
+                    handoff={handingOff}
+                    onOpenLog={showLog ? toggleLog : undefined}
+                    hidden={logOpen}
+                  />
+                )}
+              </div>
+              {showLog && (
+                <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} />
               )}
             </div>
           </div>
-          {showLog && (
-            <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} />
-          )}
         </MessagePrimitive.Root>
       </div>
     );
