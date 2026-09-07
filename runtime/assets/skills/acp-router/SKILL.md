@@ -31,7 +31,7 @@ Choose one of these paths:
 
 Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
 
-Full ACP work sessions auto-approve harness permission requests inside their workspace-scoped OS identity so the harness can edit and run what the user requested. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports an ACP permission denial, treat an explicitly configured `plugins.entries.acpx.config.permissionMode` as the first troubleshooting check rather than changing authentication.
+Full ACP work sessions auto-approve harness permission requests so the harness can edit and run what the user requested in its working directory; the harness runs as the gateway user. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports an ACP permission denial, treat an explicitly configured `plugins.entries.acpx.config.permissionMode` as the first troubleshooting check rather than changing authentication.
 
 ## AgentId mapping
 
@@ -93,11 +93,11 @@ Call:
 
 The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX installation is not runtime authority and may be a different version.
 
-Each harness and working directory receives a separate OS runtime principal and persistent home:
+Every harness runs as the gateway user and reads that user's own on-disk logins (`~/.claude`, `~/.codex`):
 
-- Claude and Codex use their native credential file. Both automatically prefer the provider's current successful account when it is eligible, then follow the cooldown-aware account order. Codex's gateway-level native login slot remains bound to `openai-codex:default`; managed ACP sessions instead receive the selected account through a private staging copy. Each Codex ACP session uses its own persistent `CODEX_HOME`, so simultaneous sessions cannot overwrite one another's refreshed login. An existing structurally valid native login remains usable when canonical projection is unavailable.
+- Claude and Codex use their native credential file, projected from the canonical Easy account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
 - Gemini uses its approved Vault/API-key binding.
-- Pi, OpenCode and Kimi use their own native login in their isolated persistent home. Their credentials are not copied from another harness.
+- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Easy model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
 - Custom ACP agents follow their native or explicitly approved Vault configuration.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
