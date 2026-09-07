@@ -40,7 +40,7 @@ import {
   FLOWDOWN_VAULT_BINDINGS_ENV,
   type FlowVaultBindingDefinition,
   readFlowBuildVaultBindings,
-  runIsolatedFlowCheck,
+  runFlowCheck,
 } from "./artifact-runner.js";
 import { resolveArtifactPath, resolveSnapshotFile } from "./build-inputs.js";
 
@@ -373,7 +373,7 @@ export async function validateScenarios(params: {
   } // no scenarios -> smoke is the only gate
 
   const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;
-  const result = await runIsolatedFlowCheck({
+  const result = await runFlowCheck({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
     cwd,

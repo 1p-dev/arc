@@ -4,9 +4,8 @@ import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
-import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
-import { ensureAgentRuntimePrincipal, type IsolatedAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
+import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
+import { resolveGatewayRuntimeIdentity } from "../../infra/exec-runtime.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getVaultBrokerControl } from "../../vault/broker-control.js";
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../../vault/installation-profile.js";
@@ -78,19 +77,17 @@ interface ActiveArtifact {
   child: ChildProcessWithoutNullStreams;
   stopping: boolean;
   cleanup: () => Promise<void>;
-  /**
-   * How this run was launched. A stop has to reach the process where it
-   * actually is: for an isolated run that is a process on the runtime host,
-   * not the local ssh client this object holds.
-   */
-  isolation?: RuntimeIsolation;
-  /** Where the remote process wrote its pid, for an isolated run. */
-  remotePidFile?: string;
 }
 
-type RuntimeIsolation =
-  | { mode: "direct"; platform: NodeJS.Platform }
-  | { mode: "isolated"; platform: "linux"; principal: IsolatedAgentRuntimePrincipal };
+/**
+ * The runtime an artifact runs in: the gateway process itself, on this
+ * platform, with the gateway's own identity where the Vault broker can
+ * validate one (Linux, non-root) and none elsewhere.
+ */
+type FlowRuntime = {
+  platform: NodeJS.Platform;
+  runtimeIdentity: string | undefined;
+};
 
 export interface FlowVaultInvocationBinding {
   name: string;
@@ -113,23 +110,14 @@ type FlowVaultInvocation = {
 type FlowArtifactRuntimeDependencies = {
   platform: NodeJS.Platform;
   installationProfile: VaultInstallationProfile;
-  ensurePrincipal: typeof ensureAgentRuntimePrincipal;
+  /** The gateway's own runtime identity, the one Vault sessions are registered for. */
+  resolveRuntimeIdentity: typeof resolveGatewayRuntimeIdentity;
   getService: typeof getVaultService;
   broker?: ReturnType<typeof getVaultBrokerControl>;
-  /**
-   * Launch the artifact process. Linux mandates isolation, and an isolated
-   * artifact is reached over ssh as its provisioned runtime user, so a Linux
-   * host without a runtime principal cannot run one at all. Overriding this
-   * lets a test drive the real Linux isolation decision and still execute the
-   * artifact locally, instead of claiming to be a platform it is not.
-   */
-  spawnArtifactProcess: typeof spawnWithIsolation;
-  /**
-   * Stop an isolated run's process where it actually lives. Overridable for
-   * the same reason the spawn is: a test drives the real isolation decision
-   * without a runtime host to ssh to.
-   */
-  stopIsolatedArtifact: typeof stopIsolatedArtifactProcess;
+  /** Launch the artifact process as the gateway user. */
+  spawnArtifactProcess: typeof spawnArtifactProcess;
+  /** Stop a run's process and its children, and say whether they went. */
+  stopArtifactProcess: typeof stopArtifactProcess;
 };
 
 let runtimeDependencyOverrides: Partial<FlowArtifactRuntimeDependencies> | undefined;
@@ -145,11 +133,11 @@ function runtimeDependencies(): FlowArtifactRuntimeDependencies {
   return {
     platform: runtimeDependencyOverrides?.platform ?? process.platform,
     installationProfile: runtimeDependencyOverrides?.installationProfile ?? getVaultInstallationProfile().profile,
-    ensurePrincipal: runtimeDependencyOverrides?.ensurePrincipal ?? ensureAgentRuntimePrincipal,
+    resolveRuntimeIdentity: runtimeDependencyOverrides?.resolveRuntimeIdentity ?? resolveGatewayRuntimeIdentity,
     getService: runtimeDependencyOverrides?.getService ?? getVaultService,
     broker: runtimeDependencyOverrides?.broker,
-    spawnArtifactProcess: runtimeDependencyOverrides?.spawnArtifactProcess ?? spawnWithIsolation,
-    stopIsolatedArtifact: runtimeDependencyOverrides?.stopIsolatedArtifact ?? stopIsolatedArtifactProcess,
+    spawnArtifactProcess: runtimeDependencyOverrides?.spawnArtifactProcess ?? spawnArtifactProcess,
+    stopArtifactProcess: runtimeDependencyOverrides?.stopArtifactProcess ?? stopArtifactProcess,
   };
 }
 
@@ -660,251 +648,96 @@ function cleanPlatformEnvironment(platform: NodeJS.Platform): Record<string, str
   };
 }
 
-function isolatedIdentityEnvironment(
-  platform: NodeJS.Platform,
-  principal?: IsolatedAgentRuntimePrincipal,
-): Record<string, string> {
+function gatewayIdentityEnvironment(platform: NodeJS.Platform): Record<string, string> {
   const env = cleanPlatformEnvironment(platform);
-  if (principal) {
-    env.HOME = principal.homeDir;
-    env.USER = principal.username;
-    env.LOGNAME = principal.username;
-    env.SHELL = principal.shell;
-  } else if (platform !== "win32") {
+  if (platform !== "win32") {
     env.HOME = homedir();
   }
   return env;
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
+const STOP_GRACE_MS = 5_000;
+const STOP_KILL_WAIT_MS = 1_000;
 
 /**
- * The command sshd runs for an isolated artifact.
- *
- * When `pidFile` is given the shell records its OWN pid there before `exec`,
- * and `exec` replaces that shell -- so the recorded pid IS the artifact's. That
- * is the only handle a stop has on the remote process: `ssh -T` allocates no
- * tty, so sshd never signals the command when the client goes away, and killing
- * the local client leaves the artifact running (verify-58).
+ * Launch the artifact as the gateway user. On POSIX the child leads its own
+ * process group, so a stop can reach the children it spawned as well.
  */
-function remoteArtifactCommand(params: {
+function spawnArtifactProcess(params: {
   command: string;
   args: string[];
   cwd: string;
   env: Record<string, string>;
-  pidFile?: string;
-}): string {
-  const assignments = Object.entries(params.env)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => shellQuote(`${key}=${value}`));
-  return [
-    "cd",
-    "--",
-    shellQuote(params.cwd),
-    "&&",
-    ...(params.pidFile ? ["printf", "'%s\\n'", '"$$"', ">", shellQuote(params.pidFile), "&&"] : []),
-    "exec",
-    "/usr/bin/env",
-    "-i",
-    "--",
-    ...assignments,
-    shellQuote(params.command),
-    ...params.args.map(shellQuote),
-  ].join(" ");
+}): ChildProcessWithoutNullStreams {
+  return spawn(params.command, params.args, {
+    cwd: params.cwd,
+    env: params.env,
+    windowsHide: true,
+    detached: process.platform !== "win32",
+  });
 }
 
-/**
- * The script a stop runs on the runtime host, as the run's own principal.
- *
- * Signals the process GROUP first (an artifact that spawned children leaves
- * them behind otherwise), then the process, then waits for it to actually go
- * before escalating. Exits non-zero while the process is still alive, so the
- * caller can record that the stop was not confirmed rather than assume it.
- */
-export function buildRemoteArtifactStopScript(params: { pidFile: string; graceMs?: number }): string {
-  const file = shellQuote(params.pidFile);
-  const tries = Math.max(1, Math.round((params.graceMs ?? 5_000) / 250));
-  return [
-    `pid=$(cat ${file} 2>/dev/null || true)`,
-    `if [ -z "$pid" ]; then exit 0; fi`,
-    `kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true`,
-    `i=0`,
-    `while [ $i -lt ${tries} ]; do`,
-    `  if ! kill -0 "$pid" 2>/dev/null; then rm -f ${file}; exit 0; fi`,
-    `  i=$((i+1)); sleep 0.25`,
-    `done`,
-    `kill -KILL -"$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true`,
-    `if kill -0 "$pid" 2>/dev/null; then exit 1; fi`,
-    `rm -f ${file}; exit 0`,
-  ].join("\n");
+function hasExited(child: ChildProcessWithoutNullStreams): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
 }
 
-/**
- * Drop the artifact's pid file once the process has gone on its own.
- *
- * The remote shell writes the file before `exec` and, until this, only the stop
- * script ever removed it -- so every run that finished naturally left one
- * behind for ever (two live ones observed on mai, 2026-08-31). That is not just
- * litter: the number it holds can be reused by an unrelated process, and the
- * stop script signals a process GROUP by it.
- *
- * Deliberately NOT called on the stop path. There the file is the only handle
- * on a remote process that may have survived an unconfirmed stop, and the stop
- * script removes it itself once the process is confirmed gone.
- */
-function removeArtifactPidFile(pidFile: string | undefined): void {
-  if (!pidFile) {
+/** Signal the artifact's whole process group where there is one, else the process. */
+function signalArtifactProcess(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+  if (hasExited(child)) {
     return;
   }
   try {
-    nodeFs.rmSync(pidFile, { force: true });
+    if (process.platform !== "win32" && child.pid) {
+      process.kill(-child.pid, signal);
+      return;
+    }
   } catch {
-    // Best effort: a file a stop already removed, or a run that never wrote
-    // one, is the ordinary case rather than a failure.
+    // The group is already gone, or the child was not a group leader: fall
+    // through to the process itself.
   }
+  try {
+    child.kill(signal);
+  } catch {
+    // Already gone.
+  }
+}
+
+function waitForExit(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<boolean> {
+  if (hasExited(child)) {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      child.off("exit", onExit);
+      resolve(hasExited(child));
+    }, timeoutMs);
+    timer.unref?.();
+    child.once("exit", onExit);
+  });
 }
 
 /**
- * Reach the remote process as the run's own principal and stop it. Resolves
- * true when the host confirmed the process is gone.
+ * Stop a run's process: TERM to its group, a grace period, then KILL. Resolves
+ * true when the process is confirmed gone, so a stop that reached nothing is
+ * recorded as such rather than assumed.
  */
-function stopIsolatedArtifactProcess(params: { isolation: RuntimeIsolation; pidFile: string }): Promise<boolean> {
-  const isolation = params.isolation;
-  if (isolation.mode !== "isolated") {
-    return Promise.resolve(true);
+async function stopArtifactProcess(child: ChildProcessWithoutNullStreams): Promise<boolean> {
+  signalArtifactProcess(child, "SIGTERM");
+  if (await waitForExit(child, STOP_GRACE_MS)) {
+    return true;
   }
-  const script = buildRemoteArtifactStopScript({ pidFile: params.pidFile });
-  return new Promise<boolean>((resolve) => {
-    const child = spawn("ssh", runtimeSshArgs(isolation.principal, script), {
-      env: {
-        PATH: DEFAULT_FLOW_PATH,
-        HOME: homedir(),
-        LANG: "C.UTF-8",
-        LC_ALL: "C.UTF-8",
-      },
-      windowsHide: true,
-    });
-    child.stdin.end();
-    child.on("error", () => resolve(false));
-    child.on("close", (code) => resolve(code === 0));
-  });
+  signalArtifactProcess(child, "SIGKILL");
+  return await waitForExit(child, STOP_KILL_WAIT_MS);
 }
 
-function runtimeSshArgs(principal: IsolatedAgentRuntimePrincipal, command: string): string[] {
-  return [
-    "-T",
-    "-F",
-    "/dev/null",
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "ConnectTimeout=5",
-    "-o",
-    "ConnectionAttempts=1",
-    "-o",
-    "ClearAllForwardings=yes",
-    "-o",
-    "ExitOnForwardFailure=yes",
-    "-o",
-    "IdentitiesOnly=yes",
-    "-o",
-    "LogLevel=ERROR",
-    "-o",
-    "PasswordAuthentication=no",
-    "-o",
-    "StrictHostKeyChecking=no",
-    "-o",
-    "UserKnownHostsFile=/dev/null",
-    "-i",
-    principal.identityFile,
-    `${principal.username}@127.0.0.1`,
-    command,
-  ];
-}
-
-function spawnWithIsolation(params: {
-  isolation: RuntimeIsolation;
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  /** Where the remote shell records its pid, so a stop can reach it. */
-  pidFile?: string;
-}): ChildProcessWithoutNullStreams {
-  if (params.isolation.mode === "direct") {
-    return spawn(params.command, params.args, {
-      cwd: params.cwd,
-      env: params.env,
-      windowsHide: true,
-    });
-  }
-  const remote = remoteArtifactCommand(params);
-  return spawn("ssh", runtimeSshArgs(params.isolation.principal, remote), {
-    env: {
-      PATH: DEFAULT_FLOW_PATH,
-      HOME: homedir(),
-      LANG: "C.UTF-8",
-      LC_ALL: "C.UTF-8",
-    },
-    windowsHide: true,
-  });
-}
-
-async function resolveRuntimeIsolation(params: {
-  principalId: string;
-  workspaceRoot: string;
-  additionalWorkspace?: string;
-  readOnlyWorkspace?: string;
-  legacyCredentialAccess: boolean;
-}): Promise<RuntimeIsolation> {
+function resolveFlowRuntime(): FlowRuntime {
   const dependencies = runtimeDependencies();
-  if (dependencies.platform !== "linux") {
-    return { mode: "direct", platform: dependencies.platform };
-  }
-  const workspaceRoot = nodePath.resolve(params.workspaceRoot);
-  const resolution = await dependencies.ensurePrincipal({
-    agentId: params.principalId,
-    workspaceRoot,
-    platform: "linux",
-    legacyCredentialAccess: params.legacyCredentialAccess,
-  });
-  if (resolution.status !== "isolated") {
-    const reason =
-      resolution.status === "unavailable" ? resolution.reason : `unsupported platform ${resolution.platform}`;
-    throw new Error(`Flowdown execution denied: Linux runtime isolation is unavailable (${reason})`);
-  }
-  if (params.additionalWorkspace) {
-    const additional = await dependencies.ensurePrincipal({
-      agentId: params.principalId,
-      workspaceRoot: nodePath.resolve(params.additionalWorkspace),
-      platform: "linux",
-      legacyCredentialAccess: params.legacyCredentialAccess,
-    });
-    if (
-      additional.status !== "isolated" ||
-      additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
-    ) {
-      throw new Error("Flowdown execution denied: app-data isolation could not be established");
-    }
-  }
-  if (params.readOnlyWorkspace) {
-    const additional = await dependencies.ensurePrincipal({
-      agentId: params.principalId,
-      workspaceRoot: nodePath.resolve(params.readOnlyWorkspace),
-      workspaceAccess: "readonly",
-      platform: "linux",
-      legacyCredentialAccess: params.legacyCredentialAccess,
-    });
-    if (
-      additional.status !== "isolated" ||
-      additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
-    ) {
-      throw new Error("Flowdown execution denied: accepted-artifact isolation could not be established");
-    }
-  }
-  return { mode: "isolated", platform: "linux", principal: resolution.principal };
+  const identity = dependencies.resolveRuntimeIdentity({ platform: dependencies.platform });
+  return { platform: dependencies.platform, runtimeIdentity: identity?.runtimeIdentity };
 }
 
 async function releaseFlowVaultSessions(
@@ -980,7 +813,7 @@ function readVaultDenial(cause: unknown): { reason: string; detail?: string } | 
  * `binding_mismatch` before any Gmail call (#606).
  *
  * The probe is deliberately the run path's own open, not an approximation of
- * it -- same principal derivation, same isolation (so the same
+ * it -- same principal derivation, same runtime (so the same
  * `runtimeIdentity`, which `#sessionBinding` requires), same
  * `resolveFlowVaultBindingDefinition` for consumer and purpose (both are part
  * of the binding match; resolving them any other way would produce a false
@@ -1015,16 +848,12 @@ export async function dryOpenFlowVaultBindings(params: {
 
   let service: Awaited<ReturnType<ReturnType<typeof runtimeDependencies>["getService"]>>;
   let broker: ReturnType<typeof getVaultBrokerControl>;
-  let isolation: RuntimeIsolation;
+  let runtime: FlowRuntime;
   try {
     const dependencies = runtimeDependencies();
     service = await dependencies.getService();
     broker = dependencies.broker ?? getVaultBrokerControl();
-    isolation = await resolveRuntimeIsolation({
-      principalId: secureAgentRuntimePrincipalId(basePrincipalId),
-      workspaceRoot: workspaceLocalPath(params.workspaceId) ?? process.cwd(),
-      legacyCredentialAccess: false,
-    });
+    runtime = resolveFlowRuntime();
   } catch (cause) {
     // The probe could not even be set up. That is a fact about this host, not
     // about any binding; report it on every credential and refuse none.
@@ -1035,11 +864,12 @@ export async function dryOpenFlowVaultBindings(params: {
       message: `credential probe unavailable: ${message}`,
     }));
   }
-  if (isolation.mode !== "isolated") {
+  const runtimeIdentity = runtime.runtimeIdentity;
+  if (!runtimeIdentity) {
     return params.definitions.map((definition) => ({
       name: definition.name,
       status: "error" as const,
-      message: "credential probe needs Linux runtime isolation; this host cannot open vault sessions",
+      message: "credential probe needs the gateway's runtime identity; this host cannot open vault sessions",
     }));
   }
 
@@ -1090,7 +920,7 @@ export async function dryOpenFlowVaultBindings(params: {
       agentId: basePrincipalId,
       projectId: params.projectId,
       sessionKey,
-      runtimeIdentity: isolation.principal.runtimeIdentity,
+      runtimeIdentity,
       consumer: resolved.consumer,
       purpose: resolved.purpose,
       mainAgent: false,
@@ -1160,7 +990,7 @@ export async function dryOpenFlowVaultBindings(params: {
           {
             name: definition.name,
             expiresAt: opened.session.expiresAt,
-            runtimeIdentity: isolation.principal.runtimeIdentity,
+            runtimeIdentity,
             context,
             session: opened.session,
             maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
@@ -1181,7 +1011,7 @@ export function readFlowBuildVaultBindings(artifact: FlowArtifactSpec): FlowVaul
 async function openFlowVaultInvocation(params: {
   run: FlowRun;
   definitions: FlowVaultBindingDefinition[];
-  isolation: RuntimeIsolation;
+  runtime: FlowRuntime;
 }): Promise<FlowVaultInvocation> {
   if (params.definitions.length === 0) {
     return {
@@ -1191,9 +1021,10 @@ async function openFlowVaultInvocation(params: {
       cleanup: async () => undefined,
     };
   }
-  if (params.isolation.mode !== "isolated") {
+  const runtimeIdentity = params.runtime.runtimeIdentity;
+  if (!runtimeIdentity) {
     throw new Error(
-      "Flowdown vault use requires Linux runtime isolation; Windows development runs cannot use credentials",
+      "Flowdown vault use requires the gateway's runtime identity; Windows development runs cannot use credentials",
     );
   }
 
@@ -1236,7 +1067,7 @@ async function openFlowVaultInvocation(params: {
         agentId: principalId,
         projectId: params.run.projectId,
         sessionKey: `flow-run:${params.run.id}`,
-        runtimeIdentity: params.isolation.principal.runtimeIdentity,
+        runtimeIdentity,
         consumer: resolved.consumer,
         purpose: resolved.purpose,
         mainAgent: false,
@@ -1247,7 +1078,7 @@ async function openFlowVaultInvocation(params: {
       const sessionEntry: FlowVaultInvocationBinding = {
         name: definition.name,
         expiresAt: opened.session.expiresAt,
-        runtimeIdentity: params.isolation.principal.runtimeIdentity,
+        runtimeIdentity,
         context,
         session: opened.session,
         maxConcurrentRequests: opened.binding.limits.maxConcurrentRequests,
@@ -1292,7 +1123,6 @@ async function openFlowVaultInvocation(params: {
 
 function buildFlowInvocationEnvironment(params: {
   platform: NodeJS.Platform;
-  principal?: IsolatedAgentRuntimePrincipal;
   artifactEnv?: Record<string, string>;
   run: FlowRun;
   invocationReason: "trigger" | "direct" | "resume";
@@ -1317,12 +1147,9 @@ function buildFlowInvocationEnvironment(params: {
           platform: params.platform,
           installationProfile: runtimeProfile,
         })
-      : isolatedIdentityEnvironment(params.platform, params.principal);
-  const baseEnvironment = params.principal
-    ? applyAgentRuntimePrincipalEnv(compatibilityEnvironment, params.principal)
-    : compatibilityEnvironment;
+      : gatewayIdentityEnvironment(params.platform);
   const env: Record<string, string> = {
-    ...baseEnvironment,
+    ...compatibilityEnvironment,
     ...(runtimeProfile === "legacy-compatible"
       ? buildAgentRuntimeBaseEnv({
           sourceEnv: artifactEnvironment,
@@ -1477,10 +1304,6 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     triggerSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
   );
   nodeFs.mkdirSync(appDataDir, { recursive: true });
-  // The runtime principal already has this directory as an additional
-  // workspace, so it is somewhere the remote shell can write and a stop can
-  // read back through the same principal.
-  const remotePidFile = nodePath.join(appDataDir, `artifact-${run.id}.pid`);
   const triggerConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -1491,20 +1314,12 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   const cwd = nodePath.resolve(artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd());
   let vaultInvocation: FlowVaultInvocation | undefined;
   let child: ChildProcessWithoutNullStreams;
-  let isolation: RuntimeIsolation;
+  let runtime: FlowRuntime;
   let runtimeEndpoint: string;
   let flowdownCliPath: string;
   try {
     const definitions = readArtifactVaultBindings(artifact);
-    const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
-    const secureRuntime = definitions.length > 0;
-    isolation = await resolveRuntimeIsolation({
-      principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
-      workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
-      additionalWorkspace: appDataDir,
-      readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
-      legacyCredentialAccess: !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
-    });
+    runtime = resolveFlowRuntime();
     vaultInvocation = triggerSmoke
       ? {
           descriptors: {},
@@ -1512,13 +1327,12 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
           release: async () => undefined,
           cleanup: async () => undefined,
         }
-      : await openFlowVaultInvocation({ run, definitions, isolation });
+      : await openFlowVaultInvocation({ run, definitions, runtime });
     runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
     flowdownCliPath = resolveFlowdownCliPath();
     ensureExecutableIfPossible(flowdownCliPath);
     const environment = buildFlowInvocationEnvironment({
-      platform: isolation.platform,
-      principal: isolation.mode === "isolated" ? isolation.principal : undefined,
+      platform: runtime.platform,
       artifactEnv: artifact.env,
       run,
       invocationReason: params.invocationReason ?? "trigger",
@@ -1531,24 +1345,22 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       vaultDescriptors: vaultInvocation.descriptors,
     });
     child = runtimeDependencies().spawnArtifactProcess({
-      isolation,
       command: artifact.command,
       args: artifact.args ?? [],
       cwd,
       env: environment,
-      pidFile: remotePidFile,
     });
   } catch (cause) {
     await vaultInvocation?.cleanup();
     revokeFlowRuntimeGrant(grant.id);
     const message = cause instanceof Error ? cause.message : String(cause);
-    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "runtime_isolation_failed");
+    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "artifact_launch_failed");
     throw cause;
   }
 
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => (cleanupPromise ??= vaultInvocation.cleanup());
-  const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
+  const active: ActiveArtifact = { child, stopping: false, cleanup };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_started", {
@@ -1560,8 +1372,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     grantId: grant.id,
     flowdownCliPath,
     appDataDir,
-    isolation: isolation.mode,
-    runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
+    runtimeIdentity: runtime.runtimeIdentity ?? null,
     vaultBindings: vaultInvocation.bindings.size,
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
@@ -1573,7 +1384,6 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   child.on("error", (err) => {
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
-    removeArtifactPidFile(active.remotePidFile);
     const payload = {
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
@@ -1592,7 +1402,6 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       void active.cleanup();
       return;
     }
-    removeArtifactPidFile(active.remotePidFile);
     if (code === 0) {
       // v4 exit-and-resume: an artifact that called rt.await exits 0 to suspend;
       // one that called rt.result is already terminal. settleArtifactExit0
@@ -1857,10 +1666,6 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     resumeSmoke ? artifact.env?.[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV] : undefined,
   );
   nodeFs.mkdirSync(appDataDir, { recursive: true });
-  // The runtime principal already has this directory as an additional
-  // workspace, so it is somewhere the remote shell can write and a stop can
-  // read back through the same principal.
-  const remotePidFile = nodePath.join(appDataDir, `artifact-${run.id}.pid`);
   const resumeConfigPath = resolveArtifactConfigPath({
     artifact,
     workspaceId: run.workspaceId,
@@ -1876,18 +1681,10 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   const cwd = nodePath.resolve(artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd());
   let vaultInvocation: FlowVaultInvocation | undefined;
   let child: ChildProcessWithoutNullStreams;
-  let isolation: RuntimeIsolation;
+  let runtime: FlowRuntime;
   try {
     const definitions = readArtifactVaultBindings(artifact);
-    const basePrincipalId = flowRuntimePrincipalId(run.workspaceId, run.flowName);
-    const secureRuntime = definitions.length > 0;
-    isolation = await resolveRuntimeIsolation({
-      principalId: secureRuntime ? secureAgentRuntimePrincipalId(basePrincipalId) : basePrincipalId,
-      workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
-      additionalWorkspace: appDataDir,
-      readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
-      legacyCredentialAccess: !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
-    });
+    runtime = resolveFlowRuntime();
     vaultInvocation = resumeSmoke
       ? {
           descriptors: {},
@@ -1895,18 +1692,16 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
           release: async () => undefined,
           cleanup: async () => undefined,
         }
-      : await openFlowVaultInvocation({ run, definitions, isolation });
+      : await openFlowVaultInvocation({ run, definitions, runtime });
     const runtimeEndpoint = await getFlowRuntimeLocalBridgeEndpoint();
     const flowdownCliPath = resolveFlowdownCliPath();
     ensureExecutableIfPossible(flowdownCliPath);
     child = runtimeDependencies().spawnArtifactProcess({
-      isolation,
       command: artifact.command,
       args: artifact.args ?? [],
       cwd,
       env: buildFlowInvocationEnvironment({
-        platform: isolation.platform,
-        principal: isolation.mode === "isolated" ? isolation.principal : undefined,
+        platform: runtime.platform,
         artifactEnv: artifact.env,
         run,
         invocationReason: "resume",
@@ -1919,19 +1714,18 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
         configPath: resumeConfigPath,
         vaultDescriptors: vaultInvocation.descriptors,
       }),
-      pidFile: remotePidFile,
     });
   } catch (cause) {
     await vaultInvocation?.cleanup();
     revokeFlowRuntimeGrant(grant.id);
     const message = cause instanceof Error ? cause.message : String(cause);
-    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "runtime_isolation_failed");
+    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "artifact_launch_failed");
     throw cause;
   }
 
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () => (cleanupPromise ??= vaultInvocation.cleanup());
-  const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
+  const active: ActiveArtifact = { child, stopping: false, cleanup };
   activeArtifacts.set(run.id, active);
 
   appendRuntimeEvent(run.id, "artifact_resumed", {
@@ -1941,8 +1735,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     pid: child.pid ?? null,
     matchedAwait: params.resumeEvent.matchedAwait,
     eventType: (params.resumeEvent.event as { type?: string }).type ?? null,
-    isolation: isolation.mode,
-    runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
+    runtimeIdentity: runtime.runtimeIdentity ?? null,
     vaultBindings: vaultInvocation.bindings.size,
     // The no-progress cap's durable record: this run's comparable state at the
     // moment it was woken, and the verdict on the wake. The counter is derived
@@ -1957,7 +1750,6 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   child.on("error", (err) => {
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
-    removeArtifactPidFile(active.remotePidFile);
     const payload = {
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
@@ -1975,7 +1767,6 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       void active.cleanup();
       return;
     }
-    removeArtifactPidFile(active.remotePidFile);
     if (code === 0) {
       // Exit 0 from a resume means the artifact either called rt.result
       // (saveResult already marked it completed) OR called rt.await —
@@ -2014,21 +1805,15 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
     activeArtifacts.delete(runId);
   }
 
-  // An isolated artifact is NOT the process this object holds -- that is the
-  // local ssh client. `ssh -T` allocates no tty, so sshd never signals the
-  // remote command when the client dies: killing the client left the artifact
-  // running with the run row already reading `stopped` (verify-58). So the
-  // remote process is signalled where it lives, through the run's own
-  // principal, and the outcome is recorded rather than assumed.
-  let remoteStopConfirmed: boolean | null = null;
-  if (active?.isolation?.mode === "isolated" && active.remotePidFile) {
+  // The artifact and whatever it spawned are signalled as a process group,
+  // and the outcome is recorded rather than assumed: a stop that reached
+  // nothing must not read like one that worked (verify-58).
+  let stopConfirmed: boolean | null = null;
+  if (active) {
     try {
-      remoteStopConfirmed = await runtimeDependencies().stopIsolatedArtifact({
-        isolation: active.isolation,
-        pidFile: active.remotePidFile,
-      });
+      stopConfirmed = await runtimeDependencies().stopArtifactProcess(active.child);
     } catch {
-      remoteStopConfirmed = false;
+      stopConfirmed = false;
     }
   }
 
@@ -2039,9 +1824,9 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
     {
       reason,
       hadActiveProcess: Boolean(active),
-      // null when the run was not isolated, so "no remote process to confirm"
-      // is distinguishable from "the host did not confirm it went".
-      remoteStopConfirmed,
+      // null when there was no process to stop, so "nothing to confirm" is
+      // distinguishable from "the process did not go".
+      stopConfirmed,
     },
     reason,
   );
@@ -2054,7 +1839,7 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
   return stopped;
 }
 
-export async function runIsolatedFlowCheck(params: {
+export async function runFlowCheck(params: {
   workspaceId: string;
   flowName: string;
   cwd: string;
@@ -2069,21 +1854,13 @@ export async function runIsolatedFlowCheck(params: {
   stderr: string;
 }> {
   const cwd = nodePath.resolve(params.cwd);
-  const isolation = await resolveRuntimeIsolation({
-    principalId: secureAgentRuntimePrincipalId(flowRuntimePrincipalId(params.workspaceId, params.flowName)),
-    workspaceRoot: cwd,
-    legacyCredentialAccess: false,
-  });
+  const runtime = resolveFlowRuntime();
   const child = runtimeDependencies().spawnArtifactProcess({
-    isolation,
     command: params.command,
     args: params.args ?? [],
     cwd,
     env: {
-      ...isolatedIdentityEnvironment(
-        isolation.platform,
-        isolation.mode === "isolated" ? isolation.principal : undefined,
-      ),
+      ...gatewayIdentityEnvironment(runtime.platform),
       ...safeArtifactEnvironment(params.env),
     },
   });
@@ -2099,8 +1876,8 @@ export async function runIsolatedFlowCheck(params: {
       stderr = append(stderr, chunk);
     });
     const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`Flowdown isolated check timed out after ${params.timeoutMs ?? 120_000}ms`));
+      signalArtifactProcess(child, "SIGKILL");
+      reject(new Error(`Flowdown check timed out after ${params.timeoutMs ?? 120_000}ms`));
     }, params.timeoutMs ?? 120_000);
     timer.unref?.();
     child.once("error", (error) => {

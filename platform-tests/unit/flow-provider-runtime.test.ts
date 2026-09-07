@@ -143,36 +143,24 @@ beforeEach(() => {
   setFlowProviderSupervisorRuntimeForTests({
     prepareLaunch: async (input) => {
       preparedProviderLaunches.push(input);
-      const principal = {
-        agentId: "flow-provider:test",
-        principalKey: "flow-provider-test",
-        username: "easy_provider",
-        uid: 24001,
-        gid: 24001,
-        homeDir: "/data/agent-runtime/provider",
-        shell: "/bin/sh",
-        runtimeIdentity: "uid:24001",
-        identityFile: "/run/easy/provider.key",
-      };
+      // The gateway's own identity, pinned so the recorded values are stable.
       const env = input.augmentEnvironment
         ? await input.augmentEnvironment({
             env: input.env,
-            runtimeIdentity: principal.runtimeIdentity,
-            principal,
+            runtimeIdentity: "uid:24001",
+            runtimeUid: 24001,
           })
         : input.env;
       preparedProviderEnvironments.push(env);
       const [command, ...args] = input.argv;
       if (!command) throw new Error("provider test argv is empty");
       return {
-        mode: "isolated",
-        identityStatus: "isolated",
         command,
         args,
         cwd: input.cwd,
         env,
-        runtimeIdentity: principal.runtimeIdentity,
-        runtimeUid: principal.uid,
+        runtimeIdentity: "uid:24001",
+        runtimeUid: 24001,
       };
     },
     issueGatewayCapability: (
@@ -663,8 +651,6 @@ describe("flow provider runtime", () => {
     });
     const prepared = preparedProviderLaunches.at(-1);
     expect(prepared).toMatchObject({
-      principalId: `flow-provider:ws_test:${provider.id}`,
-      requireIsolation: true,
       argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
     });
     expect(prepared?.env.EASY_GATEWAY_TOKEN).toBeUndefined();
@@ -803,11 +789,6 @@ describe("flow provider runtime", () => {
     expect(vaultReleaseCalls).toHaveLength(1);
 
     const childEnv = preparedProviderEnvironments.at(-1) ?? {};
-    const prepared = preparedProviderLaunches.at(-1);
-    expect(prepared).toMatchObject({
-      principalId: expect.stringMatching(/^vault-secure:/u),
-      legacyCredentialAccess: false,
-    });
     expect(JSON.parse(childEnv.FLOWDOWN_VAULT_BINDINGS_JSON ?? "{}"))
       .toEqual({ "source-api": { expiresAt: expect.any(Number) } });
     expect(JSON.stringify(childEnv)).not.toContain("evuc_test_provider_capability");

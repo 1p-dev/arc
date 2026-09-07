@@ -12,7 +12,7 @@ import {
   listFlowConnectionCapabilities,
   readFlowBuildVaultBindings,
   resolveFlowdownRuntimeJsDir,
-  runIsolatedFlowCheck,
+  runFlowCheck,
   setFlowArtifactRuntimeDependenciesForTests,
 } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
@@ -245,7 +245,7 @@ describe("hasActiveArtifactRun", () => {
   });
 });
 
-describe("runIsolatedFlowCheck", () => {
+describe("runFlowCheck", () => {
   it("captures the exit status and both streams of the checked command", async () => {
     setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
     const script = nodePath.join(tmpDir, "check.js");
@@ -253,7 +253,7 @@ describe("runIsolatedFlowCheck", () => {
       script,
       "process.stdout.write('out'); process.stderr.write('err'); process.exit(3);\n",
     );
-    const result = await runIsolatedFlowCheck({
+    const result = await runFlowCheck({
       workspaceId: "w",
       flowName: "f",
       cwd: tmpDir,

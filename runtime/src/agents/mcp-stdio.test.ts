@@ -7,8 +7,7 @@
 process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import { describe, expect, it } from "vitest";
 import { prepareStdioMcpServerLaunch, resolveStdioMcpServerSpawnEnv } from "./mcp-stdio.js";
 
 describe("MCP child-process boundary", () => {
@@ -61,42 +60,10 @@ describe("MCP child-process boundary", () => {
     ).toThrow(/AWS_ACCESS_KEY_ID, EASY_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u);
   });
 
-  it("launches through the session agent principal and preserves exact argv", async () => {
+  it("launches as the gateway user in the workspace and preserves exact argv", () => {
     const workspaceDir = path.resolve("/workspaces/alpha");
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "isolated" as const,
-      identityStatus: "isolated" as const,
-      command: input.command,
-      execCommand: "exec ssh",
-      workdir: input.workdir,
-      transportEnv: input.env,
-      env: {
-        ...input.env,
-        HOME: "/data/agent-runtime/alpha",
-        USER: "easy_alpha",
-      },
-      usePty: false,
-      runtimeIdentity: "runtime:alpha",
-      transportArgv: ["ssh", "easy_alpha@127.0.0.1", "remote-command"],
-      principal: {
-        agentId: "alpha",
-        principalKey: "agent-alpha",
-        username: "easy_alpha",
-        uid: 23001,
-        gid: 23001,
-        homeDir: "/data/agent-runtime/alpha",
-        shell: "/bin/sh",
-        runtimeIdentity: "runtime:alpha",
-        identityFile: "/run/easy/alpha.key",
-      },
-      envFile: {
-        path: "/run/easy/exec-env-alpha/env.sh",
-        directory: "/run/easy/exec-env-alpha",
-        cleanup: async () => {},
-      },
-    }));
 
-    const launch = await prepareStdioMcpServerLaunch({
+    const launch = prepareStdioMcpServerLaunch({
       config: {
         command: "node",
         args: ["server script.js", "--name='alpha'"],
@@ -104,88 +71,54 @@ describe("MCP child-process boundary", () => {
       },
       workspaceDir,
       agentId: "alpha",
+      platform: "linux",
       sourceEnv: {
         PATH: "/usr/bin",
         EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       },
-      prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
     });
 
-    expect(prepareRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentId: "alpha",
-        command: `'node' 'server script.js' '--name='"'"'alpha'"'"''`,
-        workdir: workspaceDir,
-        workspaceRoot: workspaceDir,
-        env: { PATH: "/usr/bin", MCP_MODE: "stdio" },
-        usePty: false,
-      }),
-    );
-    expect(launch).toMatchObject({
-      command: "ssh",
-      args: ["easy_alpha@127.0.0.1", "remote-command"],
-      identityStatus: "isolated",
-      runtimeIdentity: "runtime:alpha",
-      runtimeUid: 23001,
-    });
+    // argv is exact: no shell, no quoting, no transport in front of it.
+    expect(launch.command).toBe("node");
+    expect(launch.args).toEqual(["server script.js", "--name='alpha'"]);
+    expect(launch.cwd).toBe(workspaceDir);
+    expect(launch.env).toEqual({ PATH: "/usr/bin", MCP_MODE: "stdio" });
     expect(launch.env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    // The identity is the gateway's own, so it is the process uid on Linux.
+    const uid = process.getuid?.();
+    if (uid && uid > 0) {
+      expect(launch.runtimeIdentity).toBe(`uid:${uid}`);
+      expect(launch.runtimeUid).toBe(uid);
+    }
   });
 
-  it("keeps non-secret execution working when isolation is unavailable", async () => {
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "provisioner offline",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
+  it("resolves a server's own working directory against the workspace", () => {
+    const launch = prepareStdioMcpServerLaunch({
+      config: { command: "mcp-server", args: ["--stdio"], cwd: "tools/mcp" },
+      workspaceDir: "/workspaces/alpha",
+      agentId: "alpha",
+      platform: "linux",
+      sourceEnv: { PATH: "/usr/bin" },
+    });
 
-    const launch = await prepareStdioMcpServerLaunch({
+    expect(launch.cwd).toBe(path.resolve("/workspaces/alpha", "tools/mcp"));
+  });
+
+  it("keeps ordinary execution working off Linux, with no identity to bind", () => {
+    const launch = prepareStdioMcpServerLaunch({
       config: { command: "mcp-server", args: ["--stdio"] },
       workspaceDir: "/workspaces/alpha",
       agentId: "alpha",
       platform: "win32",
       sourceEnv: { PATH: "/usr/bin" },
-      prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
     });
 
     expect(launch).toMatchObject({
       command: "mcp-server",
       args: ["--stdio"],
       env: { PATH: "/usr/bin" },
-      identityStatus: "unavailable",
-      identityReason: "provisioner offline",
     });
-  });
-
-  it("fails closed on Linux when identity isolation is unavailable", async () => {
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "provisioner offline",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
-
-    await expect(
-      prepareStdioMcpServerLaunch({
-        config: { command: "mcp-server", args: ["--stdio"] },
-        workspaceDir: "/workspaces/alpha",
-        agentId: "alpha",
-        platform: "linux",
-        sourceEnv: { PATH: "/usr/bin" },
-        prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
-      }),
-    ).rejects.toThrow(/requires OS identity separation/u);
+    expect(launch.runtimeIdentity).toBeUndefined();
+    expect(launch.runtimeUid).toBeUndefined();
   });
 });

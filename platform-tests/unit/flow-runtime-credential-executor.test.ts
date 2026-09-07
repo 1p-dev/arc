@@ -86,7 +86,11 @@ function failedChild(message: string) {
   return fixture.child;
 }
 
-describe("Flowdown isolated credential executor", () => {
+/** The gateway's own uid, which every session is registered for. */
+const GATEWAY_UID = 22001;
+const currentUid = () => GATEWAY_UID;
+
+describe("Flowdown credential executor", () => {
   it("passes authority only on inherited fd 3 and returns only the upstream response", async () => {
     const fixture = successfulChild();
     // Declared with the three arguments the executor passes, so `mock.calls[0]`
@@ -98,6 +102,7 @@ describe("Flowdown isolated credential executor", () => {
 
     const result = await executeFlowRuntimeCredentialRequest(input(), {
       spawnProcess: spawnProcess as any,
+      currentUid,
     });
 
     expect(result).toEqual({
@@ -110,14 +115,14 @@ describe("Flowdown isolated credential executor", () => {
     );
     expect(Buffer.concat(fixture.seenBody).toString("utf8")).toBe('{"total":42}');
 
+    // The helper is spawned by the gateway as itself: no sudo, no setpriv hop.
     const [command, args, options] = spawnProcess.mock.calls[0];
-    expect(command).toBe("/usr/bin/sudo");
+    expect(command).toBe("/usr/local/bin/easy-vault");
+    expect(args.slice(0, 2)).toEqual(["helper", "request"]);
     expect(args).toEqual(
       expect.arrayContaining([
-        "-C",
-        "4",
-        "--uid",
-        "22001",
+        "--data-socket",
+        "/run/easy-vault/data.sock",
         "--capability-fd",
         "3",
         "--body-fd",
@@ -126,6 +131,7 @@ describe("Flowdown isolated credential executor", () => {
         "Content-Type: application/json",
       ]),
     );
+    expect(args).not.toContain("--uid");
     expect(options).toMatchObject({ shell: false, stdio: ["pipe", "pipe", "pipe", "pipe"] });
     expect(JSON.stringify([command, args, options])).not.toContain(
       "vault-session:synthetic-capability",
@@ -139,6 +145,7 @@ describe("Flowdown isolated credential executor", () => {
     await expect(
       executeFlowRuntimeCredentialRequest(input({ runtimeIdentity: "gateway" }), {
         spawnProcess: spawnProcess as any,
+        currentUid,
       }),
     ).rejects.toThrow(/runtime identity is invalid/i);
     await expect(
@@ -149,9 +156,36 @@ describe("Flowdown isolated credential executor", () => {
             headers: { Authorization: "Bearer forbidden" },
           },
         }),
-        { spawnProcess: spawnProcess as any },
+        { spawnProcess: spawnProcess as any, currentUid },
       ),
     ).rejects.toThrow(/headers are invalid/i);
+    expect(spawnProcess).not.toHaveBeenCalled();
+  });
+
+  it("rejects a session registered for any uid but the gateway's own", async () => {
+    const spawnProcess = vi.fn();
+
+    // The broker serves the data socket only to a peer whose uid matches the
+    // registration, and the helper runs as the gateway: a request naming
+    // another uid could never be served, so it is refused before the spawn.
+    await expect(
+      executeFlowRuntimeCredentialRequest(input({ runtimeIdentity: "uid:22002" }), {
+        spawnProcess: spawnProcess as any,
+        currentUid,
+      }),
+    ).rejects.toThrow(/runtime identity is invalid/i);
+    await expect(
+      executeFlowRuntimeCredentialRequest(input({ runtimeIdentity: "uid:0" }), {
+        spawnProcess: spawnProcess as any,
+        currentUid: () => 0,
+      }),
+    ).rejects.toThrow(/runtime identity is invalid/i);
+    await expect(
+      executeFlowRuntimeCredentialRequest(input(), {
+        spawnProcess: spawnProcess as any,
+        currentUid: () => undefined,
+      }),
+    ).rejects.toThrow(/runtime identity is invalid/i);
     expect(spawnProcess).not.toHaveBeenCalled();
   });
 
@@ -165,10 +199,12 @@ describe("Flowdown isolated credential executor", () => {
 
     const first = executeFlowRuntimeCredentialRequest(input(), {
       spawnProcess: spawnProcess as any,
+      currentUid,
     });
     await new Promise((resolve) => setImmediate(resolve));
     const second = executeFlowRuntimeCredentialRequest(input(), {
       spawnProcess: spawnProcess as any,
+      currentUid,
     });
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -191,9 +227,11 @@ describe("Flowdown isolated credential executor", () => {
 
     const first = executeFlowRuntimeCredentialRequest(input({ maxConcurrentRequests: 2 }), {
       spawnProcess: spawnProcess as any,
+      currentUid,
     });
     const second = executeFlowRuntimeCredentialRequest(input({ maxConcurrentRequests: 2 }), {
       spawnProcess: spawnProcess as any,
+      currentUid,
     });
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -207,6 +245,7 @@ describe("Flowdown isolated credential executor", () => {
     await expect(
       executeFlowRuntimeCredentialRequest(input(), {
         spawnProcess: vi.fn(() => failedChild("vault use session limit has been reached\n")) as any,
+        currentUid,
       }),
     ).rejects.toThrow(/approved Vault request or rate limit/iu);
   });

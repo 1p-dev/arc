@@ -55,7 +55,12 @@ vi.mock("../plugins/runtime/index.js", () => ({
   }),
 }));
 
-describe("exec agent runtime isolation", () => {
+// The four Vault shapes an exec call can carry (an approved binding, a
+// connection ref, literal command refs, an import) reach the runtime with the
+// broker authority injected into the child's environment only, under the
+// gateway's own identity. These pins hold that seam: what the runtime is asked
+// to run, what the Vault bridge is told, and what never appears in argv.
+describe("exec agent Vault runtime", () => {
   let createExecTool: typeof import("./bash-tools.exec.js").createExecTool;
 
   beforeEach(async () => {
@@ -73,7 +78,7 @@ describe("exec agent runtime isolation", () => {
     runtimeMocks.findVaultCommandRefs.mockReset();
     runtimeMocks.findVaultCommandRefs.mockReturnValue([]);
     runtimeMocks.sessionInputDeliver.mockClear();
-    runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("isolation sentinel"));
+    runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("runtime sentinel"));
     ({ createExecTool } = await import("./bash-tools.exec.js"));
   });
 
@@ -96,8 +101,8 @@ describe("exec agent runtime isolation", () => {
       expect(input.env.LEGACY_COMPAT_API_KEY).toBeUndefined();
       const env = await input.augmentEnvironment({
         env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: { runtimeIdentity: "uid:22001" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       expect(env).toMatchObject({
         EASY_VAULT_CAPABILITY: "vault-session:opaque",
@@ -121,8 +126,6 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
-        agentId: expect.stringMatching(/^vault-secure:/u),
-        legacyCredentialAccess: false,
         shell: {
           command: "/usr/local/bin/easy-vault",
           args: expect.arrayContaining(["use", "--"]),
@@ -133,14 +136,14 @@ describe("exec agent runtime isolation", () => {
       expect.objectContaining({
         bindingId: "binding-1",
         agentId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
     expect(runtimeMocks.releaseAgentExecVaultUse).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionIds: ["session-1"],
         agentId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
     expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
@@ -159,8 +162,8 @@ describe("exec agent runtime isolation", () => {
       expect(input.env.LEGACY_COMPAT_API_KEY).toBeUndefined();
       const env = await input.augmentEnvironment({
         env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: { runtimeIdentity: "uid:22001" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       expect(env).toMatchObject({
         EASY_VAULT_IMPORT_URL: "http://127.0.0.1:18789/__jobs__/vault/import",
@@ -192,8 +195,6 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
-        agentId: expect.stringMatching(/^vault-secure:/u),
-        legacyCredentialAccess: false,
         usePty: false,
         shell: {
           command: "/usr/local/bin/easy-vault",
@@ -205,7 +206,7 @@ describe("exec agent runtime isolation", () => {
       expect.objectContaining({
         metadata: expect.objectContaining({ name: "hue-app-key", kind: "api-key" }),
         agentId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
     expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
@@ -249,14 +250,12 @@ describe("exec agent runtime isolation", () => {
       expect(input.command).toBe("gws schema calendar.events.list");
       expect(input.command).not.toContain("item-1");
       const env = await input.augmentEnvironment({
-        env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: {
-          runtimeIdentity: "uid:22001",
-          homeDir: "/home/ocr-secure",
-        },
+        env: { ...input.env, HOME: "/home/node" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+      // Connection-scoped CLI state lives under the HOME the child inherits.
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       expect(env).not.toHaveProperty("EASY_AGENT_CACHE_DIR");
       throw new Error("prepared connection sentinel");
     });
@@ -278,8 +277,6 @@ describe("exec agent runtime isolation", () => {
     ).rejects.toThrow("prepared connection sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentId: expect.stringMatching(/^vault-secure:/u),
-        legacyCredentialAccess: false,
         shell: expect.not.objectContaining({ command: "/usr/local/bin/easy-vault" }),
       }),
     );
@@ -302,17 +299,14 @@ describe("exec agent runtime isolation", () => {
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
       const env = await input.augmentEnvironment({
-        env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: {
-          runtimeIdentity: "uid:22001",
-          homeDir: "/home/ocr-secure",
-        },
+        env: { ...input.env, HOME: "/home/node" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       expect(env).toMatchObject({
         GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared GWS binding sentinel");
     });
     const tool = createExecTool({
@@ -358,17 +352,14 @@ describe("exec agent runtime isolation", () => {
     });
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
       const env = await input.augmentEnvironment({
-        env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: {
-          runtimeIdentity: "uid:22001",
-          homeDir: "/home/ocr-secure",
-        },
+        env: { ...input.env, HOME: "/home/node" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       expect(env).toMatchObject({
         GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
       });
-      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/ocr-secure\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
+      expect(env.GOOGLE_WORKSPACE_CLI_CONFIG_DIR).toMatch(/^\/home\/node\/\.cache\/easy\/gws\/[a-f0-9]{64}$/u);
       throw new Error("prepared automatic GWS sentinel");
     });
     const tool = createExecTool(
@@ -408,13 +399,13 @@ describe("exec agent runtime isolation", () => {
       expect.objectContaining({
         bindingId: "binding-1",
         agentId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
     expect(runtimeMocks.releaseAgentExecVaultUse).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionIds: ["session-1"],
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
   });
@@ -425,8 +416,8 @@ describe("exec agent runtime isolation", () => {
       expect(input.augmentEnvironment).toBeTypeOf("function");
       await input.augmentEnvironment!({
         env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: { runtimeIdentity: "uid:22001" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       throw new Error("command spawn must not be reached");
     });
@@ -449,7 +440,7 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
-  it("defaults an approved binding to the isolated local gateway runtime", async () => {
+  it("defaults an approved binding to the local gateway runtime through the launcher", async () => {
     const tool = createExecTool({
       security: "full",
       ask: "off",
@@ -464,11 +455,13 @@ describe("exec agent runtime isolation", () => {
         command: "printf 'brokered command'",
         vaultBinding: "binding-1",
       }),
-    ).rejects.toThrow("isolation sentinel");
+    ).rejects.toThrow("runtime sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentId: expect.stringMatching(/^vault-secure:/u),
-        legacyCredentialAccess: false,
+        shell: {
+          command: "/usr/local/bin/easy-vault",
+          args: expect.arrayContaining(["use", "--"]),
+        },
       }),
     );
   });
@@ -486,8 +479,8 @@ describe("exec agent runtime isolation", () => {
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
       const env = await input.augmentEnvironment({
         env: input.env,
-        runtimeIdentity: "uid:22001",
-        principal: { runtimeIdentity: "uid:22001" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       expect(env.EASY_VAULT_REF_CAPABILITIES).toBe("opaque-map");
       throw new Error("prepared command refs sentinel");
@@ -506,8 +499,6 @@ describe("exec agent runtime isolation", () => {
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command,
-        agentId: expect.stringMatching(/^vault-secure:/u),
-        legacyCredentialAccess: false,
         shell: expect.not.objectContaining({ command: "/usr/local/bin/easy-vault" }),
       }),
     );
@@ -516,13 +507,13 @@ describe("exec agent runtime isolation", () => {
         itemIds: ["item-1"],
         command,
         agentId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
     );
     expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
   });
 
-  it("does not bypass the agent runtime boundary for elevated gateway execution", async () => {
+  it("routes elevated gateway execution through the same runtime preparation", async () => {
     const tool = createExecTool({
       host: "gateway",
       security: "full",
@@ -538,11 +529,11 @@ describe("exec agent runtime isolation", () => {
         command: "node -e \"process.stdout.write('direct execution must not happen')\"",
         elevated: true,
       }),
-    ).rejects.toThrow("isolation sentinel");
+    ).rejects.toThrow("runtime sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledOnce();
   });
 
-  it("does not bypass runtime preparation when the trusted workspace is absent", async () => {
+  it("prepares the runtime even when the trusted workspace is absent", async () => {
     const tool = createExecTool({
       host: "gateway",
       security: "full",
@@ -555,9 +546,7 @@ describe("exec agent runtime isolation", () => {
       tool.execute("runtime-isolation", {
         command: "node -e \"process.stdout.write('direct execution must not happen')\"",
       }),
-    ).rejects.toThrow("isolation sentinel");
-    expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
-      expect.objectContaining({ workspaceRoot: undefined }),
-    );
+    ).rejects.toThrow("runtime sentinel");
+    expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledOnce();
   });
 });

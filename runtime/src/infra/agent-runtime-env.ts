@@ -27,9 +27,9 @@ const POSIX_ALLOWED_ENV_KEYS = new Set([
   "COREPACK_HOME",
   "PNPM_HOME",
   "NPM_CONFIG_PREFIX",
-  // Shared caches under the persistent tool tree (#396). Without these each
-  // runtime principal rebuilds a private ~/.npm and ~/.cache/pip inside a home
-  // the disk safeguard cannot size.
+  // Shared caches under the persistent tool tree (#396). Without these a
+  // child rebuilds a private ~/.npm and ~/.cache/pip in a location the disk
+  // safeguard cannot size.
   "NPM_CONFIG_CACHE",
   "PIP_CACHE_DIR",
   "PYTHONPATH",
@@ -85,12 +85,6 @@ const POSIX_LOCALE_ENV_KEY =
 // forwarded anyway, so this only changes behaviour for strict (vault-native) installs.
 const OPENCLAW_PATH_ENV_KEYS = new Set(["EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]);
 
-export type AgentRuntimePrincipalEnv = {
-  username: string;
-  homeDir: string;
-  shell: string;
-};
-
 function isAllowedEnvironmentKey(key: string, platform: NodeJS.Platform): boolean {
   const normalized = key.toUpperCase();
   if (COMMON_ALLOWED_ENV_KEYS.has(normalized) || OPENCLAW_PATH_ENV_KEYS.has(normalized)) {
@@ -137,18 +131,4 @@ export function buildAgentRuntimeBaseEnv(params: {
   }
 
   return result;
-}
-
-/** Pin identity-bearing variables after all untrusted overrides are handled. */
-export function applyAgentRuntimePrincipalEnv(
-  env: Record<string, string>,
-  principal: AgentRuntimePrincipalEnv,
-): Record<string, string> {
-  return {
-    ...env,
-    HOME: principal.homeDir,
-    USER: principal.username,
-    LOGNAME: principal.username,
-    SHELL: principal.shell,
-  };
 }

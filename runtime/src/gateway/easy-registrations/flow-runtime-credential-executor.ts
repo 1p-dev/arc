@@ -3,8 +3,8 @@ import type { Writable } from "node:stream";
 import { deleteGateIfIdle, GateQueueFullError, GateSkippedError, getGate } from "../../infra/request-gate.js";
 import { setFlowRuntimeCredentialExecutor, type FlowRuntimeCredentialExecutorInput } from "./flowRuntimeGateway.js";
 
-const RUNTIME_UID_MIN = 22_000;
-const RUNTIME_UID_MAX = 29_999;
+const DEFAULT_EASY_VAULT_PATH = "/usr/local/bin/easy-vault";
+const DEFAULT_DATA_SOCKET_PATH = "/run/easy-vault/data.sock";
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const MAX_METADATA_BYTES = 256 * 1024;
@@ -49,9 +49,10 @@ type SpawnProcess = typeof spawn;
 
 type FlowCredentialExecutorDependencies = {
   spawnProcess?: SpawnProcess;
-  sudoPath?: string;
-  runtimePrincipalPath?: string;
+  easyVaultPath?: string;
   dataSocketPath?: string;
+  /** Test seam for the gateway's own uid. */
+  currentUid?: () => number | undefined;
 };
 
 type PreparedRequest = {
@@ -88,13 +89,18 @@ function safeHelperFailure(value: Buffer): SafeFlowCredentialError {
   if (SAFE_BROKER_MESSAGES.has(message)) {
     return new SafeFlowCredentialError(`Flowdown credential request was denied: ${message}`);
   }
-  return new SafeFlowCredentialError("Flowdown credential request failed in the isolated vault helper");
+  return new SafeFlowCredentialError("Flowdown credential request failed in the vault helper");
 }
 
-function requiredRuntimeUid(runtimeIdentity: string): number {
+/**
+ * The session was registered for the gateway's own uid, and the helper runs
+ * as the gateway, so the identity on the request must name that uid: the
+ * broker serves the data socket only to a peer whose uid matches.
+ */
+function requiredRuntimeUid(runtimeIdentity: string, currentUid: number | undefined): number {
   const match = /^uid:([0-9]+)$/u.exec(runtimeIdentity);
   const uid = match ? Number(match[1]) : Number.NaN;
-  if (!Number.isSafeInteger(uid) || uid < RUNTIME_UID_MIN || uid > RUNTIME_UID_MAX) {
+  if (!Number.isSafeInteger(uid) || uid < 1 || currentUid === undefined || uid !== currentUid) {
     throw new Error("Flowdown credential runtime identity is invalid");
   }
   return uid;
@@ -279,7 +285,7 @@ async function executeFlowRuntimeCredentialRequestNow(
   input: FlowRuntimeCredentialExecutorInput,
   dependencies: FlowCredentialExecutorDependencies = {},
 ): Promise<{ statusCode: number; headers: Array<{ name: string; value: string }>; text: string }> {
-  const uid = requiredRuntimeUid(input.runtimeIdentity);
+  requiredRuntimeUid(input.runtimeIdentity, (dependencies.currentUid ?? (() => process.getuid?.()))());
   const request = requiredRequest(input.request);
   const capability = Buffer.from(input.capability, "utf8");
   if (capability.byteLength < 16 || capability.byteLength > 16 * 1024) {
@@ -288,20 +294,13 @@ async function executeFlowRuntimeCredentialRequestNow(
     throw new Error("Flowdown credential capability is invalid");
   }
 
+  // The helper is spawned by the gateway as itself; the capability reaches it
+  // on inherited fd 3 and never through argv or the environment.
   const args = [
-    "-n",
-    "-C",
-    "4",
-    "--",
-    dependencies.runtimePrincipalPath ?? "/usr/local/bin/runtime-principal",
-    "exec-helper",
-    "--uid",
-    String(uid),
-    "--",
     "helper",
     "request",
     "--data-socket",
-    dependencies.dataSocketPath ?? "/run/easy-vault/data.sock",
+    dependencies.dataSocketPath ?? DEFAULT_DATA_SOCKET_PATH,
     "--capability-fd",
     "3",
     "--body-fd",
@@ -320,7 +319,7 @@ async function executeFlowRuntimeCredentialRequestNow(
   }
 
   const spawnProcess = dependencies.spawnProcess ?? spawn;
-  const child = spawnProcess(dependencies.sudoPath ?? "/usr/bin/sudo", args, {
+  const child = spawnProcess(dependencies.easyVaultPath ?? DEFAULT_EASY_VAULT_PATH, args, {
     shell: false,
     windowsHide: true,
     env: {
@@ -394,7 +393,7 @@ async function executeFlowRuntimeCredentialRequestNow(
     if (error instanceof SafeFlowCredentialError) {
       throw error;
     }
-    throw new Error("Flowdown credential request failed in the isolated vault helper", { cause: error });
+    throw new Error("Flowdown credential request failed in the vault helper", { cause: error });
   } finally {
     clearTimeout(timer);
     capability.fill(0);

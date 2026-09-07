@@ -49,9 +49,9 @@ export interface SupervisorDeps {
   spawn(argv: string[], opts: { cwd?: string; env?: Record<string, string> }): SpawnedChild;
   /** Resolve the working directory for a mount (e.g. workspace dir + dirPath). */
   resolveCwd(mount: AppMountView): Promise<string | undefined>;
-  /** Resolve the owning workspace root for runtime-principal provisioning. */
+  /** Resolve the owning workspace root, the working directory of last resort. */
   resolveWorkspaceRoot?(mount: AppMountView): Promise<string | undefined>;
-  /** Test seam for runtime-principal preparation. */
+  /** Test seam for the child launch preparation. */
   prepareLaunch?(input: PrepareAgentChildLaunchInput): Promise<PreparedAgentChildLaunch>;
   /** Persist a patch onto the mount's durable appState. */
   persistAppState(id: string, appState: AppState): Promise<void>;
@@ -165,12 +165,9 @@ async function spawnAndWire(
     const cleanEnv = buildCleanAgentChildEnvironment({ requestedEnv: app.env });
     // oxlint-disable-next-line typescript/unbound-method -- an injected free function on a plain deps object, with a free function as the default.
     const prepared = await (deps.prepareLaunch ?? prepareAgentChildLaunch)({
-      principalId: mount.ownerAgentId,
       argv: app.argv,
       cwd: cwd ?? workspaceRoot,
-      workspaceRoot,
       env: cleanEnv,
-      requireIsolation: Boolean(mount.ownerAgentId),
     });
     child = deps.spawn([prepared.command, ...prepared.args], {
       cwd: prepared.cwd,

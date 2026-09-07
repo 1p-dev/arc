@@ -204,60 +204,6 @@ describe("flow artifact runner", () => {
     expect(getRun(run.id)?.status).toBe("suspended");
   });
 
-  it("requests a read-only Linux grant for an accepted snapshot", async () => {
-    const sourceDir = nodePath.join(tmpDir, "isolated-source");
-    const runtimeDir = nodePath.join(sourceDir, "node_modules", "flowdown-runtime");
-    nodeFs.mkdirSync(runtimeDir, { recursive: true });
-    nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
-    nodeFs.writeFileSync(nodePath.join(runtimeDir, "flowdown-runtime.mjs"), "export {};\n");
-    setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-    const staged = stageFlowBuildArtifact({
-      command: process.execPath,
-      args: ["artifact.js"],
-      cwd: sourceDir,
-    }, sourceDir);
-    staged.createAcceptanceCopy().discard();
-    const artifact = staged.promote();
-    staged.retain();
-    const ensurePrincipal = vi.fn(async (params: { workspaceAccess?: string }) => {
-      if (params.workspaceAccess === "readonly") {
-        return { status: "unavailable" as const, reason: "read-only grant unavailable" };
-      }
-      return {
-        status: "isolated" as const,
-        principal: {
-          agentId: "flow",
-          principalKey: "a".repeat(64),
-          username: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-          uid: 22000,
-          gid: 22000,
-          homeDir: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-          shell: "/bin/bash",
-          identityFile: "/state/key",
-          runtimeIdentity: "uid:22000",
-        },
-      };
-    });
-    setFlowArtifactRuntimeDependenciesForTests({
-      platform: "linux",
-      installationProfile: "vault-native",
-      ensurePrincipal: ensurePrincipal as any,
-    });
-
-    const started = await makeApi().call("flow.runs.start", {
-      workspaceId: "ws_test",
-      flowName: "sealed-read-only",
-      artifact,
-    });
-
-    expect(started.ok).toBe(false);
-    expect(ensurePrincipal).toHaveBeenCalledWith(expect.objectContaining({
-      workspaceRoot: artifact.cwd,
-      workspaceAccess: "readonly",
-    }));
-    expect(JSON.stringify(started.payload)).toMatch(/accepted-artifact isolation/i);
-  });
-
   it("preserves the underlying vault setup failure without a misleading migration diagnosis", () => {
     expect(
       formatFlowVaultSetupFailure(

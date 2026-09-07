@@ -48,28 +48,15 @@ export {
   type VaultItemReferenceSource,
 } from "../vault/references.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
-export {
-  ensureAgentRuntimePrincipal,
-  type CanonicalCliCredential,
-  type IsolatedAgentRuntimePrincipal,
-  type RuntimePrincipalResolution,
-} from "../runtime-principals/provision.js";
-export {
-  acpRuntimeCredentialScope,
-  acpRuntimePrincipalId,
-  secureAgentRuntimePrincipalId,
-} from "../runtime-principals/identity.js";
-export { stageKimiHarnessConfig, type StagedHarnessConfig } from "../agents/kimi-harness-config.js";
-export {
-  applyAgentRuntimePrincipalEnv,
-  buildAgentRuntimeBaseEnv,
-  type AgentRuntimePrincipalEnv,
-} from "../infra/agent-runtime-env.js";
+export { installKimiHarnessConfig, type InstalledKimiHarnessConfig } from "../agents/kimi-harness-config.js";
+export { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 export { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 export {
   prepareAgentExecRuntime,
-  requireSecureRuntimeIdentity,
+  resolveGatewayRuntimeIdentity,
+  type AgentExecRuntimeAugmentContext,
   type ExecRuntimeShell,
+  type GatewayRuntimeIdentity,
   type PreparedAgentExecRuntime,
 } from "../infra/exec-runtime.js";
 export {

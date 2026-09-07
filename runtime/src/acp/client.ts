@@ -370,7 +370,6 @@ type AcpClientRuntimeDependencies = {
 };
 
 type PreparedAcpClientRuntime = {
-  mode: PreparedAgentExecRuntime["mode"];
   command: string;
   args: string[];
   cwd: string;
@@ -383,7 +382,12 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-function acpRuntimePrincipalId(cwd: string): string {
+/**
+ * The agent id a client's gateway capability is issued to: a label keyed by the
+ * working directory, so a capability is attributable to the workspace it was
+ * minted for. It names no OS user; the client runs as the gateway.
+ */
+function acpClientAgentId(cwd: string): string {
   const workspaceHash = createHash("sha256").update(cwd, "utf8").digest("hex").slice(0, 16);
   return `acp-client:${workspaceHash}`;
 }
@@ -401,7 +405,7 @@ export async function prepareAcpClientRuntime(
   const prepareRuntime = dependencies.prepareRuntime ?? prepareAgentExecRuntime;
   const issueGatewayCapability = dependencies.issueGatewayCapability ?? issueLocalRuntimeGatewayCapability;
   const revokeGatewayCapability = dependencies.revokeGatewayCapability ?? revokeLocalRuntimeGatewayCapability;
-  const principalId = acpRuntimePrincipalId(params.cwd);
+  const agentId = acpClientAgentId(params.cwd);
   let capabilityId: string | undefined;
   let revoked = false;
   const revokeCapability = () => {
@@ -412,24 +416,25 @@ export async function prepareAcpClientRuntime(
     revokeGatewayCapability(capabilityId);
   };
 
+  // The runtime is asked for its identity and, with gateway access, for the
+  // capability bound to that identity; the process itself is spawned below
+  // from the resolved invocation, as the gateway user, in the requested cwd.
   let runtime: PreparedAgentExecRuntime;
   try {
     runtime = await prepareRuntime({
-      agentId: principalId,
       command: [params.command, ...params.args].map(shellQuote).join(" "),
       workdir: params.cwd,
-      workspaceRoot: params.cwd,
       env: params.env,
       usePty: false,
       shell: { command: "/bin/sh", args: ["-lc"] },
       augmentEnvironment: params.gatewayAccess
-        ? async ({ env, runtimeIdentity, principal }) => {
+        ? async ({ env, runtimeIdentity, runtimeUid }) => {
             const issued = issueGatewayCapability({
-              agentId: principalId,
+              agentId,
               allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
               ttlMs: ACP_RUNTIME_GATEWAY_CAPABILITY_TTL_MS,
               runtimeIdentity,
-              runtimeUid: principal.uid,
+              runtimeUid,
             });
             capabilityId = issued.capability.capabilityId;
             return {
@@ -445,32 +450,11 @@ export async function prepareAcpClientRuntime(
     throw error;
   }
 
-  if (runtime.mode !== "isolated") {
-    if (params.gatewayAccess) {
-      revokeCapability();
-      throw new Error(`ACP gateway access requires OS identity separation (${runtime.identityReason})`);
-    }
-    return {
-      mode: "direct",
-      command: params.command,
-      args: params.args,
-      cwd: params.cwd,
-      env: runtime.env,
-      revokeCapability,
-    };
-  }
-
-  const [command, ...args] = runtime.transportArgv;
-  if (!command) {
-    revokeCapability();
-    throw new Error("ACP runtime principal transport returned an empty argv");
-  }
   return {
-    mode: "isolated",
-    command,
-    args,
+    command: params.command,
+    args: params.args,
     cwd: params.cwd,
-    env: runtime.transportEnv,
+    env: runtime.env,
     capabilityId,
     revokeCapability,
   };
@@ -608,7 +592,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
     stdio: ["pipe", "pipe", "inherit"],
     cwd: preparedRuntime.cwd,
     env: preparedRuntime.env,
-    shell: preparedRuntime.mode === "isolated" ? undefined : spawnInvocation.shell,
+    shell: spawnInvocation.shell,
     windowsHide: spawnInvocation.windowsHide,
   });
   attachAcpRuntimeCapabilityLifecycle(agent, preparedRuntime.revokeCapability);

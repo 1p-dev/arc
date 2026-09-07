@@ -6,7 +6,6 @@ import type { EasyConfig } from "../config/config.js";
 import type { ExecApprovalsResolved } from "../infra/exec-approvals.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import { captureEnv } from "../test-utils/env.js";
-import { createIsolatedExecRuntimeStub, type ExecRuntimeStubInput } from "./exec-runtime.test-support.js";
 
 const bundledPluginsDirSnapshot = captureEnv(["EASY_BUNDLED_PLUGINS_DIR"]);
 
@@ -17,15 +16,6 @@ beforeAll(() => {
 afterAll(() => {
   bundledPluginsDirSnapshot.restore();
 });
-
-// This suite asserts that tools.exec.safeBins reaches the allowlist check, and
-// it runs the command for real to read the output back. On Linux bash-tools
-// refuses to execute at all unless the runtime is isolated, so supply one that
-// executes locally rather than provisioning a real OS principal per test.
-vi.mock("../infra/exec-runtime.js", () => ({
-  prepareAgentExecRuntime: async (input: ExecRuntimeStubInput) =>
-    createIsolatedExecRuntimeStub(input, { localExecution: true }),
-}));
 
 vi.mock("../infra/shell-env.js", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../infra/shell-env.js")>();

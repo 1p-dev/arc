@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { prepareAgentExecRuntime } from "../../runtime/src/infra/exec-runtime.js";
+import { prepareAgentExecRuntime } from "../../runtime/src/infra/exec-runtime.js";
 
 import {
   buildCleanAgentChildEnvironment,
@@ -69,111 +69,94 @@ describe("agent child runtime boundary", () => {
     });
   });
 
-  it("continues ordinary execution when identity isolation is unavailable", async () => {
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "runtime helper unavailable",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      // The direct arm carries both, and the real builder fills them from the
-      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
-      // mock was a runtime no caller can be handed, and the cast below hid it.
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
-
+  it("hands the child its exact argv, the clean environment and the gateway's identity", async () => {
     const launch = await prepareAgentChildLaunch(
       {
-        principalId: "alpha",
-        argv: ["node", "server.js"],
+        argv: ["node", "server.js", "--port", "5173"],
         cwd: "/workspaces/alpha",
-        workspaceRoot: "/workspaces/alpha",
         env: { PATH: "/usr/bin" },
-        platform: "win32",
+        platform: "linux",
       },
-      { prepareRuntime: prepareRuntime },
+      {
+        prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, getuid: () => 1000 }),
+      },
     );
 
+    expect(launch).toEqual({
+      command: "node",
+      args: ["server.js", "--port", "5173"],
+      cwd: "/workspaces/alpha",
+      env: { PATH: "/usr/bin" },
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
+    });
+  });
+
+  it("continues ordinary execution off Linux, where there is no identity to bind", async () => {
+    const launch = await prepareAgentChildLaunch({
+      argv: ["node", "server.js"],
+      cwd: "/workspaces/alpha",
+      env: { PATH: "/usr/bin" },
+      platform: "win32",
+    });
+
     expect(launch).toMatchObject({
-      mode: "direct",
-      identityStatus: "unavailable",
       command: "node",
       args: ["server.js"],
       env: { PATH: "/usr/bin" },
     });
+    expect(launch.runtimeIdentity).toBeUndefined();
+    expect(launch.runtimeUid).toBeUndefined();
   });
 
-  it("fails privileged execution closed without identity isolation", async () => {
+  it("binds a privileged launch's authority to the gateway's identity", async () => {
+    const augmentEnvironment = vi.fn(async ({ env, runtimeIdentity }: AgentChildEnvironmentAugmentContext) => ({
+      ...env,
+      EASY_RUNTIME_GATEWAY_CAPABILITY: `elrc_for_${runtimeIdentity}`,
+    }));
+
+    const launch = await prepareAgentChildLaunch(
+      {
+        argv: ["node", "provider.mjs"],
+        cwd: "/workspaces/alpha/provider",
+        env: { PATH: "/usr/bin" },
+        platform: "linux",
+        augmentEnvironment,
+      },
+      {
+        prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, getuid: () => 1000 }),
+      },
+    );
+
+    expect(augmentEnvironment).toHaveBeenCalledWith({
+      env: { PATH: "/usr/bin" },
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
+    });
+    expect(launch.env.EASY_RUNTIME_GATEWAY_CAPABILITY).toBe("elrc_for_uid:1000");
+  });
+
+  it("fails a privileged launch closed where the gateway has no identity", async () => {
     const augmentEnvironment = vi.fn(async ({ env }: AgentChildEnvironmentAugmentContext) => ({
       ...env,
       EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_test",
     }));
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "runtime helper unavailable",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      // The direct arm carries both, and the real builder fills them from the
-      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
-      // mock was a runtime no caller can be handed, and the cast below hid it.
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
 
     await expect(
-      prepareAgentChildLaunch(
-        {
-          principalId: "provider:alpha",
-          argv: ["node", "provider.mjs"],
-          cwd: "/workspaces/alpha/provider",
-          workspaceRoot: "/workspaces/alpha",
-          env: { PATH: "/usr/bin" },
-          requireIsolation: true,
-          augmentEnvironment,
-        },
-        { prepareRuntime: prepareRuntime },
-      ),
-    ).rejects.toThrow(/requires OS identity separation/u);
+      prepareAgentChildLaunch({
+        argv: ["node", "provider.mjs"],
+        cwd: "/workspaces/alpha/provider",
+        env: { PATH: "/usr/bin" },
+        platform: "win32",
+        augmentEnvironment,
+      }),
+    ).rejects.toThrow(/no runtime identity on win32/u);
     expect(augmentEnvironment).not.toHaveBeenCalled();
   });
 
-  it("fails agent-owned execution closed on Linux without identity isolation", async () => {
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "runtime helper unavailable",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      // The direct arm carries both, and the real builder fills them from the
-      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
-      // mock was a runtime no caller can be handed, and the cast below hid it.
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
-
+  it("refuses an empty argv", async () => {
     await expect(
-      prepareAgentChildLaunch(
-        {
-          principalId: "alpha",
-          argv: ["node", "server.js"],
-          cwd: "/workspaces/alpha",
-          workspaceRoot: "/workspaces/alpha",
-          env: { PATH: "/usr/bin" },
-          platform: "linux",
-        },
-        { prepareRuntime: prepareRuntime },
-      ),
-    ).rejects.toThrow(/requires OS identity separation/u);
+      prepareAgentChildLaunch({ argv: [""], cwd: "/workspaces/alpha", env: {}, platform: "linux" }),
+    ).rejects.toThrow(/must contain a command/u);
   });
 });

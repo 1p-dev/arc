@@ -5,8 +5,6 @@ import type { EasyConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
-import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
-import { grantPrincipalReadAccess } from "../infra/principal-read-grant.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import { resolveSessionAgentIds } from "./agent-scope.js";
@@ -58,14 +56,6 @@ const CLI_BACKEND_SENSITIVE_ENV_PATTERNS: readonly RegExp[] = [
   /^(?:HTTP|HTTPS|ALL)_PROXY$/iu,
   /^SSH_AUTH_SOCK$/iu,
 ];
-
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
-
-function renderCliCommand(command: string, args: readonly string[]): string {
-  return [command, ...args].map(shellQuote).join(" ");
-}
 
 function buildCliBackendEnv(backendEnv: Record<string, string> | undefined): Record<string, string> {
   const sanitized = sanitizeEnvVars(backendEnv ?? {}, {
@@ -358,28 +348,9 @@ export async function runCliAgent(params: {
           for (const key of backend.clearEnv ?? []) {
             delete baseEnv[key];
           }
-          const runtime = await prepareAgentExecRuntime({
-            agentId: workspaceResolution.agentId,
-            command: renderCliCommand(backend.command, args),
-            workdir: workspaceDir,
-            workspaceRoot: workspaceDir,
-            env: baseEnv,
-            usePty: false,
-            shell: { command: "/bin/sh", args: ["-lc"] },
-          });
-          if (runtime.mode !== "isolated" && process.platform === "linux") {
-            throw new Error(`CLI backend execution requires OS identity separation (${runtime.identityReason})`);
-          }
-          if (runtime.mode === "isolated" && preparedBackend.mcpConfigDir) {
-            // The merged mcp.json lives in a 0700 runtime-owned managed temp
-            // dir; the backend runs as the runtime principal and cannot read
-            // it without an explicit grant.
-            await grantPrincipalReadAccess({
-              directory: preparedBackend.mcpConfigDir,
-              username: runtime.principal.username,
-            });
-          }
-          const argv = runtime.mode === "isolated" ? runtime.transportArgv : [backend.command, ...args];
+          // The backend runs as the gateway user, so the merged mcp.json in the
+          // runtime-owned managed temp dir is readable without any grant.
+          const argv = [backend.command, ...args];
           const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
             backend,
             timeoutMs: params.timeoutMs,
@@ -401,8 +372,8 @@ export async function runCliAgent(params: {
             argv,
             timeoutMs: params.timeoutMs,
             noOutputTimeoutMs,
-            cwd: runtime.workdir,
-            env: runtime.transportEnv,
+            cwd: workspaceDir,
+            env: baseEnv,
             input: stdinPayload,
           });
           const cancelOnAbort = () => managedRun.cancel("manual-cancel");

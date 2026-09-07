@@ -4,7 +4,7 @@ import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
-import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import type {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
@@ -139,7 +139,7 @@ describe("resolveAcpClientSpawnEnv", () => {
 });
 
 describe("ACP runtime capability boundary", () => {
-  it("binds exact gateway methods to the isolated UID and revokes on child exit", async () => {
+  it("binds exact gateway methods to the gateway's own uid and revokes on child exit", async () => {
     const issueGatewayCapability = vi.fn((input) => ({
       token: "elrc_acp_test",
       capability: {
@@ -155,41 +155,17 @@ describe("ACP runtime capability boundary", () => {
     }));
     const revokeGatewayCapability = vi.fn(() => true);
     const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => {
-      const principal = {
-        agentId: "acp-client:test",
-        principalKey: "acp-client-test",
-        username: "easy_acp",
-        uid: 25001,
-        gid: 25001,
-        homeDir: "/data/agent-runtime/acp",
-        shell: "/bin/sh",
-        runtimeIdentity: "runtime:acp",
-        identityFile: "/run/easy/acp.key",
-      };
       const env = input.augmentEnvironment
-        ? await input.augmentEnvironment({
-            env: input.env,
-            runtimeIdentity: principal.runtimeIdentity,
-            principal,
-          })
+        ? await input.augmentEnvironment({ env: input.env, runtimeIdentity: "uid:1000", runtimeUid: 1000 })
         : input.env;
       return {
-        mode: "isolated" as const,
-        identityStatus: "isolated" as const,
         command: input.command,
-        execCommand: "exec ssh",
+        argv: [input.shell.command, ...input.shell.args, input.command],
         workdir: input.workdir,
-        transportEnv: input.env,
         env,
         usePty: false,
-        runtimeIdentity: principal.runtimeIdentity,
-        transportArgv: ["ssh", "easy_acp@127.0.0.1", "remote-command"],
-        principal,
-        envFile: {
-          path: "/run/easy/exec-env-acp/env.sh",
-          directory: "/run/easy/exec-env-acp",
-          cleanup: async () => {},
-        },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       };
     });
     const env = resolveAcpClientSpawnEnv({
@@ -215,10 +191,8 @@ describe("ACP runtime capability boundary", () => {
 
     expect(prepareRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentId: expect.stringMatching(/^acp-client:[a-f0-9]{16}$/u),
         command: "'openclaw' 'acp'",
         workdir: "/workspaces/alpha",
-        workspaceRoot: "/workspaces/alpha",
         env: expect.not.objectContaining({
           EASY_GATEWAY_TOKEN: expect.anything(),
           OPENAI_API_KEY: expect.anything(),
@@ -226,21 +200,24 @@ describe("ACP runtime capability boundary", () => {
       }),
     );
     expect(issueGatewayCapability).toHaveBeenCalledWith({
+      // A label keyed by the workspace, not an OS user.
       agentId: expect.stringMatching(/^acp-client:[a-f0-9]{16}$/u),
       allowedMethods: ACP_RUNTIME_GATEWAY_METHODS,
       ttlMs: 300_000,
-      runtimeIdentity: "runtime:acp",
-      runtimeUid: 25001,
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
     });
+    // The client is spawned as the gateway from the resolved invocation, with
+    // the capability in its environment and nothing else in front of it.
     expect(prepared).toMatchObject({
-      mode: "isolated",
-      command: "ssh",
-      args: ["easy_acp@127.0.0.1", "remote-command"],
+      command: "openclaw",
+      args: ["acp"],
+      cwd: "/workspaces/alpha",
       capabilityId: "acp-capability-1",
     });
     expect(prepared.env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(prepared.env.OPENAI_API_KEY).toBeUndefined();
-    expect(readAcpRuntimeGatewayCapability(prepared.env)).toBeUndefined();
+    expect(readAcpRuntimeGatewayCapability(prepared.env)).toMatchObject({ token: "elrc_acp_test" });
 
     const child = new EventEmitter();
     attachAcpRuntimeCapabilityLifecycle(
@@ -253,19 +230,7 @@ describe("ACP runtime capability boundary", () => {
     expect(revokeGatewayCapability).toHaveBeenCalledWith("acp-capability-1");
   });
 
-  it("fails gateway access closed when the ACP principal is unavailable", async () => {
-    const prepareRuntime = vi.fn(async (input: Parameters<typeof prepareAgentExecRuntime>[0]) => ({
-      mode: "direct" as const,
-      identityStatus: "unavailable" as const,
-      identityReason: "runtime helper unavailable",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      transportEnv: input.env,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
+  it("fails gateway access closed where the gateway has no runtime identity", async () => {
     const issueGatewayCapability = vi.fn();
 
     await expect(
@@ -278,11 +243,34 @@ describe("ACP runtime capability boundary", () => {
           gatewayAccess: true,
         },
         {
-          prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
+          // The real runtime, on a platform where the broker can validate no peer.
+          prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, platform: "win32" }),
           issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
         },
       ),
-    ).rejects.toThrow(/requires OS identity separation/u);
+    ).rejects.toThrow(/no runtime identity on win32/u);
+    expect(issueGatewayCapability).not.toHaveBeenCalled();
+  });
+
+  it("spawns a custom server without a capability and without an identity requirement", async () => {
+    const issueGatewayCapability = vi.fn();
+
+    const prepared = await prepareAcpClientRuntime(
+      {
+        command: "/opt/custom-acp",
+        args: ["--stdio"],
+        cwd: "/workspaces/alpha",
+        env: { PATH: "/usr/bin" },
+        gatewayAccess: false,
+      },
+      {
+        prepareRuntime: (input) => prepareAgentExecRuntime({ ...input, platform: "win32" }),
+        issueGatewayCapability: issueGatewayCapability as typeof issueLocalRuntimeGatewayCapability,
+      },
+    );
+
+    expect(prepared).toMatchObject({ command: "/opt/custom-acp", args: ["--stdio"], env: { PATH: "/usr/bin" } });
+    expect(prepared.capabilityId).toBeUndefined();
     expect(issueGatewayCapability).not.toHaveBeenCalled();
   });
 

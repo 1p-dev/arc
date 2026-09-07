@@ -15,9 +15,8 @@ const runtimeMocks = vi.hoisted(() => ({
 // The tool moved into the runtime and now imports these three modules
 // directly; doubling the seams it used to import would be inert, and this
 // suite would then spawn real processes and mint real runtime capabilities.
-// Bare factories, as the seam doubles they replace were: pulling the real
-// exec-runtime in would drag runtime-principals/provision.ts behind it, and
-// that wants an execFile this suite deliberately blanks off node:child_process.
+// The exec runtime is doubled too, so the identity it reports is the test's
+// and not this machine's.
 vi.mock("../../runtime/src/infra/agent-runtime-env.js", () => ({
   buildAgentRuntimeBaseEnv: runtimeMocks.buildAgentRuntimeBaseEnv,
 }));
@@ -55,17 +54,24 @@ describe("cli_mirror runtime boundary", () => {
   beforeEach(() => {
     workspace = fs.mkdtempSync(path.join(os.tmpdir(), "cli-mirror-safe-"));
     runtimeMocks.buildAgentRuntimeBaseEnv.mockReset().mockReturnValue({ PATH: "/usr/bin" });
-    runtimeMocks.prepareAgentExecRuntime.mockReset().mockImplementation(async (input) => ({
-      mode: "direct",
-      identityStatus: "unsupported",
-      identityReason: "test platform",
-      command: input.command,
-      execCommand: input.command,
-      workdir: input.workdir,
-      env: input.env,
-      usePty: false,
-      runtimeIdentity: undefined,
-    }));
+    // The real runtime's refusal, verbatim: a capability cannot be bound where
+    // the gateway has no identity.
+    runtimeMocks.prepareAgentExecRuntime.mockReset().mockImplementation(async (input) => {
+      if (input.augmentEnvironment) {
+        throw new Error(
+          "Agent command execution needs the gateway's runtime identity, and the gateway has no runtime identity on win32; a Vault-backed or capability-bearing command cannot run here",
+        );
+      }
+      return {
+        command: input.command,
+        argv: ["/bin/bash", "-lc", input.command],
+        workdir: input.workdir,
+        env: input.env,
+        usePty: false,
+        runtimeIdentity: undefined,
+        runtimeUid: undefined,
+      };
+    });
     runtimeMocks.spawn.mockReset().mockImplementation(fakeChild);
     runtimeMocks.issueCapability.mockReset().mockReturnValue({
       token: "elrc_test_runtime_token",
@@ -78,12 +84,12 @@ describe("cli_mirror runtime boundary", () => {
     fs.rmSync(workspace, { recursive: true, force: true });
   });
 
-  it("rejects direct fallback instead of running as the gateway user", async () => {
+  it("refuses to run where the gateway has no identity to bind the capability to", async () => {
     const command = " printf '%s' hello; exit 0 ";
     const tool = createCliMirrorTool({ agentId: "worker-a", workspaceDir: workspace });
 
     await expect(tool.execute("call-1", { command, timeoutMs: 1_000 })).rejects.toThrow(
-      /requires OS identity separation/u,
+      /needs the gateway's runtime identity/u,
     );
 
     expect(runtimeMocks.buildAgentRuntimeBaseEnv).toHaveBeenCalledWith({
@@ -92,10 +98,8 @@ describe("cli_mirror runtime boundary", () => {
     });
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        agentId: "worker-a",
         command,
         workdir: workspace,
-        workspaceRoot: workspace,
         env: { PATH: "/usr/bin" },
       }),
     );
@@ -103,29 +107,22 @@ describe("cli_mirror runtime boundary", () => {
     expect(runtimeMocks.issueCapability).not.toHaveBeenCalled();
   });
 
-  it("gives an isolated CLI only a short-lived chat-completions capability", async () => {
+  it("gives the CLI only a short-lived chat-completions capability, bound to the gateway's uid", async () => {
     const command = "claw --model openai/proxy prompt test";
     runtimeMocks.prepareAgentExecRuntime.mockImplementationOnce(async (input) => {
-      const principal = {
-        uid: 22001,
-        runtimeIdentity: "uid:22001",
-      };
       const env = await input.augmentEnvironment({
         env: { PATH: "/usr/bin", EASY_GATEWAY_TOKEN: "must-not-pass" },
-        runtimeIdentity: principal.runtimeIdentity,
-        principal,
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       });
       return {
-        mode: "isolated",
-        identityStatus: "isolated",
         command,
-        execCommand: command,
+        argv: ["/bin/bash", "-lc", command],
         workdir: input.workdir,
         env,
         usePty: false,
-        runtimeIdentity: principal.runtimeIdentity,
-        principal,
-        transportArgv: ["ssh", "runtime-command"],
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       };
     });
     const tool = createCliMirrorTool({
@@ -141,20 +138,21 @@ describe("cli_mirror runtime boundary", () => {
       agentId: "worker-a",
       projectId: "project-a",
       sessionKey: "agent:worker-a:test",
-      runtimeIdentity: "uid:22001",
-      runtimeUid: 22001,
+      runtimeIdentity: "uid:1000",
+      runtimeUid: 1000,
       ttlMs: 31_000,
       allowedHttpOperations: ["http.v1.chat.completions"],
     });
-    expect(runtimeMocks.spawn).toHaveBeenCalledWith("ssh", ["runtime-command"], {
+    // Spawned as the gateway user: the shell leads argv, the command is one argument.
+    expect(runtimeMocks.spawn).toHaveBeenCalledWith("/bin/bash", ["-lc", command], {
       cwd: workspace,
       env: {
         PATH: "/usr/bin",
         OPENAI_BASE_URL: "http://127.0.0.1:18789/v1",
         OPENAI_API_KEY: "elrc_test_runtime_token",
       },
-      // stdin is IGNORED, not inherited: the isolated CLI must not be able to
-      // read whatever the parent had on stdin. Asserted rather than relaxed to
+      // stdin is IGNORED, not inherited: the CLI must not be able to read
+      // whatever the parent had on stdin. Asserted rather than relaxed to
       // objectContaining, so loosening it back to "inherit" fails here.
       stdio: ["ignore", "pipe", "pipe"],
     });

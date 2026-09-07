@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
@@ -13,7 +14,7 @@ import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
-import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
+import { prepareAgentExecRuntime, renderExecArgv } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
@@ -37,7 +38,6 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
-import { secureAgentRuntimePrincipalId } from "../runtime-principals/identity.js";
 import {
   findVaultCommandRefs,
   findVaultReferenceOccurrences,
@@ -737,18 +737,15 @@ export function createExecTool(
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
-          agentId: secureAgentRuntimePrincipalId(agentId),
           command: commandOverride ?? params.command,
           workdir,
-          workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
           env: runtimeEnv,
           usePty,
           shell: {
             command: "/usr/local/bin/easy-vault",
             args: ["import", "--", shell.shell, ...shell.args],
           },
-          legacyCredentialAccess: false,
-          augmentEnvironment: async ({ env: isolatedEnv, runtimeIdentity }) => {
+          augmentEnvironment: async ({ env: childEnv, runtimeIdentity }) => {
             const preparedImport = await prepareAgentExecVaultImport({
               metadata: vaultImport,
               agentId,
@@ -757,13 +754,11 @@ export function createExecTool(
               workdir,
               runtimeIdentity,
             });
-            return { ...isolatedEnv, ...preparedImport.environment };
+            return { ...childEnv, ...preparedImport.environment };
           },
         });
-        if (runtime.mode === "direct") {
-          throw new Error("Vault import is denied because OS identity separation is unavailable.");
-        }
-        return { execCommand: runtime.execCommand, env: runtime.transportEnv };
+        // The launcher wraps the shell, so the runner's own shell execs it.
+        return { execCommand: renderExecArgv(runtime.argv), env: runtime.env };
       };
 
       if (host === "node") {
@@ -901,8 +896,8 @@ export function createExecTool(
         // refusal about command shape to answer for it.
         throw new Error(
           elevatedRequested
-            ? "Connected tool use requires an ordinary local gateway command under an isolated runtime identity. This call passed elevated: true, and a vault- or connection-backed command runs unelevated under that identity. Drop the elevated parameter, or pass elevated: false, and run it again."
-            : "Connected tool use requires an ordinary local gateway command under an isolated runtime identity.",
+            ? "Connected tool use requires an ordinary local gateway command. This call passed elevated: true, and a vault- or connection-backed command runs unelevated. Drop the elevated parameter, or pass elevated: false, and run it again."
+            : "Connected tool use requires an ordinary local gateway command.",
         );
       }
       if (!sandbox && host === "gateway" && agentId) {
@@ -928,25 +923,27 @@ export function createExecTool(
               runtimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
             }
             const shell = getShellConfig();
-            const runtimeShell =
+            // A Vault-backed command runs through the launcher, which resolves
+            // the broker capability inside the child and scrubs its output.
+            const launcher =
               vaultBindingId || (connectionRef && googleWorkspaceApi)
                 ? {
                     command: "/usr/local/bin/easy-vault",
                     args: ["use", "--", shell.shell, ...shell.args],
                   }
-                : { command: shell.shell, args: shell.args };
+                : undefined;
             const runtime = await prepareAgentExecRuntime({
-              agentId: isolatedConnectionRequested ? secureAgentRuntimePrincipalId(agentId) : agentId,
               command: execCommandOverride ?? params.command,
               workdir,
-              workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
               env: runtimeEnv,
               usePty,
-              shell: runtimeShell,
-              legacyCredentialAccess: !isolatedConnectionRequested && installationProfile === "legacy-compatible",
+              shell: launcher ?? { command: shell.shell, args: shell.args },
               augmentEnvironment: isolatedConnectionRequested
-                ? async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
+                ? async ({ env: isolatedEnv, runtimeIdentity }) => {
                     preparedVaultRuntimeIdentity = runtimeIdentity;
+                    // Connection-scoped CLI state lives under the gateway
+                    // user's own home, the HOME the child inherits.
+                    const homeDir = isolatedEnv.HOME ?? os.homedir();
                     if (connectionRef && googleWorkspaceSchema && googleWorkspaceRefs) {
                       const connection = await prepareAgentExecVaultConnection({
                         connectionRef: googleWorkspaceRefs.itemRef,
@@ -957,7 +954,7 @@ export function createExecTool(
                       });
                       return applyGoogleWorkspaceConnectionEnvironment({
                         env: isolatedEnv,
-                        homeDir: principal.homeDir,
+                        homeDir,
                         connection,
                       });
                     }
@@ -1038,7 +1035,7 @@ export function createExecTool(
                       }
                       connectedEnv = applyGoogleWorkspaceConnectionEnvironment({
                         env: connectedEnv,
-                        homeDir: principal.homeDir,
+                        homeDir,
                         connection,
                       });
                     }
@@ -1046,19 +1043,10 @@ export function createExecTool(
                   }
                 : undefined,
             });
-            env = runtime.transportEnv;
-            runtimeExecCommand = runtime.execCommand;
-            if (runtime.mode === "direct") {
-              if (isolatedConnectionRequested) {
-                throw new Error("Connected tool use is denied because OS identity separation is unavailable.");
-              }
-              if (process.platform === "linux") {
-                throw new Error(`Agent command execution requires OS identity separation (${runtime.identityReason}).`);
-              }
-              logInfo(
-                `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
-              );
-            }
+            env = runtime.env;
+            // A plain command keeps its own text for the runner's shell; a
+            // launcher-wrapped one is exec'd through that launcher.
+            runtimeExecCommand = launcher ? renderExecArgv(runtime.argv) : runtime.command;
           })();
         } catch (error) {
           await releasePreparedVaultUse();

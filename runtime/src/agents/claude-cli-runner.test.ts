@@ -1,31 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runClaudeCliAgent } from "./claude-cli-runner.js";
-import { createIsolatedExecRuntimeStub, type ExecRuntimeStubInput } from "./exec-runtime.test-support.js";
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
-  prepareRuntime: vi.fn(),
 }));
 
-/**
- * Under OS identity separation the supervisor is handed the SSH transport argv,
- * so the CLI flags live in the command string the runtime was asked to wrap
- * rather than in argv. Read them from there.
- */
+/** The CLI is spawned as the gateway user, so its flags are the supervisor's argv. */
 const lastRuntimeCommand = (): string => {
-  const call = mocks.prepareRuntime.mock.calls.at(-1);
-  return (call?.[0] as { command: string } | undefined)?.command ?? "";
+  const call = mocks.spawn.mock.calls.at(-1);
+  return ((call?.[0] as { argv?: string[] } | undefined)?.argv ?? []).join(" ");
 };
-
-// These cases assert CLI argument construction, not the identity boundary. On
-// Linux cli-runner refuses to run at all unless the runtime is isolated, so
-// supply one rather than provisioning a real OS principal per test.
-vi.mock("../infra/exec-runtime.js", () => ({
-  prepareAgentExecRuntime: async (input: ExecRuntimeStubInput) => {
-    mocks.prepareRuntime(input);
-    return createIsolatedExecRuntimeStub(input);
-  },
-}));
 
 vi.mock("../process/supervisor/index.js", () => ({
   getProcessSupervisor: () => ({

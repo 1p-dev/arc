@@ -12,7 +12,6 @@ import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
 } from "../../gateway/local-runtime-capability.js";
-import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   appendFlowProviderRunOutput,
@@ -197,20 +196,14 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       },
     });
 
-    const baseRuntimePrincipalId = flowProviderRuntimePrincipalId(provider);
-    const runtimePrincipalId = hasNativeBindings
-      ? secureAgentRuntimePrincipalId(baseRuntimePrincipalId)
-      : baseRuntimePrincipalId;
+    // The provider's Vault principal: the agent its bindings are granted to.
+    const runtimePrincipalId = flowProviderRuntimePrincipalId(provider);
     const projectId = resolveFlowProviderProjectId(provider);
     const prepared = await runtime.prepareLaunch({
-      principalId: runtimePrincipalId,
       argv: [artifact.command, ...artifact.args],
       cwd: artifact.cwd,
-      workspaceRoot: nodePath.dirname(provider.path),
       env,
-      requireIsolation: true,
-      legacyCredentialAccess: hasNativeBindings ? false : undefined,
-      augmentEnvironment: async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
+      augmentEnvironment: async ({ env: childEnv, runtimeIdentity, runtimeUid }) => {
         vaultInvocation = await runtime.openVaultInvocation({
           provider,
           run: run!,
@@ -222,11 +215,11 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
           allowedMethods: FLOW_PROVIDER_ALLOWED_METHODS,
           ttlMs: PROVIDER_GATEWAY_CAPABILITY_TTL_MS,
           runtimeIdentity,
-          runtimeUid: principal.uid,
+          runtimeUid,
         });
         gatewayCapabilityId = issued.capability.capabilityId;
         return {
-          ...isolatedEnv,
+          ...childEnv,
           ...(Object.keys(vaultInvocation.descriptors).length > 0
             ? {
                 [FLOWDOWN_VAULT_BINDINGS_ENV]: JSON.stringify(vaultInvocation.descriptors),

@@ -1,6 +1,5 @@
 import { askOperator } from "../../channels/operator/registry.js";
-import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
-import { ensureAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
+import { resolveGatewayRuntimeIdentity } from "../../infra/exec-runtime.js";
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
@@ -57,7 +56,8 @@ type OcVaultDependencies = {
   notifyOperator?: (input: Parameters<typeof askOperator>[0]) => Promise<{ requestId: string; deduplicated: boolean }>;
   /** Compatibility injection name retained for older focused tests. */
   notifyMain?: (input: Parameters<typeof askOperator>[0]) => Promise<{ requestId: string; deduplicated: boolean }>;
-  ensureRuntimePrincipal?: typeof ensureAgentRuntimePrincipal;
+  /** Test seam for the gateway's own runtime identity. */
+  resolveRuntimeIdentity?: typeof resolveGatewayRuntimeIdentity;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
   resolveProjectId?: VaultProjectIdResolver;
 };
@@ -612,20 +612,18 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               reason: !sessionId ? "missing_session_id" : "runtime_context_unavailable",
             });
           }
-          const resolution = await (dependencies.ensureRuntimePrincipal ?? ensureAgentRuntimePrincipal)({
-            agentId: secureAgentRuntimePrincipalId(agentId),
-            workspaceRoot,
-            legacyCredentialAccess: false,
-          });
-          if (resolution.status !== "isolated") {
+          // Sessions are registered for the gateway's own uid, so that is the
+          // identity a release must carry.
+          const identity = (dependencies.resolveRuntimeIdentity ?? resolveGatewayRuntimeIdentity)();
+          if (!identity) {
             return errorResult("vault_unavailable", {
-              reason: "runtime_isolation_unavailable",
+              reason: "runtime_identity_unavailable",
             });
           }
           const authorization = createVaultAgentContext(context, {
             consumer: "easy-vault",
             purpose: "release broker session",
-            runtimeIdentity: resolution.principal.runtimeIdentity,
+            runtimeIdentity: identity.runtimeIdentity,
           });
           const service = await getVaultService();
           const released = service.releaseUseSession(authorization, sessionId);

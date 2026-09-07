@@ -1,8 +1,10 @@
 // A connected command (vault reference, vaultBinding, connectionRef, vaultImport)
-// runs under a disjoint secure principal, so it cannot also be elevated. What the
-// 0.3.192 shakedown found is that the exclusion was applied to elevation the agent
-// never asked for: `defaults.elevated` supplied the mode, and every vault command
-// that agent issued was refused with a message about command shape.
+// stays an ordinary local gateway command: elevation forces the gateway-host
+// semantics and approvals of an elevated run, and a command carrying broker
+// authority must run unelevated. What the 0.3.192 shakedown found is that the
+// exclusion was applied to elevation the agent never asked for:
+// `defaults.elevated` supplied the mode, and every vault command that agent
+// issued was refused with a message about command shape.
 //
 // These pins hold the two halves apart. Elevation inherited from the agent's
 // defaults is dropped and the command runs; elevation asked for on the call is
@@ -68,7 +70,7 @@ const ELEVATED_BY_DEFAULT = { enabled: true, allowed: true, defaultLevel: "full"
 
 const infoLines = (): string[] => runtimeMocks.logInfo.mock.calls.map((call) => String(call[0]));
 
-describe("exec elevation and an isolated connection", () => {
+describe("exec elevation and a connected command", () => {
   let createExecTool: typeof import("./bash-tools.exec.js").createExecTool;
 
   beforeEach(async () => {
@@ -87,7 +89,7 @@ describe("exec elevation and an isolated connection", () => {
     runtimeMocks.logInfo.mockReset();
     // Sentinel: reaching runtime preparation means the command was admitted, and
     // it stops before anything is spawned.
-    runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("isolation sentinel"));
+    runtimeMocks.prepareAgentExecRuntime.mockRejectedValue(new Error("runtime sentinel"));
     ({ createExecTool } = await import("./bash-tools.exec.js"));
   });
 
@@ -108,11 +110,10 @@ describe("exec elevation and an isolated connection", () => {
     });
 
     // No `elevated` key, exactly as the shakedown driver called it.
-    await expect(tool.execute("elevated-default", { command: VAULT_COMMAND })).rejects.toThrow("isolation sentinel");
+    await expect(tool.execute("elevated-default", { command: VAULT_COMMAND })).rejects.toThrow("runtime sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
         command: VAULT_COMMAND,
-        agentId: expect.stringMatching(/^vault-secure:/u),
       }),
     );
   });
@@ -129,9 +130,7 @@ describe("exec elevation and an isolated connection", () => {
       elevated: ELEVATED_BY_DEFAULT,
     });
 
-    await expect(tool.execute("elevated-default-log", { command: VAULT_COMMAND })).rejects.toThrow(
-      "isolation sentinel",
-    );
+    await expect(tool.execute("elevated-default-log", { command: VAULT_COMMAND })).rejects.toThrow("runtime sentinel");
     expect(infoLines()).toContainEqual(expect.stringContaining("unelevated"));
     expect(infoLines()).not.toContainEqual(expect.stringContaining("exec: elevated command"));
   });
@@ -151,7 +150,7 @@ describe("exec elevation and an isolated connection", () => {
     });
 
     await expect(tool.execute("elevated-default-route", { command: VAULT_COMMAND })).rejects.toThrow(
-      "isolation sentinel",
+      "runtime sentinel",
     );
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledOnce();
   });
@@ -170,7 +169,7 @@ describe("exec elevation and an isolated connection", () => {
     });
 
     await expect(tool.execute("elevated-false", { command: VAULT_COMMAND, elevated: false })).rejects.toThrow(
-      "isolation sentinel",
+      "runtime sentinel",
     );
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledOnce();
   });
@@ -209,9 +208,7 @@ describe("exec elevation and an isolated connection", () => {
       elevated: ELEVATED_BY_DEFAULT,
     });
 
-    await expect(tool.execute("ordinary-elevated", { command: ORDINARY_COMMAND })).rejects.toThrow(
-      "isolation sentinel",
-    );
+    await expect(tool.execute("ordinary-elevated", { command: ORDINARY_COMMAND })).rejects.toThrow("runtime sentinel");
     expect(infoLines()).toContainEqual(expect.stringContaining("exec: elevated command"));
     expect(infoLines()).not.toContainEqual(expect.stringContaining("unelevated"));
   });

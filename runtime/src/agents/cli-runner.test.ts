@@ -9,7 +9,6 @@ import type { WorkspaceBootstrapFile } from "./workspace.js";
 
 let runCliAgent: typeof import("./cli-runner.js").runCliAgent;
 let resolveCliNoOutputTimeoutMs: typeof import("./cli-runner/helpers.js").resolveCliNoOutputTimeoutMs;
-type PrepareAgentExecRuntimeInput = Parameters<typeof import("../infra/exec-runtime.js").prepareAgentExecRuntime>[0];
 
 const hoisted = vi.hoisted(() => {
   type BootstrapContext = {
@@ -23,7 +22,6 @@ const hoisted = vi.hoisted(() => {
       deliveryId: "delivery-1",
       status: "queued",
     })),
-    prepareAgentExecRuntimeMock: vi.fn(),
     resolveBootstrapContextForRunMock: vi.fn<() => Promise<BootstrapContext>>(async () => ({
       bootstrapFiles: [],
       contextFiles: [],
@@ -31,10 +29,6 @@ const hoisted = vi.hoisted(() => {
   };
 });
 const { supervisorSpawnMock, deliverSystemSessionInputMock } = hoisted;
-
-vi.mock("../infra/exec-runtime.js", () => ({
-  prepareAgentExecRuntime: (...args: unknown[]) => hoisted.prepareAgentExecRuntimeMock(...args),
-}));
 
 vi.mock("../process/supervisor/index.js", () => ({
   getProcessSupervisor: () => ({
@@ -90,32 +84,6 @@ describe("runCliAgent with process supervisor", () => {
     vi.resetModules();
     hoisted.supervisorSpawnMock.mockReset();
     hoisted.deliverSystemSessionInputMock.mockClear();
-    hoisted.prepareAgentExecRuntimeMock.mockReset().mockImplementation(async (input: PrepareAgentExecRuntimeInput) => ({
-      mode: "isolated",
-      identityStatus: "isolated",
-      command: input.command,
-      execCommand: `exec ssh ${input.command}`,
-      workdir: input.workdir,
-      env: {
-        ...input.env,
-        HOME: "/data/agent-runtime/main",
-        USER: "easy_main",
-      },
-      usePty: false,
-      runtimeIdentity: "runtime:main",
-      transportArgv: ["ssh", "easy_main@127.0.0.1", input.command],
-      principal: {
-        agentId: input.agentId,
-        principalKey: "agent-main",
-        username: "easy_main",
-        uid: 23001,
-        gid: 23001,
-        homeDir: "/data/agent-runtime/main",
-        shell: "/bin/sh",
-        runtimeIdentity: "runtime:main",
-        identityFile: "/run/easy/main.key",
-      },
-    }));
     hoisted.resolveBootstrapContextForRunMock.mockReset().mockResolvedValue({
       bootstrapFiles: [],
       contextFiles: [],
@@ -161,7 +129,8 @@ describe("runCliAgent with process supervisor", () => {
       scopeKey?: string;
     };
     expect(input.mode).toBe("child");
-    expect(input.argv?.[0]).toBe("ssh");
+    // The backend is spawned as the gateway user: its own command leads argv.
+    expect(input.argv?.[0]).toBe("codex");
     expect(input.argv?.join("\n")).toContain("codex");
     expect(input.timeoutMs).toBe(1_000);
     expect(input.noOutputTimeoutMs).toBeGreaterThanOrEqual(1_000);

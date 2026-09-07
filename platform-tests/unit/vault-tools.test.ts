@@ -524,25 +524,13 @@ describe("secure vault agent tools", () => {
     const operatorManage = requireTool(
       createOcVaultManageTool(operatorContext(), { broker, resolveProjectId }),
     );
-    const ensureRuntimePrincipal = vi.fn(async () => ({
-      status: "isolated" as const,
-      principal: {
-        agentId: "worker-a",
-        principalKey: "a".repeat(64),
-        username: "ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-        uid: 22001,
-        gid: 22001,
-        homeDir: "/home/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-        shell: "/bin/bash",
-        identityFile: "/state/runtime-principals/keys/ocr-aaaaaaaaaaaaaaaaaaaaaaaa",
-        runtimeIdentity: "uid:22001",
-      },
-    }));
+    // The gateway's own identity: the one every session is registered for.
+    const resolveRuntimeIdentity = vi.fn(() => ({ runtimeIdentity: "uid:22001", runtimeUid: 22001 }));
     const worker = requireTool(
       createOcVaultTool(context("worker-a"), {
         notifyOperator,
         broker,
-        ensureRuntimePrincipal,
+        resolveRuntimeIdentity,
         resolveProjectId,
       }),
     );
@@ -772,7 +760,7 @@ describe("secure vault agent tools", () => {
       createOcVaultTool(context("main"), {
         notifyOperator,
         broker,
-        ensureRuntimePrincipal,
+        resolveRuntimeIdentity,
         resolveProjectId,
       }),
     );
@@ -817,11 +805,7 @@ describe("secure vault agent tools", () => {
       })) as ToolResult,
     );
     expect(released).toMatchObject({ ok: true, released: true, brokerRevoked: true });
-    expect(ensureRuntimePrincipal).toHaveBeenCalledWith({
-      agentId: expect.stringMatching(/^vault-secure:/u),
-      workspaceRoot: root,
-      legacyCredentialAccess: false,
-    });
+    expect(resolveRuntimeIdentity).toHaveBeenCalled();
     expect(broker.revoke).toHaveBeenCalledWith("session", opened.session.id);
 
     const operatorOpened = await service.openUseSession(workerAuthorization, {

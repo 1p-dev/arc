@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { runCliAgent } from "./cli-runner.js";
-import { prepareIdentitySeparationForTests } from "./test-helpers/identity-separation.js";
 
 const E2E_TIMEOUT_MS = 20_000;
 const require = createRequire(import.meta.url);
@@ -139,29 +138,24 @@ async function writeClaudeBundle(params: { pluginRoot: string; serverScriptPath:
   );
 }
 
-// Provisions a real runtime principal; see identity-separation.ts for why the
-// suite skips on unprovisioned boxes and pins a persistent state dir otherwise.
-const identity = prepareIdentitySeparationForTests();
-
-describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
+describe("runCliAgent bundle MCP e2e", () => {
   it(
     "routes enabled bundle MCP config into the claude-cli backend and executes the tool",
     { timeout: E2E_TIMEOUT_MS },
     async () => {
-      const envSnapshot = captureEnv(["HOME"]);
+      const envSnapshot = captureEnv(["HOME", "EASY_STATE_DIR"]);
       const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cli-bundle-mcp-"));
       process.env.HOME = tempHome;
+      // Discovery scans the state dir; pin it inside the throwaway home so the
+      // bundle fixture below is found and removed with everything else.
+      process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
 
       const workspaceDir = path.join(tempHome, "workspace");
       const sessionFile = path.join(tempHome, "session.jsonl");
       const binDir = path.join(tempHome, "bin");
       const serverScriptPath = path.join(tempHome, "mcp", "bundle-probe.mjs");
       const fakeClaudePath = path.join(binDir, "fake-claude.mjs");
-      // Discovery scans EASY_STATE_DIR, which the identity helper pins to a
-      // persistent location, so the bundle fixture must live there rather than
-      // in the throwaway HOME. Removed in the finally below.
-      const stateDir = process.env.EASY_STATE_DIR ?? path.join(tempHome, ".openclaw");
-      const pluginRoot = path.join(stateDir, "extensions", "bundle-probe");
+      const pluginRoot = path.join(process.env.EASY_STATE_DIR, "extensions", "bundle-probe");
       await fs.mkdir(workspaceDir, { recursive: true });
       await writeBundleProbeMcpServer(serverScriptPath);
       await writeFakeClaudeCli(fakeClaudePath);
@@ -203,17 +197,7 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
         expect(result.payloads?.[0]?.text).toContain("BUNDLE MCP OK FROM-BUNDLE");
         expect(result.meta.agentMeta?.sessionId.length ?? 0).toBeGreaterThan(0);
       } finally {
-        await fs.rm(pluginRoot, { recursive: true, force: true });
-        // Real provisioning runs here, and the runtime helper creates
-        // .openclaw/runtime-principals owned by root with mode 711. An
-        // unprivileged rm cannot scandir it, and `force` does not cover EACCES,
-        // so the throw would mask whatever the assertions above found. Remove
-        // what belongs to this user and leave the helper's directory behind.
-        await fs.rm(tempHome, { recursive: true, force: true }).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "EACCES" && error.code !== "EPERM") {
-            throw error;
-          }
-        });
+        await fs.rm(tempHome, { recursive: true, force: true });
         envSnapshot.restore();
       }
     },

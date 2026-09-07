@@ -258,20 +258,18 @@ export function createCliMirrorTool(context: CliMirrorContext) {
         let gatewayCapabilityId: string | undefined;
         try {
           const runtime = await prepareAgentExecRuntime({
-            agentId,
             command,
             workdir: cwd,
-            workspaceRoot,
             env: buildAgentRuntimeBaseEnv({ sourceEnv: process.env, platform: process.platform }),
             usePty: false,
             shell: { command: "/bin/bash", args: ["-lc"] },
-            augmentEnvironment: async ({ env, runtimeIdentity, principal }) => {
+            augmentEnvironment: async ({ env, runtimeIdentity, runtimeUid }) => {
               const issued = issueLocalRuntimeGatewayCapability({
                 agentId,
                 projectId,
                 sessionKey,
                 runtimeIdentity,
-                runtimeUid: principal.uid,
+                runtimeUid,
                 ttlMs: Math.min(timeoutMs + 30_000, 15 * 60_000),
                 allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
               });
@@ -286,11 +284,9 @@ export function createCliMirrorTool(context: CliMirrorContext) {
               };
             },
           });
-          if (runtime.mode !== "isolated") {
-            throw new Error(`cli_mirror requires OS identity separation (${runtime.identityReason})`);
-          }
           exitCode = await new Promise<number>((resolve) => {
-            const child = spawn(runtime.transportArgv[0], runtime.transportArgv.slice(1), {
+            const [program, ...programArgs] = runtime.argv;
+            const child = spawn(program, programArgs, {
               cwd,
               env: runtime.env,
               stdio: [...CLI_MIRROR_STDIO],

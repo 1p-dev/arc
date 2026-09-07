@@ -61,20 +61,7 @@ function arrange(openUseSession: (...args: unknown[]) => Promise<unknown>) {
   setFlowArtifactRuntimeDependenciesForTests({
     platform: "linux",
     installationProfile: "vault-native",
-    ensurePrincipal: async ({ agentId }) => ({
-      status: "isolated",
-      principal: {
-        agentId,
-        principalKey: agentId,
-        username: "flow-probe",
-        uid: 20001,
-        gid: 20001,
-        homeDir: "/tmp/flow-probe",
-        shell: "/bin/sh",
-        identityFile: "/tmp/flow-probe/id",
-        runtimeIdentity: "runtime:flow-probe",
-      },
-    }),
+    resolveRuntimeIdentity: () => ({ runtimeIdentity: "runtime:flow-probe", runtimeUid: 20001 }),
     getService: async () => fake.service as any,
     broker: fakeBroker,
   });
@@ -218,11 +205,11 @@ describe("#606 credential acceptance opens what it certifies", () => {
     expect(outcome.status).not.toBe("refused");
   });
 
-  it("reports every credential as error when isolation itself is unavailable", async () => {
+  it("reports every credential as error when the gateway has no runtime identity", async () => {
     setFlowArtifactRuntimeDependenciesForTests({
       platform: "linux",
-    installationProfile: "vault-native",
-      ensurePrincipal: async () => ({ status: "unavailable", reason: "no sandbox on this host" }),
+      installationProfile: "vault-native",
+      resolveRuntimeIdentity: () => undefined,
       getService: async () => ({}) as any,
     });
     const outcomes = await dryOpenFlowVaultBindings({

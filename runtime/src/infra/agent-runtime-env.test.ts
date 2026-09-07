@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
-import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
+import { buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
 
 describe("agent runtime environment", () => {
   it("starts Linux children from an allowlist instead of the gateway environment", () => {
@@ -59,30 +59,6 @@ describe("agent runtime environment", () => {
     // Widening the allowlist must not become a general OPENCLAW_* passthrough.
     expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.EASY_PUBLIC_URL).toBeUndefined();
-  });
-
-  it("pins identity-bearing variables to the isolated principal", () => {
-    const env = applyAgentRuntimePrincipalEnv(
-      {
-        PATH: "/usr/bin",
-        HOME: "/home/gateway",
-        USER: "gateway",
-        LOGNAME: "gateway",
-        SHELL: "/bin/zsh",
-      },
-      {
-        username: "ocr-1234567890abcdef12345678",
-        homeDir: "/home/ocr-1234567890abcdef12345678",
-        shell: "/bin/bash",
-      },
-    );
-
-    expect(env).toMatchObject({
-      HOME: "/home/ocr-1234567890abcdef12345678",
-      USER: "ocr-1234567890abcdef12345678",
-      LOGNAME: "ocr-1234567890abcdef12345678",
-      SHELL: "/bin/bash",
-    });
   });
 
   it("keeps persistent tool locations without inheriting package-manager credentials", () => {

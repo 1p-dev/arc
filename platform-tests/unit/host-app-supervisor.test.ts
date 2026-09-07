@@ -100,7 +100,7 @@ describe("host-app supervisor", () => {
     expect(h.states.at(-1)?.status).toBe("running");
   });
 
-  it("uses the owner principal, exact transport argv and a clean environment", async () => {
+  it("launches the exact argv as the gateway user with a clean environment", async () => {
     vi.stubEnv("EASY_GATEWAY_TOKEN", "broad-gateway-secret");
     vi.stubEnv("OPENAI_API_KEY", "provider-secret");
     const child = new FakeChild();
@@ -111,18 +111,12 @@ describe("host-app supervisor", () => {
     );
     const prepareLaunch = vi.fn(
       async (input: Parameters<NonNullable<SupervisorDeps["prepareLaunch"]>>[0]) => ({
-        mode: "isolated" as const,
-        identityStatus: "isolated" as const,
-        command: "ssh",
-        args: ["easy_alpha@127.0.0.1", "remote-command"],
+        command: input.argv[0]!,
+        args: input.argv.slice(1),
         cwd: input.cwd,
-        env: {
-          ...input.env,
-          HOME: "/data/agent-runtime/alpha",
-          USER: "easy_alpha",
-        },
-        runtimeIdentity: "runtime:alpha",
-        runtimeUid: 23001,
+        env: { ...input.env, PREPARED: "1" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
       }),
     );
     h.deps.spawn = spawn;
@@ -143,11 +137,8 @@ describe("host-app supervisor", () => {
 
     expect(prepareLaunch).toHaveBeenCalledWith(
       expect.objectContaining({
-        principalId: "alpha",
         argv: ["node", "server.js", "--port", "5173"],
         cwd: "/tmp/app",
-        workspaceRoot: "/workspaces/alpha",
-        requireIsolation: true,
       }),
     );
     const preparedEnv = prepareLaunch.mock.calls[0]?.[0].env;
@@ -155,13 +146,12 @@ describe("host-app supervisor", () => {
     expect(preparedEnv.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(preparedEnv.OPENAI_API_KEY).toBeUndefined();
     expect(spawn).toHaveBeenCalledWith(
-      ["ssh", "easy_alpha@127.0.0.1", "remote-command"],
+      ["node", "server.js", "--port", "5173"],
       expect.objectContaining({
         cwd: "/tmp/app",
         env: expect.objectContaining({
           APP_MODE: "production",
-          HOME: "/data/agent-runtime/alpha",
-          USER: "easy_alpha",
+          PREPARED: "1",
         }),
       }),
     );

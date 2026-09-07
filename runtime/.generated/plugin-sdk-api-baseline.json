@@ -1509,7 +1509,7 @@
           "exportName": "resolveWhatsAppSentryRecipients",
           "kind": "function",
           "source": {
-            "line": 44,
+            "line": 48,
             "path": "src/channels/plugins/whatsapp-sentry.ts"
           }
         },

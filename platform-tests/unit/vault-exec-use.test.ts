@@ -38,7 +38,7 @@ const input = {
   sessionKey: "agent:worker-a:test:vault",
   workspaceRoot: "/workspace/worker-a",
   workdir: "/workspace/worker-a",
-  runtimeIdentity: "uid:22001",
+  runtimeIdentity: "uid:1000",
 };
 
 function fixture() {
@@ -64,7 +64,7 @@ function fixture() {
 }
 
 describe("trusted vault exec bridge", () => {
-  it("prepares a one-use loopback import bound to the isolated agent identity", async () => {
+  it("prepares a one-use loopback import bound to the gateway's runtime identity", async () => {
     const begin = vi.fn(() => ({
       capability: "agent-import:test-capability-0123456789", // secret-scan-ok: synthetic one-use capability
       captureId: "capture-1",
@@ -80,7 +80,7 @@ describe("trusted vault exec bridge", () => {
           sessionKey: "agent:worker-a:test:vault-import",
           workspaceRoot: "/workspace/worker-a",
           workdir: "/workspace/worker-a",
-          runtimeIdentity: "uid:22001",
+          runtimeIdentity: "uid:1000",
         },
         { importStore: { begin }, gatewayPort: 19001 },
       ),
@@ -92,12 +92,12 @@ describe("trusted vault exec bridge", () => {
     });
     expect(begin).toHaveBeenCalledWith(
       expect.objectContaining({
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
         metadata: expect.objectContaining({ name: "generated-api-key", kind: "api-key" }),
         context: expect.objectContaining({
           principalType: "agent",
           principalId: "worker-a",
-          runtimeIdentity: "uid:22001",
+          runtimeIdentity: "uid:1000",
         }),
       }),
     );
@@ -118,7 +118,7 @@ describe("trusted vault exec bridge", () => {
     expect(service.openUseSession).toHaveBeenCalledWith(
       expect.objectContaining({
         principalId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
         consumer: binding.consumer,
         purpose: binding.purpose,
       }),
@@ -218,7 +218,7 @@ describe("trusted vault exec bridge", () => {
       }),
     ).rejects.toThrow("broker unavailable");
     expect(service.releaseUseSession).toHaveBeenCalledWith(
-      expect.objectContaining({ runtimeIdentity: "uid:22001" }),
+      expect.objectContaining({ runtimeIdentity: "uid:1000" }),
       "session-1",
     );
   });
@@ -233,7 +233,7 @@ describe("trusted vault exec bridge", () => {
         sessionKey: "agent:worker-a:test:vault",
         workspaceRoot: "/workspace/worker-a",
         workdir: "/workspace/worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       },
       {
         getService: async () => service as any,
@@ -245,7 +245,7 @@ describe("trusted vault exec bridge", () => {
     expect(service.releaseUseSession).toHaveBeenCalledWith(
       expect.objectContaining({
         principalId: "worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       }),
       "session-1",
     );
@@ -287,7 +287,7 @@ describe("trusted vault exec bridge", () => {
         sessionKey: "agent:worker-a:test:vault-command",
         workspaceRoot: "/workspace/worker-a",
         workdir: "/workspace/worker-a",
-        runtimeIdentity: "uid:22001",
+        runtimeIdentity: "uid:1000",
       },
       {
         getService: async () => service as any,
@@ -330,7 +330,7 @@ describe("trusted vault exec bridge", () => {
           sessionKey: "agent:worker-a:test:vault-command-pending",
           workspaceRoot: "/workspace/worker-a",
           workdir: "/workspace/worker-a",
-          runtimeIdentity: "uid:22001",
+          runtimeIdentity: "uid:1000",
         },
         {
           getService: async () => service as any,
@@ -361,7 +361,7 @@ describe("trusted vault exec bridge", () => {
           sessionKey: "agent:worker-a:test:vault-command-hidden",
           workspaceRoot: "/workspace/worker-a",
           workdir: "/workspace/worker-a",
-          runtimeIdentity: "uid:22001",
+          runtimeIdentity: "uid:1000",
         },
         { getService: async () => service as any, broker: { register: vi.fn(), revoke: vi.fn() } },
       ),
@@ -417,7 +417,7 @@ describe("command reference gate, shared by both exec paths", () => {
     sessionKey: "agent:worker-a:test:vault-command",
     workspaceRoot: "/workspace/worker-a",
     workdir: "/workspace/worker-a",
-    runtimeIdentity: "uid:22001",
+    runtimeIdentity: "uid:1000",
   };
 
   const secretsInput = {

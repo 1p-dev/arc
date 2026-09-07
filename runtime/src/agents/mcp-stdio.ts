@@ -1,6 +1,6 @@
 import path from "node:path";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
+import { resolveGatewayRuntimeIdentity } from "../infra/exec-runtime.js";
 import { sanitizeEnvVars } from "./sandbox/sanitize-env-vars.js";
 
 type StdioMcpServerLaunchConfig = {
@@ -17,8 +17,6 @@ type PreparedStdioMcpServerLaunch = {
   args: string[];
   env: Record<string, string>;
   cwd: string;
-  identityStatus: PreparedAgentExecRuntime["identityStatus"];
-  identityReason?: string;
   runtimeIdentity?: string;
   runtimeUid?: number;
 };
@@ -29,7 +27,6 @@ type PrepareStdioMcpServerLaunchParams = {
   agentId?: string;
   sourceEnv?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
-  prepareRuntime?: typeof prepareAgentExecRuntime;
 };
 
 const ADDITIONAL_SENSITIVE_ENV_PATTERNS: readonly RegExp[] = [
@@ -105,14 +102,6 @@ export function describeStdioMcpServerLaunchConfig(config: StdioMcpServerLaunchC
   return `${config.command}${args}${cwd}`;
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
-
-function renderStdioCommand(config: StdioMcpServerLaunchConfig): string {
-  return [config.command, ...(config.args ?? [])].map(shellQuote).join(" ");
-}
-
 /** Build a clean MCP/LSP child environment and reject explicit credentials. */
 export function resolveStdioMcpServerSpawnEnv(params: {
   configuredEnv?: Record<string, string>;
@@ -136,63 +125,26 @@ export function resolveStdioMcpServerSpawnEnv(params: {
   };
 }
 
-/** Prepare a stdio child under the session agent's runtime principal when available. */
-export async function prepareStdioMcpServerLaunch(
-  params: PrepareStdioMcpServerLaunchParams,
-): Promise<PreparedStdioMcpServerLaunch> {
+/**
+ * Prepare a stdio child with its exact argv and a clean environment. It runs
+ * as the gateway user, in the agent's workspace unless the server names a
+ * working directory of its own.
+ */
+export function prepareStdioMcpServerLaunch(params: PrepareStdioMcpServerLaunchParams): PreparedStdioMcpServerLaunch {
   const cwd = path.resolve(params.workspaceDir, params.config.cwd ?? ".");
   const env = resolveStdioMcpServerSpawnEnv({
     configuredEnv: params.config.env,
     sourceEnv: params.sourceEnv,
     platform: params.platform,
   });
-  const agentId = params.agentId?.trim();
-  if (!agentId) {
-    return {
-      command: params.config.command,
-      args: params.config.args ?? [],
-      env,
-      cwd,
-      identityStatus: "unavailable",
-      identityReason: "runtime principal context is unavailable",
-    };
-  }
-
-  const runtime = await (params.prepareRuntime ?? prepareAgentExecRuntime)({
-    agentId,
-    command: renderStdioCommand(params.config),
-    workdir: cwd,
-    workspaceRoot: params.workspaceDir,
-    env,
-    usePty: false,
-    shell: { command: "/bin/sh", args: ["-lc"] },
-  });
-  if (runtime.mode !== "isolated") {
-    if ((params.platform ?? process.platform) === "linux") {
-      throw new Error(`MCP child execution requires OS identity separation (${runtime.identityReason})`);
-    }
-    return {
-      command: params.config.command,
-      args: params.config.args ?? [],
-      env: runtime.env,
-      cwd,
-      identityStatus: runtime.identityStatus,
-      identityReason: runtime.identityReason,
-    };
-  }
-
-  const [command, ...args] = runtime.transportArgv;
-  if (!command) {
-    throw new Error("MCP runtime principal transport returned an empty argv");
-  }
+  const identity = resolveGatewayRuntimeIdentity({ platform: params.platform });
   return {
-    command,
-    args,
-    env: runtime.transportEnv,
+    command: params.config.command,
+    args: params.config.args ?? [],
+    env,
     cwd,
-    identityStatus: "isolated",
-    runtimeIdentity: runtime.runtimeIdentity,
-    runtimeUid: runtime.principal.uid,
+    runtimeIdentity: identity?.runtimeIdentity,
+    runtimeUid: identity?.runtimeUid,
   };
 }
 

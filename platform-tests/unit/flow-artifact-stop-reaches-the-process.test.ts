@@ -6,7 +6,6 @@ import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setD
 import { listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { startFlowRuntimeLocalBridge } from "../../runtime/src/flowdown/runtime/local-bridge.js";
 import {
-  buildRemoteArtifactStopScript,
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
   stopArtifactRun,
@@ -14,12 +13,12 @@ import {
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 /**
- * verify-58: a stop under Linux runtime isolation killed only the LOCAL ssh
- * client. `ssh -T` allocates no tty, so sshd never signals the remote command
- * when the client goes away: `/bin/sleep 120` survived as the runtime principal
- * with PPID 1, while the run row read `stopped` and the event claimed
- * `hadActiveProcess: true`. The run was stopped in the database and running on
- * the host.
+ * verify-58: a stop once killed only the local end of a run's transport and
+ * left the artifact alive on the host, with the run row already reading
+ * `stopped`. The artifact is the gateway's own child now, launched as the
+ * leader of its own process group, and a stop signals that group and records
+ * whether it went. These pins hold both halves: the process (and what it
+ * spawned) is gone, and the trail says so honestly.
  */
 
 let tmpDir: string;
@@ -43,48 +42,32 @@ afterEach(() => {
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-describe("buildRemoteArtifactStopScript", () => {
-  const script = () => buildRemoteArtifactStopScript({ pidFile: "/tmp/a.pid" });
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-  /**
-   * The GROUP first. An artifact that spawned children is the case that made
-   * this worth doing: signalling only the recorded pid leaves them orphaned.
-   */
-  it("signals the process group before the process", () => {
-    const s = script();
-    expect(s.indexOf('kill -TERM -"$pid"')).toBeGreaterThan(-1);
-    expect(s.indexOf('kill -TERM -"$pid"')).toBeLessThan(s.indexOf('kill -KILL'));
-  });
+async function waitUntilGone(pid: number, timeoutMs = 5_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isAlive(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return !isAlive(pid);
+}
 
-  it("waits for the process to go before escalating to KILL", () => {
-    const s = script();
-    expect(s).toMatch(/kill -0 "\$pid"/u);
-    expect(s.indexOf("kill -0")).toBeLessThan(s.indexOf("kill -KILL"));
-  });
-
-  /** A stop that could not confirm must not look like one that did. */
-  it("exits non-zero while the process is still alive", () => {
-    expect(script()).toMatch(/if kill -0 "\$pid" 2>\/dev\/null; then exit 1; fi/u);
-  });
-
-  it("succeeds and cleans up when there is no pid recorded", () => {
-    expect(script()).toMatch(/if \[ -z "\$pid" \]; then exit 0; fi/u);
-    expect(script()).toMatch(/rm -f '\/tmp\/a\.pid'/u);
-  });
-
-  it("quotes the pid file rather than interpolating it bare", () => {
-    expect(buildRemoteArtifactStopScript({ pidFile: "/tmp/a b.pid" })).toContain("'/tmp/a b.pid'");
-  });
-});
-
-async function startSleeper(overrides: Record<string, unknown>) {
+async function startSleeper(body: string, overrides: Record<string, unknown> = {}) {
   setFlowArtifactRuntimeDependenciesForTests({
     ...localLinuxFlowRuntimeOverrides(),
     ...overrides,
   } as never);
   const script = nodePath.join(tmpDir, "sleeper.js");
-  nodeFs.writeFileSync(script, "setTimeout(() => {}, 60000);\n");
-  return startArtifactRun({
+  nodeFs.writeFileSync(script, body);
+  const run = await startArtifactRun({
     workspaceId: "ws_stop",
     flowName: "stop-test",
     flowPath: nodePath.join(tmpDir, "FLOW.md"),
@@ -92,50 +75,77 @@ async function startSleeper(overrides: Record<string, unknown>) {
     input: {},
     agentId: "main",
   } as never);
+  const started = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_started");
+  const pid = Number((started?.payload as Record<string, unknown>).pid);
+  return { run, pid };
 }
 
-describe("stopping an isolated run", () => {
+/** Wait for a file the artifact writes, so the test knows it is really running. */
+async function waitForFile(file: string, timeoutMs = 5_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (nodeFs.existsSync(file)) return nodeFs.readFileSync(file, "utf8").trim();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`artifact never wrote ${file}`);
+}
+
+describe.skipIf(process.platform === "win32")("stopping a run", () => {
+  it("kills the artifact and records that it went", async () => {
+    const { run, pid } = await startSleeper("setTimeout(() => {}, 60000);\n");
+    expect(isAlive(pid)).toBe(true);
+
+    await stopArtifactRun(run.id, "stopped_by_request");
+
+    expect(await waitUntilGone(pid)).toBe(true);
+    const stop = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_stop_requested");
+    expect((stop?.payload as Record<string, unknown>).hadActiveProcess).toBe(true);
+    expect((stop?.payload as Record<string, unknown>).stopConfirmed).toBe(true);
+  });
+
   /**
-   * The fix: the remote process is signalled where it lives, as the run's own
-   * principal, and the answer is recorded. `remoteStopConfirmed` is the pin --
-   * without it a stop that reached nothing is indistinguishable from one that
-   * worked.
+   * The group, not only the leader. An artifact that spawned children is the
+   * case that made verify-58 worth doing: signalling only the recorded pid
+   * would leave them orphaned and still running.
    */
-  it("reaches the remote process through the principal and records the confirmation", async () => {
-    const calls: Array<{ username: string; pidFile: string }> = [];
-    const run = await startSleeper({
-      stopIsolatedArtifact: async (params: {
-        isolation: { principal: { username: string } };
-        pidFile: string;
-      }) => {
-        calls.push({ username: params.isolation.principal.username, pidFile: params.pidFile });
-        return true;
-      },
+  it("reaches the children the artifact spawned", async () => {
+    const childPidFile = nodePath.join(tmpDir, "child.pid");
+    const { run, pid } = await startSleeper(
+      [
+        "const { spawn } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });",
+        `fs.writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid));`,
+        "setTimeout(() => {}, 60000);",
+      ].join("\n"),
+    );
+    const childPid = Number(await waitForFile(childPidFile));
+    expect(isAlive(childPid)).toBe(true);
+
+    await stopArtifactRun(run.id, "stopped_by_request");
+
+    expect(await waitUntilGone(pid)).toBe(true);
+    expect(await waitUntilGone(childPid)).toBe(true);
+  });
+
+  /** A stop that could not confirm must not look like one that did. */
+  it("records that the process did not go when the stop could not confirm it", async () => {
+    const { run, pid } = await startSleeper("setTimeout(() => {}, 60000);\n", {
+      stopArtifactProcess: async () => false,
     });
 
     await stopArtifactRun(run.id, "stopped_by_request");
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.username).toMatch(/^ocr-/u);
-    expect(calls[0]!.pidFile).toMatch(new RegExp(`artifact-${run.id}\\.pid$`, "u"));
     const stop = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_stop_requested");
-    expect((stop?.payload as Record<string, unknown>).remoteStopConfirmed).toBe(true);
-  });
-
-  /** A host that could not confirm leaves that on the trail, not a silent pass. */
-  it("records that the host did not confirm the process went", async () => {
-    const run = await startSleeper({ stopIsolatedArtifact: async () => false });
-
-    await stopArtifactRun(run.id, "stopped_by_request");
-
-    const stop = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_stop_requested");
-    expect((stop?.payload as Record<string, unknown>).remoteStopConfirmed).toBe(false);
+    expect((stop?.payload as Record<string, unknown>).stopConfirmed).toBe(false);
+    // The runner's own backstop still kills the direct child it holds.
+    expect(await waitUntilGone(pid)).toBe(true);
   });
 
   it("records the failure rather than throwing when the signal itself fails", async () => {
-    const run = await startSleeper({
-      stopIsolatedArtifact: async () => {
-        throw new Error("ssh: connect to host port 22: No route to host");
+    const { run } = await startSleeper("setTimeout(() => {}, 60000);\n", {
+      stopArtifactProcess: async () => {
+        throw new Error("kill: Operation not permitted");
       },
     });
 
@@ -143,31 +153,6 @@ describe("stopping an isolated run", () => {
       status: "stopped",
     });
     const stop = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_stop_requested");
-    expect((stop?.payload as Record<string, unknown>).remoteStopConfirmed).toBe(false);
-  });
-});
-
-describe("stopping a run that is not isolated", () => {
-  /**
-   * The control. A direct run's child IS the artifact, so killing it locally is
-   * the whole stop; nothing remote is attempted and the trail says so with
-   * null rather than false -- "nothing to confirm" is not "did not confirm".
-   */
-  it("kills locally, attempts no remote signal, and records null", async () => {
-    let attempted = false;
-    const run = await startSleeper({
-      platform: "darwin" as const,
-      ensurePrincipal: async () => ({ status: "direct" as const }),
-      stopIsolatedArtifact: async () => {
-        attempted = true;
-        return true;
-      },
-    });
-
-    await stopArtifactRun(run.id, "stopped_by_request");
-
-    expect(attempted).toBe(false);
-    const stop = listEvents({ runId: run.id }).find((e) => e.kind === "artifact_stop_requested");
-    expect((stop?.payload as Record<string, unknown>).remoteStopConfirmed).toBeNull();
+    expect((stop?.payload as Record<string, unknown>).stopConfirmed).toBe(false);
   });
 });

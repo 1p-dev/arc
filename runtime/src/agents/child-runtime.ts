@@ -4,18 +4,18 @@
  * Security-critical and fail-closed. `buildCleanAgentChildEnvironment` starts
  * from nothing and admits only what is provably safe: an allowlist of portable
  * host values, explicit non-secret values, and never a credential or capability
- * the caller asked for. `prepareAgentChildLaunch` refuses privileged and
- * agent-owned execution outright when identity isolation is unavailable, rather
- * than falling back to the parent's environment.
+ * the caller asked for. `prepareAgentChildLaunch` hands the child its exact
+ * argv and that environment, plus whatever `augmentEnvironment` adds once the
+ * gateway's runtime identity is known -- and refuses a privileged launch where
+ * there is no identity to bind that authority to, rather than falling back to
+ * the parent's environment.
  *
  * Moved out of `plugin/src/agent-child-runtime.ts` by chunk 13; the two plugin
  * supervisors reach it through `easy/plugin-sdk/easy-agent-child-runtime`.
- * Pinned by `platform-tests/unit/agent-child-runtime.test.ts`, whose six cases are the
- * env scrub and the three fail-closed paths.
+ * Pinned by `platform-tests/unit/agent-child-runtime.test.ts`.
  */
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
-import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
-import type { IsolatedAgentRuntimePrincipal } from "../runtime-principals/provision.js";
+import { prepareAgentExecRuntime, type AgentExecRuntimeAugmentContext } from "../infra/exec-runtime.js";
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../vault/installation-profile.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 
@@ -35,28 +35,17 @@ export type AgentChildEnvironmentInput = {
   installationProfile?: VaultInstallationProfile;
 };
 
-export type AgentChildEnvironmentAugmentContext = {
-  env: Record<string, string>;
-  runtimeIdentity: string;
-  principal: IsolatedAgentRuntimePrincipal;
-};
+export type AgentChildEnvironmentAugmentContext = AgentExecRuntimeAugmentContext;
 
 export type PrepareAgentChildLaunchInput = {
-  principalId?: string;
   argv: string[];
   cwd: string;
-  workspaceRoot?: string;
   env: Record<string, string>;
   platform?: NodeJS.Platform;
-  requireIsolation?: boolean;
-  legacyCredentialAccess?: boolean;
   augmentEnvironment?: (context: AgentChildEnvironmentAugmentContext) => Promise<Record<string, string>>;
 };
 
 export type PreparedAgentChildLaunch = {
-  mode: "isolated" | "direct";
-  identityStatus: "isolated" | "unsupported" | "unavailable";
-  identityReason?: string;
   command: string;
   args: string[];
   cwd: string;
@@ -128,7 +117,7 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-/** Render an exact argv for the isolated runtime's POSIX shell transport. */
+/** Render an exact argv as one POSIX shell command. */
 export function renderAgentChildArgv(argv: readonly string[]): string {
   if (argv.length === 0 || !argv[0]?.trim()) {
     throw new Error("Agent child argv must contain a command");
@@ -136,75 +125,31 @@ export function renderAgentChildArgv(argv: readonly string[]): string {
   return argv.map(shellQuote).join(" ");
 }
 
-function directLaunch(
-  input: PrepareAgentChildLaunchInput,
-  identityStatus: "unsupported" | "unavailable",
-  identityReason: string,
-  env = input.env,
-): PreparedAgentChildLaunch {
-  const [command, ...args] = input.argv;
-  if (!command) {
-    throw new Error("Agent child argv must contain a command");
-  }
-  return {
-    mode: "direct",
-    identityStatus,
-    identityReason,
-    command,
-    args,
-    cwd: input.cwd,
-    env: { ...env },
-  };
-}
-
-/** Prepare exact argv execution under the current principal when available. */
+/** Prepare exact argv execution as the gateway user. */
 export async function prepareAgentChildLaunch(
   input: PrepareAgentChildLaunchInput,
   dependencies: AgentChildRuntimeDependencies = {},
 ): Promise<PreparedAgentChildLaunch> {
-  renderAgentChildArgv(input.argv);
-  const principalId = input.principalId?.trim();
-  const privileged = input.requireIsolation === true || input.augmentEnvironment !== undefined;
-  if (!principalId) {
-    if (privileged) {
-      throw new Error("Privileged child execution requires a runtime principal");
-    }
-    return directLaunch(input, "unavailable", "runtime principal context is unavailable");
+  const [command, ...args] = input.argv;
+  if (!command?.trim()) {
+    throw new Error("Agent child argv must contain a command");
   }
-
   const prepareRuntime = dependencies.prepareRuntime ?? prepareAgentExecRuntime;
-  const runtime: PreparedAgentExecRuntime = await prepareRuntime({
-    agentId: principalId,
+  const runtime = await prepareRuntime({
     command: renderAgentChildArgv(input.argv),
     workdir: input.cwd,
-    workspaceRoot: input.workspaceRoot,
     env: input.env,
     platform: input.platform,
     usePty: false,
-    legacyCredentialAccess: input.legacyCredentialAccess,
     shell: { command: "/bin/sh", args: ["-lc"] },
     augmentEnvironment: input.augmentEnvironment,
   });
-
-  if (runtime.mode !== "isolated") {
-    if (privileged || (input.platform ?? process.platform) === "linux") {
-      throw new Error(`Agent child execution requires OS identity separation (${runtime.identityReason})`);
-    }
-    return directLaunch(input, runtime.identityStatus, runtime.identityReason, runtime.env);
-  }
-
-  const [command, ...args] = runtime.transportArgv;
-  if (!command) {
-    throw new Error("Runtime principal transport returned an empty argv");
-  }
   return {
-    mode: "isolated",
-    identityStatus: "isolated",
     command,
     args,
     cwd: input.cwd,
     env: runtime.env,
     runtimeIdentity: runtime.runtimeIdentity,
-    runtimeUid: runtime.principal.uid,
+    runtimeUid: runtime.runtimeUid,
   };
 }
