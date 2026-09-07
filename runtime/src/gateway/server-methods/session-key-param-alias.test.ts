@@ -51,6 +51,15 @@ vi.mock("../../trash/chat-trash.js", async (importOriginal) => ({
   trashChatMoveTreeResult: trashStore.trashChatMoveTreeResult,
 }));
 
+const usageStore = vi.hoisted(() => ({
+  getSessionContextUsage: vi.fn(async (_sessionKey: string) => undefined as unknown),
+}));
+
+vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getSessionContextUsage: usageStore.getSessionContextUsage,
+}));
+
 const { sessionIndexHandlers } = await import("./session-index.js");
 const { trashHandlers } = await import("./trash.js");
 const { readSessionKeyParam } = await import("./session-key-param.js");
@@ -88,6 +97,7 @@ beforeEach(() => {
   store.sessionIndexSetPinned.mockClear();
   store.sessionIndexSetArchived.mockClear();
   trashStore.trashChatMoveTreeResult.mockClear();
+  usageStore.getSessionContextUsage.mockClear();
 });
 
 describe("the reader: one primary each, the sibling as the alias", () => {
@@ -152,6 +162,36 @@ describe("session_index.* accepts key, trash.* accepts sessionKey", () => {
     const [first, second] = trashStore.trashChatMoveTreeResult.mock.calls;
     expect(first?.[0]).toBe(KEY);
     expect(second?.[0]).toBe(KEY);
+  });
+
+  it("session_index.context_usage reads the key under either name, and still refuses without one", async () => {
+    // The v0.3.202 battery's red. This verb kept the pre-alias call shape --
+    // it handed the reader `params.sessionKey`, one field rather than the
+    // request -- so the reader looked for a name on a string, found nothing,
+    // and every call was answered "sessionKey is required", including the ones
+    // that had supplied a perfectly good key under the PRIMARY name. The alias
+    // is additive: the primary must keep working, so both spellings are pinned
+    // here and the no-name control below stays byte-identical.
+    usageStore.getSessionContextUsage.mockResolvedValue({ sessionKey: KEY, inputTokens: 120 });
+
+    const withSessionKey = await callIndex("session_index.context_usage", { sessionKey: KEY });
+    const withKey = await callIndex("session_index.context_usage", { key: KEY });
+
+    expect(withSessionKey.ok).toBe(true);
+    expect(withKey.ok).toBe(true);
+    expect(usageStore.getSessionContextUsage.mock.calls.map(([key]) => key)).toEqual([KEY, KEY]);
+
+    // A key the store does not know still reaches the store, so the caller is
+    // told the chat is unknown rather than that they sent no key.
+    usageStore.getSessionContextUsage.mockResolvedValue(undefined);
+    const unknown = await callIndex("session_index.context_usage", { sessionKey: KEY });
+    expect(unknown.payload).toEqual({ error: "not_found", message: "no session_index row for this sessionKey" });
+
+    // The control: neither name, and the store is never asked.
+    usageStore.getSessionContextUsage.mockClear();
+    const missing = await callIndex("session_index.context_usage", {});
+    expect(missing).toEqual({ ok: false, payload: { error: "sessionKey is required" } });
+    expect(usageStore.getSessionContextUsage).not.toHaveBeenCalled();
   });
 
   it("still refuses when NEITHER name is present, byte-identically", async () => {

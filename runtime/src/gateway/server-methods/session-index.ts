@@ -61,6 +61,20 @@ function toWireSessionRow(row: SessionIndexRow) {
 }
 
 /**
+ * The REQUEST, never one field of it.
+ *
+ * `readSessionKey` used to take the value; since the alias reader it takes the
+ * whole params object and looks up both names itself. One handler kept the old
+ * shape (`readSessionKey(p.sessionKey)`), and because the parameter was
+ * `unknown` nothing said so: the reader saw a string where it expects an
+ * object, read no name at all, and `session_index.context_usage` answered
+ * "sessionKey is required" to every call that supplied one. Narrowing the
+ * parameter is what makes that a compile error -- a handler's `params` is
+ * `any` and still passes, while `p.sessionKey` is `unknown` and does not.
+ */
+type SessionKeyRequestParams = Record<string, unknown> | null | undefined;
+
+/**
  * Every session key that reaches these methods is folded through the one
  * canonical `normalizeSessionKey`, exactly as `sessions.patch`,
  * `sessions.create` and `chat.send` fold before they touch the gateway session
@@ -69,7 +83,7 @@ function toWireSessionRow(row: SessionIndexRow) {
  * second, empty one (0.3.196 shakedown, finding N7). Returns "" for a missing
  * or blank key so the existing required-parameter refusals are unchanged.
  */
-function readSessionKey(params: unknown): string {
+function readSessionKey(params: SessionKeyRequestParams): string {
   const value = readSessionKeyParam(params, "sessionKey");
   if (typeof value !== "string") {
     return "";
@@ -91,7 +105,7 @@ function readSessionKey(params: unknown): string {
  */
 function refuseSessionKey(
   respond: (ok: boolean, payload?: unknown) => void,
-  params: unknown,
+  params: SessionKeyRequestParams,
   missingError = "missing sessionKey",
 ): void {
   const value = readSessionKeyParam(params, "sessionKey");
@@ -693,8 +707,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // a UI and an agent see the same numbers. NOT throttled at the RPC layer
   // (the LLM tool wraps with a 60s cache; the UI fetches on poll cadence).
   "session_index.context_usage": async ({ params, respond }: any) => {
-    const p = (params ?? {}) as Record<string, unknown>;
-    const sessionKey = readSessionKey(p.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       respond(false, { error: "sessionKey is required" });
       return;
