@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The queued-message diagnostic names the chat, not only pi's session id.
+ *
+ * The 0.3.206 integration-2 probe sent a second message into a chat while its
+ * first run was still working, and the line an operator would trace it with read
+ * `message queued: sessionId=364207e5-... sessionKey=unknown
+ * source=pi-embedded-runner queueDepth=1 sessionState=idle` (finding 8). The
+ * behaviour was correct; the trail was not. A pi session id names a chat in no
+ * surface an operator has -- not the sidebar, not `sessions.list`, not a session
+ * key in a log line above it -- so the one line that says a turn was queued said
+ * nothing about which conversation queued it.
+ *
+ * The runner holds the key already: `setActiveEmbeddedRun` records it beside the
+ * handle, from the run's own params. These pin that the queue and steer paths
+ * read it from there.
+ */
+
+const loggerMocks = vi.hoisted(() => ({ lines: [] as string[] }));
+
+// The diagnostic subsystem logger, recorded rather than rendered. `isEnabled`
+// answers true because the line under test is a debug line and the assertion is
+// about its text.
+vi.mock("../../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../logging/subsystem.js")>();
+  const createSubsystemLogger = (subsystem: string): unknown => {
+    const record = (message: string) => {
+      loggerMocks.lines.push(`[${subsystem}] ${message}`);
+    };
+    return {
+      subsystem,
+      isEnabled: () => true,
+      trace: record,
+      debug: record,
+      info: record,
+      warn: record,
+      error: record,
+      fatal: record,
+      raw: record,
+      child: (name: string) => createSubsystemLogger(`${subsystem}:${name}`),
+    };
+  };
+  return { ...actual, createSubsystemLogger };
+});
+
+const { resetDiagnosticStateForTest } = await import("../../logging/diagnostic.js");
+const { __testing, queueEmbeddedPiMessage, setActiveEmbeddedRun, steerCustomEmbeddedPiMessage } =
+  await import("./runs.js");
+
+const SESSION_ID = "364207e5-1874-414d-b894-9d999809077f";
+const SESSION_KEY = "agent:agent-test-1:probe-int2-b1-1788817397";
+
+/** A run that is streaming and not compacting: the state a message queues into. */
+function streamingHandle() {
+  return {
+    queueMessage: async () => undefined,
+    steerCustom: (message: unknown) => message as object,
+    isStreaming: () => true,
+    isCompacting: () => false,
+    abort: () => undefined,
+  };
+}
+
+function queuedLines(): string[] {
+  return loggerMocks.lines.filter((line) => line.includes("message queued:"));
+}
+
+beforeEach(() => {
+  loggerMocks.lines.length = 0;
+  __testing.resetActiveEmbeddedRuns();
+  resetDiagnosticStateForTest();
+});
+
+afterEach(() => {
+  __testing.resetActiveEmbeddedRuns();
+  resetDiagnosticStateForTest();
+});
+
+describe("the queued-message diagnostic", () => {
+  it("names the session key of the run the message was queued onto", () => {
+    const handle = streamingHandle();
+    setActiveEmbeddedRun(SESSION_ID, handle as never, SESSION_KEY, "agent-test-1");
+
+    expect(queueEmbeddedPiMessage(SESSION_ID, "B-DONE please")).toBe(true);
+
+    const lines = queuedLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionId=${SESSION_ID}`);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+    expect(lines[0]).not.toContain("sessionKey=unknown");
+    expect(lines[0]).toContain("source=pi-embedded-runner");
+  });
+
+  it("names it on the steer path too", () => {
+    const handle = streamingHandle();
+    setActiveEmbeddedRun(SESSION_ID, handle as never, SESSION_KEY, "agent-test-1");
+
+    steerCustomEmbeddedPiMessage(SESSION_ID, { customType: "probe", content: "hello" });
+
+    const lines = queuedLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+  });
+
+  it("still says unknown when the run itself was registered without a key", () => {
+    // The honest floor: the line reports what the runner holds, and a run
+    // started with no session key has none to report. It does not invent one.
+    const handle = streamingHandle();
+    setActiveEmbeddedRun(SESSION_ID, handle as never, undefined, "agent-test-1");
+
+    expect(queueEmbeddedPiMessage(SESSION_ID, "no key here")).toBe(true);
+
+    expect(queuedLines()[0]).toContain("sessionKey=unknown");
+  });
+});

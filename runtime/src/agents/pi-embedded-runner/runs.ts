@@ -93,6 +93,22 @@ const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
 const PENDING_SESSION_TURNS = embeddedRunState.pendingTurns;
 
+/**
+ * The session key of the run a message is being queued onto.
+ *
+ * The queue diagnostic is the line an operator traces a queued turn with, and it
+ * used to name only the pi session id: the 0.3.206 integration-2 probe read
+ * `message queued: sessionId=364207e5-... sessionKey=unknown source=pi-embedded-runner`
+ * while a chat waited behind a busy run (finding 8), and a session id alone does
+ * not name a chat in any surface an operator has. The runner already holds the
+ * key -- `setActiveEmbeddedRun` records it beside the handle from the run's own
+ * params -- so the line reads it from there rather than asking the caller for
+ * something it does not have.
+ */
+function activeRunSessionKey(sessionId: string): string | undefined {
+  return ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
+}
+
 export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
@@ -107,7 +123,7 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
     diag.debug(`queue message failed: sessionId=${sessionId} reason=compacting`);
     return false;
   }
-  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
+  logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
   void handle.queueMessage(text);
   return true;
 }
@@ -179,7 +195,7 @@ export function steerEmbeddedPiMessages(
     opts.onRejected?.("origin_mismatch");
     return null;
   }
-  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
+  logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
   return messages.map((item) =>
     item.kind === "custom" ? handle.steerCustom(item.message) : handle.steerMessage!(item.message),
   );
