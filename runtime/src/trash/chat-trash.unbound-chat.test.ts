@@ -136,6 +136,41 @@ describe("trashing a chat that was created and never run", () => {
     expect(indexedRow(UNBOUND_KEY)?.sessionId).toBe("");
   });
 
+  it("refuses when the authoritative session group names a generation the catalogue lacks", () => {
+    seedCatalogueRow(UNBOUND_KEY, "", "Probe chat");
+    sessionStoreMocks.get.mockReturnValue(undefined);
+
+    // The 0.3.198 N8 case: a stale catalogue row for a chat that really exists.
+    // `oc_session_index_repair` mends that; it is not an unbound chat.
+    expect(() =>
+      trashChatMoveTreeResult(UNBOUND_KEY, [], (key) => ({
+        rootKey: key,
+        activeKey: key,
+        members: [{ key, sessionId: "live-generation", agentId: "general", childKeys: [] }],
+      })),
+    ).toThrow(/^trash_chat_session_id_missing:/);
+    expect(indexedRow(UNBOUND_KEY)?.sessionId).toBe("");
+  });
+
+  it("refuses when the group probe throws, because a failed probe is not an absence", () => {
+    seedCatalogueRow(UNBOUND_KEY, "", "Probe chat");
+
+    expect(() =>
+      trashChatMoveTreeResult(UNBOUND_KEY, [], () => {
+        throw new Error("authoritative_session_group_unavailable");
+      }),
+    ).toThrow(/^trash_chat_session_id_missing:/);
+    expect(indexedRow(UNBOUND_KEY)?.sessionId).toBe("");
+  });
+
+  it("treats a null group as the unbound state, which is what a chat with no runtime session gets", () => {
+    seedCatalogueRow(UNBOUND_KEY, "", "Probe chat");
+
+    const result = trashChatMoveTreeResult(UNBOUND_KEY, [], () => null);
+
+    expect(result.alreadyAbsentKeys).toEqual([UNBOUND_KEY]);
+  });
+
   it("refuses nothing that has a sessionId: a bound chat still takes the ordinary move", () => {
     seedCatalogueRow(BOUND_KEY, "sid-bound", "Real chat");
     sessionStoreMocks.get.mockReturnValue(undefined);

@@ -603,6 +603,48 @@ function alreadyAbsentItem(entry: { input: TrashItemInput; title: string | null 
   };
 }
 
+/**
+ * A row is only unbound if NOBODY names a generation for it.
+ *
+ * `trashInputForItem` has already asked the runtime session store. The
+ * authoritative session group is the other authority `trash.move` trusts, and
+ * it is where a catalogue row that has merely fallen behind a real chat shows
+ * up -- the 0.3.198 shakedown's N8, which `oc_session_index_repair` exists to
+ * mend. That case keeps its refusal; only a chat no authority knows a
+ * generation for takes the unbound route.
+ *
+ * A group that cannot be loaded, or no loader at all, proves nothing, so it
+ * refuses. A group of `null` is the ordinary answer for a chat with no runtime
+ * session at all, which is exactly the unbound state.
+ */
+function assertNothingNamesAGenerationFor(
+  rootKey: string,
+  unboundKeys: string[],
+  loadGroup: AuthoritativeChatTrashGroupLoader | undefined,
+): void {
+  if (unboundKeys.length === 0) {
+    return;
+  }
+  if (!loadGroup) {
+    throw new Error(`trash_chat_session_id_missing:${unboundKeys[0]}`);
+  }
+  let group: AuthoritativeChatTrashGroup | null;
+  try {
+    group = loadGroup(rootKey);
+  } catch {
+    throw new Error(`trash_chat_session_id_missing:${unboundKeys[0]}`);
+  }
+  if (!group) {
+    return;
+  }
+  const byKey = new Map(group.members.map((member) => [member.key.trim(), member]));
+  for (const key of unboundKeys) {
+    if (byKey.get(key)?.sessionId?.trim()) {
+      throw new Error(`trash_chat_session_id_missing:${key}`);
+    }
+  }
+}
+
 /** Move a complete, proven chat subtree into shared Trash without changing transcripts. */
 export function trashChatMoveTreeResult(
   rootKeyValue: string,
@@ -663,6 +705,14 @@ export function trashChatMoveTreeResult(
     const input = trashInputForItem({ item, indexed, inheritedProjectId, deletedAt });
     prepared.push({ input, title: indexed?.title ?? item.title ?? null, existing: false });
   }
+
+  assertNothingNamesAGenerationFor(
+    rootKey,
+    prepared
+      .filter((entry) => !entry.existing && entry.input.snapshot.currentSessionId === "")
+      .map((entry) => entry.input.entityKey),
+    loadAuthoritativeGroup,
+  );
 
   const absent = prepared.filter((entry) => !entry.existing && entry.input.snapshot.lineageStatus === "current_absent");
   if (absent.length > 0) {
