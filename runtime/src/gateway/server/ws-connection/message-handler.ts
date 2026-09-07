@@ -461,6 +461,10 @@ export function attachGatewayWsMessageHandler(params: {
             allowedOrigins: configSnapshot.gateway?.controlUi?.allowedOrigins,
             allowHostHeaderOriginFallback: hostHeaderOriginFallbackEnabled,
             isLocalClient,
+            // Read from the socket, not from the auth verdict: a browser on the
+            // gateway host is still on the gateway host when the loopback
+            // address is also a configured trusted proxy (0.3.206 int-3 N5).
+            isLoopbackRemote: isLoopbackAddress(remoteAddr) && !hasProxyHeaders,
           });
           if (!originCheck.ok) {
             const errorMessage =

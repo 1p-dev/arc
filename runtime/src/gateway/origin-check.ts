@@ -43,6 +43,15 @@ export function checkBrowserOrigin(params: {
   allowedOrigins?: string[];
   allowHostHeaderOriginFallback?: boolean;
   isLocalClient?: boolean;
+  /**
+   * The socket's own peer is a loopback address and nothing claimed to have
+   * forwarded for it. Narrower than `isLocalClient`, and true in one case where
+   * that is not: `isLocalDirectRequest` fails closed when the remote address is
+   * itself a configured trusted proxy and no forwarded client came with it,
+   * which is every browser on a host that terminates TLS through a local
+   * reverse proxy (`gateway.trustedProxies: ["127.0.0.1"]`).
+   */
+  isLoopbackRemote?: boolean;
 }): OriginCheckResult {
   const parsedOrigin = parseOrigin(params.origin);
   if (!parsedOrigin) {
@@ -61,6 +70,32 @@ export function checkBrowserOrigin(params: {
 
   // Dev fallback only for genuinely local socket clients, not Host-header claims.
   if (params.isLocalClient && isLoopbackHost(parsedOrigin.hostname)) {
+    return { ok: true, matchedBy: "local-loopback" };
+  }
+
+  // Same-origin loopback: a browser open on the gateway host itself.
+  //
+  // The 0.3.206 integration-3 probe was refused CONTROL_UI_ORIGIN_NOT_ALLOWED
+  // for `remote=127.0.0.1 fwd=n/a origin=http://127.0.0.1:18789
+  // host=127.0.0.1:18789` (abnormality 5) -- every input the branch above wants,
+  // and it still did not match, because mai lists 127.0.0.1 in
+  // `gateway.trustedProxies` and `isLocalDirectRequest` then has no forwarded
+  // client to trust and answers false. That fail-closed is right for auth and is
+  // left alone; this branch reads the socket instead of the auth verdict.
+  //
+  // It does not widen acceptance beyond loopback. All three must hold: the peer
+  // is loopback with nothing forwarded for it, the Origin's own host is a
+  // loopback name, and it is byte-for-byte the host:port the request was
+  // addressed to -- so the port must be the gateway's own. A DNS-rebinding page
+  // (Origin `http://evil.example`, Host the same) fails the loopback test on the
+  // Origin, and a different loopback port (`http://127.0.0.1:3000`) fails the
+  // host match, which is the cross-origin case this must keep refusing.
+  if (
+    params.isLoopbackRemote &&
+    requestHost &&
+    parsedOrigin.host === requestHost &&
+    isLoopbackHost(parsedOrigin.hostname)
+  ) {
     return { ok: true, matchedBy: "local-loopback" };
   }
 

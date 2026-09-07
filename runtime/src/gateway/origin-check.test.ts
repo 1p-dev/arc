@@ -1,4 +1,6 @@
+import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
+import { isLocalDirectRequest } from "./auth.js";
 import { checkBrowserOrigin } from "./origin-check.js";
 
 describe("checkBrowserOrigin", () => {
@@ -115,7 +117,88 @@ describe("checkBrowserOrigin", () => {
       },
       expected: { ok: false as const, reason: "origin not allowed" },
     },
+    {
+      // The exact journal shape of 0.3.206 int-3 abnormality 5:
+      // remote=127.0.0.1 fwd=n/a origin=http://127.0.0.1:18789 host=127.0.0.1:18789
+      name: "admits a same-origin loopback browser whose socket is loopback",
+      input: {
+        requestHost: "127.0.0.1:18789",
+        origin: "http://127.0.0.1:18789",
+        isLocalClient: false,
+        isLoopbackRemote: true,
+      },
+      expected: { ok: true as const, matchedBy: "local-loopback" as const },
+    },
+    {
+      name: "still refuses a loopback origin on another port",
+      input: {
+        requestHost: "127.0.0.1:18789",
+        origin: "http://127.0.0.1:3000",
+        isLocalClient: false,
+        isLoopbackRemote: true,
+      },
+      expected: { ok: false as const, reason: "origin not allowed" },
+    },
+    {
+      name: "still refuses a rebinding origin that matches the Host header",
+      input: {
+        requestHost: "evil.example",
+        origin: "http://evil.example",
+        isLocalClient: false,
+        isLoopbackRemote: true,
+      },
+      expected: { ok: false as const, reason: "origin not allowed" },
+    },
+    {
+      name: "still refuses the same origin when the socket peer is not loopback",
+      input: {
+        requestHost: "127.0.0.1:18789",
+        origin: "http://127.0.0.1:18789",
+        isLocalClient: false,
+        isLoopbackRemote: false,
+      },
+      expected: { ok: false as const, reason: "origin not allowed" },
+    },
   ])("$name", ({ input, expected }) => {
     expect(checkBrowserOrigin(input)).toEqual(expected);
+  });
+});
+
+/**
+ * Why the loopback branch did not fire on mai.
+ *
+ * The probe's connection was as local as a connection gets -- peer 127.0.0.1,
+ * no forwarding headers, Host `127.0.0.1:18789` -- and `isLocalClient` was
+ * still false, so `checkBrowserOrigin`'s local-loopback branch never ran. The
+ * cause is one line in `resolveClientIp`: when the peer is itself a configured
+ * trusted proxy it fails closed unless a forwarded client came with it, and mai
+ * lists 127.0.0.1 because it terminates TLS through a local reverse proxy.
+ *
+ * That fail-closed is deliberate and stays: this pins it as the cause, so the
+ * next reader does not go looking for the bug in the origin check itself.
+ */
+function loopbackUpgradeRequest(): IncomingMessage {
+  return {
+    headers: { host: "127.0.0.1:18789", origin: "http://127.0.0.1:18789" },
+    socket: { remoteAddress: "127.0.0.1" },
+  } as unknown as IncomingMessage;
+}
+
+describe("isLocalDirectRequest on the probe's connection", () => {
+  it("is true when no trusted proxy is configured", () => {
+    expect(isLocalDirectRequest(loopbackUpgradeRequest(), [], false)).toBe(true);
+  });
+
+  it("is false once loopback is itself a trusted proxy, which is the refusal", () => {
+    expect(isLocalDirectRequest(loopbackUpgradeRequest(), ["127.0.0.1"], false)).toBe(false);
+    // And that is exactly the input the new branch answers on.
+    expect(
+      checkBrowserOrigin({
+        requestHost: "127.0.0.1:18789",
+        origin: "http://127.0.0.1:18789",
+        isLocalClient: isLocalDirectRequest(loopbackUpgradeRequest(), ["127.0.0.1"], false),
+        isLoopbackRemote: true,
+      }),
+    ).toEqual({ ok: true, matchedBy: "local-loopback" });
   });
 });
