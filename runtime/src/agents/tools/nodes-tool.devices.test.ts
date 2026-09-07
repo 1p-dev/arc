@@ -9,6 +9,7 @@ vi.mock("./gateway.js", () => ({
   readGatewayCallOptions: () => ({}),
 }));
 
+import { buildRiderNodeFragment } from "../../infra/rider-node-prompt.js";
 import { buildRiderDeviceList, runNodesDeviceAction } from "./nodes-tool.devices.js";
 
 const GATEWAY_OPTS = {};
@@ -59,7 +60,9 @@ describe("nodes devices", () => {
     // `rider.mode:control` reads as "Change things" since the four-choice
     // picker of 2026-09-07 (rider-mode.ts MODE_LABELS). Written out rather
     // than read back from `riderModeLabel`, because a pin that imports the
-    // table it is pinning cannot notice the table moving.
+    // table it is pinning cannot notice the table moving. This companion ticks
+    // nothing, so the label is the whole of its access; the ticks and the
+    // granted folders are pinned in "the access a listing reports" below.
     const { devices } = buildRiderDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [liveNode()],
@@ -181,6 +184,86 @@ describe("nodes devices", () => {
 
     expect(devices.map((device) => device.device)).toEqual(["rider-1", "a-offline"]);
     expect(devices.map((device) => device.connected)).toEqual([true, false]);
+  });
+});
+
+describe("the access a listing reports", () => {
+  // The listing and the standing line say the same thing about the same
+  // computer, rendered by the one describer in `infra/rider-node-prompt.ts`
+  // (operator ruling 2026-09-07). The mode alone was half an answer: it told an
+  // agent a computer was in Change things while leaving out whether Run
+  // commands or Files were ticked under it, which is what decides whether the
+  // computer accepts the work being planned.
+  function accessOf(caps: string[]): string | undefined {
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow()] },
+      nodes: [liveNode({ caps })],
+    });
+    return devices[0]?.mode;
+  }
+
+  it("names the ticked tools and the granted folders under Change things", () => {
+    expect(
+      accessOf([
+        "rider.mode:control",
+        "rider.tool:screen",
+        "rider.tool:act",
+        "rider.tool:files",
+        "rider.files:rw:Documents",
+        "rider.files:r:Projects",
+      ]),
+    ).toBe("Change things: screen, act, files (Documents rw, Projects r)");
+  });
+
+  it("names the read-only grants under Observe only", () => {
+    expect(accessOf(["rider.mode:observe", "rider.tool:screen", "rider.tool:files", "rider.files:r:Documents"])).toBe(
+      "Observe only: screen, files (Documents r)",
+    );
+  });
+
+  it("leaves the shell name to the standing line", () => {
+    // The shell is a clause of its own after the access, not one of the ticks:
+    // it says which shell a command would land in, and nothing about what this
+    // connection grants.
+    expect(
+      accessOf([
+        "rider.mode:control",
+        "rider.tool:screen",
+        "rider.tool:act",
+        "rider.tool:shell",
+        "rider.shell:PowerShell 7",
+      ]),
+    ).toBe("Change things: screen, act, shell");
+  });
+
+  it("says Full access on its own, with no folders to qualify it", () => {
+    // Every file the account can reach is open, so naming the folders somebody
+    // once granted would read as a limit that is not there.
+    expect(accessOf(["rider.mode:full-access", "rider.files:rw:Documents", "rider.shell:PowerShell 7"])).toBe(
+      "Full access",
+    );
+  });
+
+  it("says Off for a connected computer that admits nothing", () => {
+    // Off is still an Easy Rider computer and the listing still calls it one:
+    // the pairing is live, and the access is nothing.
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow()] },
+      nodes: [liveNode({ caps: ["rider.mode:off"] })],
+    });
+
+    expect(devices[0]).toMatchObject({ kind: "easy-rider", connected: true, mode: "Off" });
+  });
+
+  it("says exactly what the standing line says about the same computer", () => {
+    // The pin that matters: one describer, two surfaces. A computer reporting
+    // no shell has nothing else in its line, so the two texts are equal rather
+    // than merely alike, and a change to either one has to move both.
+    const caps = ["rider.mode:control", "rider.tool:screen", "rider.tool:files", "rider.files:rw:Documents"];
+
+    expect(buildRiderNodeFragment({ nodeId: "rider-1", displayName: "Frank's PC", caps })).toBe(
+      `[Easy Rider on Frank's PC: ${accessOf(caps)}]`,
+    );
   });
 });
 

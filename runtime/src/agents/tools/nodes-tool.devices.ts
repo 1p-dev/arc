@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../../gateway/protocol/client-info.js";
-import { readRiderModeFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
+import { readRiderModeFromCaps } from "../../infra/rider-mode.js";
+import { describeRiderAccessFromCaps } from "../../infra/rider-node-prompt.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { jsonResult, readStringParam } from "./common.js";
@@ -127,6 +128,20 @@ export type RiderDeviceSummary = {
   platform?: string;
   kind: "easy-rider" | "node-host";
   connected: boolean;
+  /**
+   * The access this computer is on, in the standing line's own words:
+   * `Change things: screen, act, files (Documents rw, Projects r)`.
+   *
+   * Rendered by the describer the standing line uses (operator ruling
+   * 2026-09-07), because the mode alone is only half the answer: the boxes
+   * ticked under it decide what a computer will accept, and an agent that reads
+   * this listing should learn the same thing the prompt already tells it. The
+   * shell name stays out; it is a clause of its own in the line, and not part
+   * of what the connection grants.
+   *
+   * Absent for a computer that is offline or reports no mode. The ticks are a
+   * live property of a session, so a disconnected row has none to report.
+   */
   mode?: string;
   connectedSince?: string;
   lastSeen?: string;
@@ -156,14 +171,14 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
       continue;
     }
     const connected = isConnectedNode(live);
-    const mode = connected ? readRiderModeFromCaps(live?.caps) : undefined;
+    const access = connected ? describeRiderAccessFromCaps(live?.caps) : undefined;
     devices.push({
       device,
       name: asString(live?.displayName) ?? asString(row.displayName),
       platform: asString(live?.platform) ?? asString(row.platform),
-      kind: mode ? "easy-rider" : "node-host",
+      kind: access ? "easy-rider" : "node-host",
       connected,
-      mode: mode ? riderModeLabel(mode) : undefined,
+      mode: access,
       connectedSince: connected ? isoOrUndefined(asFiniteNumber(live?.connectedAtMs)) : undefined,
       lastSeen: connected ? undefined : isoOrUndefined(lastSeenMs(row, live)),
     });
