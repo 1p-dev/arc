@@ -469,7 +469,12 @@ describe("legacy delete and purge verbs", () => {
     // and left the chat behind.
     expect((deleteRefusal.payload as { error: string }).error).toBe("verified_trash_move_required");
     const deleteMessage = (deleteRefusal.payload as { message: string }).message;
-    expect(deleteMessage).toContain("session_index.delete cannot prove linked child chats.");
+    // 0.3.206 gave the verb one case it can prove (a catalogue row with no
+    // session and no linked chats); a row bound to a generation is still a
+    // redirect, and the sentence names which proof failed.
+    expect(deleteMessage).toContain(
+      "session_index.delete removes only a catalogue row with no session and no linked chats (generation_bound); it cannot prove a chat tree.",
+    );
     expect(deleteMessage).toContain('{type:"chat", key: <sessionKey>, items: [{key, parentKey, parentRelation, sessionId}, ...]}');
     expect(deleteMessage).toContain('{type:"chat", key, sessionId}');
     expect(deleteMessage).toContain("oc_sessions_delete");
