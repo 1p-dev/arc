@@ -5,7 +5,7 @@ import {
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
 import { VaultLeaseStore } from "./leases.js";
-import { authorizeVaultAction, vaultPrincipalMatches } from "./policy.js";
+import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import type { VaultItemReference } from "./references.js";
 import {
   buildVaultMetadataSearchIndex,
@@ -24,6 +24,9 @@ import type {
   VaultActorRef,
   VaultAuditRecord,
   VaultAuthorizationContext,
+  VaultCapabilityGrant,
+  VaultCapabilityId,
+  VaultCapabilityRequest,
   VaultGrant,
   VaultItemKind,
   VaultItemMetadata,
@@ -1732,6 +1735,149 @@ export class VaultService {
       this.#deny(context, action, undefined, "not_visible");
     }
     return item;
+  }
+
+  /**
+   * Does this agent hold a gateway capability in the project it is running in?
+   *
+   * No operator bypass and no Main shortcut: `authorizeVaultCapability` owns
+   * that rule, and the answer for a principal with no grant is false whoever
+   * it is.
+   */
+  async authorizeCapability(context: VaultAuthorizationContext, capabilityId: VaultCapabilityId): Promise<boolean> {
+    await this.#ensureInitialized();
+    const allowed = authorizeVaultCapability(this.#store.listCapabilityGrants(capabilityId), capabilityId, context);
+    this.#audit(context, `capability_use:${capabilityId}`, allowed ? "allowed" : "denied");
+    return allowed;
+  }
+
+  /**
+   * Ask the operator for a capability, for the calling agent, in the project it
+   * is running in.
+   *
+   * Deduplicating on the pending row is what makes "exactly one request" true
+   * for an agent that keeps trying the same command: a repeat returns the row
+   * that is already waiting and moves the resume key onto the chat now asking,
+   * exactly as the item path does.
+   */
+  async requestCapabilityAccess(
+    context: VaultAuthorizationContext,
+    input: { capabilityId: VaultCapabilityId; reason?: string },
+  ): Promise<{ status: "already-granted" | "pending"; request?: VaultCapabilityRequest }> {
+    await this.#ensureInitialized();
+    this.#requireAgentSurface(context);
+    if (context.principalType !== "agent") {
+      this.#deny(context, "capability_request", undefined, "principal_agent_required");
+    }
+    if (!context.projectId) {
+      this.#deny(context, "capability_request", undefined, "project_required");
+    }
+    const capabilityId = input.capabilityId;
+    if (authorizeVaultCapability(this.#store.listCapabilityGrants(capabilityId), capabilityId, context)) {
+      return { status: "already-granted" };
+    }
+    const requester: VaultActorRef = {
+      principalType: "agent",
+      principalId: context.agentId ?? context.principalId,
+      projectId: context.projectId,
+    };
+    const pending = this.#store
+      .listCapabilityRequests({ capabilityId, status: "pending" })
+      .find(
+        (request) =>
+          request.target.principalType === "agent" &&
+          request.target.principalId === requester.principalId &&
+          request.target.projectId === requester.projectId,
+      );
+    if (pending) {
+      if (context.sessionKey) {
+        // Latest chat wins, for the reason the item path gives: the decision
+        // must resume whoever is waiting now, not whoever asked first.
+        this.#store.setCapabilityRequestSessionKey(pending.id, context.sessionKey);
+      }
+      this.#audit(context, "capability_request", "allowed", undefined, "pending");
+      return { status: "pending", request: pending };
+    }
+    const request = this.#store.addCapabilityRequest({
+      capabilityId,
+      requester,
+      target: requester,
+      reason: input.reason,
+      expiresAt: Date.now() + DEFAULT_ACCESS_REQUEST_TTL_MS,
+      ...(context.sessionKey ? { sessionKey: context.sessionKey } : {}),
+    });
+    this.#audit(context, "capability_request", "allowed", undefined, request.id);
+    return { status: "pending", request };
+  }
+
+  async listCapabilityGrants(
+    context: VaultAuthorizationContext,
+    capabilityId?: VaultCapabilityId,
+  ): Promise<VaultCapabilityGrant[]> {
+    await this.#ensureInitialized();
+    this.#requireOperator(context, "capability_grant_list");
+    return this.#store.listCapabilityGrants(capabilityId);
+  }
+
+  async listCapabilityRequests(
+    context: VaultAuthorizationContext,
+    input: { capabilityId?: VaultCapabilityId; status?: VaultAccessRequestStatus } = {},
+  ): Promise<VaultCapabilityRequest[]> {
+    await this.#ensureInitialized();
+    this.#requireOperator(context, "capability_request_list");
+    return this.#store.listCapabilityRequests(input);
+  }
+
+  /** Grant or block a capability. Operator only, in every project and always. */
+  async grantCapability(
+    context: VaultAuthorizationContext,
+    input: {
+      capabilityId: VaultCapabilityId;
+      principalType: VaultPrincipalType;
+      principalId?: string;
+      projectId?: string;
+      effect?: "allow" | "deny";
+      expiresAt?: number;
+    },
+  ): Promise<VaultCapabilityGrant> {
+    await this.#ensureInitialized();
+    this.#requireOperator(context, "capability_grant");
+    const grant = this.#store.addCapabilityGrant({ ...input, createdBy: actorFromContext(context) });
+    this.#audit(context, "capability_grant", "allowed", undefined, grant.capabilityId);
+    return grant;
+  }
+
+  async revokeCapabilityGrant(context: VaultAuthorizationContext, grantId: string): Promise<void> {
+    await this.#ensureInitialized();
+    this.#requireOperator(context, "capability_grant_revoke");
+    const removed = this.#store.removeCapabilityGrant(grantId);
+    this.#audit(context, "capability_grant_revoke", removed ? "allowed" : "denied", undefined, grantId);
+  }
+
+  async decideCapabilityRequest(
+    context: VaultAuthorizationContext,
+    input: { requestId: string; decision: "approve" | "deny"; reason?: string },
+  ): Promise<VaultCapabilityRequest | undefined> {
+    await this.#ensureInitialized();
+    this.#requireOperator(context, "capability_request_decide");
+    const actor = actorFromContext(context);
+    if (input.decision === "deny") {
+      const denied = this.#store.decideCapabilityRequest({
+        id: input.requestId,
+        status: "denied",
+        decidedBy: actor,
+        decisionReason: input.reason,
+      });
+      this.#audit(context, "capability_request_decide", "allowed", undefined, "denied");
+      return denied;
+    }
+    const approved = this.#store.approveCapabilityRequest({
+      id: input.requestId,
+      decidedBy: actor,
+      decisionReason: input.reason,
+    });
+    this.#audit(context, "capability_request_decide", approved ? "allowed" : "denied", undefined, "approved");
+    return approved?.request;
   }
 
   #requireAgentSurface(context: VaultAuthorizationContext): void {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { authorizeVaultAction } from "./policy.js";
-import type { VaultAuthorizationContext, VaultGrant } from "./types.js";
+import { authorizeVaultAction, authorizeVaultCapability } from "./policy.js";
+import { PROCESS_INSPECTION_CAPABILITY } from "./types.js";
+import type { VaultAuthorizationContext, VaultCapabilityGrant, VaultGrant } from "./types.js";
 
 const context = (overrides: Partial<VaultAuthorizationContext> = {}): VaultAuthorizationContext => ({
   principalType: "agent",
@@ -143,5 +144,79 @@ describe("vault policy", () => {
 
   it("ignores expired grants", () => {
     expect(authorizeVaultAction([grant({ expiresAt: 99 })], "use", context(), { now: 100 })).toBe(false);
+  });
+});
+
+/**
+ * A capability is a gateway behaviour with no material and no item, decided by
+ * the same evaluator an item's grants are decided by. What it deliberately does
+ * NOT have is either shortcut that sits above that evaluator for an item: no
+ * operator bypass and no Main shortcut, because nobody holds a capability that
+ * an operator has not granted.
+ */
+describe("vault policy: capability resource", () => {
+  const capabilityGrant = (overrides: Partial<VaultCapabilityGrant> = {}): VaultCapabilityGrant => ({
+    id: "capability-grant-a",
+    capabilityId: PROCESS_INSPECTION_CAPABILITY,
+    principalType: "agent",
+    principalId: "worker-a",
+    projectId: "project-a",
+    effect: "allow",
+    createdBy: { principalType: "operator", principalId: "operator-ui" },
+    createdAt: 1,
+    ...overrides,
+  });
+
+  const authorize = (grants: VaultCapabilityGrant[], ctx = context(), options?: { now?: number }) =>
+    authorizeVaultCapability(grants, PROCESS_INSPECTION_CAPABILITY, ctx, options ?? {});
+
+  it("holds nobody by default", () => {
+    expect(authorize([])).toBe(false);
+    expect(authorize([], context({ mainAgent: true }))).toBe(false);
+    expect(authorize([], context({ principalType: "operator", operator: true }))).toBe(false);
+  });
+
+  it("allows the agent the operator granted, in the project it was granted for", () => {
+    expect(authorize([capabilityGrant()])).toBe(true);
+    expect(authorize([capabilityGrant()], context({ projectId: "project-b" }))).toBe(false);
+    expect(authorize([capabilityGrant()], context({ agentId: "worker-b", principalId: "worker-b" }))).toBe(false);
+  });
+
+  it("lets a deny beat an allow, whatever order they are in", () => {
+    const block = capabilityGrant({ id: "block", effect: "deny" });
+    expect(authorize([capabilityGrant(), block])).toBe(false);
+    expect(authorize([block, capabilityGrant()])).toBe(false);
+  });
+
+  it("lets a scoped deny beat a global trusted-agents allow", () => {
+    const everyone = capabilityGrant({
+      id: "everyone",
+      principalType: "trusted-agents",
+      principalId: undefined,
+      projectId: undefined,
+    });
+    const block = capabilityGrant({ id: "block", effect: "deny" });
+    expect(authorize([everyone])).toBe(true);
+    expect(authorize([everyone, block])).toBe(false);
+  });
+
+  it("refuses a sandboxed or passthrough agent whatever the grants say", () => {
+    expect(authorize([capabilityGrant()], context({ sandboxed: true }))).toBe(false);
+    expect(authorize([capabilityGrant()], context({ passthrough: true }))).toBe(false);
+  });
+
+  it("ignores a grant for another capability", () => {
+    const other = capabilityGrant({ capabilityId: "capability:other" as never });
+    expect(authorize([other])).toBe(false);
+  });
+
+  it("ignores expired grants", () => {
+    expect(authorize([capabilityGrant({ expiresAt: 99 })], context(), { now: 100 })).toBe(false);
+    expect(authorize([capabilityGrant({ expiresAt: 101 })], context(), { now: 100 })).toBe(true);
+  });
+
+  it("treats an unscoped grant as every project, as an item grant does", () => {
+    const global = capabilityGrant({ projectId: undefined });
+    expect(authorize([global], context({ projectId: "project-z" }))).toBe(true);
   });
 });

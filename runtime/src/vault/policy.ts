@@ -1,6 +1,12 @@
 import { evaluateResourceAccess } from "../access-control/evaluator.js";
 import type { ResourceAccessGrant } from "../access-control/types.js";
-import type { VaultAction, VaultAuthorizationContext, VaultGrant } from "./types.js";
+import type {
+  VaultAction,
+  VaultAuthorizationContext,
+  VaultCapabilityGrant,
+  VaultCapabilityId,
+  VaultGrant,
+} from "./types.js";
 
 type VaultPolicyOptions = {
   now?: number;
@@ -77,6 +83,57 @@ export function authorizeVaultAction(
     }),
   );
   return evaluateResourceAccess(resourceGrants, action, context, {
+    now: options.now,
+    principalMatches: (principal, candidate) =>
+      vaultPrincipalMatches(
+        {
+          principalType: principal.type,
+          principalId: principal.id,
+          projectId: principal.projectId,
+        },
+        candidate as VaultAuthorizationContext,
+      ),
+  }).allowed;
+}
+
+/**
+ * Decide whether a principal holds one gateway capability.
+ *
+ * The same generic evaluator as an item, so a matching deny still beats every
+ * matching allow and an expired or out-of-project grant still does not count.
+ * What is deliberately missing is every shortcut `authorizeVaultAction` grants
+ * above the evaluator: there is no operator bypass and no Main shortcut here,
+ * because a capability is a behaviour an agent's own commands get, and nobody
+ * -- Main included -- holds one without a grant an operator wrote. A sandboxed
+ * or passthrough agent is refused before the grants are read at all, as it is
+ * for an item.
+ */
+export function authorizeVaultCapability(
+  grants: readonly VaultCapabilityGrant[],
+  capabilityId: VaultCapabilityId,
+  context: VaultAuthorizationContext,
+  options: VaultPolicyOptions = {},
+): boolean {
+  if (context.principalType !== "agent" || context.sandboxed === true || context.passthrough === true) {
+    return false;
+  }
+
+  const resourceGrants: Array<ResourceAccessGrant<"use", "capability", VaultGrant["principalType"]>> = grants
+    .filter((grant) => grant.capabilityId === capabilityId)
+    .map((grant) => ({
+      id: grant.id,
+      resource: { kind: "capability", id: grant.capabilityId },
+      principal: {
+        type: grant.principalType,
+        id: grant.principalId,
+        projectId: grant.projectId,
+      },
+      effect: grant.effect,
+      actions: ["use"],
+      createdAt: grant.createdAt,
+      expiresAt: grant.expiresAt,
+    }));
+  return evaluateResourceAccess(resourceGrants, "use", context, {
     now: options.now,
     principalMatches: (principal, candidate) =>
       vaultPrincipalMatches(

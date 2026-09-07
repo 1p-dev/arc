@@ -19,6 +19,70 @@ export type VaultAccessMode = "owner-managed" | "operator-managed";
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
 export type VaultPrincipalType = "operator" | "main-agent" | "agent" | "project" | "trusted-agents" | "integration";
 
+/**
+ * What a grant is about. Vault's original and still commonest resource is one
+ * stored item; a capability is a gateway behaviour that is not a secret and has
+ * no material, but whose authority is decided by the same grants, the same
+ * evaluator and the same operator approval.
+ */
+export type VaultResourceKind = "vault-item" | "capability";
+
+/**
+ * A gateway capability an agent may hold a grant for.
+ *
+ * Nobody holds one by default, Main included: there is no creator grant, no
+ * project grant and no `trusted-agents` grant unless an operator writes one.
+ */
+export const VAULT_CAPABILITIES = ["capability:process-inspection"] as const;
+export type VaultCapabilityId = (typeof VAULT_CAPABILITIES)[number];
+
+/** Reading another process's environment, memory, maps or descriptors. */
+export const PROCESS_INSPECTION_CAPABILITY: VaultCapabilityId = "capability:process-inspection";
+
+/** The operator-facing name of each capability, for the Vault UI grant list. */
+export const VAULT_CAPABILITY_LABELS: Readonly<Record<VaultCapabilityId, string>> = {
+  "capability:process-inspection": "Process inspection",
+};
+
+export function isVaultCapabilityId(value: string): value is VaultCapabilityId {
+  return (VAULT_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * One durable capability grant. The shape deliberately mirrors `VaultGrant`
+ * minus what only an item has: there is no action set, because a capability is
+ * held or not held, and no item version or policy epoch to track.
+ */
+export interface VaultCapabilityGrant {
+  id: string;
+  capabilityId: VaultCapabilityId;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  /** Undefined means every project. Agent grants are normally project-scoped. */
+  projectId?: string;
+  effect: AccessEffect;
+  createdBy: VaultActorRef;
+  createdAt: number;
+  expiresAt?: number;
+}
+
+/** Metadata-only request for an operator to grant one capability to one agent. */
+export interface VaultCapabilityRequest {
+  id: string;
+  capabilityId: VaultCapabilityId;
+  requester: VaultActorRef;
+  target: VaultActorRef;
+  effect: AccessEffect;
+  reason?: string;
+  status: VaultAccessRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: VaultActorRef;
+  decisionReason?: string;
+  grantId?: string;
+}
+
 export interface VaultRef {
   source: "vault";
   provider: "easy";

@@ -14,6 +14,7 @@ import {
   type VaultRecordContext,
 } from "./crypto.js";
 import type { VaultKeyProvider } from "./key-provider.js";
+import { isVaultCapabilityId } from "./types.js";
 import type {
   VaultAccessEvent,
   VaultAccessEventType,
@@ -24,6 +25,9 @@ import type {
   VaultActorRef,
   VaultAuditRecord,
   VaultAuthorizationContext,
+  VaultCapabilityGrant,
+  VaultCapabilityId,
+  VaultCapabilityRequest,
   VaultGrant,
   VaultItemMetadata,
   VaultPrincipalType,
@@ -194,6 +198,44 @@ type AccessRequestRow = {
    * Empty for an operator or integration request with no originating chat.
    */
   session_key: string;
+};
+
+type CapabilityGrantRow = {
+  id: string;
+  capability_id: string;
+  principal_type: string;
+  principal_id: string;
+  project_id: string;
+  effect: string;
+  created_by_type: string;
+  created_by_id: string;
+  created_by_project_id: string;
+  created_at: number;
+  expires_at: number | null;
+};
+
+type CapabilityRequestRow = {
+  id: string;
+  capability_id: string;
+  requester_type: string;
+  requester_id: string;
+  requester_project_id: string;
+  target_type: string;
+  target_id: string;
+  target_project_id: string;
+  effect: string;
+  reason: string;
+  status: string;
+  /** Chat that raised the request, so a decision can resume it. Never public. */
+  session_key: string;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  decided_by_type: string;
+  decided_by_id: string;
+  decided_by_project_id: string;
+  decision_reason: string;
+  grant_id: string;
 };
 
 type AccessEventRow = {
@@ -471,6 +513,41 @@ function migrate(db: DatabaseSync): void {
         timestamp INTEGER NOT NULL,
         detail TEXT NOT NULL DEFAULT ''
       );
+      CREATE TABLE IF NOT EXISTS vault_capability_grants (
+        id TEXT PRIMARY KEY,
+        capability_id TEXT NOT NULL,
+        principal_type TEXT NOT NULL,
+        principal_id TEXT NOT NULL DEFAULT '',
+        project_id TEXT NOT NULL DEFAULT '',
+        effect TEXT NOT NULL DEFAULT 'allow',
+        created_by_type TEXT NOT NULL DEFAULT 'operator',
+        created_by_id TEXT NOT NULL DEFAULT '',
+        created_by_project_id TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS vault_capability_requests (
+        id TEXT PRIMARY KEY,
+        capability_id TEXT NOT NULL,
+        requester_type TEXT NOT NULL,
+        requester_id TEXT NOT NULL DEFAULT '',
+        requester_project_id TEXT NOT NULL DEFAULT '',
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL DEFAULT '',
+        target_project_id TEXT NOT NULL DEFAULT '',
+        effect TEXT NOT NULL DEFAULT 'allow',
+        reason TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        session_key TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        decided_at INTEGER,
+        decided_by_type TEXT NOT NULL DEFAULT '',
+        decided_by_id TEXT NOT NULL DEFAULT '',
+        decided_by_project_id TEXT NOT NULL DEFAULT '',
+        decision_reason TEXT NOT NULL DEFAULT '',
+        grant_id TEXT NOT NULL DEFAULT ''
+      );
       CREATE TABLE IF NOT EXISTS vault_item_redirects (
         source_item_id TEXT PRIMARY KEY,
         target_item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
@@ -501,6 +578,10 @@ function migrate(db: DatabaseSync): void {
         ON vault_access_events(item_id, timestamp DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_item_redirects_target
         ON vault_item_redirects(target_item_id);
+      CREATE INDEX IF NOT EXISTS idx_vault_capability_grants_capability
+        ON vault_capability_grants(capability_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_vault_capability_requests_status
+        ON vault_capability_requests(status, requester_project_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_vault_audit_timestamp ON vault_audit(timestamp DESC);
     `);
     const itemColumns = db.prepare("PRAGMA table_info(vault_items)").all() as Array<{
@@ -2424,6 +2505,398 @@ export class VaultStore {
 
   #getItemRow(id: string): ItemRow | undefined {
     return this.#db.prepare("SELECT * FROM vault_items WHERE id = ?").get(id) as ItemRow | undefined;
+  }
+
+  /**
+   * Capability grants and requests.
+   *
+   * A capability has no item row, so these cannot ride `vault_grants` and
+   * `vault_access_requests`: both of those declare `item_id ... REFERENCES
+   * vault_items(id)` and the connection runs with `foreign_keys = ON`, so a
+   * resource that is not an item is rejected at insert. Two additive tables
+   * beside them keep the migration a pure `CREATE TABLE IF NOT EXISTS` rather
+   * than a rebuild of the two most security-critical tables in the store. The
+   * policy that decides them is NOT duplicated: `authorizeVaultCapability`
+   * runs the same generic evaluator, with the same deny precedence and the
+   * same principal matcher, as an item's grants do.
+   */
+  addCapabilityGrant(input: {
+    capabilityId: VaultCapabilityId;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    projectId?: string;
+    effect?: "allow" | "deny";
+    createdBy?: VaultActorRef;
+    expiresAt?: number;
+  }): VaultCapabilityGrant {
+    const grant = this.#buildCapabilityGrant(input);
+    this.#writeCapabilityGrantRow(grant);
+    return grant;
+  }
+
+  #buildCapabilityGrant(input: {
+    capabilityId: VaultCapabilityId;
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    projectId?: string;
+    effect?: "allow" | "deny";
+    createdBy?: VaultActorRef;
+    expiresAt?: number;
+  }): VaultCapabilityGrant {
+    if (!isVaultCapabilityId(input.capabilityId)) {
+      throw new Error("Vault capability is unknown");
+    }
+    const principal = normalizeActor({
+      principalType: input.principalType,
+      principalId: input.principalId,
+      projectId: input.projectId,
+    });
+    const createdBy = normalizeActor(input.createdBy ?? { principalType: "operator", principalId: "operator-ui" });
+    const effect = input.effect ?? "allow";
+    if (effect !== "allow" && effect !== "deny") {
+      throw new Error("Vault capability grant effect is invalid");
+    }
+    return {
+      id: randomUUID(),
+      capabilityId: input.capabilityId,
+      principalType: principal.principalType,
+      principalId: principal.principalId,
+      projectId: principal.projectId,
+      effect,
+      createdBy,
+      createdAt: this.#now(),
+      expiresAt: input.expiresAt,
+    };
+  }
+
+  /** Write a capability grant. Opens NO transaction, so an approval can wrap both. */
+  #writeCapabilityGrantRow(grant: VaultCapabilityGrant): void {
+    this.#db
+      .prepare(
+        `INSERT INTO vault_capability_grants
+          (id, capability_id, principal_type, principal_id, project_id, effect,
+           created_by_type, created_by_id, created_by_project_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        grant.id,
+        grant.capabilityId,
+        grant.principalType,
+        grant.principalId ?? "",
+        grant.projectId ?? "",
+        grant.effect,
+        grant.createdBy.principalType,
+        grant.createdBy.principalId ?? "",
+        grant.createdBy.projectId ?? "",
+        grant.createdAt,
+        grant.expiresAt ?? null,
+      );
+  }
+
+  getCapabilityGrant(id: string): VaultCapabilityGrant | undefined {
+    const row = this.#db.prepare("SELECT * FROM vault_capability_grants WHERE id = ?").get(id) as
+      | CapabilityGrantRow
+      | undefined;
+    return row ? this.#capabilityGrantFromRow(row) : undefined;
+  }
+
+  listCapabilityGrants(capabilityId?: VaultCapabilityId): VaultCapabilityGrant[] {
+    const rows = (
+      capabilityId
+        ? this.#db
+            .prepare("SELECT * FROM vault_capability_grants WHERE capability_id = ? ORDER BY created_at, id")
+            .all(capabilityId)
+        : this.#db.prepare("SELECT * FROM vault_capability_grants ORDER BY created_at, id").all()
+    ) as CapabilityGrantRow[];
+    return rows.map((row) => this.#capabilityGrantFromRow(row));
+  }
+
+  removeCapabilityGrant(id: string): boolean {
+    return this.#db.prepare("DELETE FROM vault_capability_grants WHERE id = ?").run(id).changes === 1;
+  }
+
+  addCapabilityRequest(input: {
+    capabilityId: VaultCapabilityId;
+    requester: VaultActorRef;
+    target: VaultActorRef;
+    reason?: string;
+    expiresAt: number;
+    /** Chat to resume on a decision. Internal; never returned to callers. */
+    sessionKey?: string;
+  }): VaultCapabilityRequest {
+    if (!isVaultCapabilityId(input.capabilityId)) {
+      throw new Error("Vault capability is unknown");
+    }
+    const requester = normalizeActor(input.requester);
+    const target = normalizeActor(input.target);
+    if (!requester.principalId) {
+      throw new Error("Vault capability requester requires an ID");
+    }
+    if (!target.principalId || !target.projectId) {
+      throw new Error("Vault capability request target requires an ID and a project");
+    }
+    const reason = input.reason?.trim() || undefined;
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault capability request reason is too long");
+    }
+    const now = this.#now();
+    if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now) {
+      throw new Error("Vault capability request expiry must be in the future");
+    }
+    const request: VaultCapabilityRequest = {
+      id: randomUUID(),
+      capabilityId: input.capabilityId,
+      requester,
+      target,
+      effect: "allow",
+      reason,
+      status: "pending",
+      createdAt: now,
+      expiresAt: input.expiresAt,
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO vault_capability_requests
+          (id, capability_id, requester_type, requester_id, requester_project_id,
+           target_type, target_id, target_project_id, effect, reason, status,
+           session_key, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'allow', ?, 'pending', ?, ?, ?)`,
+      )
+      .run(
+        request.id,
+        request.capabilityId,
+        request.requester.principalType,
+        request.requester.principalId ?? "",
+        request.requester.projectId ?? "",
+        request.target.principalType,
+        request.target.principalId ?? "",
+        request.target.projectId ?? "",
+        request.reason ?? "",
+        input.sessionKey?.trim() || "",
+        request.createdAt,
+        request.expiresAt,
+      );
+    return request;
+  }
+
+  getCapabilityRequest(id: string): VaultCapabilityRequest | undefined {
+    this.#expireCapabilityRequests();
+    const row = this.#db.prepare("SELECT * FROM vault_capability_requests WHERE id = ?").get(id) as
+      | CapabilityRequestRow
+      | undefined;
+    return row ? this.#capabilityRequestFromRow(row) : undefined;
+  }
+
+  /** Internal routing only, exactly as the item path's session key is. */
+  getCapabilityRequestSessionKey(id: string): string | undefined {
+    const row = this.#db.prepare("SELECT session_key FROM vault_capability_requests WHERE id = ?").get(id) as
+      | { session_key: string }
+      | undefined;
+    return row?.session_key || undefined;
+  }
+
+  setCapabilityRequestSessionKey(id: string, sessionKey: string): void {
+    this.#db.prepare("UPDATE vault_capability_requests SET session_key = ? WHERE id = ?").run(sessionKey.trim(), id);
+  }
+
+  listCapabilityRequests(
+    options: {
+      capabilityId?: VaultCapabilityId;
+      requesterProjectId?: string;
+      status?: VaultAccessRequestStatus;
+    } = {},
+  ): VaultCapabilityRequest[] {
+    this.#expireCapabilityRequests();
+    const where: string[] = [];
+    const values: string[] = [];
+    if (options.capabilityId) {
+      where.push("capability_id = ?");
+      values.push(options.capabilityId);
+    }
+    if (options.requesterProjectId !== undefined) {
+      where.push("requester_project_id = ?");
+      values.push(options.requesterProjectId);
+    }
+    if (options.status) {
+      where.push("status = ?");
+      values.push(options.status);
+    }
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM vault_capability_requests${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all(...values) as CapabilityRequestRow[];
+    return rows.map((row) => this.#capabilityRequestFromRow(row));
+  }
+
+  /**
+   * Approve a capability request AND write the grant it authorises in one
+   * transaction, for the reason the item path does it (#603): a failure between
+   * the two halves must never leave a live grant against a row the Vault UI
+   * still shows as pending. Returns undefined when the request was no longer
+   * pending, and in that case nothing is written.
+   */
+  approveCapabilityRequest(input: {
+    id: string;
+    decidedBy: VaultActorRef;
+    decisionReason?: string;
+    /** Test seam: run between the request update and the grant write. */
+    onBeforeGrantForTests?: () => void;
+  }): { request: VaultCapabilityRequest; grant: VaultCapabilityGrant } | undefined {
+    const actor = normalizeActor(input.decidedBy);
+    if (!actor.principalId) {
+      throw new Error("Vault capability decision requires an actor ID");
+    }
+    const reason = input.decisionReason?.trim() || undefined;
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault capability decision is too long");
+    }
+    this.#expireCapabilityRequests();
+    const existing = this.getCapabilityRequest(input.id);
+    if (!existing || existing.status !== "pending") {
+      return undefined;
+    }
+    const grant = this.#buildCapabilityGrant({
+      capabilityId: existing.capabilityId,
+      principalType: existing.target.principalType,
+      principalId: existing.target.principalId,
+      projectId: existing.target.projectId,
+      effect: existing.effect,
+      createdBy: actor,
+    });
+    const decidedAt = this.#now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.#db
+        .prepare(
+          `UPDATE vault_capability_requests
+           SET status = 'approved', decided_at = ?, decided_by_type = ?, decided_by_id = ?,
+               decided_by_project_id = ?, decision_reason = ?, grant_id = ?
+           WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+        )
+        .run(
+          decidedAt,
+          actor.principalType,
+          actor.principalId ?? "",
+          actor.projectId ?? "",
+          reason ?? "",
+          grant.id,
+          input.id,
+          decidedAt,
+        );
+      if (result.changes !== 1) {
+        this.#db.exec("ROLLBACK");
+        return undefined;
+      }
+      input.onBeforeGrantForTests?.();
+      this.#writeCapabilityGrantRow(grant);
+      this.#db.exec("COMMIT");
+    } catch (error) {
+      this.#db.exec("ROLLBACK");
+      throw error;
+    }
+    const request = this.getCapabilityRequest(input.id);
+    return request ? { request, grant } : undefined;
+  }
+
+  decideCapabilityRequest(input: {
+    id: string;
+    status: "denied" | "cancelled";
+    decidedBy: VaultActorRef;
+    decisionReason?: string;
+  }): VaultCapabilityRequest | undefined {
+    const actor = normalizeActor(input.decidedBy);
+    if (!actor.principalId) {
+      throw new Error("Vault capability decision requires an actor ID");
+    }
+    const reason = input.decisionReason?.trim() || undefined;
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault capability decision is too long");
+    }
+    this.#expireCapabilityRequests();
+    const request = this.getCapabilityRequest(input.id);
+    if (!request || request.status !== "pending") {
+      return request;
+    }
+    const decidedAt = this.#now();
+    this.#db
+      .prepare(
+        `UPDATE vault_capability_requests
+         SET status = ?, decided_at = ?, decided_by_type = ?, decided_by_id = ?,
+             decided_by_project_id = ?, decision_reason = ?
+         WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+      )
+      .run(
+        input.status,
+        decidedAt,
+        actor.principalType,
+        actor.principalId ?? "",
+        actor.projectId ?? "",
+        reason ?? "",
+        input.id,
+        decidedAt,
+      );
+    return this.getCapabilityRequest(input.id);
+  }
+
+  #expireCapabilityRequests(): void {
+    this.#db
+      .prepare(
+        `UPDATE vault_capability_requests SET status = 'expired'
+         WHERE status = 'pending' AND expires_at <= ?`,
+      )
+      .run(this.#now());
+  }
+
+  #capabilityGrantFromRow(row: CapabilityGrantRow): VaultCapabilityGrant {
+    return {
+      id: row.id,
+      capabilityId: row.capability_id as VaultCapabilityId,
+      principalType: row.principal_type as VaultPrincipalType,
+      principalId: row.principal_id || undefined,
+      projectId: row.project_id || undefined,
+      effect: row.effect === "deny" ? "deny" : "allow",
+      createdBy: {
+        principalType: row.created_by_type as VaultPrincipalType,
+        principalId: row.created_by_id || undefined,
+        projectId: row.created_by_project_id || undefined,
+      },
+      createdAt: row.created_at,
+      expiresAt: row.expires_at ?? undefined,
+    };
+  }
+
+  #capabilityRequestFromRow(row: CapabilityRequestRow): VaultCapabilityRequest {
+    return {
+      id: row.id,
+      capabilityId: row.capability_id as VaultCapabilityId,
+      requester: {
+        principalType: row.requester_type as VaultPrincipalType,
+        principalId: row.requester_id || undefined,
+        projectId: row.requester_project_id || undefined,
+      },
+      target: {
+        principalType: row.target_type as VaultPrincipalType,
+        principalId: row.target_id || undefined,
+        projectId: row.target_project_id || undefined,
+      },
+      effect: row.effect === "deny" ? "deny" : "allow",
+      reason: row.reason || undefined,
+      status: row.status as VaultAccessRequestStatus,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      decidedAt: row.decided_at ?? undefined,
+      decidedBy: row.decided_by_type
+        ? {
+            principalType: row.decided_by_type as VaultPrincipalType,
+            principalId: row.decided_by_id || undefined,
+            projectId: row.decided_by_project_id || undefined,
+          }
+        : undefined,
+      decisionReason: row.decision_reason || undefined,
+      grantId: row.grant_id || undefined,
+    };
   }
 
   #grantFromRow(row: GrantRow): VaultGrant {
