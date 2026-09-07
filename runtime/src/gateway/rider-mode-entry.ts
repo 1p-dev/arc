@@ -18,8 +18,9 @@ import { appendSystemEntry } from "./system-entry.js";
  * turn, not a reason to start one.
  *
  * Keyed per computer with `modelContextLimit: 1`, so a session that watches a
- * computer go Observe, Control, Off over an afternoon shows the model only the
- * mode the computer is in now; the whole run of them stays in the transcript.
+ * computer go Observe only, Change things, Off over an afternoon shows the
+ * model only the mode the computer is in now; the whole run of them stays in
+ * the transcript.
  */
 
 /** The rollup key one computer's mode entries share. */
@@ -136,8 +137,8 @@ export function riderConnectionChangeText(params: { computer: string; mode?: Rid
  * Tell the recent sessions that a computer came or went.
  *
  * Shares the mode change's rollup key and `modelContextLimit: 1` on purpose:
- * disconnected, connected again and switched to Observe are all answers to the
- * same question, and only the latest of them is true. A session that watches a
+ * disconnected, connected again and switched to Observe only are all answers
+ * to the same question, and only the latest of them is true. A session that watches a
  * flaky companion drop and return six times shows the model one line.
  *
  * Only a computer that reports an Easy Rider mode gets an entry. A headless

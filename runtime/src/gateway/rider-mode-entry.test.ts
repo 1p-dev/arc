@@ -117,7 +117,7 @@ describe("rider mode change entries", () => {
       expect.objectContaining({
         sessionKey: "agent:main:recent",
         type: "rider-mode-changed",
-        text: "Easy Rider on host.example.com switched to Observe",
+        text: "Easy Rider on host.example.com switched to Observe only",
         rollupKey: `rider-mode:${NODE_ID}`,
         modelContextLimit: 1,
       }),
@@ -170,8 +170,8 @@ describe("rider mode change entries", () => {
     expect(second?.rollupKey).toBe(first?.rollupKey);
     expect(first?.modelContextLimit).toBe(1);
     expect(second?.modelContextLimit).toBe(1);
-    expect(first?.text).toBe("Easy Rider on host.example.com switched to Observe");
-    expect(second?.text).toBe("Easy Rider on host.example.com switched to Control");
+    expect(first?.text).toBe("Easy Rider on host.example.com switched to Observe only");
+    expect(second?.text).toBe("Easy Rider on host.example.com switched to Change things");
   });
 });
 
@@ -198,10 +198,10 @@ describe("rider.mode.changed node event", () => {
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
     const entry = appendSystemEntryMock.mock.calls[0]?.[0];
     expect(entry?.sessionKey).toBe("agent:main:main");
-    expect(entry?.text).toBe("Easy Rider on host.example.com switched to Observe");
+    expect(entry?.text).toBe("Easy Rider on host.example.com switched to Observe only");
     // The standing prompt line is rebuilt from the registry the event just
     // updated, so both surfaces must name the same mode.
-    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Observe]");
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Observe only]");
     expect(entry?.text).toContain(riderModeLabel("observe"));
   });
 
@@ -318,8 +318,8 @@ describe("rider connect and disconnect entries", () => {
     const calls = appendSystemEntryMock.mock.calls.map(([call]) => call);
     expect(calls.map((call) => call?.text)).toEqual([
       "Easy Rider on host.example.com disconnected",
-      "Easy Rider on host.example.com connected again, Observe",
-      "Easy Rider on host.example.com switched to Control",
+      "Easy Rider on host.example.com connected again, Observe only",
+      "Easy Rider on host.example.com switched to Change things",
     ]);
     expect(new Set(calls.map((call) => call?.rollupKey))).toEqual(new Set([riderModeRollupKey(NODE_ID)]));
     expect(new Set(calls.map((call) => call?.modelContextLimit))).toEqual(new Set([1]));

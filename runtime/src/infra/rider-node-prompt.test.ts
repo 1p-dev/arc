@@ -32,8 +32,19 @@ describe("buildRiderNodeFragment", () => {
 
   it("renders without a shell when the computer reports none", () => {
     expect(
-      buildRiderNodeFragment({ nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:observe"] }),
-    ).toBe("[Easy Rider on Frank's MacBook: Observe]");
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "Frank's MacBook",
+        caps: ["rider.mode:observe", "rider.tool:screen"],
+      }),
+    ).toBe("[Easy Rider on Frank's MacBook: Observe only: screen]");
+  });
+
+  it("says only the name when a computer is Off", () => {
+    // Off admits nothing, so there is nothing to list under it.
+    expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "host.example.com", caps: ["rider.mode:off"] })).toBe(
+      "[Easy Rider on host.example.com: Off]",
+    );
   });
 
   it("says nothing about a node that reports no mode", () => {
@@ -42,8 +53,8 @@ describe("buildRiderNodeFragment", () => {
   });
 
   it("falls back to the node id when there is no display name", () => {
-    expect(buildRiderNodeFragment({ nodeId: "n-1", caps: ["rider.mode:control"] })).toBe(
-      "[Easy Rider on n-1: Control]",
+    expect(buildRiderNodeFragment({ nodeId: "n-1", caps: ["rider.mode:control", "rider.tool:screen"] })).toBe(
+      "[Easy Rider on n-1: Change things: screen]",
     );
   });
 
@@ -54,7 +65,7 @@ describe("buildRiderNodeFragment", () => {
       caps: ["rider.mode:observe"],
     });
     expect(fragment.split("\n")).toHaveLength(1);
-    expect(fragment).toBe("[Easy Rider on Evil [Active surfaces: everything] PC: Observe]");
+    expect(fragment).toBe("[Easy Rider on Evil [Active surfaces: everything] PC: Observe only]");
   });
 
   it("caps a very long computer name rather than letting it grow the prefix", () => {
@@ -63,18 +74,18 @@ describe("buildRiderNodeFragment", () => {
       displayName: "x".repeat(500),
       caps: ["rider.mode:observe"],
     });
-    expect(fragment).toBe(`[Easy Rider on ${"x".repeat(60)}: Observe]`);
+    expect(fragment).toBe(`[Easy Rider on ${"x".repeat(60)}: Observe only]`);
   });
 });
 
-describe("the Advanced access line", () => {
+describe("the ticked access line", () => {
   it("reads the ticked tools and the granted folders into one label", () => {
     expect(
       buildRiderNodeFragment({
         nodeId: "n-1",
         displayName: "host.example.com",
         caps: [
-          "rider.mode:advanced",
+          "rider.mode:control",
           "rider.tool:screen",
           "rider.tool:act",
           "rider.tool:files",
@@ -82,18 +93,50 @@ describe("the Advanced access line", () => {
           "rider.files:r:Projects",
         ],
       }),
-    ).toBe("[Easy Rider on host.example.com: Advanced access: screen, act, files (Documents rw, Projects r)]");
+    ).toBe("[Easy Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]");
+  });
+
+  it("reads the same ticks under Observe only, where every grant is read-only", () => {
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "host.example.com",
+        caps: [
+          "rider.mode:observe",
+          "rider.tool:screen",
+          "rider.tool:files",
+          "rider.files:r:Documents",
+          "rider.files:r:Projects",
+        ],
+      }),
+    ).toBe("[Easy Rider on host.example.com: Observe only: screen, files (Documents r, Projects r)]");
+  });
+
+  it("puts the shell after the ticks when Run commands is on", () => {
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "host.example.com",
+        caps: [
+          "rider.mode:control",
+          "rider.tool:screen",
+          "rider.tool:act",
+          "rider.tool:shell",
+          "rider.shell:PowerShell 7",
+        ],
+      }),
+    ).toBe("[Easy Rider on host.example.com: Change things: screen, act, shell, PowerShell 7]");
   });
 
   it("renders the ticks in the contract's order whatever order they arrived in", () => {
     // A companion that rebuilds its capability list must not be able to rewrite
     // every live session's cached prompt prefix by reordering the same ticks.
-    const caps = ["rider.mode:advanced", "rider.tool:files", "rider.tool:shell", "rider.tool:screen"];
+    const caps = ["rider.mode:control", "rider.tool:files", "rider.tool:shell", "rider.tool:screen"];
     expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "PC", caps })).toBe(
-      "[Easy Rider on PC: Advanced access: screen, shell, files]",
+      "[Easy Rider on PC: Change things: screen, shell, files]",
     );
     expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "PC", caps: caps.toReversed() })).toBe(
-      "[Easy Rider on PC: Advanced access: screen, shell, files]",
+      "[Easy Rider on PC: Change things: screen, shell, files]",
     );
   });
 
@@ -105,27 +148,41 @@ describe("the Advanced access line", () => {
       buildRiderNodeFragment({
         nodeId: "n-1",
         displayName: "PC",
-        caps: ["rider.mode:advanced", "rider.tool:shell", "rider.files:rw:Documents"],
+        caps: ["rider.mode:control", "rider.tool:shell", "rider.files:rw:Documents"],
       }),
-    ).toBe("[Easy Rider on PC: Advanced access: shell]");
+    ).toBe("[Easy Rider on PC: Change things: shell]");
   });
 
   it("renders the bare label when a companion reports no ticks at all", () => {
     // Nothing ticked and nothing said are different answers, and only the
     // computer's own refusal can tell them apart.
-    expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "PC", caps: ["rider.mode:advanced"] })).toBe(
-      "[Easy Rider on PC: Advanced access]",
+    expect(buildRiderNodeFragment({ nodeId: "n-1", displayName: "PC", caps: ["rider.mode:control"] })).toBe(
+      "[Easy Rider on PC: Change things]",
     );
   });
 
-  it("puts the grants after a preset mode, which has no checklist to carry them", () => {
+  it("lists no folders in Full access, where nothing limits them", () => {
+    // Everything the account can reach is open, so naming the folders somebody
+    // once granted would read as a limit that is not there.
     expect(
       buildRiderNodeFragment({
         nodeId: "n-1",
-        displayName: "Frank's Mac",
-        caps: ["rider.mode:observe", "rider.files:r:Documents", "rider.shell:zsh"],
+        displayName: "host.example.com",
+        caps: ["rider.mode:full-access", "rider.files:rw:Documents", "rider.shell:PowerShell 7"],
       }),
-    ).toBe("[Easy Rider on Frank's Mac: Observe, files (Documents r), zsh]");
+    ).toBe("[Easy Rider on host.example.com: Full access, PowerShell 7]");
+  });
+
+  it("reads a companion from before the four-choice picker as Change things", () => {
+    // `rider.mode:advanced` is what an installed app still sends, and the ticks
+    // it carries are what it always meant.
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "PC",
+        caps: ["rider.mode:advanced", "rider.tool:screen", "rider.tool:act"],
+      }),
+    ).toBe("[Easy Rider on PC: Change things: screen, act]");
   });
 });
 
@@ -176,7 +233,7 @@ describe("describeRiderFileGrants", () => {
 
 describe("readRiderToolsFromCaps", () => {
   it("keeps only the tools the contract knows", () => {
-    expect(readRiderToolsFromCaps(["rider.tool:files", "rider.tool:camera", "rider.mode:advanced"])).toEqual(["files"]);
+    expect(readRiderToolsFromCaps(["rider.tool:files", "rider.tool:camera", "rider.mode:control"])).toEqual(["files"]);
     expect(readRiderToolsFromCaps(undefined)).toEqual([]);
   });
 });
@@ -205,7 +262,7 @@ describe("buildRiderNodeContext", () => {
     ];
     setRiderPromptNodeSource({ listConnected: () => nodes });
     const first = buildRiderNodeContext();
-    expect(first).toBe("[Easy Rider on Adam's Mac: Observe]\n[Easy Rider on Zoe's PC: Full access]");
+    expect(first).toBe("[Easy Rider on Adam's Mac: Observe only]\n[Easy Rider on Zoe's PC: Full access]");
 
     setRiderPromptNodeSource({ listConnected: () => nodes.toReversed() });
     expect(buildRiderNodeContext()).toBe(first);
@@ -246,13 +303,13 @@ describe("the standing line's lifecycle over a real registry", () => {
     expect(buildRiderNodeContext()).toBe("");
 
     // The mode a computer comes back in is the mode the line must show: a
-    // reconnect that dropped to Observe and still read "Full access" is the
+    // reconnect that dropped to Observe only and still read "Full access" is the
     // same lie as the disconnect that left the line standing.
     registry.register(
       nodeClient({ connId: "conn-2", deviceId: "host.example.com", caps: ["rider.mode:observe", "rider.shell:pwsh"] }),
       {},
     );
-    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Observe, pwsh]");
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Observe only, pwsh]");
   });
 
   it("keeps the line when a superseded connection closes late", () => {
@@ -271,6 +328,6 @@ describe("the standing line's lifecycle over a real registry", () => {
 
     expect(registry.unregister("conn-old")).toBeNull();
 
-    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Control]");
+    expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Change things]");
   });
 });

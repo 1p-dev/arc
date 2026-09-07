@@ -2,9 +2,11 @@ import {
   readRiderFileGrantsFromCaps,
   readRiderModeFromCaps,
   readRiderToolsFromCaps,
+  RIDER_FULL_ACCESS,
   riderFileGrantList,
   riderModeLabel,
   type RiderFileGrant,
+  type RiderMode,
   type RiderTool,
 } from "./rider-mode.js";
 
@@ -27,9 +29,9 @@ import {
  * frame is closed to extra fields (see `rider-mode.ts`). The shell name, when
  * a companion reports one, arrives the same way as `rider.shell:<name>`; a
  * companion that reports none simply renders without it. So do the ticked tools
- * of an Advanced access connection (`rider.tool:<tool>`) and the folders it has
- * been granted (`rider.files:<r|rw>:<name>`), which is what lets the line read
- * `Advanced access: screen, act, files (Documents rw, Projects r)` without a
+ * (`rider.tool:<tool>`) and the folders the connection has been granted
+ * (`rider.files:<r|rw>:<name>`), which is what lets the line read
+ * `Change things: screen, act, files (Documents rw, Projects r)` without a
  * round trip to the computer.
  */
 
@@ -105,21 +107,37 @@ export function describeRiderFileGrants(grants: readonly RiderFileGrant[]): stri
 }
 
 /**
- * `Advanced access: screen, act, files (Documents rw, Projects r)`.
+ * Does this mode's picker entry show options underneath it?
+ *
+ * Off admits nothing and Full access admits everything, so neither has ticks to
+ * read: the name is the whole answer. Observe only and Change things both show
+ * their options, and what a connection may do is which of them are ticked
+ * (`planning/easy-rider/PLAN.md` section 6, operator ruling 2026-09-07).
+ */
+function modeShowsTicks(mode: RiderMode): boolean {
+  return mode !== "off" && mode !== RIDER_FULL_ACCESS;
+}
+
+/**
+ * `Change things: screen, act, files (Documents rw, Projects r)`.
  *
  * The grants ride on the `files` entry rather than as a clause of their own,
- * because in Advanced access they are what "files" means. They are shown only
- * when the tool is ticked: the person's grants are kept while Run commands is
- * on and the Files section is hidden, and listing folders a shell is not bound
- * by would read as a limit that is not there.
+ * because the Files tick is what they are the detail of. They are shown only
+ * when it is ticked: the person's grants are kept while Run commands is on and
+ * the Files section is hidden, and listing folders a shell is not bound by
+ * would read as a limit that is not there.
  *
  * A companion that reports no ticks at all renders the bare label. Nothing
  * ticked and nothing said are different answers, and only the computer's own
  * refusal can tell them apart.
  */
-export function describeAdvancedAccess(tools: readonly RiderTool[], grants: readonly RiderFileGrant[]): string {
-  const label = riderModeLabel("advanced");
-  if (tools.length === 0) {
+export function describeRiderAccess(
+  mode: RiderMode,
+  tools: readonly RiderTool[],
+  grants: readonly RiderFileGrant[],
+): string {
+  const label = riderModeLabel(mode);
+  if (!modeShowsTicks(mode) || tools.length === 0) {
     return label;
   }
   const rendered = tools.map((tool) => (tool === "files" ? describeRiderFileGrants(grants) || "files" : tool));
@@ -144,14 +162,14 @@ export function riderComputerNameForNodeId(nodeId: string): string {
 }
 
 /**
- * `[Easy Rider on <computer>: <Mode>, <files>, <shell>]`, or "" when the node
- * reports no mode.
+ * `[Easy Rider on <computer>: <access>, <shell>]`, or "" when the node reports
+ * no mode.
  *
- * In Advanced access the granted folders belong inside the mode label, since
- * they say what the ticked Files tool covers. In a preset mode they are a
- * clause of their own after it: Observe's fixed read operations are the
- * read-only special case of the same grants, and a computer that advertises
- * none simply renders without the clause.
+ * The granted folders belong inside the access clause rather than after it,
+ * since they are what the ticked Files tool covers. Off and Full access carry
+ * none: Off reaches nothing, and in Full access every file the account can
+ * reach is open, so naming the folders somebody once granted would read as a
+ * limit that is not there.
  */
 export function buildRiderNodeFragment(node: RiderPromptNode): string {
   const mode = readRiderModeFromCaps(node.caps);
@@ -159,11 +177,9 @@ export function buildRiderNodeFragment(node: RiderPromptNode): string {
     return "";
   }
   const computer = riderComputerName(node);
-  const grants = readRiderFileGrantsFromCaps(node.caps);
-  const clauses =
-    mode === "advanced"
-      ? [describeAdvancedAccess(readRiderToolsFromCaps(node.caps), grants)]
-      : [riderModeLabel(mode), describeRiderFileGrants(grants)];
+  const clauses = [
+    describeRiderAccess(mode, readRiderToolsFromCaps(node.caps), readRiderFileGrantsFromCaps(node.caps)),
+  ];
   const shell = readRiderShellFromCaps(node.caps);
   if (shell) {
     clauses.push(shell);
