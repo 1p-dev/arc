@@ -152,6 +152,38 @@ export function appendInjectedUserMessageToTranscript(params: {
   system?: Record<string, unknown>;
   now?: number;
   /**
+   * The session this transcript belongs to, named on the live push only.
+   *
+   * SEPARATE from `sessionKey` above, which opts the entry into external-user
+   * turn stamping and therefore disqualifies the bounded tail path. This one
+   * carries no such meaning: it is the answer to the question every listener of
+   * `emitSessionTranscriptUpdate` asks first, and can only be given by a caller
+   * that already knows it.
+   *
+   * WHY IT MATTERS. The two gateway listeners (`gateway/server.impl.ts:1482`
+   * and `:1499`) both begin
+   * `update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile)`,
+   * and that fallback loads the COMBINED session store and then walks every key
+   * in it, building candidate transcript paths and `realpathSync`-ing each, to
+   * work out which session owns this file. It is O(session index) x one
+   * filesystem syscall: measured on this box at 5788 sessions, 852-1252 ms per
+   * call, against 7-9 ms for the whole rest of a system-entry append -- and
+   * flat in the transcript's size, which is why 0.3.198's worst blocks were
+   * notices on brand-new EMPTY sessions (shakedown-198, N3: six `setProject`
+   * calls at 1404-6009 ms, every one of them a `system-entry:tail` hold of the
+   * same size).
+   *
+   * Every writer that holds a session key already passes one
+   * (`agents/session-tool-result-guard.ts`, `run/attempt.thread-helpers.ts`),
+   * which is why the per-turn path never showed this and the system-entry path
+   * did.
+   *
+   * Give the CANONICAL key (`loadSessionEntry(...).canonicalKey`), which is
+   * what the resolver returns; a raw key can differ from it (a legacy
+   * mixed-case `agent:main:MAIN` resolves to `agent:main:main`).
+   */
+  broadcastSessionKey?: string;
+  /**
    * Allow the bounded tail writer (`sessions/transcript-tail-append.ts`) to
    * place this entry without opening a SessionManager over the whole file.
    *
@@ -203,6 +235,7 @@ export function appendInjectedUserMessageToTranscript(params: {
         }
         emitSessionTranscriptUpdate({
           sessionFile: params.transcriptPath,
+          ...(params.broadcastSessionKey ? { sessionKey: params.broadcastSessionKey } : {}),
           message: messageBody,
           messageId: appended.entryId,
           ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
@@ -227,6 +260,12 @@ export function appendInjectedUserMessageToTranscript(params: {
     const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,
+      // Deliberately NOT `params.sessionKey`: that one is the caller's raw key
+      // for turn stamping and need not be canonical, and the live push's key
+      // decides which subscribers see the entry. Only a key given for this
+      // purpose is used, so the whole-file path keeps today's resolution
+      // wherever one is not.
+      ...(params.broadcastSessionKey ? { sessionKey: params.broadcastSessionKey } : {}),
       message: stampedMessageBody,
       messageId,
       ...(messageSeq === undefined ? {} : { messageSeq }),

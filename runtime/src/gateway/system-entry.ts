@@ -118,6 +118,22 @@ export type AppendSystemEntryParams = {
 
 export type AppendSystemEntryToTranscriptParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
   transcriptPath: string;
+  /**
+   * The session this transcript belongs to, when the caller already knows it.
+   *
+   * Passed straight to the live push. Without it every listener of
+   * `emitSessionTranscriptUpdate` has to work the session out from the file
+   * path, and that fallback walks the whole session index doing filesystem
+   * syscalls -- 852-1252 ms at the tenant's 5788 sessions against 7-9 ms for
+   * everything else this function does, and flat in the transcript's size,
+   * which is what made 0.3.198's worst blocks notices on brand-new EMPTY
+   * sessions. See `broadcastSessionKey` in `chat-transcript-inject.ts`.
+   *
+   * Must be the CANONICAL key -- `loadSessionEntry(...).canonicalKey`, which is
+   * what the resolver would have returned. Omitted, the resolution is exactly
+   * what it was.
+   */
+  sessionKey?: string;
 };
 
 export type AppendSystemEntryToSessionManagerParams = Omit<AppendSystemEntryParams, "sessionKey"> & {
@@ -222,8 +238,12 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
     message: formatSystemEntryText(params.text),
     provenance: SYSTEM_ENTRY_PROVENANCE,
     system: meta,
+    // Named on the live push, never as `sessionKey` -- that one would opt this
+    // entry into turn stamping and send it down the whole-file path.
+    ...(params.sessionKey ? { broadcastSessionKey: params.sessionKey } : {}),
     // A system entry needs nothing from the middle of the transcript: no turn
-    // stamp, no session key, only the leaf to hang from. That makes it the one
+    // stamp, no stamping session key, only the leaf to hang from (naming the
+    // session for the live push above needs none of it). That makes it the one
     // writer that can take the bounded tail path, and the one that was paying
     // a whole-file parse on a monitor tick (0.3.194: 9016 ms cold, 1696 ms warm).
     tailAppend: true,
@@ -262,7 +282,7 @@ export function appendSystemEntryToTranscript(params: AppendSystemEntryToTranscr
  * disk yet -- a stray system event should not fabricate an empty conversation.
  */
 export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystemEntryResult {
-  const { storePath, entry } = loadSessionEntry(params.sessionKey);
+  const { storePath, entry, canonicalKey } = loadSessionEntry(params.sessionKey);
   const sessionId = entry?.sessionId;
   if (!sessionId) {
     return { ok: false, error: "session id not resolved" };
@@ -285,6 +305,10 @@ export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystem
 
   return appendSystemEntryToTranscript({
     transcriptPath,
+    // The point query above already resolved it, so naming the session on the
+    // live push costs nothing here and saves every listener a walk of the whole
+    // session index.
+    ...(canonicalKey ? { sessionKey: canonicalKey } : {}),
     type: params.type,
     text: params.text,
     ...(params.severity ? { severity: params.severity } : {}),
@@ -432,7 +456,7 @@ export function appendSystemEntryInSessionLane(
       if (!options?.beforeTranscriptWrite) {
         return appendSystemEntryWarm(params);
       }
-      const { storePath, entry } = loadSessionEntry(params.sessionKey);
+      const { storePath, entry, canonicalKey } = loadSessionEntry(params.sessionKey);
       const sessionId = entry?.sessionId;
       if (!sessionId) {
         return { ok: false, error: "session id not resolved" };
@@ -453,6 +477,7 @@ export function appendSystemEntryInSessionLane(
         await prepareTranscriptForSystemEntryAppend(transcriptPath);
         return appendSystemEntryToTranscript({
           transcriptPath,
+          ...(canonicalKey ? { sessionKey: canonicalKey } : {}),
           type: params.type,
           text: params.text,
           ...(params.severity ? { severity: params.severity } : {}),
@@ -532,6 +557,10 @@ export function appendModelFitRefusalSystemEntry(params: {
       const why = `${text} ${REFUSAL_STAYS_SENTENCE}`;
       return appendSystemEntryToTranscript({
         transcriptPath,
+        // Only when this call did the point query itself. A caller that passed
+        // its own `sessionEntry` gave no canonical key with it, and a raw key
+        // is not one; that path keeps the resolver it has always used.
+        ...(loaded?.canonicalKey ? { sessionKey: loaded.canonicalKey } : {}),
         type: "model-refused",
         text,
         severity: "warn",
