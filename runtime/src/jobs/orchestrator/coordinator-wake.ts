@@ -36,12 +36,12 @@
 import { randomUUID } from "node:crypto";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
-import type { Task } from "../../orchestration/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { getWorkerRunBySession } from "../store/worker-ledger.js";
+import { taskAttemptKey } from "./task-attempt-terminal.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
 
@@ -63,17 +63,6 @@ const DELIVERED: Map<string, number> = resolveGlobalSingleton(
   Symbol.for("easy.jobs.coordinator-wake.delivered"),
   () => new Map<string, number>(),
 );
-
-/**
- * Which attempt a task event belongs to. `recoveryAttempts` alone is not
- * enough: `task_retry` puts a task back on the board without bumping it, so a
- * coordinator-driven second run would share the first run's number. The claim
- * timestamp moves on every `task_claim`, which is exactly what a new attempt
- * is, and the pair covers the orchestrator's own resets too.
- */
-function attemptOf(task: Pick<Task, "recoveryAttempts" | "claimedAt">): string {
-  return `${task.recoveryAttempts ?? 0}@${task.claimedAt ?? "unclaimed"}`;
-}
 
 /**
  * Take the right to deliver this event, or refuse because it is already told.
@@ -164,7 +153,7 @@ async function findWakeTargetForTask(
   const worker = workerSessionKey?.trim();
   const coordinatorSessionKey =
     run?.coordinatorSessionKey || (worker ? getWorkerRunBySession(worker)?.coordinatorSessionKey : undefined);
-  return coordinatorSessionKey ? { coordinatorSessionKey, attempt: attemptOf(task) } : null;
+  return coordinatorSessionKey ? { coordinatorSessionKey, attempt: taskAttemptKey(task) } : null;
 }
 
 function buildEventMessage(input: {

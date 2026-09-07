@@ -16,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { __testing as abortRecordTesting } from "../../agents/session-abort-record.js";
+import { createTaskCompleteTool } from "../../agents/tools/jobs/task-complete.js";
+import { createTaskFailTool } from "../../agents/tools/jobs/task-fail.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -23,6 +25,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { __testing as wakeTesting } from "../../jobs/orchestrator/coordinator-wake.js";
 import { classifyStuckClaim } from "../../jobs/orchestrator/orchestrator.js";
+import { clearReleasedAttempts } from "../../jobs/orchestrator/task-attempt-terminal.js";
 import {
   OPERATOR_STOP_RESULT,
   releaseClaimsForTerminalWorker,
@@ -75,6 +78,7 @@ beforeEach(() => {
   // one task id, so a record left by an earlier case would answer for the next.
   abortRecordTesting.reset();
   wakeTesting.resetDeliveries();
+  clearReleasedAttempts();
 });
 
 afterEach(() => {
@@ -621,5 +625,118 @@ describe("A3 an operator stop is not a worker fault", () => {
 
     const task = getDb().prepare(`SELECT result FROM tasks WHERE id = ?`).get(TASK) as { result: string | null };
     expect(task.result ?? "").toContain("Worker ended without reporting");
+  });
+
+  /**
+   * Finding 4 of the 0.3.206 integration probe, live on mai. At 21:24:49Z the
+   * release wrote `Worker stopped by the operator.`; at 21:24:56Z the same
+   * worker's turn -- which survived the exec SIGTERM by seven seconds -- called
+   * a task tool and the durable row became "`sleep 90` was aborted by SIGTERM
+   * before completion". The coordinator's notice was fine (the wake dedupe
+   * caught the repeat); the board was not, and it read as a worker fault for an
+   * ending nobody's code caused.
+   */
+  describe("a late report from the stopped attempt", () => {
+    async function releaseByOperatorStop(): Promise<void> {
+      arrangeWithCoordinator();
+      operatorStops("user_stop");
+      await endWorker({
+        targetSessionKey: WORKER_SESSION,
+        runId: "run-502",
+        outcome: "error",
+        error: "subagent-complete",
+      });
+      const task = getDb().prepare(`SELECT result FROM tasks WHERE id = ?`).get(TASK) as { result: string | null };
+      expect(task.result).toBe(OPERATOR_STOP_RESULT);
+    }
+
+    function taskResult(): { status: string; result: string | null } {
+      return getDb().prepare(`SELECT status, result FROM tasks WHERE id = ?`).get(TASK) as {
+        status: string;
+        result: string | null;
+      };
+    }
+
+    function answerOf(response: { content: Array<{ text?: string }> }): Record<string, unknown> {
+      return JSON.parse(response.content[0]?.text ?? "{}") as Record<string, unknown>;
+    }
+
+    it("refuses a late task_fail, names the stop, and keeps the released result", async () => {
+      await releaseByOperatorStop();
+      const deliver = deliverSpy();
+
+      const answer = answerOf(
+        (await createTaskFailTool("worker", WORKER_SESSION, deliver.fn).execute("late-fail", {
+          taskId: TASK,
+          jobId: JOB,
+          reason: "`sleep 90` was aborted by SIGTERM before completion.",
+        })) as { content: Array<{ text?: string }> },
+      );
+
+      expect(answer.error).toBe("operator_stop");
+      expect(String(answer.message)).toContain("the operator stopped its worker");
+      expect(taskResult()).toEqual({ status: "failed", result: OPERATOR_STOP_RESULT });
+      // The release already told the coordinator. A second notice for the same
+      // ending is what made one read a repeat as a loop signal.
+      expect(deliver.fn).not.toHaveBeenCalled();
+    });
+
+    it("refuses a late task_complete for the same reason, not as a status error", async () => {
+      await releaseByOperatorStop();
+      const deliver = deliverSpy();
+
+      const answer = answerOf(
+        (await createTaskCompleteTool(WORKER_SESSION, deliver.fn).execute("late-complete", {
+          taskId: TASK,
+          jobId: JOB,
+          result: "Finished after the stop.",
+        })) as { content: Array<{ text?: string }> },
+      );
+
+      // "invalid_status" is true and useless: it says nothing about who ended
+      // the run or why the work is not the worker's to answer for.
+      expect(answer.error).toBe("operator_stop");
+      expect(taskResult()).toEqual({ status: "failed", result: OPERATOR_STOP_RESULT });
+      expect(deliver.fn).not.toHaveBeenCalled();
+    });
+
+    it("still takes a late report after a release that was NOT an operator stop", async () => {
+      // The control. A worker that died on its own and then manages to report
+      // is telling the board something it did not have; only a stop closes the
+      // attempt to its own worker.
+      arrangeWithCoordinator();
+      await endWorker({
+        targetSessionKey: WORKER_SESSION,
+        runId: "run-502",
+        outcome: "error",
+        error: TERMINAL_ERROR,
+      });
+      expect(taskResult().result ?? "").toContain("Worker ended without reporting");
+
+      await createTaskFailTool("worker", WORKER_SESSION, deliverSpy().fn).execute("late-fail-2", {
+        taskId: TASK,
+        jobId: JOB,
+        reason: "the real reason, reported late",
+      });
+
+      expect(taskResult().result).toBe("the real reason, reported late");
+    });
+
+    it("takes a report from the NEXT attempt at the same task", async () => {
+      // The key is the attempt, not the session or the task: once the
+      // coordinator hands the work out again, the new claim reports normally.
+      await releaseByOperatorStop();
+      getDb()
+        .prepare(`UPDATE tasks SET status = 'claimed', claimedAt = ?, result = NULL WHERE id = ?`)
+        .run(new Date(Date.now() + 60_000).toISOString(), TASK);
+
+      await createTaskFailTool("worker", WORKER_SESSION, deliverSpy().fn).execute("next-attempt-fail", {
+        taskId: TASK,
+        jobId: JOB,
+        reason: "the second attempt genuinely failed",
+      });
+
+      expect(taskResult().result).toBe("the second attempt genuinely failed");
+    });
   });
 });

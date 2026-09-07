@@ -35,6 +35,7 @@ import { findClaimedTasksForSession, recordTaskSession } from "../store/task-ses
 import { updateTaskFields } from "../store/tasks.js";
 import { getWorkerRunBySession, workerStatusFromHookOutcome } from "../store/worker-ledger.js";
 import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
+import { markAttemptTerminallyReleased } from "./task-attempt-terminal.js";
 
 const log = getTaggedLogger("worker-terminal-release");
 
@@ -128,6 +129,13 @@ export async function releaseClaimsForTerminalWorker(params: {
       agentId: task.assignedTo ?? "worker",
       message: reason.slice(0, 200),
     });
+    if (operatorStop) {
+      // The stopped turn can outlive the exec that carried it -- seven seconds,
+      // in the 0.3.206 probe -- and its `task_fail` would otherwise overwrite
+      // this row with a SIGTERM the operator caused. The attempt is closed;
+      // the task tools refuse a report belonging to it.
+      markAttemptTerminallyReleased(task, reason);
+    }
     released.push({ jobId: task.jobId, taskId: task.id, title: task.title, reason });
     log.warn(
       { evt: "task-released-on-worker-terminal", job: task.jobId, task: task.id, session: sessionKey },

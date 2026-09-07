@@ -4,6 +4,7 @@ import {
   type SessionInputDeliverFn,
   wakeCoordinatorForTaskEvent,
 } from "../../../jobs/orchestrator/coordinator-wake.js";
+import { readReleasedAttemptResult } from "../../../jobs/orchestrator/task-attempt-terminal.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
@@ -71,6 +72,35 @@ export function createTaskFailTool(
           auth.reason ?? "cross-lane mutation",
         );
         return refusedContent(auth);
+      }
+
+      // An operator stop already wrote this attempt's terminal result. The
+      // stopped turn can survive the exec SIGTERM by seconds and report after
+      // it (0.3.206 probe, finding 4: the board went from "Worker stopped by
+      // the operator." to a SIGTERM abort, reading as a worker fault for an
+      // ending nobody's code caused). The release stands, and no second
+      // coordinator notice is sent, because this returns before the wake.
+      const releasedResult = readReleasedAttemptResult(task);
+      if (releasedResult) {
+        log.warn(
+          { evt: "task-fail-after-operator-stop", job: jobId, task: taskId, session: ctxSessionKey },
+          "late task_fail after an operator stop; the released result stands",
+        );
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "operator_stop",
+                message:
+                  `This task was released when the operator stopped its worker, and that result stands: "${releasedResult}" ` +
+                  "Your run was ended by that stop, so this report is about the stop and not about the work. " +
+                  "Do not report it again and do not treat it as a failure to recover from; the operator picks the work up when they choose.",
+                result: releasedResult,
+              }),
+            },
+          ],
+        };
       }
 
       if (workerCancellationRequested(ctxSessionKey)) {
