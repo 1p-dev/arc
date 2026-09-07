@@ -25,11 +25,11 @@ The built-in list is `ACPX_BUILTIN_HARNESSES` in `runtime/extensions/acpx/src/ru
 | Harness | Authentication mode | What it means in practice |
 |---|---|---|
 | Claude Code | `canonical-oauth` | The connected provider account's login is projected into the harness's own credential file |
-| Codex | `canonical-oauth` | The same, from the `openai-codex` account, into a per-session `CODEX_HOME` |
+| Codex | `canonical-oauth` | The same, from the `openai-codex:default` account, into `~/.codex/auth.json` |
 | Gemini CLI | `vault-binding` | An approved vault binding for the `google` API key, injected into the harness process only |
-| Kimi Code CLI | `isolated-home` | The harness's own native login, kept in its isolated home |
-| OpenCode | `isolated-home` | The same, for whichever provider the user gives it |
-| Pi | `isolated-home` | The same, and it has no managed setup entry |
+| Kimi Code CLI | `native-login` | The gateway writes a proxy config into `~/.kimi-code/config.toml`; otherwise the harness's own native login |
+| OpenCode | `native-login` | The harness's own native login, for whichever provider the user gives it |
+| Pi | `native-login` | The same, and it has no managed setup entry |
 
 Five of these have a managed setup profile in `runtime/src/agents/tools/acpx-setup.ts`, which names the npm package to install and the account to connect. A credential is never copied between harnesses, and for an isolated-home login `oc_acp_test` is the only authoritative check of its state.
 
@@ -57,9 +57,9 @@ Two steps stay with the person: connecting the account on Admin > Providers (`/a
 
 ## Permissions, isolation and models
 
-The harness process is not sandboxed by a container; the operating-system identity is the sandbox. `acpRuntimePrincipalId(harness, cwd)` in `runtime/src/runtime-principals/identity.ts` derives one principal per harness and working directory, so a login or vault grant made for one workspace is unreachable from another, and `acpRuntimeCredentialScope(sessionKey)` keeps concurrent sessions of one harness in separate credential homes. Codex defaults to its no-inner-sandbox adapter mode on Linux, because its own sandbox cannot acquire namespaces inside that boundary.
+The harness process is not sandboxed: it runs as the gateway user (the node user on a tenant) in the working directory it was asked to work in, and reads that user's own on-disk logins (`~/.claude`, `~/.codex`, durable through the state-dir links). Every ACP entry point projects the canonical account into that login before a spawn (`provisionCliFromCanonical`), so the bounded diagnostic and a real session see the same credential. Codex defaults to its no-inner-sandbox adapter mode on Linux, because bubblewrap cannot acquire namespaces inside a tenant container. The per-harness, per-directory Linux principals and per-session Codex homes were removed under the single-user model (operator ruling 2026-09-07).
 
-Inside that boundary the harness is allowed to work. The acpx permission mode defaults to `approve-all`, mapped to acpx's own flags by `buildPermissionArgs`, with `approve-reads` and `deny-all` as the alternatives and a separate `nonInteractivePermissions` policy of `deny` or `fail`. A denial in a work session points at an explicitly configured `permissionMode`, not at authentication. An ACP process that calls back into the runtime gets a loopback-only capability limited to seven methods and five minutes, and only where identity separation is in force.
+The harness is allowed to work. The acpx permission mode defaults to `approve-all`, mapped to acpx's own flags by `buildPermissionArgs`, with `approve-reads` and `deny-all` as the alternatives and a separate `nonInteractivePermissions` policy of `deny` or `fail`. A denial in a work session points at an explicitly configured `permissionMode`, not at authentication. An ACP process that calls back into the runtime gets a loopback-only capability limited to seven methods and five minutes, bound to the gateway's own uid.
 
 A harness runs on its own provider's models and bypasses Easy's dispatch for its own turns, so the model is resolved beforehand and injected as an acpx config option. `resolveHarnessModel` in `runtime/src/agents/harness-model.ts` takes an operator routing rule on the scope `harness:<name>` first (set on Admin > Agent Models: Advanced Routing, `/admin/models/routing`), then, for subscription-billed harnesses only, the catalogue's recommended coding model for that harness's own provider. A per-token harness gets no silent default. `harnessModelIdFor` maps the result into the CLI's own namespace, and a rejected id falls back to the harness default rather than killing the turn. `taskType` is deliberately not honoured for `runtime="acp"`.
 

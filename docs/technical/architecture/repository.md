@@ -107,7 +107,6 @@ In this table and the two after it, the third column is a path inside the direct
 | `process/` | Child processes: execution, queueing, lanes, process trees and restart recovery. | `exec.ts` |
 | `projects/` | Projects: the store, presence, entity links, memory and resource access, and the project skills store. | `store.ts` |
 | `routing/` | Account lookup and bindings for routing a conversation to an account. | `bindings.ts` |
-| `runtime-principals/` | Identity and provisioning for the operating-system principals agents run as. | `identity.ts` |
 | `search/` | Context search: providers, scope, ranking and formatting. | `context-search.ts` |
 | `secrets/` | Secret configuration and resolution: the credential matrix, execution policy and audit. | `configure.ts` |
 | `security/` | Security auditing, including per-channel audit routing. | `audit-channel.ts` |
