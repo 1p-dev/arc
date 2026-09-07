@@ -95,7 +95,9 @@ describe("resolveExecElevation -- the flip", () => {
     expect(refusal).not.toContain("does not resolve elevation -- a scheduled run");
     expect(refusal).toContain("A scheduled run and a spawned subagent do resolve elevation");
     expect(refusal).toContain('elevated: "off"');
-    expect(refusal).toContain("the owner could not be identified");
+    expect(refusal).toContain("the job names no owner");
+    // The tenant's actual shape: a dashboard-created task with no wildcard.
+    expect(refusal).toContain("tools.elevated.allowFrom.webchat carries no wildcard");
     expect(refusal).toContain("the parent run carried none");
   });
 

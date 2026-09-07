@@ -29,19 +29,24 @@ const runCronIsolatedAgentTurn = await loadRunCronIsolatedAgentTurn();
 
 const OWNER_SESSION_KEY = "agent:main:telegram:acct-1:direct:12345";
 
-function makeConfig() {
+function makeConfig(allowFrom?: Record<string, string[]>) {
   return {
     agents: {
       list: [{ id: "main", default: true }],
       defaults: { elevatedDefault: "full" as const },
     },
-    tools: { elevated: { enabled: true, allowFrom: { telegram: ["12345"] } } },
+    tools: { elevated: { enabled: true, allowFrom: allowFrom ?? { telegram: ["12345"] } } },
   };
 }
 
-function makeParams(overrides?: { sessionKey?: string; elevated?: string }) {
+function makeParams(overrides?: {
+  sessionKey?: string;
+  elevated?: string;
+  allowFrom?: Record<string, string[]>;
+  createdBy?: { provider: string; senderId: string; accountId?: string };
+}) {
   return {
-    cfg: makeConfig(),
+    cfg: makeConfig(overrides?.allowFrom),
     deps: {} as never,
     job: {
       id: "elevation-job",
@@ -49,6 +54,7 @@ function makeParams(overrides?: { sessionKey?: string; elevated?: string }) {
       schedule: { kind: "every", everyMs: 60_000 },
       sessionTarget: "isolated",
       sessionKey: overrides?.sessionKey ?? OWNER_SESSION_KEY,
+      ...(overrides?.createdBy ? { createdBy: overrides.createdBy } : {}),
       payload: {
         kind: "agentTurn",
         message: "run the backup",
@@ -60,6 +66,15 @@ function makeParams(overrides?: { sessionKey?: string; elevated?: string }) {
     message: "run the backup",
     sessionKey: "cron:elevation-job",
   };
+}
+
+function lastBashElevated() {
+  return runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0]?.bashElevated;
+}
+
+function nextCase() {
+  runEmbeddedPiAgentMock.mockClear();
+  logInfoMock.mockClear();
 }
 
 function lastElevationLog(): string {
@@ -95,27 +110,69 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
     // `full` is the agent default, not something the job asked for: the owner's
     // allowFrom entry opens the gate, the agent's own default sets the level.
-    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.bashElevated).toEqual({
+    expect(lastBashElevated()).toEqual({
       enabled: true,
       allowed: true,
       defaultLevel: "full",
     });
-    expect(lastElevationLog()).toContain("elevation full (owner telegram)");
+    expect(lastElevationLog()).toContain("elevation full (owner telegram, sessionKey)");
   });
 
   it("resolves nothing when the job opts out, and nothing when the owner cannot be read", async () => {
     // The opt-out. Same config, same owner, one payload field.
     await runCronIsolatedAgentTurn(makeParams({ elevated: "off" }));
-    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.bashElevated).toBeUndefined();
+    expect(lastBashElevated()).toBeUndefined();
     expect(lastElevationLog()).toContain('elevation unresolved (job elevated="off")');
 
-    // A job bound to a main session names no person, so there is nobody to ask
-    // the allow-list about. This is every scheduled run's behaviour before the
-    // change, and it stays the behaviour whenever the owner is not identifiable.
-    runEmbeddedPiAgentMock.mockClear();
-    logInfoMock.mockClear();
-    await runCronIsolatedAgentTurn(makeParams({ sessionKey: "agent:main:main" }));
-    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]?.bashElevated).toBeUndefined();
+    // A subagent key names no person and no channel at all, so there is nobody
+    // to ask the allow-list about. This is every scheduled run's behaviour
+    // before the change, and it stays the behaviour whenever the owner is not
+    // identifiable.
+    nextCase();
+    await runCronIsolatedAgentTurn(makeParams({ sessionKey: "agent:main:subagent:worker-1" }));
+    expect(lastBashElevated()).toBeUndefined();
     expect(lastElevationLog()).toContain("elevation unresolved (no owner identity on the job)");
+
+    // A dashboard job names the webchat channel but no sender. Without a
+    // wildcard the allow-list has nobody to match, so it stays unresolved
+    // rather than reading as a refusal of somebody.
+    nextCase();
+    await runCronIsolatedAgentTurn(
+      makeParams({
+        sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
+        allowFrom: { webchat: ["client:abc"] },
+      }),
+    );
+    expect(lastBashElevated()).toBeUndefined();
+    expect(lastElevationLog()).toContain("elevation unresolved (dashboard job: no sender and no webchat wildcard)");
+  });
+
+  it("resolves a dashboard job through the webchat wildcard, and through createdBy when there is no wildcard", async () => {
+    // The tenant's shape: instances are provisioned with
+    // tools.elevated {enabled: true, allowFrom: {webchat: ["*"]}}, and a job
+    // created in the web UI carries a dashboard session key. The wildcard is an
+    // explicit "anyone on this channel", which is the one entry a sender-less
+    // identity can answer.
+    await runCronIsolatedAgentTurn(
+      makeParams({
+        sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
+        allowFrom: { webchat: ["*"] },
+      }),
+    );
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(lastElevationLog()).toContain("elevation full (owner webchat, dashboard)");
+
+    // A hardened instance that named its dashboard client instead of writing a
+    // wildcard. The sender only exists because the creating turn stamped it.
+    nextCase();
+    await runCronIsolatedAgentTurn(
+      makeParams({
+        sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
+        allowFrom: { webchat: ["client:abc"] },
+        createdBy: { provider: "webchat", senderId: "client:abc" },
+      }),
+    );
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(lastElevationLog()).toContain("elevation full (owner webchat, createdBy)");
   });
 });
