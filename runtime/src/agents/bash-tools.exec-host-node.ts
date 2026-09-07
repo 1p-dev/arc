@@ -370,10 +370,13 @@ export async function executeNodeHostCommand(
       }
 
       if (deniedReason) {
-        await execHostShared.sendExecApprovalFollowupResult(followupTarget, {
-          status: "denied",
-          reason: deniedReason,
-        });
+        // Same rule as the gateway host: nobody answering is not a decision.
+        await execHostShared.sendExecApprovalFollowupResult(
+          followupTarget,
+          baseDecision.timedOut
+            ? { status: "expired", reason: deniedReason, expiredAtMs: expiresAtMs }
+            : { status: "denied", reason: deniedReason },
+        );
         return;
       }
 

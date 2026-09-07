@@ -535,6 +535,78 @@ describe("exec approvals", () => {
     expect(input?.text).toContain("Do not run it again");
   });
 
+  /**
+   * Finding 2 of the 0.3.206 integration probe. The card an operator came back
+   * to read `Command not run` with its buttons gone -- byte-identical to a deny
+   * they had made themselves -- because the runtime stamped a timeout as
+   * `status: "denied"` and the follow-up entry rolled up over the request. A
+   * timeout is not a decision, and it now says so with the instant attached.
+   */
+  it("reports an unanswered approval as expired, with the instant the command was dropped", async () => {
+    mockPendingApprovalRegistration();
+
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "always",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+    });
+
+    const before = Date.now();
+    const result = await tool.execute("call-gw-expired", { command: "echo ok", workdir: process.cwd() });
+
+    expect(result.details.status).toBe("approval-pending");
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 3_000, interval: 20 }).toBe(1);
+    const input = (sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: unknown } | undefined)?.input as
+      | { text?: string; severity?: string; data?: Record<string, unknown> }
+      | undefined;
+
+    expect(input?.data?.event).toBe("expired");
+    // The card prints this, and after a reload it is the only instant it has:
+    // the follow-up entry rolls up over the request that carried expiresAtMs.
+    expect(typeof input?.data?.expiredAtMs).toBe("number");
+    expect(input?.data?.expiredAtMs as number).toBeGreaterThanOrEqual(before);
+    expect(input?.severity).toBe("warn");
+    expect(input?.text).toContain("The approval expired and the command was not run");
+    // The word an operator's own decision owns, and this is not one.
+    expect(input?.text).not.toContain("Do not run it without a new operator request");
+  });
+
+  it("keeps `denied` for a decision the operator actually took", async () => {
+    // The control: without it, the case above passes for a runtime that calls
+    // every refusal an expiry.
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+      if (method === "exec.approval.request") {
+        return { status: "accepted", id: "approval-id" };
+      }
+      if (method === "exec.approval.waitDecision") {
+        return { decision: "deny" };
+      }
+      return { ok: true };
+    });
+
+    const tool = createExecTool({
+      attended: true,
+      host: "gateway",
+      ask: "always",
+      approvalRunningNoticeMs: 0,
+      sessionKey: "agent:main:main",
+      elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+    });
+
+    await tool.execute("call-gw-denied", { command: "echo ok", workdir: process.cwd() });
+
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 3_000, interval: 20 }).toBe(1);
+    const input = (sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: unknown } | undefined)?.input as
+      | { data?: Record<string, unknown> }
+      | undefined;
+
+    expect(input?.data?.event).toBe("denied");
+    expect(input?.data?.expiredAtMs).toBeUndefined();
+  });
+
   it("delivers an approved exec follow-up only when an external route is explicit", async () => {
     await sendExecApprovalFollowup({
       approvalId: "approval-external",

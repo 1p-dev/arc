@@ -877,6 +877,11 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const decision = typeof system.data?.decision === "string" ? system.data.decision : "";
   const expiresAtMs =
     typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
+  // The follow-up entry rolls up over the request, so after a reload this is
+  // the ONLY instant the card has. The runtime sends it with the `expired`
+  // event for exactly that reason.
+  const eventExpiredAtMs =
+    typeof system.data?.expiredAtMs === "number" ? system.data.expiredAtMs : undefined;
   const [state, setState] = useState<
     "idle" | "running" | "approved" | "denied" | "expired" | "error"
   >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
@@ -920,12 +925,17 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     }
   };
 
-  const expiredAt = expiredAtMs ?? expiresAtMs;
+  const expiredAt = expiredAtMs ?? eventExpiredAtMs ?? expiresAtMs;
 
   const requested = event === "requested";
   const completed = event === "completed";
   const failed = event === "failed";
-  const denied = event === "denied" || state === "denied";
+  // An expiry is its own event now. Before 0.3.206 the runtime sent a timeout
+  // as `denied`, so the card an operator returned to said "Command not run"
+  // with no time and no buttons -- indistinguishable from a deny they had made
+  // themselves, and with nothing left to click to find out otherwise.
+  const expired = event === "expired" || state === "expired";
+  const denied = !expired && (event === "denied" || state === "denied");
   // The local state wins once it has moved off "idle": a requested card that
   // timed out is expired, and the attribute has to say so.
   const cardState = state === "idle" ? event || state : state;
@@ -933,20 +943,19 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ? "Command finished"
     : failed
       ? "Command failed"
-      : denied
-        ? "Command not run"
-        : state === "approved"
-          ? "Command approved"
-          : state === "expired"
-            ? "Approval expired"
+      : expired
+        ? "Approval expired"
+        : denied
+          ? "Command not run"
+          : state === "approved"
+            ? "Command approved"
             : "Command needs approval";
 
   return (
     <div
       className={cn(
         "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs",
-        (failed || denied || state === "expired" || state === "error") &&
-          "border-l-4 border-l-amber-400",
+        (failed || denied || expired || state === "error") && "border-l-4 border-l-amber-400",
         completed && "border-l-4 border-l-[hsl(var(--status-done))]",
       )}
       role="status"
@@ -970,7 +979,7 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               Expires in {formatApprovalCountdown(expiresAtMs - nowMs)}
             </p>
           ) : null}
-          {state === "expired" && expiredAt !== undefined ? (
+          {expired && expiredAt !== undefined ? (
             <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-expiry>
               {expiredApprovalMessage(expiredAt)}
             </p>
@@ -983,11 +992,11 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           {/* The buttons stay on an expired card, disabled. Removing them
               answers "where did the prompt go?"; disabling them answers "you
               were too late", which is the question the operator is asking. */}
-          {requested && (state === "idle" || state === "expired") ? (
+          {(requested || expired) && (state === "idle" || state === "expired") ? (
             <div className="mt-2 flex gap-1.5">
               <button
                 type="button"
-                disabled={state === "expired"}
+                disabled={expired}
                 onClick={() => void decide("allow-once")}
                 className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary"
               >
@@ -996,7 +1005,7 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               </button>
               <button
                 type="button"
-                disabled={state === "expired"}
+                disabled={expired}
                 onClick={() => void decide("deny")}
                 className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card"
               >
@@ -1045,6 +1054,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     : [];
   const expiresAtMs =
     typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
+  // The follow-up entry rolls up over the request, so after a reload this is
+  // the ONLY instant the card has. The runtime sends it with the `expired`
+  // event for exactly that reason.
+  const eventExpiredAtMs =
+    typeof system.data?.expiredAtMs === "number" ? system.data.expiredAtMs : undefined;
 
   // The runtime sends structured ids; entries written before it did carry only
   // a composed "<id> in <project>" label. Transcripts are durable, so the old

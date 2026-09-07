@@ -876,7 +876,9 @@ export async function processGatewayAllowlist(
         deniedReason = deniedReason ?? "allowlist-miss";
       }
 
-      return deniedReason ? ({ status: "denied", reason: deniedReason } as const) : ({ status: "approved" } as const);
+      return deniedReason
+        ? ({ status: "denied", reason: deniedReason, timedOut: baseDecision.timedOut } as const)
+        : ({ status: "approved" } as const);
     };
 
     if (params.waitForApproval) {
@@ -903,10 +905,15 @@ export async function processGatewayAllowlist(
         return;
       }
       if (outcome.status === "denied") {
-        await sendExecApprovalFollowupResult(followupTarget, {
-          status: "denied",
-          reason: outcome.reason,
-        });
+        // A timeout is its own event. It reads as "expired at HH:MM" on the
+        // card and keeps its buttons, disabled; only a decision the operator
+        // actually took reads as a deny.
+        await sendExecApprovalFollowupResult(
+          followupTarget,
+          outcome.timedOut
+            ? { status: "expired", reason: outcome.reason, expiredAtMs: expiresAtMs }
+            : { status: "denied", reason: outcome.reason },
+        );
         return;
       }
 

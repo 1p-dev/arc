@@ -20,6 +20,18 @@ export type ExecApprovalFollowupResult =
   | {
       status: "denied";
       reason: string;
+    }
+  | {
+      /**
+       * Nobody answered in time. A timeout is not a decision, and reporting it
+       * as one cost an operator the difference on 2026-09-07: the card read
+       * "Command not run" with its buttons gone, byte-identical to a deny they
+       * had made themselves.
+       */
+      status: "expired";
+      reason: string;
+      /** The instant the command was dropped, which the card prints. */
+      expiredAtMs: number;
     };
 
 type ExecApprovalFollowupParams = {
@@ -69,15 +81,21 @@ export function buildExecApprovalFollowupPrompt(params: {
             `Command: ${command}`,
             `Reason: ${readableReason(result.reason)}.`,
           ]
-        : [
-            "An approved command could not be completed. Do not retry it automatically.",
-            `Command: ${command}`,
-            result.timedOut
-              ? "Result: timed out."
-              : result.exitCode !== undefined
-                ? `Result: exited with code ${result.exitCode}.`
-                : `Reason: ${readableReason(result.reason)}.`,
-          ];
+        : result.status === "expired"
+          ? [
+              "The approval expired and the command was not run. Ask the operator whether to run it again.",
+              `Command: ${command}`,
+              `Reason: ${readableReason(result.reason)}.`,
+            ]
+          : [
+              "An approved command could not be completed. Do not retry it automatically.",
+              `Command: ${command}`,
+              result.timedOut
+                ? "Result: timed out."
+                : result.exitCode !== undefined
+                  ? `Result: exited with code ${result.exitCode}.`
+                  : `Reason: ${readableReason(result.reason)}.`,
+            ];
   if ("output" in result && result.output?.trim()) {
     lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
   }
@@ -100,6 +118,9 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
       : undefined;
 
   const result = params.result;
+  // The event IS the status, expiry included: the card reads this word to
+  // decide what happened, so an expired approval must not arrive wearing a
+  // decision nobody made.
   const event = result.status;
   // `data` is as durable as the text and is read by the UI card, so it carries
   // the rendering, never the raw command (#682).
@@ -126,6 +147,7 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
         ...("reason" in result ? { reason: result.reason } : {}),
         ...("exitCode" in result && result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
         ...("timedOut" in result && result.timedOut ? { timedOut: true } : {}),
+        ...("expiredAtMs" in result ? { expiredAtMs: result.expiredAtMs } : {}),
       },
     },
     delivery: {

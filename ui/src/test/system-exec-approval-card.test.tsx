@@ -144,6 +144,71 @@ describe("SystemNoticeCard exec approval", () => {
     ).not.toBeInTheDocument();
   });
 
+  /**
+   * Finding 2 of the 0.3.206 integration probe on mai. The runtime's follow-up
+   * entry rolls up over the request (`rollupKey: exec-approval:<id>`), so this
+   * is the card an operator returns to. It arrived carrying `event: "denied"`
+   * and rendered "Command not run" with no time and no buttons, which is what a
+   * deny they had made themselves looks like.
+   */
+  it("renders the runtime's expired follow-up as an expiry, not a deny", () => {
+    const expiredAtMs = Date.now() - 4 * 60 * 1000;
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "expired",
+            approvalId: "hidden-approval-id",
+            command: "echo probe-int1-a4b-watch [#2591ccf1]",
+            reason: "approval-timeout",
+            expiredAtMs,
+          },
+        }}
+        text="Model-only expiry detail"
+      />,
+    );
+
+    expect(screen.getByText("Approval expired")).toBeInTheDocument();
+    expect(screen.queryByText("Command not run")).not.toBeInTheDocument();
+    // The reload case: the request entry is gone, so the follow-up's own
+    // timestamp is the only one the card has.
+    expect(screen.getByText(expiredApprovalMessage(expiredAtMs))).toBeInTheDocument();
+    // Disabled, not removed. "Where did the prompt go?" is the wrong question
+    // to leave an operator with.
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("still renders an operator's deny as a deny", () => {
+    // The control: an expiry and a decision must not read alike in either
+    // direction.
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "denied",
+            approvalId: "hidden-approval-id",
+            command: "echo ready",
+            reason: "user-denied",
+          },
+        }}
+        text="Model-only deny detail"
+      />,
+    );
+
+    expect(screen.getByText("Command not run")).toBeInTheDocument();
+    expect(screen.queryByText("Approval expired")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
+  });
+
   it("keeps the generic failure line for a refusal that is not an expiry", async () => {
     mocks.request.mockResolvedValue({
       ok: false,
