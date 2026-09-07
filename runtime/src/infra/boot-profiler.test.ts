@@ -235,6 +235,68 @@ describe("the logger", () => {
   });
 });
 
+/**
+ * The 0.3.201 shakedown's N11 read the boot summary's `cpu` and `rssΔ` columns
+ * as each step's own cost, and they are not: they are `process.cpuUsage()` and
+ * RSS deltas taken over a span's wall window, which only attributes to the step
+ * while boot runs its steps one at a time. That boot ran 33 spans from +20081
+ * to +35848 with `lastEnd=+48838` and `cpuTotal=85434ms` -- more CPU than the
+ * window holds, because overlapping process-wide deltas were summed -- and the
+ * table invited the reading that `model-routing-check` had spent 31,950 ms of
+ * CPU and 318 MB of RSS, when what it does on a converged instance is walk the
+ * config, find no edits and skip the write.
+ *
+ * So the summary must say which rows overlapped and that on those rows the wall
+ * is the only number that belongs to the step.
+ */
+describe("the summary tells overlapping spans from sequential ones", () => {
+  it("marks every overlapping row and prints the caveat once", () => {
+    const first = spanName("overlap-a");
+    const second = spanName("overlap-b");
+    const alone = spanName("overlap-c");
+    // Two windows that intersect, and one that starts after both have ended.
+    // Offsets far past process uptime, so the spans earlier cases in this file
+    // left behind (recorded at real offsets) cannot overlap these.
+    bootRecord({ name: first, startOffsetMs: 8_000_000, wallMs: 500, cpuMs: 900 });
+    bootRecord({ name: second, startOffsetMs: 8_000_200, wallMs: 500, cpuMs: 900 });
+    bootRecord({ name: alone, startOffsetMs: 9_000_000, wallMs: 100, cpuMs: 10 });
+
+    lines.length = 0;
+    bootEmitNow("overlap-test");
+
+    const note = lines.filter((l) => l.startsWith("[boot] NOTE "));
+    expect(note).toHaveLength(1);
+    expect(note[0]).toContain("spans overlapped in time (marked ~)");
+    expect(note[0]).toContain("Wall is the only per-span number");
+
+    const rowFor = (name: string) => lines.filter((l) => l.includes(` ${name} `) || l.includes(`  ${name}`));
+    // Three views of the same table, so each span appears three times.
+    expect(rowFor(first).every((l) => l.endsWith(" ~"))).toBe(true);
+    expect(rowFor(second).every((l) => l.endsWith(" ~"))).toBe(true);
+    expect(rowFor(alone).length).toBeGreaterThan(0);
+    expect(rowFor(alone).some((l) => l.endsWith(" ~"))).toBe(false);
+  });
+
+  it("says nothing when every span ran on its own", () => {
+    // The control. A boot that really did run one step at a time has honest
+    // cpu and rssΔ columns, and must not be told otherwise.
+    const one = spanName("serial-a");
+    const two = spanName("serial-b");
+    bootRecord({ name: one, startOffsetMs: 10_000_000, wallMs: 100 });
+    bootRecord({ name: two, startOffsetMs: 10_000_100, wallMs: 100 });
+
+    lines.length = 0;
+    bootEmitNow("serial-test");
+
+    // Only these two spans are in this assertion's own rows; earlier cases in
+    // this file leave their spans behind, so the NOTE itself may fire for them.
+    const rowFor = (name: string) => lines.filter((l) => l.includes(name));
+    expect(rowFor(one).length).toBeGreaterThan(0);
+    expect(rowFor(one).some((l) => l.endsWith(" ~"))).toBe(false);
+    expect(rowFor(two).some((l) => l.endsWith(" ~"))).toBe(false);
+  });
+});
+
 describe("bootStartOffsetMs", () => {
   it("reports the core time before the profiler was first reached", () => {
     const offset = bootStartOffsetMs();

@@ -590,6 +590,48 @@ function padL(s: string, n: number): string {
   return s.length >= n ? s : " ".repeat(n - s.length) + s;
 }
 
+/**
+ * The spans whose wall windows overlap another span's.
+ *
+ * `cpuMs` and `rssDeltaMb` are `process.cpuUsage()` and RSS deltas taken over a
+ * span's own wall window, which attributes a step's cost to that step only
+ * while boot runs its steps ONE AT A TIME. `bootTimeLate` already carries that
+ * caveat in its docstring; what the 0.3.201 shakedown showed is that ordinary
+ * `bootTime` spans overlap too. Its boot ran 33 spans from offsets +20081 to
+ * +35848 with `lastEnd=+48838` and `cpuTotal=85434ms` -- more CPU than the
+ * window has, because overlapping process-wide deltas are being summed -- and
+ * the summary table invited the reading that `model-routing-check` spent
+ * 31,950 ms of CPU and 318 MB of RSS, when what it actually does on a converged
+ * instance is walk the config, find no edits and skip the write, most of its
+ * 27,799 ms wall spent queued on the shared config lock behind the other boot
+ * writers.
+ *
+ * So the table says which rows overlapped, and that on those rows the wall is
+ * the only number that belongs to the step.
+ */
+function overlappingSpanNames(spans: readonly BootSpan[]): Set<string> {
+  const overlapping = new Set<string>();
+  const ordered = [...spans].toSorted((a, b) => a.startOffsetMs - b.startOffsetMs);
+  // Sorted by start, so a span overlaps something iff it starts before the
+  // furthest end seen so far; that earlier span overlaps it in turn.
+  let furthestEnd = -1;
+  let furthestName: string | undefined;
+  for (const span of ordered) {
+    if (span.startOffsetMs < furthestEnd) {
+      overlapping.add(span.name);
+      if (furthestName) {
+        overlapping.add(furthestName);
+      }
+    }
+    const end = span.startOffsetMs + span.wallMs;
+    if (end > furthestEnd) {
+      furthestEnd = end;
+      furthestName = span.name;
+    }
+  }
+  return overlapping;
+}
+
 function logSummary(st: ProfilerState, reason: string): void {
   const totalCpu = st.spans.reduce((a, s) => a + s.cpuMs, 0);
   const lastEnd = Math.max(...st.spans.map((s) => s.startOffsetMs + s.wallMs));
@@ -611,25 +653,34 @@ function logSummary(st: ProfilerState, reason: string): void {
       `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
   );
 
+  const overlapping = overlappingSpanNames(st.spans);
+  if (overlapping.size > 0) {
+    lines.push(
+      `[boot] NOTE ${overlapping.size} of ${st.spans.length} spans overlapped in time (marked ~). ` +
+        "cpu and rssΔ are PROCESS-WIDE deltas over each span's wall window, so on an overlapping row they " +
+        "include work that was not that step's, and cpuTotal above double-counts. Wall is the only per-span number.",
+    );
+  }
+
   const header = `  ${pad("name", 34)} ${padL("start", 8)} ${padL("wall", 8)} ${padL("cpu", 7)} ${padL("rssΔ", 8)} ${padL("rss", 8)}`;
 
   // Primary view: by wall time.
   lines.push("[boot] -- by wall time --");
   lines.push(header);
   for (const s of [...st.spans].toSorted((a, b) => b.wallMs - a.wallMs)) {
-    lines.push(rowFor(s));
+    lines.push(rowFor(s, overlapping));
   }
 
   // #89 view: by RSS delta.
   lines.push("[boot] -- by RSS delta (memory) --");
   for (const s of [...st.spans].toSorted((a, b) => b.rssDeltaMb - a.rssDeltaMb)) {
-    lines.push(rowFor(s));
+    lines.push(rowFor(s, overlapping));
   }
 
   // CPU view.
   lines.push("[boot] -- by CPU time --");
   for (const s of [...st.spans].toSorted((a, b) => b.cpuMs - a.cpuMs)) {
-    lines.push(rowFor(s));
+    lines.push(rowFor(s, overlapping));
   }
 
   for (const l of lines) {
@@ -637,9 +688,10 @@ function logSummary(st: ProfilerState, reason: string): void {
   }
 }
 
-function rowFor(s: BootSpan): string {
+function rowFor(s: BootSpan, overlapping: ReadonlySet<string>): string {
   const sign = s.rssDeltaMb >= 0 ? "+" : "";
-  const flag = s.status === "fail" ? " FAIL" : "";
+  // `~` first, so a failing overlapped span still reads as FAIL at the end.
+  const flag = `${overlapping.has(s.name) ? " ~" : ""}${s.status === "fail" ? " FAIL" : ""}`;
   return (
     `  ${pad(s.name, 34)} ${padL(`+${s.startOffsetMs}`, 8)} ${padL(`${s.wallMs}ms`, 8)} ` +
     `${padL(`${s.cpuMs}ms`, 7)} ${padL(`${sign}${s.rssDeltaMb}MB`, 8)} ${padL(`${s.rssAfterMb}MB`, 8)}${flag}`
