@@ -9,6 +9,7 @@ import {
   verifyCapturedChatTrashGenerationsAbsent,
   type CaptureChatTrashProofParams,
   type ChatTrashLineageStatus,
+  type ChatTrashParentRelation,
   type ChatTrashProofSnapshotV1,
 } from "../gateway/chat-trash-proof.js";
 import { DEFAULT_PROJECT_ID } from "../projects/store.js";
@@ -389,6 +390,47 @@ function validateMoveProof(snapshot: ChatTrashProofSnapshotV1): void {
   }
 }
 
+/**
+ * The proof for a chat that has no generation at all.
+ *
+ * `session_index.sessionId` is `NOT NULL DEFAULT ''` and the catalogue names
+ * the state: `bindChatSessionIdentity` answers "bound_blank" and
+ * `preflightChatSessionIdentityTransition` answers "blank". A chat created and
+ * never run -- `chat.send` or `sessions.create` with no turn behind it -- sits
+ * there legitimately, and it has nothing on disk: no transcript, no
+ * generation, nothing for `captureChatTrashProof` to walk (it refuses an empty
+ * `currentSessionId` outright). So the honest proof is the empty one, and it
+ * says `current_absent`, which routes the row down the already-absent path the
+ * runtime uses for any chat whose transcripts are gone: `trash.move` reports
+ * it, `trash.cleanupAbsent` re-verifies it is still unbound and removes the
+ * stale catalogue row. Nothing is stored in `trash_index` on that path, which
+ * matters here: a stored record with an empty `currentSessionId` would match
+ * EVERY unbound row through the catalogue's generation join and hide chats
+ * nobody trashed.
+ */
+function unboundChatProof(params: {
+  sessionKey: string;
+  agentId: string;
+  parentKey: string | null;
+  parentRelation: ChatTrashParentRelation | null;
+}): ChatTrashProofSnapshotV1 {
+  return {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+    currentSessionId: "",
+    parent:
+      params.parentKey && params.parentRelation ? { key: params.parentKey, relation: params.parentRelation } : null,
+    generationIds: [],
+    generations: [],
+    lineageStatus: "current_absent",
+    missing: [],
+    probeErrors: [],
+    issues: [],
+  };
+}
+
 function trashInputForItem(params: {
   item: TrashChatTreeItem;
   indexed: IndexedChatSnapshot | null;
@@ -396,13 +438,39 @@ function trashInputForItem(params: {
   deletedAt: string;
 }): TrashItemInput {
   const sessionId = params.item.sessionId ?? params.indexed?.sessionId ?? "";
-  if (!sessionId) {
-    throw new Error(`trash_chat_session_id_missing:${params.item.key}`);
-  }
   if (params.item.sessionId && params.indexed?.sessionId && params.item.sessionId !== params.indexed.sessionId) {
     throw new Error(`trash_generation_conflict:${params.item.key}`);
   }
   const agentId = params.item.agentId ?? params.indexed?.agentId ?? deriveAgentId(params.item.key);
+  if (!sessionId) {
+    // Nobody names a generation for this chat. If the runtime store does, or
+    // cannot be asked, the catalogue has merely fallen behind a real chat and
+    // this is not ours to remove -- keep the refusal that guarded the case.
+    let live: SessionEntry | undefined;
+    try {
+      live = runtimeChat(agentId, params.item.key);
+    } catch {
+      throw new Error(`trash_chat_session_id_missing:${params.item.key}`);
+    }
+    if (live?.sessionId?.trim()) {
+      throw new Error(`trash_chat_session_id_missing:${params.item.key}`);
+    }
+    return {
+      entityType: CHAT_TRASH_TYPE,
+      entityKey: params.item.key,
+      parentKey: params.item.parentKey ?? null,
+      parentRelation: params.item.parentRelation ?? null,
+      projectId: projectIdForChat(params.item.key, params.indexed?.projectId || params.inheritedProjectId),
+      title: params.indexed?.title ?? params.item.title ?? null,
+      deletedAt: params.deletedAt,
+      snapshot: unboundChatProof({
+        sessionKey: params.item.key,
+        agentId,
+        parentKey: params.item.parentKey ?? null,
+        parentRelation: params.item.parentRelation ?? null,
+      }),
+    };
+  }
   const runtime = runtimeChat(agentId, params.item.key);
   const runtimeSessionId = runtime?.sessionId?.trim() || "";
   if (runtimeSessionId && runtimeSessionId !== sessionId) {
