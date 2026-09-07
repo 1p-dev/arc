@@ -10,6 +10,39 @@ import {
   type VaultStoredItem,
 } from "../../vault/types.js";
 
+/**
+ * The verbs `oc_vault_manage` accepts, owned here so the schema enum and the
+ * refusal that names them cannot drift. The 0.3.198 shakedown guessed `revoke`
+ * and `remove` for a delete and got a bare `invalid_request` from both, with
+ * nothing to guess from.
+ */
+export const VAULT_MANAGE_ACTIONS = [
+  "status",
+  "item",
+  "items",
+  "update",
+  "enable",
+  "disable",
+  "delete",
+  "references",
+  "reload_keys",
+  "rewrap_keys",
+  "grants",
+  "grant",
+  "revoke",
+  "access_mode",
+  "access_requests",
+  "access_request_decide",
+  "access_history",
+  "bindings",
+  "binding_revoke",
+  "sessions",
+  "session_revoke",
+  "audit",
+  "migration_status",
+  "migration_import",
+] as const;
+
 export const VAULT_ACTIONS = ["discover", "use", "read", "manage", "share", "delete"] as const;
 export const VAULT_PRINCIPAL_TYPES = [
   "operator",

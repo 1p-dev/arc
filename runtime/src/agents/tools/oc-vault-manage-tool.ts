@@ -46,10 +46,11 @@ import {
   publicItem,
   stringArray,
   VAULT_ACTIONS,
+  VAULT_MANAGE_ACTIONS,
   VAULT_PRINCIPAL_TYPES,
   VAULT_REF_SCHEMA,
 } from "./oc-vault-manage-tool.params.js";
-import { errorResult, jsonResult } from "./oc-vault-manage-tool.results.js";
+import { errorResult, invalidRequest, jsonResult } from "./oc-vault-manage-tool.results.js";
 
 type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
@@ -77,32 +78,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
       properties: {
         action: {
           type: "string",
-          enum: [
-            "status",
-            "item",
-            "items",
-            "update",
-            "enable",
-            "disable",
-            "delete",
-            "references",
-            "reload_keys",
-            "rewrap_keys",
-            "grants",
-            "grant",
-            "revoke",
-            "access_mode",
-            "access_requests",
-            "access_request_decide",
-            "access_history",
-            "bindings",
-            "binding_revoke",
-            "sessions",
-            "session_revoke",
-            "audit",
-            "migration_status",
-            "migration_import",
-          ],
+          enum: [...VAULT_MANAGE_ACTIONS],
         },
         ref: VAULT_REF_SCHEMA,
         metadata: METADATA_SCHEMA,
@@ -167,7 +143,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
       }
       const action = nonEmptyString(raw.action);
       if (!action) {
-        return errorResult("invalid_request");
+        return invalidRequest("action", `one of ${VAULT_MANAGE_ACTIONS.join(", ")}`);
       }
       try {
         if (action === "status") {
@@ -190,7 +166,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
 
         if (action === "rewrap_keys") {
           if (raw.confirm !== "rewrap-vault-data-keys") {
-            return errorResult("invalid_request");
+            return invalidRequest("confirm", 'the exact phrase "rewrap-vault-data-keys"');
           }
           const rewrapped = await service.rewrapDataKeys(authorization);
           return jsonResult({ ok: true, rewrapped });
@@ -201,7 +177,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           const kind = nonEmptyString(raw.kind);
           const cursor = nonEmptyString(raw.cursor);
           if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
-            return errorResult("invalid_request");
+            return invalidRequest("kind", `one of ${VAULT_ITEM_KINDS.join(", ")}`);
           }
           const page = await service.listItemsPage(authorization, {
             query,
@@ -220,7 +196,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "item") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const item = await service.getManagedItem(authorization, ref.id);
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -229,7 +205,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "references") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const references = await service.listItemReferences(authorization, ref.id);
           return jsonResult({ ok: true, ref, references });
@@ -277,7 +253,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
 
         if (action === "migration_import") {
           if (raw.confirm !== "import-legacy-credentials" && raw.confirm !== "import-provider-environment") {
-            return errorResult("invalid_request");
+            return invalidRequest(
+              "confirm",
+              'the exact phrase "import-legacy-credentials" or "import-provider-environment"',
+            );
           }
           const providerEnvironment = await importProviderEnvironmentMigration({
             service,
@@ -304,8 +283,11 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "update") {
           const ref = parseRef(raw.ref);
           const metadata = parseMetadata(raw.metadata);
-          if (!ref || !metadata) {
-            return errorResult("invalid_request");
+          if (!ref) {
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+          }
+          if (!metadata) {
+            return invalidRequest("metadata", "an object of item metadata fields");
           }
           const item = await service.updateItemMetadata(authorization, ref.id, metadata);
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -314,7 +296,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "enable" || action === "disable") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const item = await service.setItemEnabled(authorization, ref.id, action === "enable");
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -323,12 +305,14 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "delete") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const force = raw.force === true;
           const confirmation = force ? `force-delete:${ref.id}` : `delete:${ref.id}`;
           if (raw.confirm !== confirmation) {
-            return errorResult("invalid_request");
+            // The whole of the 0.3.198 shakedown's N7: `confirm` is a PHRASE
+            // carrying the item id, not a boolean, and the refusal said nothing.
+            return invalidRequest("confirm", `the exact phrase "${confirmation}"`);
           }
           await service.deleteItem(authorization, ref.id, { force });
           return jsonResult({ ok: true, deleted: ref, forced: force });
@@ -337,7 +321,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "grants") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const grants = await service.listItemGrants(authorization, ref.id);
           return jsonResult({ ok: true, ref, grants });
@@ -358,7 +342,12 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             (["agent", "project", "integration"].includes(principalType) && !principalId) ||
             (principalType === "integration" && requestedActions.some((entry) => entry !== "use"))
           ) {
-            return errorResult("invalid_request");
+            return invalidRequest(
+              "ref, principalType, principalId or actions",
+              `a a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}, principalType one of ${VAULT_PRINCIPAL_TYPES.join(", ")} ` +
+                `(principalId required for agent, project and integration), and actions from ` +
+                `${VAULT_ACTIONS.join(", ")} (integration grants take "use" only)`,
+            );
           }
           // Older Vault pages called a metadata-only grant "Share". Keep
           // those clients useful under the durable-access model: an operator
@@ -387,7 +376,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "revoke") {
           const grantId = nonEmptyString(raw.grantId);
           if (!grantId) {
-            return errorResult("invalid_request");
+            return invalidRequest("grantId", "the id of a grant from the grants action");
           }
           await service.revokeGrant(authorization, grantId);
           return jsonResult({ ok: true, revoked: grantId });
@@ -397,7 +386,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           const ref = parseRef(raw.ref);
           const accessMode = nonEmptyString(raw.accessMode) as VaultAccessMode | undefined;
           if (!ref || (accessMode !== "owner-managed" && accessMode !== "operator-managed")) {
-            return errorResult("invalid_request");
+            return invalidRequest(
+              "ref or accessMode",
+              'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"} and accessMode "owner-managed" or "operator-managed"',
+            );
           }
           const item = await service.setItemAccessMode(authorization, ref.id, accessMode);
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -424,7 +416,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           const requestId = nonEmptyString(raw.requestId);
           const decision = raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
           if (!requestId || !decision) {
-            return errorResult("invalid_request");
+            return invalidRequest(
+              "requestId or decision",
+              'a request id from access_requests and decision "approve" or "deny"',
+            );
           }
           if (decision === "approve") {
             const pending = (await service.listAccessRequests(authorization, { status: "pending" })).find(
@@ -474,7 +469,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "bindings") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return errorResult("invalid_request");
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
           }
           const bindings = await service.listItemUseBindings(authorization, ref.id);
           return jsonResult({ ok: true, ref, bindings });
@@ -483,7 +478,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "binding_revoke") {
           const bindingId = nonEmptyString(raw.bindingId);
           if (!bindingId) {
-            return errorResult("invalid_request");
+            return invalidRequest("bindingId", "the id of a binding from the bindings action");
           }
           const binding = await service.revokeUseBinding(authorization, bindingId);
           const brokerRevoked = await (dependencies.broker ?? getVaultBrokerControl())
@@ -501,7 +496,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "session_revoke") {
           const sessionId = nonEmptyString(raw.sessionId);
           if (!sessionId) {
-            return errorResult("invalid_request");
+            return invalidRequest("sessionId", "the id of a session from the sessions action");
           }
           const session = await service.revokeUseSession(authorization, sessionId);
           const brokerRevoked = await (dependencies.broker ?? getVaultBrokerControl())
@@ -516,7 +511,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           return jsonResult({ ok: true, records });
         }
 
-        return errorResult("invalid_request");
+        return invalidRequest("action", `one of ${VAULT_MANAGE_ACTIONS.join(", ")}`);
       } catch (error) {
         if (error instanceof VaultAccessDeniedError) {
           return errorResult("access_denied");
