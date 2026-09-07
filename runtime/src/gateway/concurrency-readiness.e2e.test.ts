@@ -781,8 +781,10 @@ describe("gateway under a concurrent-turn burst", () => {
       report(`[concurrency]   gc: worst=${gcPauses.worstMs}ms total=${gcPauses.totalMs}ms count=${gcPauses.count}`);
 
       // The probe ran at all: an empty sample set would make both probe
-      // assertions vacuous, and the burst is long enough for dozens.
-      expect(samples.length, `probe samples (${evidence})`).toBeGreaterThan(12);
+      // assertions vacuous. Since 93d0935e9 and e4f684338 the whole burst can
+      // finish inside three seconds, which at 250 ms is a dozen samples, so
+      // the floor is a handful, not dozens.
+      expect(samples.length, `probe samples (${evidence})`).toBeGreaterThan(4);
 
       expect(turnStatuses, "the six turns").toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
       // ...and they were turns, not refusals wearing the shape of turns.

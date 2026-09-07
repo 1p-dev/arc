@@ -23,7 +23,9 @@ test("exec falls back when PTY spawn fails", async () => {
   });
 
   expect(result.details.status).toBe("completed");
-  const text = result.content?.find((item) => item.type === "text")?.text ?? "";
-  expect(text).toContain("ok");
-  expect(text).toContain("PTY spawn failed");
+  // Since 2565a4ac2 the command's output is the first text block, byte-exact,
+  // and warnings ride in their own block after it.
+  const blocks = (result.content ?? []).filter((item) => item.type === "text").map((item) => item.text ?? "");
+  expect(blocks[0]).toContain("ok");
+  expect(blocks.join("\n")).toContain("PTY spawn failed");
 });
