@@ -174,6 +174,14 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // shipped through a green battery. runtime-concurrency is that shape, and
     // it is named here so it cannot leave the table quietly either.
     expect(lanes).toContain("runtime-concurrency");
+    // The eighth is the other half of that same hole. Four per-turn whole reads
+    // shipped between 0.3.193 and 0.3.204 and load at a tenant found every one:
+    // the concurrency lane above seeds the chat catalogue rather than the
+    // session store and runs its turns on fresh sessions, so a whole-store walk
+    // and a whole-transcript parse both ran inside it, green, for four
+    // releases. runtime-turn-path is the lane that has both ingredients at
+    // once, and it is named here for the same reason as its neighbour.
+    expect(lanes).toContain("runtime-turn-path");
     expect(lanes.length).toBeGreaterThanOrEqual(15);
     expect(new Set(lanes).size).toBe(lanes.length);
   });

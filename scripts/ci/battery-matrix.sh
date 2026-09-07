@@ -92,6 +92,11 @@ while read -r lane; do
     # 128s there against 1.7s for the next one. That adds minutes, not
     # quarter-hours, so 25 rather than the 45 the big gateway lanes carry.
     runtime-concurrency) t=25 ;;
+    # One file, one 50 MB fixture, 5000 store rows and three turns, no gateway
+    # boot: 66 s of tests on the dev box (2026-09-07), of which 54 s is the
+    # first turn in a cold worker. ~4 min at the runtime lanes' measured 3.5x,
+    # and 20 is the ceiling the other cheap runtime lanes carry.
+    runtime-turn-path) t=20 ;;
     runtime-commands) t=30 ;;
     runtime-browser) t=25 ;;
     ui | ui-build | ui-dev-boot | tc-runtime | tc-tests) t=25 ;;

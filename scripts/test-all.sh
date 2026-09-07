@@ -193,6 +193,30 @@ add_lane runtime-gateway-full-boot runtime "pnpm test:gateway:full-boot"
 # costs one cold full boot (73-110 s on the dev box) and must not be folded into
 # a lane whose 300-odd suites already share one.
 add_lane runtime-concurrency runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/concurrency-readiness.e2e.test.ts"
+# THE OTHER HALF OF THAT SHAPE, and the ingredients the lane above does not
+# have. Four separate per-turn whole reads shipped between 0.3.193 and 0.3.204
+# -- the transcript read and parsed twice inside the turn's own lane task, the
+# tail append opening the whole file when its seed was missing, the transcript
+# listeners walking the whole session store with a realpathSync per candidate,
+# and the indexer crawl -- and load at a tenant found every one of them. The
+# concurrency lane above could not: it seeds the CHAT CATALOGUE rather than the
+# session store, and its burst turns run on fresh sessions rather than on the
+# long transcript, so a whole-store walk and a whole-transcript parse both ran
+# inside it, green, for four releases.
+#
+# This lane has both ingredients at once: a 50 MB transcript and 5000 session
+# rows, on the session the turn is actually on. It measures what one turn may
+# do -- the longest unbroken stretch of loop that carries transcript bytes, the
+# synchronous prefix, and whether the store is listed at all -- each against a
+# control taken on the same box moments later. 66 s of tests on the dev box, of
+# which 54 s is the first turn in a cold worker; no gateway boot, because none
+# of the systems a boot starts is in the measurement.
+#
+# Its own lane for the reason the one above has its own: the file is
+# `*.e2e.test.ts` and no other lane collects it. The static half of the same
+# answer is `runtime/scripts/check-turn-path-whole-reads.mjs`, in
+# runtime-boundaries.
+add_lane runtime-turn-path  runtime "pnpm vitest run --config vitest.e2e.config.ts src/gateway/turn-path-scan-budget.e2e.test.ts"
 add_lane runtime-channels   runtime "pnpm test:channels"
 add_lane runtime-extensions runtime "pnpm test:extensions"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to
