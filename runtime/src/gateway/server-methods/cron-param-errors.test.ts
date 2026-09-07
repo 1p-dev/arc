@@ -23,7 +23,7 @@ describe("describeCronParamsShape", () => {
     const shape = describeCronParamsShape(validateCronAddParams.schema);
     expect(shape).toBe(
       "{ 'name', 'schedule', 'sessionTarget', 'wakeMode', 'payload', optional: 'agentId', 'sessionKey', " +
-        "'description', 'enabled', 'deleteAfterRun', 'delivery', 'failureAlert' }",
+        "'description', 'enabled', 'deleteAfterRun', 'createdBy', 'delivery', 'failureAlert' }",
     );
     // The control the 0.3.194 shakedown needed: `projectId` is plainly not a
     // root key of cron.add, and the sentence says so by omission.
