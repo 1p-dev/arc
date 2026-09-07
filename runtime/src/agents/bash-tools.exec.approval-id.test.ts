@@ -142,6 +142,7 @@ function mockGatewayOkCalls(calls: string[]) {
 
 function createElevatedAllowlistExecTool() {
   return createExecTool({
+    attended: true,
     ask: "on-miss",
     security: "allowlist",
     approvalRunningNoticeMs: 0,
@@ -159,6 +160,7 @@ async function expectGatewayExecWithoutApproval(options: {
   mockGatewayOkCalls(calls);
 
   const tool = createExecTool({
+    attended: true,
     host: "gateway",
     ask: options.ask,
     security: "full",
@@ -259,6 +261,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "node",
       ask: "always",
       approvalRunningNoticeMs: 0,
@@ -324,6 +327,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "node",
       ask: "on-miss",
       approvalRunningNoticeMs: 0,
@@ -346,6 +350,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       ask: "off",
       security: "full",
       approvalRunningNoticeMs: 0,
@@ -367,15 +372,17 @@ describe("exec approvals", () => {
     vi.mocked(callGatewayTool).mockImplementation(async () => ({ ok: true }));
 
     const tool = createExecTool({
+      attended: true,
       host: "sandbox",
       ask: "off",
       security: "full",
       approvalRunningNoticeMs: 0,
-      // defaultLevel "off" makes elevation opt-in per call. With "ask", as the
-      // tests above use, elevatedMode defaults to "ask" and EVERY call is
-      // elevated, which would take the plain call down the runtime path too and
-      // quietly void the first assertion.
-      elevated: { enabled: true, allowed: true, defaultLevel: "off" },
+      // defaultLevel "on" is availability, not a request (0.3.206): a call that
+      // says nothing is unelevated, so the plain call below has no route, while
+      // an explicit `elevated: true` elevates and forces the gateway host. "off"
+      // would refuse the explicit request outright (the top-left cell of the
+      // elevation table), which is not what this host-routing test is about.
+      elevated: { enabled: true, allowed: true, defaultLevel: "on" },
     });
 
     // Same tool, same config: without elevated there is no route at all.
@@ -444,10 +451,44 @@ describe("exec approvals", () => {
     expect(calls).toContain("exec.approval.waitDecision");
   });
 
+  it("refuses an unattended run at the gate instead of raising a card nobody can answer", async () => {
+    // The same elevated allowlist miss that raises a card for a chat turn, on a
+    // run with nobody in front of it: no `attended`. A card raised for a
+    // scheduled task, a spawned subagent or a job worker expires at 120 s in
+    // somebody else's dashboard and its command is dropped unrun (ten of the
+    // thirteen cards in the 2026-09-07 incident). So the gate answers in the
+    // tool result -- which gate stopped it, and the keys that make it runnable
+    // -- and registers no approval at all.
+    const calls: string[] = [];
+    mockGatewayOkCalls(calls);
+
+    const tool = createExecTool({
+      ask: "on-miss",
+      security: "allowlist",
+      approvalRunningNoticeMs: 0,
+      elevated: { enabled: true, allowed: true, defaultLevel: "ask" },
+    });
+
+    let message = "";
+    try {
+      const result = await tool.execute("call-unattended", { command: "echo ok", elevated: true });
+      message = result.content?.find((part) => part.type === "text")?.text ?? JSON.stringify(result.details);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(message).toContain("this run has nobody to ask");
+    expect(message).toContain("Failing gates:");
+    // The whole point: no approval record is ever registered.
+    expect(calls).not.toContain("exec.approval.request");
+    expect(calls).not.toContain("exec.approval.waitDecision");
+  });
+
   it("starts a typed system follow-up after approved gateway exec completes", async () => {
     mockAcceptedApprovalFlow({});
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "always",
       approvalRunningNoticeMs: 0,
@@ -534,6 +575,7 @@ describe("exec approvals", () => {
     });
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command: "echo brokered",
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -573,6 +615,7 @@ describe("exec approvals", () => {
     });
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command: "generate-credential",
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -607,6 +650,7 @@ describe("exec approvals", () => {
       });
 
       const result = await processGatewayAllowlist({
+        attended: true,
         command: `${executable} tool --password vault:{item-1}`,
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
@@ -647,6 +691,7 @@ describe("exec approvals", () => {
     ].join("\n");
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command,
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -679,6 +724,7 @@ describe("exec approvals", () => {
     const command = ["easy-vault tool vault:{item-1} sh -c '", "tool \\", "  --safe-flag", "' | cat"].join("\n");
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command,
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -710,6 +756,7 @@ describe("exec approvals", () => {
     });
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command: "gws calendar events list --calendar-id primary",
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -741,6 +788,7 @@ describe("exec approvals", () => {
     });
 
     const result = await processGatewayAllowlist({
+      attended: true,
       command: "gws schema calendar.events.list",
       workdir: process.cwd(),
       env: { PATH: process.env.PATH ?? "" },
@@ -778,6 +826,7 @@ describe("exec approvals", () => {
 
     await expect(
       processGatewayAllowlist({
+        attended: true,
         command: "gws calendar events list --calendar-id primary",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
@@ -814,6 +863,7 @@ describe("exec approvals", () => {
       "' | head -c 1 && printf 'cleanup\\n'",
     ].join("");
     const result = await processGatewayAllowlist({
+      attended: true,
       command,
       platform: "linux",
       workdir: process.cwd(),
@@ -847,6 +897,7 @@ describe("exec approvals", () => {
 
     await expect(
       processGatewayAllowlist({
+        attended: true,
         command: "easy-vault tool vault:{item-1}; printf '%s' vault:{item-1}",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
@@ -882,6 +933,7 @@ describe("exec approvals", () => {
 
     await expect(
       processGatewayAllowlist({
+        attended: true,
         command: "easy-vault sh vault:{item-1} <<'EOF'\necho inside\nEOF",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
@@ -919,6 +971,7 @@ describe("exec approvals", () => {
 
     await expect(
       processGatewayAllowlist({
+        attended: true,
         command: "easy-vault tool vault:{item-1}",
         workdir: process.cwd(),
         env: { PATH: process.env.PATH ?? "" },
@@ -1001,6 +1054,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "on-miss",
       security: "allowlist",
@@ -1029,6 +1083,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "node",
       ask: "always",
       security: "full",
@@ -1062,6 +1117,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "on-miss",
       security: "allowlist",
@@ -1094,6 +1150,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "on-miss",
       security: "allowlist",
@@ -1118,6 +1175,7 @@ describe("exec approvals", () => {
     mockPendingApprovalRegistration();
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "always",
       approvalRunningNoticeMs: 0,
@@ -1155,6 +1213,7 @@ describe("exec approvals", () => {
     mockPendingApprovalRegistration();
 
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "always",
       approvalRunningNoticeMs: 0,
@@ -1203,6 +1262,7 @@ describe("exec approvals", () => {
     });
 
     const tool = createExecTool({
+      attended: true,
       host: "node",
       ask: "off",
       security: "full",
@@ -1238,6 +1298,7 @@ describe("exec approvals", () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-test-obf-"));
     const markerPath = path.join(tempDir, "ran.txt");
     const tool = createExecTool({
+      attended: true,
       host: "gateway",
       ask: "off",
       security: "full",

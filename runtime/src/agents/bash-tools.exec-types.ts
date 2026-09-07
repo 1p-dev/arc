@@ -33,6 +33,16 @@ export type ExecToolDefaults = {
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
   cwd?: string;
+  /**
+   * Somebody can answer an approval prompt for this run. True only for a live
+   * chat turn (`auto-reply/reply/get-reply-run.ts`); every other entry point --
+   * a scheduled run, a spawned subagent, a job worker, an agent-RPC / CLI /
+   * HTTP turn, a voice call, the session-memory hook -- leaves it absent,
+   * because a card raised for one of those expires at 120 s with the command
+   * dropped unrun. Absent therefore means unattended: a new entry point is
+   * unattended until it says otherwise, which is the safe direction.
+   */
+  attended?: boolean;
 };
 
 export type ExecElevatedDefaults = {

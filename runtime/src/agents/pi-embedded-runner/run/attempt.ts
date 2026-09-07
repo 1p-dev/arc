@@ -1912,6 +1912,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           exec: {
             ...params.execOverrides,
             elevated: params.bashElevated,
+            attended: params.attended === true,
           },
           sandbox,
           messageProvider: params.messageChannel ?? params.messageProvider,

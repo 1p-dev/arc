@@ -150,13 +150,14 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     expect(lastElevationLog()).toContain("elevation full (owner telegram, sessionKey)");
   });
 
-  it("carries nothing when the owner's level asks, because a scheduled run cannot answer an approval", async () => {
-    // The 0.3.205 tenant exactly: `allowFrom.webchat: ["*"]`, no
-    // `elevatedDefault`, so the level falls through to `on`. `on` sends exec to
-    // the approval channel, and a scheduled run's channel is a dashboard with
-    // nobody in front of it: both runs answered "TASK FAILED ... a scheduled
-    // run can't grant it" while the cards sat in the operator's dashboard. So
-    // the owner resolves and the run still carries nothing.
+  it("carries the owner's level verbatim -- an inherited level is availability, not a request", async () => {
+    // The collapse of 0.3.206: a scheduled run carries the owner's level as-is,
+    // and what it MEANS is the exec table's business, not this file's. The
+    // 0.3.205 tenant exactly: `allowFrom.webchat: ["*"]`, no `elevatedDefault`,
+    // so the level falls through to `on`. The run carries `on`; the exec table
+    // elevates nothing below `full` that the command did not ask for, so a plain
+    // command runs unelevated and no card is raised. There is no longer a place
+    // that turns an inherited `on` into an approval nobody can answer.
     await runCronIsolatedAgentTurn(
       makeParams({
         sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
@@ -164,24 +165,23 @@ describe("runCronIsolatedAgentTurn elevation", () => {
         elevatedDefault: null,
       }),
     );
-    expect(lastBashElevated()).toBeUndefined();
-    expect(lastElevationLog()).toContain(
-      "elevation unelevated (owner webchat, dashboard; level on needs an approval nobody can answer)",
-    );
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "on" });
+    expect(lastElevationLog()).toContain("elevation on (owner webchat, dashboard)");
 
     // `ask` is the same instruction in the other spelling, and reads the same.
     nextCase();
     await runCronIsolatedAgentTurn(makeParams({ elevatedDefault: "ask" }));
-    expect(lastBashElevated()).toBeUndefined();
-    expect(lastElevationLog()).toContain(
-      "elevation unelevated (owner telegram, sessionKey; level ask needs an approval nobody can answer)",
-    );
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "ask" });
+    expect(lastElevationLog()).toContain("elevation ask (owner telegram, sessionKey)");
 
-    // A level of `off` is not an approval, it is a no, and it says so.
+    // A configured level of `off` on an ALLOWED owner still carries: the gates
+    // pass, so an explicit request gets the precise "level" refusal rather than
+    // a config accusation. It is the job payload's `elevated: "off"` (below)
+    // that resolves nothing.
     nextCase();
     await runCronIsolatedAgentTurn(makeParams({ elevatedDefault: "off" }));
-    expect(lastBashElevated()).toBeUndefined();
-    expect(lastElevationLog()).toContain("elevation unelevated (owner telegram, sessionKey; level off)");
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "off" });
+    expect(lastElevationLog()).toContain("elevation off (owner telegram, sessionKey)");
   });
 
   it("resolves nothing when the job opts out, and nothing when the owner cannot be read", async () => {

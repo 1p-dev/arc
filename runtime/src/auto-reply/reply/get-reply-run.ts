@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
+import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import type { EasyConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
@@ -209,8 +210,6 @@ export async function runPreparedReply(
     allowTextCommands,
     directives,
     defaultActivation,
-    elevatedEnabled,
-    elevatedAllowed,
     blockStreamingEnabled,
     blockReplyChunking,
     resolvedBlockStreamingBreak,
@@ -579,11 +578,25 @@ export async function runPreparedReply(
       reasoningLevel: resolvedReasoningLevel,
       elevatedLevel: resolvedElevatedLevel,
       execOverrides,
-      bashElevated: {
-        enabled: elevatedEnabled,
-        allowed: elevatedAllowed,
-        defaultLevel: resolvedElevatedLevel ?? "off",
-      },
+      // The one entry-point resolver, read from the message SENDER -- the owner
+      // of this channel turn, exactly as resolveElevatedPermissions reads it.
+      // Routed through the shared function so the channel path and the agent RPC
+      // can no longer answer the same session two different ways. The level was
+      // already resolved up the directive / session / agent ladder into
+      // resolvedElevatedLevel, so it is handed over verbatim.
+      bashElevated: resolveOwnerExecElevation({
+        cfg,
+        agentId,
+        owner: {
+          provider: sessionCtx.Provider?.trim().toLowerCase() ?? ctx.Provider?.trim().toLowerCase() ?? "",
+          ctx,
+          source: "sender",
+        },
+        directiveLevel: resolvedElevatedLevel,
+      }).defaults,
+      // A chat turn has a person in front of it, so exec may raise an approval
+      // card here; an unattended entry point is refused by name instead.
+      attended: true,
       timeoutMs,
       blockReplyBreak: resolvedBlockStreamingBreak,
       ownerNumbers: command.ownerList.length > 0 ? command.ownerList : undefined,

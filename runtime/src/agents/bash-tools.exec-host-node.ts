@@ -66,6 +66,12 @@ export type ExecuteNodeHostCommandParams = {
   warnings: string[];
   notifySessionKey?: string;
   trustedSafeBinDirs?: ReadonlySet<string>;
+  /**
+   * Somebody can answer an approval prompt for this run. Absent means nobody
+   * can, and a gate that would have asked refuses by name instead of raising a
+   * card that expires unanswered (`ExecToolDefaults.attended`).
+   */
+  attended?: boolean;
   /** Host the policy resolves to, named in a refusal as the way to run anyway. */
   configuredHost: ExecHost;
 };
@@ -228,6 +234,24 @@ export async function executeNodeHostCommand(
     }) ||
     inlineEvalHit !== null ||
     obfuscation.detected;
+  // Same rule as the gateway host: a run with nobody to ask is answered, not
+  // asked. The user's own computer is the one host where an unanswered card is
+  // even less use, since the command was going to run in front of them.
+  if (requiresAsk && params.attended !== true) {
+    throw new Error(
+      execHostShared.buildUnattendedApprovalRefusal({
+        host: "node",
+        gates: execHostShared.describeAskGates({
+          ask: hostAsk,
+          security: hostSecurity,
+          analysisOk,
+          allowlistSatisfied,
+          inlineEval: inlineEvalHit !== null,
+          obfuscated: obfuscation.detected,
+        }),
+      }),
+    );
+  }
   const invokeTimeoutMs = Math.max(
     10_000,
     (typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec) * 1000 + 5_000,

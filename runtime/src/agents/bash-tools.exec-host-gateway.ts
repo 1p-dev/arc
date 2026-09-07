@@ -30,8 +30,10 @@ import {
   buildDefaultExecApprovalRequestArgs,
   buildExecApprovalFollowupTarget,
   buildExecApprovalPendingToolResult,
+  buildUnattendedApprovalRefusal,
   createExecApprovalDecisionState,
   createAndRegisterDefaultExecApprovalRequest,
+  describeAskGates,
   resolveApprovalDecisionOrUndefined,
   resolveExecHostApprovalContext,
   sendExecApprovalFollowupResult,
@@ -71,6 +73,12 @@ export type ProcessGatewayAllowlistParams = {
   maxOutput: number;
   pendingMaxOutput: number;
   trustedSafeBinDirs?: ReadonlySet<string>;
+  /**
+   * Somebody can answer an approval prompt for this run. Absent means nobody
+   * can, and a gate that would have asked refuses by name instead of raising a
+   * card that expires unanswered (`ExecToolDefaults.attended`).
+   */
+  attended?: boolean;
   waitForApproval?: boolean;
   /** Prepare isolated execution after an asynchronous approval, before process spawn. */
   prepareApprovedExecution?: (input: { execCommandOverride?: string }) => Promise<{
@@ -724,6 +732,25 @@ export async function processGatewayAllowlist(
   if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
     throw new Error(
       "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an easy-vault command.",
+    );
+  }
+
+  // Nobody to ask, so no card: the run is told which gate stopped it and what
+  // makes the command runnable, in the tool result it can act on.
+  if (requiresAsk && params.attended !== true) {
+    throw new Error(
+      buildUnattendedApprovalRefusal({
+        host: "gateway",
+        gates: describeAskGates({
+          ask: hostAsk,
+          security: hostSecurity,
+          analysisOk,
+          allowlistSatisfied,
+          heredoc: requiresHeredocApproval,
+          inlineEval: requiresInlineEvalApproval,
+          obfuscated: obfuscation.detected,
+        }),
+      }),
     );
   }
 

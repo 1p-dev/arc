@@ -27,6 +27,68 @@ export type ExecHostApprovalContext = {
   askFallback: ResolvedExecApprovals["agent"]["askFallback"];
 };
 
+/**
+ * Which gate asked, in the words of the setting that owns it. A refusal that
+ * names "approval required" and stops has already cost the reader the search.
+ */
+export function describeAskGates(params: {
+  ask: ExecAsk;
+  security: ExecSecurity;
+  analysisOk: boolean;
+  allowlistSatisfied: boolean;
+  heredoc?: boolean;
+  inlineEval?: boolean;
+  obfuscated?: boolean;
+}): string[] {
+  const gates: string[] = [];
+  if (params.ask === "always") {
+    gates.push("ask (tools.exec.ask=always)");
+  } else if (params.security === "allowlist" && (!params.analysisOk || !params.allowlistSatisfied)) {
+    gates.push(
+      params.analysisOk
+        ? "allowlist (tools.exec.security=allowlist, tools.exec.ask=on-miss, this command is not on the allowlist)"
+        : "allowlist (tools.exec.security=allowlist, tools.exec.ask=on-miss, this command shape cannot be analysed)",
+    );
+  }
+  if (params.heredoc) {
+    gates.push("heredoc (a heredoc needs explicit approval in allowlist mode)");
+  }
+  if (params.inlineEval) {
+    gates.push("inline-eval (tools.exec.strictInlineEval)");
+  }
+  if (params.obfuscated) {
+    gates.push("obfuscation (the command looks obfuscated)");
+  }
+  return gates.length > 0 ? gates : ["ask (an approval policy on this host)"];
+}
+
+/**
+ * What an approval gate says to a run that has nobody to ask.
+ *
+ * A card is a question, and a question needs a person in front of a chat to
+ * answer it. A scheduled run, a spawned subagent, a job worker, an agent-RPC /
+ * CLI / HTTP turn, a voice call and the session-memory hook all have none: the
+ * card is raised into somebody else's dashboard, expires at 120 s, and the
+ * command is dropped unrun while the run reports a failure nobody can act on.
+ * Ten of the thirteen cards in the 2026-09-07 incident ended exactly that way,
+ * and the runs that raised them spent their turns explaining a policy change
+ * that had not happened.
+ *
+ * So the gate answers in the tool result instead, where the caller can read it:
+ * which gate stopped the command, and the three things that make it runnable.
+ */
+export function buildUnattendedApprovalRefusal(params: { gates: string[]; host: "gateway" | "node" }): string {
+  return [
+    `exec denied: this command needs an interactive approval on host=${params.host} and this run has nobody to ask.`,
+    `Failing gates: ${params.gates.join(", ")}`,
+    "An unattended run -- a scheduled task, a spawned subagent, a job worker, an agent-RPC / CLI / HTTP turn, a voice call or the session-memory hook -- raises no approval card, because a card nobody answers expires and drops the command.",
+    "Fix-it keys:",
+    "- an allow-always allowlist entry for this command (approve it once from a chat turn, or add it under agents.<id>.allowlist in exec-approvals.json)",
+    '- tools.exec.ask ("off" runs an allowlist miss without asking)',
+    '- elevated: "full" for this agent (tools.elevated / agents.list[].elevatedDefault), the one level that bypasses approvals',
+  ].join("\n");
+}
+
 export type ExecApprovalPendingState = {
   warningText: string;
   expiresAtMs: number;

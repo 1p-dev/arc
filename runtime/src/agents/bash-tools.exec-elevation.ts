@@ -25,14 +25,15 @@
  * reaches exec with the field undefined, which `!elevatedDefaults?.enabled`
  * cannot tell apart from "an operator turned tools.elevated.enabled off".
  *
- * Two of those now resolve it, on the operator's ruling of 2026-09-07 and
- * bounded by identity rather than by entry point: a scheduled run resolves the
- * same pure function against the job OWNER's channel identity
- * (`cron/isolated-agent/elevation.ts`), and a spawned subagent inherits its
- * parent run's decision verbatim (`exec-elevation-inheritance.ts`). Neither
- * grants anything the owner's `tools.elevated.allowFrom` entry does not already
- * grant them in chat, and both still answer "unresolved" when there is no owner
- * to ask about. The rest of the list is unchanged.
+ * 0.3.206 closes the split for good: every entry point now resolves the SAME
+ * pure function of the config, the agent and the session's OWNER identity
+ * (`agents/exec-elevation-owner.ts`) -- a chat turn and the agent RPC from the
+ * session's sender, a scheduled run from the job owner
+ * (`cron/isolated-agent/elevation.ts`), a spawned subagent from its PARENT
+ * session's owner resolved again (never a copied decision). Nothing grants more
+ * than the owner's `tools.elevated.allowFrom` entry already grants them in chat,
+ * and a run with no resolvable owner still answers "unresolved". The rest of the
+ * list is unchanged.
  *
  * `extensions/llm-task` is the one caller on that list that cannot produce this
  * refusal: it passes `disableTools: true`, so its run has no tools at all and
@@ -105,6 +106,13 @@ const FIX_IT_KEYS = [
   "- agents.list[].tools.elevated.allowFrom.<provider>",
 ];
 
+const LEVEL_FIX_IT_KEYS = [
+  "Fix-it keys:",
+  "- /elevated on (this conversation)",
+  "- agents.list[].elevatedDefault",
+  "- agents.defaults.elevatedDefault",
+];
+
 /** The mode an agent's configured `defaultLevel` maps to, ignoring the gates. */
 function defaultMode(defaults: ExecElevatedDefaults | undefined): ExecElevatedMode {
   switch (defaults?.defaultLevel) {
@@ -131,7 +139,7 @@ function contextLine(inputs: ExecElevationInputs): string | undefined {
   return parts.length > 0 ? `Context: ${parts.join(" ")}` : undefined;
 }
 
-function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled" | "allowFrom"): string {
+function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled" | "allowFrom" | "level"): string {
   const runtime = inputs.sandboxed ? "sandboxed" : "direct";
   const head = `elevated is not available right now (runtime=${runtime}).`;
   if (gate === "unresolved") {
@@ -144,7 +152,21 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
       "Failing gates: unresolved (this run carried no elevation decision)",
       contextLine(inputs),
       "This turn reached exec through a path that does not resolve elevation -- an agent-RPC / CLI / HTTP turn, a voice call, or the session-memory hook's slug generation. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
-      'A scheduled run and a spawned subagent do resolve elevation -- the first from the job owner\'s channel identity, the second from its parent run -- so an unresolved one of those means the job set elevated: "off", the job names no owner (no createdBy, and a sessionKey with no channel sender in it), the job was created in the dashboard and tools.elevated.allowFrom.webchat carries no wildcard, the owner resolved at a level other than "full" (a scheduled run cannot answer an approval, so only the auto-approve level reaches one), or the parent run carried none.',
+      'A scheduled run and a spawned subagent do resolve elevation -- the first from the job owner\'s channel identity, the second from its parent run -- so an unresolved one of those means the job set elevated: "off", the job names no owner (no createdBy, and a sessionKey with no channel sender in it), the job was created in the dashboard and tools.elevated.allowFrom.webchat carries no wildcard, or the parent run carried none.',
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  if (gate === "level") {
+    // The gates pass and the level says no, which is a different fault from
+    // both of the gate refusals and used to be answered with neither: the call
+    // was handed mode `ask` and met the approval channel instead.
+    return [
+      head,
+      `Failing gates: level (this run's elevation level is "${inputs.defaults?.defaultLevel ?? "off"}")`,
+      contextLine(inputs),
+      "The elevation gates pass for this agent, so tools.elevated.* is not the thing to change: the run's own level refuses the request. A level is set by the /elevated directive in the conversation, by the session's stored level, or by the agent's elevatedDefault.",
+      ...LEVEL_FIX_IT_KEYS,
     ]
       .filter(Boolean)
       .join("\n");
@@ -159,6 +181,29 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
 /**
  * The whole decision, from the run's elevation resolution and the call.
  *
+ * One table, and every entry point reads it:
+ *
+ * | inherited level | call says nothing | `elevated: true`    | `elevated: false` |
+ * |-----------------|-------------------|---------------------|-------------------|
+ * | `off` or none   | unelevated        | refused             | unelevated        |
+ * | `on` or `ask`   | unelevated        | elevated, mode ask  | unelevated        |
+ * | `full`          | elevated, full    | elevated, mode full | unelevated        |
+ *
+ * The rule the table encodes is that an inherited level is AVAILABILITY, not a
+ * request. Until 0.3.206 an inherited `on` was read as a request in `ask` mode,
+ * and `on` is what a chat turn resolves by default
+ * (`get-reply-directives.ts`, the `?? "on"` fallback), so every exec in such a
+ * run became an elevated command on the gateway host, met the empty tenant
+ * allowlist with `ask: on-miss`, and raised an approval card. The 2026-09-07
+ * incident on ai.host.example.com counted thirteen of those in one chat: the operator
+ * answered three, ten expired at 120 s and their commands were dropped unrun,
+ * and the same commands ran unprompted in the same chat whenever the turn
+ * happened to enter through a path that resolved no elevation at all.
+ *
+ * `full` is the level that runs without asking anybody, so it is the only level
+ * that can apply to a call that did not ask. `on` and `ask` both mean "ask
+ * first", and asking is what a call has to do for itself.
+ *
  * Order matters and is the pre-existing order: the mode is settled first, an
  * inherited default is dropped for a connected command second, and the gates
  * are consulted only for what is left. That keeps an inherited default that
@@ -171,14 +216,15 @@ export function resolveExecElevation(inputs: ExecElevationInputs): ExecElevation
   const askedOnTheCall = typeof inputs.requested === "boolean";
   // An explicit request takes the configured LEVEL but not the gates -- the
   // gates are checked below, and only for a request that survives the drop.
+  // Nothing is inherited below `full`: see the table above.
   const requestedMode: ExecElevatedMode = askedOnTheCall
     ? inputs.requested
       ? configuredMode === "full"
         ? "full"
         : "ask"
       : "off"
-    : gatesPass
-      ? configuredMode
+    : gatesPass && configuredMode === "full"
+      ? "full"
       : "off";
 
   // A connected command runs under the disjoint secure principal, which
@@ -228,6 +274,18 @@ export function resolveExecElevation(inputs: ExecElevationInputs): ExecElevation
       droppedForConnectedCommand,
       droppedForNodeHost,
       refusal: buildRefusal(inputs, "allowFrom"),
+    };
+  }
+  // The gates pass and the level is `off`: the top-left cell of the table with
+  // an explicit request in it. Only a request reaches here -- an inherited
+  // `off` never asked for anything and left silently, further up.
+  if (defaults.defaultLevel === "off") {
+    return {
+      mode: "off",
+      elevated: false,
+      droppedForConnectedCommand,
+      droppedForNodeHost,
+      refusal: buildRefusal(inputs, "level"),
     };
   }
   return { mode, elevated: true, droppedForConnectedCommand, droppedForNodeHost };

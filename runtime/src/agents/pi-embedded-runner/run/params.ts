@@ -159,6 +159,14 @@ export type RunEmbeddedPiAgentParams = {
   bootstrapPromptWarningSignature?: string;
   execOverrides?: Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
   bashElevated?: ExecElevatedDefaults;
+  /**
+   * This run has somebody in front of it who can answer an exec approval. Set
+   * by the chat reply path and by nothing else: a scheduled run, a spawned
+   * subagent, a job worker, an agent-RPC / CLI / HTTP turn, a voice call and
+   * the session-memory hook all leave it absent, and exec then refuses a gated
+   * command by name rather than raising a card that expires unanswered.
+   */
+  attended?: boolean;
   timeoutMs: number;
   runId: string;
   abortSignal?: AbortSignal;

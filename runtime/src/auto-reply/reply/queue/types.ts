@@ -128,6 +128,8 @@ export type FollowupRun = {
       allowed: boolean;
       defaultLevel: ElevatedLevel;
     };
+    /** A person is in front of this turn and can answer an exec approval. */
+    attended?: boolean;
     timeoutMs: number;
     blockReplyBreak: "text_end" | "message_end";
     ownerNumbers?: string[];

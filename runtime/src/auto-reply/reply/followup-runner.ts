@@ -335,6 +335,7 @@ export function createFollowupRunner(params: {
                 suppressToolErrorWarnings: opts?.suppressToolErrorWarnings,
                 execOverrides: queued.run.execOverrides,
                 bashElevated: queued.run.bashElevated,
+                attended: queued.run.attended,
                 timeoutMs: queued.run.timeoutMs,
                 runId,
                 deferAttemptTimeoutLifecycle: true,

@@ -10,7 +10,6 @@ import * as cliRunnerModule from "../agents/cli-runner.js";
 import { updateSessionStoreAfterAgentRun } from "../agents/command/session-store.js";
 import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
-import { clearRunElevationRecordsForTests, recordRunElevation } from "../agents/exec-elevation-inheritance.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
@@ -701,22 +700,25 @@ describe("agentCommand", () => {
     });
   });
 
-  it("gives a spawned run its parent's elevation, and gives a child of an unresolved parent none", async () => {
-    // Elevation is resolved from a sender identity a subagent does not have, so
-    // a worker reached exec unresolved and could not finish work its parent
-    // could. The decision travels in-process, keyed by the PERSISTED lineage --
-    // the `agent` RPC never accepts it as a parameter, because a client holding
-    // operator scope would then be naming its own privilege.
+  it("resolves a spawned run's elevation from its parent session's owner, again and not by a copied decision", async () => {
+    // A subagent has no sender of its own, so it re-resolves its PARENT
+    // session's owner off the persisted lineage -- never a caller-supplied
+    // parent, never a copied 30-minute record -- and runs the one shared
+    // resolver against it. So removing an allow-list entry takes effect on the
+    // next spawn with no cache to wait out.
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
-      mockConfig(home, store);
-      clearRunElevationRecordsForTests();
-      recordRunElevation("agent:main:telegram:acct-1:direct:12345", {
-        enabled: true,
-        allowed: true,
-        defaultLevel: "full",
-      });
+      const cfg = mockConfig(home, store);
+      cfg.tools = {
+        elevated: { enabled: true, allowFrom: { telegram: ["12345"] } },
+      } as EasyConfig["tools"];
 
+      // The parent is a Telegram DM whose peer is on the allow-list. No
+      // elevatedDefault, so the owner resolves at `on` -- availability, which
+      // the exec table elevates nothing below `full` from without the call
+      // asking. On ai.host.example.com at 10:28Z on 2026-09-07 the old reading of `on`
+      // sent every worker command to interactive approval; the requests timed
+      // out, the commands were dropped unrun and the build stalled.
       await agentCommandFromIngress(
         {
           message: "do the thing",
@@ -727,44 +729,40 @@ describe("agentCommand", () => {
         },
         runtime,
       );
-      expect(getLastEmbeddedCall()?.bashElevated).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+      expect(getLastEmbeddedCall()?.bashElevated).toEqual({ enabled: true, allowed: true, defaultLevel: "on" });
+      // A spawned run is never attended: there is nobody in front of it to
+      // answer a card.
+      expect(getLastEmbeddedCall()?.attended).toBeUndefined();
 
-      // The control: same shape, a parent that recorded no decision.
+      // A parent session key that names no person and no channel -- another
+      // subagent -- has no owner to resolve, so the child resolves none.
       await agentCommandFromIngress(
         {
           message: "do the thing",
           sessionKey: "agent:main:subagent:worker-2",
+          spawnedBy: "agent:main:subagent:parent-worker",
+          senderIsOwner: true,
+          allowModelOverride: false,
+        },
+        runtime,
+      );
+      expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
+
+      // A parent DM whose peer is NOT on the allow-list resolves an owner but no
+      // grant: the run carries the refused decision (a `off` level with the
+      // gates recorded), never an elevation.
+      await agentCommandFromIngress(
+        {
+          message: "do the thing",
+          sessionKey: "agent:main:subagent:worker-3",
           spawnedBy: "agent:main:telegram:acct-1:direct:99999",
           senderIsOwner: true,
           allowModelOverride: false,
         },
         runtime,
       );
-      expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
-
-      // A parent whose level ASKS hands the child nothing. `on` and `ask` send
-      // exec to the approval channel, and a spawned worker has no channel to
-      // answer on: on ai.host.example.com at 10:28Z on 2026-09-07 job workers spawned
-      // from a dashboard chat inherited `on`, their commands sat on interactive
-      // approval until they timed out, and the build stalled with the commands
-      // dropped unrun. Only `full` travels -- the case above is the other side.
-      recordRunElevation("agent:main:telegram:acct-1:direct:55555", {
-        enabled: true,
-        allowed: true,
-        defaultLevel: "on",
-      });
-      await agentCommandFromIngress(
-        {
-          message: "do the thing",
-          sessionKey: "agent:main:subagent:worker-3",
-          spawnedBy: "agent:main:telegram:acct-1:direct:55555",
-          senderIsOwner: true,
-          allowModelOverride: false,
-        },
-        runtime,
-      );
-      expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
-      clearRunElevationRecordsForTests();
+      expect(getLastEmbeddedCall()?.bashElevated).toEqual({ enabled: true, allowed: false, defaultLevel: "off" });
+      expect(getLastEmbeddedCall()?.attended).toBeUndefined();
     });
   });
 

@@ -166,6 +166,7 @@ export function buildEmbeddedRunBaseParams(params: {
     reasoningLevel: params.run.reasoningLevel,
     execOverrides: params.run.execOverrides,
     bashElevated: params.run.bashElevated,
+    attended: params.run.attended,
     timeoutMs: params.run.timeoutMs,
     runId: params.runId,
     // A candidate timeout is attempt-level while the model fallback wrapper

@@ -19,8 +19,11 @@ import type { ExecElevatedDefaults } from "./bash-tools.exec-types.js";
 const RESOLVED_ON: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "on" };
 const RESOLVED_FULL: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "full" };
 const RESOLVED_OFF_LEVEL: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "off" };
+const RESOLVED_ASK_LEVEL: ExecElevatedDefaults = { enabled: true, allowed: true, defaultLevel: "ask" };
 const DISABLED: ExecElevatedDefaults = { enabled: false, allowed: false, defaultLevel: "on" };
 const NOT_ALLOWED: ExecElevatedDefaults = { enabled: true, allowed: false, defaultLevel: "on" };
+const DISABLED_FULL: ExecElevatedDefaults = { enabled: false, allowed: false, defaultLevel: "full" };
+const NOT_ALLOWED_FULL: ExecElevatedDefaults = { enabled: true, allowed: false, defaultLevel: "full" };
 
 function decide(overrides: Partial<Parameters<typeof resolveExecElevation>[0]>) {
   return resolveExecElevation({
@@ -41,7 +44,7 @@ describe("resolveExecElevation -- the flip", () => {
     // resolved elevation. Right: the identical call on a run that resolved
     // none, which is what an agent-RPC, CLI, HTTP or scheduled turn reaches
     // exec with. This asymmetry is the finding.
-    const resolvedRun = decide({ defaults: RESOLVED_ON });
+    const resolvedRun = decide({ defaults: RESOLVED_FULL });
     const unresolvedRun = decide({ defaults: undefined });
 
     expect(resolvedRun.elevated).toBe(true);
@@ -98,11 +101,12 @@ describe("resolveExecElevation -- the flip", () => {
     expect(refusal).toContain("the job names no owner");
     // The tenant's actual shape: a dashboard-created task with no wildcard.
     expect(refusal).toContain("tools.elevated.allowFrom.webchat carries no wildcard");
-    // And the shape the 0.3.205 shakedown found instead (N1): the wildcard IS
-    // there, the owner resolves, and the level is `on` -- which asks. A
-    // scheduled run cannot answer, so it carries no elevation and lands here.
-    expect(refusal).toContain('the owner resolved at a level other than "full"');
     expect(refusal).toContain("the parent run carried none");
+    // NOT a cause any more, and listing it would send an operator looking for
+    // an owner who resolved fine: since the table decides what a level means,
+    // an owner who resolves at `on` carries that level into the run, and the
+    // run is unresolved only when there was nobody to resolve.
+    expect(refusal).not.toContain('resolved at a level other than "full"');
   });
 
   it("still blames the config when the config is what refused", () => {
@@ -123,31 +127,84 @@ describe("resolveExecElevation -- the flip", () => {
   });
 });
 
-describe("resolveExecElevation -- the modes", () => {
-  it("takes an inherited default only when the gates pass", () => {
-    expect(decide({ defaults: RESOLVED_ON }).mode).toBe("ask");
-    expect(decide({ defaults: RESOLVED_FULL }).mode).toBe("full");
+/**
+ * The table, cell by cell. An inherited level is AVAILABILITY, not a request:
+ *
+ * | inherited level | call says nothing | `elevated: true`    | `elevated: false` |
+ * |-----------------|-------------------|---------------------|-------------------|
+ * | `off` or none   | unelevated        | refused             | unelevated        |
+ * | `on` or `ask`   | unelevated        | elevated, mode ask  | unelevated        |
+ * | `full`          | elevated, full    | elevated, mode full | unelevated        |
+ *
+ * BEHAVIOUR, and the whole point of 0.3.206: the middle-left cell used to read
+ * "elevated, mode ask". A chat turn resolves `on` by default, so that cell put
+ * EVERY command of such a run on the gateway host in front of the empty tenant
+ * allowlist, and the operator got a 120 s approval card per command. Thirteen
+ * of them in one chat on 2026-09-07; ten expired unanswered and their commands
+ * were dropped unrun.
+ */
+describe("resolveExecElevation -- the nine cells", () => {
+  it("row 1: an off level or no resolution at all never elevates, and refuses a request", () => {
+    // Column 1: nothing asked.
     expect(decide({ defaults: RESOLVED_OFF_LEVEL }).mode).toBe("off");
-    // Gated: an inherited default that cannot apply is silently not applied.
-    expect(decide({ defaults: DISABLED }).mode).toBe("off");
-    expect(decide({ defaults: DISABLED }).refusal).toBeUndefined();
-    expect(decide({ defaults: NOT_ALLOWED }).mode).toBe("off");
-    expect(decide({ defaults: NOT_ALLOWED }).refusal).toBeUndefined();
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL }).refusal).toBeUndefined();
+    expect(decide({ defaults: undefined }).mode).toBe("off");
+    expect(decide({ defaults: undefined }).refusal).toBeUndefined();
+
+    // Column 2: the call asked. A level of `off` is a no, not a question, and
+    // says which of the two refused -- the gates pass here, so blaming
+    // tools.elevated.* would be a wrong lead.
+    const offLevel = decide({ defaults: RESOLVED_OFF_LEVEL, requested: true });
+    expect(offLevel.mode).toBe("off");
+    expect(offLevel.elevated).toBe(false);
+    expect(offLevel.refusal ?? "").toContain("Failing gates: level");
+    expect(offLevel.refusal ?? "").toContain('elevation level is "off"');
+    expect(offLevel.refusal ?? "").not.toContain("tools.elevated.enabled");
+    expect(offLevel.refusal ?? "").toContain("- /elevated on (this conversation)");
+    expect(decide({ defaults: undefined, requested: true }).refusal ?? "").toContain("Failing gates: unresolved");
+
+    // Column 3: the call opted out.
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL, requested: false }).mode).toBe("off");
+    expect(decide({ defaults: undefined, requested: false }).refusal).toBeUndefined();
   });
 
-  it("takes the configured level, never a higher one, for an explicit request", () => {
-    expect(decide({ defaults: RESOLVED_ON, requested: true }).mode).toBe("ask");
-    expect(decide({ defaults: RESOLVED_FULL, requested: true }).mode).toBe("full");
-    // `full` is the only level that bypasses approvals, so an agent whose
-    // default level is off or ask cannot reach it by asking.
-    expect(decide({ defaults: RESOLVED_OFF_LEVEL, requested: true }).mode).toBe("ask");
+  it("row 2: an inherited on or ask elevates nothing, and answers a request in ask mode", () => {
+    // Column 1, the cell the incident was made of.
+    expect(decide({ defaults: RESOLVED_ON }).mode).toBe("off");
+    expect(decide({ defaults: RESOLVED_ON }).elevated).toBe(false);
+    expect(decide({ defaults: RESOLVED_ON }).refusal).toBeUndefined();
+    expect(decide({ defaults: RESOLVED_ASK_LEVEL }).mode).toBe("off");
+    expect(decide({ defaults: RESOLVED_ASK_LEVEL }).refusal).toBeUndefined();
+
+    // Column 2: asking is what a call has to do for itself, and then the
+    // allowlist gate answers it (with a card only if anybody can be asked).
+    expect(decide({ defaults: RESOLVED_ON, requested: true })).toMatchObject({ mode: "ask", elevated: true });
+    expect(decide({ defaults: RESOLVED_ASK_LEVEL, requested: true })).toMatchObject({ mode: "ask", elevated: true });
+
+    // Column 3.
+    expect(decide({ defaults: RESOLVED_ON, requested: false }).mode).toBe("off");
   });
 
-  it("honours an explicit opt-out over any default", () => {
+  it("row 3: full is the level that runs without asking, so it is the one that is inherited", () => {
+    expect(decide({ defaults: RESOLVED_FULL })).toMatchObject({ mode: "full", elevated: true });
+    expect(decide({ defaults: RESOLVED_FULL, requested: true })).toMatchObject({ mode: "full", elevated: true });
     const optedOut = decide({ defaults: RESOLVED_FULL, requested: false });
     expect(optedOut.mode).toBe("off");
     expect(optedOut.elevated).toBe(false);
     expect(optedOut.refusal).toBeUndefined();
+  });
+
+  it("checks the gates for every cell that would elevate, and stays silent when nothing asked", () => {
+    // Gated: an inherited default that cannot apply is silently not applied,
+    // and an explicit request meets the gate refusal that names the key.
+    for (const defaults of [DISABLED, NOT_ALLOWED, DISABLED_FULL, NOT_ALLOWED_FULL]) {
+      expect(decide({ defaults }).mode).toBe("off");
+      expect(decide({ defaults }).refusal).toBeUndefined();
+      expect(decide({ defaults, requested: true }).mode).toBe("off");
+      expect(decide({ defaults, requested: true }).refusal).toBeTruthy();
+    }
+    expect(decide({ defaults: DISABLED_FULL, requested: true }).refusal ?? "").toContain("Failing gates: enabled");
+    expect(decide({ defaults: NOT_ALLOWED_FULL, requested: true }).refusal ?? "").toContain("Failing gates: allowFrom");
   });
 });
 
@@ -155,7 +212,7 @@ describe("resolveExecElevation -- connected commands", () => {
   it("drops an inherited default for a vault- or connection-backed command", () => {
     // 858c85136: an inherited default is not a request, and left to apply it
     // made every connected command that agent issued unrunnable.
-    const decision = decide({ defaults: RESOLVED_ON, isolatedConnectionRequested: true });
+    const decision = decide({ defaults: RESOLVED_FULL, isolatedConnectionRequested: true });
     expect(decision).toMatchObject({ mode: "off", elevated: false, droppedForConnectedCommand: true });
     expect(decision.refusal).toBeUndefined();
   });
@@ -166,6 +223,8 @@ describe("resolveExecElevation -- connected commands", () => {
     expect(decide({ defaults: RESOLVED_OFF_LEVEL, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(
       false,
     );
+    // Including a level that no longer inherits: there is nothing to drop.
+    expect(decide({ defaults: RESOLVED_ON, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(false);
     expect(decide({ defaults: undefined, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(false);
     expect(decide({ defaults: DISABLED, isolatedConnectionRequested: true }).droppedForConnectedCommand).toBe(false);
   });
@@ -183,7 +242,7 @@ describe("resolveExecElevation -- connected commands", () => {
 
   it("is a pure function -- same inputs, same answer, however often it is asked", () => {
     const inputs = {
-      defaults: RESOLVED_ON,
+      defaults: RESOLVED_FULL,
       requested: undefined,
       isolatedConnectionRequested: false,
       nodeHostRequested: false,
@@ -201,7 +260,7 @@ describe("resolveExecElevation -- the node host", () => {
     // agent default cannot apply to the user's own computer. Dropping it is the
     // same rule as the connected-command drop above: an inherited default is
     // not a request, so it is never used to refuse.
-    const decision = decide({ defaults: RESOLVED_ON, nodeHostRequested: true });
+    const decision = decide({ defaults: RESOLVED_FULL, nodeHostRequested: true });
     expect(decision).toMatchObject({ mode: "off", elevated: false, droppedForNodeHost: true });
     expect(decision.refusal).toBeUndefined();
   });
@@ -221,6 +280,7 @@ describe("resolveExecElevation -- the node host", () => {
     // droppedForNodeHost drives an operator log line: it must not fire for an
     // agent that was never going to be elevated on any host.
     expect(decide({ defaults: RESOLVED_OFF_LEVEL, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
+    expect(decide({ defaults: RESOLVED_ON, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
     expect(decide({ defaults: undefined, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
     expect(decide({ defaults: DISABLED, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
     expect(decide({ defaults: NOT_ALLOWED, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
@@ -229,7 +289,7 @@ describe("resolveExecElevation -- the node host", () => {
   it("leaves the gateway host alone -- an inherited default still elevates there", () => {
     // The control that stops this drop widening into "elevation never applies":
     // the same agent, the same call, no host asked for.
-    expect(decide({ defaults: RESOLVED_ON, nodeHostRequested: false })).toMatchObject({
+    expect(decide({ defaults: RESOLVED_FULL, nodeHostRequested: false })).toMatchObject({
       elevated: true,
       droppedForNodeHost: false,
     });
@@ -238,7 +298,7 @@ describe("resolveExecElevation -- the node host", () => {
   it("attributes the drop to the connected command when both apply", () => {
     // A vault-backed command sent to a node is dropped once, and the operator
     // log line names the runtime identity that actually took it.
-    const decision = decide({ defaults: RESOLVED_ON, isolatedConnectionRequested: true, nodeHostRequested: true });
+    const decision = decide({ defaults: RESOLVED_FULL, isolatedConnectionRequested: true, nodeHostRequested: true });
     expect(decision).toMatchObject({
       mode: "off",
       elevated: false,

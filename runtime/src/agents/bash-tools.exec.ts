@@ -803,6 +803,7 @@ export function createExecTool(
           warnings,
           notifySessionKey,
           trustedSafeBinDirs,
+          attended: defaults?.attended === true,
         });
       }
 
@@ -833,6 +834,9 @@ export function createExecTool(
           maxOutput,
           pendingMaxOutput,
           trustedSafeBinDirs,
+          // Only a live chat turn can answer a card. Everything else is
+          // refused by name instead of held on the approval channel.
+          attended: defaults?.attended === true,
           waitForApproval: isolatedConnectionRequested && !vaultImportRequested,
           prepareApprovedExecution: vaultImportRequested
             ? async ({ execCommandOverride: approvedCommand }) => await prepareVaultImportRuntime(approvedCommand)
