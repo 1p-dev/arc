@@ -36,6 +36,8 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 
 `easy-vault` substitutes each authorised argument or ENV reference in the child, or writes file-mode material to an owner-only temporary directory for the lifetime of that child. The child and same-identity or privileged OS observers can therefore access the value. The supervisor removes exact raw values from stdout and stderr, but transformed, partial or encoded forms are outside that filter. Prefer a structured broker consumer when destination-level enforcement matters.
 
+Reading another process's environment, memory or maps on the gateway host is its own Vault-granted capability rather than a way round a missing item grant: `/proc/<pid>/environ`, `/proc/<pid>/mem` and the debuggers and tracers are refused unless an operator has granted this agent process inspection, and the refusal raises that request itself, so wait for the decision instead of rewriting the command. `/proc/self` is your own process and is never gated.
+
 The protected child keeps interactive terminal behaviour, signals and exit status. It runs under the agent's private, durable runtime HOME rather than the runtime's shared HOME, so caches and setup performed by a vault-backed command persist, but unrelated CLI logins or config from the ordinary exec identity are not inherited. Keep non-secret portable config in the workspace or initialise it inside the same protected flow.
 
 That isolated identity and elevation are exclusive, so a vault-backed command runs unelevated whatever the agent's own default is, and `exec` refuses one that passes `elevated: true`.
