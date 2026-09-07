@@ -98,6 +98,10 @@ describe("resolveExecElevation -- the flip", () => {
     expect(refusal).toContain("the job names no owner");
     // The tenant's actual shape: a dashboard-created task with no wildcard.
     expect(refusal).toContain("tools.elevated.allowFrom.webchat carries no wildcard");
+    // And the shape the 0.3.205 shakedown found instead (N1): the wildcard IS
+    // there, the owner resolves, and the level is `on` -- which asks. A
+    // scheduled run cannot answer, so it carries no elevation and lands here.
+    expect(refusal).toContain('the owner resolved at a level other than "full"');
     expect(refusal).toContain("the parent run carried none");
   });
 

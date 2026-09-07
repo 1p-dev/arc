@@ -30,9 +30,11 @@ The store is `<state>/cron/jobs.json`, on a fresh install `~/.easy/cron/jobs.jso
 
 A scheduled run resolves elevated `exec` from the job's owner, through the same pure resolver a chat turn uses (`resolveElevatedPermissions`). The grant is therefore the `tools.elevated.allowFrom` entry the operator already wrote for that person on that channel, and the level is the agent's `elevatedDefault`.
 
+**Only the `full` level reaches a scheduled run.** `on` and `ask` both mean "ask before running", and `exec` asks by raising an approval on the run's own channel -- for a scheduled run, a dashboard with nobody in front of it. So a resolved owner at `on` or `ask` yields no elevation and the run logs `unelevated (owner <provider>, <source>; level <level> needs an approval nobody can answer)`. `full` is auto-approve, which is what a run with no one to ask needs, and it is the level to set for a task that must hold host shell access.
+
 The owner is read in one order, most specific first. `createdBy` is the channel identity stamped on the job by the turn that created it, and it is accepted on `cron.add` only, never on a patch. Failing that, `sessionKey` is parsed back to its provider, account and direct peer, which identifies a task created in a channel DM. Failing that, a `main` or `dashboard` session key is a webchat identity with **no sender**: it resolves only when `tools.elevated.allowFrom.webchat` carries a `*` entry, because the matcher answers a wildcard before it looks at the sender and answers nothing else without one. A tenant is provisioned with that wildcard.
 
-Everything else -- a group or channel room, a subagent key, no session key at all -- resolves nothing, and those runs reach `exec` unresolved: an explicit `elevated: true` there is refused for want of a decision, not for want of configuration. `payload.elevated: "off"` puts a job in that state deliberately. A subagent spawned from a run inherits that run's decision verbatim.
+Everything else -- a group or channel room, a subagent key, no session key at all -- resolves nothing, and those runs reach `exec` unresolved: an explicit `elevated: true` there is refused for want of a decision, not for want of configuration. An owner resolved at a level below `full` lands in the same place, for the reason above. `payload.elevated: "off"` puts a job in that state deliberately. A subagent spawned from a run inherits that run's decision verbatim, so it too carries elevation only at `full`.
 
 ## Schedules, timezones and the spread on the hour
 

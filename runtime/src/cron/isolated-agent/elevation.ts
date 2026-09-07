@@ -28,6 +28,19 @@
  *      one the run stays unresolved rather than denied, because there was never
  *      anybody to ask about.
  *
+ * A scheduled run carries elevation only at level `full`. `on` and `ask` both
+ * mean "ask the owner first", and `exec` asks by raising an approval on the
+ * run's own channel -- which for a scheduled run is a dashboard with nobody in
+ * front of it. The 0.3.205 shakedown recorded both halves of that on a live
+ * tenant whose grant is the provisioned `allowFrom.webchat: ["*"]` wildcard:
+ * two scheduled runs were held for an approval, each answering
+ * `TASK FAILED: ... needs interactive approval ... and a scheduled run can't
+ * grant it` before anybody had answered, and two approval cards were raised in
+ * front of an operator who had scheduled nothing. So an owner who resolves at
+ * `on` or `ask` yields NO elevation, exactly as an unresolvable owner does.
+ * `full` is the level that runs without asking, and it is therefore the only
+ * level a scheduled run can use.
+ *
  * Fails closed on every uncertainty: a job whose owner is none of those (a group
  * or channel room, a subagent key, no session key at all) resolves nothing and
  * stays exactly as it was, and so does a job whose payload says
@@ -201,6 +214,14 @@ export function resolveCronRunElevation(params: {
     defaultLevel: level,
   };
   if (resolved.allowed) {
+    // `full` is the only level that runs without asking, and asking is what a
+    // scheduled run cannot do (see the note at the top of this file). Every
+    // other level yields no elevation at all rather than an approval request
+    // that ends the turn and lands a card in somebody else's dashboard.
+    if (level !== "full") {
+      const why = level === "off" ? "level off" : `level ${level} needs an approval nobody can answer`;
+      return { decision: `unelevated (owner ${owner.provider}, ${owner.source}; ${why})` };
+    }
     return { defaults, decision: `${level} (owner ${owner.provider}, ${owner.source})` };
   }
   // A dashboard identity has no sender, so a refusal here is not a refusal of

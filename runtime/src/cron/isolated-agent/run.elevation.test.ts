@@ -29,11 +29,16 @@ const runCronIsolatedAgentTurn = await loadRunCronIsolatedAgentTurn();
 
 const OWNER_SESSION_KEY = "agent:main:telegram:acct-1:direct:12345";
 
-function makeConfig(allowFrom?: Record<string, string[]>) {
+type TestElevatedLevel = "off" | "on" | "ask" | "full";
+
+function makeConfig(allowFrom?: Record<string, string[]>, elevatedDefault?: TestElevatedLevel | null) {
+  // `null` means the key is absent, which is the tenant's own shape and the one
+  // that falls through to the "on" default.
+  const level = elevatedDefault === undefined ? "full" : elevatedDefault;
   return {
     agents: {
       list: [{ id: "main", default: true }],
-      defaults: { elevatedDefault: "full" as const },
+      defaults: level === null ? {} : { elevatedDefault: level },
     },
     tools: { elevated: { enabled: true, allowFrom: allowFrom ?? { telegram: ["12345"] } } },
   };
@@ -43,10 +48,11 @@ function makeParams(overrides?: {
   sessionKey?: string;
   elevated?: string;
   allowFrom?: Record<string, string[]>;
+  elevatedDefault?: TestElevatedLevel | null;
   createdBy?: { provider: string; senderId: string; accountId?: string };
 }) {
   return {
-    cfg: makeConfig(overrides?.allowFrom),
+    cfg: makeConfig(overrides?.allowFrom, overrides?.elevatedDefault),
     deps: {} as never,
     job: {
       id: "elevation-job",
@@ -110,12 +116,48 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
     // `full` is the agent default, not something the job asked for: the owner's
     // allowFrom entry opens the gate, the agent's own default sets the level.
+    // It is also the only level that reaches a scheduled run, being the only
+    // one that runs without asking anybody -- the case above is the other side.
     expect(lastBashElevated()).toEqual({
       enabled: true,
       allowed: true,
       defaultLevel: "full",
     });
     expect(lastElevationLog()).toContain("elevation full (owner telegram, sessionKey)");
+  });
+
+  it("carries nothing when the owner's level asks, because a scheduled run cannot answer an approval", async () => {
+    // The 0.3.205 tenant exactly: `allowFrom.webchat: ["*"]`, no
+    // `elevatedDefault`, so the level falls through to `on`. `on` sends exec to
+    // the approval channel, and a scheduled run's channel is a dashboard with
+    // nobody in front of it: both runs answered "TASK FAILED ... a scheduled
+    // run can't grant it" while the cards sat in the operator's dashboard. So
+    // the owner resolves and the run still carries nothing.
+    await runCronIsolatedAgentTurn(
+      makeParams({
+        sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
+        allowFrom: { webchat: ["*"] },
+        elevatedDefault: null,
+      }),
+    );
+    expect(lastBashElevated()).toBeUndefined();
+    expect(lastElevationLog()).toContain(
+      "elevation unelevated (owner webchat, dashboard; level on needs an approval nobody can answer)",
+    );
+
+    // `ask` is the same instruction in the other spelling, and reads the same.
+    nextCase();
+    await runCronIsolatedAgentTurn(makeParams({ elevatedDefault: "ask" }));
+    expect(lastBashElevated()).toBeUndefined();
+    expect(lastElevationLog()).toContain(
+      "elevation unelevated (owner telegram, sessionKey; level ask needs an approval nobody can answer)",
+    );
+
+    // A level of `off` is not an approval, it is a no, and it says so.
+    nextCase();
+    await runCronIsolatedAgentTurn(makeParams({ elevatedDefault: "off" }));
+    expect(lastBashElevated()).toBeUndefined();
+    expect(lastElevationLog()).toContain("elevation unelevated (owner telegram, sessionKey; level off)");
   });
 
   it("resolves nothing when the job opts out, and nothing when the owner cannot be read", async () => {

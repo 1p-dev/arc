@@ -144,7 +144,7 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
       "Failing gates: unresolved (this run carried no elevation decision)",
       contextLine(inputs),
       "This turn reached exec through a path that does not resolve elevation -- an agent-RPC / CLI / HTTP turn, a voice call, or the session-memory hook's slug generation. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
-      'A scheduled run and a spawned subagent do resolve elevation -- the first from the job owner\'s channel identity, the second from its parent run -- so an unresolved one of those means the job set elevated: "off", the job names no owner (no createdBy, and a sessionKey with no channel sender in it), the job was created in the dashboard and tools.elevated.allowFrom.webchat carries no wildcard, or the parent run carried none.',
+      'A scheduled run and a spawned subagent do resolve elevation -- the first from the job owner\'s channel identity, the second from its parent run -- so an unresolved one of those means the job set elevated: "off", the job names no owner (no createdBy, and a sessionKey with no channel sender in it), the job was created in the dashboard and tools.elevated.allowFrom.webchat carries no wildcard, the owner resolved at a level other than "full" (a scheduled run cannot answer an approval, so only the auto-approve level reaches one), or the parent run carried none.',
     ]
       .filter(Boolean)
       .join("\n");
