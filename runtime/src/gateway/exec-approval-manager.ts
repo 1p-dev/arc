@@ -7,6 +7,22 @@ import type {
 // Grace period to keep resolved entries for late awaitDecision calls
 const RESOLVED_ENTRY_GRACE_MS = 15_000;
 
+/**
+ * How long an expired approval keeps its NAME after the record itself is gone.
+ *
+ * The record leaves the pending map fifteen seconds after it expires, so a
+ * click on a card that expired minutes ago used to be indistinguishable from a
+ * click on an id that never existed: both answered "unknown or expired approval
+ * id", and the operator saw "Failed to submit approval" (2026-09-07, item 30 of
+ * the incident report -- the click landed 29 minutes after the prompts expired).
+ *
+ * The ledger below is the id and the instant it expired, nothing else, so the
+ * resolve path can tell the operator WHICH it was. One hour, because that is
+ * how long the operator's pending-approvals list keeps an expired entry
+ * visible: a card a person can still see is a card the gateway can still name.
+ */
+const EXPIRED_ENTRY_RETENTION_MS = 60 * 60 * 1000;
+
 export type ExecApprovalRequestPayload = InfraExecApprovalRequestPayload;
 
 export type ExecApprovalRecord = {
@@ -36,8 +52,14 @@ export type ExecApprovalIdLookupResult =
   | { kind: "ambiguous"; ids: string[] }
   | { kind: "none" };
 
+export type ExecApprovalExpiredLookup = { id: string; expiredAtMs: number };
+
 export class ExecApprovalManager {
   private pending = new Map<string, PendingEntry>();
+
+  /** id -> the instant it expired. Insertion order is expiry order, so the
+   *  prune can stop at the first entry still inside the window. */
+  private expiredAt = new Map<string, number>();
 
   create(request: ExecApprovalRequestPayload, timeoutMs: number, id?: string | null): ExecApprovalRecord {
     const now = Date.now();
@@ -128,9 +150,11 @@ export class ExecApprovalManager {
       return false;
     }
     clearTimeout(pending.timer);
-    pending.record.resolvedAtMs = Date.now();
+    const expiredAtMs = Date.now();
+    pending.record.resolvedAtMs = expiredAtMs;
     pending.record.decision = undefined;
     pending.record.resolvedBy = resolvedBy ?? null;
+    this.rememberExpired(recordId, expiredAtMs);
     pending.resolve(null);
     setTimeout(() => {
       if (this.pending.get(recordId) === pending) {
@@ -210,5 +234,52 @@ export class ExecApprovalManager {
       return { kind: "ambiguous", ids: matches };
     }
     return { kind: "none" };
+  }
+
+  /**
+   * The same id lookup against the expired ledger, for a caller that already
+   * has "none" from `lookupPendingId` and has to say WHY. Exact match first,
+   * then a unique prefix, on the same case-insensitive rule as the pending
+   * lookup; an ambiguous prefix is no answer, so it reads as unknown.
+   */
+  lookupExpiredId(input: string): ExecApprovalExpiredLookup | null {
+    const normalized = input.trim();
+    if (!normalized) {
+      return null;
+    }
+    this.pruneExpired();
+
+    const exact = this.expiredAt.get(normalized);
+    if (exact !== undefined) {
+      return { id: normalized, expiredAtMs: exact };
+    }
+
+    const lowerPrefix = normalized.toLowerCase();
+    let match: ExecApprovalExpiredLookup | null = null;
+    for (const [id, expiredAtMs] of this.expiredAt.entries()) {
+      if (!id.toLowerCase().startsWith(lowerPrefix)) {
+        continue;
+      }
+      if (match) {
+        return null;
+      }
+      match = { id, expiredAtMs };
+    }
+    return match;
+  }
+
+  private rememberExpired(recordId: string, expiredAtMs: number): void {
+    this.pruneExpired(expiredAtMs);
+    this.expiredAt.set(recordId, expiredAtMs);
+  }
+
+  private pruneExpired(now = Date.now()): void {
+    const cutoff = now - EXPIRED_ENTRY_RETENTION_MS;
+    for (const [id, expiredAtMs] of this.expiredAt.entries()) {
+      if (expiredAtMs > cutoff) {
+        break;
+      }
+      this.expiredAt.delete(id);
+    }
   }
 }

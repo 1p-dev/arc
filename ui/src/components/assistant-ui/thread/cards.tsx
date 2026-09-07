@@ -35,7 +35,11 @@ import {
 } from "@/components/modelProviders";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { resolveModelRow } from "@/lib/resolveModelRow";
-import { resolveExecApproval } from "@/gateway/execApprovals";
+import {
+  expiredApprovalMessage,
+  formatApprovalCountdown,
+  resolveExecApproval,
+} from "@/gateway/execApprovals";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
 import { useProjectOptional } from "@/contexts/ProjectContext";
@@ -876,31 +880,55 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const [state, setState] = useState<
     "idle" | "running" | "approved" | "denied" | "expired" | "error"
   >(event === "resolved" ? (decision === "deny" ? "denied" : "approved") : "idle");
+  // When it expired, as opposed to when it was DUE to: a late click is answered
+  // by the runtime, which knows the instant the command was dropped, and the
+  // card says that instant rather than its own guess.
+  const [expiredAtMs, setExpiredAtMs] = useState<number | undefined>(undefined);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const counting = event === "requested" && state === "idle" && expiresAtMs !== undefined;
 
   useEffect(() => {
-    if (event !== "requested" || !expiresAtMs || expiresAtMs <= Date.now()) {
-      if (event === "requested" && expiresAtMs && expiresAtMs <= Date.now()) setState("expired");
-      return;
-    }
-    const timer = window.setTimeout(() => setState("expired"), expiresAtMs - Date.now());
-    return () => window.clearTimeout(timer);
-  }, [event, expiresAtMs]);
+    if (!counting) return;
+    const tick = () => {
+      const now = Date.now();
+      setNowMs(now);
+      if (expiresAtMs !== undefined && now >= expiresAtMs) setState("expired");
+    };
+    tick();
+    const timer = window.setInterval(tick, 1_000);
+    return () => window.clearInterval(timer);
+  }, [counting, expiresAtMs]);
 
   const decide = async (next: "allow-once" | "deny") => {
     if (!approvalId) return;
     setState("running");
     try {
-      const ok = await resolveExecApproval(gateway, approvalId, next);
-      setState(ok ? (next === "deny" ? "denied" : "approved") : "error");
+      const result = await resolveExecApproval(gateway, approvalId, next);
+      if (result.ok) {
+        setState(next === "deny" ? "denied" : "approved");
+        return;
+      }
+      if (result.expiredAtMs !== undefined) {
+        setExpiredAtMs(result.expiredAtMs);
+        setState("expired");
+        return;
+      }
+      setState("error");
     } catch {
       setState("error");
     }
   };
 
+  const expiredAt = expiredAtMs ?? expiresAtMs;
+
   const requested = event === "requested";
   const completed = event === "completed";
   const failed = event === "failed";
   const denied = event === "denied" || state === "denied";
+  // The local state wins once it has moved off "idle": a requested card that
+  // timed out is expired, and the attribute has to say so.
+  const cardState = state === "idle" ? event || state : state;
   const title = completed
     ? "Command finished"
     : failed
@@ -922,7 +950,7 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         completed && "border-l-4 border-l-[hsl(var(--status-done))]",
       )}
       role="status"
-      data-exec-approval-state={event || state}
+      data-exec-approval-state={cardState}
     >
       <div className="flex items-start gap-2">
         {completed || state === "approved" ? (
@@ -937,25 +965,40 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           <p className="mt-1 whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75">
             {command}
           </p>
+          {counting && expiresAtMs !== undefined ? (
+            <p className="mt-1 text-[11px] tabular-nums text-muted-foreground" data-exec-approval-countdown>
+              Expires in {formatApprovalCountdown(expiresAtMs - nowMs)}
+            </p>
+          ) : null}
+          {state === "expired" && expiredAt !== undefined ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-expiry>
+              {expiredApprovalMessage(expiredAt)}
+            </p>
+          ) : null}
           {state === "error" ? (
             <p className="mt-1 text-[11px] text-destructive">
               This approval expired or could not be saved.
             </p>
           ) : null}
-          {requested && state === "idle" ? (
+          {/* The buttons stay on an expired card, disabled. Removing them
+              answers "where did the prompt go?"; disabling them answers "you
+              were too late", which is the question the operator is asking. */}
+          {requested && (state === "idle" || state === "expired") ? (
             <div className="mt-2 flex gap-1.5">
               <button
                 type="button"
+                disabled={state === "expired"}
                 onClick={() => void decide("allow-once")}
-                className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+                className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary"
               >
                 <Terminal className="h-3 w-3" />
                 Run
               </button>
               <button
                 type="button"
+                disabled={state === "expired"}
                 onClick={() => void decide("deny")}
-                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
+                className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card"
               >
                 Deny
               </button>

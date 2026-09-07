@@ -1,8 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GatewayClient } from "./client";
 import { useGateway } from "./hooks";
 
 export type ExecApprovalDecision = "allow-once" | "deny";
+
+/**
+ * How long an approval that nobody answered stays on the operator's list.
+ *
+ * A card that expires is not a card that never happened: on 2026-09-07 three
+ * prompts sat expired in a chat while this list said "no pending approvals",
+ * and the operator's click, half an hour later, produced "Failed to submit
+ * approval". An expired entry stays visible and MARKED for an hour, so the list
+ * and the chat tell the same story. It matches the window the gateway keeps the
+ * id for, which is what lets a late click say when it expired.
+ */
+export const EXPIRED_APPROVAL_VISIBLE_MS = 60 * 60 * 1000;
+
+/** The runtime's refusal code for a resolve that arrived after the timeout. */
+export const APPROVAL_EXPIRED_ERROR = "approval_expired";
 
 export type ExecApprovalRequest = {
   command: string;
@@ -19,6 +34,10 @@ export type PendingExecApproval = {
   createdAtMs: number;
   expiresAtMs: number;
 };
+
+/** A resolve either landed, or it did not and the runtime said why. When the
+ *  reason is the timeout, `expiredAtMs` is the instant the command was dropped. */
+export type ExecApprovalResolveResult = { ok: boolean; expiredAtMs?: number };
 
 function readPendingApproval(value: unknown): PendingExecApproval | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -50,25 +69,73 @@ function readPendingApproval(value: unknown): PendingExecApproval | undefined {
   };
 }
 
-function sortedActive(records: Iterable<PendingExecApproval>): PendingExecApproval[] {
-  const now = Date.now();
-  return [...records]
-    .filter((record) => record.expiresAtMs > now)
-    .sort((left, right) => left.createdAtMs - right.createdAtMs);
+/** The refusal the runtime sends when the id expired, read off the payload
+ *  carrier a deliberate gateway refusal uses. Anything else reads as undefined,
+ *  which the caller words as its own generic failure. */
+function readExpiredAtMs(payload: unknown): number | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const body = payload as { error?: unknown; expiredAtMs?: unknown };
+  if (body.error !== APPROVAL_EXPIRED_ERROR) return undefined;
+  return typeof body.expiredAtMs === "number" ? body.expiredAtMs : undefined;
+}
+
+/** Records worth showing: still pending, or expired inside the visible window.
+ *  Returns the SAME array when nothing was dropped, so a caller can memo on it. */
+function pruneVisible(records: PendingExecApproval[], now: number): PendingExecApproval[] {
+  const cutoff = now - EXPIRED_APPROVAL_VISIBLE_MS;
+  const kept = records.filter((record) => record.expiresAtMs > cutoff);
+  return kept.length === records.length ? records : kept;
+}
+
+function sortedByAge(records: Iterable<PendingExecApproval>): PendingExecApproval[] {
+  return [...records].sort((left, right) => left.createdAtMs - right.createdAtMs);
+}
+
+/**
+ * What an expired approval says, in one sentence, wherever it is shown.
+ *
+ * Both the chat card and the operator's list say it, so it has one owner: two
+ * wordings would read as two different things having happened. It names the
+ * time (the operator's own clock), states the consequence -- the command did
+ * not run -- and gives the way out, because "expired" alone leaves a person
+ * wondering whether the work is half done.
+ */
+export function expiredApprovalMessage(expiredAtMs: number): string {
+  const time = new Date(expiredAtMs).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `Expired at ${time}, the command was not run; ask the agent to run it again.`;
+}
+
+/**
+ * The wait remaining, in `m:ss`. Seconds matter here in a way they do not in
+ * the shared duration formatter, which collapses anything under a minute to
+ * "1m": an approval times out in two minutes, so the last thirty seconds are
+ * the whole decision. `"0:00"` once it has passed, and the caller swaps in the
+ * expired sentence at that point.
+ */
+export function formatApprovalCountdown(msRemaining: number): string {
+  const total = Math.max(0, Math.ceil(msRemaining / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
 export async function resolveExecApproval(
   gateway: GatewayClient,
   id: string,
   decision: ExecApprovalDecision,
-): Promise<boolean> {
+): Promise<ExecApprovalResolveResult> {
   const response = await gateway.request("exec.approval.resolve", { id, decision });
-  return response.ok;
+  if (response.ok) return { ok: true };
+  return { ok: false, expiredAtMs: readExpiredAtMs(response.payload) };
 }
 
 export function useExecApprovals() {
   const gateway = useGateway();
-  const [approvals, setApprovals] = useState<PendingExecApproval[]>([]);
+  const [records, setRecords] = useState<PendingExecApproval[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -78,9 +145,21 @@ export function useExecApprovals() {
       if (!response.ok) return;
       const payload = response.payload as { approvals?: unknown } | undefined;
       const rows = Array.isArray(payload?.approvals) ? payload.approvals : [];
-      setApprovals(
-        sortedActive(rows.map(readPendingApproval).filter(Boolean) as PendingExecApproval[]),
-      );
+      const listed = rows.map(readPendingApproval).filter(Boolean) as PendingExecApproval[];
+      setRecords((current) => {
+        // The snapshot carries only what is still PENDING, so it adds and
+        // never removes: the expired entries this session watched time out are
+        // exactly the ones the operator is asking about, and dropping them
+        // would put the list back to disagreeing with the chat. Removal is the
+        // `resolved` event's job, and the clock's.
+        //
+        // The price is a record answered elsewhere while this client was
+        // disconnected: it stays until its own timeout, then reads as expired
+        // for the hour. Rare, self-clearing, and the wrong way round is worse.
+        const byId = new Map(current.map((entry) => [entry.id, entry]));
+        for (const record of listed) byId.set(record.id, record);
+        return sortedByAge(pruneVisible([...byId.values()], Date.now()));
+      });
     } catch {
       // Older runtimes have no snapshot method. Live events and /approve remain available.
     }
@@ -90,10 +169,10 @@ export function useExecApprovals() {
     const offRequested = gateway.on("exec.approval.requested", (payload) => {
       const record = readPendingApproval(payload);
       if (!record) return;
-      setApprovals((current) => {
+      setRecords((current) => {
         const byId = new Map(current.map((entry) => [entry.id, entry]));
         byId.set(record.id, record);
-        return sortedActive(byId.values());
+        return sortedByAge(pruneVisible([...byId.values()], Date.now()));
       });
     });
     const offResolved = gateway.on("exec.approval.resolved", (payload) => {
@@ -102,35 +181,58 @@ export function useExecApprovals() {
           ? (payload as { id?: unknown }).id
           : undefined;
       if (typeof id === "string") {
-        setApprovals((current) => current.filter((entry) => entry.id !== id));
+        setRecords((current) => current.filter((entry) => entry.id !== id));
       }
     });
     const offStatus = gateway.onStatus((status) => {
       if (status === "connected") void refresh();
     });
     void refresh();
-    const pruneTimer = window.setInterval(() => {
-      setApprovals((current) => sortedActive(current));
-    }, 1_000);
     return () => {
       offRequested();
       offResolved();
       offStatus();
-      window.clearInterval(pruneTimer);
     };
   }, [gateway, refresh]);
 
+  // One tick a second while anything is on the list: it moves entries from
+  // pending to expired on time, drives the countdown, and drops an entry once
+  // its hour is up. Nothing on the list, no timer.
+  useEffect(() => {
+    if (records.length === 0) return;
+    const tick = () => {
+      const now = Date.now();
+      setNowMs(now);
+      setRecords((current) => pruneVisible(current, now));
+    };
+    // Once straight away: the clock stops while the list is empty, so the first
+    // entry after a quiet spell would otherwise be classified against a stale
+    // instant.
+    tick();
+    const timer = window.setInterval(tick, 1_000);
+    return () => window.clearInterval(timer);
+  }, [records.length]);
+
+  const approvals = useMemo(
+    () => records.filter((record) => record.expiresAtMs > nowMs),
+    [records, nowMs],
+  );
+  const expired = useMemo(
+    () => records.filter((record) => record.expiresAtMs <= nowMs),
+    [records, nowMs],
+  );
+
   const resolve = useCallback(
-    async (id: string, decision: ExecApprovalDecision): Promise<boolean> => {
+    async (id: string, decision: ExecApprovalDecision): Promise<ExecApprovalResolveResult> => {
       setResolvingId(id);
       try {
-        const ok = await resolveExecApproval(gateway, id, decision);
-        if (ok) {
-          setApprovals((current) => current.filter((entry) => entry.id !== id));
+        const result = await resolveExecApproval(gateway, id, decision);
+        if (result.ok) {
+          setRecords((current) => current.filter((entry) => entry.id !== id));
         }
-        return ok;
+        return result;
       } catch {
-        return false;
+        return { ok: false };
       } finally {
         setResolvingId((current) => (current === id ? null : current));
       }
@@ -138,5 +240,5 @@ export function useExecApprovals() {
     [gateway],
   );
 
-  return { approvals, resolvingId, resolve, refresh };
+  return { approvals, expired, resolvingId, resolve, refresh };
 }

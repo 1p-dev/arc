@@ -1,0 +1,176 @@
+/**
+ * A late click on an approval card gets an answer, not a shrug.
+ *
+ * Item 30 of the 2026-09-07 incident report: the operator clicked Run on three
+ * prompts that had timed out twenty-nine minutes earlier, the gateway answered
+ * `INVALID_REQUEST "unknown or expired approval id"`, and the chat showed
+ * "Failed to submit approval". Nothing in that said which of the two things had
+ * happened, so the agent went on to blame a policy change that never occurred.
+ *
+ * The two cases are separate answers now: an id the gateway watched expire is
+ * `approval_expired` carrying the instant the command was dropped, and an id
+ * nobody ever raised keeps the protocol refusal it always had.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExecApprovalRequestPayload } from "../../infra/exec-approvals.js";
+import { ExecApprovalManager } from "../exec-approval-manager.js";
+import { createExecApprovalHandlers } from "./exec-approval.js";
+
+/** The card timeout on a tenant, and the grace the manager keeps a resolved
+ *  record for before it drops out of the pending map. */
+const CARD_TIMEOUT_MS = 120_000;
+const RESOLVED_GRACE_MS = 15_000;
+
+type Refusal = {
+  ok: boolean;
+  payload?: { error?: string; message?: string; expiredAtMs?: number };
+  error?: { code?: string; message?: string };
+};
+
+function request(command: string): ExecApprovalRequestPayload {
+  return { command, cwd: "/work", host: null, agentId: "main", sessionKey: "agent:main:main" };
+}
+
+function harness() {
+  const manager = new ExecApprovalManager();
+  const handlers = createExecApprovalHandlers(manager, {
+    appendSystemEntry: (async () => ({ ok: true })) as never,
+  });
+  const context = {
+    broadcast: () => {},
+    hasExecApprovalClients: () => true,
+    logGateway: { warn: () => {}, error: () => {} },
+  };
+  const client = { connId: "c1", connect: { client: { id: "test-client" } } };
+
+  const resolve = async (id: string): Promise<Refusal> => {
+    let answer: Refusal = { ok: true };
+    await (handlers["exec.approval.resolve"]({
+      params: { id, decision: "allow-once" },
+      respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+        answer = { ok, payload: payload as Refusal["payload"], error: error as Refusal["error"] };
+      },
+      context,
+      client,
+    } as never) as Promise<void>);
+    return answer;
+  };
+
+  return { manager, resolve };
+}
+
+/** One card raised and never answered, exactly as a 120 s timeout leaves it. */
+async function expireOne(manager: ExecApprovalManager, id?: string): Promise<string> {
+  const record = manager.create(request("echo late"), CARD_TIMEOUT_MS, id ?? null);
+  const decision = manager.register(record, CARD_TIMEOUT_MS);
+  await vi.advanceTimersByTimeAsync(CARD_TIMEOUT_MS);
+  await expect(decision).resolves.toBeNull();
+  return record.id;
+}
+
+describe("exec.approval.resolve on an id the pending map no longer holds", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers approval_expired with the instant the command was dropped", async () => {
+    const { manager, resolve } = harness();
+    const id = await expireOne(manager);
+    const expiredAt = Date.now();
+
+    const answer = await resolve(id);
+
+    expect(answer.ok).toBe(false);
+    expect(answer.payload?.error).toBe("approval_expired");
+    expect(answer.payload?.message).toContain("was not run");
+    expect(answer.payload?.expiredAtMs).toBe(expiredAt);
+    // The refusal rides the payload carrier, so the frame keeps no second copy.
+    expect(answer.error).toBeUndefined();
+  });
+
+  it("still names the expiry once the record itself has been dropped", async () => {
+    const { manager, resolve } = harness();
+    const id = await expireOne(manager);
+    const expiredAt = Date.now();
+
+    // Past the grace window the record is gone from the pending map, which is
+    // the state the operator's 29-minute-late click actually met.
+    await vi.advanceTimersByTimeAsync(RESOLVED_GRACE_MS + 1_000);
+    expect(manager.getSnapshot(id)).toBeNull();
+    expect(manager.lookupPendingId(id).kind).toBe("none");
+
+    const answer = await resolve(id);
+    expect(answer.payload?.error).toBe("approval_expired");
+    expect(answer.payload?.expiredAtMs).toBe(expiredAt);
+  });
+
+  it("answers an expired id given by its prefix, the way /approve names one", async () => {
+    const { manager, resolve } = harness();
+    const id = await expireOne(manager);
+    const expiredAt = Date.now();
+
+    const answer = await resolve(id.slice(0, 8));
+    expect(answer.payload?.error).toBe("approval_expired");
+    expect(answer.payload?.expiredAtMs).toBe(expiredAt);
+  });
+
+  it("keeps the old refusal for an id nobody ever raised", async () => {
+    const { resolve } = harness();
+
+    const answer = await resolve("11111111-2222-3333-4444-555555555555");
+
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.code).toBe("INVALID_REQUEST");
+    expect(answer.error?.message).toBe("unknown or expired approval id");
+    expect(answer.payload).toBeUndefined();
+  });
+
+  it("keeps the old refusal for an id that was answered rather than dropped", async () => {
+    const { manager, resolve } = harness();
+    const record = manager.create(request("echo answered"), CARD_TIMEOUT_MS);
+    manager.register(record, CARD_TIMEOUT_MS);
+    expect(manager.resolve(record.id, "allow-once", "operator")).toBe(true);
+
+    // Answered is not expired: that command ran, and telling the operator it
+    // expired would be a plain lie.
+    const answer = await resolve(record.id);
+    expect(answer.error?.code).toBe("INVALID_REQUEST");
+    expect(answer.payload).toBeUndefined();
+  });
+});
+
+describe("the expired ledger", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps an id for the hour the operator's list keeps the card", async () => {
+    const manager = new ExecApprovalManager();
+    const id = await expireOne(manager);
+
+    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    expect(manager.lookupExpiredId(id)).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    expect(manager.lookupExpiredId(id)).toBeNull();
+  });
+
+  it("says nothing for a prefix that matches two expired ids", async () => {
+    const manager = new ExecApprovalManager();
+    const first = manager.create(request("echo a"), CARD_TIMEOUT_MS, "dupe-prefix-a");
+    const second = manager.create(request("echo b"), CARD_TIMEOUT_MS, "dupe-prefix-b");
+    manager.register(first, CARD_TIMEOUT_MS);
+    manager.register(second, CARD_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(CARD_TIMEOUT_MS);
+
+    expect(manager.lookupExpiredId("dupe-prefix")).toBeNull();
+    expect(manager.lookupExpiredId("dupe-prefix-a")?.id).toBe("dupe-prefix-a");
+  });
+});

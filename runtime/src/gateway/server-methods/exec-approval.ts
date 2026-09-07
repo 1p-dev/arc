@@ -16,7 +16,26 @@ import {
   validateExecApprovalResolveParams,
 } from "../protocol/index.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+/**
+ * What a resolve says about an id the pending map does not hold.
+ *
+ * There are two of those and they are not the same event. An id that expired is
+ * a request the operator was too late for: the command was not run, and saying
+ * so is the whole answer. An id nobody ever raised is a client bug or a stale
+ * link, and it keeps the protocol-level refusal it always had.
+ *
+ * The expired case answers on the payload carrier -- `{ error, message, ... }`
+ * -- because it is a deliberate refusal with a field beside it (`expiredAtMs`,
+ * which the operator's clock turns into "expired at 14:32"), and that is the
+ * shape a deliberate refusal takes here. See the reading rule in
+ * `gateway/protocol/schema/error-codes.ts`.
+ */
+export const EXEC_APPROVAL_EXPIRED_ERROR = "approval_expired";
+const EXEC_APPROVAL_EXPIRED_MESSAGE =
+  "This approval expired and the command was not run. Ask the agent to run it again.";
+const EXEC_APPROVAL_UNKNOWN_MESSAGE = "unknown or expired approval id";
 
 export function createExecApprovalHandlers(
   manager: ExecApprovalManager,
@@ -26,6 +45,18 @@ export function createExecApprovalHandlers(
   },
 ): GatewayRequestHandlers {
   const appendSystemEntry = opts?.appendSystemEntry ?? appendSystemEntryInSessionLane;
+  const refuseUnresolvableId = (respond: RespondFn, id: string): void => {
+    const expired = manager.lookupExpiredId(id);
+    if (expired) {
+      respond(false, {
+        error: EXEC_APPROVAL_EXPIRED_ERROR,
+        message: EXEC_APPROVAL_EXPIRED_MESSAGE,
+        expiredAtMs: expired.expiredAtMs,
+      });
+      return;
+    }
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, EXEC_APPROVAL_UNKNOWN_MESSAGE));
+  };
   const queueSystemEntry = (
     context: {
       logGateway?: {
@@ -328,7 +359,7 @@ export function createExecApprovalHandlers(
       }
       const resolvedId = manager.lookupPendingId(p.id);
       if (resolvedId.kind === "none") {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"));
+        refuseUnresolvableId(respond, p.id);
         return;
       }
       if (resolvedId.kind === "ambiguous") {
@@ -349,7 +380,9 @@ export function createExecApprovalHandlers(
       const resolvedBy = client?.connect?.client?.displayName ?? client?.connect?.client?.id;
       const ok = manager.resolve(approvalId, decision, resolvedBy ?? null);
       if (!ok) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"));
+        // The timeout can fire between the lookup and the resolve, so this is
+        // the same two-way answer as above, not a second kind of failure.
+        refuseUnresolvableId(respond, approvalId);
         return;
       }
       // Same rule on the way out as on the way in (#687): the resolved event

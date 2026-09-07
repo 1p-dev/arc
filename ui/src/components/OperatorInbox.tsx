@@ -25,7 +25,11 @@ import {
   type Run,
 } from "@/gateway/jobsApi";
 import { useGateway } from "@/gateway/hooks";
-import { useExecApprovals } from "@/gateway/execApprovals";
+import {
+  expiredApprovalMessage,
+  useExecApprovals,
+  type ExecApprovalResolveResult,
+} from "@/gateway/execApprovals";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -66,6 +70,21 @@ function timeAgo(iso: string): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+/**
+ * Why a command approval would not save.
+ *
+ * "Expired or could not be saved" was one sentence for two different events,
+ * and it told the operator nothing about either: on 2026-09-07 a click on
+ * prompts that had timed out half an hour earlier produced exactly that, and
+ * the chat, the agent and the operator each drew a different conclusion. When
+ * the runtime says the id expired, say so and name the time.
+ */
+function resolveFailureText(result: ExecApprovalResolveResult): string {
+  return result.expiredAtMs !== undefined
+    ? expiredApprovalMessage(result.expiredAtMs)
+    : "This command approval could not be saved.";
 }
 
 function readSoundPreference(): boolean {
@@ -223,6 +242,7 @@ export default function OperatorInbox() {
   } = useOperatorRequests({ status: "pending", limit: 50 });
   const {
     approvals: execApprovals,
+    expired: expiredExecApprovals,
     resolvingId: resolvingExecApprovalId,
     resolve: resolveExecApproval,
   } = useExecApprovals();
@@ -816,7 +836,7 @@ export default function OperatorInbox() {
           />
         </div>
         <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
-          {execApprovals.length > 0 ? (
+          {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
             <section className="border-b border-border">
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
                 <Terminal className="h-3.5 w-3.5 text-destructive" />
@@ -856,12 +876,11 @@ export default function OperatorInbox() {
                             type="button"
                             disabled={resolving}
                             onClick={() => {
-                              void resolveExecApproval(approval.id, "allow-once").then((ok) => {
-                                if (!ok)
-                                  toast.error(
-                                    "This command approval expired or could not be saved.",
-                                  );
-                              });
+                              void resolveExecApproval(approval.id, "allow-once").then(
+                                (result) => {
+                                  if (!result.ok) toast.error(resolveFailureText(result));
+                                },
+                              );
                             }}
                             className="inline-flex items-center gap-1 rounded-xl bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                           >
@@ -872,11 +891,8 @@ export default function OperatorInbox() {
                             type="button"
                             disabled={resolving}
                             onClick={() => {
-                              void resolveExecApproval(approval.id, "deny").then((ok) => {
-                                if (!ok)
-                                  toast.error(
-                                    "This command approval expired or could not be saved.",
-                                  );
+                              void resolveExecApproval(approval.id, "deny").then((result) => {
+                                if (!result.ok) toast.error(resolveFailureText(result));
                               });
                             }}
                             className="rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
@@ -902,9 +918,59 @@ export default function OperatorInbox() {
                   </div>
                 );
               })}
+              {/* Expired prompts stay on the list for an hour, marked and
+                  without actions. They carry no badge -- nothing needs doing --
+                  but they are the only answer to "the agent said it asked me
+                  and I never saw a prompt". */}
+              {expiredExecApprovals.map((approval) => {
+                const command =
+                  approval.request.commandPreview?.trim() || approval.request.command.trim();
+                const sessionKey = approval.request.sessionKey?.trim();
+                return (
+                  <div
+                    key={approval.id}
+                    className="border-b border-border/50 px-4 py-3 opacity-70"
+                    data-exec-approval-expired={approval.id}
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-muted-foreground">
+                          {approval.request.agentId
+                            ? `${approval.request.agentId} asked to run a command that expired`
+                            : "A command approval expired"}
+                        </p>
+                        <p className="mt-1 max-h-16 overflow-hidden whitespace-pre-wrap break-all rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+                          {command}
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {expiredApprovalMessage(approval.expiresAtMs)}
+                        </p>
+                        {sessionKey ? (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpen(false);
+                                navigateInProject(`/chat/${sessionKey.replaceAll(":", "/")}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              Open chat
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </section>
           ) : null}
-          {notificationGroups.length === 0 && execApprovals.length === 0 ? (
+          {notificationGroups.length === 0 &&
+          execApprovals.length === 0 &&
+          expiredExecApprovals.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
           ) : (
             notificationGroups.map((group) => (

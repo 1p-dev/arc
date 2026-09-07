@@ -1,52 +1,53 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { useExecApprovals } from "@/gateway/execApprovals";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { expiredApprovalMessage, useExecApprovals } from "@/gateway/execApprovals";
 import { GatewayContext } from "@/gateway/store";
+
+type GatewayReply = { ok: boolean; payload?: unknown; error?: unknown };
+
+function harness(listed: unknown[] = []) {
+  const eventHandlers = new Map<string, (payload: unknown) => void>();
+  const request = vi.fn<(method: string) => Promise<GatewayReply>>(async (method: string) =>
+    method === "exec.approval.list" ? { ok: true, payload: { approvals: listed } } : { ok: true },
+  );
+  const gateway = {
+    status: "connected",
+    request,
+    on: (event: string, handler: (payload: unknown) => void) => {
+      eventHandlers.set(event, handler);
+      return () => eventHandlers.delete(event);
+    },
+    onStatus: () => () => {},
+  };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <GatewayContext.Provider value={gateway as never}>{children}</GatewayContext.Provider>
+  );
+  return { eventHandlers, request, wrapper };
+}
+
+function approval(id: string, expiresInMs: number) {
+  return {
+    id,
+    createdAtMs: Date.now(),
+    expiresAtMs: Date.now() + expiresInMs,
+    request: { command: `echo ${id}`, agentId: "main" },
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("useExecApprovals", () => {
   it("hydrates pending approvals, consumes live events and resolves through the runtime", async () => {
-    const eventHandlers = new Map<string, (payload: unknown) => void>();
-    const request = vi.fn(async (method: string) =>
-      method === "exec.approval.list"
-        ? {
-            ok: true,
-            payload: {
-              approvals: [
-                {
-                  id: "approval-1",
-                  createdAtMs: Date.now(),
-                  expiresAtMs: Date.now() + 60_000,
-                  request: { command: "echo one", agentId: "main" },
-                },
-              ],
-            },
-          }
-        : { ok: true },
-    );
-    const gateway = {
-      status: "connected",
-      request,
-      on: (event: string, handler: (payload: unknown) => void) => {
-        eventHandlers.set(event, handler);
-        return () => eventHandlers.delete(event);
-      },
-      onStatus: () => () => {},
-    };
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <GatewayContext.Provider value={gateway as never}>{children}</GatewayContext.Provider>
-    );
+    const { eventHandlers, request, wrapper } = harness([approval("approval-1", 60_000)]);
 
     const { result } = renderHook(() => useExecApprovals(), { wrapper });
     await waitFor(() => expect(result.current.approvals).toHaveLength(1));
 
     act(() => {
-      eventHandlers.get("exec.approval.requested")?.({
-        id: "approval-2",
-        createdAtMs: Date.now(),
-        expiresAtMs: Date.now() + 60_000,
-        request: { command: "echo two", agentId: "worker" },
-      });
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-2", 60_000));
     });
     expect(result.current.approvals.map((entry) => entry.id)).toEqual(["approval-1", "approval-2"]);
 
@@ -58,5 +59,141 @@ describe("useExecApprovals", () => {
       decision: "deny",
     });
     expect(result.current.approvals.map((entry) => entry.id)).toEqual(["approval-1"]);
+  });
+
+  /**
+   * The list said "no pending approvals" while three expired prompts sat in the
+   * chat (2026-09-07). An entry that times out moves to `expired` and stays
+   * there for an hour, so the two surfaces tell the operator the same story.
+   */
+  it("moves a timed-out approval to the expired list and keeps it for an hour", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-late", 120_000));
+    });
+    expect(result.current.approvals).toHaveLength(1);
+    expect(result.current.expired).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(121_000);
+    });
+    expect(result.current.approvals).toHaveLength(0);
+    expect(result.current.expired.map((entry) => entry.id)).toEqual(["approval-late"]);
+
+    // Still there most of an hour later, gone once the hour is up.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50 * 60 * 1000);
+    });
+    expect(result.current.expired).toHaveLength(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
+    });
+    expect(result.current.expired).toHaveLength(0);
+  });
+
+  it("lets a refresh add to the list without dropping what it does not mention", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper, request } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-late", 120_000));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(121_000);
+    });
+    expect(result.current.expired).toHaveLength(1);
+
+    request.mockImplementation(async (method: string) =>
+      method === "exec.approval.list" ? { ok: true, payload: { approvals: [] } } : { ok: true },
+    );
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.expired.map((entry) => entry.id)).toEqual(["approval-late"]);
+  });
+
+  it("drops an entry the runtime resolved rather than showing it as expired", async () => {
+    vi.useFakeTimers();
+    const { eventHandlers, wrapper } = harness();
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    await act(async () => {});
+
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-answered", 120_000));
+    });
+    act(() => {
+      eventHandlers.get("exec.approval.resolved")?.({ id: "approval-answered" });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(121_000);
+    });
+
+    expect(result.current.approvals).toHaveLength(0);
+    expect(result.current.expired).toHaveLength(0);
+  });
+
+  it("hands back the runtime's expiry instant when a late click is refused", async () => {
+    const expiredAtMs = Date.now() - 29 * 60 * 1000;
+    const { eventHandlers, wrapper, request } = harness();
+    request.mockImplementation(async (method: string) =>
+      method === "exec.approval.resolve"
+        ? {
+            ok: false,
+            payload: {
+              error: "approval_expired",
+              message: "This approval expired and the command was not run.",
+              expiredAtMs,
+            },
+          }
+        : { ok: true, payload: { approvals: [] } },
+    );
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+    act(() => {
+      eventHandlers.get("exec.approval.requested")?.(approval("approval-late", 60_000));
+    });
+
+    let outcome: { ok: boolean; expiredAtMs?: number } = { ok: true };
+    await act(async () => {
+      outcome = await result.current.resolve("approval-late", "allow-once");
+    });
+
+    expect(outcome).toEqual({ ok: false, expiredAtMs });
+    // A refused resolve leaves the entry on the list; only a real decision removes it.
+    expect(result.current.approvals).toHaveLength(1);
+  });
+
+  it("reads a plain failure as a failure, not as an expiry", async () => {
+    const { wrapper, request } = harness();
+    request.mockImplementation(async (method: string) =>
+      method === "exec.approval.resolve"
+        ? { ok: false, error: { code: "INVALID_REQUEST", message: "unknown or expired approval id" } }
+        : { ok: true, payload: { approvals: [] } },
+    );
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+
+    let outcome: { ok: boolean; expiredAtMs?: number } = { ok: true };
+    await act(async () => {
+      outcome = await result.current.resolve("never-existed", "allow-once");
+    });
+
+    expect(outcome).toEqual({ ok: false, expiredAtMs: undefined });
+  });
+});
+
+describe("expiredApprovalMessage", () => {
+  it("names the time, the consequence and the way out", () => {
+    const at = new Date(2026, 8, 7, 15, 40, 23).getTime();
+    const time = new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+
+    expect(expiredApprovalMessage(at)).toBe(
+      `Expired at ${time}, the command was not run; ask the agent to run it again.`,
+    );
   });
 });
