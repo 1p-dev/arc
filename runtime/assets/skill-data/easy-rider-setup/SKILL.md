@@ -20,13 +20,11 @@ You are guiding a person through their own screen, one step at a time. Plain wor
 
 ## The download
 
-**There is no public download page yet.** Ask the operator for the current link and pass it to the person; do not invent a URL or point them at a search.
-
-<!-- DOWNLOAD-URL-PLACEHOLDER: replace this line with the published link once one exists. Until then the answer is "ask the operator". -->
+**Team test builds only, for now.** The Windows installer is published on the Easy Rider releases page, https://github.com/agency-agent/easy-rider/releases: the newest release, the file named `EasyRider-Setup-<version>-win-x64.exe`. The repository is private, so the person needs access to it; if they do not have it, ask the operator for the link rather than inventing one or pointing them at a search. The build is unsigned: on first run Windows shows "Windows protected your PC", and the way past it is **More info**, then **Run anyway**. Say so before they run it, so the warning does not look like a fault. There is no Mac build yet and no public download page.
 
 ## The steps
 
-1. **Install.** They run the installer the operator gave them, then start **Easy Rider** from the Start Menu. It puts an icon in the tray (the notification area by the clock); closing its window leaves it running there.
+1. **Install.** They run the installer (no administrator prompt; it installs for their own account), then start **Easy Rider** from the Start Menu. It puts an icon in the tray (the notification area by the clock); closing its window leaves it running there.
 2. **Add the connection.** From the tray icon, open the companion window and choose **Add connection**.
 3. **The instance URL.** They type this instance's address. The app tidies it up as they type.
 4. **Sign in with browser.** This opens their normal browser on this instance's own login page. They sign in the way they always do.
