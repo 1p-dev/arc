@@ -132,7 +132,7 @@ describe("exec.approval.resolve on an id the pending map no longer holds", () =>
   it("keeps the old refusal for an id that was answered rather than dropped", async () => {
     const { manager, resolve } = harness();
     const record = manager.create(request("echo answered"), CARD_TIMEOUT_MS);
-    manager.register(record, CARD_TIMEOUT_MS);
+    void manager.register(record, CARD_TIMEOUT_MS);
     expect(manager.resolve(record.id, "allow-once", "operator")).toBe(true);
 
     // Answered is not expired: that command ran, and telling the operator it
@@ -166,8 +166,8 @@ describe("the expired ledger", () => {
     const manager = new ExecApprovalManager();
     const first = manager.create(request("echo a"), CARD_TIMEOUT_MS, "dupe-prefix-a");
     const second = manager.create(request("echo b"), CARD_TIMEOUT_MS, "dupe-prefix-b");
-    manager.register(first, CARD_TIMEOUT_MS);
-    manager.register(second, CARD_TIMEOUT_MS);
+    void manager.register(first, CARD_TIMEOUT_MS);
+    void manager.register(second, CARD_TIMEOUT_MS);
     await vi.advanceTimersByTimeAsync(CARD_TIMEOUT_MS);
 
     expect(manager.lookupExpiredId("dupe-prefix")).toBeNull();
