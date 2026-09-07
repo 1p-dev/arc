@@ -105,10 +105,27 @@ export type CronPayloadPatch =
   | CronAgentTurnPayloadPatch
   | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind">>);
 
+/**
+ * Whether a scheduled run resolves elevation at all.
+ *
+ * `inherit` (the default when the field is absent) means the run resolves
+ * elevation the way a chat turn does, keyed by the job owner's channel
+ * identity. `off` means the run resolves none and reaches exec unresolved,
+ * which is what every scheduled run did before elevation-by-owner. There is
+ * no value that grants elevation a chat turn from the same owner would not
+ * get: the grant is the operator's `tools.elevated.allowFrom` entry, never
+ * the job.
+ */
+export type CronElevatedMode = "inherit" | "off";
+
+export const CRON_ELEVATED_MODES = ["inherit", "off"] as const;
+
 type CronAgentTurnPayloadFields = {
   message: string;
   /** Optional model override (provider/model or alias). */
   model?: string;
+  /** Whether this task's runs resolve elevation from the job owner. Defaults to "inherit". */
+  elevated?: CronElevatedMode;
   /** Optional per-job fallback models; overrides agent/global fallbacks when defined. */
   fallbacks?: string[];
   thinking?: string;

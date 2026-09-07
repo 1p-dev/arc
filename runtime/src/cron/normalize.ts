@@ -188,6 +188,19 @@ function coercePayload(payload: UnknownRecord, isPatch: boolean) {
   if ("allowUnsafeExternalContent" in next && typeof next.allowUnsafeExternalContent !== "boolean") {
     delete next.allowUnsafeExternalContent;
   }
+  // Case and whitespace only. An unknown value is deliberately left in place so
+  // the schema refuses it by name: dropping it here would answer ok to
+  // `elevated: "full"` and leave the caller believing they had asked for
+  // something. The same reason cron.update refuses a patch that would change
+  // nothing (0.3.194 shakedown, N3).
+  if (typeof next.elevated === "string") {
+    const trimmed = next.elevated.trim().toLowerCase();
+    if (trimmed) {
+      next.elevated = trimmed;
+    } else {
+      delete next.elevated;
+    }
+  }
   return next;
 }
 

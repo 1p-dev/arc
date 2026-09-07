@@ -699,6 +699,9 @@ function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronP
   if (typeof patch.lightContext === "boolean") {
     next.lightContext = patch.lightContext;
   }
+  if (patch.elevated === "inherit" || patch.elevated === "off") {
+    next.elevated = patch.elevated;
+  }
   if (typeof patch.allowUnsafeExternalContent === "boolean") {
     next.allowUnsafeExternalContent = patch.allowUnsafeExternalContent;
   }
@@ -792,6 +795,7 @@ function buildPayloadFromPatch(patch: CronPayloadPatch): CronPayload {
     model: typeof patch.model === "string" ? patch.model : undefined,
     thinking: typeof patch.thinking === "string" ? patch.thinking : undefined,
     timeoutSeconds: patch.timeoutSeconds,
+    elevated: patch.elevated,
     lightContext: patch.lightContext,
     allowUnsafeExternalContent: patch.allowUnsafeExternalContent,
     deliver: patch.deliver,

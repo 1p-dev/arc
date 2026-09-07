@@ -13,6 +13,11 @@ function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: bool
       kind: Type.Literal("agentTurn"),
       message: params.message,
       model: clearableString,
+      // Two values and no more: "inherit" resolves elevation from the job
+      // owner's channel identity, "off" resolves none. A third value would be
+      // a grant the operator never wrote, so an unknown one is refused here by
+      // name rather than normalised away.
+      elevated: Type.Optional(Type.Union([Type.Literal("inherit"), Type.Literal("off")])),
       fallbacks: Type.Optional(Type.Array(Type.String())),
       thinking: clearableString,
       timeoutSeconds: Type.Optional(Type.Integer({ minimum: 0 })),
