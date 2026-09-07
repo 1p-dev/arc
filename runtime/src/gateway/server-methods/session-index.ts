@@ -45,7 +45,8 @@ import {
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
-import { CHAT_TRASH_TYPE } from "../../trash/chat-trash.js";
+import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree } from "../../trash/chat-trash.js";
+import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -120,6 +121,56 @@ function refuseSessionKey(
     return;
   }
   respond(false, { error: missingError, message: "sessionKey is required." });
+}
+
+/**
+ * Is this row a catalogue ghost -- a chat that never existed and has nothing
+ * linked to it?
+ *
+ * Both halves are proven here, from the runtime's own authorities, never from
+ * the caller:
+ *
+ *   - no session behind the key: the row carries the column-default blank
+ *     `sessionId`, so nothing ever bound a generation into it. The strong
+ *     re-proof (the runtime session store, the captured generations) belongs to
+ *     `trashChatFinalizeAlreadyAbsentTree`, which does it again inside the
+ *     transaction that removes the row;
+ *   - no linked children: the authoritative session group -- the same loader
+ *     `trash.move` uses to refuse an incomplete tree -- names this key and
+ *     nothing else. A parent or a child in that group means the row belongs to a
+ *     tree, and a tree is moved, not deleted.
+ *
+ * Fails closed on every uncertainty: a probe that throws is not a proof.
+ */
+type GhostChatRowProof = { ok: true } | { ok: false; reason: string };
+
+function proveGhostChatRow(sessionKey: string): GhostChatRowProof {
+  let row: SessionIndexRow | null;
+  try {
+    row = sessionIndexGet(sessionKey);
+  } catch {
+    return { ok: false, reason: "catalogue_probe_failed" };
+  }
+  if (!row) {
+    return { ok: false, reason: "no_row" };
+  }
+  if (row.sessionId?.trim()) {
+    return { ok: false, reason: "generation_bound" };
+  }
+  let members: Array<{ key: string; sessionId?: string }>;
+  try {
+    members = loadSessionGroup(sessionKey)?.members ?? [];
+  } catch {
+    return { ok: false, reason: "session_group_probe_failed" };
+  }
+  const linked = members.filter((member) => member.key.trim() !== sessionKey);
+  if (linked.length > 0) {
+    return { ok: false, reason: `linked_chats:${linked.length}` };
+  }
+  if (members.some((member) => member.sessionId?.trim())) {
+    return { ok: false, reason: "runtime_session_present" };
+  }
+  return { ok: true };
 }
 
 function readSessionKeysParam(params: unknown): string[] {
@@ -378,6 +429,44 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       refuseSessionKey(respond, params);
       return;
     }
+    // A catalogue row that never became a session. `session_index.assignInitial`
+    // writes one on the first project assignment -- `sessionId` is the column
+    // default `''` -- and if no turn ever runs under that key, nothing binds a
+    // generation into it. The 0.3.206 integration-2 probe left exactly one
+    // (finding 4): `trash.move` answered `{moved:false, alreadyAbsent:true}`
+    // without removing anything, this verb refused, `session_index.purge`
+    // refused, and `trash.purge` refused for want of a verified move. The row
+    // was inert and undeletable through any single verb.
+    //
+    // It is deletable here because both facts a delete needs can be proven
+    // server-side rather than taken from the caller: no session behind the key,
+    // and no chat linked to it. The redirect below stands for everything else.
+    const ghost = proveGhostChatRow(sessionKey);
+    if (ghost.ok) {
+      try {
+        // The same verified removal `trash.cleanupAbsent` performs, on a tree of
+        // one. It re-probes the runtime store and the captured generations
+        // before and inside its transaction, so the absence this handler read a
+        // moment ago is proven again at the moment the row goes.
+        const removed = trashChatFinalizeAlreadyAbsentTree(sessionKey, [{ key: sessionKey }], [sessionKey]);
+        if (removed.length > 0) {
+          emitSessionIndexUpdated("*", {
+            action: "trash_bulk",
+            trashType: CHAT_TRASH_TYPE,
+            sessionKeys: removed,
+            searchDeleteSessionKeys: removed,
+          });
+        }
+        respond(true, { ok: true, removed: removed.length > 0, sessionKeys: removed });
+        return;
+      } catch (error) {
+        // The proof did not hold at removal time. Say which check refused
+        // rather than sending the caller to a verb that will refuse too.
+        const message = error instanceof Error ? error.message : String(error);
+        respond(false, { error: message, message });
+        return;
+      }
+    }
     respond(false, {
       error: "verified_trash_move_required",
       // The old sentence named the next call and not its shape, so the 0.3.198
@@ -385,7 +474,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // `trash_chat_session_id_missing`, and left the chat behind. A guard rail
       // that redirects has to say what the redirect takes.
       message:
-        "session_index.delete cannot prove linked child chats. " +
+        // The verb removes one thing on its own authority -- a catalogue row
+        // with no session behind it and nothing linked to it (`reason` names
+        // which of the two failed here) -- and redirects everything else, which
+        // is still every real chat.
+        `session_index.delete removes only a catalogue row with no session and no linked chats (${ghost.reason}); ` +
+        "it cannot prove a chat tree. " +
         'Use trash.move with the complete gateway session group: {type:"chat", key: <sessionKey>, ' +
         "items: [{key, parentKey, parentRelation, sessionId}, ...]} from session_group.get. " +
         'For a single chat with no children, {type:"chat", key, sessionId} is enough. ' +
