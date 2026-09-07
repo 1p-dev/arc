@@ -27,6 +27,7 @@ import {
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
 import { loadSessionGroup } from "../session-utils.js";
+import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** The authoritative session group, the same loader the plugin runtime handle exposed. */
@@ -54,8 +55,15 @@ function requireSupportedTrashType(params: unknown): typeof CHAT_TRASH_TYPE {
   return CHAT_TRASH_TYPE;
 }
 
+/**
+ * The chat this Trash call addresses. `key` is Trash's primary name -- Trash is
+ * entity-type-agnostic and `{type, key}` addresses a row of any type -- and
+ * `sessionKey` is accepted as the alias, because `session_index.delete`'s own
+ * refusal sends callers here from a surface where `sessionKey` is the name
+ * (0.3.201 shakedown, N10). See `session-key-param.ts`.
+ */
 function readTrashKey(params: unknown): string {
-  const value = params && typeof params === "object" ? (params as Record<string, unknown>).key : undefined;
+  const value = readSessionKeyParam(params, "key");
   return typeof value === "string" ? value.trim() : "";
 }
 

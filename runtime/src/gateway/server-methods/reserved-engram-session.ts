@@ -6,10 +6,18 @@ import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.js";
+import { readSessionKeyParam } from "./session-key-param.js";
 import type { RespondFn } from "./types.js";
 
 export const ENGRAM_SESSION_READ_ONLY_ERROR = "engram_session_read_only";
 
+/**
+ * The parameter each mutation names its session key with -- the PRIMARY name.
+ * The two families disagree by design (`session_index.*` says `sessionKey`,
+ * `trash.*` says `key`) and each accepts the other as an alias, so this guard
+ * reads BOTH through `readSessionKeyParam`: a guard that reads one name while
+ * the handler accepts two is a mutation that walks past the read-only policy.
+ */
 const RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS: Readonly<Record<string, string>> = {
   "chat.appendMessage": "sessionKey",
   "chat.deleteMessage": "sessionKey",
@@ -53,7 +61,12 @@ function reservedMutationSessionKeys(method: string, requestParams: Record<strin
   if (!paramName) {
     return [];
   }
-  const value = requestParams[paramName];
+  // `sourceSessionKey` (chat.fork) has no alias; the two interchangeable names
+  // go through the shared reader so this guard and the handlers agree.
+  const value =
+    paramName === "sessionKey" || paramName === "key"
+      ? readSessionKeyParam(requestParams, paramName)
+      : requestParams[paramName];
   return typeof value === "string" && value.trim() ? [value.trim()] : [];
 }
 

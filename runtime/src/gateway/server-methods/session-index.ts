@@ -46,6 +46,7 @@ import {
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
 import { CHAT_TRASH_TYPE } from "../../trash/chat-trash.js";
+import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // one-line preview and keeps the per-row payload small.
@@ -68,7 +69,8 @@ function toWireSessionRow(row: SessionIndexRow) {
  * second, empty one (0.3.196 shakedown, finding N7). Returns "" for a missing
  * or blank key so the existing required-parameter refusals are unchanged.
  */
-function readSessionKey(value: unknown): string {
+function readSessionKey(params: unknown): string {
+  const value = readSessionKeyParam(params, "sessionKey");
   if (typeof value !== "string") {
     return "";
   }
@@ -89,9 +91,10 @@ function readSessionKey(value: unknown): string {
  */
 function refuseSessionKey(
   respond: (ok: boolean, payload?: unknown) => void,
-  value: unknown,
+  params: unknown,
   missingError = "missing sessionKey",
 ): void {
+  const value = readSessionKeyParam(params, "sessionKey");
   const supplied = typeof value === "string" ? value.trim() : "";
   if (supplied) {
     respond(false, {
@@ -180,9 +183,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   "session_index.pin": async ({ params, respond }: any) => {
     const { label } = (params ?? {}) as { label?: string };
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -195,9 +198,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.unpin": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -210,9 +213,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.archive": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -261,9 +264,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.unarchive": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -276,10 +279,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.setProject": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey, "session_key_required");
+      refuseSessionKey(respond, params, "session_key_required");
       return;
     }
     if (!projectId) {
@@ -334,10 +337,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.assignInitial": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey, "session_key_required");
+      refuseSessionKey(respond, params, "session_key_required");
       return;
     }
     if (!projectId) {
@@ -356,9 +359,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // --- Session index: delete (soft-delete) ---
 
   "session_index.delete": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     respond(false, {
@@ -372,14 +375,19 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         'Use trash.move with the complete gateway session group: {type:"chat", key: <sessionKey>, ' +
         "items: [{key, parentKey, parentRelation, sessionId}, ...]} from session_group.get. " +
         'For a single chat with no children, {type:"chat", key, sessionId} is enough. ' +
+        // The two verb families name the same string differently (0.3.201
+        // shakedown, N10). Each now accepts the other's spelling, and the
+        // redirect says so, so a caller copying this sentence is not sent
+        // looking for a second parameter name it does not have.
+        "trash.* names it `key` and session_index.* names it `sessionKey`; both verbs accept either. " +
         "The agent surface is oc_sessions_delete, which stabilises the tree for you.",
     });
   },
 
   "session_index.restore": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -398,9 +406,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.purge": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     respond(false, {
@@ -411,9 +419,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.markRead": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -431,9 +439,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   "session_index.setCurrentPreview": async ({ params, respond }: any) => {
     const { preview } = (params ?? {}) as { preview?: Record<string, unknown> | null };
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
@@ -532,9 +540,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   },
 
   "session_index.get": async ({ params, respond }: any) => {
-    const sessionKey = readSessionKey(params?.sessionKey);
+    const sessionKey = readSessionKey(params);
     if (!sessionKey) {
-      refuseSessionKey(respond, params?.sessionKey);
+      refuseSessionKey(respond, params);
       return;
     }
     try {
