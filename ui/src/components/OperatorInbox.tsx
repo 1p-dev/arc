@@ -242,7 +242,7 @@ export default function OperatorInbox() {
   } = useOperatorRequests({ status: "pending", limit: 50 });
   const {
     approvals: execApprovals,
-    expired: expiredExecApprovals,
+    expired: expiredExecApprovals = [],
     resolvingId: resolvingExecApprovalId,
     resolve: resolveExecApproval,
   } = useExecApprovals();
