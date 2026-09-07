@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { NODE_OBSERVE_COMMANDS } from "../infra/node-commands.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
 
-// The Easy Rider companion's Observe verbs (screen.displays, screen.capture,
-// windows.list) are read-only views of the user's own screen. A desktop
-// platform may be sent them; whether they run is the companion's mode gate,
-// which refuses below Observe. Phones and unknown platforms never get them.
+// The Easy Rider companion's seeing verbs (screen.displays, screen.capture,
+// windows.list, ui.snapshot, ui.verify) are read-only views of the user's own
+// screen. A desktop platform may be sent them; whether they run is the
+// companion's own gate, which refuses below Observe only and when See the
+// screen is not ticked. Phones and unknown platforms never get them.
 const DESKTOP = [
   { platform: "win32", deviceFamily: "PC" },
   { platform: "darwin", deviceFamily: "Mac" },

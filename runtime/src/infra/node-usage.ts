@@ -79,7 +79,7 @@ function pruneNodes(now: number): void {
  * Stamp that this session just invoked something on this computer.
  *
  * Call it on the dispatch path of any `node.invoke` that carries a session key:
- * a shell run, an Observe or Control verb, anything a conversation asked for.
+ * a shell run, a seeing or an acting verb, anything a conversation asked for.
  * A call with no session key (an internal or CLI-driven invoke) is not a chat
  * and is dropped rather than recorded under a synthetic key.
  */

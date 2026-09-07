@@ -1,4 +1,4 @@
-import { RIDER_VERBS_BY_MODE } from "./rider-contract.js";
+import { RIDER_VERBS_BY_TOOL } from "./rider-contract.js";
 
 export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "system.which"] as const;
 
@@ -11,19 +11,20 @@ export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "sy
  * of the two, because the exec tool picks the path from what the node declares.
  *
  * Owned by `rider-contract.ts`, which the companion's own list is pinned
- * against: these are the verbs Full access adds.
+ * against: these are the verbs the Run commands tool covers.
  */
-export const NODE_SHELL_COMMANDS = RIDER_VERBS_BY_MODE.fullAccess;
+export const NODE_SHELL_COMMANDS = RIDER_VERBS_BY_TOOL.shell;
 
 /**
- * The Easy Rider companion's Observe verbs: what is on the screen, read-only.
+ * The Easy Rider companion's seeing verbs: what is on the screen, read-only.
  * The companion's own mode gate decides whether they are admissible at the
- * moment of dispatch (Off admits nothing); the gateway allowlist only says a
- * desktop platform may be sent them at all.
+ * moment of dispatch (Off admits nothing, and See the screen has to be ticked);
+ * the gateway allowlist only says a desktop platform may be sent them at all.
  *
- * Owned by `rider-contract.ts`, as above.
+ * Owned by `rider-contract.ts`, as above: they are the See the screen tool,
+ * which is the lot Observe only can admit.
  */
-export const NODE_OBSERVE_COMMANDS = RIDER_VERBS_BY_MODE.observe;
+export const NODE_OBSERVE_COMMANDS = RIDER_VERBS_BY_TOOL.screen;
 
 export const NODE_SHELL_RUN_COMMAND = "shell.run";
 export const NODE_SHELL_CLOSE_COMMAND = "shell.close";

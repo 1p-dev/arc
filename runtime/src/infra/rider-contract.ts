@@ -31,64 +31,158 @@
  */
 
 /**
- * The access modes, in the order the companion's connection page lists them.
+ * The access modes, in the order the companion's connection page lists them,
+ * lowest first (operator ruling 2026-09-07, `planning/easy-rider/PLAN.md`
+ * section 6).
  *
- * `advanced` is the per-connection checklist (see `planning/easy-rider/PLAN.md`
- * section 6): the person ticks the tools rather than taking a preset, so it sits
- * between Control and Full access and is the only mode whose set of tools is not
- * fixed by its name. Which ones are ticked rides in the `rider.tool:` caps.
+ * Four choices, not five: Off, Observe only, Change things (`control` on the
+ * wire) and Full access. There is no Advanced access mode any more. What a
+ * connection may do is the ticks it carries rather than the name of a preset,
+ * so Observe only and Change things both report their ticked tools in the
+ * `rider.tool:` caps below, and the difference between them is which tools they
+ * are allowed to offer.
  */
-export const RIDER_MODES = ["off", "observe", "control", "advanced", "full-access"] as const;
+export const RIDER_MODES = ["off", "observe", "control", "full-access"] as const;
 export type RiderMode = (typeof RIDER_MODES)[number];
 
 /**
- * The verbs each mode admits, and the whole set of verbs a companion serves.
+ * `rider.mode:advanced`, the checklist mode the four-choice picker replaced.
  *
- * A mode admits everything the modes below it admit: Control and Full access can
- * observe, and Off admits nothing. That inheritance lives in the companion's
- * gate; these lists are the verbs each mode ADDS.
+ * A companion installed before this change still sends it, and it is read as
+ * `control` with whatever `rider.tool:` caps it carries -- which is exactly
+ * what Advanced access meant. It is deliberately not a mode: nothing may offer
+ * it, label it or route on it. Delete it once the installed app is past this
+ * change.
+ */
+export const RIDER_LEGACY_MODE_ALIASES = { advanced: "control" } as const satisfies Record<string, RiderMode>;
+
+/**
+ * The tools a connection can have ticked, in the order the picker and the
+ * standing line render them.
+ *
+ * Every mode above Off says what it admits through these rather than by its
+ * name, so the companion reports the ticked set as `rider.tool:screen`,
+ * `rider.tool:act`, `rider.tool:shell` and `rider.tool:files`. Without them the
+ * agent would read `Change things` and know nothing about what it may do, which
+ * is exactly the guessing the standing line exists to stop.
+ */
+export const RIDER_TOOLS = ["screen", "act", "shell", "files"] as const;
+export type RiderTool = (typeof RIDER_TOOLS)[number];
+export const RIDER_TOOL_CAP_PREFIX = "rider.tool:";
+
+/**
+ * The verbs each tool covers, and the whole set of verbs a companion serves.
+ *
+ * By TOOL rather than by mode since the ruling of 2026-09-07: a tick is what
+ * admits a verb, and the mode only says which ticks may be offered. Grouping
+ * them by mode said that a verb belonged to one preset, which stopped being
+ * true the moment a person could have Files ticked and Act not.
+ *
+ * `ui.snapshot` and `ui.verify` sit under `screen`, not `act`: they read the
+ * screen through the accessibility tree and change nothing, so Observe only
+ * admits them (same ruling; they moved from the acting set to the seeing set).
+ *
+ * `input.drag` is the one acting verb with no background route: a drawing, a
+ * slider and anything on a canvas are pointer movement, which the accessibility
+ * layer cannot describe and cannot deliver. It runs in the foreground or it
+ * does not run, and the companion asks its owner first.
  *
  * The connect frame's `commands` cannot change while a connection is open, so a
  * companion advertises every verb whatever mode it is in and its local gate does
  * the refusing. The gateway allowlist therefore says only that a desktop
  * platform may be sent a verb at all, never that it will run.
  */
-export const RIDER_VERBS_BY_MODE = {
-  off: [],
-  observe: ["screen.displays", "screen.capture", "windows.list"],
-  // `input.drag` is the one Control verb with no background route: a drawing, a
-  // slider and anything on a canvas are pointer movement, which the
-  // accessibility layer cannot describe and cannot deliver. It runs in the
-  // foreground or it does not run, and the companion asks its owner first.
-  control: ["ui.snapshot", "ui.verify", "input.click", "input.type", "input.key", "input.scroll", "input.drag"],
-  // Files: admissible in Advanced access when a grant covers the path, and in
-  // Full access, which inherits it the way every mode inherits the ones below.
-  // The roots themselves live on the companion and it enforces them; the
-  // gateway only ever learns which folders were granted, from the caps below.
-  advanced: ["fs.list", "fs.stat", "fs.read", "fs.write"],
-  fullAccess: ["shell.run", "shell.close"],
-} as const satisfies Record<string, readonly string[]>;
+export const RIDER_VERBS_BY_TOOL = {
+  screen: ["screen.displays", "screen.capture", "windows.list", "ui.snapshot", "ui.verify"],
+  act: ["input.click", "input.type", "input.key", "input.scroll", "input.drag"],
+  shell: ["shell.run", "shell.close"],
+  files: ["fs.list", "fs.stat", "fs.read", "fs.write"],
+} as const satisfies Record<RiderTool, readonly string[]>;
 
-export type RiderVerbModeKey = keyof typeof RIDER_VERBS_BY_MODE;
+/**
+ * The lowest mode that may offer each tool.
+ *
+ * Observe only shows the options that read, so it may offer `screen` and
+ * `files`; Change things shows all four. Full access has every one of them on
+ * with no ticks to read. The roots themselves live on the companion and it
+ * enforces them; the gateway only ever learns which folders were granted, from
+ * the caps below.
+ */
+export const RIDER_LOWEST_MODE_BY_TOOL = {
+  screen: "observe",
+  act: "control",
+  shell: "control",
+  files: "observe",
+} as const satisfies Record<RiderTool, RiderMode>;
 
-/** The wire spelling of each key above, as it travels in the mode capability. */
-export const RIDER_VERB_MODE_WIRE = {
-  off: "off",
-  observe: "observe",
-  control: "control",
-  advanced: "advanced",
-  fullAccess: "full-access",
-} as const satisfies Record<RiderVerbModeKey, RiderMode>;
+/**
+ * The one verb of a tool its lowest mode does NOT admit.
+ *
+ * A folder granted read-write in Change things is read-only while Observe only
+ * is chosen -- no read/write choice is even offered there -- so `fs.write` is
+ * refused with `RIDER_MODE_REFUSED` naming Change things while the other three
+ * Files verbs are admitted.
+ */
+export const RIDER_VERBS_NEEDING_CONTROL = ["fs.write"] as const;
+
+/** Where each mode sits on the ladder; `RIDER_MODES` is in ascending order. */
+export function riderModeRank(mode: RiderMode): number {
+  return RIDER_MODES.indexOf(mode);
+}
+
+/** Whether a mode may offer a tool at all, before anybody ticks anything. */
+export function riderModeOffersTool(mode: RiderMode, tool: RiderTool): boolean {
+  return riderModeRank(mode) >= riderModeRank(RIDER_LOWEST_MODE_BY_TOOL[tool]);
+}
+
+/**
+ * The tools each mode may offer, which is the picker's own table: Off nothing,
+ * Observe only the two that read, Change things and Full access all four.
+ *
+ * Derived rather than written out a second time, so the ladder above is the one
+ * place that decides it.
+ */
+function toolsOfferedBy(mode: RiderMode): readonly RiderTool[] {
+  return RIDER_TOOLS.filter((tool) => riderModeOffersTool(mode, tool));
+}
+
+export const RIDER_TOOLS_BY_MODE: Record<RiderMode, readonly RiderTool[]> = {
+  off: toolsOfferedBy("off"),
+  observe: toolsOfferedBy("observe"),
+  control: toolsOfferedBy("control"),
+  "full-access": toolsOfferedBy("full-access"),
+};
+
+/** The tool a verb belongs to, or undefined when no companion serves it. */
+export function riderToolForVerb(verb: string): RiderTool | undefined {
+  return RIDER_TOOLS.find((tool) => (RIDER_VERBS_BY_TOOL[tool] as readonly string[]).includes(verb));
+}
+
+/**
+ * The lowest mode that can admit a verb: what a refusal says the owner needs.
+ *
+ * "Can" rather than "does": above Off the tick decides, and an unticked box is
+ * a different refusal (`RIDER_TOOL_NOT_GRANTED`) with a different remedy.
+ */
+export function riderLowestModeForVerb(verb: string): RiderMode | undefined {
+  const tool = riderToolForVerb(verb);
+  if (!tool) {
+    return undefined;
+  }
+  return (RIDER_VERBS_NEEDING_CONTROL as readonly string[]).includes(verb)
+    ? "control"
+    : RIDER_LOWEST_MODE_BY_TOOL[tool];
+}
 
 /**
  * Every verb a companion serves. This is what its connect frame advertises, and
  * what the gateway's per-platform allowlist must carry on a desktop.
  */
 export const RIDER_VERBS = [
-  ...RIDER_VERBS_BY_MODE.observe,
-  ...RIDER_VERBS_BY_MODE.control,
-  ...RIDER_VERBS_BY_MODE.advanced,
-  ...RIDER_VERBS_BY_MODE.fullAccess,
+  ...RIDER_VERBS_BY_TOOL.screen,
+  ...RIDER_VERBS_BY_TOOL.act,
+  ...RIDER_VERBS_BY_TOOL.shell,
+  ...RIDER_VERBS_BY_TOOL.files,
 ] as const;
 
 /** The capability that admits Vault substitution on the companion. */
@@ -101,26 +195,14 @@ export const RIDER_VAULT_SUBSTITUTE_CAP = "vault.substitute";
 export const RIDER_MODE_CAP_PREFIX = "rider.mode:";
 
 /**
- * The tools an Advanced access connection can have ticked, in the order the
- * checklist and the standing line render them.
- *
- * A preset mode says what it admits by its name; Advanced access does not, so
- * the companion reports the ticked set as `rider.tool:screen`,
- * `rider.tool:act`, `rider.tool:shell` and `rider.tool:files`. Without them the
- * agent would read `Advanced access` and know nothing about what it may do,
- * which is exactly the guessing the standing line exists to stop.
- */
-export const RIDER_TOOLS = ["screen", "act", "shell", "files"] as const;
-export type RiderTool = (typeof RIDER_TOOLS)[number];
-export const RIDER_TOOL_CAP_PREFIX = "rider.tool:";
-
-/**
  * A granted folder, as `rider.files:<r|rw>:<folder name>`.
  *
  * The companion advertises its grants so the standing line can read
  * `files (Documents rw, Projects r)` without a round trip. The name is the
  * folder's display name, never its path: the path is the person's own directory
  * layout and belongs on their computer, and the gateway has no use for it.
+ * Every grant is `r` while Observe only is chosen, whatever the person set on
+ * the folder for Change things.
  *
  * These caps are informational, like the mode. The companion resolves every
  * path to its real location and checks it against the roots itself, and its

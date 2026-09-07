@@ -16,15 +16,23 @@ import {
   RIDER_FILE_ACCESS,
   RIDER_FILES_CAP_PREFIX,
   RIDER_GATEWAY_METHODS,
+  RIDER_LEGACY_MODE_ALIASES,
   RIDER_MODE_CAP_PREFIX,
   RIDER_MODES,
   RIDER_TOOL_CAP_PREFIX,
   RIDER_TOOLS,
+  RIDER_TOOLS_BY_MODE,
   RIDER_VAULT_SUBSTITUTE_CAP,
-  RIDER_VERB_MODE_WIRE,
   RIDER_VERBS,
-  RIDER_VERBS_BY_MODE,
+  RIDER_VERBS_BY_TOOL,
+  riderLowestModeForVerb,
 } from "../infra/rider-contract.js";
+import {
+  parseRiderMode,
+  readRiderModeFromCaps,
+  readRiderToolsFromCaps,
+  riderCapsAdmitShell,
+} from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { isDualRoleMethod, isNodeRoleMethod } from "./method-scopes.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
@@ -100,39 +108,122 @@ function connectParamsFromRiderCore(overrides: Record<string, unknown> = {}) {
 }
 
 describe("the Easy Rider contract", () => {
-  it("lists every verb it serves under exactly one mode", () => {
-    const grouped = [
-      ...RIDER_VERBS_BY_MODE.off,
-      ...RIDER_VERBS_BY_MODE.observe,
-      ...RIDER_VERBS_BY_MODE.control,
-      ...RIDER_VERBS_BY_MODE.advanced,
-      ...RIDER_VERBS_BY_MODE.fullAccess,
-    ];
-    expect(new Set(grouped).size, "a verb belongs to one mode, not two").toBe(grouped.length);
-    expect(RIDER_VERBS.toSorted()).toEqual(grouped.toSorted());
-    // Off admits nothing, on the companion and here.
-    expect(RIDER_VERBS_BY_MODE.off).toEqual([]);
-    expect(Object.keys(RIDER_VERB_MODE_WIRE).toSorted()).toEqual(Object.keys(RIDER_VERBS_BY_MODE).toSorted());
+  it("has four modes, in the order the connection page lists them", () => {
+    // The operator ruling of 2026-09-07 (planning/easy-rider/PLAN.md section 6):
+    // Off, Observe only, Change things and Full access. There is no Advanced
+    // access mode any more, and the wire spellings of the four that remain did
+    // not move -- `control` is what Change things sends.
+    expect([...RIDER_MODES]).toEqual(["off", "observe", "control", "full-access"]);
+    expect(RIDER_MODES, "Advanced access is not a mode").not.toContain("advanced");
   });
 
-  it("carries the Files verbs as their own mode, which Full access inherits", () => {
-    // The wire contract of `planning/easy-rider/PLAN.md` section 6. Advanced
-    // access is the checklist mode, so its verbs are a list of their own rather
-    // than folded into Control: a connection can have Files ticked and Act not.
-    expect([...RIDER_VERBS_BY_MODE.advanced]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
-    for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+  it("reads a companion from before the ruling as Change things", () => {
+    // An installed app still sends `rider.mode:advanced`, and it meant exactly
+    // what Change things means: the ticks it carries decide. Delete the alias
+    // once the installed app is past this change.
+    expect(RIDER_LEGACY_MODE_ALIASES.advanced).toBe("control");
+    expect(parseRiderMode("advanced"), "an older companion is not an unknown mode").toBe("control");
+    expect(readRiderModeFromCaps([`${RIDER_MODE_CAP_PREFIX}advanced`, `${RIDER_TOOL_CAP_PREFIX}files`])).toBe(
+      "control",
+    );
+    expect(
+      readRiderToolsFromCaps([`${RIDER_MODE_CAP_PREFIX}advanced`, `${RIDER_TOOL_CAP_PREFIX}files`]),
+      "the ticks it carries come with it",
+    ).toEqual(["files"]);
+  });
+
+  it("lists every verb it serves under exactly one tool", () => {
+    // By tool rather than by mode since the ruling: a tick admits a verb, and
+    // the mode only says which ticks may be offered.
+    const grouped = RIDER_TOOLS.flatMap((tool) => [...RIDER_VERBS_BY_TOOL[tool]]);
+    expect(new Set(grouped).size, "a verb belongs to one tool, not two").toBe(grouped.length);
+    expect(RIDER_VERBS.toSorted()).toEqual(grouped.toSorted());
+    expect([...RIDER_VERBS_BY_TOOL.screen]).toEqual([
+      "screen.displays",
+      "screen.capture",
+      "windows.list",
+      "ui.snapshot",
+      "ui.verify",
+    ]);
+    expect([...RIDER_VERBS_BY_TOOL.act]).toEqual([
+      "input.click",
+      "input.type",
+      "input.key",
+      "input.scroll",
+      "input.drag",
+    ]);
+    expect([...RIDER_VERBS_BY_TOOL.shell]).toEqual(["shell.run", "shell.close"]);
+    expect([...RIDER_VERBS_BY_TOOL.files]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
+  });
+
+  it("puts the element snapshot and ui.verify in the seeing set", () => {
+    // They read the screen through the accessibility tree and change nothing,
+    // so Observe only admits them (ruling 2026-09-07: they moved out of the
+    // acting set). A companion that refuses them below Change things, or a
+    // gateway that says they need it, is the drift this pins.
+    for (const verb of ["ui.snapshot", "ui.verify"]) {
+      expect(RIDER_VERBS_BY_TOOL.screen, `${verb} is a seeing verb`).toContain(verb);
+      expect(riderLowestModeForVerb(verb)).toBe("observe");
+    }
+    for (const verb of RIDER_VERBS_BY_TOOL.act) {
+      expect(riderLowestModeForVerb(verb), `${verb} acts on the screen`).toBe("control");
+    }
+  });
+
+  it("says which tools each mode may offer", () => {
+    expect(RIDER_TOOLS_BY_MODE.off, "Off admits nothing").toEqual([]);
+    expect(RIDER_TOOLS_BY_MODE.observe, "Observe only shows the options that read").toEqual(["screen", "files"]);
+    expect(RIDER_TOOLS_BY_MODE.control, "Change things shows every option").toEqual([
+      "screen",
+      "act",
+      "shell",
+      "files",
+    ]);
+    expect(RIDER_TOOLS_BY_MODE["full-access"], "Full access has everything on").toEqual([
+      "screen",
+      "act",
+      "shell",
+      "files",
+    ]);
+  });
+
+  it("admits the Files reads in Observe only and holds fs.write back", () => {
+    // A folder granted read-write in Change things is read-only while Observe
+    // only is chosen -- no read/write choice is offered there at all -- so the
+    // write is the one Files verb that needs the higher mode.
+    for (const verb of ["fs.list", "fs.stat", "fs.read"]) {
+      expect(riderLowestModeForVerb(verb), `${verb} reads`).toBe("observe");
+    }
+    expect(riderLowestModeForVerb("fs.write"), "a write needs Change things").toBe("control");
+    for (const verb of RIDER_VERBS_BY_TOOL.files) {
       expect(RIDER_VERBS, `${verb} is served by every companion, whatever mode it is in`).toContain(verb);
     }
-    expect(RIDER_MODES, "the checklist mode has a wire spelling of its own").toContain("advanced");
-    expect(RIDER_MODES.indexOf("advanced"), "Advanced access sits between Control and Full access").toBe(
-      RIDER_MODES.indexOf("full-access") - 1,
-    );
-    expect(RIDER_VERB_MODE_WIRE.advanced).toBe("advanced");
+  });
+
+  it("needs Change things or Full access for a shell, and the tick decides", () => {
+    for (const verb of RIDER_VERBS_BY_TOOL.shell) {
+      expect(riderLowestModeForVerb(verb)).toBe("control");
+    }
+    // The mode is only half the answer: in Change things the person has to have
+    // ticked Run commands, and in Full access there is nothing to tick.
+    expect(riderCapsAdmitShell([`${RIDER_MODE_CAP_PREFIX}full-access`])).toBe(true);
+    expect(riderCapsAdmitShell([`${RIDER_MODE_CAP_PREFIX}control`, `${RIDER_TOOL_CAP_PREFIX}shell`])).toBe(true);
+    expect(
+      riderCapsAdmitShell([`${RIDER_MODE_CAP_PREFIX}control`, `${RIDER_TOOL_CAP_PREFIX}screen`]),
+      "Change things without Run commands ticked runs nothing",
+    ).toBe(false);
+    expect(riderCapsAdmitShell([`${RIDER_MODE_CAP_PREFIX}observe`, `${RIDER_TOOL_CAP_PREFIX}shell`])).toBe(false);
+    expect(riderCapsAdmitShell([`${RIDER_MODE_CAP_PREFIX}off`])).toBe(false);
+    // Silence is not a denial: an older companion reports no mode and its own
+    // gate answers.
+    expect(riderCapsAdmitShell([])).toBe(true);
   });
 
   it("names the capabilities a companion reports its ticks and its grants in", () => {
     // These ride in `caps` for the same reason the mode does: the connect frame
-    // is closed to extra fields, so a field named for them cannot exist.
+    // is closed to extra fields, so a field named for them cannot exist. The
+    // ticks now arrive for Observe only and Change things both, since a mode no
+    // longer says what it admits by its name alone.
     expect(RIDER_FILES_CAP_PREFIX).toBe("rider.files:");
     expect(RIDER_TOOL_CAP_PREFIX).toBe("rider.tool:");
     expect([...RIDER_TOOLS]).toEqual(["screen", "act", "shell", "files"]);
@@ -140,10 +231,10 @@ describe("the Easy Rider contract", () => {
   });
 
   it("is the source the node command constants read from", () => {
-    expect([...NODE_SHELL_COMMANDS]).toEqual([...RIDER_VERBS_BY_MODE.fullAccess]);
-    expect([...NODE_OBSERVE_COMMANDS]).toEqual([...RIDER_VERBS_BY_MODE.observe]);
-    expect(RIDER_VERBS_BY_MODE.fullAccess).toContain(NODE_SHELL_RUN_COMMAND);
-    expect(RIDER_VERBS_BY_MODE.fullAccess).toContain(NODE_SHELL_CLOSE_COMMAND);
+    expect([...NODE_SHELL_COMMANDS]).toEqual([...RIDER_VERBS_BY_TOOL.shell]);
+    expect([...NODE_OBSERVE_COMMANDS]).toEqual([...RIDER_VERBS_BY_TOOL.screen]);
+    expect(RIDER_VERBS_BY_TOOL.shell).toContain(NODE_SHELL_RUN_COMMAND);
+    expect(RIDER_VERBS_BY_TOOL.shell).toContain(NODE_SHELL_CLOSE_COMMAND);
   });
 });
 
@@ -181,11 +272,11 @@ describe(GATE_CONNECT, () => {
     ).toBe(false);
   });
 
-  it("accepts an Advanced access frame with its ticks and its folder grants", () => {
+  it("accepts a Change things frame with its ticks and its folder grants", () => {
     const ok = validateConnectParams(
       connectParamsFromRiderCore({
         caps: [
-          `${RIDER_MODE_CAP_PREFIX}advanced`,
+          `${RIDER_MODE_CAP_PREFIX}control`,
           `${RIDER_TOOL_CAP_PREFIX}screen`,
           `${RIDER_TOOL_CAP_PREFIX}act`,
           `${RIDER_TOOL_CAP_PREFIX}files`,
@@ -194,8 +285,8 @@ describe(GATE_CONNECT, () => {
         ],
       }),
     );
-    expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: the checklist frame must validate`).toEqual([]);
-    expect(ok, `${GATE_CONNECT}: the checklist frame must validate`).toBe(true);
+    expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: the ticked frame must validate`).toEqual([]);
+    expect(ok, `${GATE_CONNECT}: the ticked frame must validate`).toBe(true);
   });
 });
 
@@ -279,7 +370,7 @@ describe(GATE_COMMANDS, () => {
     // ruling of 2026-09-06: on a desktop computer every node tool is enabled at
     // the gateway and the person's own companion gates by mode, so the
     // dangerous verbs are admitted here and refused by the companion below
-    // Control. Phones keep the opt-in.
+    // Change things. Phones keep the opt-in.
     expect(RIDER_VERBS, `${GATE_COMMANDS}: screen.record is not yet a contract verb`).not.toContain("screen.record");
     for (const node of DESKTOP_NODES) {
       const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
@@ -297,7 +388,7 @@ describe(GATE_COMMANDS, () => {
     // contract the failure says `fs.read on windows` rather than a count.
     for (const node of DESKTOP_NODES) {
       const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
-      for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+      for (const verb of RIDER_VERBS_BY_TOOL.files) {
         expect(allowlist.has(verb), `${GATE_COMMANDS}: ${verb} on ${node.id} (${node.platform})`).toBe(true);
       }
     }
@@ -306,7 +397,7 @@ describe(GATE_COMMANDS, () => {
         platform: node.platform,
         deviceFamily: node.deviceFamily,
       });
-      for (const verb of RIDER_VERBS_BY_MODE.advanced) {
+      for (const verb of RIDER_VERBS_BY_TOOL.files) {
         expect(allowlist.has(verb), `${GATE_COMMANDS}: ${verb} must not reach ${node.id}`).toBe(false);
       }
     }

@@ -92,10 +92,11 @@ type PlatformId = RiderDesktopPlatform | "ios" | "android" | "unknown";
 //
 // Operator ruling, 2026-09-06: on a desktop computer every node tool is enabled
 // at the gateway, the dangerous screen and camera verbs included. The person's
-// own Easy Rider companion is the gate, through the mode they chose in its tray
-// (Off admits nothing, Observe the read-only views, Control the actions), and
-// a headless node host only ever receives what it declared. Phones keep the
-// opt-in below, because their apps have no such gate.
+// own Easy Rider companion is the gate, through the mode and the ticks they
+// chose on its connection page (Off admits nothing, Observe only the options
+// that read, Change things all of them), and a headless node host only ever
+// receives what it declared. Phones keep the opt-in below, because their apps
+// have no such gate.
 const DESKTOP_DANGEROUS_COMMANDS = [...SCREEN_DANGEROUS_COMMANDS, ...CAMERA_DANGEROUS_COMMANDS];
 const DESKTOP_DEFAULTS = Object.fromEntries(
   RIDER_DESKTOP_PLATFORMS.map((id) => [id, [...SYSTEM_COMMANDS, ...DESKTOP_DANGEROUS_COMMANDS]]),

@@ -13,18 +13,21 @@
  * only lets the gateway refuse in the same words without a round trip, and lets
  * the agent see what a computer will accept before it tries.
  *
- * The vocabulary itself -- the modes and the capability prefix -- belongs to
- * `rider-contract.ts`, which the companion's own copy is pinned against. This
- * file is the reading of it.
+ * The vocabulary itself -- the modes, the tools and the capability prefixes --
+ * belongs to `rider-contract.ts`, which the companion's own copy is pinned
+ * against. This file is the reading of it.
  */
 
 import {
   RIDER_FILE_ACCESS,
   RIDER_FILES_CAP_PREFIX,
+  RIDER_LEGACY_MODE_ALIASES,
   RIDER_MODE_CAP_PREFIX,
   RIDER_MODES,
   RIDER_TOOL_CAP_PREFIX,
   RIDER_TOOLS,
+  riderLowestModeForVerb,
+  riderModeOffersTool,
   type RiderFileAccess,
   type RiderMode,
   type RiderTool,
@@ -34,11 +37,18 @@ export { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderFileAccess, type RiderMod
 
 export const RIDER_FULL_ACCESS: RiderMode = "full-access";
 
+/**
+ * What the connection page calls each mode (operator ruling 2026-09-07).
+ *
+ * These are the words the person chose from, so a refusal, a standing line and
+ * a mode-change notice all name the control they will look for. "Change things"
+ * rather than "Control": the wire spelling stayed `control` because both sides
+ * were already built to it, and only the label moved.
+ */
 const MODE_LABELS: Record<RiderMode, string> = {
   off: "Off",
-  observe: "Observe",
-  control: "Control",
-  advanced: "Advanced access",
+  observe: "Observe only",
+  control: "Change things",
   "full-access": "Full access",
 };
 
@@ -51,8 +61,7 @@ export function readRiderModeFromCaps(caps: readonly string[] | undefined): Ride
     if (typeof cap !== "string" || !cap.startsWith(RIDER_MODE_CAP_PREFIX)) {
       continue;
     }
-    const value = cap.slice(RIDER_MODE_CAP_PREFIX.length).trim().toLowerCase();
-    const mode = RIDER_MODES.find((candidate) => candidate === value);
+    const mode = parseRiderMode(cap.slice(RIDER_MODE_CAP_PREFIX.length));
     if (mode) {
       return mode;
     }
@@ -71,7 +80,26 @@ export function riderModeLabel(mode: RiderMode): string {
 }
 
 /**
- * What the Advanced access checklist calls each tool.
+ * The mode a refusal names as the lowest one that can admit a verb.
+ *
+ * Built from the contract rather than written out per family, so the day
+ * `ui.verify` moves between the seeing set and the acting set the sentence
+ * moves with it. A verb no companion serves has no answer here, and the caller
+ * falls back to its own.
+ */
+export function riderModeNeededFor(verbs: readonly string[]): Record<string, string> {
+  const needed: Record<string, string> = {};
+  for (const verb of verbs) {
+    const mode = riderLowestModeForVerb(verb);
+    if (mode) {
+      needed[verb] = riderModeLabel(mode);
+    }
+  }
+  return needed;
+}
+
+/**
+ * What the connection page calls each tool.
  *
  * A refusal telling somebody to tick a box has to name the box they will see,
  * not the wire spelling: `act` is "Act on the screen" on the connection page.
@@ -90,9 +118,39 @@ export function riderToolLabel(tool: string): string {
   return known ? TOOL_LABELS[known] : tool.trim();
 }
 
-/** The words the companion's own gate uses, so both refusals read the same. */
+/**
+ * Will this computer run a shell command, from its caps alone?
+ *
+ * Two answers admit it since the ruling of 2026-09-07: Full access, where
+ * everything is on and there are no ticks to read, and Change things with Run
+ * commands ticked. Silence is not a denial -- a companion that reports no mode
+ * is older than the capability, and its own gate answers -- so the call goes
+ * out and comes back refused in the computer's own words.
+ */
+export function riderCapsAdmitShell(caps: readonly string[] | undefined): boolean {
+  const mode = readRiderModeFromCaps(caps);
+  if (mode === undefined) {
+    return true;
+  }
+  if (mode === RIDER_FULL_ACCESS) {
+    return true;
+  }
+  if (!riderModeOffersTool(mode, "shell")) {
+    return false;
+  }
+  return readRiderToolsFromCaps(caps).includes("shell");
+}
+
+/**
+ * The words the companion's own gate uses, so both refusals read the same.
+ *
+ * It names both routes to a shell, because either one is a remedy the person
+ * can take: tick Run commands where they are, or move to Full access. Naming
+ * only the second sends somebody who is already in Change things to a switch
+ * they do not need.
+ */
 export function riderModeRefusalMessage(computer: string, mode: RiderMode): string {
-  return `Easy Rider on ${computer} is in ${riderModeLabel(mode)}; shell commands need Full access`;
+  return `Easy Rider on ${computer} is in ${riderModeLabel(mode)}; shell commands need Run commands ticked or Full access`;
 }
 
 /** One granted folder: the name the person gave it and what they granted on it. */
@@ -146,7 +204,7 @@ export function riderFileGrantList(grants: readonly RiderFileGrant[]): string {
 }
 
 /**
- * The tools an Advanced access connection has ticked, in the contract's order.
+ * The tools a connection has ticked, in the contract's order.
  *
  * Contract order rather than the order the caps arrived, so a companion that
  * rebuilds its capability list cannot rewrite every session's cached prompt
@@ -165,10 +223,19 @@ export function readRiderToolsFromCaps(caps: readonly string[] | undefined): Rid
   return RIDER_TOOLS.filter((tool) => ticked.has(tool));
 }
 
+/**
+ * The mode a wire value means, `rider.mode:<mode>` and the `rider.mode.changed`
+ * event alike.
+ *
+ * A companion from before the four-choice picker still sends `advanced`, and it
+ * is read as `control` carrying the same ticks -- which is what Advanced access
+ * always was. Drop the alias once the installed app is past this change.
+ */
 export function parseRiderMode(value: unknown): RiderMode | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
   const normalized = value.trim().toLowerCase();
-  return RIDER_MODES.find((candidate) => candidate === normalized);
+  const legacy = (RIDER_LEGACY_MODE_ALIASES as Record<string, RiderMode>)[normalized];
+  return legacy ?? RIDER_MODES.find((candidate) => candidate === normalized);
 }
