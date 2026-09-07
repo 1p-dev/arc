@@ -10,6 +10,7 @@ import { readRiderFileGrantsFromCaps, readRiderToolsFromCaps } from "./rider-mod
 import {
   buildRiderNodeContext,
   buildRiderNodeFragment,
+  describeRiderAccessFromCaps,
   describeRiderFileGrants,
   readRiderShellFromCaps,
   setRiderPromptNodeSource,
@@ -183,6 +184,25 @@ describe("the ticked access line", () => {
         caps: ["rider.mode:advanced", "rider.tool:screen", "rider.tool:act"],
       }),
     ).toBe("[Easy Rider on PC: Change things: screen, act]");
+  });
+});
+
+describe("describeRiderAccessFromCaps", () => {
+  // The access clause on its own, which the nodes tool's `devices` action
+  // reports for a connected computer (operator ruling 2026-09-07). It is the
+  // whole of the line after the computer name bar the shell, so the listing and
+  // the prompt cannot describe one computer two ways.
+  it("reads the mode and its ticks off the capabilities", () => {
+    expect(
+      describeRiderAccessFromCaps(["rider.mode:control", "rider.tool:screen", "rider.tool:act", "rider.files:r:Docs"]),
+    ).toBe("Change things: screen, act");
+  });
+
+  it("has nothing to say about a node that reports no mode", () => {
+    // How both callers say "not an Easy Rider computer": the line renders
+    // nothing, and the listing calls the row a node host.
+    expect(describeRiderAccessFromCaps(["system.run"])).toBeUndefined();
+    expect(describeRiderAccessFromCaps(undefined)).toBeUndefined();
   });
 });
 

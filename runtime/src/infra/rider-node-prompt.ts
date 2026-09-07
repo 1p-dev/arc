@@ -145,6 +145,30 @@ export function describeRiderAccess(
 }
 
 /**
+ * The same access text, read straight off a node's capabilities.
+ *
+ * This is the whole of what the standing line puts after the computer name
+ * except the shell, and it is what the `devices` action of the nodes tool
+ * reports for a connected computer (operator ruling 2026-09-07). One function
+ * so the two surfaces cannot drift: a computer that tells the prompt it is in
+ * `Change things: screen, act, files (Documents rw, Projects r)` must not tell
+ * the listing it is merely in `Change things`, or an agent that reads the
+ * listing plans a shell no tick ever granted and learns otherwise from a
+ * refusal.
+ *
+ * Undefined when the node reports no mode, which is how both callers already
+ * say "not an Easy Rider computer": the standing line renders nothing for it
+ * and the listing calls it a node host.
+ */
+export function describeRiderAccessFromCaps(caps: readonly string[] | undefined): string | undefined {
+  const mode = readRiderModeFromCaps(caps);
+  if (!mode) {
+    return undefined;
+  }
+  return describeRiderAccess(mode, readRiderToolsFromCaps(caps), readRiderFileGrantsFromCaps(caps));
+}
+
+/**
  * The computer's name as the standing line renders it.
  *
  * Anything that names a computer to the model reads it from here, so a mode
@@ -172,14 +196,12 @@ export function riderComputerNameForNodeId(nodeId: string): string {
  * limit that is not there.
  */
 export function buildRiderNodeFragment(node: RiderPromptNode): string {
-  const mode = readRiderModeFromCaps(node.caps);
-  if (!mode) {
+  const access = describeRiderAccessFromCaps(node.caps);
+  if (!access) {
     return "";
   }
   const computer = riderComputerName(node);
-  const clauses = [
-    describeRiderAccess(mode, readRiderToolsFromCaps(node.caps), readRiderFileGrantsFromCaps(node.caps)),
-  ];
+  const clauses = [access];
   const shell = readRiderShellFromCaps(node.caps);
   if (shell) {
     clauses.push(shell);
