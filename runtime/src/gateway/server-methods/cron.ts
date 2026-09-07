@@ -4,9 +4,10 @@ import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
 import { applyJobPatch } from "../../cron/service/jobs.js";
-import type { CronJob, CronJobCreate, CronJobPatch } from "../../cron/types.js";
+import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
+import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, normalizeGatewayClientName } from "../../utils/message-channel.js";
 import {
   ErrorCodes,
   errorShape,
@@ -21,7 +22,53 @@ import {
   validateWakeParams,
 } from "../protocol/index.js";
 import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-errors.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
+
+/**
+ * The channel identity of the connection that asked for this job.
+ *
+ * `createdBy` is the first rung of the owner ladder a scheduled run climbs
+ * (`cron/isolated-agent/elevation.ts`), and a dashboard chat's session key names
+ * no person -- so a task created from the dashboard has no owner at all unless
+ * the creating identity is stamped on it. The in-process cron tool stamps it
+ * from the turn it is running inside (`agents/tools/cron-tool.ts`), but a job
+ * created over the RPC had nobody to do that: the 0.3.206 integration-2 probe on
+ * mai created one through `cron.add` and its run logged
+ * `elevation unresolved (no owner identity on the job)` (finding 6).
+ *
+ * So the gateway stamps it from the identity it already holds, the connection's
+ * own client info. Only a chat client carries one: a browser dashboard or the
+ * Control UI, both `webchat` identities named by their client id. A CLI, backend
+ * or node connection -- the cron tool's own `gateway-client` among them -- has no
+ * channel identity to stamp, and its call is left exactly as it was.
+ */
+function resolveCronCreatedByFromClient(client: GatewayClient | null | undefined): CronJobCreatedBy | undefined {
+  const info = client?.connect?.client;
+  if (!isChatUiClient(info)) {
+    return undefined;
+  }
+  // The canonical spelling, so a browser tab built before a client rename
+  // stamps the same identity as one built after it. An id the canon does not
+  // know cannot be folded and is not an identity to stamp.
+  const senderId = normalizeGatewayClientName(info?.id);
+  if (!senderId) {
+    return undefined;
+  }
+  return { provider: INTERNAL_MESSAGE_CHANNEL, senderId };
+}
+
+/**
+ * Is the identity on the wire the one this connection actually has? Provenance
+ * a caller may write for itself is not provenance, and this field decides what a
+ * scheduled run is allowed to do, so the wire value is accepted only when it
+ * restates the connection's own identity -- including its account, because an
+ * `accountId` the gateway cannot see is not part of the identity it verified.
+ */
+function cronCreatedByMatchesClient(supplied: CronJobCreatedBy, identity: CronJobCreatedBy): boolean {
+  const provider = supplied.provider?.trim().toLowerCase();
+  const senderId = normalizeGatewayClientName(supplied.senderId) ?? supplied.senderId?.trim();
+  return provider === identity.provider && senderId === identity.senderId && !supplied.accountId?.trim();
+}
 
 /**
  * Does this patch restate where the task delivers? Only then is the merged job
@@ -135,7 +182,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     const status = await context.cron.status();
     respond(true, status, undefined);
   },
-  "cron.add": async ({ params, respond, context }) => {
+  "cron.add": async ({ params, respond, context, client }) => {
     const sessionKey =
       typeof (params as { sessionKey?: unknown } | null)?.sessionKey === "string"
         ? (params as { sessionKey: string }).sessionKey
@@ -161,6 +208,27 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const jobCreate = normalized as unknown as CronJobCreate;
+    // Provenance is the gateway's to write when it knows who is asking. A
+    // dashboard connection has an identity; a wire value is then accepted only
+    // as a restatement of it, and refused by name otherwise.
+    const clientIdentity = resolveCronCreatedByFromClient(client);
+    if (clientIdentity) {
+      const supplied = jobCreate.createdBy;
+      if (supplied && !cronCreatedByMatchesClient(supplied, clientIdentity)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `invalid cron.add params: createdBy does not match this connection's identity ` +
+              `(provider=${clientIdentity.provider}, senderId=${clientIdentity.senderId}). ` +
+              `Omit createdBy and the gateway stamps it.`,
+          ),
+        );
+        return;
+      }
+      jobCreate.createdBy = clientIdentity;
+    }
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
