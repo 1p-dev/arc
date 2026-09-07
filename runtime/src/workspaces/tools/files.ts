@@ -789,7 +789,15 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
             `${relPath} is not a regular file. If it is a directory, delete it and everything inside it in one call: recursive: true with confirm: "${relPath}".`,
           );
         }
-        return err("workspace_delete_file_failed", message);
+        // Everything else, through the same helper as the write, read, edit,
+        // list and move paths. The 0.3.201 shakedown's N7 is this line: an
+        // ordinary typo answered `ENOENT: no such file or directory, lstat
+        // '/home/node/.openclaw/workspaces/projects/<uuid>/missing.md'` --
+        // the absolute host path AND the project id, from the raw errno
+        // string. 22832161c built the helper for exactly this and fda22d4df
+        // closed the sibling edit tool's branches; this one was in neither.
+        // Both forms of the tool share this catch.
+        return err("workspace_delete_file_failed", workspaceFailureMessage(error, relPath));
       }
     },
   };
