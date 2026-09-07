@@ -34,9 +34,8 @@ vi.mock("node:crypto", async (importOriginal) => {
 });
 
 const { closeEasyDb, setEasyDbPathForTests } = await import("../easy-db/database.js");
-const { DEFAULT_PROJECT_ID, bulkMembership, createProject, listProjectsForEntity, setSystemAgentIds } = await import(
-  "./store.js"
-);
+const { DEFAULT_PROJECT_ID, bulkMembership, createProject, listProjectsForEntity, setSystemAgentIds } =
+  await import("./store.js");
 
 // "One" is created first and sorts first by name; its id sorts LAST. A reader
 // that falls back to the id gets the pair the wrong way round, every time.
