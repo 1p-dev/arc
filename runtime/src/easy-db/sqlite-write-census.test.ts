@@ -297,10 +297,15 @@ type WriteModuleEntry = { store: string; route: WriteRoute; note?: string };
  * a world that has moved on.
  */
 const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
-  // ---- not a SQLite write (8) ----
+  // ---- not a SQLite write (9) ----
   // The scan is deliberately wider than it is precise: it is better for a
   // guard to catch prose and be told why than to miss a statement. Each of
   // these says what the pattern actually matched.
+  "agents/steering-armed.ts": {
+    store: "not-sqlite",
+    route: "sync",
+    note: "prose: an `oxlint-disable` comment saying that both loops `delete from the collection they walk`, which reads as `DELETE FROM`. The second of that exact shape, after `flowdown/runtime/provider-vault.ts`. The module is the armed-steer queue: it holds entries in a Map on a process singleton, imports only the diagnostic logger and `resolveGlobalSingleton`, opens no connection, reaches no store and executes no statement, so there is nothing to route through the write slot.",
+  },
   "cli/update-cli/update-command.ts": {
     store: "not-sqlite",
     route: "sync",
