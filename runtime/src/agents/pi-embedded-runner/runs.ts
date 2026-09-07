@@ -109,18 +109,39 @@ function activeRunSessionKey(sessionId: string): string | undefined {
   return ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
 }
 
+/**
+ * The chat a refused queue or steer belongs to, for the refusal lines.
+ *
+ * `message queued` got its key first; its siblings did not, and the 0.3.206
+ * integration-3 probe read `steer batch failed: sessionId=01743a48-...
+ * reason=no_active_run` (abnormality 4) with nothing naming the conversation.
+ * These lines have a second source the queued line does not: `no_active_run` is
+ * precisely the case where the run is gone and the runner holds no key any
+ * more, so an authorized session-scoped caller's own key is preferred and the
+ * run's recorded key is the fallback.
+ */
+function refusalSessionKey(sessionId: string, suppliedKey?: string): string {
+  return suppliedKey?.trim() || activeRunSessionKey(sessionId) || "unknown";
+}
+
 export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
-    diag.debug(`queue message failed: sessionId=${sessionId} reason=no_active_run`);
+    diag.debug(
+      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=no_active_run`,
+    );
     return false;
   }
   if (!handle.isStreaming()) {
-    diag.debug(`queue message failed: sessionId=${sessionId} reason=not_streaming`);
+    diag.debug(
+      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=not_streaming`,
+    );
     return false;
   }
   if (handle.isCompacting()) {
-    diag.debug(`queue message failed: sessionId=${sessionId} reason=compacting`);
+    diag.debug(
+      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=compacting`,
+    );
     return false;
   }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
@@ -168,17 +189,23 @@ export function steerEmbeddedPiMessages(
 ): object[] | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle || (messages.some((item) => item.kind === "agent") && typeof handle.steerMessage !== "function")) {
-    diag.debug(`steer batch failed: sessionId=${sessionId} reason=no_active_run`);
+    diag.debug(
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=no_active_run`,
+    );
     opts?.onRejected?.("no_active_run");
     return null;
   }
   if (!handle.isStreaming()) {
-    diag.debug(`steer batch failed: sessionId=${sessionId} reason=not_streaming`);
+    diag.debug(
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=not_streaming`,
+    );
     opts?.onRejected?.("not_streaming");
     return null;
   }
   if (handle.isCompacting()) {
-    diag.debug(`steer batch failed: sessionId=${sessionId} reason=compacting`);
+    diag.debug(
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=compacting`,
+    );
     opts?.onRejected?.("compacting");
     return null;
   }
@@ -191,7 +218,9 @@ export function steerEmbeddedPiMessages(
       opts?.sessionKey,
     )
   ) {
-    diag.debug(`steer batch failed: sessionId=${sessionId} reason=origin_mismatch`);
+    diag.debug(
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch`,
+    );
     opts.onRejected?.("origin_mismatch");
     return null;
   }

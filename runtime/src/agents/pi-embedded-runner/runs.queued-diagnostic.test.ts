@@ -66,6 +66,10 @@ function queuedLines(): string[] {
   return loggerMocks.lines.filter((line) => line.includes("message queued:"));
 }
 
+function steerRefusalLines(): string[] {
+  return loggerMocks.lines.filter((line) => line.includes("steer batch failed:"));
+}
+
 beforeEach(() => {
   loggerMocks.lines.length = 0;
   __testing.resetActiveEmbeddedRuns();
@@ -112,5 +116,49 @@ describe("the queued-message diagnostic", () => {
     expect(queueEmbeddedPiMessage(SESSION_ID, "no key here")).toBe(true);
 
     expect(queuedLines()[0]).toContain("sessionKey=unknown");
+  });
+});
+
+/**
+ * The same defect, one function along.
+ *
+ * The 0.3.206 integration-3 probe re-read the queued line fixed above and found
+ * its sibling untouched: `[diagnostic] steer batch failed: sessionId=01743a48-...
+ * reason=no_active_run` (abnormality 4), which names a pi session id and nothing
+ * else. `no_active_run` is the hard case for this line -- the run whose info
+ * carried the key has already gone -- so the caller's own canonical key is the
+ * first source and the run's recorded key the fallback.
+ */
+describe("the steer refusal diagnostic", () => {
+  it("names the chat from the caller's key when the run has already ended", () => {
+    // No active run at all: exactly the probe's line.
+    steerCustomEmbeddedPiMessage(SESSION_ID, { customType: "probe", content: "hello" }, { sessionKey: SESSION_KEY });
+
+    const lines = steerRefusalLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionId=${SESSION_ID}`);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+    expect(lines[0]).toContain("reason=no_active_run");
+    expect(lines[0]).not.toContain("sessionKey=unknown");
+  });
+
+  it("falls back to the key the run itself registered", () => {
+    const handle = { ...streamingHandle(), isStreaming: () => false };
+    setActiveEmbeddedRun(SESSION_ID, handle as never, SESSION_KEY, "agent-test-1");
+
+    // No caller key: the runner's own record answers instead.
+    expect(steerCustomEmbeddedPiMessage(SESSION_ID, { customType: "probe", content: "hello" })).toBeNull();
+
+    const lines = steerRefusalLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+    expect(lines[0]).toContain("reason=not_streaming");
+  });
+
+  it("still says unknown when neither the caller nor the run holds a key", () => {
+    // The honest floor, as on the queue path: it reports, it does not invent.
+    steerCustomEmbeddedPiMessage(SESSION_ID, { customType: "probe", content: "hello" });
+
+    expect(steerRefusalLines()[0]).toContain("sessionKey=unknown");
   });
 });
