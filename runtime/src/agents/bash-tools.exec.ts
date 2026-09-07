@@ -55,7 +55,7 @@ import type { VaultRef } from "../vault/types.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 import { markBackgrounded } from "./bash-process-registry.js";
 import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
-import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
+import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
 import {
@@ -761,6 +761,25 @@ export function createExecTool(
         return { execCommand: renderExecArgv(runtime.argv), env: runtime.env };
       };
 
+      // Reading a sibling process is gated by where the command REALLY runs,
+      // not by the host it nominally resolved. `sandbox` is the only honest
+      // marker: it is set when a jail will run the command and undefined when
+      // the gateway host will, including the degraded state where an implicit
+      // `sandbox` host has no runtime behind it and falls through to the
+      // gateway with a warning. That state never reaches
+      // `processGatewayAllowlist`, which is why three `/proc/1/...` reads ran
+      // unrefused on mai at 0.3.205 while the gate was believed to be live.
+      // `bypassApprovals` keeps its existing reach: an `elevated: "full"` run
+      // already skips every gateway gate by design.
+      if (!sandbox && host !== "node" && !bypassApprovals) {
+        await enforceProcessInspectionGrant({
+          command: params.command,
+          workdir,
+          agentId,
+          sessionKey: defaults?.sessionKey,
+        });
+      }
+
       if (host === "node") {
         if (isolatedConnectionRequested) {
           throw new Error(
@@ -844,7 +863,6 @@ export function createExecTool(
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
           vaultConnectionUse: Boolean(connectionRef),
-          sandboxed: Boolean(defaults?.sandbox),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

@@ -91,11 +91,6 @@ export type ProcessGatewayAllowlistParams = {
   vaultBindingUse?: boolean;
   /** A strict connected-tool command whose Vault item access is checked before spawn. */
   vaultConnectionUse?: boolean;
-  /**
-   * The agent runs in a sandbox jail. Its commands cannot see the node user's
-   * processes, so the process-inspection grant does not apply to them.
-   */
-  sandboxed?: boolean;
 };
 
 /**
@@ -104,6 +99,58 @@ export type ProcessGatewayAllowlistParams = {
  */
 export const PROCESS_INSPECTION_REFUSAL =
   "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request has been sent to the operator";
+
+/**
+ * Reading a sibling process on the gateway host is a Vault-granted capability
+ * that nobody holds by default, Main included. A command that runs inside a
+ * sandbox jail is never checked: the jail already denies it the node user's
+ * processes, and asking the operator for a grant it could not use would be
+ * noise.
+ *
+ * It sits beside `processGatewayAllowlist` rather than inside it because the
+ * two answer different questions, and the 0.3.206 integration probe found the
+ * state where that difference matters. A session whose sandbox host has no
+ * runtime behind it keeps the nominal host `sandbox`, degrades to the gateway
+ * host with a warning, and so never reaches the allowlist at all -- three
+ * `/proc/1/...` reads ran unrefused on mai in exactly that state. The gate is
+ * therefore decided by what the command actually gets, a jail or none, and the
+ * caller in `bash-tools.exec.ts` owns that fact.
+ */
+export async function enforceProcessInspectionGrant(params: {
+  command: string;
+  workdir: string;
+  agentId?: string;
+  sessionKey?: string;
+}): Promise<void> {
+  const inspection = detectProcessInspection(params.command);
+  if (!inspection.detected) {
+    return;
+  }
+  logInfo(
+    `exec: process inspection detected (gateway): ${inspection.reasons.join(", ")}: ${params.command.slice(0, 200)}`,
+  );
+  // A locked or unreachable Vault cannot answer, and the agent must still get
+  // the one sentence rather than a second, differently worded error about a
+  // subsystem it can do nothing about.
+  let granted = false;
+  if (params.agentId) {
+    try {
+      granted = (
+        await checkAgentExecProcessInspection({
+          agentId: params.agentId,
+          sessionKey: params.sessionKey,
+          workspaceDir: params.workdir,
+          reason: inspection.reasons.join("; "),
+        })
+      ).granted;
+    } catch (error) {
+      logInfo(`exec: process inspection grant check failed (gateway): ${String(error)}`);
+    }
+  }
+  if (!granted) {
+    throw new Error(PROCESS_INSPECTION_REFUSAL);
+  }
+}
 
 export type ProcessGatewayAllowlistResult = {
   execCommandOverride?: string;
@@ -662,39 +709,10 @@ export async function processGatewayAllowlist(
     logInfo(`exec: obfuscation detected (gateway): ${obfuscation.reasons.join(", ")}`);
     params.warnings.push(`⚠️ Obfuscated command detected: ${obfuscation.reasons.join("; ")}`);
   }
-  // Reading a sibling process on the gateway host is a Vault-granted
-  // capability that nobody holds by default, Main included. A sandboxed agent
-  // is not checked: its jail already denies it the node user's processes, and
-  // asking the operator for a grant it could not use would be noise.
-  if (params.sandboxed !== true) {
-    const inspection = detectProcessInspection(params.command);
-    if (inspection.detected) {
-      logInfo(
-        `exec: process inspection detected (gateway): ${inspection.reasons.join(", ")}: ${params.command.slice(0, 200)}`,
-      );
-      // A locked or unreachable Vault cannot answer, and the agent must still
-      // get the one sentence rather than a second, differently worded error
-      // about a subsystem it can do nothing about.
-      let granted = false;
-      if (params.agentId) {
-        try {
-          granted = (
-            await checkAgentExecProcessInspection({
-              agentId: params.agentId,
-              sessionKey: params.sessionKey,
-              workspaceDir: params.workdir,
-              reason: inspection.reasons.join("; "),
-            })
-          ).granted;
-        } catch (error) {
-          logInfo(`exec: process inspection grant check failed (gateway): ${String(error)}`);
-        }
-      }
-      if (!granted) {
-        throw new Error(PROCESS_INSPECTION_REFUSAL);
-      }
-    }
-  }
+  // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
+  // above runs at the exec tool's own host branch, which is the only place that
+  // knows whether the command gets a jail. This function is reached for
+  // `host: "gateway"` alone, and the state the 0.3.206 probe found never is.
   const recordMatchedAllowlistUse = (resolvedPath?: string) => {
     if (allowlistMatches.length === 0) {
       return;
