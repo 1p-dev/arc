@@ -1,5 +1,5 @@
 import { NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
-import { RIDER_FULL_ACCESS, readRiderModeFromCaps, riderModeLabel } from "../infra/rider-mode.js";
+import { readRiderModeFromCaps, riderCapsAdmitShell, riderModeLabel } from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { describeOfflineNodes } from "../shared/node-offline-note.js";
 
@@ -86,13 +86,11 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
     return { ok: true, node: riderNodes[0] };
   }
   if (riderNodes.length > 1) {
-    // A computer that has told us it is not in Full access cannot run this, so
-    // it is not a candidate to be ambiguous about. One that has said nothing
-    // still is: an older companion reports no mode, and its own gate answers.
-    const eligible = riderNodes.filter((node) => {
-      const mode = readRiderModeFromCaps(node.caps);
-      return mode === undefined || mode === RIDER_FULL_ACCESS;
-    });
+    // A computer that has told us it will not run a shell -- below Change
+    // things, or in Change things without Run commands ticked -- is not a
+    // candidate to be ambiguous about. One that has said nothing still is: an
+    // older companion reports no mode, and its own gate answers.
+    const eligible = riderNodes.filter((node) => riderCapsAdmitShell(node.caps));
     if (eligible.length === 1) {
       return { ok: true, node: eligible[0] };
     }
@@ -121,7 +119,7 @@ export function selectExecNode(params: { nodes: NodeListNode[]; query?: string }
             .map(describe)
             .join(
               ", ",
-            )}. A computer must be connected and running Easy Rider in Full access, or be a node host that supports system.run.` +
+            )}. A computer must be connected and running Easy Rider with Run commands ticked or in Full access, or be a node host that supports system.run.` +
           (offline ? ` ${offline}` : "")
         : "exec host=node requires a paired node (none available). This requires a companion app or node host.",
   };

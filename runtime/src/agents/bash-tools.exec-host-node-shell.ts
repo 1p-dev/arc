@@ -3,7 +3,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
 import { registerNodeShellRun } from "../infra/node-shell-runs.js";
 import { recordNodeUse } from "../infra/node-usage.js";
-import { RIDER_FULL_ACCESS, readRiderModeFromCaps, riderModeRefusalMessage } from "../infra/rider-mode.js";
+import { readRiderModeFromCaps, riderCapsAdmitShell, riderModeRefusalMessage } from "../infra/rider-mode.js";
 import { logInfo } from "../logger.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import { createStreamScrubber, scrubExactValues } from "../vault/exact-scrub.js";
@@ -189,11 +189,13 @@ export async function executeNodeShellCommand(
   const nodeId = params.node.nodeId;
   const computer = params.node.displayName ?? nodeId;
   // The computer's own gate is the boundary and refuses with these words. When
-  // it has already told us the mode, refuse in the same words without a round
-  // trip -- and, more to the point, without resolving a Vault reference for a
-  // command that was never going to run.
+  // it has already told us the mode and its ticks, refuse in the same words
+  // without a round trip -- and, more to the point, without resolving a Vault
+  // reference for a command that was never going to run. Two answers admit a
+  // shell since the ruling of 2026-09-07: Full access, and Change things with
+  // Run commands ticked.
   const declaredMode = readRiderModeFromCaps(params.node.caps);
-  if (declaredMode && declaredMode !== RIDER_FULL_ACCESS) {
+  if (declaredMode && !riderCapsAdmitShell(params.node.caps)) {
     throw new Error(riderModeRefusalMessage(computer, declaredMode));
   }
   const limits = resolveNodeOutputLimits(params.nodeOutput);

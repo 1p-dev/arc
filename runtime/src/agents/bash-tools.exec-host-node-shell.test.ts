@@ -213,12 +213,13 @@ describe("the result the model reads", () => {
         ok: false,
         error: {
           code: "RIDER_MODE_REFUSED",
-          message: "Easy Rider on Frank's PC is in Observe; shell commands need Full access",
+          message:
+            "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
         },
       }),
     );
     await expect(executeNodeShellCommand(baseParams())).rejects.toThrow(
-      "Easy Rider on Frank's PC is in Observe; shell commands need Full access",
+      "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
     );
   });
 
@@ -240,8 +241,31 @@ describe("the access mode the computer declares", () => {
           command: "echo vault:{k1}",
         }),
       ),
-    ).rejects.toThrow("Easy Rider on Frank's PC is in Observe; shell commands need Full access");
+    ).rejects.toThrow(
+      "Easy Rider on Frank's PC is in Observe only; shell commands need Run commands ticked or Full access",
+    );
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("refuses Change things with Run commands unticked, and names both remedies", async () => {
+    // The mode is high enough and the box is not ticked, so sending the owner
+    // to Full access alone would be a switch they do not need to touch.
+    await expect(
+      executeNodeShellCommand(
+        baseParams({ node: { ...RIDER, caps: ["rider.mode:control", "rider.tool:screen", "rider.tool:act"] } }),
+      ),
+    ).rejects.toThrow(
+      "Easy Rider on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+    );
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("runs in Change things once Run commands is ticked", async () => {
+    mocks.callGatewayTool.mockResolvedValue(runResult());
+    await executeNodeShellCommand(
+      baseParams({ node: { ...RIDER, caps: ["vault.substitute", "rider.mode:control", "rider.tool:shell"] } }),
+    );
+    expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
   });
 
   it("runs when the computer says Full access", async () => {

@@ -77,20 +77,29 @@ describe("selectExecNode", () => {
     expect(!selection.ok && selection.message).toContain("Frank's PC (rider-1)");
   });
 
-  it("passes over a computer that has said it is not in Full access", () => {
+  it("passes over a computer that has said it will not run a shell", () => {
     const observing = { ...secondRider, caps: ["rider.mode:observe"] };
     const working = { ...rider, caps: ["vault.substitute", "rider.mode:full-access"] };
     const selection = selectExecNode({ nodes: [observing, working] });
     expect(selection.ok && selection.node.nodeId).toBe("rider-1");
   });
 
+  it("takes a Change things computer with Run commands ticked", () => {
+    // A shell no longer means Full access: Change things admits it when the
+    // person has ticked the box (operator ruling 2026-09-07).
+    const ticked = { ...rider, caps: ["rider.mode:control", "rider.tool:shell"] };
+    const unticked = { ...secondRider, caps: ["rider.mode:control", "rider.tool:screen"] };
+    const selection = selectExecNode({ nodes: [unticked, ticked] });
+    expect(selection.ok && selection.node.nodeId).toBe("rider-1");
+  });
+
   it("names the modes when every attached computer is unusable", () => {
     const observing = { ...rider, caps: ["rider.mode:observe"] };
-    const controlling = { ...secondRider, caps: ["rider.mode:control"] };
+    const controlling = { ...secondRider, caps: ["rider.mode:control", "rider.tool:act"] };
     const selection = selectExecNode({ nodes: [observing, controlling] });
     expect(selection.ok).toBe(false);
-    expect(!selection.ok && selection.message).toContain("in Observe");
-    expect(!selection.ok && selection.message).toContain("in Control");
+    expect(!selection.ok && selection.message).toContain("in Observe only");
+    expect(!selection.ok && selection.message).toContain("in Change things");
   });
 
   it("still treats a computer that reports no mode as a candidate", () => {
