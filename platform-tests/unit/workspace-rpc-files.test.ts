@@ -287,12 +287,17 @@ describe("the two refusal shapes, both kept as they are", () => {
     });
   });
 
-  it("a plain named workspace has no protected paths -- the control", async () => {
+  it("a plain named workspace protects AGENTS.md too, and an ordinary file is the control", async () => {
     const ws = await makeWorkspace("Reports");
     writeFileSync(join(ws.localPath, "AGENTS.md"), "structure\n");
-    // The same filename in a workspace with no agentId is an ordinary file.
-    expect(await ok("workspace.files.delete", { workspaceId: ws.id, path: "AGENTS.md" }))
-      .toMatchObject({ deleted: true });
+    writeFileSync(join(ws.localPath, "notes.md"), "ordinary\n");
+    // Since a64f524c6 AGENTS.md is structural in every workspace kind (the
+    // 0.3.198 shakedown deleted a project workspace's through this route);
+    // the control is a file with no such standing.
+    const [refused, , error] = await call("workspace.files.delete", { workspaceId: ws.id, path: "AGENTS.md" });
+    expect(refused).toBe(false);
+    expect(error).toMatchObject({ code: "protected_path" });
+    expect(await ok("workspace.files.delete", { workspaceId: ws.id, path: "notes.md" })).toMatchObject({ deleted: true });
   });
 
   it("everything else refuses through the payload", async () => {

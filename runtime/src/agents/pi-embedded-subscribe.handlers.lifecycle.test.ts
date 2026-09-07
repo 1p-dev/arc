@@ -162,17 +162,22 @@ describe("handleAgentEnd", () => {
 
     endContext(ctx);
 
+    // Since c703613cd the mask keeps the token's ends (one idempotent
+    // dictionary for every surface), so the pin is "the secret is gone and
+    // the masked shape is there", not a literal.
+    const masked = "x-api-key: sk-abc…3456";
     const warn = vi.mocked(ctx.log.warn);
     expect(warn.mock.calls[0]?.[1]).toMatchObject({
       event: "embedded_agent_attempt_failed",
-      error: "x-api-key: ***",
-      rawErrorPreview: "x-api-key: ***",
+      error: masked,
+      rawErrorPreview: masked,
     });
+    expect(JSON.stringify(warn.mock.calls[0]?.[1])).not.toContain("abcdefghijklmnopqrstuvwxyz123456");
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
       data: {
         phase: "attempt_error",
-        error: "x-api-key: ***",
+        error: masked,
       },
     });
   });
