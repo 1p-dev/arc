@@ -390,9 +390,21 @@ describe("pin, unpin, archive", () => {
       }),
     ).toEqual({ ok: false, payload: { error: "too_many_session_keys", max: 500, message: "At most 500 session keys can be given at once." } });
 
+    // The `42` used to be filtered out before the check AND before the reader,
+    // so this batch archived two chats and answered ok:true for a batch that
+    // named something the verb never touched. It refuses and names it now.
+    expect(
+      await call(methods, "session_index.archiveMany", {
+        sessionKeys: ["agent:main:aa:bulk-a", 42, "agent:main:aa:bulk-b"],
+      }),
+    ).toMatchObject({
+      ok: false,
+      payload: { error: "invalid_request", entries: [{ index: 1, value: 42 }] },
+    });
+
     insertRow({ sessionKey: "agent:main:aa:bulk-a" });
     const response = await call(methods, "session_index.archiveMany", {
-      sessionKeys: ["agent:main:aa:bulk-a", " agent:main:aa:bulk-a ", 42, "agent:main:aa:bulk-b"],
+      sessionKeys: ["agent:main:aa:bulk-a", " agent:main:aa:bulk-a ", "agent:main:aa:bulk-b"],
     });
     expect(response).toEqual({
       ok: true,

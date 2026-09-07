@@ -153,6 +153,92 @@ describe("a bulk session_index verb with one malformed key", () => {
   });
 });
 
+/**
+ * 0.3.198 shakedown: the refusal above said only "sessionKeys contains 1 entry
+ * that are not session keys". A caller with a batch of two hundred was told a
+ * key was wrong and not which one, and the UI puts this message straight into a
+ * toast (`useChatBulkActions.ts`).
+ */
+describe("a bulk refusal names the offending entry", () => {
+  for (const method of ["session_index.archiveMany", "session_index.setProjects"] as const) {
+    it(`${method} names the entry and its position`, async () => {
+      const response = await callIndex(method, {
+        sessionKeys: [GOOD, NO_ID],
+        projectId: "00000000-0000-0000-0000-0000000000aa",
+      });
+
+      expect(response.ok).toBe(false);
+      const payload = response.payload as { message: string; sessionKeys: string[]; entries: unknown[] };
+      expect(payload.message).toContain(`[1] ${JSON.stringify(NO_ID)}`);
+      // The grammar was wrong too: "1 entry that are not session keys".
+      expect(payload.message).toContain("1 entry that is not a session key");
+      expect(payload.message).toContain("Every segment must be non-empty");
+      expect(payload.sessionKeys).toEqual([NO_ID]);
+      expect(payload.entries).toEqual([{ index: 1, value: NO_ID }]);
+      expect(store.sessionIndexSetArchivedMany).not.toHaveBeenCalled();
+    });
+  }
+
+  it("names several, in the caller's order, and caps the list at ten", async () => {
+    const bad = Array.from({ length: 12 }, (_, index) => `agent:general:dashboard-${index}:`);
+    const response = await callIndex("session_index.archiveMany", { sessionKeys: [GOOD, ...bad] });
+
+    const message = (response.payload as { message: string }).message;
+    expect(message).toContain("12 entries that are not a session key");
+    expect(message).toContain(`[1] ${JSON.stringify(bad[0])}`);
+    expect(message).toContain(`[10] ${JSON.stringify(bad[9])}`);
+    expect(message).not.toContain(JSON.stringify(bad[10]));
+    expect(message).toContain("and 2 more");
+  });
+
+  // A non-string and a blank used to be filtered out BEFORE the check and
+  // before the reader, so the batch carrying one had it silently dropped and
+  // the rest applied under an ok:true.
+  it("refuses an entry that is not a string, instead of dropping it", async () => {
+    const response = await callIndex("session_index.archiveMany", { sessionKeys: [GOOD, 42, null] });
+
+    expect(response.ok).toBe(false);
+    const payload = response.payload as { message: string; sessionKeys: string[]; entries: unknown[] };
+    expect(payload.message).toContain("[1] 42");
+    expect(payload.message).toContain("[2] null");
+    // The parsed field stays a list of strings for the clients that read it.
+    expect(payload.sessionKeys).toEqual([]);
+    expect(payload.entries).toEqual([
+      { index: 1, value: 42 },
+      { index: 2, value: null },
+    ]);
+    expect(store.sessionIndexSetArchivedMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a blank entry rather than reporting success for the rest", async () => {
+    const response = await callIndex("session_index.archiveMany", { sessionKeys: [GOOD, "   "] });
+
+    expect(response.ok).toBe(false);
+    // Rendered trimmed, so the reader sees an empty entry rather than spaces.
+    expect((response.payload as { message: string }).message).toContain('[1] ""');
+    expect(store.sessionIndexSetArchivedMany).not.toHaveBeenCalled();
+  });
+
+  // A batch of nothing but bad entries is not an empty batch, so it must not
+  // answer "sessionKeys is required".
+  it("does not call a batch of only bad entries empty", async () => {
+    const response = await callIndex("session_index.archiveMany", { sessionKeys: [NO_ID] });
+
+    expect(response.payload).toMatchObject({ error: "invalid_request" });
+    expect((response.payload as { message: string }).message).toContain(`[0] ${JSON.stringify(NO_ID)}`);
+  });
+
+  // CONTROLS: the empty and missing answers are unchanged, byte for byte.
+  it("CONTROL: a missing or empty sessionKeys still answers session_keys_required", async () => {
+    for (const params of [{}, { sessionKeys: [] }]) {
+      expect(await callIndex("session_index.archiveMany", params)).toMatchObject({
+        ok: false,
+        payload: { error: "session_keys_required", message: "sessionKeys is required and must not be empty." },
+      });
+    }
+  });
+});
+
 describe("sessions.* with a key that has no id", () => {
   it("refuses with invalid_request before any session lookup, naming the field", async () => {
     const response = await callSessions("sessions.modelCopy.list", { key: NO_ID });

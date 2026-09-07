@@ -116,19 +116,63 @@ function readExactSessionKeys(params: unknown): string[] {
   return [...new Set(readSessionKeysParam(params).filter(Boolean))];
 }
 
+/** How many offending entries a bulk refusal names before it stops listing. */
+const MAX_NAMED_BAD_ENTRIES = 10;
+
+type BadSessionKeyEntry = { index: number; value: unknown };
+
+/** The caller's own spelling, quoted, for a message a person reads in a toast. */
+function renderBadEntry(entry: BadSessionKeyEntry): string {
+  const value = typeof entry.value === "string" ? entry.value.trim() : entry.value;
+  return `[${entry.index}] ${JSON.stringify(value) ?? String(value)}`;
+}
+
 /**
- * The malformed entries in a batch, in the caller's own spelling. A bulk verb
- * refuses the whole call rather than silently doing part of it: dropping a
- * malformed key would report success for a session the caller named.
+ * Every entry of a batch this verb cannot use, WITH ITS POSITION.
+ *
+ * A bulk verb refuses the whole call rather than silently doing part of it:
+ * dropping an entry would report success for a session the caller named. The
+ * 0.3.198 shakedown found the other half of that -- the refusal said only
+ * "sessionKeys contains 1 entry that is not a session key", so a caller with a
+ * batch of two hundred was told a key was wrong and not which one. The UI puts
+ * this message straight into a toast.
+ *
+ * A non-string or blank entry counts too. Both used to be filtered out before
+ * the check and before the reader, so a batch carrying one had it silently
+ * dropped and the rest applied under an `ok:true`.
  */
-function malformedSessionKeys(params: unknown): string[] {
+function badSessionKeyEntries(params: unknown): BadSessionKeyEntry[] {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).sessionKeys : undefined;
-  return Array.isArray(value)
-    ? value
-        .filter((key): key is string => typeof key === "string" && key.trim().length > 0)
-        .filter((key) => !isWellFormedSessionKey(key))
-        .map((key) => key.trim())
-    : [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const bad: BadSessionKeyEntry[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== "string" || !entry.trim() || !isWellFormedSessionKey(entry)) {
+      bad.push({ index, value: entry });
+    }
+  }
+  return bad;
+}
+
+/** The one refusal for a batch carrying entries this verb cannot address. */
+function refuseBadSessionKeys(respond: (ok: boolean, payload?: unknown) => void, bad: BadSessionKeyEntry[]): void {
+  const named = bad.slice(0, MAX_NAMED_BAD_ENTRIES).map(renderBadEntry).join(", ");
+  const remainder = bad.length - MAX_NAMED_BAD_ENTRIES;
+  const more = remainder > 0 ? `, and ${remainder} more` : "";
+  respond(false, {
+    error: "invalid_request",
+    // Kept as the caller's own strings: this field is what clients parse.
+    sessionKeys: bad
+      .filter((entry): entry is { index: number; value: string } => typeof entry.value === "string")
+      .map((entry) => entry.value.trim())
+      .filter(Boolean),
+    entries: bad,
+    message:
+      `sessionKeys contains ${bad.length} entr${bad.length === 1 ? "y" : "ies"} that ` +
+      `${bad.length === 1 ? "is" : "are"} not a session key: ${named}${more}. ` +
+      `Every segment must be non-empty (for example agent:<agentId>:<kind>:<id>).`,
+  });
 }
 
 export const sessionIndexHandlers: GatewayRequestHandlers = {
@@ -182,19 +226,17 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   "session_index.archiveMany": async ({ params, respond }: any) => {
     const sessionKeys = readExactSessionKeys(params);
-    if (sessionKeys.length === 0) {
-      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
+    // Before the emptiness check: a batch of nothing BUT bad entries is not an
+    // empty batch, and "sessionKeys is required" would be the wrong answer to
+    // it. A missing or empty array still reads as empty, because a non-array
+    // yields no bad entries.
+    const bad = badSessionKeyEntries(params);
+    if (bad.length > 0) {
+      refuseBadSessionKeys(respond, bad);
       return;
     }
-    const malformed = malformedSessionKeys(params);
-    if (malformed.length > 0) {
-      respond(false, {
-        error: "invalid_request",
-        sessionKeys: malformed,
-        message:
-          `sessionKeys contains ${malformed.length} entr${malformed.length === 1 ? "y" : "ies"} that are not ` +
-          `session keys: every segment must be non-empty (for example agent:<agentId>:<kind>:<id>).`,
-      });
+    if (sessionKeys.length === 0) {
+      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
@@ -256,19 +298,14 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.setProjects": async ({ params, respond }: any) => {
     const sessionKeys = readExactSessionKeys(params);
     const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
-    if (sessionKeys.length === 0) {
-      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
+    // See archiveMany: the bad-entry check goes first for the same reason.
+    const bad = badSessionKeyEntries(params);
+    if (bad.length > 0) {
+      refuseBadSessionKeys(respond, bad);
       return;
     }
-    const malformed = malformedSessionKeys(params);
-    if (malformed.length > 0) {
-      respond(false, {
-        error: "invalid_request",
-        sessionKeys: malformed,
-        message:
-          `sessionKeys contains ${malformed.length} entr${malformed.length === 1 ? "y" : "ies"} that are not ` +
-          `session keys: every segment must be non-empty (for example agent:<agentId>:<kind>:<id>).`,
-      });
+    if (sessionKeys.length === 0) {
+      respond(false, { error: "session_keys_required", message: "sessionKeys is required and must not be empty." });
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
