@@ -279,7 +279,10 @@ describe("truncateOversizedToolResultsInSession", () => {
       expect(result.truncatedCount).toBe(1);
       expect(acquireSessionWriteLockMock).toHaveBeenCalledWith({ sessionFile });
       expect(acquireSessionWriteLockReleaseMock).toHaveBeenCalledTimes(1);
-      expect(listener).toHaveBeenCalledWith({ sessionFile });
+      // The push names its session, so no listener has to work it out from the
+      // file path -- that fallback walks the whole session index (e4f684338,
+      // and the 0.3.201 shakedown's surviving system-entry:tail hold).
+      expect(listener).toHaveBeenCalledWith({ sessionFile, sessionKey: "agent:main:test" });
 
       const branch = sessionManager.getBranch();
       const rewrittenToolResult = branch.find(

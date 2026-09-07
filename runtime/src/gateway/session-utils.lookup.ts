@@ -44,6 +44,36 @@ export function loadSessionEntry(sessionKey: string) {
 }
 
 /**
+ * The key a live transcript push must name, from the key a writer holds.
+ *
+ * Every listener of `emitSessionTranscriptUpdate` begins
+ * `update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile)`,
+ * and that fallback loads the combined session store and `realpathSync`-walks
+ * every key in it -- 852-1252 ms at the tenant's 5788 sessions, which is what
+ * `system-entry:tail` was charging for in the 0.3.198 and 0.3.201 shakedowns.
+ * A writer that says which session it wrote to removes the walk entirely.
+ *
+ * It has to be the CANONICAL key, though, or the push is worse than the walk:
+ * it names a session nobody is subscribed to and the update is silently lost.
+ * `agent:main:MAIN` is the sharp case -- the resolver answers `agent:main:main`
+ * and a raw key does not. This is the same answer `loadSessionEntry` puts in
+ * `canonicalKey`, without its point query, for the writers that do not need
+ * the entry.
+ *
+ * Returns undefined for a key that canonicalises to nothing, so a caller can
+ * spread the result and fall back to today's resolution rather than emit an
+ * empty string.
+ */
+export function canonicalSessionKeyForBroadcast(sessionKey: string | undefined): string | undefined {
+  const raw = sessionKey?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  const canonical = resolveSessionStoreKey({ cfg: loadConfig(), sessionKey: raw }).trim();
+  return canonical || undefined;
+}
+
+/**
  * Find a session entry by exact or case-insensitive key match.
  * Returns both the entry and the actual store key it was found under,
  * so callers can clean up legacy mixed-case keys when they differ from canonicalKey.

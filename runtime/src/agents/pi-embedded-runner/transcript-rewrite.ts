@@ -5,6 +5,7 @@ import type {
   TranscriptRewriteRequest,
   TranscriptRewriteResult,
 } from "../../context-engine/types.js";
+import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
 import { getRawSessionAppendMessage } from "../session-tool-result-guard.js";
@@ -212,7 +213,14 @@ export async function rewriteTranscriptEntriesInSessionFile(params: {
       transcriptPath: params.sessionFile,
     });
     if (result.changed) {
-      emitSessionTranscriptUpdate(params.sessionFile);
+      // Named on the live push: without a key every listener resolves the
+      // session from the file path, and that fallback walks the whole session
+      // index doing filesystem syscalls (e4f684338).
+      const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+      emitSessionTranscriptUpdate({
+        sessionFile: params.sessionFile,
+        ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+      });
       log.info(
         `[transcript-rewrite] rewrote ${result.rewrittenEntries} entr` +
           `${result.rewrittenEntries === 1 ? "y" : "ies"} ` +

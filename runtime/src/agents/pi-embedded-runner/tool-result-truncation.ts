@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { log } from "./logger.js";
@@ -270,7 +271,14 @@ export async function truncateOversizedToolResultsInSession(params: {
       replacements,
     });
     if (rewriteResult.changed) {
-      emitSessionTranscriptUpdate(sessionFile);
+      // Named on the live push: without a key every listener resolves the
+      // session from the file path, and that fallback walks the whole session
+      // index doing filesystem syscalls (e4f684338).
+      const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+      emitSessionTranscriptUpdate({
+        sessionFile,
+        ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+      });
     }
 
     log.info(

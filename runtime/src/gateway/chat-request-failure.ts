@@ -103,6 +103,9 @@ type PersistChatRequestFailureParams = {
 function persistChatRequestFailureToTranscript(
   params: PersistChatRequestFailureParams,
   transcriptPath: string,
+  // The canonical key the admission already resolved. Named on the live push so
+  // the listeners do not walk the session index to work it out from the file.
+  broadcastSessionKey: string | undefined,
 ): PersistChatRequestFailureResult {
   const existing = scanChatRequestFailureTranscript(transcriptPath, params.idempotencyKey);
   if (!existing.userTurn && params.message.length > 0) {
@@ -112,6 +115,7 @@ function persistChatRequestFailureToTranscript(
       idempotencyKey: params.idempotencyKey,
       ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),
       ...(params.provenance ? { provenance: params.provenance } : {}),
+      ...(broadcastSessionKey ? { broadcastSessionKey } : {}),
     });
     if (!userResult.ok) {
       return { ok: false, error: userResult.error ?? "failed to persist user turn" };
@@ -131,6 +135,7 @@ function persistChatRequestFailureToTranscript(
     rollupKey: classified.rollupKey,
     data: { ...classified.data, runId: params.idempotencyKey },
     idempotencyKey: `${params.idempotencyKey}:system-error`,
+    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
   });
   return appended.ok ? { ...appended, recorded: true } : appended;
 }
@@ -253,7 +258,7 @@ export function persistChatRequestFailure(params: PersistChatRequestFailureParam
   if (!bound.ok) {
     return bound;
   }
-  return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
+  return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath, admitted.identity.sessionKey);
 }
 
 export function persistChatRequestFailureInSessionLane(
@@ -286,7 +291,11 @@ export function persistChatRequestFailureInSessionLane(
         }
         return bound;
       }
-      return persistChatRequestFailureToTranscript(params, admitted.identity.transcriptPath);
+      return persistChatRequestFailureToTranscript(
+        params,
+        admitted.identity.transcriptPath,
+        admitted.identity.sessionKey,
+      );
     },
     { allowWhileDraining: true },
   );

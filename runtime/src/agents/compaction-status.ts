@@ -243,10 +243,20 @@ export function appendCompactionStatusToLiveSession(
 }
 
 export function appendCompactionStatusToTranscript(
-  params: CompactionStatusParams & { transcriptPath: string },
+  params: CompactionStatusParams & {
+    transcriptPath: string;
+    /**
+     * The session this transcript belongs to, so the live push names it instead
+     * of sending every listener back to the session index to work it out from
+     * the path. Must be the CANONICAL key -- see `sessionKey` on
+     * `AppendSystemEntryToTranscriptParams`. Omitted, resolution is unchanged.
+     */
+    sessionKey?: string;
+  },
 ): AppendSystemEntryResult {
   return appendSystemEntryToTranscript({
     transcriptPath: params.transcriptPath,
+    ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
     ...buildCompactionStatusEntry(params),
   });
 }

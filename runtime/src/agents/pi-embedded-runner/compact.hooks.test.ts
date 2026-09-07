@@ -479,7 +479,15 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       });
 
       expect(listener).toHaveBeenCalledTimes(1);
-      expect(listener).toHaveBeenCalledWith({ sessionFile: "/tmp/session.jsonl" });
+      // The push names its session, so no listener has to work it out from the
+      // file path -- that fallback loads the combined session store and walks
+      // every key in it (e4f684338, and the 0.3.201 shakedown's surviving
+      // system-entry:tail hold). Canonical, so it is the key the resolver
+      // would have returned.
+      expect(listener).toHaveBeenCalledWith({
+        sessionFile: "/tmp/session.jsonl",
+        sessionKey: "agent:main:session-1",
+      });
     } finally {
       cleanup();
     }
@@ -1463,7 +1471,8 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
 
       expect(result.ok).toBe(true);
       expect(listener).toHaveBeenCalledTimes(1);
-      expect(listener).toHaveBeenCalledWith({ sessionFile: TEST_SESSION_FILE });
+      // Same contract on the engine-owned path.
+      expect(listener).toHaveBeenCalledWith({ sessionFile: TEST_SESSION_FILE, sessionKey: TEST_SESSION_KEY });
       expect(sync).toHaveBeenCalledWith({
         reason: "post-compaction",
         sessionFiles: [TEST_SESSION_FILE],

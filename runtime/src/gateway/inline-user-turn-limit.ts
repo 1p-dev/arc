@@ -137,6 +137,12 @@ export function appendInlineUserTurnRejectionSystemEntry(params: {
         limitBytes: params.rejection.limitBytes,
       },
       idempotencyKey: params.idempotencyKey,
+      // The canonical key from the point query this function already made, so
+      // the live push does not send the listeners back to the session index.
+      // A caller that supplied its own `sessionEntry` did no lookup, so there
+      // is no canonical key to give and the resolution is what it was --
+      // exactly the rule `appendModelFitRefusalSystemEntry` follows.
+      ...(loaded?.canonicalKey ? { sessionKey: loaded.canonicalKey } : {}),
     });
   });
 }

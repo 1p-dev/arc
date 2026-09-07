@@ -146,6 +146,7 @@ import {
   assertPassthroughSessionGenerationIdentity,
   establishPassthroughSessionGenerationIdentity,
 } from "../gateway/passthrough-session-identity.js";
+import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
   clearAgentRunContext,
@@ -412,7 +413,14 @@ async function persistExternalTurnTranscript(params: {
   }
 
   if (!params.teamChat) {
-    emitSessionTranscriptUpdate(sessionFile);
+    // Named on the live push: without a key every listener resolves the session
+    // from the file path, and that fallback walks the whole session index doing
+    // filesystem syscalls (e4f684338).
+    const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+    emitSessionTranscriptUpdate({
+      sessionFile,
+      ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+    });
   }
   return sessionEntry;
 }

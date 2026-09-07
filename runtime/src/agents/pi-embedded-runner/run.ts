@@ -7,6 +7,7 @@ import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
+import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
@@ -1767,6 +1768,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     const overflowHookRunner = overflowEngineOwnsCompaction ? hookRunner : null;
                     const overflowCompactionOperationId = `${params.runId}:${overflowDiagId}`;
                     let durableOverflowCompactionStarted = false;
+                    // Named on the live push, so the listeners do not walk the
+                    // session index to find the session from the file path.
+                    const overflowBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
                     const writeDurableOverflowCompactionStatus = (
                       state: "running" | "completed" | "cancelled" | "failed" | "skipped",
                     ) => {
@@ -1776,6 +1780,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         state,
                         runId: params.runId,
                         trigger: "overflow",
+                        ...(overflowBroadcastSessionKey ? { sessionKey: overflowBroadcastSessionKey } : {}),
                       });
                       if (!statusResult.ok) {
                         log.warn(
@@ -2373,6 +2378,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   const localEngineOwnsCompaction = contextEngine.info.ownsCompaction === true;
                   const localCompactionOperationId = `${params.runId}:${localCompactionDiagId}`;
                   let durableLocalCompactionStarted = false;
+                  // Named on the live push, so the listeners do not walk the
+                  // session index to find the session from the file path.
+                  const localBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
                   const writeDurableLocalCompactionStatus = (
                     state: "running" | "completed" | "cancelled" | "failed" | "skipped",
                   ) => {
@@ -2382,6 +2390,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       state,
                       runId: params.runId,
                       trigger: "local_easy",
+                      ...(localBroadcastSessionKey ? { sessionKey: localBroadcastSessionKey } : {}),
                     });
                     if (!statusResult.ok) {
                       log.warn(

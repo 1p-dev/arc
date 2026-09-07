@@ -43,6 +43,7 @@ import {
  */
 // secret-scan-ok -- token allowance
 import { markSessionCompacting } from "../../gateway/session-activity.js";
+import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
@@ -585,7 +586,15 @@ async function runPostCompactionSideEffects(params: {
       });
     }
   }
-  emitSessionTranscriptUpdate(sessionFile);
+  // Name the session on the push. Without it every listener works the session
+  // out from the file path, and that fallback walks the whole session index
+  // doing filesystem syscalls -- 852-1252 ms at the tenant's 5788 sessions
+  // (e4f684338, and the 0.3.201 shakedown's surviving system-entry:tail hold).
+  const broadcastSessionKey = canonicalSessionKeyForBroadcast(sessionKey);
+  emitSessionTranscriptUpdate({
+    sessionFile,
+    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
+  });
   await syncPostCompactionSessionMemory({
     config: params.config,
     sessionKey: params.sessionKey,
@@ -1897,6 +1906,9 @@ export async function compactEmbeddedPiSession(
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
       let engineSessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
+      // Resolved once for the whole compaction: the status writer runs several
+      // times per operation and the key does not change under it.
+      const engineBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
       const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
         const statusResult = appendCompactionStatusToTranscript({
           transcriptPath: params.sessionFile,
@@ -1905,6 +1917,7 @@ export async function compactEmbeddedPiSession(
           runId: params.runId ?? params.sessionId,
           trigger: params.trigger ?? "manual",
           ...(reason ? { reason } : {}),
+          ...(engineBroadcastSessionKey ? { sessionKey: engineBroadcastSessionKey } : {}),
         });
         if (!statusResult.ok) {
           log.warn("context-engine compaction status entry not written", {

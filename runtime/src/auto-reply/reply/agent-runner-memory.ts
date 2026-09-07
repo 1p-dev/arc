@@ -7,6 +7,7 @@ import {
   type SessionEntry,
   updateSessionStoreEntry,
 } from "../../config/sessions.js";
+import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { appendSystemEntryToTranscript } from "../../gateway/system-entry.js";
 import { logVerbose } from "../../globals.js";
 import {
@@ -138,6 +139,11 @@ export async function runMemoryReminderIfNeeded(params: {
   }
 
   const idempotencyKey = `memory-reminder:${entry.memoryReminderNextAt ?? decision.nextAt}`;
+  // Named on the live push so the listeners do not walk the session index to
+  // work out which session this transcript belongs to. Canonical, because a raw
+  // key that differs from the resolver's answer would name a session nobody is
+  // subscribed to -- worse than the walk it replaces.
+  const broadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
   const appended = appendSystemEntryToTranscript({
     transcriptPath,
     type: "system-notice",
@@ -150,6 +156,7 @@ export async function runMemoryReminderIfNeeded(params: {
     data: {
       source: "memory-reminder",
     },
+    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
   });
   if (!appended.ok) {
     logVerbose(`memory reminder append failed: ${appended.error ?? "unknown error"}`);
