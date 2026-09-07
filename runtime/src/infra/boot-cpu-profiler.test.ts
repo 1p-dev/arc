@@ -1,0 +1,448 @@
+/**
+ * Boot-window block attribution.
+ *
+ * The property that matters is the one the tenant did not have: when the loop
+ * is held during boot, the log names the CODE that held it. So the live cases
+ * here really do arm the profiler, really do block the loop inside a function
+ * with a name nothing else in this repository uses, and assert that the name
+ * and its file come back out of the lines the instrument prints. A suite built
+ * entirely on fixtures would pin the wording and prove nothing about the
+ * instrument.
+ *
+ * The fixture cases beside them pin the three decisions the live cases cannot
+ * observe reliably: that self time is charged to the nearest APPLICATION frame
+ * rather than to the `node:` leaf a block usually sits in, that a block is
+ * sliced out of the profile by its own wall-clock window, and that the record
+ * of blocks keeps the worst one when it overflows.
+ *
+ * The boot profiler's state lives on `globalThis`, so with file isolation
+ * turned off (`OPENCLAW_TEST_NO_ISOLATE=1`) a suite that had already wound it
+ * down would leave this one testing a pass-through. The slot is therefore
+ * cleared before this file runs, which is what makes the open-step case
+ * independent of file order.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  BOOT_BLOCK_ATTRIBUTION_MS,
+  BOOT_CPU_HARD_CAP_MS,
+  BOOT_CPU_QUIET_MS,
+  BOOT_CPU_SAMPLING_INTERVAL_US,
+  closeBootCpuWindow,
+  type CpuProfile,
+  describeCallFrame,
+  describeRecordedBlock,
+  isBootCpuProfilerRunning,
+  MAX_RECORDED_BOOT_BLOCKS,
+  observeBootLoopLag,
+  recordedBootBlocks,
+  resetBootCpuProfilerForTests,
+  shortenScriptUrl,
+  startBootCpuProfiler,
+  summariseSampleWindow,
+} from "./boot-cpu-profiler.js";
+import { bootTime, setBootLogger, setBootTimingReportPathForTests } from "./boot-profiler.js";
+import { startEventLoopMonitor, stopEventLoopMonitor } from "./event-loop-monitor.js";
+
+/**
+ * A name nothing else in this repository carries, so finding it in a log line
+ * is proof the sampler saw this stack and not a coincidence.
+ *
+ * It burns in ~20 ms slices and RECURSES for the next one, which is not
+ * decoration. A flat `while` loop is small enough for V8 to inline into its
+ * caller once the caller is optimised, and a sampling profiler reads physical
+ * stack frames: the second call in this suite was attributed to
+ * `(anonymous) boot-cpu-profiler.test.ts:256`, the arrow that called it. The
+ * frame survives the inliner here because the function calls itself. The same
+ * effect is on every profile a tenant produces, and it is the argument for the
+ * primary line charging self time to the nearest APPLICATION frame rather than
+ * insisting on a leaf.
+ */
+function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now() + durationMs): number {
+  let accumulator = 0;
+  const sliceEnd = Date.now() + 20;
+  while (Date.now() < sliceEnd) {
+    // Enough work between clock reads that the samples land here rather than
+    // in Date.now, and enough that V8 cannot fold the loop away.
+    for (let i = 1; i <= 20_000; i += 1) {
+      accumulator += Math.sqrt(i + accumulator);
+    }
+  }
+  if (Date.now() < until) {
+    return accumulator + easyBootLoopAttributionProbeSpin(durationMs, until);
+  }
+  return accumulator;
+}
+
+const warnings: string[] = [];
+const log = { warn: (message: string) => warnings.push(message) };
+
+beforeAll(() => {
+  delete (globalThis as Record<string, unknown>).__easyBootProfiler;
+  setBootLogger({ info: () => {}, warn: () => {} });
+  setBootTimingReportPathForTests(`${process.env.TMPDIR ?? "/tmp"}/easy-boot-cpu-profiler-test.json`);
+});
+
+beforeEach(() => {
+  resetBootCpuProfilerForTests();
+  warnings.length = 0;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetBootCpuProfilerForTests();
+  stopEventLoopMonitor();
+});
+
+afterAll(() => {
+  resetBootCpuProfilerForTests();
+});
+
+// ---------------------------------------------------------------------------
+// Naming
+// ---------------------------------------------------------------------------
+
+describe("naming a frame", () => {
+  it("anchors a bundled chunk on dist/ and drops the content hash", () => {
+    // The deployed gateway is a code-split bundle, so every frame in a tenant's
+    // profile carries a hash that changes with the build. Left in, the same
+    // function reads as a different one on the next release.
+    expect(shortenScriptUrl("file:///app/dist/subsystem-p7bpNfCI.js")).toBe("dist/subsystem.js");
+    expect(shortenScriptUrl("file:///app/dist/gateway-cli-B4G1Y-ZP.js")).toBe("dist/gateway-cli.js");
+  });
+
+  it("leaves a lower-case eight-character segment alone", () => {
+    // The control for the rule above: rolldown's hashes are mixed case, and an
+    // honest name can be eight characters. `my-resolver.js` must survive.
+    expect(shortenScriptUrl("file:///app/dist/my-resolver.js")).toBe("dist/my-resolver.js");
+  });
+
+  it("anchors a dependency on its package and a source file on src/", () => {
+    expect(shortenScriptUrl("file:///app/node_modules/ajv/dist/compile/codegen/index.js")).toBe(
+      "nm:ajv/dist/compile/codegen/index.js",
+    );
+    expect(shortenScriptUrl("file:///home/x/runtime/src/skills/sync.ts")).toBe("src/skills/sync.ts");
+    expect(shortenScriptUrl("node:fs")).toBe("node:fs");
+  });
+
+  it("prints the protocol's zero-based line one-based, and a builtin as native", () => {
+    expect(describeCallFrame({ functionName: "loadIndex", url: "file:///a/src/x.ts", lineNumber: 211 })).toBe(
+      "loadIndex src/x.ts:212",
+    );
+    expect(describeCallFrame({ functionName: "parse", url: "", lineNumber: 0 })).toBe("parse (native)");
+    expect(describeCallFrame({ functionName: "", url: "file:///a/src/x.ts", lineNumber: 0 })).toBe(
+      "(anonymous) src/x.ts:1",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Aggregation
+// ---------------------------------------------------------------------------
+
+const NODES = [
+  { id: 1, callFrame: { functionName: "(root)", url: "", lineNumber: -1 }, children: [2, 4] },
+  {
+    id: 2,
+    callFrame: { functionName: "loadSkillIndex", url: "file:///a/src/skills/sync.ts", lineNumber: 41 },
+    children: [3],
+  },
+  { id: 3, callFrame: { functionName: "readFileSync", url: "node:fs", lineNumber: 440 } },
+  { id: 4, callFrame: { functionName: "somethingElse", url: "file:///a/src/other.ts", lineNumber: 9 } },
+  { id: 5, callFrame: { functionName: "(idle)", url: "", lineNumber: -1 } },
+];
+
+/** A profile of consecutive 10 ms samples, in the order the segments are given. */
+function profileOf(segments: Array<{ node: number; samples: number }>): CpuProfile {
+  const samples: number[] = [];
+  const timeDeltas: number[] = [];
+  for (const segment of segments) {
+    for (let i = 0; i < segment.samples; i += 1) {
+      samples.push(segment.node);
+      timeDeltas.push(10_000);
+    }
+  }
+  return { nodes: NODES, startTime: 0, endTime: samples.length * 10_000, samples, timeDeltas };
+}
+
+describe("summarising a window", () => {
+  it("charges self time to the nearest application frame above a node: leaf", () => {
+    // A block's leaf sample is nearly always `node:fs`, `node:internal/modules`
+    // or the collector. A line that names the syscall names nobody, which is
+    // the failure this whole instrument exists to end.
+    const summary = summariseSampleWindow(profileOf([{ node: 3, samples: 100 }]), 0, 1_000_000);
+
+    expect(summary.app[0]).toEqual({ label: "loadSkillIndex src/skills/sync.ts:42", ms: 1000 });
+    expect(summary.other[0]).toEqual({ label: "readFileSync node:fs:441", ms: 1000 });
+    expect(summary.otherMs).toBe(1000);
+  });
+
+  it("reads only its own window, offset back from the profile's end", () => {
+    // 300 samples of one frame, then the block, then 200 more: asked for the
+    // second of profile that sits 2s from the end, it must see the block alone.
+    const profile = profileOf([
+      { node: 4, samples: 300 },
+      { node: 3, samples: 100 },
+      { node: 4, samples: 200 },
+    ]);
+
+    const summary = summariseSampleWindow(profile, 2_000_000, 3_000_000);
+
+    expect(summary.samples).toBe(100);
+    expect(summary.coveredMs).toBe(1000);
+    expect(summary.app.map((frame) => frame.label)).toEqual(["loadSkillIndex src/skills/sync.ts:42"]);
+  });
+
+  it("skips idle rather than bucketing it, and still keeps the window aligned", () => {
+    // Idle is not a holder, and over a whole boot window it is the largest
+    // bucket by far: the first reading of the whole-window line on this box put
+    // 16671ms of idle at the top and the answer below it.
+    const profile = profileOf([
+      { node: 3, samples: 100 },
+      { node: 5, samples: 200 },
+    ]);
+
+    const wholeWindow = summariseSampleWindow(profile, 0, Number.MAX_SAFE_INTEGER);
+    expect(wholeWindow.app.map((frame) => frame.label)).toEqual(["loadSkillIndex src/skills/sync.ts:42"]);
+    expect(wholeWindow.coveredMs).toBe(1000);
+
+    // ...and the idle samples still advance the offset, so a window measured
+    // back past them lands on the same samples it would have without them.
+    const pastTheIdle = summariseSampleWindow(profile, 2_000_000, 3_000_000);
+    expect(pastTheIdle.samples).toBe(100);
+  });
+
+  it("survives a profile with no samples at all", () => {
+    const empty: CpuProfile = { nodes: [], startTime: 0, endTime: 0, samples: [], timeDeltas: [] };
+    const summary = summariseSampleWindow(empty, 0, 1_000_000);
+
+    expect(summary.app).toEqual([]);
+    expect(summary.samples).toBe(0);
+  });
+});
+
+describe("the lines a recorded block gets", () => {
+  const block = {
+    index: 4,
+    endedAtMs: 1_000_000,
+    endedAtUptimeS: 68.4,
+    lagMs: 1000,
+    openSteps: ["skills-sync", "prompt-mode:enforce"],
+  };
+  // The profile was stopped 2s after the block ended, so the block's window
+  // sits 2000-3000ms back from the profile's end.
+  const profile = profileOf([
+    { node: 4, samples: 300 },
+    { node: 3, samples: 100 },
+    { node: 4, samples: 200 },
+  ]);
+
+  it("names the block, its frames and the boot steps that were open", () => {
+    const lines = describeRecordedBlock(profile, block.endedAtMs + 2000, block);
+
+    expect(lines[0]).toBe(
+      "[event-loop] boot cpu block #4: blocked 1000ms, ended at +68.4s, " +
+        "boot steps open: skills-sync, prompt-mode:enforce -- loadSkillIndex src/skills/sync.ts:42 1000ms",
+    );
+  });
+
+  it("puts node internals, the VM and the collector on a second line", () => {
+    const lines = describeRecordedBlock(profile, block.endedAtMs + 2000, block);
+
+    expect(lines[1]).toBe(
+      "[event-loop] boot cpu block #4: 1000ms of it inside node internals, the VM or GC -- readFileSync node:fs:441 1000ms",
+    );
+  });
+
+  it("does not cry truncation over a sample or two at the edges", () => {
+    // The block is measured by the monitor's clock and covered by the sampler's,
+    // and they disagree by a sample at each edge. Announcing that as a shortfall
+    // on every line would train a reader to ignore the words that matter when a
+    // window really is truncated.
+    const lines = describeRecordedBlock(profile, block.endedAtMs + 2000, { ...block, lagMs: 1020 });
+
+    expect(lines[0]).not.toContain("only");
+  });
+
+  it("says so when the profile does not reach the block's window", () => {
+    // A block older than the profile is not a silent zero: the reading has to
+    // say it has no samples rather than imply the block cost nothing.
+    const lines = describeRecordedBlock(profile, block.endedAtMs + 60_000, block);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("no samples: the profile did not cover that window");
+  });
+
+  it("omits the open-steps clause when boot had none in flight", () => {
+    const lines = describeRecordedBlock(profile, block.endedAtMs + 2000, { ...block, openSteps: [] });
+
+    expect(lines[0]).not.toContain("boot steps open");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The instrument
+// ---------------------------------------------------------------------------
+
+describe("the boot profiler", () => {
+  it("is not running until it is armed, and answers nothing when it is not", () => {
+    // This IS the cost of the instrument after boot: one null check per tick.
+    expect(isBootCpuProfilerRunning()).toBe(false);
+    expect(observeBootLoopLag(9073, true)).toBe("");
+    expect(() => closeBootCpuWindow("test")).not.toThrow();
+  });
+
+  it("arms once, so an in-process reload never starts a second profile (#685)", () => {
+    startBootCpuProfiler(log);
+    const first = isBootCpuProfilerRunning();
+    startBootCpuProfiler(log);
+    startBootCpuProfiler(log);
+
+    expect(first).toBe(true);
+    expect(isBootCpuProfilerRunning()).toBe(true);
+  });
+
+  it("stays down once the window has closed, even if boot re-enters", () => {
+    startBootCpuProfiler(log);
+    closeBootCpuWindow("test");
+    startBootCpuProfiler(log);
+
+    expect(isBootCpuProfilerRunning()).toBe(false);
+    expect(observeBootLoopLag(9073, true)).toBe("");
+  });
+
+  it("records a block over the threshold and ignores the bursts under it", () => {
+    startBootCpuProfiler(log);
+
+    expect(observeBootLoopLag(BOOT_BLOCK_ATTRIBUTION_MS - 1, true)).toBe("");
+    const clause = observeBootLoopLag(2456, true);
+
+    expect(clause).toContain("boot cpu block #1");
+    expect(recordedBootBlocks()).toHaveLength(1);
+    expect(recordedBootBlocks()[0]?.lagMs).toBe(2456);
+  });
+
+  it("keeps the worst block when the record overflows, and keeps its number", () => {
+    // The record is bounded, and the one block that must survive a pathological
+    // boot is the biggest one.
+    startBootCpuProfiler(log);
+    observeBootLoopLag(9073, true);
+    for (let i = 0; i < MAX_RECORDED_BOOT_BLOCKS + 4; i += 1) {
+      observeBootLoopLag(1000 + i, true);
+    }
+
+    const kept = recordedBootBlocks();
+    expect(kept).toHaveLength(MAX_RECORDED_BOOT_BLOCKS);
+    expect(kept[0]?.lagMs).toBe(9073);
+    expect(kept[0]?.index).toBe(1);
+  });
+
+  it("closes the window once the loop has been quiet, and reports what it found", () => {
+    startBootCpuProfiler(log);
+    easyBootLoopAttributionProbeSpin(300);
+    observeBootLoopLag(1200, true);
+
+    // The quiet detector reads the wall clock; move it past the quiet window
+    // rather than waiting ten seconds for it.
+    const realNow = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + BOOT_CPU_QUIET_MS + 1);
+    observeBootLoopLag(0, false);
+
+    expect(isBootCpuProfilerRunning()).toBe(false);
+    expect(warnings[0]).toContain("boot cpu attribution (loop-quiet): 1 block(s)");
+  });
+
+  it("discards the profile without a report when nothing blocked", () => {
+    // A stop costs five times a discard, and nobody reads a profile that has
+    // nothing to explain.
+    startBootCpuProfiler(log);
+    closeBootCpuWindow("loop-quiet");
+
+    expect(isBootCpuProfilerRunning()).toBe(false);
+    expect(warnings).toEqual([]);
+  });
+
+  it("holds the boot window's shape: coarse sampling, a bounded window, a threshold of a second", () => {
+    expect(BOOT_CPU_SAMPLING_INTERVAL_US).toBe(10_000);
+    expect(BOOT_CPU_HARD_CAP_MS).toBe(180_000);
+    expect(BOOT_CPU_QUIET_MS).toBe(10_000);
+    expect(BOOT_BLOCK_ATTRIBUTION_MS).toBe(1000);
+  });
+
+  it("names the function that held the loop, and its file", () => {
+    startBootCpuProfiler(log);
+    const before = Date.now();
+    easyBootLoopAttributionProbeSpin(1200);
+    observeBootLoopLag(Date.now() - before, true);
+    closeBootCpuWindow("test");
+
+    const named = warnings.find((line) => line.startsWith("[event-loop] boot cpu block #1:"));
+    expect(named).toBeDefined();
+    expect(named).toContain("easyBootLoopAttributionProbeSpin");
+    expect(named).toContain("src/infra/boot-cpu-profiler.test.ts");
+  });
+
+  it("reports the whole boot window as well as the blocks in it", () => {
+    // "Why did the boot maximum grow 4420 -> 6320 -> 9073 ms" is answered by
+    // where the boot spent its time, not by any single block.
+    startBootCpuProfiler(log);
+    easyBootLoopAttributionProbeSpin(1200);
+    observeBootLoopLag(1200, true);
+    closeBootCpuWindow("test");
+
+    const whole = warnings.find((line) => line.startsWith("[event-loop] boot cpu, whole window"));
+    expect(whole).toContain("easyBootLoopAttributionProbeSpin");
+  });
+});
+
+describe("the lag monitor's boot lines", () => {
+  it("names the code that held the loop and the boot steps that were open", async () => {
+    // End to end on real timers: the monitor's own interval, a real block, the
+    // real sampler.
+    //
+    // The step is an ASYNC one held open across the block, which is the shape
+    // of the tenant's 9 s window: five spans open, all of them async, none of
+    // them able to say which synchronous slice held the thread.
+    startBootCpuProfiler(log);
+    startEventLoopMonitor(log);
+
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const step = bootTime("boot-cpu-monitor-probe", () => held);
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    easyBootLoopAttributionProbeSpin(1400);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    release();
+    await step;
+    closeBootCpuWindow("test");
+
+    const blocked = warnings.find((line) => line.startsWith("[event-loop] blocked for"));
+    expect(blocked).toBeDefined();
+    expect(blocked).toContain("boot steps open: boot-cpu-monitor-probe");
+    expect(blocked).toContain("boot cpu block #1, named when the boot window closes");
+
+    const named = warnings.find((line) => line.startsWith("[event-loop] boot cpu block #1:"));
+    expect(named).toBeDefined();
+    expect(named).toContain("easyBootLoopAttributionProbeSpin");
+    expect(named).toContain("src/infra/boot-cpu-profiler.test.ts");
+  });
+
+  it("says nothing extra once the instrument has closed", async () => {
+    // The control for the case above, and the proof that the turn-time line is
+    // unchanged: same block, no armed profiler, no boot clause of any kind.
+    startEventLoopMonitor(log);
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    easyBootLoopAttributionProbeSpin(1400);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const blocked = warnings.find((line) => line.startsWith("[event-loop] blocked for"));
+    expect(blocked).toBeDefined();
+    expect(blocked).not.toContain("boot cpu");
+    expect(blocked).not.toContain("boot steps open");
+    expect(warnings.filter((line) => line.includes("boot cpu"))).toEqual([]);
+  });
+});

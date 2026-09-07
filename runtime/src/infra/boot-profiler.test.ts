@@ -25,6 +25,7 @@ import {
   bootTimeSync,
   bootTimingReportPath,
   heapSnapshotPath,
+  openBootStepNames,
   setBootLogger,
   setBootTimingReportPathForTests,
   type BootSpan,
@@ -302,6 +303,68 @@ describe("bootStartOffsetMs", () => {
     const offset = bootStartOffsetMs();
     expect(typeof offset).toBe("number");
     expect(offset).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("the steps that are open right now", () => {
+  // `spans` records a step when it FINISHES, and only the first time. The lag
+  // monitor asks a different question, in the middle of the boot: which steps
+  // are in flight? Five were open across the tenant's 9 s block at 0.3.204, and
+  // the log could not say so.
+
+  it("names an async step from the moment it starts until it settles", async () => {
+    const name = spanName("open-async");
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const step = bootTime(name, () => held);
+    expect(openBootStepNames()).toContain(name);
+
+    release();
+    await step;
+    expect(openBootStepNames()).not.toContain(name);
+  });
+
+  it("names a synchronous step only while its body runs", () => {
+    const name = spanName("open-sync");
+    let insideTheStep: string[] = [];
+
+    bootTimeSync(name, () => {
+      insideTheStep = openBootStepNames();
+    });
+
+    expect(insideTheStep).toContain(name);
+    expect(openBootStepNames()).not.toContain(name);
+  });
+
+  it("closes a step that threw", async () => {
+    // Otherwise one failed boot step leaves a name in every later block line.
+    const name = spanName("open-throws");
+    await expect(
+      bootTime(name, () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+
+    expect(openBootStepNames()).not.toContain(name);
+  });
+
+  it("counts a name that is in flight twice, so a reload's second pass does not close the first", async () => {
+    const name = spanName("open-twice");
+    let releaseFirst = (): void => {};
+    let releaseSecond = (): void => {};
+    const first = bootTime(name, () => new Promise<void>((resolve) => (releaseFirst = resolve)));
+    const second = bootTime(name, () => new Promise<void>((resolve) => (releaseSecond = resolve)));
+
+    releaseFirst();
+    await first;
+    expect(openBootStepNames()).toContain(name);
+
+    releaseSecond();
+    await second;
+    expect(openBootStepNames()).not.toContain(name);
   });
 });
 

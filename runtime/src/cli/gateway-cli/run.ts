@@ -20,6 +20,7 @@ import { startGatewayServer } from "../../gateway/server.js";
 import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setVerbose } from "../../globals.js";
+import { startBootCpuProfiler } from "../../infra/boot-cpu-profiler.js";
 import { GatewayLockError } from "../../infra/gateway-lock.js";
 import { formatPortDiagnostics, inspectPortUsage } from "../../infra/ports.js";
 import { cleanStaleGatewayProcessesSync } from "../../infra/restart-stale-pids.js";
@@ -159,6 +160,15 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 
 async function runGatewayCommand(opts: GatewayRunOpts) {
   coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
+  // Arm the boot CPU profile here, the first line of the gateway entry, because
+  // this is the earliest point the gateway owns: everything before it is node's
+  // own start plus bundle load, and no in-process instrument can reach that. It
+  // closes itself once the loop goes quiet, or after three minutes, and prints
+  // what held the loop during boot. No configuration key and no environment
+  // flag: nobody can arm an instrument for a block they have not had yet, and a
+  // boot happens once. Measured on this box over 13 boots each way, its cost is
+  // inside the run-to-run spread (median wall 12.50s armed against 12.76s not).
+  startBootCpuProfiler(gatewayLog);
   // Destructive config recovery (backup-ring restore) is runtime-only: a
   // crash-looping runtime is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set

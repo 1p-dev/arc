@@ -133,6 +133,20 @@ type ProfilerState = {
   heapSnapDone?: boolean;
   lastGCAt?: number;
   bootGCs?: number;
+  /**
+   * Boot steps that have STARTED and not finished, name -> in-flight count.
+   *
+   * Separate from `spans` (which records a step only when it completes, and
+   * only the first time) because the question this answers is asked while the
+   * steps are still running: when the lag monitor sees a block, which steps
+   * were open? A count rather than a set, because `bootTime` is re-entered on
+   * a reload and the same name can be in flight twice.
+   *
+   * Optional so a state object built by an earlier evaluation of this module
+   * -- it lives on globalThis and the bundle is code-split -- is upgraded in
+   * place rather than read as corrupt.
+   */
+  openSteps?: Map<string, number>;
 };
 
 function nowMs(): number {
@@ -252,6 +266,37 @@ export function setBootLogger(logger: BootLogger): void {
 /** ms spent in Easy core before our plugin first loaded. */
 export function bootStartOffsetMs(): number {
   return getState().anchorOffsetMs;
+}
+
+function markStepOpen(st: ProfilerState, name: string): void {
+  const open = (st.openSteps ??= new Map<string, number>());
+  open.set(name, (open.get(name) ?? 0) + 1);
+}
+
+function markStepClosed(st: ProfilerState, name: string): void {
+  const open = st.openSteps;
+  if (!open) {
+    return;
+  }
+  const remaining = (open.get(name) ?? 0) - 1;
+  if (remaining > 0) {
+    open.set(name, remaining);
+  } else {
+    open.delete(name);
+  }
+}
+
+/**
+ * The boot steps in flight right now, in the order they started.
+ *
+ * Read by `infra/boot-cpu-profiler.ts` when the lag monitor sees a block, so
+ * the line says which steps were open while the loop was held. It is context,
+ * not attribution: five spans were open across the tenant's 9 s block and at
+ * most one of them was holding the thread. The frame names on the same line
+ * are the attribution; this says what was in flight around them.
+ */
+export function openBootStepNames(): string[] {
+  return [...(getState().openSteps ?? new Map<string, number>()).keys()];
 }
 
 function ensureSampler(st: ProfilerState): void {
@@ -383,6 +428,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
+  markStepOpen(st, name);
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
@@ -395,6 +441,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
     error = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
+    markStepClosed(st, name);
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
     if (late) {
       span.late = true;
@@ -417,6 +464,7 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
+  markStepOpen(st, name);
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
@@ -429,6 +477,7 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
     error = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
+    markStepClosed(st, name);
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
     if (firstTime) {
       logDone(st, span);

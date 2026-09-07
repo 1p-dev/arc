@@ -25,6 +25,7 @@
 import type { PluginLogger } from "../plugins/types.js";
 import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
 
 /** How often the monitor samples the loop. */
@@ -94,7 +95,18 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     // only the one that would have won leaves the other accumulating.
     const busiestLane = takeBusiestLaneSinceLastRead();
     const busiestHolder = takeBusiestLoopHolderSinceLastRead();
-    if (lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS) {
+    const blocked = lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS;
+    // Both windows above are recorded at exactly two turn-time call sites, so
+    // every BOOT line they produce is blind: the tenant's `blocked for 9073ms`
+    // at 0.3.204 named nobody and had nothing logged inside the nine seconds.
+    // The boot CPU profiler covers that window. It is told about EVERY tick,
+    // block or no block, because the quiet ticks are what tell it the boot is
+    // over; it answers "" once it has closed, which is its whole cost
+    // afterwards. It names frames later rather than here: reading a profile
+    // costs a `Profiler.start` afterwards, measured at 210-296 ms on a real
+    // boot on the dev box, so paying it per block would manufacture blocks.
+    const boot = observeBootLoopLag(lag, blocked);
+    if (blocked) {
       // Naming a suspect is the whole point. `[event-loop] blocked for 11023ms`
       // cost three releases on its own, because every other timing in the log is
       // wall time measured across awaits and inflates with the congestion --
@@ -104,7 +116,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // named synchronous section under its own call site and outcome. Both,
       // because a section runs INSIDE a lane task and printing only the louder
       // of the two prints the lane and drops the call.
-      const suspect = `${describeLane(busiestLane)}${describeHolder(busiestHolder)}`;
+      const suspect = `${describeLane(busiestLane)}${describeHolder(busiestHolder)}${boot}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);
