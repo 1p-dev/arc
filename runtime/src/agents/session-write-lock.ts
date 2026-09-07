@@ -219,6 +219,30 @@ function stopWatchdogTimer(): void {
   watchdogState.started = false;
 }
 
+/**
+ * The watchdog runs while there is something to watch, and not otherwise.
+ *
+ * `acquireSessionWriteLock` arms it as its FIRST statement, before it knows
+ * whether it will end up holding anything, so every acquire that never takes a
+ * lock -- a bad path, a directory it cannot create, a file another process owns
+ * until the timeout -- left a 60-second interval running over an empty map for
+ * the life of the process. Stopping was only ever wired to the release path, so
+ * nothing that emptied the map without going through a release ever turned it
+ * off.
+ *
+ * Live that costs a wake-up a minute for nothing. Under `vi.useFakeTimers()` it
+ * costs the suite: `vi.runAllTimersAsync()` drains a repeating timer until it
+ * stops, and one that never stops ends the test with "Aborting after running
+ * 10000 timers, assuming an infinite loop!". That is what took three cases of
+ * `easy-tools.subagents.sessions-spawn.lifecycle.test.ts` down in the v0.3.202
+ * battery: the announce path acquires a session write lock inside the fake
+ * window, so the interval was armed on the fake clock, and the two cases after
+ * it then failed on state the aborted one left behind.
+ *
+ * A tick that finds nothing held stops the timer instead of re-arming. Nothing
+ * is lost: a lock can only exist after an acquire, and every acquire calls
+ * `registerCleanupHandlers`, which starts the watchdog again.
+ */
 function ensureWatchdogStarted(intervalMs: number): void {
   const watchdogState = resolveWatchdogState();
   if (watchdogState.started) {
@@ -227,6 +251,10 @@ function ensureWatchdogStarted(intervalMs: number): void {
   watchdogState.started = true;
   watchdogState.intervalMs = intervalMs;
   watchdogState.timer = setInterval(() => {
+    if (HELD_LOCKS.size === 0) {
+      stopWatchdogTimer();
+      return;
+    }
     void runLockWatchdogCheck().catch(() => {
       // Ignore watchdog errors - best effort cleanup only.
     });

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock getProcessStartTime so PID-recycling detection works on non-Linux
 // (macOS, CI runners). isPidAlive is left unmocked.
@@ -421,5 +421,75 @@ describe("acquireSessionWriteLock", () => {
 
     expect(process.listeners("SIGINT")).toContain(keepAlive);
     process.off("SIGINT", keepAlive);
+  });
+});
+
+/**
+ * The watchdog is armed by `acquireSessionWriteLock` as its first statement,
+ * before the acquire knows whether it will hold anything, and stopping it was
+ * wired only to the release path. An acquire that never took a lock therefore
+ * left a 60-second interval sweeping an empty map for the life of the process.
+ *
+ * That is a wasted wake-up a minute in production and a dead suite under fake
+ * timers: `vi.runAllTimersAsync()` drains a repeating timer until it stops, and
+ * one that never stops ends with "Aborting after running 10000 timers, assuming
+ * an infinite loop!". Three cases of the sessions_spawn lifecycle suite went
+ * that way in the v0.3.202 battery, the announce path having acquired a session
+ * write lock inside the fake window.
+ */
+describe("session write lock watchdog", () => {
+  beforeEach(() => {
+    resetSessionWriteLockStateForTest();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetSessionWriteLockStateForTest();
+  });
+
+  it("stops itself when an acquire armed it and then held nothing", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    try {
+      // A parent that is a FILE: mkdir cannot make the session directory, so the
+      // acquire arms the watchdog and then throws with nothing in HELD_LOCKS.
+      const blocker = path.join(root, "not-a-directory");
+      await fs.writeFile(blocker, "x", "utf8");
+
+      vi.useFakeTimers();
+      await expect(acquireSessionWriteLock({ sessionFile: path.join(blocker, "sessions.json") })).rejects.toThrow();
+
+      // The reproduction of the battery's error, exactly: before the watchdog
+      // learnt to stop, this line threw "Aborting after running 10000 timers".
+      await vi.runAllTimersAsync();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps running while a lock is held, and force-releases it past the hold cap", async () => {
+    // The control: stopping on an empty map must not stop the watchdog doing
+    // the one job it exists for.
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-lock-"));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const sessionFile = path.join(root, "sessions.json");
+      const lockPath = `${sessionFile}.lock`;
+      await acquireSessionWriteLock({ sessionFile, timeoutMs: 500, maxHoldMs: 30_000 });
+      await expect(fs.access(lockPath)).resolves.toBeUndefined();
+
+      // One tick with the lock young: still held, and the watchdog is still on.
+      expect(await __testing.runLockWatchdogCheck(Date.now() + 1_000)).toBe(0);
+      await expect(fs.access(lockPath)).resolves.toBeUndefined();
+
+      // One tick past the cap: released, and the map is empty for the next tick
+      // to switch the timer off.
+      expect(await __testing.runLockWatchdogCheck(Date.now() + 60_000)).toBe(1);
+      await expect(fs.access(lockPath)).rejects.toThrow();
+    } finally {
+      warnSpy.mockRestore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });
