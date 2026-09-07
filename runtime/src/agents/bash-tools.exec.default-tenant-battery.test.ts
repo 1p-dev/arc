@@ -1,6 +1,6 @@
 /**
- * The battery: a provisioned tenant, three entry points, three command shapes,
- * zero approval cards.
+ * The battery: a provisioned tenant, three entry points, and what a command
+ * actually meets on each of the two exec routes that tenant has.
  *
  * The 2026-09-07 incident on ai.host.example.com (chat `agent:main:aa:27d393f1`) spent
  * about a fifth of its tool calls on the environment. Thirteen exec approval
@@ -18,12 +18,25 @@
  * unprompted. That is the whole of the 337-versus-5 split the incident report
  * counted in main's own transcript.
  *
+ * The first version of this file claimed the fix as "zero cards" and proved it
+ * VACUOUSLY: it built the tool with a `sandbox` block, so every command routed
+ * into a jail and none of them ever reached `processGatewayAllowlist`. The
+ * 0.3.206 integration-2 probe on mai (finding 2) read the real tenant instead,
+ * where no agent carries a sandbox block, and found both branches:
+ *
+ *   - omit `host` and the implicit `sandbox` default has no runtime behind it,
+ *     so the command falls through to the gateway host with a warning and NONE
+ *     of the gateway battery runs -- no allowlist gate, and so no card;
+ *   - name `host: "gateway"` and the same command meets the empty allowlist at
+ *     `ask: on-miss`, which is a card in an attended chat and, since 0.3.206, a
+ *     named refusal in a run with nobody to ask.
+ *
  * So this file builds the three runs the way the platform builds them, through
  * the real resolvers -- a dashboard chat turn, a subagent spawned from it, and a
- * scheduled run owned by it -- and puts the three command shapes from the report
- * through the real exec tool. The claim under test is the plain one from the
- * plan: on the default tenant configuration, none of these raises an approval
- * card.
+ * scheduled run owned by it -- with the tenant's own tool shape, and pins both
+ * routes. The claim under test is the honest one: on the default tenant
+ * configuration a plain command with no host raises no card from any entry
+ * point, and naming the gateway host is what meets the allowlist gate.
  */
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -48,6 +61,15 @@ vi.mock("./tools/gateway.js", () => ({
 
 vi.mock("../infra/exec-runtime.js", () => ({
   prepareAgentExecRuntime: harness.prepareAgentExecRuntime,
+}));
+
+// The gateway route resolves the login shell's PATH once per tool instance when
+// the call supplies none. That is a real child process and nothing here is
+// about PATH discovery, so the probe answers "no shell PATH" and the rest of
+// the module -- `applyShellPath`, the timeout reader -- stays real.
+vi.mock("../infra/shell-env.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/shell-env.js")>()),
+  getShellPathFromLoginShell: vi.fn(() => null),
 }));
 
 // Only the spawn is replaced. Everything else in the runtime module -- the tool
@@ -82,7 +104,9 @@ vi.mock("../vault/agent-exec-use.js", async (importOriginal) => {
 /**
  * The provisioned tenant, verbatim: elevation on, the web-chat wildcard, and no
  * `tools.exec` section. The absent section is the point -- it is what main read
- * at 10:37:39 and reported as "no global exec policy set".
+ * at 10:37:39 and reported as "no global exec policy set", and it is what mai
+ * carried during the integration-2 probe: no `tools.exec.host`, no
+ * `tools.exec.security`, no `tools.exec.ask`.
  */
 const TENANT_CONFIG = {
   agents: { list: [{ id: "main", default: true }] },
@@ -91,10 +115,12 @@ const TENANT_CONFIG = {
 
 const DASHBOARD_SESSION_KEY = "agent:main:dashboard:27d393f1-1874-414d-b894-9d999809077f";
 
-/** The three shapes the incident report counted, none of them on any allowlist. */
+/**
+ * One shape, on no allowlist, run both ways. The probe used `id -un; echo $HOME;
+ * pwd`, which is the same class: several safe binaries, none of them an entry in
+ * an empty allowlist.
+ */
 const PLAIN_COMMAND = "ls -la assets/low-poly-avatars";
-const HEREDOC_COMMAND = "cat > /tmp/rider_deploy.py <<'PY'\nprint('ok')\nPY";
-const VAULT_COMMAND = "easy-vault env SRV_PASS='vault:{item-1}' -- python3 /tmp/rider_deploy.py";
 
 type ExecElevatedDefaults = import("./bash-tools.exec-types.js").ExecElevatedDefaults;
 
@@ -111,7 +137,7 @@ function gatewayMethods(): string[] {
   return harness.callGatewayTool.mock.calls.map((call) => String(call[0]));
 }
 
-/** Every approval card starts as one of these. Zero of them is the claim. */
+/** Every approval card starts as one of these. */
 function approvalCards(): number {
   return gatewayMethods().filter((method) => method === "exec.approval.request").length;
 }
@@ -149,8 +175,9 @@ function spawnedWorkerElevation(): ExecElevatedDefaults | undefined {
 
 /**
  * A task the operator created in that dashboard chat. The literal is the shape
- * `createJob` stores for it -- no `createdBy` before 0.3.206, a dashboard
- * session key -- and `resolveCronRunElevation` reads exactly these three fields.
+ * `createJob` stores for it -- a dashboard session key, and no `createdBy` when
+ * the creating turn stamped none -- and `resolveCronRunElevation` reads exactly
+ * these three fields.
  */
 function scheduledRunElevation(): ExecElevatedDefaults | undefined {
   return resolveCronRunElevation({
@@ -165,9 +192,12 @@ function scheduledRunElevation(): ExecElevatedDefaults | undefined {
 }
 
 /**
- * The exec tool each of those runs builds. No host, no security, no ask: the
- * tenant configures none of them, so the sandbox is the default host and the
- * gateway's empty allowlist is what an elevated command meets.
+ * The exec tool each of those runs builds, as the tenant builds it: no sandbox
+ * block, because no agent on the instance carries one, and no host, security or
+ * ask, because `tools.exec` is absent. That makes the implicit host `sandbox`
+ * with no runtime behind it -- the state the probe read -- and leaves the
+ * gateway's empty allowlist as what a command meets the moment it names that
+ * host.
  */
 function toolFor(params: { elevated?: ExecElevatedDefaults; attended: boolean }) {
   return createExecTool({
@@ -177,11 +207,6 @@ function toolFor(params: { elevated?: ExecElevatedDefaults; attended: boolean })
     messageProvider: "webchat",
     allowBackground: false,
     approvalRunningNoticeMs: 0,
-    sandbox: {
-      containerName: "easy-sandbox-main",
-      workspaceDir,
-      containerWorkdir: "/workspace",
-    },
     elevated: params.elevated,
     attended: params.attended,
   } as never);
@@ -196,9 +221,10 @@ function toolFor(params: { elevated?: ExecElevatedDefaults; attended: boolean })
 async function runCommand(
   tool: ReturnType<typeof createExecTool>,
   command: string,
+  host?: "gateway",
 ): Promise<{ outcome: "ran" | "card" | "refused"; text: string }> {
   try {
-    const result = await tool.execute("battery", { command });
+    const result = await tool.execute("battery", { command, ...(host ? { host } : {}) });
     if (result.details.status === "approval-pending") {
       return { outcome: "card", text: JSON.stringify(result.details) };
     }
@@ -209,7 +235,7 @@ async function runCommand(
   }
 }
 
-describe("the default tenant configuration raises no approval cards", () => {
+describe("the default tenant configuration, on the exec routes it actually has", () => {
   beforeEach(async () => {
     vi.resetModules();
     previousHome = process.env.HOME;
@@ -228,9 +254,17 @@ describe("the default tenant configuration raises no approval cards", () => {
     );
 
     harness.callGatewayTool.mockClear();
-    harness.callGatewayTool.mockImplementation(async (method: string) =>
-      method === "exec.approval.request" ? { status: "accepted", id: "approval-id" } : { ok: true },
-    );
+    harness.callGatewayTool.mockImplementation(async (method: string) => {
+      if (method === "exec.approval.request") {
+        return { status: "accepted", id: "approval-id" };
+      }
+      // Settle the card's own background watcher immediately, so a test that
+      // raises one does not leave a decision promise outliving it.
+      if (method === "exec.approval.waitDecision") {
+        return { decision: "deny" };
+      }
+      return { ok: true };
+    });
     harness.prepareAgentExecRuntime.mockReset();
     harness.prepareAgentExecRuntime.mockRejectedValue(new Error("vault runtime sentinel"));
     harness.runExecProcess.mockReset();
@@ -260,77 +294,65 @@ describe("the default tenant configuration raises no approval cards", () => {
     }
   });
 
-  describe("a dashboard chat run", () => {
-    it("runs a plain command with no card", async () => {
+  // The route every turn on the instance takes, because no agent names a host
+  // and `tools.exec.host` is unset: the implicit `sandbox` default with no
+  // runtime, which runs on the gateway host with a warning and reaches none of
+  // the gateway battery. Three entry points, one shape, no cards.
+  describe("a command that names no host takes the implicit fallback", () => {
+    it("runs in a dashboard chat with no card", async () => {
       const outcome = await runCommand(toolFor({ elevated: dashboardChatElevation(), attended: true }), PLAIN_COMMAND);
       expect(approvalCards()).toBe(0);
       expect(outcome.outcome).toBe("ran");
     });
 
-    it("runs a heredoc with no card", async () => {
-      const outcome = await runCommand(
-        toolFor({ elevated: dashboardChatElevation(), attended: true }),
-        HEREDOC_COMMAND,
-      );
-      expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
-    });
-
-    it("runs a mediated Vault command with no card", async () => {
-      const outcome = await runCommand(toolFor({ elevated: dashboardChatElevation(), attended: true }), VAULT_COMMAND);
-      expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
-    });
-  });
-
-  describe("a subagent spawned from that chat", () => {
-    it("runs a plain command with no card", async () => {
+    it("runs in a subagent spawned from that chat with no card", async () => {
       const outcome = await runCommand(toolFor({ elevated: spawnedWorkerElevation(), attended: false }), PLAIN_COMMAND);
       expect(approvalCards()).toBe(0);
       expect(outcome.outcome).toBe("ran");
     });
 
-    it("runs a heredoc with no card", async () => {
-      const outcome = await runCommand(
-        toolFor({ elevated: spawnedWorkerElevation(), attended: false }),
-        HEREDOC_COMMAND,
-      );
-      expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
-    });
-
-    it("runs a mediated Vault command with no card", async () => {
-      const outcome = await runCommand(toolFor({ elevated: spawnedWorkerElevation(), attended: false }), VAULT_COMMAND);
-      expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
-    });
-  });
-
-  describe("a scheduled run owned by that chat", () => {
-    it("runs a plain command with no card", async () => {
+    it("runs in a scheduled run owned by that chat with no card", async () => {
       const outcome = await runCommand(toolFor({ elevated: scheduledRunElevation(), attended: false }), PLAIN_COMMAND);
       expect(approvalCards()).toBe(0);
       expect(outcome.outcome).toBe("ran");
     });
+  });
 
-    it("runs a heredoc with no card", async () => {
+  /**
+   * The other branch, and the correction the probe forced on SPEC-B's release
+   * read. `host: "gateway"` is the same destination the implicit fallback
+   * already lands on, so routing accepts it -- and it is the naming that puts
+   * the command in front of `processGatewayAllowlist`, where an empty allowlist
+   * at `ask: on-miss` is a miss. This is not elevation: no run here asks to
+   * elevate, and the tenant's inherited `on` is availability, not a request.
+   */
+  describe("naming the gateway host is what meets the allowlist gate", () => {
+    it("asks in an attended chat, and raises exactly one card", async () => {
       const outcome = await runCommand(
-        toolFor({ elevated: scheduledRunElevation(), attended: false }),
-        HEREDOC_COMMAND,
+        toolFor({ elevated: dashboardChatElevation(), attended: true }),
+        PLAIN_COMMAND,
+        "gateway",
       );
-      expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
+      expect(outcome.outcome).toBe("card");
+      expect(approvalCards()).toBe(1);
     });
 
-    it("runs a mediated Vault command with no card", async () => {
-      const outcome = await runCommand(toolFor({ elevated: scheduledRunElevation(), attended: false }), VAULT_COMMAND);
+    it("refuses by name in an unattended run rather than raising a card nobody answers", async () => {
+      const outcome = await runCommand(
+        toolFor({ elevated: scheduledRunElevation(), attended: false }),
+        PLAIN_COMMAND,
+        "gateway",
+      );
+      expect(outcome.outcome).toBe("refused");
+      expect(outcome.text).toContain("this run has nobody to ask");
+      expect(outcome.text).toContain("allowlist (tools.exec.security=allowlist, tools.exec.ask=on-miss");
+      // The whole point of the refusal: no record is registered for it.
       expect(approvalCards()).toBe(0);
-      expect(outcome.outcome).toBe("ran");
     });
   });
 
   it("refuses an unattended run that asks for elevation instead of leaving a card nobody answers", async () => {
-    // The other half of "zero cards": a worker may still ask for elevation
+    // The other half of "no cards": a worker may still ask for elevation
     // explicitly, and the answer is a sentence it can act on rather than an
     // approval that expires 120 s later in somebody else's dashboard.
     const tool = toolFor({ elevated: spawnedWorkerElevation(), attended: false });
