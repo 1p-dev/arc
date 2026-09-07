@@ -44,6 +44,7 @@ import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordina
 import { formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
@@ -965,6 +966,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   let baseGatewayMethods: string[] = [];
   coreBootMark("before-plugins"); // plugin bundles load + register() (our profiler anchor) happen next
   if (!minimalTestGateway) {
+    // The boot CPU window opens HERE, where core-before-plugin ends and the
+    // boot spans begin -- not at the CLI entry, where it used to. At 0.3.205 on
+    // ai.host.example.com the entry-armed profiler put 17 s onto core-before-plugin
+    // (22.5 s -> 39.2 s) for 2.8 s of extra CPU: the cost is compiling
+    // thousands of ESM modules with a sampler attached, and every block it
+    // named was in this phase anyway. It also arms its profile only after a
+    // boot that blocked badly with nothing named. See infra/boot-cpu-profiler.
+    startBootCpuProfiler(log);
     // The Easy boot sequence -- the one-shot process side effects that used to
     // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
     // every step keeps its old position ahead of the registration work;

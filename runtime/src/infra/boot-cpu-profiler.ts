@@ -23,9 +23,10 @@
  * (`debug.profile.start` / `.stop`), with three differences that make it a
  * platform instrument rather than an operator tool:
  *
- *   1. it is ON by default, from the gateway entry, with no configuration key
- *      and no environment flag. Nobody can arm an instrument for a block they
- *      have not had yet, and a boot happens once;
+ *   1. nobody arms it. There is no configuration key and no environment flag:
+ *      a boot happens once, and nobody can arm an instrument for a block they
+ *      have not had yet. It arms ITSELF, on the boot after a bad one -- see
+ *      below;
  *   2. it is coarse (a 10 ms sampling interval, not V8's 1 ms default), which
  *      is plenty to name a frame that held the loop for a second;
  *   3. it closes itself when the boot window closes and disposes the inspector
@@ -73,6 +74,33 @@
  * already ticking every 200 ms and is the only witness in the process that sees
  * the thing being measured.
  *
+ * -- WHERE THE WINDOW BEGINS, AND WHEN IT OPENS AT ALL ---------------------
+ * Both of these were paid for on ai.host.example.com, at 0.3.205, by a profiler that
+ * armed at the CLI entry on every boot. The boot went 34.2 s -> 53.8 s, and
+ * all of the growth was ahead of the plugins: core-before-plugin 22.5 s ->
+ * 39.2 s while the process burned only 2.8 s more CPU. The cost is not the
+ * sampling. It is thousands of ESM modules compiled with a `v8::CpuProfiler`
+ * attached, on a shared vCPU that is far slower than the box the -2 percent
+ * measurement was taken on. Every block the instrument then named sat at +40 s
+ * or later, inside the plugin phase, so the whole of the expensive part of the
+ * window held nothing anybody read.
+ *
+ * So, first: the window opens at `before-plugins`, where core-before-plugin
+ * ends and the boot spans begin. Module loading is never profiled.
+ *
+ * And second: the profile runs only on the boot AFTER a bad one. Each boot
+ * leaves one small record under the state dir -- when it was, the worst block
+ * inside its window, and whether the profiler named that block. The next boot
+ * arms only when the last one blocked for `BOOT_BLOCK_ARM_THRESHOLD_MS` or more
+ * with nothing named; a missing or unreadable record arms nothing. So an
+ * instance pays for at most one diagnostic boot per bad boot, and a healthy
+ * fleet never pays at all.
+ *
+ * The free half runs in every boot either way. Recording a block's number and
+ * the boot steps that were open at that instant costs a wall-clock read, so the
+ * blocked line carries them whether or not a profile is running; when none is,
+ * it says so, and says what the last boot's worst block was.
+ *
  * -- WHY SELF TIME IS CHARGED TO THE NEAREST APPLICATION FRAME -------------
  * A leaf sample during a block is usually `node:fs`, `node:internal/modules/*`
  * or `(program)`, and a line that says `readFileSync node:fs:441 4210ms` names
@@ -82,7 +110,10 @@
  * skipped go on a second line, where they say what the named code was doing.
  */
 
+import fs from "node:fs";
 import * as inspector from "node:inspector";
+import path from "node:path";
+import { easyStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { openBootStepNames } from "./boot-profiler.js";
@@ -116,6 +147,19 @@ export const BOOT_CPU_QUIET_MS = 10_000;
  */
 export const BOOT_BLOCK_ATTRIBUTION_MS = 1000;
 
+/**
+ * The block that buys the next boot a profile.
+ *
+ * Twice the attribution threshold. A second of boot lag is common on a loaded
+ * tenant and is not worth a diagnostic boot; two seconds is the size that has
+ * grown release over release unexplained (4420 -> 6320 -> 9073 ms on
+ * ai.host.example.com) and the size the instrument was built for.
+ */
+export const BOOT_BLOCK_ARM_THRESHOLD_MS = 2000;
+
+/** The per-boot record, under the state dir so it survives the process. */
+export const BOOT_CPU_RECORD_BASENAME = "boot-cpu-record.json";
+
 /** How many application frames a block's line names. */
 const TOP_FRAMES = 3;
 
@@ -138,7 +182,20 @@ const COVERAGE_TOLERANCE_MS = (BOOT_CPU_SAMPLING_INTERVAL_US / 1000) * 10;
  */
 export const MAX_RECORDED_BOOT_BLOCKS = 24;
 
-type BootCpuLogger = { warn?: (msg: string) => void };
+type BootCpuLogger = { warn?: (msg: string) => void; info?: (msg: string) => void };
+
+/**
+ * What one boot leaves for the next one. Three fields and nothing else: it is
+ * read on the boot path, by a process that has not loaded its config yet.
+ */
+export type BootCpuRecord = {
+  /** ISO wall clock at which that boot's window closed. */
+  bootAt: string;
+  /** The worst block the lag monitor reported inside that window, in ms. */
+  maxBootBlockMs: number;
+  /** Whether that boot's profiler named the blocks it recorded. */
+  attributed: boolean;
+};
 
 /** A block the lag monitor reported while the profile was running. */
 export type RecordedBootBlock = {
@@ -156,6 +213,19 @@ type BootCpuState = {
   session: inspector.Session | null;
   /** Set once the instrument has run, so a reload never arms a second one. */
   armed: boolean;
+  /**
+   * Whether the boot window is open. Not the same as `session`: the window is
+   * open in EVERY boot, so the blocked line carries its block number and the
+   * open boot steps, and so the record for the next boot can be written. The
+   * session is open only in a diagnostic boot.
+   */
+  windowOpen: boolean;
+  /** The worst block recorded in this window, for the next boot's record. */
+  maxBlockMs: number;
+  /** The previous boot's record, as the arming decision read it. */
+  previous: BootCpuRecord | null;
+  /** Tests only: where the record lives, in place of the state dir. */
+  recordPathOverride: string | null;
   armedAtMs: number;
   /** Wall clock of the last block the monitor thought worth a line. */
   lastBlockAtMs: number;
@@ -177,6 +247,10 @@ const state = resolveGlobalSingleton<BootCpuState>(
   (): BootCpuState => ({
     session: null,
     armed: false,
+    windowOpen: false,
+    maxBlockMs: 0,
+    previous: null,
+    recordPathOverride: null,
     armedAtMs: 0,
     lastBlockAtMs: 0,
     blocks: [],
@@ -185,6 +259,81 @@ const state = resolveGlobalSingleton<BootCpuState>(
     log: null,
   }),
 );
+
+// ---------------------------------------------------------------------------
+// The record one boot leaves for the next
+// ---------------------------------------------------------------------------
+
+/**
+ * Under the state dir, never a literal path: the state dir is `~/.easy` on a
+ * bare-metal host and `/data/state` on a tenant, and only the canon resolver
+ * knows which. The state dir is also the only root that survives a pod roll,
+ * which is what a record read by the NEXT boot needs.
+ */
+export function bootCpuRecordPath(): string {
+  return state.recordPathOverride ?? easyStatePath(BOOT_CPU_RECORD_BASENAME);
+}
+
+/** Tests only: put the record somewhere a suite may write. `null` restores. */
+export function setBootCpuRecordPathForTests(pathname: string | null): void {
+  state.recordPathOverride = pathname;
+}
+
+/**
+ * The previous boot's record, or `null` when there is not one to be had.
+ *
+ * Every failure answers `null` and every `null` means "do not arm": a first
+ * boot on a fresh volume, a truncated write, a file from a future shape. The
+ * instrument is a diagnostic, so the safe answer is the cheap one.
+ */
+export function readBootCpuRecord(): BootCpuRecord | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(bootCpuRecordPath(), "utf-8"));
+    if (typeof parsed !== "object" || parsed === null) {
+      return null;
+    }
+    const raw = parsed as Partial<BootCpuRecord>;
+    if (typeof raw.maxBootBlockMs !== "number" || !Number.isFinite(raw.maxBootBlockMs)) {
+      return null;
+    }
+    if (typeof raw.attributed !== "boolean") {
+      return null;
+    }
+    return {
+      bootAt: typeof raw.bootAt === "string" ? raw.bootAt : "",
+      maxBootBlockMs: raw.maxBootBlockMs,
+      attributed: raw.attributed,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether this boot pays for a profile, given what the last one left.
+ *
+ * Pure, and exported, because it is the whole of the arming policy: a boot is
+ * profiled when the boot before it blocked badly and nothing named the block.
+ * A boot that DID name its blocks has already answered the question, so the
+ * instance pays once per bad boot rather than for ever.
+ */
+export function shouldArmBootCpuProfiler(record: BootCpuRecord | null): boolean {
+  if (!record) {
+    return false;
+  }
+  return record.maxBootBlockMs >= BOOT_BLOCK_ARM_THRESHOLD_MS && !record.attributed;
+}
+
+/** Best effort, always: a diagnostic never gets to fail a boot. */
+function writeBootCpuRecord(record: BootCpuRecord): void {
+  try {
+    const pathname = bootCpuRecordPath();
+    fs.mkdirSync(path.dirname(pathname), { recursive: true });
+    fs.writeFileSync(pathname, `${JSON.stringify(record)}\n`);
+  } catch (error) {
+    state.log?.warn?.(`[event-loop] boot cpu record not written: ${textFromUnknown(error)}`);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The V8 profile, as the Profiler domain returns it
@@ -472,20 +621,38 @@ function post(session: inspector.Session, method: string, params?: Record<string
 }
 
 /**
- * Arm the boot profiler. First call wins for the life of the process: the boot
- * sequence re-enters on every in-process reload (#685), and a second profiler
- * would double the sampling cost while answering the same question.
+ * Open the boot window, and arm the profile inside it if the last boot earned
+ * one. First call wins for the life of the process: the boot sequence re-enters
+ * on every in-process reload (#685), and a second profiler would double the
+ * sampling cost while answering the same question.
+ *
+ * Called from `before-plugins`, not from the CLI entry: see the header. The
+ * window itself is free and always opens, so every boot numbers its blocks,
+ * names the steps open across them, and leaves a record for the next boot.
  */
 export function startBootCpuProfiler(log?: BootCpuLogger): void {
   if (state.armed) {
     return;
   }
   state.armed = true;
+  state.windowOpen = true;
   state.log = log ?? null;
   state.armedAtMs = Date.now();
   state.lastBlockAtMs = state.armedAtMs;
   state.blocks = [];
   state.blocksSeen = 0;
+  state.maxBlockMs = 0;
+  state.previous = readBootCpuRecord();
+  // The cap closes the window even in a boot that is not profiled, because the
+  // record for the next boot is written when the window closes and a gateway
+  // whose loop never goes quiet must still leave one.
+  const cap = setTimeout(() => closeBootCpuWindow("hard-cap"), BOOT_CPU_HARD_CAP_MS);
+  cap.unref?.();
+  state.capTimer = cap;
+  const previous = state.previous;
+  if (!previous || !shouldArmBootCpuProfiler(previous)) {
+    return;
+  }
   try {
     const session = new inspector.Session();
     session.connect();
@@ -500,9 +667,13 @@ export function startBootCpuProfiler(log?: BootCpuLogger): void {
     log?.warn?.(`[event-loop] boot cpu profiler unavailable: ${textFromUnknown(error)}`);
     return;
   }
-  const cap = setTimeout(() => closeBootCpuWindow("hard-cap"), BOOT_CPU_HARD_CAP_MS);
-  cap.unref?.();
-  state.capTimer = cap;
+  // Say why this boot is the expensive one, so the extra seconds in the log are
+  // attributable to a decision rather than read as a regression. Info, not
+  // warn: nothing is wrong, and the warnings this instrument prints are the
+  // ones that name a block.
+  log?.info?.(
+    `[event-loop] boot cpu profiler armed: the last boot blocked for ${previous.maxBootBlockMs}ms with nothing named`,
+  );
 }
 
 function recordBlock(lagMs: number): RecordedBootBlock {
@@ -515,6 +686,8 @@ function recordBlock(lagMs: number): RecordedBootBlock {
     openSteps: openBootStepNames(),
   };
   state.blocks.push(block);
+  // Tracked apart from the list, which is bounded and drops its smallest.
+  state.maxBlockMs = Math.max(state.maxBlockMs, lagMs);
   if (state.blocks.length > MAX_RECORDED_BOOT_BLOCKS) {
     // Drop the smallest, never the newest: the worst block of the boot is the
     // one the record exists for.
@@ -530,19 +703,22 @@ function recordBlock(lagMs: number): RecordedBootBlock {
 }
 
 /**
- * Told to the instrument on every lag-monitor tick while it is live.
+ * Told to the instrument on every lag-monitor tick while the boot window is
+ * open.
  *
  * Returns the clause the blocked line should carry: the boot steps that were
  * open at that instant (free to read, and the context the frames need) and the
- * number the deferred attribution will use. Returns "" when the instrument is
- * not live, which after boot is its whole cost.
+ * block's number. Where a profile is running the clause promises frames; where
+ * none is, it says so and what the last boot's worst block was, so a reader who
+ * wants the frames knows the next boot will carry them. Returns "" once the
+ * window has closed, which after boot is its whole cost.
  *
  * `blocked` is the monitor's own verdict rather than a threshold re-derived
  * here, so the quiet detector and the log agree by construction and the two
  * modules do not import each other.
  */
 export function observeBootLoopLag(lagMs: number, blocked: boolean): string {
-  if (!state.session) {
+  if (!state.windowOpen) {
     return "";
   }
   const now = Date.now();
@@ -557,7 +733,11 @@ export function observeBootLoopLag(lagMs: number, blocked: boolean): string {
   }
   const block = recordBlock(lagMs);
   const steps = block.openSteps.length > 0 ? `; boot steps open: ${block.openSteps.join(", ")}` : "";
-  return `${steps}; boot cpu block #${block.index}, named when the boot window closes`;
+  if (state.session) {
+    return `${steps}; boot cpu block #${block.index}, named when the boot window closes`;
+  }
+  const last = state.previous ? `last boot max block ${state.previous.maxBootBlockMs}ms` : "no record of the last boot";
+  return `${steps}; boot cpu block #${block.index}, boot cpu profiler not armed (${last})`;
 }
 
 /** Whether the boot profile is live. One null check; the monitor's fast path. */
@@ -571,30 +751,25 @@ export function recordedBootBlocks(): readonly RecordedBootBlock[] {
 }
 
 /**
- * Close the boot window: read the profile once, attribute every block recorded
- * in it, and dispose the session.
+ * Read the profile once, attribute every block recorded in it, and dispose the
+ * session. Answers whether the blocks were named, which is what the next boot
+ * reads to decide whether it needs a profile of its own.
  *
  * When no block was recorded the profile is discarded with `Profiler.disable`
  * rather than stopped -- measured at 2.4 ms against 12 ms for a stop on the
- * same profile, and nobody is going to read a profile nothing blocked in.
+ * same profile, and nobody is going to read a profile nothing blocked in. That
+ * still counts as attributed: there was nothing to name.
  */
-export function closeBootCpuWindow(reason: string): void {
-  if (state.capTimer) {
-    clearTimeout(state.capTimer);
-    state.capTimer = null;
-  }
-  const session = state.session;
-  if (!session) {
-    return;
-  }
-  state.session = null;
-  const blocks = state.blocks;
-  state.blocks = [];
+function reportProfiledBlocks(
+  session: inspector.Session,
+  blocks: readonly RecordedBootBlock[],
+  reason: string,
+): boolean {
   try {
     if (blocks.length === 0) {
       post(session, "Profiler.disable");
       session.disconnect();
-      return;
+      return true;
     }
     // Read the anchor BEFORE the stop, not after: the stop itself takes tens to
     // hundreds of milliseconds, and the profile's end is the point every
@@ -606,7 +781,7 @@ export function closeBootCpuWindow(reason: string): void {
     session.disconnect();
     if (!profile) {
       state.log?.warn?.(`[event-loop] boot cpu attribution unavailable (${blocks.length} block(s), ${reason})`);
-      return;
+      return false;
     }
     const readMs = Date.now() - stoppedAtMs;
     const windowS = Math.round((profile.endTime - profile.startTime) / 100_000) / 10;
@@ -626,10 +801,41 @@ export function closeBootCpuWindow(reason: string): void {
     for (const line of lines) {
       state.log?.warn?.(line);
     }
+    return true;
   } catch (error) {
     // Disposal and reporting are best effort: neither gets to take a boot down.
     state.log?.warn?.(`[event-loop] boot cpu attribution failed: ${textFromUnknown(error)}`);
+    return false;
   }
+}
+
+/**
+ * Close the boot window, and leave the record the next boot reads.
+ *
+ * The record is written in EVERY boot, profiled or not: an unprofiled boot that
+ * blocked badly is exactly the boot that has to buy the next one a profile, and
+ * a profiled boot that named its blocks is what stops the one after it paying
+ * again.
+ */
+export function closeBootCpuWindow(reason: string): void {
+  if (!state.windowOpen) {
+    return;
+  }
+  state.windowOpen = false;
+  if (state.capTimer) {
+    clearTimeout(state.capTimer);
+    state.capTimer = null;
+  }
+  const session = state.session;
+  state.session = null;
+  const blocks = state.blocks;
+  state.blocks = [];
+  const attributed = session ? reportProfiledBlocks(session, blocks, reason) : false;
+  writeBootCpuRecord({
+    bootAt: new Date().toISOString(),
+    maxBootBlockMs: state.maxBlockMs,
+    attributed,
+  });
 }
 
 /**
@@ -652,6 +858,9 @@ export function resetBootCpuProfilerForTests(): void {
     // Nothing to do: the session is being thrown away either way.
   }
   state.armed = false;
+  state.windowOpen = false;
+  state.maxBlockMs = 0;
+  state.previous = null;
   state.blocks = [];
   state.blocksSeen = 0;
   state.log = null;

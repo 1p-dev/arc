@@ -22,12 +22,17 @@
  * independent of file order.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BOOT_BLOCK_ARM_THRESHOLD_MS,
   BOOT_BLOCK_ATTRIBUTION_MS,
   BOOT_CPU_HARD_CAP_MS,
   BOOT_CPU_QUIET_MS,
   BOOT_CPU_SAMPLING_INTERVAL_US,
+  type BootCpuRecord,
   closeBootCpuWindow,
   type CpuProfile,
   describeCallFrame,
@@ -35,9 +40,12 @@ import {
   isBootCpuProfilerRunning,
   MAX_RECORDED_BOOT_BLOCKS,
   observeBootLoopLag,
+  readBootCpuRecord,
   recordedBootBlocks,
   resetBootCpuProfilerForTests,
+  setBootCpuRecordPathForTests,
   shortenScriptUrl,
+  shouldArmBootCpuProfiler,
   startBootCpuProfiler,
   summariseSampleWindow,
 } from "./boot-cpu-profiler.js";
@@ -75,17 +83,48 @@ function easyBootLoopAttributionProbeSpin(durationMs: number, until = Date.now()
 }
 
 const warnings: string[] = [];
-const log = { warn: (message: string) => warnings.push(message) };
+const infos: string[] = [];
+const log = {
+  warn: (message: string) => warnings.push(message),
+  info: (message: string) => infos.push(message),
+};
+
+/**
+ * The record lives under the state dir in production. Here it is pinned to a
+ * temp file so the suite proves the real read and the real write rather than
+ * whatever the test environment's HOME happens to resolve to.
+ */
+let recordDir = "";
+function recordPath(): string {
+  return path.join(recordDir, "boot-cpu-record.json");
+}
+
+/**
+ * A previous boot bad enough to buy this one a profile. Most of the cases below
+ * exercise the ARMED instrument, and after this change that is a boot which
+ * follows a bad one -- so they set up the condition rather than assume it.
+ */
+function seedBadPreviousBoot(maxBootBlockMs = 9073): void {
+  fs.writeFileSync(
+    recordPath(),
+    JSON.stringify({ bootAt: new Date().toISOString(), maxBootBlockMs, attributed: false } satisfies BootCpuRecord),
+  );
+}
 
 beforeAll(() => {
   delete (globalThis as Record<string, unknown>).__easyBootProfiler;
   setBootLogger({ info: () => {}, warn: () => {} });
   setBootTimingReportPathForTests(`${process.env.TMPDIR ?? "/tmp"}/easy-boot-cpu-profiler-test.json`);
+  recordDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-boot-cpu-record-"));
+  setBootCpuRecordPathForTests(recordPath());
 });
 
 beforeEach(() => {
   resetBootCpuProfilerForTests();
+  fs.rmSync(recordPath(), { force: true });
+  seedBadPreviousBoot();
   warnings.length = 0;
+  infos.length = 0;
 });
 
 afterEach(() => {
@@ -96,6 +135,8 @@ afterEach(() => {
 
 afterAll(() => {
   resetBootCpuProfilerForTests();
+  setBootCpuRecordPathForTests(null);
+  fs.rmSync(recordDir, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -444,5 +485,108 @@ describe("the lag monitor's boot lines", () => {
     expect(blocked).not.toContain("boot cpu");
     expect(blocked).not.toContain("boot steps open");
     expect(warnings.filter((line) => line.includes("boot cpu"))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The arming policy and the record it reads
+// ---------------------------------------------------------------------------
+
+describe("deciding whether this boot pays for a profile", () => {
+  // The three inputs the decision has, and the one that says yes. The instance
+  // must pay for at most one diagnostic boot per bad boot: a fleet that never
+  // blocks never profiles, and a tenant that blocked and was ALREADY named does
+  // not profile again for the same answer.
+  function record(over: Partial<BootCpuRecord>): BootCpuRecord {
+    return { bootAt: "2026-09-07T09:49:39.000Z", maxBootBlockMs: 0, attributed: false, ...over };
+  }
+
+  it("says on the log why the boot it arms is the expensive one", () => {
+    // Info rather than warn: nothing is wrong. The point is that the extra
+    // seconds this boot costs are attributable to a decision in the log that
+    // made them, not read as a regression on the next release.
+    startBootCpuProfiler(log);
+
+    expect(isBootCpuProfilerRunning()).toBe(true);
+    expect(infos).toEqual([
+      "[event-loop] boot cpu profiler armed: the last boot blocked for 9073ms with nothing named",
+    ]);
+  });
+
+  it("does not arm when there is no record of the last boot", () => {
+    expect(shouldArmBootCpuProfiler(null)).toBe(false);
+  });
+
+  it("does not arm when the last boot's worst block was under the threshold", () => {
+    expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: BOOT_BLOCK_ARM_THRESHOLD_MS - 1 }))).toBe(false);
+  });
+
+  it("arms when the last boot blocked at the threshold with nothing named", () => {
+    expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: BOOT_BLOCK_ARM_THRESHOLD_MS }))).toBe(true);
+  });
+
+  it("does not arm when that block was already named", () => {
+    // The control for the case above, and the whole point of the `attributed`
+    // field: the same bad block, already answered, buys nothing.
+    expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: 9073, attributed: true }))).toBe(false);
+  });
+
+  it("reads an unreadable record as no record, so a torn file cannot arm a boot", () => {
+    fs.writeFileSync(recordPath(), "{ this is not json");
+
+    expect(readBootCpuRecord()).toBeNull();
+
+    startBootCpuProfiler(log);
+
+    expect(isBootCpuProfilerRunning()).toBe(false);
+  });
+
+  it("does not arm after a boot whose blocks were named, and says so on the line", () => {
+    fs.writeFileSync(
+      recordPath(),
+      JSON.stringify({ bootAt: "2026-09-07T09:49:39.000Z", maxBootBlockMs: 3901, attributed: true }),
+    );
+    startBootCpuProfiler(log);
+
+    // The free half runs in every boot: the block is still numbered and the
+    // open steps are still named. Only the frames are missing, and the line
+    // says why rather than going quiet.
+    const clause = observeBootLoopLag(2456, true);
+
+    expect(isBootCpuProfilerRunning()).toBe(false);
+    expect(clause).toContain("boot cpu block #1");
+    expect(clause).toContain("boot cpu profiler not armed (last boot max block 3901ms)");
+  });
+});
+
+describe("the record a boot leaves for the next one", () => {
+  it("carries attributed: true after a boot that named its blocks", () => {
+    startBootCpuProfiler(log);
+    easyBootLoopAttributionProbeSpin(1200);
+    observeBootLoopLag(2456, true);
+    closeBootCpuWindow("test");
+
+    // The proof it really named them, so `attributed` is not a claim about
+    // nothing: the frames are in the log beside the record.
+    expect(warnings.some((line) => line.includes("easyBootLoopAttributionProbeSpin"))).toBe(true);
+    const written = readBootCpuRecord();
+    expect(written?.attributed).toBe(true);
+    expect(written?.maxBootBlockMs).toBe(2456);
+    expect(Date.parse(written?.bootAt ?? "")).toBeGreaterThan(0);
+  });
+
+  it("carries the worst block and attributed: false after an unprofiled boot", () => {
+    // The boot that buys the NEXT one a profile. Same window, no session, and
+    // the worst block survives even though the record of blocks is bounded.
+    fs.rmSync(recordPath(), { force: true });
+    startBootCpuProfiler(log);
+    observeBootLoopLag(1200, true);
+    observeBootLoopLag(4820, true);
+    closeBootCpuWindow("test");
+
+    const written = readBootCpuRecord();
+    expect(written?.maxBootBlockMs).toBe(4820);
+    expect(written?.attributed).toBe(false);
+    expect(shouldArmBootCpuProfiler(written)).toBe(true);
   });
 });
