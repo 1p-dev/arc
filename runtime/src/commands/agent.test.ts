@@ -741,6 +741,29 @@ describe("agentCommand", () => {
         runtime,
       );
       expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
+
+      // A parent whose level ASKS hands the child nothing. `on` and `ask` send
+      // exec to the approval channel, and a spawned worker has no channel to
+      // answer on: on ai.host.example.com at 10:28Z on 2026-09-07 job workers spawned
+      // from a dashboard chat inherited `on`, their commands sat on interactive
+      // approval until they timed out, and the build stalled with the commands
+      // dropped unrun. Only `full` travels -- the case above is the other side.
+      recordRunElevation("agent:main:telegram:acct-1:direct:55555", {
+        enabled: true,
+        allowed: true,
+        defaultLevel: "on",
+      });
+      await agentCommandFromIngress(
+        {
+          message: "do the thing",
+          sessionKey: "agent:main:subagent:worker-3",
+          spawnedBy: "agent:main:telegram:acct-1:direct:55555",
+          senderIsOwner: true,
+          allowModelOverride: false,
+        },
+        runtime,
+      );
+      expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
       clearRunElevationRecordsForTests();
     });
   });

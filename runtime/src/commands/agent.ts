@@ -630,6 +630,14 @@ function runAgentAttempt(params: {
     authProfileId: params.sessionEntry?.authProfileOverride,
     authProfileIdSource: params.sessionEntry?.authProfileOverrideSource,
   });
+
+  // Logged for the same reason the scheduled run logs its decision: elevation
+  // is otherwise invisible until a command is refused, and an operator reading
+  // a refusal needs to know whether this run ever had a decision to refuse.
+  const inheritedElevation = resolveInheritedRunElevation(params.spawnedBy);
+  if (params.spawnedBy) {
+    log.info(`[subagent:${params.sessionKey}] elevation ${inheritedElevation.decision}`);
+  }
   // Passive typed internal turns are deliberately LLM-only. Explicit
   // work-bearing callbacks and restart recovery keep the session's normal
   // role-scoped tools. Coordinator-admitted Engram context and health turns
@@ -661,10 +669,11 @@ function runAgentAttempt(params: {
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
     // A spawned run has no sender of its own to resolve elevation from, so it
-    // takes its parent's decision verbatim -- read from the persisted lineage
-    // the gateway canonicalised, never from a caller-supplied parent. A child
-    // of a run that resolved none resolves none.
-    bashElevated: resolveInheritedRunElevation(params.spawnedBy),
+    // takes its parent's decision -- read from the persisted lineage the
+    // gateway canonicalised, never from a caller-supplied parent -- and only at
+    // the `full` level, which is the one that runs without asking. A child of a
+    // run that resolved none, or one that would have to ask, resolves none.
+    bashElevated: inheritedElevation.defaults,
     sessionFile: params.sessionFile,
     workspaceDir: params.workspaceDir,
     config: params.cfg,
