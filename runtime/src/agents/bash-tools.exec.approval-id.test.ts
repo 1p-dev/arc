@@ -865,7 +865,10 @@ describe("exec approvals", () => {
         waitForApproval: true,
         vaultReferenceUse: true,
       }),
-    ).rejects.toThrow("every Vault reference must be inside a parsed easy-vault command");
+    ).rejects.toThrow(
+      "exec denied: the Vault reference in `printf '%s' vault:{item-1}` sits outside an easy-vault segment. " +
+        "Run the easy-vault segment on its own: `easy-vault tool vault:{item-1}`.",
+    );
 
     expect(calls).toEqual([]);
   });

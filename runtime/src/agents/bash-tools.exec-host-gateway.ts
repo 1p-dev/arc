@@ -3,6 +3,8 @@ import {
   addAllowlistEntry,
   analyzeShellCommand,
   type ExecAsk,
+  type ExecCommandAnalysis,
+  type ExecCommandSegment,
   type ExecSecurity,
   buildEnforcedShellCommand,
   evaluateShellAllowlist,
@@ -14,6 +16,7 @@ import {
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
+import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
 import { findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
 import { markBackgrounded, tail } from "./bash-process-registry.js";
@@ -109,6 +112,440 @@ function isAnalyzableEasyVaultReferenceCommand(
   return mediatedReferenceCount === commandReferenceCount;
 }
 
+/**
+ * Refusing a Vault-referencing command without saying how to fix it costs a
+ * whole retry cycle. On 2026-09-07 one chat hit the same refusal nine times and
+ * re-derived the same workaround eight of them
+ * (`engram/inbox/2026-09-07-vault-approvals-incident-27d393f1.md`, section 2.A).
+ *
+ * The rule itself is right: a mediated command cannot take a detached approval,
+ * so every reference has to sit inside a parsed `easy-vault` segment. What was
+ * missing is the split. The shell-shape analysis is already in hand at the
+ * throw, so the refusal can name the construct that broke the parse and print
+ * the two commands the agent should have run: the unmediated part as written,
+ * then the `easy-vault` segment on its own.
+ */
+
+/** The shell construct that stopped this command from being analysable. */
+export type VaultShapeConstruct =
+  | "heredoc"
+  | "redirect"
+  | "command-substitution"
+  | "reference-outside-easy-vault"
+  | "parse-failure";
+
+export type VaultShapeRefusal = {
+  construct: VaultShapeConstruct;
+  /** The refusal sentence: the construct named, then the split. */
+  message: string;
+  /** The part to run first, exactly as written. Absent when there is none. */
+  unmediated?: string;
+  /** The `easy-vault` segment to run alone. Absent when no split exists. */
+  mediated?: string;
+};
+
+/**
+ * A blanked position, distinguishable from the source it replaced.
+ *
+ * Token boundaries are decided by "the source has whitespace here and the mask
+ * kept it", so blanking with a space would turn quoted whitespace into a
+ * boundary and split `sh -c 'git push origin main'` into four tokens.
+ */
+const BLANKED = "\u0000";
+
+type ShellStructureScan = {
+  /** The command with quoted text, substitutions and heredoc bodies blanked. */
+  mask: string;
+  /** The command with only the heredoc bodies blanked. */
+  outsideHeredocs: string;
+  hasHeredoc: boolean;
+  hasCommandSubstitution: boolean;
+  hasRedirect: boolean;
+};
+
+function readQuotedRegionEnd(command: string, start: number): number {
+  const quote = command[start];
+  let index = start + 1;
+  while (index < command.length) {
+    const ch = command[index];
+    if (quote === '"' && ch === "\\" && index + 1 < command.length) {
+      index += 2;
+      continue;
+    }
+    if (ch === quote) {
+      return index + 1;
+    }
+    index += 1;
+  }
+  return command.length;
+}
+
+function readSubstitutionRegionEnd(command: string, start: number): number {
+  if (command[start] === "`") {
+    let index = start + 1;
+    while (index < command.length) {
+      if (command[index] === "\\" && index + 1 < command.length) {
+        index += 2;
+        continue;
+      }
+      if (command[index] === "`") {
+        return index + 1;
+      }
+      index += 1;
+    }
+    return command.length;
+  }
+  let depth = 0;
+  let index = start + 1;
+  while (index < command.length) {
+    const ch = command[index];
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+    index += 1;
+  }
+  return command.length;
+}
+
+type HeredocSpec = { delimiter: string; stripTabs: boolean };
+
+function readHeredocSpec(command: string, start: number): { spec: HeredocSpec; end: number } | null {
+  let index = start;
+  let stripTabs = false;
+  if (command[index] === "-") {
+    stripTabs = true;
+    index += 1;
+  }
+  while (command[index] === " " || command[index] === "\t") {
+    index += 1;
+  }
+  const first = command[index];
+  if (first === undefined) {
+    return null;
+  }
+  if (first === "'" || first === '"') {
+    const end = readQuotedRegionEnd(command, index);
+    const delimiter = command.slice(index + 1, end - 1);
+    return delimiter ? { spec: { delimiter, stripTabs }, end } : null;
+  }
+  let delimiter = "";
+  while (index < command.length) {
+    const ch = command[index];
+    if (/[\s|&;<>]/u.test(ch)) {
+      break;
+    }
+    delimiter += ch;
+    index += 1;
+  }
+  return delimiter ? { spec: { delimiter, stripTabs }, end: index } : null;
+}
+
+/**
+ * Walk the command once and record where its structure is and is not.
+ *
+ * `analyzeShellCommand` refuses the whole shape the moment it meets a redirect,
+ * so at the throw its segments are empty and there is nothing to read a split
+ * off. This scan answers the two questions the refusal needs -- which construct
+ * is present, and which characters are real shell structure rather than quoted
+ * text, substitution or heredoc body -- from the source text.
+ */
+function scanShellStructure(command: string): ShellStructureScan {
+  // Code units, not code points: every index here has to address the same
+  // character `command[index]` does, or the mask stops lining up with the source.
+  const mask = command.split("");
+  const outsideHeredocs = command.split("");
+  let hasHeredoc = false;
+  let hasCommandSubstitution = false;
+  let hasRedirect = false;
+  const blank = (target: string[], start: number, end: number) => {
+    for (let index = Math.max(0, start); index < Math.min(end, target.length); index += 1) {
+      target[index] = BLANKED;
+    }
+  };
+  const pending: HeredocSpec[] = [];
+  let index = 0;
+  while (index < command.length) {
+    const ch = command[index];
+    if (ch === "\\" && index + 1 < command.length) {
+      blank(mask, index, index + 2);
+      index += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const end = readQuotedRegionEnd(command, index);
+      if (ch === '"' && /\$\(|`/u.test(command.slice(index, end))) {
+        hasCommandSubstitution = true;
+      }
+      blank(mask, index, end);
+      index = end;
+      continue;
+    }
+    if (ch === "`" || (ch === "$" && command[index + 1] === "(")) {
+      hasCommandSubstitution = true;
+      const end = readSubstitutionRegionEnd(command, index);
+      blank(mask, index, end);
+      index = end;
+      continue;
+    }
+    if (ch === "<" && command[index + 1] === "<" && command[index + 2] !== "<") {
+      const opener = readHeredocSpec(command, index + 2);
+      if (opener) {
+        hasHeredoc = true;
+        pending.push(opener.spec);
+        index = opener.end;
+        continue;
+      }
+    }
+    if (ch === "<" || ch === ">") {
+      hasRedirect = true;
+      index += 1;
+      continue;
+    }
+    if (ch === "\n" && pending.length > 0) {
+      let cursor = index + 1;
+      while (pending.length > 0) {
+        const spec = pending.shift() as HeredocSpec;
+        const bodyStart = cursor;
+        let terminatorEnd = command.length;
+        while (cursor <= command.length) {
+          const newline = command.indexOf("\n", cursor);
+          const lineEnd = newline === -1 ? command.length : newline;
+          const line = command.slice(cursor, lineEnd).replace(/\r$/u, "");
+          if ((spec.stripTabs ? line.replace(/^\t+/u, "") : line) === spec.delimiter) {
+            terminatorEnd = lineEnd;
+            cursor = lineEnd;
+            break;
+          }
+          if (newline === -1) {
+            terminatorEnd = command.length;
+            cursor = command.length;
+            break;
+          }
+          cursor = newline + 1;
+        }
+        blank(mask, bodyStart, terminatorEnd);
+        blank(outsideHeredocs, bodyStart, terminatorEnd);
+      }
+      index = cursor;
+      continue;
+    }
+    index += 1;
+  }
+  return {
+    mask: mask.join(""),
+    outsideHeredocs: outsideHeredocs.join(""),
+    hasHeredoc,
+    hasCommandSubstitution,
+    hasRedirect,
+  };
+}
+
+type CommandPart = { text: string; start: number };
+
+/** The length of the separator starting here, or 0 when this is not one. */
+function measureTopLevelSeparator(mask: string, index: number): number {
+  const ch = mask[index];
+  const next = mask[index + 1];
+  if (ch === "\n" || ch === "\r" || ch === ";") {
+    return 1;
+  }
+  if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
+    return 2;
+  }
+  if (ch === "|") {
+    return 1;
+  }
+  // `2>&1` and `>&2` name a descriptor; only a backgrounding `&` separates.
+  if (ch === "&") {
+    return next === undefined || /[\s;|]/u.test(next) ? 1 : 0;
+  }
+  return 0;
+}
+
+function splitTopLevelParts(command: string, mask: string): CommandPart[] {
+  const parts: CommandPart[] = [];
+  const pushPart = (from: number, to: number) => {
+    const raw = command.slice(from, to);
+    const text = raw.trim();
+    if (text) {
+      parts.push({ text, start: from + (raw.length - raw.trimStart().length) });
+    }
+  };
+  let partStart = 0;
+  let index = 0;
+  while (index < command.length) {
+    const separator = measureTopLevelSeparator(mask, index);
+    if (separator > 0) {
+      pushPart(partStart, index);
+      index += separator;
+      partStart = index;
+      continue;
+    }
+    index += 1;
+  }
+  pushPart(partStart, command.length);
+  return parts;
+}
+
+/** Split a part into tokens on the whitespace the mask kept as structure. */
+function tokenizePart(text: string, mask: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index];
+    if (/\s/u.test(ch) && mask[index] !== BLANKED) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
+const REDIRECTION_TOKEN = /^(?:\d+|&)?(?:>>|>|<<<|<)/u;
+
+/**
+ * Drop the redirections from the segment we are about to print.
+ *
+ * The parser refuses any `>` at all, so echoing the segment with its `2>&1`
+ * still in place would hand the agent a command that is refused again.
+ */
+function stripRedirections(text: string, mask: string): string {
+  const tokens = tokenizePart(text, mask);
+  const kept: string[] = [];
+  let skipTarget = false;
+  for (const token of tokens) {
+    if (skipTarget) {
+      skipTarget = false;
+      continue;
+    }
+    if (/^<<(?!<)/u.test(token)) {
+      kept.push(token);
+      continue;
+    }
+    const operator = REDIRECTION_TOKEN.exec(token);
+    if (!operator) {
+      kept.push(token);
+      continue;
+    }
+    skipTarget = token.length === operator[0].length;
+  }
+  return kept.join(" ");
+}
+
+function unquoteExecutable(token: string | undefined): string | undefined {
+  return token?.replace(/^['"]|['"]$/gu, "");
+}
+
+function trimTrailingSeparator(text: string): string {
+  return text.replace(/(?:&&|\|\||[;|&\n\r])\s*$/u, "").trim();
+}
+
+function buildVaultShapeSplit(
+  command: string,
+  scan: ShellStructureScan,
+): Pick<VaultShapeRefusal, "unmediated" | "mediated"> {
+  const parts = splitTopLevelParts(command, scan.mask);
+  const mediatedPart = parts.findLast((part) => {
+    const partMask = scan.mask.slice(part.start, part.start + part.text.length);
+    return (
+      isEasyVaultExecutable(unquoteExecutable(tokenizePart(part.text, partMask)[0])) &&
+      findVaultReferenceOccurrences(part.text).length > 0
+    );
+  });
+  if (!mediatedPart) {
+    return {};
+  }
+  const partMask = scan.mask.slice(mediatedPart.start, mediatedPart.start + mediatedPart.text.length);
+  const unmediated = trimTrailingSeparator(command.slice(0, mediatedPart.start));
+  return {
+    unmediated: unmediated || undefined,
+    mediated: stripRedirections(mediatedPart.text, partMask),
+  };
+}
+
+function describeParseFailure(reason: string | undefined): string {
+  const readable = (reason ?? "unparseable shell shape").replace(/\n/gu, "\\n").replace(/\r/gu, "\\r");
+  return `this command's shell shape could not be parsed (${readable})`;
+}
+
+/**
+ * Build the refusal for a Vault reference the parser cannot mediate.
+ *
+ * Pure: it reads the command and the analysis already in hand, and returns the
+ * construct, the split and the sentence. The caller throws `message`. Both
+ * halves are rendered through `maskSecretShapes`, which keeps `vault:{id}`
+ * references readable -- they are handles, not values -- and masks anything
+ * else in the command that carries a secret shape.
+ */
+export function describeVaultShapeRefusal(input: {
+  command: string;
+  analysis: ExecCommandAnalysis | null;
+  segments: readonly ExecCommandSegment[];
+}): VaultShapeRefusal {
+  const scan = scanShellStructure(input.command);
+  const references = findVaultReferenceOccurrences(input.command).length;
+  if (scan.hasHeredoc && references > 0 && findVaultReferenceOccurrences(scan.outsideHeredocs).length === 0) {
+    return {
+      construct: "heredoc",
+      message:
+        "exec denied: the Vault reference is inside a heredoc body, which is never an easy-vault segment, so this command cannot be split. Write the file with workspace_edit_file, then run the command through easy-vault.",
+    };
+  }
+  const unmediatedSegment =
+    input.analysis?.ok === true
+      ? input.segments.find(
+          (segment) => !isEasyVaultExecutable(segment.argv[0]) && findVaultReferenceOccurrences(segment.raw).length > 0,
+        )
+      : undefined;
+  const { construct, cause } = scan.hasHeredoc
+    ? ({ construct: "heredoc", cause: "the Vault reference shares this command with a heredoc" } as const)
+    : scan.hasCommandSubstitution
+      ? ({
+          construct: "command-substitution",
+          cause: "the Vault reference shares this command with a command substitution",
+        } as const)
+      : scan.hasRedirect
+        ? ({ construct: "redirect", cause: "the Vault reference shares this command with a redirect" } as const)
+        : unmediatedSegment
+          ? ({
+              construct: "reference-outside-easy-vault",
+              cause: `the Vault reference in \`${maskSecretShapes(unmediatedSegment.raw)}\` sits outside an easy-vault segment`,
+            } as const)
+          : ({ construct: "parse-failure", cause: describeParseFailure(input.analysis?.reason) } as const);
+  const split = buildVaultShapeSplit(input.command, scan);
+  const label = construct === "heredoc" ? "the heredoc" : "the unmediated part";
+  if (split.mediated && split.unmediated) {
+    return {
+      construct,
+      ...split,
+      message: `exec denied: ${cause}. Run ${label} first: \`${maskSecretShapes(split.unmediated)}\`, then run the easy-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
+    };
+  }
+  if (split.mediated) {
+    return {
+      construct,
+      ...split,
+      message: `exec denied: ${cause}. Run the easy-vault segment on its own: \`${maskSecretShapes(split.mediated)}\`.`,
+    };
+  }
+  return {
+    construct,
+    message: `exec denied: ${cause}. Every Vault reference must sit inside its own easy-vault command, and that command can carry no heredoc, redirect or $(...).`,
+  };
+}
+
 export async function processGatewayAllowlist(
   params: ProcessGatewayAllowlistParams,
 ): Promise<ProcessGatewayAllowlistResult> {
@@ -160,7 +597,11 @@ export async function processGatewayAllowlist(
   const vaultReferenceCommand = isAnalyzableEasyVaultReferenceCommand(params, securitySegments);
   if (params.vaultReferenceUse === true && !vaultReferenceCommand) {
     throw new Error(
-      "exec denied: every Vault reference must be inside a parsed easy-vault command. Analysable chains and pipelines are supported, but references in sibling commands or unparseable shell shapes are not.",
+      describeVaultShapeRefusal({
+        command: params.command,
+        analysis: shellShapeAnalysis,
+        segments: securitySegments,
+      }).message,
     );
   }
   // All mediated forms fail closed before process spawn. Immutable refs and
