@@ -27,9 +27,13 @@ import {
 } from "../../vault/runtime.js";
 import { VaultAccessDeniedError, VaultItemInUseError } from "../../vault/service.js";
 import {
+  isVaultCapabilityId,
+  VAULT_CAPABILITIES,
+  VAULT_CAPABILITY_LABELS,
   VAULT_ITEM_KINDS,
   type VaultAccessMode,
   type VaultAction,
+  type VaultCapabilityId,
   type VaultItemKind,
   type VaultPrincipalType,
 } from "../../vault/types.js";
@@ -56,6 +60,21 @@ type OcVaultManageDependencies = {
   broker?: Pick<VaultBrokerControlClient, "revoke">;
   resolveProjectId?: VaultProjectIdResolver;
 };
+
+function parseCapabilityId(value: unknown): VaultCapabilityId | undefined {
+  const candidate = nonEmptyString(value);
+  return candidate && isVaultCapabilityId(candidate) ? candidate : undefined;
+}
+
+/**
+ * The operator-facing name of every capability, sent beside the rows.
+ *
+ * A capability grant has no item to take a title from, so the Vault UI would
+ * otherwise have to keep its own copy of these names and drift from this list.
+ */
+function capabilityCatalogue(): Array<{ id: VaultCapabilityId; label: string }> {
+  return VAULT_CAPABILITIES.map((id) => ({ id, label: VAULT_CAPABILITY_LABELS[id] }));
+}
 
 export function createOcVaultManageTool(context: VaultToolContext, dependencies: OcVaultManageDependencies = {}) {
   // The plugin registry probes factories with this reserved identity to index
@@ -105,6 +124,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           uniqueItems: true,
         },
         grantId: { type: "string" },
+        capabilityId: { type: "string", enum: [...VAULT_CAPABILITIES] },
         bindingId: { type: "string" },
         sessionId: { type: "string" },
         requestId: { type: "string" },
@@ -453,6 +473,82 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           await cancelOperatorRequestByDedupeKey({
             dedupeKey: `vault-access:${requestId}`,
             reason: `access_request_${decision}`,
+          }).catch(() => undefined);
+          return jsonResult({ ok: true, request });
+        }
+
+        if (action === "capability_grants") {
+          const capabilityId = parseCapabilityId(raw.capabilityId);
+          if (raw.capabilityId !== undefined && !capabilityId) {
+            return invalidRequest("capabilityId", `one of ${VAULT_CAPABILITIES.join(", ")}`);
+          }
+          const grants = await service.listCapabilityGrants(authorization, capabilityId);
+          return jsonResult({ ok: true, capabilities: capabilityCatalogue(), grants });
+        }
+
+        if (action === "capability_grant") {
+          const capabilityId = parseCapabilityId(raw.capabilityId);
+          const principalType = nonEmptyString(raw.principalType);
+          const principalId = nonEmptyString(raw.principalId);
+          const grantProjectId = nonEmptyString(raw.grantProjectId);
+          if (!capabilityId || !principalType || !VAULT_PRINCIPAL_TYPES.includes(principalType as VaultPrincipalType)) {
+            return invalidRequest(
+              "capabilityId or principalType",
+              `a capability from ${VAULT_CAPABILITIES.join(", ")} and a principal type`,
+            );
+          }
+          const grant = await service.grantCapability(authorization, {
+            capabilityId,
+            principalType: principalType as VaultPrincipalType,
+            principalId,
+            // "all" is the explicit every-project scope, exactly as it is for
+            // an item grant, and it stays operator-only for the same reason.
+            projectId: grantProjectId === "all" ? undefined : (grantProjectId ?? authorization.projectId),
+          });
+          return jsonResult({ ok: true, grant });
+        }
+
+        if (action === "capability_grant_revoke") {
+          const grantId = nonEmptyString(raw.grantId);
+          if (!grantId) {
+            return invalidRequest("grantId", "a grant id from capability_grants");
+          }
+          await service.revokeCapabilityGrant(authorization, grantId);
+          return jsonResult({ ok: true, revoked: grantId });
+        }
+
+        if (action === "capability_requests") {
+          const capabilityId = parseCapabilityId(raw.capabilityId);
+          const status = nonEmptyString(raw.status) as
+            | "pending"
+            | "approved"
+            | "denied"
+            | "cancelled"
+            | "expired"
+            | undefined;
+          const requests = await service.listCapabilityRequests(authorization, { capabilityId, status });
+          return jsonResult({ ok: true, capabilities: capabilityCatalogue(), requests });
+        }
+
+        if (action === "capability_request_decide") {
+          const requestId = nonEmptyString(raw.requestId);
+          const decision = raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
+          if (!requestId || !decision) {
+            return invalidRequest(
+              "requestId or decision",
+              'a request id from capability_requests and decision "approve" or "deny"',
+            );
+          }
+          const request = await service.decideCapabilityRequest(authorization, {
+            requestId,
+            decision,
+            reason: nonEmptyString(raw.reason),
+          });
+          // Settled, so the bell must stop asking, for the reason the item
+          // decision gives above.
+          await cancelOperatorRequestByDedupeKey({
+            dedupeKey: `vault-capability:${requestId}`,
+            reason: `capability_request_${decision}`,
           }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }

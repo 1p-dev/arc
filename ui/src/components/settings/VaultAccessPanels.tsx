@@ -23,6 +23,9 @@ import {
   type VaultAccessEvent,
   type VaultAccessRequest,
   type VaultActorRef,
+  type VaultCapability,
+  type VaultCapabilityGrant,
+  type VaultCapabilityRequest,
   type VaultRef,
 } from "@/gateway/vaultApi";
 import { cn } from "@/lib/utils";
@@ -597,6 +600,196 @@ export function AccessRequestsPanel({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+
+/**
+ * Gateway capabilities: what an agent may do rather than what it may read.
+ *
+ * A capability has no Vault item, so there is no item page to hang it off and
+ * no item title to name it by; the gateway sends the operator-facing name
+ * beside the rows, and this panel is the only place a capability grant is
+ * granted, seen or revoked.
+ */
+export function CapabilityAccessPanel() {
+  const gateway = useGateway();
+  const queryClient = useQueryClient();
+  const { projects, loading: projectsLoading, selectedProjectId } = useProject();
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const api = useMemo(
+    () => createVaultApi(gateway, { projectId: selectedProjectId }),
+    [gateway, selectedProjectId],
+  );
+  const directory = useMemo<VaultPrincipalDirectory>(
+    () => ({
+      agents: agentsData?.agents ?? [],
+      projects,
+      agentsReady: agentsData !== null && !agentsLoading,
+      projectsReady: !projectsLoading,
+    }),
+    [agentsData, agentsLoading, projects, projectsLoading],
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const requestsQuery = useQuery({
+    queryKey: ["vault", "capability-requests", selectedProjectId],
+    queryFn: () => api.capabilityRequests("pending"),
+    staleTime: 3_000,
+    refetchInterval: 15_000,
+  });
+  const grantsQuery = useQuery({
+    queryKey: ["vault", "capability-grants", selectedProjectId],
+    queryFn: () => api.capabilityGrants(),
+    staleTime: 3_000,
+  });
+
+  const catalogue = useMemo(() => {
+    const entries = new Map<string, string>();
+    for (const capability of [
+      ...(requestsQuery.data?.capabilities ?? []),
+      ...(grantsQuery.data?.capabilities ?? []),
+    ] as VaultCapability[]) {
+      entries.set(capability.id, capability.label);
+    }
+    return entries;
+  }, [grantsQuery.data, requestsQuery.data]);
+  const capabilityLabel = useCallback(
+    (capabilityId: string) => catalogue.get(capabilityId) ?? capabilityId,
+    [catalogue],
+  );
+
+  const refresh = useCallback(
+    async () =>
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["vault", "capability-requests"] }),
+        queryClient.invalidateQueries({ queryKey: ["vault", "capability-grants"] }),
+      ]),
+    [queryClient],
+  );
+
+  const decide = useCallback(
+    async (request: VaultCapabilityRequest, decision: "approve" | "deny") => {
+      setBusyId(`${request.id}:${decision}`);
+      try {
+        await api.decideCapabilityRequest(request.id, decision);
+        await refresh();
+        toast.success(
+          decision === "approve"
+            ? `${capabilityLabel(request.capabilityId)} granted`
+            : "Request denied",
+        );
+      } catch (error) {
+        toast.error(`Couldn't ${decision} the request: ${errorMessage(error)}`);
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [api, capabilityLabel, refresh],
+  );
+
+  const revoke = useCallback(
+    async (grant: VaultCapabilityGrant) => {
+      setBusyId(`revoke:${grant.id}`);
+      try {
+        await api.revokeCapabilityGrant(grant.id);
+        await refresh();
+        toast.success(`${capabilityLabel(grant.capabilityId)} revoked`);
+      } catch (error) {
+        toast.error(`Couldn't revoke the grant: ${errorMessage(error)}`);
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [api, capabilityLabel, refresh],
+  );
+
+  const requests = requestsQuery.data?.requests ?? [];
+  const grants = grantsQuery.data?.grants ?? [];
+
+  return (
+    <section className="space-y-3" data-assist-surface="Vault > Capabilities">
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Capabilities</h3>
+        <p className="text-xs text-muted-foreground">
+          What an agent may do on this machine, rather than what it may read. Nobody holds one by default.
+        </p>
+      </div>
+
+      {requests.length === 0 && grants.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {requestsQuery.isPending || grantsQuery.isPending ? "Loading…" : "No capability requests or grants."}
+        </p>
+      ) : null}
+
+      {requests.map((request) => {
+        const principal = resolveVaultPrincipal(request.target, directory);
+        return (
+          <div
+            key={request.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3"
+          >
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium">{capabilityLabel(request.capabilityId)}</p>
+              <p className="text-xs text-muted-foreground">
+                {principal.displayName} · {principal.scopeLabel} · {principal.exactId}
+              </p>
+              {request.reason ? <p className="text-xs text-muted-foreground">{request.reason}</p> : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busyId !== null}
+                onClick={() => void decide(request, "deny")}
+              >
+                {busyId === `${request.id}:deny` ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                Deny
+              </Button>
+              <Button size="sm" disabled={busyId !== null} onClick={() => void decide(request, "approve")}>
+                {busyId === `${request.id}:approve` ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                Approve
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+
+      {grants.map((grant) => {
+        const principal = resolveVaultPrincipal(
+          {
+            principalType: grant.principalType,
+            principalId: grant.principalId,
+            projectId: grant.projectId,
+          },
+          directory,
+        );
+        return (
+          <div
+            key={grant.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3"
+          >
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium">
+                {capabilityLabel(grant.capabilityId)}{" "}
+                {grant.effect === "deny" ? <Badge variant="destructive">Blocked</Badge> : null}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {principal.displayName} · {principal.scopeLabel} · {principal.exactId}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void revoke(grant)}>
+              {busyId === `revoke:${grant.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Revoke
+            </Button>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

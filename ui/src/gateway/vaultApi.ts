@@ -107,6 +107,44 @@ export interface VaultGrant {
 
 export type VaultAccessRequestStatus = "pending" | "approved" | "denied" | "cancelled" | "expired";
 
+/**
+ * A gateway capability an agent can hold a grant for. It has no item, so its
+ * operator-facing name comes from the gateway beside the rows (`capabilities`)
+ * rather than from an item title.
+ */
+export interface VaultCapability {
+  id: string;
+  label: string;
+}
+
+export interface VaultCapabilityGrant {
+  id: string;
+  capabilityId: string;
+  principalType: VaultPrincipalType;
+  principalId?: string;
+  projectId?: string;
+  effect: "allow" | "deny";
+  createdBy: VaultActorRef;
+  createdAt: number;
+  expiresAt?: number;
+}
+
+export interface VaultCapabilityRequest {
+  id: string;
+  capabilityId: string;
+  requester: VaultActorRef;
+  target: VaultActorRef;
+  effect: "allow" | "deny";
+  reason?: string;
+  status: VaultAccessRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  decidedAt?: number;
+  decidedBy?: VaultActorRef;
+  decisionReason?: string;
+  grantId?: string;
+}
+
 export interface VaultAccessRequest {
   id: string;
   itemId: string;
@@ -499,6 +537,27 @@ export function createVaultApi(gateway: GatewayClient, options: { projectId?: st
       (
         await manage<{ ok: true; request: VaultAccessRequest }>({
           action: "access_request_decide",
+          requestId,
+          decision,
+          ...(reason ? { reason } : {}),
+        })
+      ).request,
+    capabilityGrants: async (capabilityId?: string) =>
+      await manage<{ ok: true; capabilities: VaultCapability[]; grants: VaultCapabilityGrant[] }>({
+        action: "capability_grants",
+        ...(capabilityId ? { capabilityId } : {}),
+      }),
+    revokeCapabilityGrant: async (grantId: string) =>
+      manage<{ ok: true; revoked: string }>({ action: "capability_grant_revoke", grantId }),
+    capabilityRequests: async (status?: VaultAccessRequestStatus) =>
+      await manage<{ ok: true; capabilities: VaultCapability[]; requests: VaultCapabilityRequest[] }>({
+        action: "capability_requests",
+        ...(status ? { status } : {}),
+      }),
+    decideCapabilityRequest: async (requestId: string, decision: "approve" | "deny", reason?: string) =>
+      (
+        await manage<{ ok: true; request: VaultCapabilityRequest }>({
+          action: "capability_request_decide",
           requestId,
           decision,
           ...(reason ? { reason } : {}),

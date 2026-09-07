@@ -55,6 +55,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AccessRequestsPanel,
+  CapabilityAccessPanel,
   GrantHistoryPanel,
   PendingBadge,
   useAccessRequests,
@@ -121,7 +122,9 @@ const VAULT_ASSIST_DEFS = [
     summary:
       "Requests holds secure-item sharing changes waiting for an operator, including cross-project shares, blocks " +
       "and changes to operator-controlled items. Review the exact item, authenticated requester, recipient, scope " +
-      "and rights before approval. Unknown or inconsistent identities cannot be approved.",
+      "and rights before approval. Unknown or inconsistent identities cannot be approved. Capabilities below the " +
+      "sharing rows are what an agent may do rather than what it may read, such as Process inspection; nobody " +
+      "holds one by default and each is granted, seen and revoked per agent and project here.",
     skills: ["ui-vault"],
     prompts: [
       {
@@ -1025,6 +1028,7 @@ export function VaultSection({
             showItemLink
             highlightId={highlightRequestId}
           />
+          <CapabilityAccessPanel />
         </TabsContent>
 
         <TabsContent value="activity" className="space-y-5">
