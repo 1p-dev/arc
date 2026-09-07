@@ -74,8 +74,6 @@ describe("resolveExecElevation -- the flip", () => {
     // BEHAVIOUR: this refusal text changes.
     const refusal = decide({ defaults: undefined, requested: true }).refusal ?? "";
 
-    expect(refusal).toContain("a scheduled run");
-    expect(refusal).toContain("a spawned subagent");
     expect(refusal).toContain("an agent-RPC / CLI / HTTP turn");
     expect(refusal).toContain("a voice call");
     expect(refusal).toContain("the session-memory hook's slug generation");
@@ -84,6 +82,21 @@ describe("resolveExecElevation -- the flip", () => {
     // never reach exec. Naming a path the operator cannot have taken is a wrong
     // lead, not a longer list.
     expect(refusal).not.toContain("llm-task");
+  });
+
+  it("no longer says a scheduled run or a subagent cannot resolve elevation, and says what to look at instead", () => {
+    // Both DO resolve it now (operator ruling, 2026-09-07): a scheduled run from
+    // the job owner's channel identity, a subagent from its parent run. Leaving
+    // them on the "never resolves" list would send an operator whose cron job is
+    // unresolved looking for a defect instead of at the three things that
+    // actually produce it. BEHAVIOUR: this refusal text changes.
+    const refusal = decide({ defaults: undefined, requested: true }).refusal ?? "";
+
+    expect(refusal).not.toContain("does not resolve elevation -- a scheduled run");
+    expect(refusal).toContain("A scheduled run and a spawned subagent do resolve elevation");
+    expect(refusal).toContain('elevated: "off"');
+    expect(refusal).toContain("the owner could not be identified");
+    expect(refusal).toContain("the parent run carried none");
   });
 
   it("still blames the config when the config is what refused", () => {

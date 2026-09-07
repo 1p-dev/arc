@@ -16,14 +16,23 @@
  * a per-run snapshot, and that field is OPTIONAL. The auto-reply path resolves
  * it (`get-reply-run.ts` builds `bashElevated` from `resolveElevatedPermissions`,
  * which is a pure function of the config, the agent and the sender), and the
- * runners downstream of it carry what it built. Every other caller of
- * `runEmbeddedPiAgent` passes no `bashElevated` at all, and the run-path
- * consumer census of 2026-09-06 named them: `commands/agent.ts` -- the live
- * agent-run handler for the `agent` RPC, the CLI, HTTP ingress and the plugin
- * SDK -- `cron/isolated-agent/run.ts`, `hooks/llm-slug-generator.ts`, and the
+ * runners downstream of it carry what it built. The run-path consumer census of
+ * 2026-09-06 named the callers of `runEmbeddedPiAgent` that passed no
+ * `bashElevated` at all: `commands/agent.ts` -- the live agent-run handler for
+ * the `agent` RPC, the CLI, HTTP ingress and the plugin SDK --
+ * `cron/isolated-agent/run.ts`, `hooks/llm-slug-generator.ts`, and the
  * `voice-call` extension's `response-generator.ts`. A run started that way
  * reaches exec with the field undefined, which `!elevatedDefaults?.enabled`
  * cannot tell apart from "an operator turned tools.elevated.enabled off".
+ *
+ * Two of those now resolve it, on the operator's ruling of 2026-09-07 and
+ * bounded by identity rather than by entry point: a scheduled run resolves the
+ * same pure function against the job OWNER's channel identity
+ * (`cron/isolated-agent/elevation.ts`), and a spawned subagent inherits its
+ * parent run's decision verbatim (`exec-elevation-inheritance.ts`). Neither
+ * grants anything the owner's `tools.elevated.allowFrom` entry does not already
+ * grant them in chat, and both still answer "unresolved" when there is no owner
+ * to ask about. The rest of the list is unchanged.
  *
  * `extensions/llm-task` is the one caller on that list that cannot produce this
  * refusal: it passes `disableTools: true`, so its run has no tools at all and
@@ -134,7 +143,8 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
       head,
       "Failing gates: unresolved (this run carried no elevation decision)",
       contextLine(inputs),
-      "This turn reached exec through a path that does not resolve elevation -- a scheduled run, a spawned subagent, an agent-RPC / CLI / HTTP turn, a voice call, or the session-memory hook's slug generation. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
+      "This turn reached exec through a path that does not resolve elevation -- an agent-RPC / CLI / HTTP turn, a voice call, or the session-memory hook's slug generation. Elevation is refused for those runs regardless of configuration, so tools.elevated.* is not the thing to change; the same command on the same agent from an ordinary chat turn is answered by the config.",
+      "A scheduled run and a spawned subagent do resolve elevation -- the first from the job owner's channel identity, the second from its parent run -- so an unresolved one of those means the job set elevated: \"off\", the owner could not be identified from the job's sessionKey, or the parent run carried none.",
     ]
       .filter(Boolean)
       .join("\n");
