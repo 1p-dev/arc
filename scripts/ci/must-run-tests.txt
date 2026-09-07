@@ -19,11 +19,9 @@
 # first path segment removed (`runtime/src/x.test.ts` also matches `src/x.test.ts`).
 #
 # ADDING A LINE IS A COMMITMENT: every environment that runs the owning lane
-# must be able to run the file, or the lane is red until it can. For the two
-# below, scripts/ci/install-runtime-principal.sh is what makes a runner able.
+# must be able to run the file, or the lane is red until it can.
 
-# runtime-unit. The #327 argv boundary, against the real OS identity split.
-runtime/src/infra/exec-runtime.identity-argv.test.ts
-
-# runtime-agents. The same boundary, from the exec tool's side.
+# runtime-agents. Gateway secrets never reach a plain agent command. Runs on
+# every box since the single-user model (2026-09-07): the command is spawned
+# by the runtime as itself, so there is no OS identity split to install first.
 runtime/src/agents/bash-tools.exec.runtime-env.test.ts

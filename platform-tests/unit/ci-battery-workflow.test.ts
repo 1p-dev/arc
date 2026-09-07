@@ -649,10 +649,10 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
   });
 
   it("installs the OS identity boundary for exactly the lanes that need it", () => {
-    // Two suites call prepareIdentitySeparationForTests and skip themselves
-    // without the boundary: exec-runtime.identity-argv (runtime-unit) and
-    // bash-tools.exec.runtime-env (runtime-agents). A skip reads as green,
-    // which is how #327's argv boundary went unexercised in every battery run.
+    // The identity step installs the runtime-principal helper. Since the
+    // single-user model (2026-09-07) no runtime suite needs it to run, and the
+    // step is sweep material; the plan still declares it for the two lanes that
+    // used to gate on it, so this pins the plan until the sweep removes it.
     const withIdentity = declaredLanes().filter((lane) => plan(lane).identity === "1");
     expect(withIdentity.sort()).toEqual(["runtime-agents", "runtime-unit"]);
   });

@@ -82,19 +82,18 @@ describe("easy-vault packaging contract", () => {
     expect(nativeApp).toContain('flags.Uint("gateway-uid"');
   });
 
+  // The helper, its sudoers stanza and the local sshd stay in the image until
+  // the sweep release removes the per-agent users and homes they provisioned
+  // (single-user model, 2026-09-07); the runtime no longer calls `ensure`.
   it("installs the runtime principal helper and supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
     const start = read("ops/deploy/start.sh");
     const helper = read("runtime/scripts/runtime-principal.sh");
-    const provision = read("runtime/src/runtime-principals/provision.ts");
     const registryValidator = helper.slice(
       helper.indexOf("validate_registry()"),
       helper.indexOf("allocate_uid()"),
     );
 
-    expect(provision).toContain(
-      'DEFAULT_RUNTIME_PRINCIPAL_CLI_PATH = "/usr/local/bin/runtime-principal"',
-    );
     expect(dockerfile).toContain(
       "COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
     );
@@ -244,17 +243,14 @@ describe("easy-vault packaging contract", () => {
   it("writes one runtime-principal sudoers stanza that both sudo and sudo-rs parse (#622)", () => {
     const installer = read("scripts/install-easy-vault.sh");
     const dockerfile = read("Dockerfile");
-    const provision = read("runtime/src/runtime-principals/provision.ts");
 
     // sudo-rs (Ubuntu 26.04+) rejects closefrom_override and one invalid file invalidates
-    // the whole sudoers set. The setting only permitted `sudo -C`, which the runtime
-    // never passes, so the stanza carries no Defaults line at all.
+    // the whole sudoers set. The setting only permitted `sudo -C`, which nothing
+    // passes, so the stanza carries no Defaults line at all.
     // On any line that is not a comment: the explanation may name the setting, the stanza may not.
     const setting = /^\s*[^#\s][^\n]*closefrom_override/mu;
     expect(installer).not.toMatch(setting);
     expect(dockerfile).not.toMatch(setting);
-    expect(provision).toContain('["-n", cliPath, ...args]');
-    expect(provision).not.toMatch(/"-C"/u);
 
     const stanza =
       /printf '([^']*)' "\$GATEWAY_USER" \\\n\s+>"\$\{TMP_DIR\}\/runtime-principal\.sudoers"/u.exec(
