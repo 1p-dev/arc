@@ -1730,7 +1730,13 @@ describe("the Easy Rider standing line", () => {
     { nodeId: "n-3", displayName: "runner-host", caps: [] },
   ];
 
-  const MAC_LINE = "[Easy Rider on Frank's MacBook: Observe]";
+  // The labels the connection page shows since the four-choice picker of
+  // 2026-09-07: `rider.mode:observe` reads as "Observe only". Both fixtures
+  // render the bare label -- the MacBook because it ticks no tool, the PC
+  // because Full access has no options to tick -- so what these three pin is
+  // the line's PLACEMENT on each return path. The tick vocabulary underneath a
+  // mode is pinned where it is built, in runtime/src/infra/rider-node-prompt.test.ts.
+  const MAC_LINE = "[Easy Rider on Frank's MacBook: Observe only]";
   const PC_LINE = "[Easy Rider on Frank's PC: Full access, PowerShell 7]";
 
   afterEach(() => {

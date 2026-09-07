@@ -55,6 +55,11 @@ function payloadOf(result: { details?: unknown }): Record<string, unknown> {
 
 describe("nodes devices", () => {
   it("lists a connected companion with its current mode", () => {
+    // The mode is the LABEL the connection page shows, not the wire spelling:
+    // `rider.mode:control` reads as "Change things" since the four-choice
+    // picker of 2026-09-07 (rider-mode.ts MODE_LABELS). Written out rather
+    // than read back from `riderModeLabel`, because a pin that imports the
+    // table it is pinning cannot notice the table moving.
     const { devices } = buildRiderDeviceList({
       paired: { paired: [pairedRow()] },
       nodes: [liveNode()],
@@ -67,7 +72,7 @@ describe("nodes devices", () => {
         platform: "win32",
         kind: "easy-rider",
         connected: true,
-        mode: "Control",
+        mode: "Change things",
         connectedSince: new Date(1_757_200_000_000).toISOString(),
         lastSeen: undefined,
       },
@@ -329,6 +334,6 @@ describe("the devices action end to end", () => {
 
     const result = await runNodesDeviceAction("devices", { gatewayOpts: GATEWAY_OPTS, params: {} });
 
-    expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "rider-1", mode: "Control" })]);
+    expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "rider-1", mode: "Change things" })]);
   });
 });
