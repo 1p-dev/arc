@@ -16,12 +16,29 @@ import (
 )
 
 func TestDataSocketResolvesOnlyAnAuthorisedCommandReference(t *testing.T) {
+	resolveCommandReferenceThroughDataSocket(t, 22001)
+}
+
+// The single-user model (2026-09-07): the gateway registers sessions for its
+// own uid, which is also the control uid. The data socket must serve such a
+// session to a peer carrying that uid end to end, exactly as it serves a
+// session registered for a dedicated runtime uid; nothing in the control
+// allowlist or the runtime check excludes the gateway's own identity.
+func TestDataSocketServesASessionRegisteredForTheGatewaysOwnUID(t *testing.T) {
+	resolveCommandReferenceThroughDataSocket(t, 1000)
+}
+
+// Registers a command-resolve session for runtimeUID, connects a data-socket
+// peer with that uid, and drives one authorised resolve through the control
+// connection to the gateway.
+func resolveCommandReferenceThroughDataSocket(t *testing.T, runtimeUID uint32) {
+	t.Helper()
 	now := time.Now().UTC()
 	server, err := New(Config{
 		ControlSocket: "control.sock", DataSocket: "data.sock",
 		ControlUIDs: map[uint32]struct{}{1000: {}},
 		PeerSource: func(net.Conn) (peer.Identity, error) {
-			return peer.Identity{UID: 22001, Verified: true}, nil
+			return peer.Identity{UID: runtimeUID, Verified: true}, nil
 		},
 		Now: time.Now,
 	})
@@ -31,7 +48,7 @@ func TestDataSocketResolvesOnlyAnAuthorisedCommandReference(t *testing.T) {
 	capabilityBytes := []byte("opaque-command-resolve-capability")
 	capability := opaque.New(capabilityBytes)
 	defer capability.Destroy()
-	registration := commandResolveRegistration(now)
+	registration := commandResolveRegistration(now, runtimeUID)
 	if err := server.sessions.RegisterBroker(registration, capability); err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -133,14 +150,14 @@ func TestDataSocketResolvesOnlyAnAuthorisedCommandReference(t *testing.T) {
 	<-dataDone
 }
 
-func commandResolveRegistration(now time.Time) contract.BrokerSessionRegistration {
+func commandResolveRegistration(now time.Time, runtimeUID uint32) contract.BrokerSessionRegistration {
 	created := now.UnixMilli()
 	return contract.BrokerSessionRegistration{
-		RuntimeUID: 22001,
+		RuntimeUID: runtimeUID,
 		Session: contract.UseSession{
 			ID: "session-command-resolve", BindingID: "binding-command-resolve", ItemID: "item-command-resolve",
 			ItemVersion: 1, PolicyEpoch: 1, BindingRevision: 1,
-			PrincipalID: "agent-command-resolve", RuntimeIdentity: "uid:22001",
+			PrincipalID: "agent-command-resolve", RuntimeIdentity: fmt.Sprintf("uid:%d", runtimeUID),
 			Consumer: "exec", Purpose: "run agent-authored commands with vault references",
 			CreatedAt: created, LastUsedAt: created, IdleExpiresAt: created + 60_000, ExpiresAt: created + 120_000,
 		},
