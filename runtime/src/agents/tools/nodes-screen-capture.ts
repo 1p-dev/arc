@@ -1,6 +1,11 @@
 /**
- * The Easy Rider Observe verbs as the `nodes` tool sees them: `screen.capture`,
- * `screen.displays` and `windows.list`.
+ * Three of the Easy Rider seeing verbs as the `nodes` tool sees them:
+ * `screen.capture`, `screen.displays` and `windows.list`.
+ *
+ * The other two, `ui.snapshot` and `ui.verify`, read the screen through the
+ * accessibility tree and live in `nodes-control.ts` beside the input verbs they
+ * feed. They are the same tool -- See the screen -- and the same mode admits
+ * all five; only the parsing is different.
  *
  * The wire shapes belong to the companion, and which access mode admits each
  * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
@@ -24,36 +29,40 @@ import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { writeBase64ToFile } from "../../cli/nodes-camera.js";
 import { asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS, RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
-import { riderToolLabel } from "../../infra/rider-mode.js";
+import { RIDER_VERBS, RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
+import { riderModeLabel, riderModeNeededFor, riderToolLabel } from "../../infra/rider-mode.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 
 /**
- * The three verbs come from the contract, not from a second spelling of them
- * here. `observeVerb` accepts only a name the contract's Observe list carries,
+ * The verbs come from the contract, not from a second spelling of them here.
+ * `screenVerb` accepts only a name the contract's See the screen list carries,
  * so a verb renamed or dropped there is a compile error in this file rather
  * than a `node command not allowed` on somebody's computer -- the failure this
  * whole contract exists to stop.
  */
-type ObserveVerb = (typeof RIDER_VERBS_BY_MODE.observe)[number];
-const observeVerb = <T extends ObserveVerb>(verb: T): T => verb;
+type ScreenVerb = (typeof RIDER_VERBS_BY_TOOL.screen)[number];
+const screenVerb = <T extends ScreenVerb>(verb: T): T => verb;
 
-export const SCREEN_CAPTURE_COMMAND = observeVerb("screen.capture");
-export const SCREEN_DISPLAYS_COMMAND = observeVerb("screen.displays");
-export const WINDOWS_LIST_COMMAND = observeVerb("windows.list");
+export const SCREEN_CAPTURE_COMMAND = screenVerb("screen.capture");
+export const SCREEN_DISPLAYS_COMMAND = screenVerb("screen.displays");
+export const WINDOWS_LIST_COMMAND = screenVerb("windows.list");
 
 /**
  * `screen.record` predates the Rider contract and phones serve it too, so it is
- * not one of `RIDER_VERBS_BY_MODE`. On a companion it sits at Control.
+ * not one of `RIDER_VERBS_BY_TOOL`. On a companion it takes a recording of
+ * somebody's screen over time rather than one frame of it, so it sits at Change
+ * things rather than with the seeing verbs.
  */
 export const SCREEN_RECORD_COMMAND = "screen.record";
 
-/** The lowest access mode that admits each verb, in the tray's own words. */
+/**
+ * The lowest access mode that admits each verb, in the connection page's own
+ * words. Derived from the contract, so the day a verb moves between the seeing
+ * set and the acting set the refusal moves with it.
+ */
 export const RIDER_MODE_NEEDED: Record<string, string> = {
-  [SCREEN_CAPTURE_COMMAND]: "Observe",
-  [SCREEN_DISPLAYS_COMMAND]: "Observe",
-  [WINDOWS_LIST_COMMAND]: "Observe",
-  [SCREEN_RECORD_COMMAND]: "Control",
+  ...riderModeNeededFor([SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND]),
+  [SCREEN_RECORD_COMMAND]: riderModeLabel("control"),
 };
 
 /** What a verb is called when telling somebody their computer does not do it. */
@@ -254,7 +263,7 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
 /**
  * A refusal the model must be able to act on rather than retry.
  *
- * The companion answers a failed Observe verb with a `RIDER_*` code, and each
+ * The companion answers a failed seeing verb with a `RIDER_*` code, and each
  * one has a different next move: a mode the owner has to raise, a tool they
  * have not ticked, a target that has gone, a driver permission only the owner
  * can grant, or a capture that genuinely failed and is worth one more attempt.
@@ -262,9 +271,9 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
  * something that will never work.
  *
  * `RIDER_TOOL_NOT_GRANTED` lives here rather than in one family's own reading
- * because every family can meet it: in Advanced access the person ticks the
- * tools one at a time, so a screenshot, a click and a file read are each
- * refused by an unticked box, and all three need the same sentence.
+ * because every family can meet it: the person ticks the tools one at a time
+ * under whichever mode they chose, so a screenshot, a click and a file read are
+ * each refused by an unticked box, and all three need the same sentence.
  */
 export function riderScreenFailureText(params: {
   code?: string;
@@ -282,7 +291,9 @@ export function riderScreenFailureText(params: {
   const detail = said ? ` (${said})` : "";
   switch (code) {
     case "RIDER_MODE_REFUSED":
-      return `the user's Easy Rider is in ${params.mode ?? "a lower mode"}; this needs ${params.needs ?? "Observe"} or higher; ask the user to raise it, do not retry`;
+      return `the user's Easy Rider is in ${params.mode ?? "a lower mode"}; this needs ${
+        params.needs ?? riderModeLabel("observe")
+      } or higher; ask the user to raise it, do not retry`;
     case "RIDER_TOOL_NOT_GRANTED": {
       // The mode is already the right one: the box beside this tool is not
       // ticked. Sending the owner to the mode picker instead is a loop.
@@ -416,7 +427,7 @@ function computerName(node: NodeListNode): string {
 }
 
 /**
- * Which computer an Observe verb goes to when the caller named none.
+ * Which computer a seeing verb goes to when the caller named none.
  *
  * One attached computer is the ordinary case and naming it every time is noise.
  * Two is the case that must never be guessed: a screenshot of the wrong
@@ -430,7 +441,7 @@ function computerName(node: NodeListNode): string {
  * changing anything, so saying the first sentence to them is a remedy that
  * cannot work. `undeclared` is the caller's reading of that second case --
  * `nodes-tool.ts` passes the same one every named-node refusal uses, labels,
- * wire verb and way round included -- because the Control and Files words live
+ * wire verb and way round included -- because the acting and Files words live
  * in modules that import this one.
  */
 export function pickRiderComputer(

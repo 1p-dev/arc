@@ -5,9 +5,9 @@
  * The wire shapes belong to the companion and which access mode admits each
  * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
  * comes back, the params that go out, and the words a refusal reaches the model
- * in -- the same split `nodes-screen-capture.ts` holds for Observe and
- * `nodes-control.ts` for Control, and it borrows the first one's wording for
- * the codes all three share.
+ * in -- the same split `nodes-screen-capture.ts` holds for the seeing verbs and
+ * `nodes-control.ts` for the element ones, and it borrows the first one's
+ * wording for the codes all three share.
  *
  * The boundary is on the computer, not here. The companion resolves every path
  * to its real location before checking it against the granted roots, so
@@ -28,17 +28,18 @@ import fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { RIDER_FILE_ACCESS, RIDER_VERBS_BY_MODE, type RiderFileAccess } from "../../infra/rider-contract.js";
+import { RIDER_FILE_ACCESS, RIDER_VERBS_BY_TOOL, type RiderFileAccess } from "../../infra/rider-contract.js";
+import { riderModeNeededFor } from "../../infra/rider-mode.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
 import { riderRefusalDetails, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
 
 /**
  * The four verbs come from the contract, not from a second spelling of them
- * here. `filesVerb` accepts only a name the contract's Advanced access list
- * carries, so a verb renamed or dropped there is a compile error in this file
- * rather than a `node command not allowed` on somebody's computer.
+ * here. `filesVerb` accepts only a name the contract's Files list carries, so a
+ * verb renamed or dropped there is a compile error in this file rather than a
+ * `node command not allowed` on somebody's computer.
  */
-type FilesVerb = (typeof RIDER_VERBS_BY_MODE.advanced)[number];
+type FilesVerb = (typeof RIDER_VERBS_BY_TOOL.files)[number];
 const filesVerb = <T extends FilesVerb>(verb: T): T => verb;
 
 export const FS_LIST_COMMAND = filesVerb("fs.list");
@@ -46,13 +47,20 @@ export const FS_STAT_COMMAND = filesVerb("fs.stat");
 export const FS_READ_COMMAND = filesVerb("fs.read");
 export const FS_WRITE_COMMAND = filesVerb("fs.write");
 
-/** The lowest access mode that admits each verb, in the connection page's words. */
-export const RIDER_FILES_MODE_NEEDED: Record<string, string> = {
-  [FS_LIST_COMMAND]: "Advanced access",
-  [FS_STAT_COMMAND]: "Advanced access",
-  [FS_READ_COMMAND]: "Advanced access",
-  [FS_WRITE_COMMAND]: "Advanced access",
-};
+/**
+ * The lowest access mode that admits each verb, in the connection page's words.
+ *
+ * Three of them read, so Observe only admits them with the grants applied
+ * read-only; `fs.write` needs Change things, because no read-write choice is
+ * even offered under Observe only. Derived from the contract, so the two cannot
+ * drift apart.
+ */
+export const RIDER_FILES_MODE_NEEDED: Record<string, string> = riderModeNeededFor([
+  FS_LIST_COMMAND,
+  FS_STAT_COMMAND,
+  FS_READ_COMMAND,
+  FS_WRITE_COMMAND,
+]);
 
 /**
  * What a verb is called when telling somebody their computer does not do it.
@@ -398,7 +406,7 @@ export async function writeFsReadPayloadToFile(filePath: string, read: RiderFsRe
  * not be read" is how an agent ends up asking somebody to raise their access
  * mode over a typo in a path.
  *
- * The codes every part of Rider shares fall through to the Observe wording:
+ * The codes every part of Rider shares fall through to the seeing wording:
  * `RIDER_MODE_REFUSED` when the mode itself is too low, and
  * `RIDER_TOOL_NOT_GRANTED` when the mode is right and the Files box is not
  * ticked. Those two are not interchangeable and the companion sends whichever

@@ -1,12 +1,19 @@
 /**
- * The Easy Rider Control verbs as the `nodes` tool sees them: `ui.snapshot`
- * and the five input verbs it feeds.
+ * The Easy Rider element verbs as the `nodes` tool sees them: `ui.snapshot`,
+ * `ui.verify` and the five input verbs they feed.
+ *
+ * They are two tools, not one. `ui.snapshot` and `ui.verify` read the screen
+ * through the accessibility tree and change nothing, so they belong to See the
+ * screen and Observe only admits them (ruling 2026-09-07); the five input verbs
+ * are Act on the screen and need Change things. They share a module because
+ * they share the element table, not because they share a gate.
  *
  * The wire shapes belong to the companion, and which access mode admits each
  * verb belongs to `infra/rider-contract.ts`. This module is the reading of what
  * comes back, the params that go out, and the words a refusal reaches the model
- * in -- the same split `nodes-screen-capture.ts` holds for Observe, and it
- * borrows that module's refusal wording for the codes both halves share.
+ * in -- the same split `nodes-screen-capture.ts` holds for the other three
+ * seeing verbs, and it borrows that module's refusal wording for the codes both
+ * halves share.
  *
  * Parsing is tolerant in one direction only: a missing field becomes an absence
  * the result text can state honestly, never a substituted default. A snapshot
@@ -24,42 +31,51 @@
  */
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
-import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
+import { riderModeNeededFor } from "../../infra/rider-mode.js";
 import { asId, riderRefusalTool, riderScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
 
 /**
  * The verbs come from the contract, not from a second spelling of them here.
- * `controlVerb` accepts only a name the contract's Control list carries, so a
- * verb renamed or dropped there is a compile error in this file rather than a
- * `node command not allowed` on somebody's computer.
+ * `screenVerb` and `actVerb` accept only a name the contract's See the screen
+ * and Act on the screen lists carry, so a verb renamed, dropped or moved
+ * between the two is a compile error in this file rather than a `node command
+ * not allowed` on somebody's computer.
  */
-type ControlVerb = (typeof RIDER_VERBS_BY_MODE.control)[number];
-const controlVerb = <T extends ControlVerb>(verb: T): T => verb;
+type ScreenVerb = (typeof RIDER_VERBS_BY_TOOL.screen)[number];
+type ActVerb = (typeof RIDER_VERBS_BY_TOOL.act)[number];
+const screenVerb = <T extends ScreenVerb>(verb: T): T => verb;
+const actVerb = <T extends ActVerb>(verb: T): T => verb;
 
-export const UI_SNAPSHOT_COMMAND = controlVerb("ui.snapshot");
-export const UI_VERIFY_COMMAND = controlVerb("ui.verify");
-export const INPUT_CLICK_COMMAND = controlVerb("input.click");
-export const INPUT_TYPE_COMMAND = controlVerb("input.type");
-export const INPUT_KEY_COMMAND = controlVerb("input.key");
-export const INPUT_SCROLL_COMMAND = controlVerb("input.scroll");
-export const INPUT_DRAG_COMMAND = controlVerb("input.drag");
+export const UI_SNAPSHOT_COMMAND = screenVerb("ui.snapshot");
+export const UI_VERIFY_COMMAND = screenVerb("ui.verify");
+export const INPUT_CLICK_COMMAND = actVerb("input.click");
+export const INPUT_TYPE_COMMAND = actVerb("input.type");
+export const INPUT_KEY_COMMAND = actVerb("input.key");
+export const INPUT_SCROLL_COMMAND = actVerb("input.scroll");
+export const INPUT_DRAG_COMMAND = actVerb("input.drag");
 
-/** The lowest access mode that admits each verb, in the tray's own words. */
-export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = {
-  [UI_SNAPSHOT_COMMAND]: "Control",
-  [UI_VERIFY_COMMAND]: "Control",
-  [INPUT_CLICK_COMMAND]: "Control",
-  [INPUT_TYPE_COMMAND]: "Control",
-  [INPUT_KEY_COMMAND]: "Control",
-  [INPUT_SCROLL_COMMAND]: "Control",
-  [INPUT_DRAG_COMMAND]: "Control",
-};
+/**
+ * The lowest access mode that admits each verb, in the connection page's own
+ * words: Observe only for the two that read a window, Change things for the
+ * five that act on it. Derived from the contract, so a verb that moves between
+ * the seeing set and the acting set takes its refusal with it.
+ */
+export const RIDER_CONTROL_MODE_NEEDED: Record<string, string> = riderModeNeededFor([
+  UI_SNAPSHOT_COMMAND,
+  UI_VERIFY_COMMAND,
+  INPUT_CLICK_COMMAND,
+  INPUT_TYPE_COMMAND,
+  INPUT_KEY_COMMAND,
+  INPUT_SCROLL_COMMAND,
+  INPUT_DRAG_COMMAND,
+]);
 
 /**
  * What a verb is called when telling somebody their computer does not do it.
  *
  * A companion advertises every verb whatever mode it is in, so a missing one is
- * an older Easy Rider that shipped before the Control stage -- for which the
+ * an older Easy Rider that shipped before these verbs existed -- for which the
  * useful sentence names the capability, not the wire verb.
  */
 export const RIDER_CONTROL_CAPABILITY_LABEL: Record<string, string> = {
@@ -573,16 +589,16 @@ export function describeRiderVerify(result: RiderVerifyResult, predicate: RiderV
 /**
  * A refusal the model must be able to act on rather than retry.
  *
- * Every Control code has a different next move, and they are not
+ * Every element code has a different next move, and they are not
  * interchangeable: a takeover needs the person to press Allow once, a pause
  * needs them to hand back, a stale token needs another snapshot, and an
  * unverified action needs the agent to go and LOOK rather than press again.
  * Retrying is the wrong move for all of them, which is why none of these
  * sentences ends in "try again".
  *
- * The codes both halves of Rider share -- `RIDER_MODE_REFUSED` above all --
- * fall through to the Observe wording, so the same refusal reads the same
- * whichever verb met it.
+ * The codes every part of Rider shares -- `RIDER_MODE_REFUSED` above all --
+ * fall through to `nodes-screen-capture.ts`'s wording, so the same refusal
+ * reads the same whichever verb met it.
  */
 export function riderControlFailureText(params: {
   code?: string;

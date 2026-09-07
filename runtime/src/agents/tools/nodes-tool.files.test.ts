@@ -38,7 +38,7 @@ const { FS_READ_INLINE_CHARS } = await import("./nodes-files.js");
 
 const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
 
-function riderPc(caps: string[] = ["rider.mode:advanced", "rider.tool:files", "rider.files:rw:Documents"]) {
+function riderPc(caps: string[] = ["rider.mode:control", "rider.tool:files", "rider.files:rw:Documents"]) {
   return {
     nodeId: "pc-1",
     displayName: "host.example.com",
@@ -228,7 +228,7 @@ describe("createNodesTool Easy Rider file actions", () => {
 
   it("names the granted folders when a path falls outside them", async () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([
-      riderPc(["rider.mode:advanced", "rider.tool:files", "rider.files:rw:Documents", "rider.files:r:Projects"]),
+      riderPc(["rider.mode:control", "rider.tool:files", "rider.files:rw:Documents", "rider.files:r:Projects"]),
     ]);
     answerWith({ "fs.list": { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } } });
     const tool = createNodesTool();
@@ -256,13 +256,30 @@ describe("createNodesTool Easy Rider file actions", () => {
     );
   });
 
-  it("asks for the mode to be raised from a preset that has no files", async () => {
-    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:control"])]);
+  it("asks only for Observe only when a read is refused by the mode", async () => {
+    // Reading a granted folder is one of the options Observe only shows, so a
+    // refused read never sends its owner to Change things.
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:off"])]);
     answerWith({ "fs.read": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
-      "the user's Easy Rider is in Control; this needs Advanced access or higher; ask the user to raise it, do not retry",
+      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("asks for Change things when a WRITE is refused by the mode", async () => {
+    // Every grant is read-only while Observe only is chosen, whatever the
+    // person set on the folder, so a write is the one Files verb that needs the
+    // higher mode.
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:observe", "rider.tool:files"])]);
+    answerWith({ "fs.write": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "fs_write", path: "<home>/Documents/a.txt", content: "hi" }),
+    ).rejects.toThrow(
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
 

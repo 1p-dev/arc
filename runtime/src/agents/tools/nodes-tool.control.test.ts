@@ -402,13 +402,25 @@ describe("createNodesTool Easy Rider control actions", () => {
     });
   });
 
-  it("names Control in a mode refusal, and the mode the tray is actually on", async () => {
+  it("names Change things in a mode refusal, and the mode the picker is actually on", async () => {
+    // A click needs the mode that changes things; the snapshot below it does
+    // not, which is why the two refusals do not name the same mode.
     nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("observe")]);
+    answerWith({ "input.click": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "input_click", window: "331942", x: 10, y: 20 })).rejects.toThrow(
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("asks only for Observe only when a snapshot is refused, since reading a window changes nothing", async () => {
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc("off")]);
     answerWith({ "ui.snapshot": { ok: false, error: { code: "RIDER_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "ui_snapshot", window: "331942" })).rejects.toThrow(
-      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
 
@@ -507,7 +519,7 @@ describe("createNodesTool Easy Rider control actions", () => {
   // The probe on mai: ui_snapshot worked, ui_verify was refused seconds later
   // with "does not offer reading the elements of a window", which contradicted
   // the snapshot the model was holding and named no way forward. The companion
-  // here is exactly that one -- every Control verb but ui.verify.
+  // here is exactly that one -- every element verb but ui.verify.
   it("names ui.verify and a way round when a computer that snapshots cannot verify", async () => {
     const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
     // Not `once`: the control below must reach the SAME companion, or it would
@@ -541,7 +553,7 @@ describe("createNodesTool Easy Rider control actions", () => {
 
   // The same companion, with no node named: the picker answered "no connected
   // computer serves ui.verify; ask the user to connect Easy Rider and set a
-  // mode", about a computer that was connected, in Control, and answering
+  // mode", about a computer that was connected, in Change things, and answering
   // everything else.
   it("names the attached computer, not the mode switch, when it is too old to verify", async () => {
     const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };

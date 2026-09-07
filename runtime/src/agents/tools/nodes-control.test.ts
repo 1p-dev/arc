@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
 import {
   clickParams,
   describeRiderAction,
@@ -62,24 +62,24 @@ const SNAPSHOT_PAYLOAD = {
   capturedAtMs: 1_757_000_000_000,
 };
 
-describe("control verbs", () => {
+describe("element verbs", () => {
   it("are the contract's, not a second spelling of them", () => {
-    expect([...RIDER_VERBS_BY_MODE.control].toSorted()).toEqual(
-      [
-        UI_SNAPSHOT_COMMAND,
-        UI_VERIFY_COMMAND,
-        INPUT_CLICK_COMMAND,
-        INPUT_TYPE_COMMAND,
-        INPUT_KEY_COMMAND,
-        INPUT_SCROLL_COMMAND,
-        INPUT_DRAG_COMMAND,
-      ].toSorted(),
+    expect([...RIDER_VERBS_BY_TOOL.act].toSorted()).toEqual(
+      [INPUT_CLICK_COMMAND, INPUT_TYPE_COMMAND, INPUT_KEY_COMMAND, INPUT_SCROLL_COMMAND, INPUT_DRAG_COMMAND].toSorted(),
     );
+    // Reading a window is seeing, not acting (ruling 2026-09-07), so these two
+    // sit with the screenshots even though they are parsed here.
+    expect(RIDER_VERBS_BY_TOOL.screen).toContain(UI_SNAPSHOT_COMMAND);
+    expect(RIDER_VERBS_BY_TOOL.screen).toContain(UI_VERIFY_COMMAND);
   });
 
-  it("all sit at Control, and name a capability rather than a wire verb", () => {
-    for (const verb of RIDER_VERBS_BY_MODE.control) {
-      expect(RIDER_CONTROL_MODE_NEEDED[verb]).toBe("Control");
+  it("needs Change things to act and Observe only to look, and names a capability", () => {
+    for (const verb of RIDER_VERBS_BY_TOOL.act) {
+      expect(RIDER_CONTROL_MODE_NEEDED[verb], `${verb} changes what is on screen`).toBe("Change things");
+      expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
+    }
+    for (const verb of [UI_SNAPSHOT_COMMAND, UI_VERIFY_COMMAND]) {
+      expect(RIDER_CONTROL_MODE_NEEDED[verb], `${verb} reads and changes nothing`).toBe("Observe only");
       expect(RIDER_CONTROL_CAPABILITY_LABEL[verb]).toBeTruthy();
     }
     expect(RIDER_CONTROL_CAPABILITY_LABEL[INPUT_CLICK_COMMAND]).toBe("clicking, typing and scrolling");
@@ -572,9 +572,9 @@ describe("control refusals", () => {
     );
   });
 
-  it("names Control in a mode refusal, in the Observe half's own words", () => {
-    expect(riderControlFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe", needs: "Control" })).toBe(
-      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+  it("names Change things in a mode refusal, in the seeing half's own words", () => {
+    expect(riderControlFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
   });
 

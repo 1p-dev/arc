@@ -475,7 +475,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "screen_capture" })).rejects.toThrow(
-      "the user's Easy Rider is in Off; this needs Observe or higher; ask the user to raise it, do not retry",
+      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
     expect(screenCaptureMocks.writeScreenCapturePayloadToFile).not.toHaveBeenCalled();
   });
@@ -486,7 +486,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "displays" })).rejects.toThrow(
-      "the user's Easy Rider is in Control; this needs Observe or higher",
+      "the user's Easy Rider is in Change things; this needs Observe only or higher",
     );
   });
 
@@ -520,7 +520,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
-  it("records the screen when the computer declares it, and names Control in a mode refusal", async () => {
+  it("records the screen when the computer declares it, and names Change things in a mode refusal", async () => {
     nodeUtilsMocks.resolveNode.mockResolvedValue({
       nodeId: "pc-1",
       commands: ["screen.record"],
@@ -532,7 +532,7 @@ describe("createNodesTool Easy Rider observe actions", () => {
     const tool = createNodesTool();
 
     await expect(tool.execute("call-1", { action: "screen_record", node: "pc-1" })).rejects.toThrow(
-      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
       "node.invoke",

@@ -54,16 +54,19 @@ const LISTING = {
 };
 
 describe("the verbs", () => {
-  it("takes its names from the contract and needs Advanced access", () => {
+  it("takes its names from the contract, and reads sit lower than a write", () => {
     expect([FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND, FS_WRITE_COMMAND]).toEqual([
       "fs.list",
       "fs.stat",
       "fs.read",
       "fs.write",
     ]);
-    for (const command of [FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND, FS_WRITE_COMMAND]) {
-      expect(RIDER_FILES_MODE_NEEDED[command]).toBe("Advanced access");
+    // Observe only offers Read files, with every grant applied read-only, so a
+    // write is the one verb here that needs Change things.
+    for (const command of [FS_LIST_COMMAND, FS_STAT_COMMAND, FS_READ_COMMAND]) {
+      expect(RIDER_FILES_MODE_NEEDED[command]).toBe("Observe only");
     }
+    expect(RIDER_FILES_MODE_NEEDED[FS_WRITE_COMMAND]).toBe("Change things");
   });
 });
 
@@ -342,12 +345,12 @@ describe("riderFilesFailureText", () => {
   });
 
   it("keeps the two refusals apart: a mode too low, and a box not ticked", () => {
-    expect(riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Control", needs: "Advanced access" })).toBe(
-      "the user's Easy Rider is in Control; this needs Advanced access or higher; ask the user to raise it, do not retry",
+    expect(riderFilesFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     // The mode is already right and the box is not ticked, so the answer is
     // the box: sending somebody to the mode picker here is a loop.
-    expect(riderFilesFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "files", mode: "Advanced access" })).toBe(
+    expect(riderFilesFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "files", mode: "Change things" })).toBe(
       "Easy Rider on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
@@ -362,8 +365,8 @@ describe("riderFilesPayloadFailure and riderFilesMessageFailure", () => {
   it("reads the same refusal out of a payload and out of a thrown error", () => {
     const fromPayload = riderFilesPayloadFailure(
       { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } },
-      "Advanced access",
-      "Advanced access",
+      "Change things",
+      "Observe only",
       "Documents rw",
     );
     expect(fromPayload).toContain("(Documents rw)");

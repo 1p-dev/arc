@@ -242,7 +242,7 @@ async function resolveRiderComputer(
   return {
     node: resolved,
     mode: mode ? riderModeLabel(mode) : undefined,
-    needs: files ?? control ?? RIDER_MODE_NEEDED[command] ?? "Observe",
+    needs: files ?? control ?? RIDER_MODE_NEEDED[command] ?? riderModeLabel("observe"),
     // Which part of Rider answered decides which vocabulary a refusal reads in:
     // `RIDER_STALE_ELEMENT` is meaningless from a screenshot,
     // `RIDER_CAPTURE_FAILED` is meaningless from a click, and neither of them
@@ -769,8 +769,8 @@ export function createNodesTool(options?: {
     ownerOnly: true,
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
-      "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window (needs Observe or higher), screen_record records it (needs Control or higher); a computer that does not offer the verb says so. " +
-      "ui_snapshot lists a window's elements and input_click/input_type/input_key/input_scroll act on them by token (needs Control or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
+      "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
+      "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
       "devices lists the paired computers and forget removes one pairing.",

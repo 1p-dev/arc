@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { RIDER_VERBS_BY_MODE } from "../../infra/rider-contract.js";
+import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
 import {
   compactDisplays,
   compactWindows,
@@ -45,11 +45,13 @@ afterAll(async () => {
   }
 });
 
-describe("observe verbs", () => {
+describe("seeing verbs", () => {
   it("are the contract's, not a second spelling of them", () => {
-    expect([...RIDER_VERBS_BY_MODE.observe].toSorted()).toEqual(
-      [SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND].toSorted(),
-    );
+    // Three of the five See the screen verbs live here; `ui.snapshot` and
+    // `ui.verify` are the same tool read in `nodes-control.ts`.
+    for (const command of [SCREEN_CAPTURE_COMMAND, SCREEN_DISPLAYS_COMMAND, WINDOWS_LIST_COMMAND]) {
+      expect(RIDER_VERBS_BY_TOOL.screen, `${command} is a seeing verb`).toContain(command);
+    }
   });
 });
 
@@ -330,28 +332,32 @@ describe("pickRiderComputer", () => {
 describe("rider refusals", () => {
   it("turns a mode refusal into the one instruction that helps", () => {
     expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Off" })).toBe(
-      "the user's Easy Rider is in Off; this needs Observe or higher; ask the user to raise it, do not retry",
+      "the user's Easy Rider is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
 
   it("falls back honestly when the mode is unknown", () => {
     expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED" })).toContain(
-      "in a lower mode; this needs Observe or higher",
+      "in a lower mode; this needs Observe only or higher",
     );
   });
 
   it("names the mode the verb actually needs", () => {
-    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe", needs: "Control" })).toBe(
-      "the user's Easy Rider is in Observe; this needs Control or higher; ask the user to raise it, do not retry",
+    expect(riderScreenFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+      "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
-    expect(RIDER_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe");
-    expect(RIDER_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Control");
+    expect(RIDER_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe only");
+    expect(RIDER_MODE_NEEDED[SCREEN_DISPLAYS_COMMAND]).toBe("Observe only");
+    expect(RIDER_MODE_NEEDED[WINDOWS_LIST_COMMAND]).toBe("Observe only");
+    // A recording is not one frame of somebody's screen: it needs the mode that
+    // changes things, not the one that reads.
+    expect(RIDER_MODE_NEEDED[SCREEN_RECORD_COMMAND]).toBe("Change things");
   });
 
   it("sends an unticked tool to the box, not to the mode picker", () => {
-    // Advanced access is a checklist, so the mode can be right while the box
-    // beside this tool is not ticked. The refusal names the box the person
-    // will see on the connection page, not the wire spelling.
+    // Every mode above Off carries ticks, so the mode can be right while the
+    // box beside this tool is not. The refusal names the box the person will
+    // see on the connection page, not the wire spelling.
     expect(riderScreenFailureText({ code: "RIDER_TOOL_NOT_GRANTED", tool: "screen" })).toBe(
       "Easy Rider on this computer does not have See the screen ticked; " +
         "ask the user to tick See the screen on the connection page, do not retry",
@@ -389,15 +395,17 @@ describe("rider refusals", () => {
   });
 
   it("reads a refusal out of the payload and leaves a good capture alone", () => {
-    expect(riderPayloadFailure({ ok: false, error: { code: "RIDER_MODE_REFUSED" } }, "Observe")).toContain(
-      "is in Observe",
+    expect(riderPayloadFailure({ ok: false, error: { code: "RIDER_MODE_REFUSED" } }, "Observe only")).toContain(
+      "is in Observe only",
     );
     expect(riderPayloadFailure({ format: "png", base64: ONE_PIXEL_PNG, width: 1, height: 1 })).toBeNull();
     expect(riderPayloadFailure({ ok: true })).toBeNull();
   });
 
   it("reads a refusal out of a thrown gateway message", () => {
-    expect(riderMessageFailure("node.invoke failed: RIDER_MODE_REFUSED", "Control")).toContain("is in Control");
+    expect(riderMessageFailure("node.invoke failed: RIDER_MODE_REFUSED", "Change things")).toContain(
+      "is in Change things",
+    );
     expect(riderMessageFailure("connection closed")).toBeNull();
   });
 });
