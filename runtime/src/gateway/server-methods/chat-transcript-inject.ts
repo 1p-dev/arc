@@ -113,6 +113,10 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   try {
     // IMPORTANT: Use SessionManager so the entry is attached to the current leaf via parentId.
     // Raw jsonl appends break the parent chain and can hide compaction summaries from context.
+    // turn-path: whole-read KNOWN inject-assistant -- this writer has no tail
+    // path at all, so every injected assistant entry pays pi's whole-file
+    // synchronous open. `appendTranscriptEntryByTail` (incident 2's fix) is the
+    // replacement, and the leaf it needs is the same one the tail scan finds.
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
     const messageId = sessionManager.appendMessage(messageBody);
@@ -248,6 +252,12 @@ export function appendInjectedUserMessageToTranscript(params: {
   }
 
   try {
+    // turn-path: whole-read KNOWN inject-user -- the tail-append fast path above
+    // is gated on `!params.sessionKey`, because `stampExternalUserMessageTurn`
+    // wants a SessionManager. So an inject that names its session -- which is
+    // now every keyed caller, after the fix that made writers name their session
+    // (5724c1779) -- always pays the whole-file open. The stamp is the thing to
+    // move, not the open.
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
     const stampedMessageBody = stampExternalUserMessageTurn({

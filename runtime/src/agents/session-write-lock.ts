@@ -439,6 +439,9 @@ export async function cleanStaleLockFiles(params: {
 
   let entries: fsSync.Dirent[] = [];
   try {
+    // turn-path: whole-read allowed because this is the stale-lock sweep, a
+    // maintenance pass over the whole directory by definition. No turn calls it;
+    // it runs on its own schedule.
     entries = await fs.readdir(sessionsDir, { withFileTypes: true });
   } catch (err) {
     const code = (err as { code?: string }).code;

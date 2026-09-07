@@ -137,6 +137,13 @@ export function resolveSessionKeyForTranscriptFile(sessionFile: string): string 
     return undefined;
   }
   const cfg = loadConfig();
+  // turn-path: whole-read allowed because nothing on a turn reaches it any more.
+  // This is incident 3 itself -- the walk cost 852 to 1252 ms at the tenant's
+  // 5788 sessions and charged it to `system-entry:tail` -- and the fix
+  // (e4f684338, 5724c1779) was to make every transcript emitter name its session
+  // so no listener falls back here. `system-entry-live-push-key.sites.test.ts`
+  // pins each of those emitters, one case per site. Only a listener handed no
+  // key arrives, and there is no longer a writer that hands none.
   const { store } = loadCombinedSessionStoreForGateway(cfg);
 
   const cachedKey = transcriptKeyCacheGet(targetPath);

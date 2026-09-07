@@ -553,6 +553,10 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
   if (storeConfig && !isStorePathTemplate(storeConfig)) {
     const storePath = resolveStorePath(storeConfig);
     const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
+    // turn-path: whole-read allowed because this function IS the combined-store
+    // materialiser; it cannot be judged at its own call site. What is judged is
+    // every caller of `loadCombinedSessionStoreForGateway` that sits on the turn
+    // path, and the check reaches all of them.
     const store = loadSessionStore(storePath);
     const combined: Record<string, SessionEntry> = {};
     for (const [key, entry] of Object.entries(store)) {
@@ -573,6 +577,8 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
   for (const target of targets) {
     const agentId = target.agentId;
     const storePath = target.storePath;
+    // turn-path: whole-read allowed because it is the same materialiser as
+    // above, over the per-agent stores rather than the one configured store.
     const store = loadSessionStore(storePath);
     for (const [key, entry] of Object.entries(store)) {
       const canonicalKey = canonicalizeSessionKeyForAgent(agentId, key);

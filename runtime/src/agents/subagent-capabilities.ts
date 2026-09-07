@@ -43,6 +43,12 @@ function normalizeSubagentControlScope(value: unknown): SubagentControlScope | u
 
 function readSessionStore(storePath: string): Record<string, SessionCapabilityEntry> {
   try {
+    // turn-path: whole-read KNOWN subagent-capabilities -- materialises the
+    // whole store to answer a point lookup (`store[sessionKey]`, then a scan by
+    // sessionId), and `pi-tools.policy.ts` calls it while building the tool
+    // policy for a turn. 250 ms per call at 22k sessions (2026-06-14).
+    // `resolveSessionEntryByKey` is the point query; the by-sessionId fallback
+    // needs an index before it can follow.
     return loadSessionStore(storePath);
   } catch {
     return {};

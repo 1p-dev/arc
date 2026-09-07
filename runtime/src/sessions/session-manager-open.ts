@@ -199,6 +199,10 @@ function openSynchronously(
   reason: SessionManagerOpenFallbackReason,
 ): SessionManagerOpenResult {
   const startedAt = Date.now();
+  // turn-path: whole-read allowed because this IS the named fallback: every
+  // uncertainty in the off-loop loader lands here, where the open is always
+  // correct and only slow, and the reason it fell back is charged to a loop
+  // holder so the log names it rather than leaving it to be inferred.
   const manager = SessionManager.open(transcriptPath);
   const loopMs = Date.now() - startedAt;
   recordLoopHolder(`${holderName}:whole-file:${reason}`, loopMs);

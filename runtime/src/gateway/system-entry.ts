@@ -57,6 +57,9 @@ export function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyK
     let content: string;
     const size = fs.statSync(transcriptPath).size;
     if (size <= IDEMPOTENCY_TAIL_BYTES) {
+      // turn-path: whole-read allowed because the branch is taken only when the
+      // whole file is smaller than the tail window, so the read is bounded by
+      // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
       content = fs.readFileSync(transcriptPath, "utf-8");
     } else {
       const fd = fs.openSync(transcriptPath, "r");

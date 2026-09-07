@@ -93,6 +93,9 @@ function readMarkerFromTranscriptTail(transcriptPath: string): string | undefine
     const size = fs.statSync(transcriptPath).size;
     let content: string;
     if (size <= COMPACTION_MARKER_TAIL_BYTES) {
+      // turn-path: whole-read allowed because the branch is taken only when the
+      // whole file is smaller than the tail window, so the read is bounded by
+      // COMPACTION_MARKER_TAIL_BYTES and not by the transcript.
       content = fs.readFileSync(transcriptPath, "utf8");
     } else {
       const descriptor = fs.openSync(transcriptPath, "r");

@@ -206,6 +206,11 @@ export async function rewriteTranscriptEntriesInSessionFile(params: {
     sessionLock = await acquireSessionWriteLock({
       sessionFile: params.sessionFile,
     });
+    // turn-path: whole-read KNOWN transcript-rewrite -- pi's whole-file
+    // synchronous open, under the session write lock, on every transcript
+    // rewrite (abort persistence is one). Linear in the transcript, so it is
+    // incident 1's shape on a rarer trigger. `openSessionManagerOffLoop` is the
+    // replacement.
     const sessionManager = SessionManager.open(params.sessionFile);
     const result = rewriteTranscriptEntriesInSessionManager({
       sessionManager,

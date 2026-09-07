@@ -219,6 +219,11 @@ export async function appendAssistantMessageToSessionTranscript(params: {
     timestamp: Date.now(),
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
   } as Parameters<SessionManager["appendMessage"]>[0];
+  // turn-path: whole-read KNOWN delivery-mirror-open -- pi's whole-file
+  // synchronous open on the outbound delivery mirror, which runs on every turn
+  // that sends a message to a channel (`infra/outbound/deliver.ts`). Incident
+  // 1's shape, in the reply path rather than the run path.
+  // `openSessionManagerOffLoop` is the replacement.
   const sessionManager = SessionManager.open(sessionFile);
   installSessionTranscriptSeqTracker(sessionManager);
   const messageId = sessionManager.appendMessage(message);
@@ -239,6 +244,11 @@ async function transcriptHasIdempotencyKey(
   idempotencyKey: string,
 ): Promise<string | undefined> {
   try {
+    // turn-path: whole-read KNOWN delivery-mirror-idempotency -- reads the whole
+    // transcript, splits it and JSON.parses every line, on the same per-turn
+    // delivery mirror. `gateway/system-entry.ts` has the bounded twin of this
+    // function: it reads the trailing IDEMPOTENCY_TAIL_BYTES and only reads the
+    // whole file when the file is smaller. This one has no such bound.
     const raw = await fs.promises.readFile(transcriptPath, "utf-8");
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) {

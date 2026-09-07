@@ -218,6 +218,12 @@ export async function truncateOversizedToolResultsInSession(params: {
 
   try {
     sessionLock = await acquireSessionWriteLock({ sessionFile });
+    // turn-path: whole-read KNOWN tool-result-truncation -- runs inside a turn
+    // whenever a tool result overflows the context window, and pays pi's
+    // whole-file synchronous open on the session's own lane: 459 ms warm at
+    // 96 MB, the second half of the 0.3.197 block. `openSessionManagerOffLoop`
+    // is the replacement; it was not taken here because the truncation then
+    // rewrites the file through the same manager and the rewrite has no pins.
     const sessionManager = SessionManager.open(sessionFile);
     const branch = sessionManager.getBranch();
 

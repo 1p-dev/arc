@@ -92,6 +92,10 @@ export async function repairSessionFileIfNeeded(params: {
 
   let content: string;
   try {
+    // turn-path: whole-read allowed because this is the repair itself, not the
+    // scan: it is reached only after the streamed scan above found a malformed
+    // line, it rewrites the file, and its output is byte for byte what it has
+    // always been (93d0935e9).
     content = await fs.readFile(sessionFile, "utf-8");
   } catch (err) {
     const reason = `failed to read session file: ${err instanceof Error ? err.message : "unknown error"}`;
