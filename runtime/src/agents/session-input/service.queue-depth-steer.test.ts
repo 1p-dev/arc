@@ -131,6 +131,7 @@ function createHarness(options: { prepareMs?: number; runMs?: number } = {}) {
         clientMessageId: item.idempotencyKey,
         displayText: input.text,
         teamChat: incoming,
+        ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
         onDrained: callbacks.onDrained,
         onLost: callbacks.onLost,
         ...(callbacks.onArmed

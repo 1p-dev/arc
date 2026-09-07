@@ -49,6 +49,12 @@ export type SessionInputSteerCallbacks = {
    * run. This delivery is still the steer: it has NOT dispatched a turn.
    */
   onArmed?: () => void;
+  /**
+   * The batch is ON pi's steering queue for a live run -- pushed now, or armed
+   * and later collected by a run. Its place in that run is fixed from here; the
+   * model reads it at the next tool-call seam.
+   */
+  onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
 };
@@ -722,7 +728,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
-  const processInterrupt = async (deliveryId: string): Promise<void> => {
+  /**
+   * @param onSteerPushed Called once the batch is on pi's steering queue for a
+   *   live run. From that instant the next interrupt worker for this session may
+   *   run: pi's own queue is FIFO within a run, so a later push cannot overtake
+   *   this one, and waiting for the model to reach the drain seam only delays
+   *   the next message by a whole reply cycle.
+   */
+  const processInterrupt = async (deliveryId: string, onSteerPushed?: () => void): Promise<void> => {
     if (!started || stopped) {
       return;
     }
@@ -789,6 +802,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           const accepted = deps.trySteer(item, {
             onDrained: () => settle("drained"),
             onLost: (reason) => settle(reason),
+            // On pi's queue for a live run: this batch's place in that run is
+            // fixed, so the next interrupt worker for the session may push
+            // behind it. Waiting for the model to READ it instead costs a whole
+            // reply cycle per message (the 0.3.198 shakedown's A3).
+            onQueued: () => onSteerPushed?.(),
             // Between two back-to-back turns there is no steerable run for a
             // second or two, and the retry budget used to be the only way
             // across that gap. Arming crosses it exactly: the handler holds
@@ -885,6 +903,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
    * sent a moment apart would otherwise race their steers into the same run and
    * reach the model out of rowid order -- the one ordering guarantee the
    * durable queue makes within a chat.
+   *
+   * The link is released the moment a worker's batch is ON pi's steering queue,
+   * NOT when the model reaches the drain seam and reads it. That distinction is
+   * the whole of the 0.3.198 shakedown's A3: four teammate messages into one
+   * receiver, and the fourth (the marker) waited three full ~600-word replies --
+   * turnNo 4, 3m20s -- because each worker held the chain from its push until
+   * its own drain, and pi drains a steer only at the next tool-call seam. So
+   * every message cost a whole reply cycle before the next could even be
+   * claimed. Once a batch is queued, order is pi's to keep: its steering queue
+   * is FIFO within a run, so a later push cannot overtake an earlier one.
+   * An ARMED batch is on no queue at all, so it holds the link until it pushes,
+   * expires or is cancelled.
    */
   const interruptChains = new Map<string, Promise<void>>();
   const interruptChainTails = new Map<string, string>();
@@ -895,8 +925,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     const previous = interruptChains.get(sessionKey);
     interruptChainTails.set(sessionKey, deliveryId);
+    let releaseChain: () => void = () => {};
+    const chainLink = new Promise<void>((resolve) => {
+      releaseChain = resolve;
+    });
     const task = (previous ?? Promise.resolve())
-      .then(() => processInterrupt(deliveryId))
+      .then(() => processInterrupt(deliveryId, () => releaseChain()))
       .catch((error) => {
         deps.logger.warn(
           `session input interrupt worker failed unexpectedly: deliveryId=${deliveryId} ${errorText(error)}`,
@@ -911,6 +945,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
       })
       .finally(() => {
+        // A worker that never pushed (refused, armed then expired, cancelled,
+        // stopped) releases its link here instead.
+        releaseChain();
         inFlightInterrupts.delete(deliveryId);
         // Only the tail clears the chain: an earlier link finishing must not
         // drop the entry a later one is queued behind.
@@ -919,7 +956,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           interruptChains.delete(sessionKey);
         }
       });
-    interruptChains.set(sessionKey, task);
+    interruptChains.set(sessionKey, chainLink);
+    // `waitForIdle` and shutdown still await the WHOLE worker, not the link.
     inFlightInterrupts.set(deliveryId, task);
   };
 
