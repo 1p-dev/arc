@@ -106,7 +106,7 @@ describe("Vault access review", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Review approval" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Production API key")).toBeVisible();
+    expect(await within(dialog).findByText("Production API key")).toBeVisible();
     expect(within(dialog).getByText("vault:item-1")).toBeVisible();
     expect(within(dialog).getByText("agent:requester-a")).toBeVisible();
     expect(within(dialog).getByText("agent:recipient-b")).toBeVisible();
