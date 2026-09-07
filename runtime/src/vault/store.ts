@@ -40,7 +40,12 @@ import type {
   VaultUseRequest,
   VaultUseRequestStatus,
 } from "./types.js";
-import { normalizeVaultUseLimits, normalizeVaultUsePolicy, normalizeVaultUseTimeouts } from "./use-policy.js";
+import {
+  normalizeVaultUseLimits,
+  normalizeVaultUsePolicy,
+  normalizeVaultUseTimeouts,
+  resolveVaultUseBindingExpiry,
+} from "./use-policy.js";
 
 const SCHEMA_VERSION = 8;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
@@ -2073,12 +2078,14 @@ export class VaultStore {
     if (row.revoked_at !== null) {
       return row;
     }
-    const absoluteAt = Math.min(row.created_at + row.absolute_timeout_ms, row.expires_at ?? Number.POSITIVE_INFINITY);
-    const idleAt = (row.last_used_at ?? row.created_at) + row.idle_timeout_ms;
-    const expiry =
-      idleAt < absoluteAt
-        ? { at: idleAt, reason: "expired_idle" as const }
-        : { at: absoluteAt, reason: "expired_absolute" as const };
+    const expiry = resolveVaultUseBindingExpiry({
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+      expiresAt: row.expires_at,
+      idleTimeoutMs: row.idle_timeout_ms,
+      absoluteTimeoutMs: row.absolute_timeout_ms,
+    });
+    const absoluteAt = expiry.absoluteAt;
     // An unreadable policy is not a command one, so it is reported rather than
     // revoked: #bindingFromRow parses the same column and would throw on such a
     // row anyway, and a lifetime control must not silently revoke what it

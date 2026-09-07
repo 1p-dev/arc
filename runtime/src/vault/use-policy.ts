@@ -252,3 +252,28 @@ export function normalizeVaultUseTimeouts(input: { idleTimeoutMs?: number; absol
   );
   return { idleTimeoutMs, absoluteTimeoutMs };
 }
+
+/**
+ * When a use binding's own authority ends, and which clock ends it.
+ *
+ * The store settles every binding row against this and the delete guard
+ * reports it, so the arithmetic has one owner. `absoluteAt` is bounded by any
+ * caller-supplied expiry; `idleAt` runs from the last use, or from creation
+ * when the broker has never exercised the binding.
+ */
+export function resolveVaultUseBindingExpiry(binding: {
+  createdAt: number;
+  lastUsedAt?: number | null;
+  expiresAt?: number | null;
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+}): { idleAt: number; absoluteAt: number; at: number; reason: "expired_idle" | "expired_absolute" } {
+  const absoluteAt = Math.min(
+    binding.createdAt + binding.absoluteTimeoutMs,
+    binding.expiresAt ?? Number.POSITIVE_INFINITY,
+  );
+  const idleAt = (binding.lastUsedAt ?? binding.createdAt) + binding.idleTimeoutMs;
+  return idleAt < absoluteAt
+    ? { idleAt, absoluteAt, at: idleAt, reason: "expired_idle" }
+    : { idleAt, absoluteAt, at: absoluteAt, reason: "expired_absolute" };
+}

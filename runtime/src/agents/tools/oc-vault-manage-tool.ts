@@ -150,6 +150,11 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           type: "boolean",
           description: "Delete even when durable references remain. Requires force-delete:<item-id>.",
         },
+        revokeBindings: {
+          type: "boolean",
+          description:
+            "On delete: first revoke the item's idle use bindings, then delete. A binding held by a live use session is never revoked and the delete still refuses, naming it. Uses the ordinary delete:<item-id> confirmation.",
+        },
         confirm: {
           type: "string",
           description:
@@ -334,8 +339,40 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             // carrying the item id, not a boolean, and the refusal said nothing.
             return invalidRequest("confirm", `the exact phrase "${confirmation}"`);
           }
-          await service.deleteItem(authorization, ref.id, { force });
-          return jsonResult({ ok: true, deleted: ref, forced: force });
+          // Clearing the item's own idle use bindings is not a force: it stays
+          // on the ordinary confirmation phrase and it still refuses on
+          // everything else that holds the item, a binding with a live session
+          // included. It exists because the 0.3.206 integration-3 probe had to
+          // make two `binding_revoke` calls by hand to delete an item whose only
+          // holders were the bindings its own two runs had just left
+          // (abnormality 2), with `sessions` reading empty throughout.
+          let bindings: { revoked: string[]; keptForLiveSessions: string[] } | undefined;
+          if (raw.revokeBindings === true && !force) {
+            const outcome = await service.revokeIdleUseBindings(authorization, ref.id);
+            const broker = dependencies.broker ?? getVaultBrokerControl();
+            for (const binding of outcome.revoked) {
+              await broker.revoke("binding", binding.id).catch(() => undefined);
+            }
+            bindings = {
+              revoked: outcome.revoked.map((binding) => binding.id),
+              keptForLiveSessions: outcome.keptForLiveSessions.map((binding) => binding.id),
+            };
+          }
+          try {
+            await service.deleteItem(authorization, ref.id, { force });
+          } catch (error) {
+            if (bindings && error instanceof VaultItemInUseError) {
+              // Say what was revoked as well as what still holds the item, or
+              // the caller cannot tell a no-op from a partial clear.
+              return errorResult("item_in_use", {
+                references: error.references,
+                message: error.message,
+                bindings,
+              });
+            }
+            throw error;
+          }
+          return jsonResult({ ok: true, deleted: ref, forced: force, ...(bindings ? { bindings } : {}) });
         }
 
         if (action === "grants") {
@@ -622,6 +659,9 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (error instanceof VaultItemInUseError) {
           return errorResult("item_in_use", {
             references: error.references,
+            // The sentence names each binding's two clocks and the call that
+            // clears it. Without it the caller sees reference ids and waits.
+            message: error.message,
           });
         }
         if (error instanceof VaultReferenceCheckError) {

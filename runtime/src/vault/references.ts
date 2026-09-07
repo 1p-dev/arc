@@ -15,6 +15,18 @@ export interface VaultItemReference {
   consumer?: string;
   purpose?: string;
   projectId?: string;
+  /**
+   * When this reference stops holding the item on its own, and the exact call
+   * that ends it sooner. Set for `use-binding` references, whose two clocks are
+   * the only reason a delete can be refused by something the caller cannot see:
+   * the 0.3.206 integration-3 probe read an empty session ledger and an
+   * `item_in_use` refusal at the same instant (abnormality 2), and the refusal
+   * named neither the wait nor the way out.
+   */
+  idleExpiresAt?: number;
+  absoluteExpiresAt?: number;
+  /** Human-readable call that clears this reference now, when one exists. */
+  clearedBy?: string;
 }
 
 export interface VaultItemReferenceSource {

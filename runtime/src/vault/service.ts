@@ -38,7 +38,12 @@ import type {
   VaultUsePolicy,
   VaultUseSession,
 } from "./types.js";
-import { normalizeVaultUseLimits, normalizeVaultUsePolicy, normalizeVaultUseTimeouts } from "./use-policy.js";
+import {
+  normalizeVaultUseLimits,
+  normalizeVaultUsePolicy,
+  normalizeVaultUseTimeouts,
+  resolveVaultUseBindingExpiry,
+} from "./use-policy.js";
 import { VaultUseSessionStore, type OpenedVaultUseSession, type VaultUseSessionBinding } from "./use-sessions.js";
 
 const DEFAULT_SEARCH_LIMIT = 20;
@@ -75,12 +80,43 @@ export class VaultAccessDeniedError extends Error {
   }
 }
 
+/**
+ * One reference, in the words a caller can act on.
+ *
+ * The 0.3.206 integration-3 probe was refused `item_in_use` while
+ * `{"action":"sessions"}` answered `{"sessions":[]}` (abnormality 2): the two
+ * idle use bindings its own runs had left held the item for up to fifteen
+ * minutes, and the refusal listed bare `use-binding:<uuid>` reference ids. A
+ * caller who trusts the empty session ledger has no way to learn either how
+ * long the wait is or that a single call ends it.
+ */
+function describeVaultItemReference(reference: VaultItemReference): string {
+  const parts = [`${reference.kind} ${reference.location || reference.referenceId}`];
+  if (reference.idleExpiresAt !== undefined) {
+    parts.push(`idle expiry ${new Date(reference.idleExpiresAt).toISOString()}`);
+  }
+  if (reference.absoluteExpiresAt !== undefined) {
+    parts.push(`absolute expiry ${new Date(reference.absoluteExpiresAt).toISOString()}`);
+  }
+  if (reference.clearedBy) {
+    parts.push(`cleared by ${reference.clearedBy}`);
+  }
+  return parts.join(", ");
+}
+
 export class VaultItemInUseError extends Error {
   readonly itemId: string;
   readonly references: VaultItemReference[];
 
   constructor(itemId: string, references: VaultItemReference[]) {
-    super(`Vault item is still used by ${references.length} configured reference(s)`);
+    const detail = references.map(describeVaultItemReference).join("; ");
+    const hasUseBindings = references.some((reference) => reference.kind === "use-binding");
+    super(
+      `Vault item is still used by ${references.length} configured reference(s): ${detail}` +
+        (hasUseBindings
+          ? ". Delete with revokeBindings to revoke the idle use bindings and delete in one step; a binding with a live use session is never revoked that way."
+          : ""),
+    );
     this.name = "VaultItemInUseError";
     this.itemId = itemId;
     this.references = references;
@@ -1117,6 +1153,42 @@ export class VaultService {
     return binding;
   }
 
+  /**
+   * Revoke every active use binding on an item that no live session is holding.
+   *
+   * The one step between "I want this item gone" and a delete that succeeds.
+   * A binding whose session is still open is never revoked here -- that would
+   * pull a credential out from under a running command -- so it survives, is
+   * returned, and the delete that follows still refuses and names it.
+   */
+  async revokeIdleUseBindings(
+    context: VaultAuthorizationContext,
+    itemId: string,
+  ): Promise<{ revoked: VaultUseBinding[]; keptForLiveSessions: VaultUseBinding[] }> {
+    const item = await this.#managedItemOrDeny(itemId, context, "binding_revoke");
+    this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
+    const liveBindingIds = new Set(this.#useSessions.list().map((session) => session.bindingId));
+    const revoked: VaultUseBinding[] = [];
+    const keptForLiveSessions: VaultUseBinding[] = [];
+    for (const binding of this.#store.listUseBindings({ itemId: item.id, activeOnly: true })) {
+      if (liveBindingIds.has(binding.id)) {
+        keptForLiveSessions.push(binding);
+        continue;
+      }
+      const result = this.#store.revokeUseBinding(binding.id);
+      if (!result) {
+        continue;
+      }
+      this.#useSessions.invalidateBinding(binding.id);
+      this.#audit(context, "binding_revoke", "allowed", item.id, binding.id);
+      revoked.push(result);
+    }
+    if (revoked.length > 0) {
+      await this.#refreshIndexedItem(item.id);
+    }
+    return { revoked, keptForLiveSessions };
+  }
+
   async openUseSession(
     context: VaultAuthorizationContext,
     input: { bindingId: string },
@@ -1949,15 +2021,21 @@ export class VaultService {
   }
 
   #useBindingReferences(itemId: string): VaultItemReference[] {
-    return this.#store.listUseBindings({ itemId, activeOnly: true }).map((binding) => ({
-      referenceId: `use-binding:${binding.id}`,
-      kind: "use-binding",
-      source: "vault-broker",
-      location: binding.id,
-      consumer: binding.consumer,
-      purpose: binding.purpose,
-      projectId: binding.projectId,
-    }));
+    return this.#store.listUseBindings({ itemId, activeOnly: true }).map((binding) => {
+      const expiry = resolveVaultUseBindingExpiry(binding);
+      return {
+        referenceId: `use-binding:${binding.id}`,
+        kind: "use-binding" as const,
+        source: "vault-broker",
+        location: binding.id,
+        consumer: binding.consumer,
+        purpose: binding.purpose,
+        projectId: binding.projectId,
+        idleExpiresAt: expiry.idleAt,
+        absoluteExpiresAt: Number.isFinite(expiry.absoluteAt) ? expiry.absoluteAt : undefined,
+        clearedBy: `oc_vault_manage {"action":"binding_revoke","bindingId":"${binding.id}"}`,
+      };
+    });
   }
 
   #searchResult(item: VaultStoredItem, match?: { score: number; fields: VaultSearchMatchField[] }): VaultSearchResult {

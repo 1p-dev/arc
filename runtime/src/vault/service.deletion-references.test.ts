@@ -17,6 +17,34 @@ const context: VaultAuthorizationContext = {
   mainAgent: true,
 };
 
+const workerContext: VaultAuthorizationContext = {
+  principalType: "agent",
+  principalId: "worker-a",
+  agentId: "worker-a",
+  projectId: "project-a",
+  sessionKey: "worker-session",
+  runtimeIdentity: "uid:22001",
+  consumer: "provider:example",
+  purpose: "call the example API",
+};
+
+const examplePolicy = {
+  protocol: "http" as const,
+  transport: "structured" as const,
+  scheme: "https" as const,
+  host: "api.example.test",
+  port: 443,
+  methods: ["GET"],
+  pathPrefixes: ["/v1/"],
+  injection: { type: "bearer" as const },
+  envAliases: ["EXAMPLE_API_KEY"],
+  allowPrivateNetwork: false,
+  allowSameOriginRedirects: false,
+  maxRequestBytes: 1024,
+  maxResponseBytes: 1024,
+  responseMode: "metadata" as const,
+};
+
 describe("binding-aware vault deletion", () => {
   let root: string;
   let store: VaultStore;
@@ -111,26 +139,119 @@ describe("binding-aware vault deletion", () => {
       principalId: "worker-a",
       consumer: "provider:example",
       purpose: "call the example API",
-      policy: {
-        protocol: "http",
-        transport: "structured",
-        scheme: "https",
-        host: "api.example.test",
-        port: 443,
-        methods: ["GET"],
-        pathPrefixes: ["/v1/"],
-        injection: { type: "bearer" },
-        envAliases: ["EXAMPLE_API_KEY"],
-        allowPrivateNetwork: false,
-        allowSameOriginRedirects: false,
-        maxRequestBytes: 1024,
-        maxResponseBytes: 1024,
-        responseMode: "metadata",
-      },
+      policy: examplePolicy,
     });
 
     await expect(service.deleteItem(context, item.id)).rejects.toBeInstanceOf(VaultItemInUseError);
     await service.revokeUseBinding(context, binding.id);
     await expect(service.deleteItem(context, item.id)).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * The 0.3.206 integration-3 probe, abnormality 2.
+ *
+ * Two mediated commands had finished, `{"action":"sessions"}` answered
+ * `{"sessions":[]}` -- nothing was leaking -- and `{"action":"delete"}` still
+ * refused `item_in_use` naming two bare `use-binding:<uuid>` ids. Both bindings
+ * carried a 5-minute idle and a 15-minute absolute timeout, so a caller who
+ * trusts the session ledger waits a quarter of an hour for a delete that will
+ * not come, with nothing in the refusal to say so. It took two `binding_revoke`
+ * calls by hand.
+ */
+describe("the use-binding delete refusal", () => {
+  let root: string;
+  let store: VaultStore;
+  let service: VaultService;
+
+  beforeEach(async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-delete-binding-refusal-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 23) },
+        protection: "memory",
+      }),
+    });
+    service = new VaultService({ store });
+    await service.initialize();
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  async function itemWithBinding() {
+    const item = await service.createItem(context, {
+      metadata: { kind: "api-key", title: "Example", tags: [], aliases: [] },
+      material: Buffer.from("not-a-real-secret"), // secret-scan-ok
+    });
+    const binding = await service.createUseBinding(context, {
+      itemId: item.id,
+      projectId: "project-a",
+      principalType: "agent",
+      principalId: "worker-a",
+      consumer: "provider:example",
+      purpose: "call the example API",
+      policy: examplePolicy,
+    });
+    return { item, binding };
+  }
+
+  it("names each binding's two clocks and the call that clears it", async () => {
+    const { item, binding } = await itemWithBinding();
+    const idleExpiresAt = binding.createdAt + binding.idleTimeoutMs;
+    const absoluteExpiresAt = binding.createdAt + binding.absoluteTimeoutMs;
+
+    const error = await service.deleteItem(context, item.id).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    expect(error).toBeInstanceOf(VaultItemInUseError);
+    expect((error as VaultItemInUseError).references).toEqual([
+      expect.objectContaining({
+        referenceId: `use-binding:${binding.id}`,
+        idleExpiresAt,
+        absoluteExpiresAt,
+        clearedBy: `oc_vault_manage {"action":"binding_revoke","bindingId":"${binding.id}"}`,
+      }),
+    ]);
+    const message = (error as VaultItemInUseError).message;
+    expect(message).toContain(new Date(idleExpiresAt).toISOString());
+    expect(message).toContain(new Date(absoluteExpiresAt).toISOString());
+    expect(message).toContain(`"action":"binding_revoke","bindingId":"${binding.id}"`);
+    expect(message).toContain("revokeBindings");
+  });
+
+  it("revokes the idle bindings so the delete goes through in one step", async () => {
+    const { item, binding } = await itemWithBinding();
+
+    const outcome = await service.revokeIdleUseBindings(context, item.id);
+
+    expect(outcome.revoked.map((entry) => entry.id)).toEqual([binding.id]);
+    expect(outcome.keptForLiveSessions).toEqual([]);
+    await expect(service.deleteItem(context, item.id)).resolves.toBeUndefined();
+  });
+
+  it("never revokes a binding a live use session is holding", async () => {
+    const { item, binding } = await itemWithBinding();
+    await service.grantItem(context, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover", "use"],
+    });
+    await service.openUseSession(workerContext, { bindingId: binding.id });
+
+    const outcome = await service.revokeIdleUseBindings(context, item.id);
+
+    expect(outcome.revoked).toEqual([]);
+    expect(outcome.keptForLiveSessions.map((entry) => entry.id)).toEqual([binding.id]);
+    // The credential is still under a running command, so the delete must still
+    // refuse -- and it now says which binding and how long it has left.
+    await expect(service.deleteItem(context, item.id)).rejects.toBeInstanceOf(VaultItemInUseError);
   });
 });
