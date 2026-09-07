@@ -66,7 +66,7 @@ function harness() {
     expiredAtMs?: number;
   }> => {
     let rows: unknown = [];
-    handlers["exec.approval.list"]({
+    void handlers["exec.approval.list"]({
       params: {},
       respond: (_ok: boolean, payload?: unknown) => {
         rows = (payload as { approvals?: unknown })?.approvals ?? [];
