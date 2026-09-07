@@ -26,6 +26,12 @@ A task is one record in a JSON store, defined by `CronJob` in `runtime/src/cron/
 
 The store is `<state>/cron/jobs.json`, on a fresh install `~/.easy/cron/jobs.json`, overridable with `cron.store`. Writes go through a temporary file and an atomic rename at mode `0600`, keeping one `.bak` copy, which is skipped when only runtime state changed so the sidecar holds the last real edit. Run history is separate: an append-only JSONL file per task at `<state>/cron/runs/<jobId>.jsonl`, one line per finished run, pruned to 2,000,000 bytes and 2,000 lines by default (`cron.runLog`).
 
+## Elevation
+
+A scheduled run resolves elevated `exec` from the job's owner. The owner is the channel identity the job is bound to: `sessionKey` parsed back to its provider, account and direct peer, which is the conversation the task was created in. That identity goes through the same pure resolver a chat turn uses (`resolveElevatedPermissions`), so the grant is the `tools.elevated.allowFrom` entry the operator already wrote for that person on that channel, and the level is the agent's `elevatedDefault`.
+
+A job whose `sessionKey` names no channel peer -- one created from the dashboard, a web chat or the CLI -- resolves nothing, and its runs reach `exec` unresolved: an explicit `elevated: true` there is refused for want of a decision, not for want of configuration. `payload.elevated: "off"` puts a job in that state deliberately. A subagent spawned from a run inherits that run's decision verbatim.
+
 ## Schedules, timezones and the spread on the hour
 
 `at` is a single absolute time, `every` an interval anchored to a fixed point, and `cron` a five or six field expression evaluated by croner. A `cron` schedule takes an optional `tz`, an IANA name such as `Europe/London`. Without one the expression runs in the runtime's own timezone, from its `TZ` or the host default, so a wall-clock schedule can land hours out with no error to explain it.

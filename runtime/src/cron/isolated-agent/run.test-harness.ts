@@ -40,6 +40,7 @@ export const getCliSessionIdMock = createMock();
 export const updateSessionStoreMock = createMock();
 export const upsertSessionStoreEntryMock = createMock();
 export const resolveCronSessionMock = createMock();
+export const logInfoMock = createMock();
 export const logWarnMock = createMock();
 export const countActiveDescendantRunsMock = createMock();
 export const listDescendantRunsForRequesterMock = createMock();
@@ -259,6 +260,7 @@ vi.mock("../../logger.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../logger.js")>();
   return {
     ...actual,
+    logInfo: (...args: unknown[]) => logInfoMock(...args),
     logWarn: (...args: unknown[]) => logWarnMock(...args),
   };
 });
@@ -424,6 +426,7 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
     error: undefined,
   });
 
+  logInfoMock.mockReset();
   logWarnMock.mockReset();
 }
 

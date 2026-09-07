@@ -57,7 +57,7 @@ import {
   emitAgentEvent,
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
-import { logWarn } from "../../logger.js";
+import { logInfo, logWarn } from "../../logger.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
   buildSafeExternalPrompt,
@@ -77,6 +77,7 @@ import {
   resolveCronDeliveryBestEffort,
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
+import { resolveCronRunElevation } from "./elevation.js";
 import {
   CRON_TASK_FAILURE_PREFIX,
   buildCronJobLabel,
@@ -391,6 +392,20 @@ export async function runCronIsolatedAgentTurn(params: {
     deliveryContract,
   });
 
+  // Elevation is a per-run decision, and a scheduled run resolves it from the
+  // job's owner rather than not at all (the tenant report of 2026-09-07). The
+  // decision is logged because it is otherwise invisible until a command is
+  // refused, and an operator reading a refusal needs to know whether the run
+  // ever had a decision to refuse.
+  const cronElevation = resolveCronRunElevation({
+    cfg: params.cfg,
+    agentId,
+    job: params.job,
+    sessionElevatedLevel: cronSession.sessionEntry.elevatedLevel,
+    agentElevatedDefault: agentCfg?.elevatedDefault,
+  });
+  logInfo(`[cron:${params.job.id}] elevation ${cronElevation.decision}`);
+
   const { formattedTime, timeLine } = resolveCronStyleNow(params.cfg, now);
   const base =
     `[cron:${params.job.id} ${params.job.name}] (You are running as a scheduled task. ` +
@@ -654,6 +669,9 @@ export async function runCronIsolatedAgentTurn(params: {
             // Cron jobs are trusted local automation, so isolated runs should
             // inherit owner-only tooling like local `openclaw agent` runs.
             senderIsOwner: true,
+            // Resolved from the job owner's channel identity, so the run gets
+            // what that person gets in their own chat and nothing more.
+            bashElevated: cronElevation.defaults,
             messageChannel,
             agentAccountId: resolvedDelivery.accountId,
             sessionFile,
