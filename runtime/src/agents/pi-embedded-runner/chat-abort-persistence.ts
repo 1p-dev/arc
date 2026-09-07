@@ -5,6 +5,7 @@ import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/sys
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { abortLogFields, describeAbortReason, type AbortReason } from "../abort-reason.js";
+import { forgetSessionAbortByRun, recordSessionAbort } from "../session-abort-record.js";
 
 const log = createSubsystemLogger("chat-abort-persistence");
 
@@ -72,12 +73,17 @@ export function queuePendingChatAbortPersistence(params: Omit<PendingChatAbortPe
     sessionKey,
     queuedAt: Date.now(),
   });
+  // The transcript notice this queues is for the person reading the chat. The
+  // session-keyed record beside it is for the job layer, which otherwise has
+  // no way to tell an operator stop from a worker that died quietly.
+  recordSessionAbort({ sessionKey, runId, reason: params.abortReason });
 }
 
 export function discardPendingChatAbortPersistence(runId: string): void {
   const normalized = runId.trim();
   if (normalized) {
     pendingStore().delete(normalized);
+    forgetSessionAbortByRun(normalized);
   }
 }
 

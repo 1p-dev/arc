@@ -14,13 +14,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
+import { queuePendingChatAbortPersistence } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
+import { __testing as abortRecordTesting } from "../../agents/session-abort-record.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
+import { __testing as wakeTesting } from "../../jobs/orchestrator/coordinator-wake.js";
 import { classifyStuckClaim } from "../../jobs/orchestrator/orchestrator.js";
-import { releaseClaimsForTerminalWorker } from "../../jobs/orchestrator/worker-terminal-release.js";
+import {
+  OPERATOR_STOP_RESULT,
+  releaseClaimsForTerminalWorker,
+} from "../../jobs/orchestrator/worker-terminal-release.js";
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
 
@@ -65,6 +71,10 @@ function arrangeClaimedTask(): void {
 
 beforeEach(() => {
   setDbPathForTests(":memory:");
+  // Both trackers are process-wide and these cases reuse one session key and
+  // one task id, so a record left by an earlier case would answer for the next.
+  abortRecordTesting.reset();
+  wakeTesting.resetDeliveries();
 });
 
 afterEach(() => {
@@ -470,5 +480,146 @@ describe("#502 the coordinator wake on release", () => {
 
     expect(released).toEqual([]);
     expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A3 (0.3.206). Two workers the operator stopped by hand on 2026-09-07 were
+ * released as "Worker ended without reporting", and the coordinator read them
+ * as an early-exit pattern and saved a memory note about it. Nothing in the
+ * `subagent_ended` hook could have told it otherwise: a stopped worker and a
+ * worker that died quietly end identically there.
+ *
+ * The gateway does know -- it aborted the run with a structured reason -- so
+ * the stop is recorded at the point it is queued and read here. These drive
+ * the REAL gateway writer (`queuePendingChatAbortPersistence`), not a stand-in
+ * for it, because the wiring between the two is the half that was missing.
+ */
+describe("A3 an operator stop is not a worker fault", () => {
+  const COORDINATOR = "agent:coordinator:502:run-502";
+  const RUN_ID = "run-that-was-stopped";
+
+  function arrangeWithCoordinator(): void {
+    arrangeClaimedTask();
+    getDb()
+      .prepare(
+        `INSERT INTO runs (id, jobId, instruction, createdAt, status, "order", coordinatorSessionKey)
+         VALUES ('run-502', ?, 'go', ?, 'active', 0, ?)`,
+      )
+      .run(JOB, new Date().toISOString(), COORDINATOR);
+  }
+
+  /** Exactly what chat.abort queues before it aborts the controller. */
+  function operatorStops(reason: "user_stop" | "stop_command"): void {
+    queuePendingChatAbortPersistence({
+      runId: RUN_ID,
+      sessionId: RUN_ID,
+      sessionKey: WORKER_SESSION,
+      abortOrigin: reason === "user_stop" ? "rpc" : "stop-command",
+      abortReason: reason,
+    });
+  }
+
+  const settle = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+
+  function deliverSpy() {
+    const sent: Array<{ sessionKey: string; input: { text: string } }> = [];
+    const fn = vi.fn(async (params: { sessionKey: string; input: { text: string } }) => {
+      sent.push(params);
+      return { deliveryId: "d", status: "queued" as const };
+    });
+    return { fn, sent };
+  }
+
+  it("releases a stopped worker's claim as an operator stop, not a silent exit", async () => {
+    arrangeWithCoordinator();
+    operatorStops("user_stop");
+
+    await endWorker({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-502",
+      outcome: "error",
+      error: "subagent-complete",
+    });
+
+    const task = getDb().prepare(`SELECT status, result FROM tasks WHERE id = ?`).get(TASK) as {
+      status: string;
+      result: string | null;
+    };
+    // Still `failed`: the work did not get done, and the board must say so.
+    expect(task.status).toBe("failed");
+    expect(task.result).toBe(OPERATOR_STOP_RESULT);
+    expect(task.result ?? "").not.toContain("ended without reporting");
+  });
+
+  it("reads a /stop command the same way as the Stop button", async () => {
+    arrangeWithCoordinator();
+    operatorStops("stop_command");
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-502", outcome: "error" });
+
+    const task = getDb().prepare(`SELECT result FROM tasks WHERE id = ?`).get(TASK) as { result: string | null };
+    expect(task.result).toBe(OPERATOR_STOP_RESULT);
+  });
+
+  it("tells the coordinator the cause in a field, and not to walk the ladder", async () => {
+    arrangeWithCoordinator();
+    operatorStops("user_stop");
+    markWorkerEndedFromHook({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-502",
+      outcome: "error",
+      error: "subagent-complete",
+    } as never);
+    const deliver = deliverSpy();
+
+    await releaseClaimsForTerminalWorker({
+      workerSessionKey: WORKER_SESSION,
+      hookOutcome: "error",
+      hookError: "subagent-complete",
+      deliver: deliver.fn,
+    });
+    await settle();
+
+    const text = deliver.sent[0].input.text;
+    const payload = JSON.parse(text.slice(text.indexOf("{"), text.indexOf("\n\n")));
+    // The machine-readable half: a coordinator branches on this rather than
+    // parsing the sentence.
+    expect(payload.taskReason).toBe("operator_stop");
+    expect(payload.reason).toBe(OPERATOR_STOP_RESULT);
+    expect(text).toContain("the operator stopped its worker");
+    expect(text).not.toContain("Follow the recovery ladder");
+  });
+
+  it("keeps the old wording for a worker that really did end without reporting", async () => {
+    // The control. Without it the fix would just relabel every terminal
+    // ending as the operator's doing, which is the same defect inverted.
+    arrangeWithCoordinator();
+
+    await endWorker({
+      targetSessionKey: WORKER_SESSION,
+      runId: "run-502",
+      outcome: "error",
+      error: TERMINAL_ERROR,
+    });
+
+    const task = getDb().prepare(`SELECT result FROM tasks WHERE id = ?`).get(TASK) as { result: string | null };
+    expect(task.result ?? "").toContain("Worker ended without reporting");
+    expect(task.result ?? "").toContain("ModelFallbackFailureError");
+  });
+
+  it("does not carry a stop over to the session's next ending", async () => {
+    // The record answers for the ending that FOLLOWS the stop. A worker
+    // resumed after one and then dying on its own is a worker fault again.
+    arrangeWithCoordinator();
+    operatorStops("user_stop");
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-502", outcome: "error", error: TERMINAL_ERROR });
+    getDb().prepare(`UPDATE tasks SET status = 'claimed', result = NULL WHERE id = ?`).run(TASK);
+
+    await endWorker({ targetSessionKey: WORKER_SESSION, runId: "run-502", outcome: "error", error: TERMINAL_ERROR });
+
+    const task = getDb().prepare(`SELECT result FROM tasks WHERE id = ?`).get(TASK) as { result: string | null };
+    expect(task.result ?? "").toContain("Worker ended without reporting");
   });
 });

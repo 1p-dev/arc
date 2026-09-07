@@ -1,7 +1,9 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { __testing as abortRecordTesting, takeRecentSessionAbort } from "../session-abort-record.js";
 import {
   __testing,
+  discardPendingChatAbortPersistence,
   persistPendingChatAbortToSessionManager,
   queuePendingChatAbortPersistence,
 } from "./chat-abort-persistence.js";
@@ -31,6 +33,7 @@ function createSessionManagerHarness() {
 describe("chat abort persistence", () => {
   beforeEach(() => {
     __testing.reset();
+    abortRecordTesting.reset();
   });
 
   it("persists a partial and notice through the caller-owned session manager", () => {
@@ -128,5 +131,48 @@ describe("chat abort persistence", () => {
       content: [{ type: "text", text: "[Response interrupted: Stopped by command.]" }],
       idempotencyKey: "run-stop:abort-notice",
     });
+  });
+});
+
+/**
+ * A3 (0.3.206). The transcript notice this module writes is for the person
+ * reading the chat. The job layer needs the same fact and has no way to reach
+ * it: `subagent_ended` cannot tell an operator stop from a quiet death, which
+ * is how two stops were reported as workers "ending without reporting" on
+ * 2026-09-07. Queuing the stop is the one place that knows, so it records the
+ * reason against the session too.
+ */
+describe("the stop the job layer reads", () => {
+  beforeEach(() => {
+    __testing.reset();
+    abortRecordTesting.reset();
+  });
+
+  it("records the reason against the session when a stop is queued", () => {
+    queuePendingChatAbortPersistence({
+      runId: "run-stop",
+      sessionId: "session-stop",
+      sessionKey: "agent:general:job:task",
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
+
+    expect(takeRecentSessionAbort("agent:general:job:task")?.reason).toBe("user_stop");
+  });
+
+  it("withdraws the record when the abort turns out not to have taken", () => {
+    // chat.abort discards a queued stop when the controller had already gone.
+    // Leaving the record would make the run's own ending read as the
+    // operator's doing.
+    queuePendingChatAbortPersistence({
+      runId: "run-stop",
+      sessionId: "session-stop",
+      sessionKey: "agent:general:job:task",
+      abortOrigin: "rpc",
+      abortReason: "user_stop",
+    });
+    discardPendingChatAbortPersistence("run-stop");
+
+    expect(takeRecentSessionAbort("agent:general:job:task")).toBeNull();
   });
 });

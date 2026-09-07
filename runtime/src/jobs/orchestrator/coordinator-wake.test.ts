@@ -24,7 +24,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import { recordWorkerSpawn } from "../store/worker-ledger.js";
-import { TASK_EVENT_MARKER, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
+import { __testing, TASK_EVENT_MARKER, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 
 const JOB = "job-wake";
 const RUN = "run-wake";
@@ -77,6 +77,9 @@ beforeEach(() => {
   // The auto-bump tracker is process-wide and its peek does not consume, so a
   // mark left by an earlier case would answer for the next one.
   clearAutoBumpPending(WORKER);
+  // The delivered set is process-wide too, and every case here reuses one
+  // task id on a fresh database.
+  __testing.resetDeliveries();
   setDbPathForTests(":memory:");
   arrange();
 });
@@ -227,28 +230,27 @@ describe("wakeCoordinatorForTaskEvent", () => {
     expect(sent.input.teamChat!.record.replyTo).toBeUndefined();
   });
 
-  it("gives every nudge its own idempotency key", async () => {
+  it("gives every nudge its own idempotency key, naming its own event", async () => {
+    // Deliberately NOT batched: two DIFFERENT events on one task are two
+    // turns for the coordinator, and each key says which event it carries.
     const deliver = deliverSpy();
-    const fire = () =>
+    const fire = (eventType: "completed" | "dropped") =>
       wakeCoordinatorForTaskEvent({
         jobId: JOB,
         taskId: TASK,
         taskTitle: "Ship the thing",
-        eventType: "completed",
+        eventType,
         sessionInputDeliver: deliver.fn,
         logger: taggedLogger,
       });
-    fire();
-    fire();
+    fire("completed");
+    fire("dropped");
     await settle();
 
     expect(deliver.calls).toHaveLength(2);
-    // Deliberately NOT batched: the cost of a duplicate nudge is one extra
-    // turn, the cost of a missed one is another two-minute timeout.
     expect(deliver.calls[0].idempotencyKey).not.toBe(deliver.calls[1].idempotencyKey);
-    for (const call of deliver.calls) {
-      expect(call.idempotencyKey.startsWith(`task-event:${JOB}:${TASK}:completed:`)).toBe(true);
-    }
+    expect(deliver.calls[0].idempotencyKey.startsWith(`task-event:${JOB}:${TASK}:completed:`)).toBe(true);
+    expect(deliver.calls[1].idempotencyKey.startsWith(`task-event:${JOB}:${TASK}:dropped:`)).toBe(true);
   });
 
   it("marks the worker's auto-bump SYNCHRONOUSLY, before the nudge is scheduled", () => {
@@ -490,5 +492,169 @@ describe("addressing a run that never synced a coordinator session", () => {
     await settle();
 
     expect(deliver.calls).toEqual([]);
+  });
+});
+
+/**
+ * A3 (0.3.206). On 2026-09-07 a failed-task notice reached a coordinator twice
+ * for one attempt, three minutes apart and with the same wording. The
+ * coordinator read the repeat as a loop signal and dropped the task, which had
+ * had no second attempt at all.
+ *
+ * One nudge per (task, attempt, event) now. The attempt is the pair
+ * `recoveryAttempts` + `claimedAt`, because `task_retry` puts a task back on
+ * the board without bumping the counter -- keying on the counter alone would
+ * swallow the notice from a coordinator-driven second run.
+ */
+describe("one nudge per attempt", () => {
+  const fireFailed = (deliver: ReturnType<typeof deliverSpy>) =>
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      reason: "Unable to complete the rebuild within this worker run.",
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+
+  it("delivers one of two failure notices for the same attempt, and logs the other", async () => {
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    await settle();
+    fireFailed(deliver);
+    await settle();
+
+    expect(deliver.calls).toHaveLength(1);
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ evt: "coord-wake-duplicate", task: TASK }),
+      expect.stringContaining("suppressing the duplicate nudge"),
+    );
+  });
+
+  it("suppresses the duplicate even when both nudges are in flight at once", async () => {
+    // The shape that matters: the two callers do their own lookups
+    // concurrently, so the check and the mark have to be one step.
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    fireFailed(deliver);
+    await settle();
+
+    expect(deliver.calls).toHaveLength(1);
+  });
+
+  it("delivers again once the task is claimed a second time", async () => {
+    // The live recovery: `task_retry` then a fresh `task_claim`. The counter
+    // does not move, so only the claim timestamp separates the attempts.
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    await settle();
+
+    getDb()
+      .prepare(`UPDATE tasks SET status = 'claimed', claimedAt = ? WHERE id = ?`)
+      .run(new Date(Date.now() + 60_000).toISOString(), TASK);
+    fireFailed(deliver);
+    await settle();
+
+    expect(deliver.calls).toHaveLength(2);
+  });
+
+  it("delivers again after the orchestrator's own recovery bumps the attempt", async () => {
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    await settle();
+
+    getDb().prepare(`UPDATE tasks SET recoveryAttempts = 1 WHERE id = ?`).run(TASK);
+    fireFailed(deliver);
+    await settle();
+
+    expect(deliver.calls).toHaveLength(2);
+  });
+
+  it("still lets a completion through after a failure on the same attempt", async () => {
+    // The event type is part of the key: a coordinator that has been told a
+    // task failed must still hear that it finished.
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    await settle();
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "completed",
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    expect(deliver.calls).toHaveLength(2);
+  });
+
+  it("hands the claim back when the delivery never landed", async () => {
+    // A suppressed retry after a failed delivery would be the worst of both:
+    // the coordinator told nothing, and the dedupe certain it had been.
+    const dropped = deliverSpy("dropped");
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      sessionInputDeliver: dropped.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    const deliver = deliverSpy();
+    fireFailed(deliver);
+    await settle();
+
+    expect(deliver.calls).toHaveLength(1);
+  });
+});
+
+/**
+ * A3: an operator stop reaches the coordinator as what it is. The cause rides
+ * as its own field so a coordinator branches on it instead of reading prose,
+ * and the guidance says the opposite of the ordinary failure guidance --
+ * because the recovery ladder is for worker faults, and this is not one.
+ */
+describe("an operator stop, told as an operator stop", () => {
+  it("carries the cause and withholds the recovery ladder", async () => {
+    const deliver = deliverSpy();
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      reason: "Worker stopped by the operator.",
+      taskReason: "operator_stop",
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    const text = deliver.calls[0].input.text;
+    const payload = JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]);
+    expect(payload.taskReason).toBe("operator_stop");
+    expect(text).toContain("the operator stopped its worker");
+    expect(text).not.toContain("Follow the recovery ladder");
+  });
+
+  it("leaves the ordinary failure guidance alone when no cause is named", async () => {
+    const deliver = deliverSpy();
+    wakeCoordinatorForTaskEvent({
+      jobId: JOB,
+      taskId: TASK,
+      taskTitle: "Ship the thing",
+      eventType: "failed",
+      reason: "worker died",
+      sessionInputDeliver: deliver.fn,
+      logger: taggedLogger,
+    });
+    await settle();
+
+    const text = deliver.calls[0].input.text;
+    expect(text).toContain("Follow the recovery ladder");
+    expect(JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]).taskReason).toBeUndefined();
   });
 });

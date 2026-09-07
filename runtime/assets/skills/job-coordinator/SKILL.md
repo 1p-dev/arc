@@ -767,3 +767,5 @@ common patterns. If something unexpected happens that another coordinator
 would want to know (an operator preference, a discovered failure pattern, an
 environment quirk), `save_memory` with a one-line lesson. The routing is
 automatic; you don't need to know which slug or folder.
+
+An operator stop is not a worker fault; do not write memory about early exits you cannot attribute.

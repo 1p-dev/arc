@@ -22,16 +22,23 @@
 // announce gets suppressed and the coordinator doesn't get double-
 // notified.
 //
-// Idempotency: each call schedules one nudge. Multiple tasks completing
-// close together each get their own nudge; the coordinator serialises
-// them as separate user turns on the session. No batching -- the cost
-// of a duplicate nudge is one extra turn, the cost of a missed nudge
-// is another 2-minute orchestrator timeout.
+// Idempotency: one nudge per (task, attempt, event). Multiple tasks
+// completing close together each get their own nudge; the coordinator
+// serialises them as separate user turns on the session. What is dropped is
+// the SAME event arriving twice for the same attempt -- a worker whose
+// `task_fail` is followed by a terminal release, say. That reached a
+// coordinator twice with the same wording on 2026-09-07 and it read the
+// repeat as a loop signal, dropping the task. A duplicate is logged, never
+// silent, because the missed-nudge cost is another 2-minute orchestrator
+// timeout and the log line is how a suppression that should not have
+// happened is found.
 
 import { randomUUID } from "node:crypto";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
+import type { Task } from "../../orchestration/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { getWorkerRunBySession } from "../store/worker-ledger.js";
@@ -39,6 +46,57 @@ import { getWorkerRunBySession } from "../store/worker-ledger.js";
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
 
 type TaskEventType = "completed" | "failed" | "dropped";
+
+/**
+ * How long a delivered event still answers for its attempt. Comfortably longer
+ * than the duplicate window seen live (a `task_fail` and its terminal release
+ * three minutes apart) and than the orchestrator's own stale-active fallback,
+ * so a repeat from either path is caught.
+ */
+const DELIVERED_TTL_MS = 15 * 60_000;
+
+// Process-wide, and behind the global singleton for the same reason the
+// auto-bump tracker is: the plugin loader evaluates runtime modules a second
+// time behind the seam, and a module-local map would let one evaluation mark
+// what the other never reads.
+const DELIVERED: Map<string, number> = resolveGlobalSingleton(
+  Symbol.for("easy.jobs.coordinator-wake.delivered"),
+  () => new Map<string, number>(),
+);
+
+/**
+ * Which attempt a task event belongs to. `recoveryAttempts` alone is not
+ * enough: `task_retry` puts a task back on the board without bumping it, so a
+ * coordinator-driven second run would share the first run's number. The claim
+ * timestamp moves on every `task_claim`, which is exactly what a new attempt
+ * is, and the pair covers the orchestrator's own resets too.
+ */
+function attemptOf(task: Pick<Task, "recoveryAttempts" | "claimedAt">): string {
+  return `${task.recoveryAttempts ?? 0}@${task.claimedAt ?? "unclaimed"}`;
+}
+
+/**
+ * Take the right to deliver this event, or refuse because it is already told.
+ * Check and mark are one synchronous step so two nudges racing through their
+ * own lookups cannot both win.
+ */
+function claimTaskEventDelivery(key: string, now = Date.now()): boolean {
+  for (const [seen, at] of DELIVERED) {
+    if (now - at > DELIVERED_TTL_MS) {
+      DELIVERED.delete(seen);
+    }
+  }
+  if (DELIVERED.has(key)) {
+    return false;
+  }
+  DELIVERED.set(key, now);
+  return true;
+}
+
+/** Hand the right back when the delivery did not land: nobody was told. */
+function releaseTaskEventDelivery(key: string): void {
+  DELIVERED.delete(key);
+}
 
 export type SessionInputDeliverFn = (params: {
   sessionKey: string;
@@ -77,9 +135,10 @@ function agentIdFromSessionKey(sessionKey: string | null | undefined, fallback: 
 }
 
 /**
- * Find the session to wake about a task. Tasks carry `runId`; runs carry
- * `coordinatorSessionKey`. Returns null when there is genuinely nobody --
- * the caller treats null as "no one to wake, skip".
+ * Find the session to wake about a task, and the attempt the event belongs to.
+ * Tasks carry `runId`; runs carry `coordinatorSessionKey`. Returns null when
+ * there is genuinely nobody -- the caller treats null as "no one to wake,
+ * skip".
  *
  * The run's own key is preferred, and outlives any one dispatcher. But a run
  * created by `run_create` that has never taken a prompt-synced turn has no
@@ -90,11 +149,11 @@ function agentIdFromSessionKey(sessionKey: string | null | undefined, fallback: 
  * spawn since #502, so this is a second look at state that is already there,
  * not a guess -- and it is only consulted when the run names nobody.
  */
-async function findCoordinatorSessionForTask(
+async function findWakeTargetForTask(
   jobId: string,
   taskId: string,
   workerSessionKey?: string | null,
-): Promise<string | null> {
+): Promise<{ coordinatorSessionKey: string; attempt: string } | null> {
   const tasks = await listTasks(jobId);
   const task = tasks.find((t) => t.id === taskId);
   if (!task || !task.runId) {
@@ -102,11 +161,10 @@ async function findCoordinatorSessionForTask(
   }
   const runs = await listRuns(jobId);
   const run = runs.find((r) => r.id === task.runId);
-  if (run?.coordinatorSessionKey) {
-    return run.coordinatorSessionKey;
-  }
   const worker = workerSessionKey?.trim();
-  return worker ? (getWorkerRunBySession(worker)?.coordinatorSessionKey ?? null) : null;
+  const coordinatorSessionKey =
+    run?.coordinatorSessionKey || (worker ? getWorkerRunBySession(worker)?.coordinatorSessionKey : undefined);
+  return coordinatorSessionKey ? { coordinatorSessionKey, attempt: attemptOf(task) } : null;
 }
 
 function buildEventMessage(input: {
@@ -115,14 +173,16 @@ function buildEventMessage(input: {
   jobId: string;
   taskTitle: string;
   reason?: string;
+  taskReason?: string;
 }): string {
-  const { eventType, taskId, jobId, taskTitle, reason } = input;
+  const { eventType, taskId, jobId, taskTitle, reason, taskReason } = input;
   const payload = JSON.stringify({
     type: eventType,
     taskId,
     jobId,
     taskTitle,
     ...(reason ? { reason: reason.slice(0, 200) } : {}),
+    ...(taskReason ? { taskReason } : {}),
   });
 
   // Per-event guidance. Keep instructions terse -- the coordinator skill
@@ -132,7 +192,11 @@ function buildEventMessage(input: {
     eventType === "completed"
       ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or -- if the board is terminal AND the plan has nothing outstanding -- call run_complete.`
       : eventType === "failed"
-        ? `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
+        ? taskReason === "operator_stop"
+          ? // Not a worker fault, so not a rung on the ladder: the operator
+            // took the worker away and only they know when it comes back.
+            `Task "${taskTitle}" is unfinished because the operator stopped its worker. That is not a worker fault -- do not walk the recovery ladder and do not record it as one. Pick the work up again when the operator asks.`
+          : `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
         : `Task "${taskTitle}" was dropped (no longer needed). Check job_status to see what tasks remain and proceed normally.`;
 
   return `${TASK_EVENT_MARKER} ${payload}\n\n${guidance}`;
@@ -156,11 +220,14 @@ export function wakeCoordinatorForTaskEvent(input: {
   taskTitle: string;
   eventType: TaskEventType;
   reason?: string;
+  /** Machine-readable cause, when there is one worth branching on (`operator_stop`). */
+  taskReason?: string;
   workerSessionKey?: string | null;
   sessionInputDeliver?: SessionInputDeliverFn;
   logger: TaggedLogger;
 }): void {
-  const { jobId, taskId, taskTitle, eventType, reason, workerSessionKey, sessionInputDeliver, logger } = input;
+  const { jobId, taskId, taskTitle, eventType, reason, taskReason, workerSessionKey, sessionInputDeliver, logger } =
+    input;
 
   if (!sessionInputDeliver) {
     // Some tool-factory contexts (tests, edge boot phases) don't get the
@@ -184,9 +251,9 @@ export function wakeCoordinatorForTaskEvent(input: {
   }
 
   setImmediate(async () => {
-    let coordinatorSessionKey: string | null = null;
+    let target: { coordinatorSessionKey: string; attempt: string } | null = null;
     try {
-      coordinatorSessionKey = await findCoordinatorSessionForTask(jobId, taskId, workerSessionKey);
+      target = await findWakeTargetForTask(jobId, taskId, workerSessionKey);
     } catch (err) {
       logger.warn(
         { evt: "coord-wake-lookup-failed", job: jobId, task: taskId },
@@ -194,15 +261,27 @@ export function wakeCoordinatorForTaskEvent(input: {
       );
       return;
     }
-    if (!coordinatorSessionKey) {
+    if (!target) {
       logger.info(
         { evt: "coord-wake-no-coordinator", job: jobId, task: taskId },
         `coordinator-wake: no coordinator session for run owning task ${taskId}; skipping ${eventType} nudge`,
       );
       return;
     }
+    const { coordinatorSessionKey, attempt } = target;
 
-    const message = buildEventMessage({ eventType, taskId, jobId, taskTitle, reason });
+    // Everything from here on is one synchronous step until the delivery, so
+    // the claim below cannot be taken twice for one attempt.
+    const deliveryKey = `${taskId}:${attempt}:${eventType}`;
+    if (!claimTaskEventDelivery(deliveryKey)) {
+      logger.info(
+        { evt: "coord-wake-duplicate", job: jobId, task: taskId, session: coordinatorSessionKey, attempt },
+        `coordinator-wake: ${eventType} of task ${taskId} was already delivered for this attempt; suppressing the duplicate nudge`,
+      );
+      return;
+    }
+
+    const message = buildEventMessage({ eventType, taskId, jobId, taskTitle, reason, taskReason });
     const eventId = `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`;
     const replyId = randomUUID();
     const sourceSessionKey = workerSessionKey || `agent:job:internal:${jobId}`;
@@ -244,6 +323,9 @@ export function wakeCoordinatorForTaskEvent(input: {
         `coordinator-wake: ${eventType} nudge delivered to ${coordinatorSessionKey} for task ${taskId}`,
       );
     } catch (err) {
+      // Nobody was told, so the attempt is owed a nudge again -- hand the
+      // claim back rather than letting the dedupe swallow the retry.
+      releaseTaskEventDelivery(deliveryKey);
       logger.warn(
         { evt: "coord-wake-deliver-failed", job: jobId, task: taskId, session: coordinatorSessionKey },
         `coordinator-wake: ${eventType} nudge deliver failed for task ${taskId}: ${(err as Error)?.message ?? err}`,
@@ -251,3 +333,10 @@ export function wakeCoordinatorForTaskEvent(input: {
     }
   });
 }
+
+export const __testing = {
+  /** The delivered set is process-wide; a case that reuses a task id must clear it. */
+  resetDeliveries(): void {
+    DELIVERED.clear();
+  },
+};
