@@ -9,7 +9,7 @@ import * as path from "path";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
-import type { WorkspaceRef } from "../../orchestration/types.js";
+import type { Workspace, WorkspaceRef } from "../../orchestration/types.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
@@ -19,6 +19,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
+import { getWorkspaceProtection, matchProtectedEntry, protectedEntryFor } from "../files.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -47,6 +48,8 @@ export async function resolveAccessibleRef(
   workspaceRoot: string;
   basePath?: string;
   entitlement?: "workspace" | "job" | "memory";
+  /** The record the access check already read, so a guard need not read it again. */
+  workspace: Workspace;
   ref: WorkspaceRef;
 }> {
   const access =
@@ -83,6 +86,7 @@ export async function resolveAccessibleRef(
     workspaceRoot: access.workspace.localPath,
     basePath: access.basePath,
     entitlement: access.entitlement,
+    workspace: access.workspace,
     ref: { provider: "local", uri },
   };
 }
@@ -185,4 +189,111 @@ export async function flowdownCompilePlanLockMessage(
   // Naming only the lock left the last caller to work out the unlock for
   // itself, and it guessed wrong twice. Say which call re-seals the job.
   return "The Flowdown plan.md is locked because it is the compiler's bound context. Record completion and test evidence in the typed task result. A changed decision needs a re-sealed workflow, not an edit here: the build chat re-runs flowdown_check_capabilities and passes the fresh workflow to job_provide_input (while the job is awaiting operator input) or to job_run with supersedeActiveStage: true (once it is not).";
+}
+
+// ---------------------------------------------------------------------------
+// Structural-path guard -- one refusal, shared by every mutating file tool
+// ---------------------------------------------------------------------------
+
+/**
+ * The mutating verbs the guard answers for. `write` and `edit` reach only the
+ * immutable entries; `delete`, `rename` and `move` reach the whole protection
+ * list.
+ */
+export type WorkspaceMutationVerb = "write" | "edit" | "delete" | "move";
+
+const VERB_WORDING: Record<WorkspaceMutationVerb, string> = {
+  write: "written",
+  edit: "edited",
+  delete: "deleted",
+  move: "moved or renamed",
+};
+
+/**
+ * Refuse a mutation of a structural Workspace path, or answer `null`.
+ *
+ * The 0.3.198 shakedown of ai.host.example.com destroyed a real `AGENTS.md` through
+ * `workspace_write_file` and then `workspace_delete_file` (finding N9). Both
+ * calls were accepted, and the runtime logged neither. The protection list
+ * existed; the callers never asked it. Only `deleteTree` did, so the promise
+ * `workspace_delete_file` makes in its own description -- "structural files
+ * (AGENTS.md, engram/ and the rest) are refused" -- was true of one branch of
+ * one tool.
+ *
+ * Every mutating tool asks here now, before it takes a lock or touches disk.
+ *
+ * The path is resolved against the caller's ref and then made relative to the
+ * WORKSPACE root, not string-joined: a protection list is matched by name, and
+ * `flows/../AGENTS.md` is `AGENTS.md`. That is also what keeps a job-scoped
+ * call honest -- `basePath: "jobs/2026/..."` with `path: "AGENTS.md"` names a
+ * file inside the job folder, which is ordinary content and stays writable.
+ *
+ * The memory exemption: `save_memory` tells ordinary agents to file notes with
+ * `workspace_write_file`, and a legacy Memory Space keeps its inbox at
+ * `engram/inbox` (`memory-spaces/baseline.ts`). A Space bound at a Workspace
+ * root therefore writes `engram/...` legitimately, every day. `entitlement`
+ * says so: the access layer sets `"memory"` when the resolved target falls
+ * inside a registered Memory root. Writes and edits there are allowed --
+ * deletes, renames and moves are not, because nothing hands an ordinary agent
+ * a reason to remove memory files, and Engram maintains its own tree through
+ * its own tools. `AGENTS.md` is never exempt.
+ */
+export function structuralPathRefusal(args: {
+  resolved: {
+    workspaceId: string;
+    workspaceRoot: string;
+    entitlement?: "workspace" | "job" | "memory";
+    workspace: Workspace;
+    ref: WorkspaceRef;
+  };
+  relPath: string;
+  verb: WorkspaceMutationVerb;
+  toolName: string;
+}): { code: string; message: string } | null {
+  const { resolved, relPath, verb, toolName } = args;
+  const absolute = path.resolve(resolved.ref.uri, relPath);
+  const workspaceRelative = path.relative(resolved.workspaceRoot, absolute).replace(/\\/g, "/");
+  if (!workspaceRelative) {
+    // The root is refused by each tool in its own words; this guard is about
+    // what is inside it.
+    return null;
+  }
+  const protection = getWorkspaceProtection(resolved.workspace);
+  const mutatesContent = verb === "write" || verb === "edit";
+  const entry = mutatesContent
+    ? matchProtectedEntry(protection.immutablePaths, workspaceRelative)
+    : protectedEntryFor(protection, workspaceRelative);
+  if (!entry) {
+    return null;
+  }
+  if (mutatesContent && resolved.entitlement === "memory" && normaliseEntry(entry) !== "agents.md") {
+    return null;
+  }
+  console.warn(
+    `[workspace-guard] ${toolName} refused: structural path "${workspaceRelative}" (${entry}) in workspace ${resolved.workspaceId}`,
+  );
+  const subject =
+    normaliseEntry(workspaceRelative) === normaliseEntry(entry)
+      ? `"${workspaceRelative}" is a protected structural file of this Workspace`
+      : `"${workspaceRelative}" is inside "${entry}", a protected structural tree of this Workspace,`;
+  return {
+    code: "protected_path",
+    message: `${subject} and cannot be ${VERB_WORDING[verb]}. ${remedyFor(entry)}`,
+  };
+}
+
+function normaliseEntry(entry: string): string {
+  return entry.trim().toLowerCase();
+}
+
+/** What the caller should do instead, per entry. */
+function remedyFor(entry: string): string {
+  const norm = normaliseEntry(entry);
+  if (norm === "engram") {
+    return "Memory files are Engram's to maintain; save a note with save_memory instead.";
+  }
+  if (norm === "agents.md" || norm === "role.md") {
+    return "Standing instructions load into the prompt every turn: an owner edits them in the Workspace file browser, or with sandbox_agent_edit for a sandboxed agent.";
+  }
+  return "It is maintained outside the agent file tools.";
 }

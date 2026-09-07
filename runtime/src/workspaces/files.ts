@@ -2159,18 +2159,23 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
 // Workspace protection -- prevent deletion/rename/move of structural files
 // ---------------------------------------------------------------------------
 
-/** Paths protected including all children (recursive). */
-const AGENT_PROTECTED_PATHS = [
-  "AGENTS.md",
-  "ROLE.md",
-  "USER.md",
-  "SENTRY.md",
-  "HEARTBEAT.md",
-  "MEMORY.md",
-  "ENGRAM.md",
-  "engram",
-  "AUDIO.md",
-];
+/**
+ * Structural entries EVERY Workspace has, whatever its kind, protected
+ * including all children.
+ *
+ * These used to be listed only for agent workspaces, so a project default and a
+ * named standalone were left with an empty protection list. The 0.3.198
+ * shakedown of ai.host.example.com found that the hard way (finding N9): a boundary
+ * probe overwrote the Testing workspace's real `AGENTS.md` with 40 bytes and
+ * then deleted it, and the runtime logged nothing. `AGENTS.md` is loaded into
+ * an agent's prompt on every turn, so rewriting it rewrites the standing orders
+ * of every agent in that scope; `engram/` is the durable memory tree. Neither
+ * is recoverable inside the instance, and neither is agent-workspace-specific.
+ */
+const STRUCTURAL_PROTECTED_PATHS = ["AGENTS.md", "engram"];
+
+/** Paths protected including all children (recursive), agent workspaces only. */
+const AGENT_PROTECTED_PATHS = ["ROLE.md", "USER.md", "SENTRY.md", "HEARTBEAT.md", "MEMORY.md", "ENGRAM.md", "AUDIO.md"];
 
 /** Paths protected as exact entries only -- children are NOT protected. */
 const DEFAULT_PROTECTED_EXACT = ["jobs"];
@@ -2180,17 +2185,66 @@ export type WorkspaceProtection = {
   protectedPaths: string[];
   /** Paths where only the entry itself is protected (children are free). */
   protectedExact: string[];
+  /**
+   * The subset of `protectedPaths` that is refused on write and edit as well as
+   * on delete, rename and move.
+   *
+   * The rest of the list guards destruction only, which is what the file
+   * browser and the operator RPCs have always enforced: an agent may still
+   * rewrite its own `ROLE.md`, and the `agent-tune-sandboxed` skill tells its
+   * owner to. These entries are different because a rewrite destroys them just
+   * as completely as a delete does, and because `AGENTS.md` reaches every other
+   * agent in the scope through the prompt.
+   */
+  immutablePaths: string[];
 };
 
 /** Return the list of protected relative paths for a workspace. */
 export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
+  const immutablePaths = STRUCTURAL_PROTECTED_PATHS;
   if (ws.agentId) {
-    return { protectedPaths: AGENT_PROTECTED_PATHS, protectedExact: [] };
+    return {
+      protectedPaths: [...STRUCTURAL_PROTECTED_PATHS, ...AGENT_PROTECTED_PATHS],
+      protectedExact: [],
+      immutablePaths,
+    };
   }
   if (ws.isDefault) {
-    return { protectedPaths: [], protectedExact: DEFAULT_PROTECTED_EXACT };
+    return { protectedPaths: STRUCTURAL_PROTECTED_PATHS, protectedExact: DEFAULT_PROTECTED_EXACT, immutablePaths };
   }
-  return { protectedPaths: [], protectedExact: [] };
+  return { protectedPaths: STRUCTURAL_PROTECTED_PATHS, protectedExact: [], immutablePaths };
+}
+
+/**
+ * Which structural entry a path is, or `null` when it is ordinary content.
+ *
+ * The refusal has to name the entry, not just the path the caller typed:
+ * "engram/inbox/note.md is protected" reads as a rule about that one file,
+ * while naming `engram` says which tree the rule is about.
+ */
+export function matchProtectedEntry(entries: string[], relativePath: string): string | null {
+  const norm = normaliseProtectionPath(relativePath);
+  if (!norm) {
+    return null;
+  }
+  for (const entry of entries) {
+    const entryNorm = normaliseProtectionPath(entry);
+    if (norm === entryNorm || norm.startsWith(entryNorm + "/")) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a relative path may not be written or edited, only read.
+ *
+ * `isProtectedPath` answers the destructive question (delete, rename, move) and
+ * covers strictly more paths. This one is the narrower set whose CONTENT is
+ * protected too.
+ */
+export function isImmutablePath(protection: WorkspaceProtection, relativePath: string): boolean {
+  return matchProtectedEntry(protection.immutablePaths, relativePath) !== null;
 }
 
 /**
@@ -2199,26 +2253,29 @@ export function getWorkspaceProtection(ws: Workspace): WorkspaceProtection {
  * only the path itself -- children are freely manageable.
  */
 export function isProtectedPath(protection: WorkspaceProtection, relativePath: string): boolean {
+  return protectedEntryFor(protection, relativePath) !== null;
+}
+
+/** `isProtectedPath` with the matched entry, for a refusal that names it. */
+export function protectedEntryFor(protection: WorkspaceProtection, relativePath: string): string | null {
   const { protectedPaths, protectedExact } = protection;
   if (protectedPaths.length === 0 && protectedExact.length === 0) {
-    return false;
+    return null;
+  }
+  const recursive = matchProtectedEntry(protectedPaths, relativePath);
+  if (recursive) {
+    return recursive;
   }
   const norm = normaliseProtectionPath(relativePath);
   if (!norm) {
-    return false;
-  }
-  for (const p of protectedPaths) {
-    const pNorm = p.toLowerCase();
-    if (norm === pNorm || norm.startsWith(pNorm + "/")) {
-      return true;
-    }
+    return null;
   }
   for (const p of protectedExact) {
-    if (norm === p.toLowerCase()) {
-      return true;
+    if (norm === normaliseProtectionPath(p)) {
+      return p;
     }
   }
-  return false;
+  return null;
 }
 
 /**

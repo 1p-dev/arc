@@ -36,7 +36,6 @@ import {
   deleteWorkspaceFile,
   deleteWorkspaceTree,
   getWorkspaceProtection,
-  isProtectedPath,
   listWorkspaceDirectory,
   moveWorkspaceFile,
   protectedPathsWithin,
@@ -46,7 +45,7 @@ import {
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../files.js";
-import { ensureDefaultWorkspace, workspaceGet, workspaceMountList } from "../manager.js";
+import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { workspaceFailureMessage } from "./failure-message.js";
 import {
@@ -55,6 +54,7 @@ import {
   resolveAccessibleRef,
   revalidateWorkspaceCommit,
   rewriteScope,
+  structuralPathRefusal,
   withWorkspaceFileLocks,
   workspaceFileLock,
 } from "./shared.js";
@@ -257,7 +257,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
     name: "workspace_write_file",
     label: "Write Workspace File",
     description:
-      "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
+      "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically. The Workspace's structural files (AGENTS.md at its root, engram/) are refused: an owner edits those in the file browser, or with sandbox_agent_edit for a sandboxed agent, and a memory note goes through save_memory.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
@@ -340,6 +340,15 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         effectiveWsId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
         const ref = resolved.ref;
+        const structural = structuralPathRefusal({
+          resolved,
+          relPath,
+          verb: "write",
+          toolName: "workspace_write_file",
+        });
+        if (structural) {
+          return err(structural.code, structural.message);
+        }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) {
           return err("flowdown_compile_plan_locked", planLockMessage);
@@ -452,7 +461,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
     name: "workspace_edit_file",
     label: "Edit Workspace File",
     description:
-      "Edit an existing workspace text file by exact string replacement. Far cheaper than rewriting the whole file with workspace_write_file -- only send the substring you're changing plus its replacement. Prefer this over workspace_write_file for ANY modification to an existing file. Use workspace_write_file only to CREATE new files or for total rewrites. old_string must match the file VERBATIM (whitespace included) and must be unique unless replace_all is set. Returns the updated workspace link + the count of replacements.",
+      "Edit an existing workspace text file by exact string replacement. Far cheaper than rewriting the whole file with workspace_write_file -- only send the substring you're changing plus its replacement. Prefer this over workspace_write_file for ANY modification to an existing file. Use workspace_write_file only to CREATE new files or for total rewrites. old_string must match the file VERBATIM (whitespace included) and must be unique unless replace_all is set. Returns the updated workspace link + the count of replacements. The Workspace's structural files (AGENTS.md at its root, engram/) are refused, exactly as they are for workspace_write_file.",
     parameters: WorkspaceEditFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
@@ -521,6 +530,15 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
+        const structural = structuralPathRefusal({
+          resolved,
+          relPath,
+          verb: "edit",
+          toolName: "workspace_edit_file",
+        });
+        if (structural) {
+          return err(structural.code, structural.message);
+        }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) {
           return err("flowdown_compile_plan_locked", planLockMessage);
@@ -623,7 +641,7 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
     name: "workspace_move_file",
     label: "Move Workspace File",
     description:
-      "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused.",
+      "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused, and so are the Workspace's structural files (AGENTS.md at its root, engram/ and the rest) at either end.",
     parameters: WorkspaceMoveFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
@@ -642,6 +660,20 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         const destination = await resolveAccessibleRef(workspaceId, basePath, context, "manage", destinationPath);
         if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
           throw new Error("workspace_move_must_stay_in_guarded_subtree");
+        }
+        // Both ends. Moving a structural file away destroys it; moving an
+        // ordinary file ONTO one creates it, which is a write by another name
+        // and is answered as one.
+        const structural =
+          structuralPathRefusal({ resolved: source, relPath, verb: "move", toolName: "workspace_move_file" }) ??
+          structuralPathRefusal({
+            resolved: destination,
+            relPath: destinationPath,
+            verb: "write",
+            toolName: "workspace_move_file",
+          });
+        if (structural) {
+          return err(structural.code, structural.message);
         }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [
           { ref: source.ref, relPath },
@@ -709,6 +741,17 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
         }
         if (recursive === true) {
           return await deleteTree({ resolved, relPath, confirm });
+        }
+        // The branch the 0.3.198 shakedown walked through: the recursive form
+        // asked the protection list, the single-file form never did.
+        const structural = structuralPathRefusal({
+          resolved,
+          relPath,
+          verb: "delete",
+          toolName: "workspace_delete_file",
+        });
+        if (structural) {
+          return err(structural.code, structural.message);
         }
         const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
@@ -783,16 +826,24 @@ async function deleteTree(args: {
     // message names the thing the caller did instead of an error code.
     return err("workspace_delete_file_failed", "The Workspace root itself is never deleted. Name a path inside it.");
   }
-  const workspace = await workspaceGet(resolved.workspaceId);
-  if (!workspace) {
-    return err("workspace_delete_file_failed", "workspace_not_found_or_inaccessible");
+  // The entry itself goes through the one guard every mutating tool shares, so
+  // a tree delete and a single-file delete refuse the same paths in the same
+  // words. Only the question below is particular to a tree.
+  const structural = structuralPathRefusal({
+    resolved,
+    relPath,
+    verb: "delete",
+    toolName: "workspace_delete_file",
+  });
+  if (structural) {
+    return err(structural.code, structural.message);
   }
-  const protection = getWorkspaceProtection(workspace);
-  if (isProtectedPath(protection, workspaceRelative)) {
-    return err("workspace_delete_file_failed", `"${workspaceRelative}" is protected and cannot be deleted.`);
-  }
+  const protection = getWorkspaceProtection(resolved.workspace);
   const contained = protectedPathsWithin(protection, workspaceRelative);
   if (contained.length > 0) {
+    console.warn(
+      `[workspace-guard] workspace_delete_file refused: tree "${workspaceRelative}" contains ${contained.join(", ")} in workspace ${resolved.workspaceId}`,
+    );
     return err(
       "workspace_delete_file_failed",
       `"${workspaceRelative}" contains protected ${contained.length === 1 ? "entry" : "entries"} (${contained.join(", ")}) and cannot be deleted as a tree. Delete the parts you own instead.`,

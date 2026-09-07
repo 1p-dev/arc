@@ -75,7 +75,7 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 **Files**
 - `workspace_list_files(id, path?)`
 - `workspace_read_file(id, path)`
-- `workspace_write_file(id, path, content)`
+- `workspace_write_file(id, path, content)` — structural paths (AGENTS.md, `engram/`) are refused; see Protected paths.
 - `workspace_search(id, query, path?)` — search names + contents.
 - `workspace_delete_file(id, path)` — one file. A whole directory goes in the same call with `recursive: true` and `confirm` repeating the exact path; structural files (AGENTS.md, `engram/`), symlinks and the workspace root are refused.
 
@@ -165,9 +165,13 @@ These render as clickable cards that open the workspace file browser.
 
 ## Protected paths
 
-Some files are protected so agents cannot accidentally trash their own bootstrap. AGENTS.md, SOUL.md, TOOLS.md, IDENTITY.md, USER.md, HEARTBEAT.md, ENGRAM.md, MEMORY.md, and the `engram/` directory are read-only for the agent through normal tools. The operator can still edit them via the UI or external tools.
+Some paths are structural, so the file tools refuse them and an agent cannot trash the standing instructions or the memory tree by accident.
 
-On the default workspace, the `jobs/` directory itself is protected but files inside job folders are free to edit.
+`AGENTS.md` at the workspace root and the `engram/` directory are read-only in EVERY workspace: no write, no edit, no delete, no rename. `AGENTS.md` loads into the prompt on every turn, so rewriting it rewrites the orders of every agent in that scope, and neither file comes back once it is gone. The operator edits them in the file browser; a sandboxed agent's owner replaces its `AGENTS.md` with `sandbox_agent_edit`; a memory note goes in through `save_memory`.
+
+In an agent's own workspace, `ROLE.md`, `USER.md`, `SENTRY.md`, `HEARTBEAT.md`, `MEMORY.md`, `ENGRAM.md` and `AUDIO.md` are protected against deletion, renaming and moving. Their owner can still rewrite them.
+
+On the default workspace, the `jobs/` directory itself is protected but files inside job folders are free to edit. A nested namesake is ordinary content: the `AGENTS.md` of a repository checked out inside a workspace is yours to edit, because only the one at the workspace root reaches a prompt.
 
 ## Cloud sync
 

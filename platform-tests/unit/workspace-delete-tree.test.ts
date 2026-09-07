@@ -255,7 +255,7 @@ describe("structural files survive a tree delete", () => {
     // that contains one is the workspace root -- refused before the question is
     // asked. The guard is pinned here against the list it would be asked about
     // if an entry were ever nested.
-    const nested = { protectedPaths: ["notes/engram"], protectedExact: [] };
+    const nested = { protectedPaths: ["notes/engram"], protectedExact: [], immutablePaths: ["notes/engram"] };
     expect(protectedPathsWithin(nested, "notes")).toEqual(["notes/engram"]);
     expect(protectedPathsWithin(nested, "notes/engram/inbox")).toEqual([]);
     expect(isProtectedPath(nested, "notes")).toBe(false);
@@ -340,7 +340,7 @@ describe("the protection question a recursive delete has to ask", () => {
   it("finds protected entries under a tree, in both protection modes", () => {
     expect(protectedPathsWithin(agentProtection, "notes")).toEqual([]);
     expect(protectedPathsWithin(agentProtection, ".")).toContain("engram");
-    expect(protectedPathsWithin(defaultProtection, ".")).toEqual(["jobs"]);
+    expect(protectedPathsWithin(defaultProtection, ".")).toEqual(["AGENTS.md", "engram", "jobs"]);
     expect(protectedPathsWithin(defaultProtection, "jobs")).toEqual(["jobs"]);
     expect(protectedPathsWithin(defaultProtection, "jobs/2026")).toEqual([]);
   });
@@ -357,8 +357,12 @@ describe("the protection question a recursive delete has to ask", () => {
     expect(isProtectedPath(agentProtection, ".")).toBe(false);
   });
 
-  it("answers nothing for a workspace with no protection", () => {
-    expect(protectedPathsWithin(noProtection, ".")).toEqual([]);
+  // Was "answers nothing for a workspace with no protection". After the 0.3.198
+  // shakedown there is no such workspace: the structural entries belong to every
+  // kind, and an ordinary named workspace carries those and nothing else.
+  it("answers the structural entries for an ordinary named workspace", () => {
+    expect(protectedPathsWithin(noProtection, ".")).toEqual(["AGENTS.md", "engram"]);
+    expect(protectedPathsWithin(noProtection, "notes")).toEqual([]);
   });
 });
 

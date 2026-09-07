@@ -349,8 +349,9 @@ The schema arrives via each tool's description; this index supplies the
 live toolset:** add a row only when the tool goes live (verified), and
 remove it the moment the tool is retired or an update withdraws it -- a
 row for a tool the agent can't call makes it promise something that
-fails. Edit `AGENTS.md` with `workspace_write_file` (you own the
-workspace). The full rule lives in `agent-tools-sandboxed`.
+fails. `AGENTS.md` is structural, so the workspace file tools refuse it:
+replace it with `sandbox_agent_edit({agentId, edits: {agentsMd}})`, which
+takes the whole file. The full rule lives in `agent-tools-sandboxed`.
 
 ## 7. Connect the agent to a channel
 

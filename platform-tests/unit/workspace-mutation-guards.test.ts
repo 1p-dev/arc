@@ -11,6 +11,7 @@ import {
   deleteWorkspaceDirectory,
   deleteWorkspaceFile,
   getWorkspaceProtection,
+  isImmutablePath,
   isProtectedPath,
   jobDirInWorkspace,
   listWorkspaceDirectory,
@@ -321,15 +322,22 @@ describe("workspace protection has two modes", () => {
     expect(protection.protectedExact).toEqual([]);
   });
 
-  it("gives a default workspace the exact-only jobs entry", () => {
+  it("gives a default workspace the structural list plus the exact-only jobs entry", () => {
     const protection = getWorkspaceProtection(workspaceLike({ isDefault: true }));
-    expect(protection.protectedPaths).toEqual([]);
+    expect(protection.protectedPaths).toEqual(["AGENTS.md", "engram"]);
     expect(protection.protectedExact).toEqual(["jobs"]);
   });
 
-  it("protects nothing on an ordinary named workspace", () => {
+  // Was "protects nothing on an ordinary named workspace". The 0.3.198
+  // shakedown destroyed a real AGENTS.md through exactly that gap, so the
+  // structural entries now belong to every workspace kind.
+  it("gives an ordinary named workspace the structural list and nothing else", () => {
     const protection = getWorkspaceProtection(workspaceLike({}));
-    expect(protection).toEqual({ protectedPaths: [], protectedExact: [] });
+    expect(protection).toEqual({
+      protectedPaths: ["AGENTS.md", "engram"],
+      protectedExact: [],
+      immutablePaths: ["AGENTS.md", "engram"],
+    });
   });
 
   it("protects children of a recursive entry but not of an exact one", () => {
@@ -349,7 +357,21 @@ describe("workspace protection has two modes", () => {
     expect(isProtectedPath(agent, "/AGENTS.md")).toBe(true);
     expect(isProtectedPath(agent, "engram\\inbox\\note.md")).toBe(true);
     expect(isProtectedPath(agent, "")).toBe(false);
-    expect(isProtectedPath({ protectedPaths: [], protectedExact: [] }, "AGENTS.md")).toBe(false);
+    expect(isProtectedPath({ protectedPaths: [], protectedExact: [], immutablePaths: [] }, "AGENTS.md")).toBe(false);
+  });
+
+  it("holds AGENTS.md and engram immutable in every kind, and nothing else", () => {
+    for (const ws of [workspaceLike({ agentId: "coordinator" }), workspaceLike({ isDefault: true }), workspaceLike({})]) {
+      const protection = getWorkspaceProtection(ws);
+      expect(isImmutablePath(protection, "AGENTS.md")).toBe(true);
+      expect(isImmutablePath(protection, "engram/inbox/note.md")).toBe(true);
+      // Protected against deletion, but an owner still rewrites it.
+      expect(isImmutablePath(protection, "ROLE.md")).toBe(false);
+      expect(isImmutablePath(protection, "notes/report.md")).toBe(false);
+      // A nested AGENTS.md is ordinary content: the runtime only ever loads the
+      // one at the workspace root.
+      expect(isImmutablePath(protection, "checkout/docs/AGENTS.md")).toBe(false);
+    }
   });
 });
 

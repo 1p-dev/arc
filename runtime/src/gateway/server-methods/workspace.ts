@@ -270,6 +270,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
         mounts,
         protectedPaths: protection.protectedPaths,
         protectedExact: protection.protectedExact,
+        // The narrower set the file browser must not offer an EDITOR for, not
+        // only a delete button: these are refused on write as well.
+        immutablePaths: protection.immutablePaths,
       });
     } catch (error) {
       respond(false, { error: "workspace_get_failed", message: (error as Error).message });
