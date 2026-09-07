@@ -449,14 +449,18 @@ describe("legacy delete and purge verbs", () => {
     const methods = install();
     const sessionKey = "agent:main:aa:legacy-delete";
     insertRow({ sessionKey });
-    expect(await call(methods, "session_index.delete", { sessionKey })).toEqual({
-      ok: false,
-      payload: {
-        error: "verified_trash_move_required",
-        message:
-          "session_index.delete cannot prove linked child chats. Use trash.move with the complete gateway session group.",
-      },
-    });
+    const deleteRefusal = await call(methods, "session_index.delete", { sessionKey });
+    expect(deleteRefusal.ok).toBe(false);
+    // A guard rail that redirects has to say what the redirect TAKES. The old
+    // sentence stopped at the method name, and the 0.3.198 shakedown followed
+    // it into `unsupported_trash_type` and then `trash_chat_session_id_missing`
+    // and left the chat behind.
+    expect((deleteRefusal.payload as { error: string }).error).toBe("verified_trash_move_required");
+    const deleteMessage = (deleteRefusal.payload as { message: string }).message;
+    expect(deleteMessage).toContain("session_index.delete cannot prove linked child chats.");
+    expect(deleteMessage).toContain('{type:"chat", key: <sessionKey>, items: [{key, parentKey, parentRelation, sessionId}, ...]}');
+    expect(deleteMessage).toContain('{type:"chat", key, sessionId}');
+    expect(deleteMessage).toContain("oc_sessions_delete");
     expect(await call(methods, "session_index.purge", { sessionKey })).toEqual({
       ok: false,
       payload: {
@@ -489,12 +493,108 @@ describe("legacy delete and purge verbs", () => {
   });
 });
 
+/**
+ * The 0.3.198 shakedown's N8: between them, `session_index.delete` and
+ * `trash.move` could not remove one chat. `delete` refused and named
+ * `trash.move`; `trash.move` answered `unsupported_trash_type` for every type
+ * the driver guessed, and `trash_chat_session_id_missing:<key>` for the right
+ * one -- naming the field the driver had just supplied at the top level, where
+ * only `items[].sessionId` was ever read.
+ *
+ * The catalogue row with an empty session id is the state `oc_session_index_repair`
+ * exists for, and it is reproduced here: the catalogue has no identity for the
+ * chat and the authoritative session group does.
+ */
+describe("trash.move on a chat the catalogue has no session id for", () => {
+  const sessionKey = "agent:general:dashboard:940e6489-shakedown";
+  const sessionId = "d2a2e390-ea6d-442f-b646-37bbb9fa0fad";
+
+  function withStaleCatalogueRow(): Map<string, Handler> {
+    const methods = install();
+    insertRow({ sessionKey, sessionId: "", agentId: "general" });
+    // The runtime store knows the generation even though the catalogue does not.
+    authoritativeGroupMembers = [{ key: sessionKey, sessionId, agentId: "general", childKeys: [] }];
+    return methods;
+  }
+
+  it("refuses with a message naming how to supply the session id", async () => {
+    const methods = withStaleCatalogueRow();
+    const response = await call(methods, "trash.move", { type: "chat", key: sessionKey });
+    expect(response.ok).toBe(false);
+    expect((response.payload as { error: string }).error).toBe("trash_chat_session_id_missing");
+    const message = (response.payload as { message: string }).message;
+    expect(message).toContain('{type:"chat", key, sessionId}');
+    expect(message).toContain("items[]");
+    expect(message).toContain("oc_session_index_repair");
+    expect(trashChatCount()).toBe(0);
+  });
+
+  // THE CASE: the shape the shakedown sent, which used to drop the sessionId.
+  it("moves the chat when the sessionId is given beside the key", async () => {
+    const methods = withStaleCatalogueRow();
+    const response = await call(methods, "trash.move", { type: "chat", key: sessionKey, sessionId });
+    expect(response).toMatchObject({ ok: true, payload: { ok: true, moved: true, sessionKeys: [sessionKey] } });
+    expect(trashChatCount()).toBe(1);
+    expect(events.emitSessionIndexUpdated).toHaveBeenCalledWith(
+      "*",
+      expect.objectContaining({ action: "trash_bulk", trashType: "chat", sessionKeys: [sessionKey] }),
+    );
+  });
+
+  // The seed is sugar for items:[{key, sessionId}] and carries no more
+  // authority: a wrong generation is still refused by the same check.
+  it("still refuses a sessionId that is not the live generation", async () => {
+    const methods = withStaleCatalogueRow();
+    const response = await call(methods, "trash.move", {
+      type: "chat",
+      key: sessionKey,
+      sessionId: "0000ffff-0000-0000-0000-000000000000",
+    });
+    expect(response.ok).toBe(false);
+    expect((response.payload as { error: string }).error).toBe("trash_generation_conflict");
+    expect(trashChatCount()).toBe(0);
+  });
+
+  // An explicit items entry is the documented route and must win, so the seed
+  // can never quietly overwrite what the caller spelled out.
+  it("lets an explicit items entry for the root win over the seed", async () => {
+    const methods = withStaleCatalogueRow();
+    const response = await call(methods, "trash.move", {
+      type: "chat",
+      key: sessionKey,
+      sessionId: "0000ffff-0000-0000-0000-000000000000",
+      items: [{ key: sessionKey, sessionId }],
+    });
+    expect(response).toMatchObject({ ok: true, payload: { ok: true, moved: true } });
+    expect(trashChatCount()).toBe(1);
+  });
+
+  it("names the accepted type when the caller guesses another one", async () => {
+    const methods = withStaleCatalogueRow();
+    for (const type of ["session", "sessions", "gateway_session"]) {
+      expect(await call(methods, "trash.move", { type, key: sessionKey })).toEqual({
+        ok: false,
+        payload: {
+          error: "unsupported_trash_type",
+          message: 'Trash supports one entity type. Pass type:"chat".',
+        },
+      });
+    }
+    expect(trashChatCount()).toBe(0);
+  });
+});
+
 describe("trash.cleanupAbsent and trash.subtree", () => {
   it("validates the type, the key and the verified set before touching the catalogue", async () => {
     const methods = install();
+    // The message used to be the bare code, so a caller learned neither the
+    // accepted type nor that there is only one.
     expect(await call(methods, "trash.cleanupAbsent", { type: "bookmark", key: "x" })).toEqual({
       ok: false,
-      payload: { error: "unsupported_trash_type", message: "unsupported_trash_type" },
+      payload: {
+        error: "unsupported_trash_type",
+        message: 'Trash supports one entity type. Pass type:"chat".',
+      },
     });
     expect(await call(methods, "trash.cleanupAbsent", { type: "chat", key: "  " })).toEqual({
       ok: false,

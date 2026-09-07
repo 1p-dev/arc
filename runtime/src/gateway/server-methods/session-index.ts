@@ -326,8 +326,16 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     respond(false, {
       error: "verified_trash_move_required",
+      // The old sentence named the next call and not its shape, so the 0.3.198
+      // shakedown followed it into `unsupported_trash_type` and then into
+      // `trash_chat_session_id_missing`, and left the chat behind. A guard rail
+      // that redirects has to say what the redirect takes.
       message:
-        "session_index.delete cannot prove linked child chats. Use trash.move with the complete gateway session group.",
+        "session_index.delete cannot prove linked child chats. " +
+        'Use trash.move with the complete gateway session group: {type:"chat", key: <sessionKey>, ' +
+        "items: [{key, parentKey, parentRelation, sessionId}, ...]} from session_group.get. " +
+        'For a single chat with no children, {type:"chat", key, sessionId} is enough. ' +
+        "The agent surface is oc_sessions_delete, which stabilises the tree for you.",
     });
   },
 

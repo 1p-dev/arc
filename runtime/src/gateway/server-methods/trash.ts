@@ -59,6 +59,37 @@ function readTrashKey(params: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/**
+ * The root's identity, when the caller supplies it beside `key` rather than
+ * inside `items`.
+ *
+ * `items[].sessionId` was the only route, so a caller that named the chat by
+ * `{type:"chat", key, sessionId}` -- the obvious shape, and the one the 0.3.198
+ * shakedown tried -- had its `sessionId` silently dropped and got
+ * `trash_chat_session_id_missing:<key>` back, naming the field it had just
+ * supplied. Seeding it as the root item is sugar for `items:[{key, sessionId}]`
+ * and carries exactly that authority: an explicit `items` entry for the same key
+ * still wins, and every generation check downstream is unchanged.
+ */
+function rootTrashSeed(params: unknown, rootKey: string): TrashChatTreeItem[] {
+  const row = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+  const sessionId = typeof row.sessionId === "string" ? row.sessionId.trim() : "";
+  const agentId = typeof row.agentId === "string" ? row.agentId.trim() : "";
+  if (!rootKey || (!sessionId && !agentId)) {
+    return [];
+  }
+  return [
+    {
+      key: rootKey,
+      parentKey: null,
+      parentRelation: null,
+      ...(sessionId ? { sessionId } : {}),
+      ...(agentId ? { agentId } : {}),
+      title: null,
+    },
+  ];
+}
+
 function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).items : undefined;
   if (!Array.isArray(value)) {
@@ -119,6 +150,19 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
     trash_chat_history_index_purge_failed:
       "The transcript files are gone, but their history paging index could not be cleared. The Trash entry was kept.",
     trash_chat_snapshot_missing: "The immutable deletion record is missing, so permanent deletion stopped safely.",
+    // Both of these used to answer with the bare code and no message, so the
+    // caller learned neither the accepted shape nor how to supply what was
+    // missing -- between them, the 0.3.198 shakedown could not delete one chat.
+    unsupported_trash_type: `Trash supports one entity type. Pass type:"${CHAT_TRASH_TYPE}".`,
+    trash_chat_session_id_missing:
+      "The chat catalogue holds no session id for that chat, so nothing was moved. " +
+      `Call trash.move with {type:"${CHAT_TRASH_TYPE}", key, sessionId} (or name the chat in items[] with its sessionId), ` +
+      "or repair the catalogue row first with oc_session_index_repair.",
+    trash_chat_tree_session_id_missing:
+      "The gateway session group holds no session id for one of the linked chats, so its generation cannot be proven. " +
+      "Nothing was moved. Repair the catalogue with oc_session_index_repair, or delete through oc_sessions_delete.",
+    trash_chat_tree_runtime_missing:
+      "The gateway does not know that chat, so its linked tree cannot be read. Nothing was moved.",
   };
   return { error: code, message: messages[code] ?? (raw || fallback) };
 }
@@ -135,7 +179,8 @@ export const trashHandlers: GatewayRequestHandlers = {
         return;
       }
       const loadGroup = loadAuthoritativeSessionGroup;
-      const move = trashChatMoveTreeResult(sessionKey, readTrashChatTreeItems(params), (key) => {
+      const treeItems = [...rootTrashSeed(params, sessionKey), ...readTrashChatTreeItems(params)];
+      const move = trashChatMoveTreeResult(sessionKey, treeItems, (key) => {
         if (typeof loadGroup !== "function") {
           throw new Error("authoritative_session_group_unavailable");
         }
@@ -177,7 +222,7 @@ export const trashHandlers: GatewayRequestHandlers = {
       );
       const sessionKeys = trashChatFinalizeAlreadyAbsentTree(
         sessionKey,
-        readTrashChatTreeItems(params),
+        [...rootTrashSeed(params, sessionKey), ...readTrashChatTreeItems(params)],
         verifiedSessionKeys,
       );
       if (sessionKeys.length > 0) {
