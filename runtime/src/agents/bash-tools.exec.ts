@@ -845,6 +845,7 @@ export function createExecTool(
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
           vaultConnectionUse: Boolean(connectionRef),
+          sandboxed: Boolean(defaults?.sandbox),
         });
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;

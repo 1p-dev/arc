@@ -106,7 +106,34 @@ export type AgentExecVaultReleaseInput = {
 
 export type AgentExecVaultReleaseHandler = (input: AgentExecVaultReleaseInput) => Promise<void>;
 
+/**
+ * One agent's request to run a command the process-inspection guard caught.
+ *
+ * Carries no command text on purpose: the gateway logs the command, and the
+ * operator's approval is for the capability rather than for one command, so a
+ * transcript of what the agent tried to read does not belong in a durable
+ * Vault row.
+ */
+export type AgentExecCapabilityCheckInput = {
+  agentId: string;
+  sessionKey?: string;
+  workspaceDir?: string;
+  /** Why the guard fired, for the request the operator reads. */
+  reason: string;
+};
+
+export type AgentExecCapabilityCheck = {
+  granted: boolean;
+  /** True when this call left a pending request for the operator. */
+  requested: boolean;
+};
+
+export type AgentExecCapabilityCheckHandler = (
+  input: AgentExecCapabilityCheckInput,
+) => Promise<AgentExecCapabilityCheck>;
+
 type AgentExecVaultBridges = {
+  processInspection?: AgentExecCapabilityCheckHandler;
   use?: AgentExecVaultUseHandler;
   reference?: AgentExecVaultReferenceUseHandler;
   referenceSecrets?: AgentExecVaultReferenceSecretsHandler;
@@ -187,6 +214,29 @@ function registerBridge<TKey extends keyof AgentExecVaultBridges>(
       bridges[key] = undefined;
     }
   };
+}
+
+/** Register the bridge that answers whether an agent holds process inspection. */
+export function registerAgentExecProcessInspectionHandler(next: AgentExecCapabilityCheckHandler): () => void {
+  return registerBridge("processInspection", next);
+}
+
+/**
+ * Ask whether this agent may read another process, and raise the operator's
+ * request when it may not.
+ *
+ * Fails closed. An unregistered bridge is a gateway that cannot reach the
+ * Vault, and a guard that cannot check a grant must refuse rather than run the
+ * command; the caller reports the refusal either way, so the agent sees one
+ * sentence and not two different ones.
+ */
+export async function checkAgentExecProcessInspection(
+  input: AgentExecCapabilityCheckInput,
+): Promise<AgentExecCapabilityCheck> {
+  if (!bridges.processInspection) {
+    return { granted: false, requested: false };
+  }
+  return await bridges.processInspection(input);
 }
 
 /** Register the trusted in-process bridge that opens broker sessions for exec. */

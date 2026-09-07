@@ -1,6 +1,7 @@
 import { getProject } from "../projects/store.js";
 import { createVaultAgentContext } from "./access.js";
 import {
+  registerAgentExecProcessInspectionHandler,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
   registerAgentExecVaultReleaseHandler,
@@ -17,11 +18,14 @@ import {
   type AgentExecVaultReferenceSecretsInput,
   type AgentExecVaultReferenceUseInput,
   type AgentExecVaultUseInput,
+  type AgentExecCapabilityCheck,
+  type AgentExecCapabilityCheckInput,
 } from "./agent-exec-use.js";
 import { getVaultBrokerControl } from "./broker-control.js";
 import { vaultAgentImportStore, type VaultAgentImportStore } from "./capture.js";
 import { getVaultService } from "./runtime.js";
 import { VaultAccessDeniedError } from "./service.js";
+import { PROCESS_INSPECTION_CAPABILITY } from "./types.js";
 import type { VaultUseBinding } from "./types.js";
 import { assertValidUserPromptCredentialName } from "./user-prompt-credentials.js";
 
@@ -477,7 +481,42 @@ export async function prepareVaultExecReferenceSecrets(
   return { sessionIds: opened.map((entry) => entry.sessionId), values };
 }
 
+const PROCESS_INSPECTION_CONSUMER = "exec";
+const PROCESS_INSPECTION_PURPOSE = "read another process's environment or memory on the gateway host";
+
+/**
+ * Answer the gateway's process-inspection guard, and ask the operator when the
+ * answer is no.
+ *
+ * One call raises at most one request: `requestCapabilityAccess` returns the
+ * row already pending for this agent and project rather than adding another,
+ * so an agent that retries the same command does not fill the operator's queue.
+ */
+export async function checkVaultExecProcessInspection(
+  input: AgentExecCapabilityCheckInput,
+  dependencies: VaultExecUseDependencies = {},
+): Promise<AgentExecCapabilityCheck> {
+  const service = await (dependencies.getService ?? getVaultService)();
+  const context = createVaultAgentContext(
+    {
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+      workspaceDir: input.workspaceDir,
+    },
+    { consumer: PROCESS_INSPECTION_CONSUMER, purpose: PROCESS_INSPECTION_PURPOSE },
+  );
+  if (await service.authorizeCapability(context, PROCESS_INSPECTION_CAPABILITY)) {
+    return { granted: true, requested: false };
+  }
+  const result = await service.requestCapabilityAccess(context, {
+    capabilityId: PROCESS_INSPECTION_CAPABILITY,
+    reason: input.reason,
+  });
+  return { granted: result.status === "already-granted", requested: result.status === "pending" };
+}
+
 export function registerVaultExecUseBridge(): void {
+  registerAgentExecProcessInspectionHandler(checkVaultExecProcessInspection);
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
   registerAgentExecVaultReferenceSecretsHandler(prepareVaultExecReferenceSecrets);

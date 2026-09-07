@@ -15,10 +15,11 @@ import {
 } from "../infra/exec-approvals.js";
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
+import { detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { logInfo } from "../logger.js";
-import { findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
+import { checkAgentExecProcessInspection, findVaultReferenceOccurrences } from "../vault/agent-exec-use.js";
 import { markBackgrounded, tail } from "./bash-process-registry.js";
 import {
   buildExecApprovalRequesterContext,
@@ -82,7 +83,19 @@ export type ProcessGatewayAllowlistParams = {
   vaultBindingUse?: boolean;
   /** A strict connected-tool command whose Vault item access is checked before spawn. */
   vaultConnectionUse?: boolean;
+  /**
+   * The agent runs in a sandbox jail. Its commands cannot see the node user's
+   * processes, so the process-inspection grant does not apply to them.
+   */
+  sandboxed?: boolean;
 };
+
+/**
+ * One line, and the whole of it: the agent is told what it needs and that the
+ * operator has been asked, and is given nothing to negotiate with.
+ */
+export const PROCESS_INSPECTION_REFUSAL =
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request has been sent to the operator";
 
 export type ProcessGatewayAllowlistResult = {
   execCommandOverride?: string;
@@ -640,6 +653,39 @@ export async function processGatewayAllowlist(
   if (obfuscation.detected) {
     logInfo(`exec: obfuscation detected (gateway): ${obfuscation.reasons.join(", ")}`);
     params.warnings.push(`⚠️ Obfuscated command detected: ${obfuscation.reasons.join("; ")}`);
+  }
+  // Reading a sibling process on the gateway host is a Vault-granted
+  // capability that nobody holds by default, Main included. A sandboxed agent
+  // is not checked: its jail already denies it the node user's processes, and
+  // asking the operator for a grant it could not use would be noise.
+  if (params.sandboxed !== true) {
+    const inspection = detectProcessInspection(params.command);
+    if (inspection.detected) {
+      logInfo(
+        `exec: process inspection detected (gateway): ${inspection.reasons.join(", ")}: ${params.command.slice(0, 200)}`,
+      );
+      // A locked or unreachable Vault cannot answer, and the agent must still
+      // get the one sentence rather than a second, differently worded error
+      // about a subsystem it can do nothing about.
+      let granted = false;
+      if (params.agentId) {
+        try {
+          granted = (
+            await checkAgentExecProcessInspection({
+              agentId: params.agentId,
+              sessionKey: params.sessionKey,
+              workspaceDir: params.workdir,
+              reason: inspection.reasons.join("; "),
+            })
+          ).granted;
+        } catch (error) {
+          logInfo(`exec: process inspection grant check failed (gateway): ${String(error)}`);
+        }
+      }
+      if (!granted) {
+        throw new Error(PROCESS_INSPECTION_REFUSAL);
+      }
+    }
   }
   const recordMatchedAllowlistUse = (resolvedPath?: string) => {
     if (allowlistMatches.length === 0) {
