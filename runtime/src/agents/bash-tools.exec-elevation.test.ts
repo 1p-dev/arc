@@ -27,6 +27,7 @@ function decide(overrides: Partial<Parameters<typeof resolveExecElevation>[0]>) 
     defaults: RESOLVED_ON,
     requested: undefined,
     isolatedConnectionRequested: false,
+    nodeHostRequested: false,
     sandboxed: false,
     messageProvider: "webchat",
     sessionKey: "agent:main:dashboard:abc",
@@ -166,10 +167,64 @@ describe("resolveExecElevation -- connected commands", () => {
       defaults: RESOLVED_ON,
       requested: undefined,
       isolatedConnectionRequested: false,
+      nodeHostRequested: false,
       sandboxed: false,
       messageProvider: "webchat",
       sessionKey: "agent:main:dashboard:abc",
     } as const;
     expect(resolveExecElevation({ ...inputs })).toEqual(resolveExecElevation({ ...inputs }));
+  });
+});
+
+describe("resolveExecElevation -- the node host", () => {
+  it("drops an inherited default for host=node, and reports the drop", () => {
+    // 0.3.201 shakedown N3. Elevation forces the gateway host by design, so an
+    // agent default cannot apply to the user's own computer. Dropping it is the
+    // same rule as the connected-command drop above: an inherited default is
+    // not a request, so it is never used to refuse.
+    const decision = decide({ defaults: RESOLVED_ON, nodeHostRequested: true });
+    expect(decision).toMatchObject({ mode: "off", elevated: false, droppedForNodeHost: true });
+    expect(decision.refusal).toBeUndefined();
+  });
+
+  it("keeps an EXPLICIT elevated:true through the drop, so host routing can refuse it by name", () => {
+    // The distinction the shakedown could not make from the caller's side: the
+    // explicit request survives and is answered by elevatedNodeHostRefusal, the
+    // inherited one is dropped and answered by the node registry.
+    expect(decide({ defaults: RESOLVED_ON, requested: true, nodeHostRequested: true })).toMatchObject({
+      mode: "ask",
+      elevated: true,
+      droppedForNodeHost: false,
+    });
+  });
+
+  it("does not report a drop when there was no elevation to drop", () => {
+    // droppedForNodeHost drives an operator log line: it must not fire for an
+    // agent that was never going to be elevated on any host.
+    expect(decide({ defaults: RESOLVED_OFF_LEVEL, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
+    expect(decide({ defaults: undefined, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
+    expect(decide({ defaults: DISABLED, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
+    expect(decide({ defaults: NOT_ALLOWED, nodeHostRequested: true }).droppedForNodeHost).toBe(false);
+  });
+
+  it("leaves the gateway host alone -- an inherited default still elevates there", () => {
+    // The control that stops this drop widening into "elevation never applies":
+    // the same agent, the same call, no host asked for.
+    expect(decide({ defaults: RESOLVED_ON, nodeHostRequested: false })).toMatchObject({
+      elevated: true,
+      droppedForNodeHost: false,
+    });
+  });
+
+  it("attributes the drop to the connected command when both apply", () => {
+    // A vault-backed command sent to a node is dropped once, and the operator
+    // log line names the runtime identity that actually took it.
+    const decision = decide({ defaults: RESOLVED_ON, isolatedConnectionRequested: true, nodeHostRequested: true });
+    expect(decision).toMatchObject({
+      mode: "off",
+      elevated: false,
+      droppedForConnectedCommand: true,
+      droppedForNodeHost: false,
+    });
   });
 });

@@ -524,6 +524,10 @@ export function createExecTool(
         defaults: defaults?.elevated,
         requested: params.elevated,
         isolatedConnectionRequested,
+        // An inherited default cannot apply to the user's own computer, and is
+        // dropped there rather than turned into a refusal about a flag the
+        // caller never sent (0.3.201 shakedown, N3).
+        nodeHostRequested: requestedHost === "node",
         sandboxed: Boolean(defaults?.sandbox),
         messageProvider: defaults?.messageProvider,
         sessionKey: defaults?.sessionKey,
@@ -532,6 +536,7 @@ export function createExecTool(
         throw new Error(elevation.refusal);
       }
       const elevationDroppedForConnectedCommand = elevation.droppedForConnectedCommand;
+      const elevationDroppedForNodeHost = elevation.droppedForNodeHost;
       const elevatedMode = elevation.mode;
       const elevatedRequested = elevation.elevated;
       if (elevatedRequested) {
@@ -539,6 +544,13 @@ export function createExecTool(
       } else if (elevationDroppedForConnectedCommand) {
         logInfo(
           `exec: running unelevated under the isolated runtime identity; this agent's default elevation does not apply to a connected command: ${truncateMiddle(
+            params.command,
+            120,
+          )}`,
+        );
+      } else if (elevationDroppedForNodeHost) {
+        logInfo(
+          `exec: running unelevated on the user's Easy Rider computer; this agent's default elevation applies to the gateway host only: ${truncateMiddle(
             params.command,
             120,
           )}`,
@@ -553,6 +565,10 @@ export function createExecTool(
         // request. Taking the gateway silently is N4's defect in other clothes:
         // the caller asked for the user's own computer and would be told
         // nothing about where the command actually ran.
+        //
+        // Only reachable now when the CALL asked for elevation: an inherited
+        // default was already dropped above, so this message can no longer
+        // assert `elevated: true` of a caller who never sent it (N3).
         if (requestedHost === "node") {
           throw new Error(elevatedNodeHostRefusal({ configuredHost }).message);
         }

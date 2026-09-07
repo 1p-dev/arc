@@ -44,6 +44,66 @@ describe("exec host=node with no computer attached", () => {
     expect(listNodes).toHaveBeenCalled();
   });
 
+  /**
+   * The 0.3.201 shakedown's Reading D (N3). The driver sent
+   * `exec({command, host:"node", yieldMs})` with NO `elevated` key and was told
+   * "requested node with elevated: true ... Drop elevated" -- advice it could
+   * not follow, on a flag it never set -- while the true reason (no computer is
+   * attached) went unsaid. Its control settled it: the same command WITH
+   * `elevated:true` returned a byte-identical string, so the two cases were
+   * indistinguishable from the caller's side.
+   *
+   * The agent here carries a DEFAULT elevation and the call asks for nothing:
+   * exactly the tenant's shape.
+   */
+  it("does not blame elevation the caller never requested; it names the empty registry", async () => {
+    const tool = createExecTool({
+      security: "full",
+      ask: "off",
+      elevated: { enabled: true, allowed: true, defaultLevel: "on" },
+    });
+
+    await expect(
+      tool.execute("inherited-elevated-node", { command: "echo shake201-hostcheck", host: "node" }),
+    ).rejects.toThrow(/the node registry is empty/);
+    await expect(
+      tool.execute("inherited-elevated-node-2", { command: "echo shake201-hostcheck", host: "node" }),
+    ).rejects.toThrow(/tools\.exec\.nodeHost/);
+    // The node path was reached: an inherited default did not divert the
+    // request to the gateway branch before the registry was consulted.
+    expect(listNodes).toHaveBeenCalled();
+  });
+
+  /**
+   * The other half of the same control: the two cases must NOT be
+   * byte-identical any more. Explicit elevation keeps its own message.
+   */
+  it("keeps the two refusals distinct, so the caller can tell them apart", async () => {
+    const withDefault = createExecTool({
+      security: "full",
+      ask: "off",
+      elevated: { enabled: true, allowed: true, defaultLevel: "on" },
+    });
+    const inherited = await withDefault
+      .execute("distinct-inherited", { command: "echo shake201-hostcheck", host: "node" })
+      .then(
+        () => "",
+        (error: unknown) => String((error as Error).message),
+      );
+    const explicit = await withDefault
+      .execute("distinct-explicit", { command: "echo shake201-hostcheck", host: "node", elevated: true })
+      .then(
+        () => "",
+        (error: unknown) => String((error as Error).message),
+      );
+
+    expect(inherited).not.toBe("");
+    expect(explicit).not.toBe("");
+    expect(inherited).not.toBe(explicit);
+    expect(explicit).toContain("elevated commands run on the gateway host by design");
+    expect(inherited).not.toContain("elevated");
+  });
+
   it("refuses a node request made with elevated instead of taking the gateway silently", async () => {
     const tool = createExecTool({
       security: "full",

@@ -57,6 +57,15 @@ export type ExecElevationDecision = {
    */
   droppedForConnectedCommand: boolean;
   /**
+   * An inherited default was dropped because the call named `host: "node"`.
+   * Elevation forces the gateway host by design, so it cannot apply to a
+   * command the caller sent to their own computer. Same rule as the line
+   * above and for the same reason: an inherited default is not a request, so
+   * it is dropped, never used to refuse. An explicit `elevated: true` with
+   * `host: "node"` is still refused, by `elevatedNodeHostRefusal`.
+   */
+  droppedForNodeHost: boolean;
+  /**
    * Why the call cannot have the elevation it explicitly asked for. Present
    * only when the caller asked; an inherited default that cannot apply is
    * silently not applied, exactly as before.
@@ -71,6 +80,8 @@ export type ExecElevationInputs = {
   requested: boolean | undefined;
   /** A vault reference, vaultBinding, connectionRef or vaultImport is in play. */
   isolatedConnectionRequested: boolean;
+  /** The call named `host: "node"` -- the user's own Easy Rider computer. */
+  nodeHostRequested: boolean;
   /** Reported in the refusal so an operator can tell the two runtimes apart. */
   sandboxed: boolean;
   messageProvider?: string;
@@ -165,18 +176,49 @@ export function resolveExecElevation(inputs: ExecElevationInputs): ExecElevation
   // though: left to apply, it made every vault- or connection-backed command
   // that agent issued unrunnable (858c85136).
   const droppedForConnectedCommand = inputs.isolatedConnectionRequested && !askedOnTheCall && requestedMode !== "off";
-  const mode: ExecElevatedMode = droppedForConnectedCommand ? "off" : requestedMode;
+  // The same rule for the same reason, one host along. Elevation forces the
+  // gateway host by design, so it cannot apply to `host: "node"` -- and the
+  // 0.3.201 shakedown (N3) recorded what happens when an inherited default is
+  // treated as a request there: a plain `exec({command, host:"node"})` on an
+  // agent whose default elevation is on was refused with "requested node with
+  // elevated: true ... Drop elevated", naming a flag the caller never sent,
+  // byte-identical to the call that DID send it, while the true reason -- no
+  // computer is attached -- was never reached because the elevated branch runs
+  // before host routing. Dropping here lets the request route to the node and
+  // be answered by the registry, exactly as it is for an agent with no default.
+  const droppedForNodeHost =
+    !droppedForConnectedCommand && inputs.nodeHostRequested && !askedOnTheCall && requestedMode !== "off";
+  const dropped = droppedForConnectedCommand || droppedForNodeHost;
+  const mode: ExecElevatedMode = dropped ? "off" : requestedMode;
   if (mode === "off") {
-    return { mode, elevated: false, droppedForConnectedCommand };
+    return { mode, elevated: false, droppedForConnectedCommand, droppedForNodeHost };
   }
   if (!defaults) {
-    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "unresolved") };
+    return {
+      mode: "off",
+      elevated: false,
+      droppedForConnectedCommand,
+      droppedForNodeHost,
+      refusal: buildRefusal(inputs, "unresolved"),
+    };
   }
   if (!defaults.enabled) {
-    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "enabled") };
+    return {
+      mode: "off",
+      elevated: false,
+      droppedForConnectedCommand,
+      droppedForNodeHost,
+      refusal: buildRefusal(inputs, "enabled"),
+    };
   }
   if (!defaults.allowed) {
-    return { mode: "off", elevated: false, droppedForConnectedCommand, refusal: buildRefusal(inputs, "allowFrom") };
+    return {
+      mode: "off",
+      elevated: false,
+      droppedForConnectedCommand,
+      droppedForNodeHost,
+      refusal: buildRefusal(inputs, "allowFrom"),
+    };
   }
-  return { mode, elevated: true, droppedForConnectedCommand };
+  return { mode, elevated: true, droppedForConnectedCommand, droppedForNodeHost };
 }
