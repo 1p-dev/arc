@@ -301,7 +301,7 @@ export async function createBundleLspToolRuntime(params: {
       const launchConfig = launch.config;
 
       try {
-        const preparedLaunch = await prepareStdioMcpServerLaunch({
+        const preparedLaunch = prepareStdioMcpServerLaunch({
           config: launchConfig,
           workspaceDir: params.workspaceDir,
           agentId: params.agentId,

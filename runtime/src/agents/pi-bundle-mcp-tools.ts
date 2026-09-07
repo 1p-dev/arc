@@ -155,7 +155,7 @@ export async function createBundleMcpToolRuntime(params: {
 
       let preparedLaunch;
       try {
-        preparedLaunch = await prepareStdioMcpServerLaunch({
+        preparedLaunch = prepareStdioMcpServerLaunch({
           config: launchConfig,
           workspaceDir: params.workspaceDir,
           agentId: params.agentId,
