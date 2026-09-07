@@ -273,6 +273,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       displayText: input.text,
       ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
+      ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
       onDrained: callbacks.onDrained,
       onLost: callbacks.onLost,
       ...(item.payload.origin ? { origin: item.payload.origin } : {}),
@@ -281,6 +282,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
     steerId: item.deliveryId,
+    ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),

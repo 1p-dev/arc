@@ -67,3 +67,23 @@ export function workspaceFailureMessage(error: unknown, relativePath?: string): 
   }
   return stripHostPaths(raw || "the workspace operation failed", relativePath);
 }
+
+/**
+ * How a workspace tool names the scope it resolved, for a failure that needs to
+ * say WHERE it looked.
+ *
+ * `workspace_edit_file`'s zero-match branch used to interpolate `ref.uri`, the
+ * absolute host path of the resolved base, so an ordinary typo in `old_string`
+ * answered with `(resolved base: /home/node/.openclaw/workspaces/projects/<uuid>)`
+ * -- the 0.3.198 shakedown's 14.2, and the same leak the write path was fixed
+ * for in the 0.3.197 lane. Its own `not_unique` sibling names nothing but the
+ * relative path, which is the shape to keep.
+ *
+ * The caller addresses this workspace by an id and an optional basePath, which
+ * are its own inputs. Those tell it which base was used; the host path tells it
+ * only where the instance keeps its files.
+ */
+export function workspaceScopeSuffix(basePath?: string): string {
+  const base = basePath?.trim();
+  return base ? ` under basePath '${base}'` : "";
+}

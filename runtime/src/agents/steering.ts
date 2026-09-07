@@ -139,6 +139,8 @@ type SteerPushParams = {
   };
   /** Undefined for runtime steers, which are not drain-tracked. */
   steerId?: string;
+  /** The batch is ON pi's steering queue for a live run, not yet read by it. */
+  onQueued?: () => void;
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   nextRun?: SteerNextRunOptions;
@@ -185,6 +187,12 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         onLost: params.onLost,
       });
     }
+    // Reached from both routes: this synchronous attempt and the armed
+    // sweeper's later one, which calls this same closure. A caller ordering
+    // itself against other steers on the session needs the moment the batch
+    // joined pi's queue, which is where its place in the run is fixed -- not
+    // the moment the model reads it, a whole reply later.
+    params.onQueued?.();
     return true;
   };
 
@@ -249,6 +257,8 @@ export function steerIntoActiveRun(
     clientMessageId?: string;
     replyToMessage?: boolean;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
+    /** The batch reached pi's steering queue for a live run. */
+    onQueued?: () => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
@@ -299,6 +309,7 @@ export function steerIntoActiveRun(
     ],
     steerOptions,
     ...(steerId ? { steerId } : {}),
+    ...(opts?.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts?.onDrained ? { onDrained: opts.onDrained } : {}),
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
     ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),
@@ -315,6 +326,8 @@ export function steerSystemEntryIntoActiveRun(
   input: InputSystemEntry,
   opts: {
     steerId?: string;
+    /** The batch reached pi's steering queue for a live run. */
+    onQueued?: () => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
@@ -333,6 +346,7 @@ export function steerSystemEntryIntoActiveRun(
       ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
     },
     steerId: opts.steerId ?? generateSecureUuid(),
+    ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts.onDrained ? { onDrained: opts.onDrained } : {}),
     ...(opts.onLost ? { onLost: opts.onLost } : {}),
     ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),

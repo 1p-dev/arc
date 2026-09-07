@@ -44,8 +44,24 @@ describe("buildApiErrorObservationFields", () => {
     );
 
     expect(observed.rawErrorPreview).not.toContain(OBSERVATION_COOKIE_VALUE);
-    expect(observed.rawErrorPreview).toContain("x-api-key: ***");
+    // The default `sk-` pattern masks this value first and the observation-only
+    // header pattern then meets a mask, not a token. It used to mask that mask
+    // again -- eleven characters, under the minimum length -- and collapse the
+    // header to `***`; redaction is idempotent now, so one mask stands. The
+    // property the pin is for is unchanged: the header carries no raw token.
+    const headerValue = observed.rawErrorPreview?.match(/x-api-key: (\S+)/)?.[1] ?? "";
+    expect(headerValue).not.toContain(OBSERVATION_BEARER_TOKEN);
+    expect(headerValue).toBe("sk-red…oken");
     expect(observed.rawErrorPreview).toContain("Cookie: session=");
+  });
+
+  it("still fully masks a header value the default dictionary does not recognise", () => {
+    // The idempotence guard must not make the observation-only patterns inert:
+    // this value is not one of the known prefixes, so nothing masked it first.
+    const observed = buildApiErrorObservationFields("x-api-key: plainheadervalue");
+
+    expect(observed.rawErrorPreview).not.toContain("plainheadervalue");
+    expect(observed.rawErrorPreview).toContain("x-api-key: ***");
   });
 
   it("does not let cookie redaction consume unrelated fields on the same line", () => {

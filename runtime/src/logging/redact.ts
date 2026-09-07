@@ -22,8 +22,10 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   // Authorization headers.
   String.raw`Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)`,
   String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b`,
-  // PEM blocks.
-  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----`,
+  // PEM blocks. ANY label, not only PRIVATE KEY: the 0.3.198 shakedown planted
+  // `-----BEGIN FAKE TEST KEY-----` and it crossed both surfaces intact, and a
+  // real key does not have to announce itself as one in its header.
+  String.raw`-----BEGIN [A-Z0-9 ]+-----[\s\S]+?-----END [A-Z0-9 ]+-----`,
   // Common token prefixes.
   String.raw`\b(sk-[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(ghp_[A-Za-z0-9]{20,})\b`,
@@ -34,6 +36,9 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   String.raw`\b(AIza[0-9A-Za-z\-_]{20,})\b`,
   String.raw`\b(pplx-[A-Za-z0-9_-]{10,})\b`,
   String.raw`\b(npm_[A-Za-z0-9]{10,})\b`,
+  // AWS access key ids: a four-letter resource prefix and a fixed body. The
+  // 0.3.198 shakedown's AKIA control crossed both surfaces intact.
+  String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{12,})\b`,
   // Easy's own prefixes. `ek_` is the telephony line key whose leak opened #682.
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
@@ -69,13 +74,36 @@ function resolvePatterns(value?: string[]): RegExp[] {
   return source.map(parsePattern).filter((re): re is RegExp => Boolean(re));
 }
 
+const MASK_ELLIPSIS = "…";
+const FULL_MASK = "***";
+/** Exactly what `maskToken` emits, so nothing else is mistaken for a mask. */
+const MASKED_TOKEN = new RegExp(
+  `^[^${MASK_ELLIPSIS}]{${DEFAULT_REDACT_KEEP_START}}${MASK_ELLIPSIS}[^${MASK_ELLIPSIS}]{${DEFAULT_REDACT_KEEP_END}}$`,
+);
+
 function maskToken(token: string): string {
   if (token.length < DEFAULT_REDACT_MIN_LENGTH) {
-    return "***";
+    return FULL_MASK;
   }
   const start = token.slice(0, DEFAULT_REDACT_KEEP_START);
   const end = token.slice(-DEFAULT_REDACT_KEEP_END);
-  return `${start}…${end}`;
+  return `${start}${MASK_ELLIPSIS}${end}`;
+}
+
+/**
+ * Is this token one this module already masked?
+ *
+ * Redaction has to be idempotent, because the same string is redacted on more
+ * than one surface and the surfaces compose. The 0.3.198 shakedown read that as
+ * two dictionaries disagreeing: a teammate delivery masked
+ * `password=shakedown0006password` to `password=shaked…word`, and reading the
+ * same transcript back through `sessions_history` masked the MASK -- eleven
+ * characters, under the minimum length -- to `password=***`. One dictionary,
+ * applied twice, two answers. A token that is already a mask is left alone, so
+ * the second pass is a no-op and the two surfaces agree by construction.
+ */
+function isMaskedToken(token: string): boolean {
+  return token === FULL_MASK || MASKED_TOKEN.test(token);
 }
 
 function redactPemBlock(block: string): string {
@@ -87,10 +115,13 @@ function redactPemBlock(block: string): string {
 }
 
 function redactMatch(match: string, groups: string[]): string {
-  if (match.includes("PRIVATE KEY-----")) {
+  if (match.startsWith("-----BEGIN ")) {
     return redactPemBlock(match);
   }
   const token = groups.filter((value) => typeof value === "string" && value.length > 0).at(-1) ?? match;
+  if (isMaskedToken(token)) {
+    return match;
+  }
   const masked = maskToken(token);
   if (token === match) {
     return masked;

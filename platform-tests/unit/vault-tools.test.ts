@@ -281,6 +281,71 @@ describe("secure vault agent tools", () => {
     expect(unknown).toMatchObject({ ok: false, error: "invalid_request", reason: "unknown_action" });
   });
 
+  /**
+   * The 0.3.198 shakedown's N7. The operator route `POST /__jobs__/vault/admin`
+   * delegates straight to this tool, and every refusal branch answered a bare
+   * `{"ok":false,"error":"invalid_request"}`. The driver sent `confirm: true`,
+   * could not tell that from a route that had stopped existing, tried six more
+   * shapes including `revoke` and `remove`, and left two vault items on the
+   * tenant. Nothing about the route had changed: the confirmation phrase has
+   * carried the item id since the tool moved in, and the 0.3.197 cleanup that
+   * "worked" sent `confirm: "delete:<id>"`.
+   */
+  it("names the field and the accepted shape on every vault-admin refusal", async () => {
+    const manage = requireTool(createOcVaultManageTool(operatorContext(), { resolveProjectId }));
+    const service = await getVaultService();
+    const authorization = createVaultAgentContext(context("main", true), {
+      consumer: "test-seed",
+      purpose: "test refusal shapes",
+    });
+    const material = Buffer.from("synthetic-refusal-test-value", "utf8"); // secret-scan-ok
+    const item = await service
+      .createItem(authorization, {
+        metadata: { kind: "secure-note", title: "Shakedown probe note", tags: [], aliases: [] },
+        material,
+      })
+      .finally(() => material.fill(0));
+    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+
+    // THE CALL THE SHAKEDOWN MADE.
+    const booleanConfirm = payload(
+      (await manage.execute("bool-confirm", { action: "delete", ref, confirm: true })) as ToolResult,
+    );
+    expect(booleanConfirm).toMatchObject({ ok: false, error: "invalid_request", field: "confirm" });
+    expect(booleanConfirm.message).toContain(`delete:${item.id}`);
+
+    const noRef = payload((await manage.execute("no-ref", { action: "delete" })) as ToolResult);
+    expect(noRef).toMatchObject({ ok: false, error: "invalid_request", field: "ref" });
+    expect(noRef.message).toContain('{source:"vault", provider:"easy", id:"<item-id>"}');
+
+    // The two verbs the driver guessed, and the empty body it probed with.
+    for (const body of [{ action: "revoke_item" }, { action: "remove" }, {}]) {
+      const guessed = payload((await manage.execute("guess", body)) as ToolResult);
+      expect(guessed).toMatchObject({ ok: false, error: "invalid_request", field: "action" });
+      expect(guessed.message).toContain("delete");
+      expect(guessed.message).toContain("items");
+    }
+
+    // A force delete names its own phrase, not the plain one.
+    const forceConfirm = payload(
+      (await manage.execute("force-confirm", {
+        action: "delete",
+        ref,
+        force: true,
+        confirm: `delete:${item.id}`,
+      })) as ToolResult,
+    );
+    expect(forceConfirm.message).toContain(`force-delete:${item.id}`);
+
+    // CONTROL: the documented shape still deletes, and the item really goes.
+    const deleted = payload(
+      (await manage.execute("delete", { action: "delete", ref, confirm: `delete:${item.id}` })) as ToolResult,
+    );
+    expect(deleted).toMatchObject({ ok: true, deleted: { id: item.id }, forced: false });
+    const listed = payload((await manage.execute("items", { action: "items" })) as ToolResult);
+    expect((listed.items as { ref: { id: string } }[]).some((entry) => entry.ref.id === item.id)).toBe(false);
+  });
+
   it("keeps trusted temporary transport reusable until explicit invalidation", () => {
     const token = vaultStore("reusable-temporary-secret");
     expect(vaultResolve(token)).toBe("reusable-temporary-secret");

@@ -47,7 +47,7 @@ import {
 } from "../files.js";
 import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
-import { workspaceFailureMessage } from "./failure-message.js";
+import { workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
 import {
   flowdownCompilePlanLockMessage,
   lockKeyFor,
@@ -570,10 +570,11 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             current = fileResult.bytes.toString("utf-8");
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
+            const scope = workspaceScopeSuffix(effectiveBasePath);
             if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
-              return err("file_not_found", `Cannot edit '${relPath}' (in: ${ref.uri}): ${msg}`);
+              return err("file_not_found", `Cannot edit '${relPath}'${scope}: ${msg}`);
             }
-            return err("read_failed", `Could not read '${relPath}' (in: ${ref.uri}): ${msg}`);
+            return err("read_failed", `Could not read '${relPath}'${scope}: ${workspaceFailureMessage(e, relPath)}`);
           }
 
           // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
@@ -592,7 +593,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           if (count === 0) {
             return err(
               "not_found",
-              `old_string not found in '${relPath}' (resolved base: ${ref.uri}). If working in a job basePath, ensure basePath is included in this call. Whitespace and line endings must match exactly -- read the file first to copy the substring verbatim.`,
+              `old_string not found in '${relPath}'${workspaceScopeSuffix(effectiveBasePath)}. If working in a job basePath, ensure basePath is included in this call. Whitespace and line endings must match exactly -- read the file first to copy the substring verbatim.`,
             );
           }
           if (count > 1 && !replaceAll) {
