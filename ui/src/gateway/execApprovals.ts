@@ -33,6 +33,10 @@ export type PendingExecApproval = {
   request: ExecApprovalRequest;
   createdAtMs: number;
   expiresAtMs: number;
+  /** The snapshot said this one already expired. */
+  expired?: boolean;
+  /** When it expired, which is what the sentence names. */
+  expiredAtMs?: number;
 };
 
 /** A resolve either landed, or it did not and the runtime said why. When the
@@ -57,6 +61,10 @@ function readPendingApproval(value: unknown): PendingExecApproval | undefined {
     id: record.id,
     createdAtMs: record.createdAtMs,
     expiresAtMs: record.expiresAtMs,
+    // The gateway's own verdict, which beats this browser's clock: a snapshot
+    // row marked expired is expired even if the two disagree by a second.
+    ...(record.expired === true ? { expired: true as const } : {}),
+    ...(typeof record.expiredAtMs === "number" ? { expiredAtMs: record.expiredAtMs } : {}),
     request: {
       command: requestRecord.command,
       commandPreview:
@@ -147,11 +155,10 @@ export function useExecApprovals() {
       const rows = Array.isArray(payload?.approvals) ? payload.approvals : [];
       const listed = rows.map(readPendingApproval).filter(Boolean) as PendingExecApproval[];
       setRecords((current) => {
-        // The snapshot carries only what is still PENDING, so it adds and
-        // never removes: the expired entries this session watched time out are
-        // exactly the ones the operator is asking about, and dropping them
-        // would put the list back to disagreeing with the chat. Removal is the
-        // `resolved` event's job, and the clock's.
+        // The snapshot carries the pending records AND the ones that expired
+        // inside the hour, so a reload or a second browser sees what this
+        // session watched time out. It still adds and never removes: removal is
+        // the `resolved` event's job, and the clock's.
         //
         // The price is a record answered elsewhere while this client was
         // disconnected: it stays until its own timeout, then reads as expired
@@ -213,13 +220,19 @@ export function useExecApprovals() {
     return () => window.clearInterval(timer);
   }, [records.length]);
 
+  // The gateway's mark first, this browser's clock second. The count of things
+  // needing an answer must never include one the gateway has already dropped.
+  const isExpired = useCallback(
+    (record: PendingExecApproval, now: number) => record.expired === true || record.expiresAtMs <= now,
+    [],
+  );
   const approvals = useMemo(
-    () => records.filter((record) => record.expiresAtMs > nowMs),
-    [records, nowMs],
+    () => records.filter((record) => !isExpired(record, nowMs)),
+    [records, nowMs, isExpired],
   );
   const expired = useMemo(
-    () => records.filter((record) => record.expiresAtMs <= nowMs),
-    [records, nowMs],
+    () => records.filter((record) => isExpired(record, nowMs)),
+    [records, nowMs, isExpired],
   );
 
   const resolve = useCallback(

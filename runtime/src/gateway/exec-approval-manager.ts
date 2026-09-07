@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { renderExecApprovalRequestForClients } from "../infra/exec-approval-client-payload.js";
 import type {
   ExecApprovalDecision,
   ExecApprovalRequestPayload as InfraExecApprovalRequestPayload,
@@ -16,10 +17,15 @@ const RESOLVED_ENTRY_GRACE_MS = 15_000;
  * id", and the operator saw "Failed to submit approval" (2026-09-07, item 30 of
  * the incident report -- the click landed 29 minutes after the prompts expired).
  *
- * The ledger below is the id and the instant it expired, nothing else, so the
- * resolve path can tell the operator WHICH it was. One hour, because that is
- * how long the operator's pending-approvals list keeps an expired entry
- * visible: a card a person can still see is a card the gateway can still name.
+ * The ledger below keeps the instant it expired and the copy of the request
+ * that may leave the gateway, so the resolve path can tell the operator WHICH
+ * it was and `exec.approval.list` can still show it. One hour, matching the
+ * window the operator's list keeps an expired entry visible: a card a person
+ * can still see is a card the gateway can still name.
+ *
+ * The stored copy is the rendered, publishable one, never the record the
+ * gateway executes from. Nothing here outlives the hour, and the raw request
+ * leaves with the pending entry.
  */
 const EXPIRED_ENTRY_RETENTION_MS = 60 * 60 * 1000;
 
@@ -54,12 +60,28 @@ export type ExecApprovalIdLookupResult =
 
 export type ExecApprovalExpiredLookup = { id: string; expiredAtMs: number };
 
+/**
+ * An approval nobody answered, as the operator's list shows it. Finding 3 of
+ * the 0.3.206 integration probe: `exec.approval.list` mapped `listPending()`
+ * alone, so two minutes after a card expired the snapshot was `[]` and a reload
+ * -- or a second browser, or an operator arriving after the fact -- saw nothing
+ * at all. That is precisely the "the agent says it asked me and I never saw a
+ * prompt" case the visible window was written for.
+ */
+export type ExecApprovalExpiredRecord = {
+  id: string;
+  request: ExecApprovalRequestPayload;
+  createdAtMs: number;
+  expiresAtMs: number;
+  expiredAtMs: number;
+};
+
 export class ExecApprovalManager {
   private pending = new Map<string, PendingEntry>();
 
-  /** id -> the instant it expired. Insertion order is expiry order, so the
-   *  prune can stop at the first entry still inside the window. */
-  private expiredAt = new Map<string, number>();
+  /** id -> the expired entry. Insertion order is expiry order, so the prune
+   *  can stop at the first entry still inside the window. */
+  private expiredAt = new Map<string, ExecApprovalExpiredRecord>();
 
   create(request: ExecApprovalRequestPayload, timeoutMs: number, id?: string | null): ExecApprovalRecord {
     const now = Date.now();
@@ -154,7 +176,7 @@ export class ExecApprovalManager {
     pending.record.resolvedAtMs = expiredAtMs;
     pending.record.decision = undefined;
     pending.record.resolvedBy = resolvedBy ?? null;
-    this.rememberExpired(recordId, expiredAtMs);
+    this.rememberExpired(pending.record, expiredAtMs);
     pending.resolve(null);
     setTimeout(() => {
       if (this.pending.get(recordId) === pending) {
@@ -167,6 +189,18 @@ export class ExecApprovalManager {
   getSnapshot(recordId: string): ExecApprovalRecord | null {
     const entry = this.pending.get(recordId);
     return entry?.record ?? null;
+  }
+
+  /**
+   * The approvals that expired inside the retention window, oldest first. The
+   * list method publishes these beside the pending ones, marked, so a reload
+   * and the chat tell the same story.
+   */
+  listExpired(): ExecApprovalExpiredRecord[] {
+    this.pruneExpired();
+    return [...this.expiredAt.values()]
+      .toSorted((left, right) => left.createdAtMs - right.createdAtMs)
+      .map((record) => ({ ...record, request: structuredClone(record.request) }));
   }
 
   listPending(): ExecApprovalRecord[] {
@@ -251,32 +285,40 @@ export class ExecApprovalManager {
 
     const exact = this.expiredAt.get(normalized);
     if (exact !== undefined) {
-      return { id: normalized, expiredAtMs: exact };
+      return { id: normalized, expiredAtMs: exact.expiredAtMs };
     }
 
     const lowerPrefix = normalized.toLowerCase();
     let match: ExecApprovalExpiredLookup | null = null;
-    for (const [id, expiredAtMs] of this.expiredAt.entries()) {
+    for (const [id, entry] of this.expiredAt.entries()) {
       if (!id.toLowerCase().startsWith(lowerPrefix)) {
         continue;
       }
       if (match) {
         return null;
       }
-      match = { id, expiredAtMs };
+      match = { id, expiredAtMs: entry.expiredAtMs };
     }
     return match;
   }
 
-  private rememberExpired(recordId: string, expiredAtMs: number): void {
+  private rememberExpired(record: ExecApprovalRecord, expiredAtMs: number): void {
     this.pruneExpired(expiredAtMs);
-    this.expiredAt.set(recordId, expiredAtMs);
+    this.expiredAt.set(record.id, {
+      id: record.id,
+      // The publishable copy, taken here rather than at read time: the raw
+      // request goes when the pending entry does.
+      request: renderExecApprovalRequestForClients(structuredClone(record.request)),
+      createdAtMs: record.createdAtMs,
+      expiresAtMs: record.expiresAtMs,
+      expiredAtMs,
+    });
   }
 
   private pruneExpired(now = Date.now()): void {
     const cutoff = now - EXPIRED_ENTRY_RETENTION_MS;
-    for (const [id, expiredAtMs] of this.expiredAt.entries()) {
-      if (expiredAtMs > cutoff) {
+    for (const [id, entry] of this.expiredAt.entries()) {
+      if (entry.expiredAtMs > cutoff) {
         break;
       }
       this.expiredAt.delete(id);

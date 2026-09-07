@@ -57,7 +57,27 @@ function harness() {
     return answer;
   };
 
-  return { manager, resolve };
+  const list = (): Array<{
+    id: string;
+    request: { command: string };
+    createdAtMs: number;
+    expiresAtMs: number;
+    expired?: boolean;
+    expiredAtMs?: number;
+  }> => {
+    let rows: unknown = [];
+    handlers["exec.approval.list"]({
+      params: {},
+      respond: (_ok: boolean, payload?: unknown) => {
+        rows = (payload as { approvals?: unknown })?.approvals ?? [];
+      },
+      context,
+      client,
+    } as never);
+    return rows as ReturnType<typeof list>;
+  };
+
+  return { manager, resolve, list };
 }
 
 /** One card raised and never answered, exactly as a 120 s timeout leaves it. */
@@ -172,5 +192,62 @@ describe("the expired ledger", () => {
 
     expect(manager.lookupExpiredId("dupe-prefix")).toBeNull();
     expect(manager.lookupExpiredId("dupe-prefix-a")?.id).toBe("dupe-prefix-a");
+  });
+});
+
+/**
+ * Finding 3 of the 0.3.206 integration probe. `exec.approval.list` mapped
+ * `listPending()` alone, so two minutes after a card expired the snapshot was
+ * `{"approvals":[]}` -- and a reload, a second browser, or an operator arriving
+ * after the fact saw nothing at all. The one-hour visible window existed only
+ * inside the browser that happened to watch the timeout.
+ */
+describe("exec.approval.list", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows an approval that expired inside the hour, marked with when", async () => {
+    const { manager, list } = harness();
+    const id = await expireOne(manager);
+    const expiredAt = Date.now();
+
+    // Past the grace window: the record is out of the pending map, which is the
+    // state a reload actually meets.
+    await vi.advanceTimersByTimeAsync(RESOLVED_GRACE_MS + 1_000);
+    expect(manager.listPending()).toHaveLength(0);
+
+    const rows = list();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(id);
+    expect(rows[0]?.expired).toBe(true);
+    expect(rows[0]?.expiredAtMs).toBe(expiredAt);
+    // Enough to recognise the prompt that was missed.
+    expect(rows[0]?.request.command).toBe("echo late");
+  });
+
+  it("drops it once the hour the gateway keeps its name is up", async () => {
+    const { manager, list } = harness();
+    await expireOne(manager);
+
+    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    expect(list()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    expect(list()).toHaveLength(0);
+  });
+
+  it("leaves a pending approval unmarked, so the count of things to answer is honest", () => {
+    const { manager, list } = harness();
+    const record = manager.create(request("echo waiting"), CARD_TIMEOUT_MS);
+    void manager.register(record, CARD_TIMEOUT_MS);
+
+    const rows = list();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.expired).toBeUndefined();
+    expect(rows[0]?.expiredAtMs).toBeUndefined();
   });
 });

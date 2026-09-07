@@ -944,7 +944,7 @@ export default function OperatorInbox() {
                           {command}
                         </p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {expiredApprovalMessage(approval.expiresAtMs)}
+                          {expiredApprovalMessage(approval.expiredAtMs ?? approval.expiresAtMs)}
                         </p>
                         {sessionKey ? (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">

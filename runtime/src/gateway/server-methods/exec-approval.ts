@@ -82,18 +82,30 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "exec.approval.list takes no parameters"));
         return;
       }
-      respond(
-        true,
-        {
-          approvals: manager.listPending().map((record) => ({
-            id: record.id,
-            request: renderExecApprovalRequestForClients(record.request),
-            createdAtMs: record.createdAtMs,
-            expiresAtMs: record.expiresAtMs,
-          })),
-        },
-        undefined,
-      );
+      // Pending AND expired, in one list. An expired entry stays for the hour
+      // the gateway keeps its name, marked, because the operator arriving after
+      // the fact is exactly the person asking "the agent says it asked me and I
+      // never saw a prompt" (finding 3 of the 0.3.206 probe: two minutes after
+      // a card expired this answered `[]`). The mark is what keeps the pending
+      // count honest on the client.
+      const listed = [
+        ...manager.listPending().map((record) => ({
+          id: record.id,
+          request: renderExecApprovalRequestForClients(record.request),
+          createdAtMs: record.createdAtMs,
+          expiresAtMs: record.expiresAtMs,
+        })),
+        ...manager.listExpired().map((record) => ({
+          id: record.id,
+          // Already the publishable copy: the ledger renders on the way in.
+          request: record.request,
+          createdAtMs: record.createdAtMs,
+          expiresAtMs: record.expiresAtMs,
+          expired: true as const,
+          expiredAtMs: record.expiredAtMs,
+        })),
+      ].toSorted((left, right) => left.createdAtMs - right.createdAtMs);
+      respond(true, { approvals: listed }, undefined);
     },
     "exec.approval.request": async ({ params, respond, context, client }) => {
       if (!validateExecApprovalRequestParams(params)) {

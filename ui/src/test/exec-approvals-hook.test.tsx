@@ -139,6 +139,55 @@ describe("useExecApprovals", () => {
     expect(result.current.expired).toHaveLength(0);
   });
 
+  /**
+   * Finding 3 of the 0.3.206 integration probe. `exec.approval.list` mapped the
+   * pending records alone, so two minutes after a card expired the snapshot was
+   * `{"approvals":[]}` and the hour-long visible window existed only inside the
+   * browser that happened to watch the timeout. A reload, a second browser, or
+   * an operator arriving after the fact saw nothing.
+   */
+  it("takes the expired entries the snapshot now carries, so a reload shows them", async () => {
+    const expiredAtMs = Date.now() - 5 * 60 * 1000;
+    const { wrapper } = harness([
+      {
+        id: "approval-missed",
+        createdAtMs: expiredAtMs - 120_000,
+        expiresAtMs: expiredAtMs,
+        request: { command: "echo missed", agentId: "main" },
+        expired: true,
+        expiredAtMs,
+      },
+    ]);
+
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+
+    await waitFor(() => expect(result.current.expired).toHaveLength(1));
+    expect(result.current.expired[0]?.id).toBe("approval-missed");
+    expect(result.current.expired[0]?.expiredAtMs).toBe(expiredAtMs);
+    // And it is not something anybody can still answer.
+    expect(result.current.approvals).toHaveLength(0);
+  });
+
+  it("believes the gateway's mark over its own clock", async () => {
+    // A browser a few seconds behind would otherwise count a dropped approval
+    // as one still waiting for an answer.
+    const { wrapper } = harness([
+      {
+        id: "approval-skewed",
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + 60_000,
+        request: { command: "echo skewed", agentId: "main" },
+        expired: true,
+        expiredAtMs: Date.now(),
+      },
+    ]);
+
+    const { result } = renderHook(() => useExecApprovals(), { wrapper });
+
+    await waitFor(() => expect(result.current.expired).toHaveLength(1));
+    expect(result.current.approvals).toHaveLength(0);
+  });
+
   it("hands back the runtime's expiry instant when a late click is refused", async () => {
     const expiredAtMs = Date.now() - 29 * 60 * 1000;
     const { eventHandlers, wrapper, request } = harness();
