@@ -1222,14 +1222,40 @@ export function listLinksForProject(projectIdValue: string, entityTypeValue?: Pr
   );
 }
 
+/**
+ * Every entity's projects, in the ONE order the rest of this module uses.
+ *
+ * This used to order the links by `created_at, project_id`, and both halves of
+ * that were wrong. `created_at` is an ISO string at millisecond resolution, so
+ * two projects created inside the same millisecond tie, and the tie broke on
+ * `project_id` -- a random UUID. The membership a caller read back was then in
+ * an order decided by luck: green on a slow machine, reversed on a fast one
+ * (the v0.3.202 battery, `general` and `main` both flipped). The derived-agent
+ * branch below never had the problem because it takes `allProjectIds`, and
+ * `listProjectsForEntity` never had it either, so the same question already had
+ * a settled answer -- Default Project first, then by name, then by id. The
+ * links now read in that order too, which also makes the two readers in
+ * `notification-projects.ts` agree: one of them takes `[0]` from here and the
+ * other takes `[0]` from `listProjectsForEntity`.
+ *
+ * The join is LEFT so a link whose project is gone still comes back (rows are
+ * unchanged, only their order is); those sort last, where they cannot displace
+ * a real project from the front.
+ */
 export function bulkMembership(entityTypeValue: ProjectEntityType): Record<string, string[]> {
   const entityType = assertProjectEntityType(entityTypeValue);
   const rows = getEasyDb()
     .prepare(
-      `SELECT entity_id, project_id FROM project_links
-     WHERE entity_type = ? ORDER BY entity_id, created_at, project_id`,
+      `SELECT l.entity_id AS entity_id, l.project_id AS project_id
+         FROM project_links l
+         LEFT JOIN projects p ON p.id = l.project_id
+        WHERE l.entity_type = ?
+        ORDER BY l.entity_id,
+                 CASE WHEN p.id IS NULL THEN 2 WHEN p.id = ? THEN 0 ELSE 1 END,
+                 p.name COLLATE NOCASE,
+                 l.project_id`,
     )
-    .all(entityType) as Array<{ entity_id: string; project_id: string }>;
+    .all(entityType, DEFAULT_PROJECT_ID) as Array<{ entity_id: string; project_id: string }>;
   const result: Record<string, string[]> = {};
   for (const row of rows) {
     (result[row.entity_id] ??= []).push(row.project_id);
