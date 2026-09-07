@@ -18,6 +18,7 @@ import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "../agents/tool-policy-pipeline.js";
 import { collectExplicitAllowlist, mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
+import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
 import {
   ACCOUNT_ID_HEADER,
   MESSAGE_CHANNEL_HEADER,
@@ -47,6 +48,37 @@ import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 const DEFAULT_BODY_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Why a name this route does not have is missing.
+ *
+ * This route builds `createEasyTools` and nothing else. The coding tools are
+ * built one layer up, by `createEasyCodingTools` in the agent run, around that
+ * run's workspace root, sandbox, approval channel and abort signal -- none of
+ * which a single HTTP request has. So they are absent here by construction,
+ * not by policy, and "Tool not available: exec" said neither.
+ *
+ * It reads as a bug from the caller's side, because the tool policy DOES list
+ * exec for the agent: the 0.3.202 shakedown had `tools_list` reporting exec in
+ * `effective.forceLoaded` on the very session whose `/tools/invoke` call was
+ * refused, and other tools working on that same surface. A policy answer is
+ * "the agent may load this in a turn", which is a different question from "is
+ * it on this surface". The refusal now says which question it answered.
+ *
+ * `pi-tools.coding-tools-are-run-only.test.ts` keeps the claim true.
+ */
+function unavailableToolMessage(toolName: string): string {
+  if (!TOOLS_CODING.includes(toolName)) {
+    return `Tool not available: ${toolName}`;
+  }
+  return (
+    `${toolName} runs only inside an agent turn, so POST /tools/invoke cannot reach it. ` +
+    `The coding tools (${TOOLS_CODING.join(", ")}) are built by the run, around its workspace, ` +
+    "sandbox and approval channel; this route builds the standalone tool set only. " +
+    "Send the work as a turn instead (chat.send). A tools_list entry is a policy answer -- the " +
+    "agent may load it in a turn -- and not availability on this surface."
+  );
+}
 
 /**
  * Operator-written tool names from `gateway.tools.allow` / `.deny`, normalised
@@ -490,7 +522,7 @@ export async function handleToolsInvokeHttpRequest(
   if (!tool) {
     sendJson(res, 404, {
       ok: false,
-      error: { type: "not_found", message: `Tool not available: ${toolName}` },
+      error: { type: "not_found", message: unavailableToolMessage(toolName) },
     });
     return true;
   }

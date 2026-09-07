@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { runBeforeToolCallHook as runBeforeToolCallHookType } from "../agents/pi-tools.before-tool-call.js";
+import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
 
 type RunBeforeToolCallHook = typeof runBeforeToolCallHookType;
 type RunBeforeToolCallHookArgs = Parameters<RunBeforeToolCallHook>[0];
@@ -624,6 +625,55 @@ describe("POST /tools/invoke", () => {
 
     const profileRes = await invokeAgentsListAuthed({ sessionKey: "main" });
     expect(profileRes.status).toBe(404);
+  });
+
+  it("says exec runs only inside a turn, rather than 'not available'", async () => {
+    // The 0.3.202 shakedown (N4): `tools_list` reported exec force-loaded for
+    // this session, `workspace_*` worked on this surface, and exec answered
+    // "Tool not available: exec" -- which reads as a registry disagreement
+    // rather than the surface boundary it is.
+    cfg = {
+      ...cfg,
+      agents: {
+        list: [{ id: "main", default: true, tools: { allow: ["exec"] } }],
+      },
+    };
+
+    const res = await invokeToolAuthed({ tool: "exec", args: { command: "echo hi" }, sessionKey: "main" });
+
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error.type).toBe("not_found");
+    expect(body.error.message).not.toBe("Tool not available: exec");
+    expect(body.error.message).toContain("runs only inside an agent turn");
+    expect(body.error.message).toContain("chat.send");
+    // The reported symptom is named, so the next reader does not re-diagnose it.
+    expect(body.error.message).toContain("tools_list");
+  });
+
+  it("gives every coding tool the same answer, and an unknown name the plain one", async () => {
+    cfg = {
+      ...cfg,
+      agents: {
+        list: [{ id: "main", default: true, tools: { allow: [...TOOLS_CODING, "no_such_tool"] } }],
+      },
+    };
+
+    for (const name of TOOLS_CODING) {
+      const res = await invokeToolAuthed({ tool: name, sessionKey: "main" });
+      expect(res.status).toBe(404);
+      const body = await res.json();
+      expect(body.error.message).toContain("runs only inside an agent turn");
+      expect(body.error.message.startsWith(`${name} `)).toBe(true);
+    }
+
+    // Control: a name that is not a tool at all keeps the plain refusal. The
+    // new sentence is a claim about where a REAL tool lives, and a typo must
+    // not be told it exists somewhere else.
+    const unknown = await invokeToolAuthed({ tool: "no_such_tool", sessionKey: "main" });
+    expect(unknown.status).toBe(404);
+    expect((await unknown.json()).error.message).toBe("Tool not available: no_such_tool");
   });
 
   it("denies sessions_spawn via HTTP even when agent policy allows", async () => {
