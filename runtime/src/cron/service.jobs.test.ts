@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyJobPatch, createJob } from "./service/jobs.js";
 import type { CronServiceState } from "./service/state.js";
 import { DEFAULT_TOP_OF_HOUR_STAGGER_MS } from "./stagger.js";
-import type { CronJob, CronJobPatch } from "./types.js";
+import type { CronJob, CronJobCreatedBy, CronJobPatch } from "./types.js";
 
 function expectCronStaggerMs(job: CronJob, expected: number): void {
   expect(job.schedule.kind).toBe("cron");
@@ -709,5 +709,33 @@ describe("createJob delivery defaults", () => {
       payload: { kind: "systemEvent", text: "ping" },
     });
     expect(job.delivery).toBeUndefined();
+  });
+});
+
+describe("createJob provenance", () => {
+  const now = Date.parse("2026-09-07T10:00:00.000Z");
+  const dashboardJobInput = (createdBy?: CronJobCreatedBy) => ({
+    name: "owned",
+    enabled: true,
+    sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
+    ...(createdBy ? { createdBy } : {}),
+    schedule: { kind: "every" as const, everyMs: 60_000 },
+    sessionTarget: "isolated" as const,
+    wakeMode: "now" as const,
+    payload: { kind: "agentTurn" as const, message: "run the backup" },
+    delivery: { mode: "none" as const },
+  });
+
+  it("keeps the creating identity on the job it builds", () => {
+    // Every creation path builds here -- cron.add, the cron tool, and the
+    // backup restore -- and elevation reads the field back off the STORED job.
+    // Dropped here, a dashboard task has nobody to ask the allow-list about.
+    const job = createJob(createMockState(now), dashboardJobInput({ provider: "webchat", senderId: "client:abc" }));
+    expect(job.createdBy).toEqual({ provider: "webchat", senderId: "client:abc" });
+  });
+
+  it("leaves it absent when the creating turn stamped none", () => {
+    const job = createJob(createMockState(now), dashboardJobInput());
+    expect(job.createdBy).toBeUndefined();
   });
 });

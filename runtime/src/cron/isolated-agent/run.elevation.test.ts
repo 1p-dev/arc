@@ -14,6 +14,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../../agents/test-helpers/fast-coding-tools.js";
+import { createJob } from "../service/jobs.js";
+import type { CronServiceState } from "../service/state.js";
+import type { CronElevatedMode, CronJob, CronJobCreatedBy } from "../types.js";
 import {
   clearFastTestEnv,
   loadRunCronIsolatedAgentTurn,
@@ -44,31 +47,52 @@ function makeConfig(allowFrom?: Record<string, string[]>, elevatedDefault?: Test
   };
 }
 
+/**
+ * The job goes through `createJob`, the one builder every creation path uses
+ * (`cron.add`, the cron tool, `restorePortable`), rather than being written out
+ * as a literal here. A literal asserts the call the test made; a run resolves
+ * against what the platform STORED, and for a while the two disagreed --
+ * `createJob` built the job field by field and dropped `createdBy`, so the
+ * owner ladder's first rung was dead on a live tenant while this suite stayed
+ * green (0.3.205 N2).
+ */
+function makeJob(overrides?: {
+  sessionKey?: string;
+  elevated?: CronElevatedMode;
+  createdBy?: CronJobCreatedBy;
+}): CronJob {
+  const state = {
+    deps: { nowMs: () => Date.parse("2026-09-07T10:00:00.000Z") },
+  } as unknown as CronServiceState;
+  return createJob(state, {
+    name: "Elevation Job",
+    enabled: true,
+    agentId: "main",
+    sessionKey: overrides?.sessionKey ?? OWNER_SESSION_KEY,
+    ...(overrides?.createdBy ? { createdBy: overrides.createdBy } : {}),
+    schedule: { kind: "every", everyMs: 60_000 },
+    sessionTarget: "isolated",
+    wakeMode: "now",
+    payload: {
+      kind: "agentTurn",
+      message: "run the backup",
+      ...(overrides?.elevated ? { elevated: overrides.elevated } : {}),
+    },
+    delivery: { mode: "none" },
+  });
+}
+
 function makeParams(overrides?: {
   sessionKey?: string;
-  elevated?: string;
+  elevated?: CronElevatedMode;
   allowFrom?: Record<string, string[]>;
   elevatedDefault?: TestElevatedLevel | null;
-  createdBy?: { provider: string; senderId: string; accountId?: string };
+  createdBy?: CronJobCreatedBy;
 }) {
   return {
     cfg: makeConfig(overrides?.allowFrom, overrides?.elevatedDefault),
     deps: {} as never,
-    job: {
-      id: "elevation-job",
-      name: "Elevation Job",
-      schedule: { kind: "every", everyMs: 60_000 },
-      sessionTarget: "isolated",
-      sessionKey: overrides?.sessionKey ?? OWNER_SESSION_KEY,
-      ...(overrides?.createdBy ? { createdBy: overrides.createdBy } : {}),
-      payload: {
-        kind: "agentTurn",
-        message: "run the backup",
-        ...(overrides?.elevated ? { elevated: overrides.elevated } : {}),
-      },
-      delivery: { mode: "none" },
-      agentId: "main",
-    } as never,
+    job: makeJob(overrides) as never,
     message: "run the backup",
     sessionKey: "cron:elevation-job",
   };
@@ -205,8 +229,16 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     expect(lastElevationLog()).toContain("elevation full (owner webchat, dashboard)");
 
     // A hardened instance that named its dashboard client instead of writing a
-    // wildcard. The sender only exists because the creating turn stamped it.
+    // wildcard. The sender only exists because the creating turn stamped it --
+    // and it only reaches the run because `createJob` keeps it. With that line
+    // missing the job below falls back to the sender-less dashboard reading and
+    // resolves nothing against this allow-list, so assert the built job carries
+    // the identity before asserting what the run did with it.
     nextCase();
+    expect(makeJob({ createdBy: { provider: "webchat", senderId: "client:abc" } }).createdBy).toEqual({
+      provider: "webchat",
+      senderId: "client:abc",
+    });
     await runCronIsolatedAgentTurn(
       makeParams({
         sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",

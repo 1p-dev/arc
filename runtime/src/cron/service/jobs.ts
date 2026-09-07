@@ -535,6 +535,13 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     id,
     agentId: normalizeOptionalAgentId(input.agentId),
     sessionKey: normalizeOptionalSessionKey((input as { sessionKey?: unknown }).sessionKey),
+    // Provenance, stamped once by the turn that created the task and carried
+    // through the backup path by `restorePortable`, which builds here too.
+    // Elevation reads it as the job's owner, and it is the only thing that
+    // names a person on a task created in a dashboard chat: while this line was
+    // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
+    // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
+    ...(input.createdBy ? { createdBy: input.createdBy } : {}),
     name: normalizeRequiredName(input.name),
     description: normalizeOptionalText(input.description),
     enabled,
