@@ -263,15 +263,24 @@ describe("exec host env validation", () => {
     const result = await tool.execute("call1", {
       command: "echo ok",
     });
-    const text = normalizeText(result.content.find((c) => c.type === "text")?.text);
-    expect(text).toContain("ok");
+    const blocks = result.content.filter((c) => c.type === "text").map((c) => normalizeText(c.text));
+    const [output, ...notices] = blocks;
+    // The FIRST text block is the command's output, and nothing else. #386's
+    // reason stands whole: callers parse that text, and a banner welded to it
+    // corrupts them -- which is what a prefixed warning did to `exec PATH
+    // handling > prepends configured path entries` at v0.3.198.
+    expect(output).toContain("ok");
+    expect(output).not.toContain("Warning:");
+    expect(output).not.toContain("no sandbox runtime is available for this session");
     // 0.3.197 shakedown N5: the sentence is addressed to the CALLER ("Set
     // tools.exec.host explicitly"), and it used to reach only the runtime log,
     // four times verbatim on the tenant against zero in any tool result. It is
-    // now in both -- but still ONCE per tool instance (#386's reason stands: a
-    // banner on every command corrupts callers that parse the output).
-    expect(text).toContain("no sandbox runtime is available for this session");
-    expect(text).toContain("gateway host");
+    // now in both -- in its own content block, which the model reads with the
+    // rest of the result -- and still ONCE per tool instance.
+    const noticeText = notices.join("\n");
+    expect(noticeText).toContain("no sandbox runtime is available for this session");
+    expect(noticeText).toContain("gateway host");
+    expect(noticeText).toContain("Set tools.exec.host explicitly");
 
     // 0.3.196 shakedown N10. The call above OMITTED host and ran on the gateway
     // host; naming that host runs too, because the implicit sandbox default
@@ -282,10 +291,12 @@ describe("exec host env validation", () => {
       command: "echo ok",
       host: "gateway",
     });
-    const explicitText = normalizeText(explicit.content.find((c) => c.type === "text")?.text);
-    expect(explicitText).toContain("ok");
-    // Said once per tool instance: the second call carries no banner.
-    expect(explicitText).not.toContain("Warning:");
+    const explicitBlocks = explicit.content.filter((c) => c.type === "text").map((c) => normalizeText(c.text));
+    expect(explicitBlocks[0]).toContain("ok");
+    // Said once per tool instance: the second call carries no warning block at
+    // all. Read across EVERY block, or moving the warning out of the output
+    // block would make this assertion vacuous.
+    expect(explicitBlocks.join("\n")).not.toContain("Warning:");
   });
 
   it("fails closed when sandbox host is explicitly configured without sandbox runtime", async () => {

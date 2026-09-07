@@ -458,8 +458,14 @@ describe("exec PATH handling", () => {
     const tool = createTestExecTool({ pathPrepend: prepend });
     const result = await executeExecCommand(tool, COMMAND_PRINT_PATH);
 
+    // The command's output block, which is the FIRST text block of the result
+    // and carries the printed PATH and nothing else. Warnings (the sandbox
+    // fallback on a box with no sandbox runtime, say) are separate blocks after
+    // it: a warning welded to this text turns the first PATH entry into
+    // "Warning: ...\n\n/custom/bin" and every index below reads -1 (v0.3.198).
     const text = readNormalizedTextContent(result.content);
     const entries = text.split(path.delimiter);
+    expect(entries[0]).not.toContain("Warning:");
     const prependIndexes = prepend.map((entry) => entries.indexOf(entry));
     for (const index of prependIndexes) {
       expect(index).toBeGreaterThanOrEqual(0);

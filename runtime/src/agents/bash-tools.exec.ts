@@ -169,6 +169,39 @@ function workspaceNoticeText(notice: string | undefined): string {
   return notice ? `${notice}\n` : "";
 }
 
+/**
+ * Warnings ride in their OWN text content block, after the command's output.
+ *
+ * #386 kept the sandbox-fallback warning out of the tool result entirely,
+ * because a banner prefixed onto every exec output corrupts callers that parse
+ * that output; the 0.3.197 shakedown (N5) established the other half, that the
+ * caller the sentence addresses must see it. Prefixing satisfied the second and
+ * broke the first: `exec PATH handling > prepends configured path entries` split
+ * the result text on the path delimiter and found the first entry welded to a
+ * warning sentence.
+ *
+ * A second block satisfies both. The output block is byte-for-byte what the
+ * command printed, and the model still reads the warning, because every text
+ * block of a tool result reaches it (`extractToolResultText` joins them). It is
+ * also the shape that survives a long run: truncation is applied per block
+ * (`sanitizeToolResult`), so a warning appended INSIDE the output block would be
+ * the first thing cut, exactly when the output is most confusing.
+ *
+ * The output stays first, so a caller reading the first text block -- which is
+ * what every reader in this tree does -- reads the command's output and nothing
+ * else.
+ */
+function withWarningBlock<TDetails>(
+  result: AgentToolResult<TDetails>,
+  warningText: string | undefined,
+): AgentToolResult<TDetails> {
+  const warning = warningText?.trim();
+  if (warning) {
+    result.content.push({ type: "text", text: warning });
+  }
+  return result;
+}
+
 export function buildExecForegroundResult(params: {
   outcome: ExecProcessOutcome;
   cwd?: string;
@@ -176,26 +209,31 @@ export function buildExecForegroundResult(params: {
   workspaceNotice?: string;
   warningText?: string;
 }): AgentToolResult<ExecToolDetails> {
-  const warningText = params.warningText?.trim() ? `${params.warningText}\n\n` : "";
   const workspaceText = workspaceNoticeText(params.workspaceNotice);
   if (params.outcome.status === "failed") {
-    return failedTextResult(`${warningText}${workspaceText}${params.outcome.reason}`, {
-      status: "failed",
-      exitCode: params.outcome.exitCode ?? null,
+    return withWarningBlock(
+      failedTextResult(`${workspaceText}${params.outcome.reason}`, {
+        status: "failed",
+        exitCode: params.outcome.exitCode ?? null,
+        durationMs: params.outcome.durationMs,
+        aggregated: params.outcome.aggregated,
+        cwd: params.cwd,
+        workspace: params.workspace,
+      }),
+      params.warningText,
+    );
+  }
+  return withWarningBlock(
+    textResult(`${workspaceText}${params.outcome.aggregated || "(no output)"}`, {
+      status: "completed",
+      exitCode: params.outcome.exitCode,
       durationMs: params.outcome.durationMs,
       aggregated: params.outcome.aggregated,
       cwd: params.cwd,
       workspace: params.workspace,
-    });
-  }
-  return textResult(`${warningText}${workspaceText}${params.outcome.aggregated || "(no output)"}`, {
-    status: "completed",
-    exitCode: params.outcome.exitCode,
-    durationMs: params.outcome.durationMs,
-    aggregated: params.outcome.aggregated,
-    cwd: params.cwd,
-    workspace: params.workspace,
-  });
+    }),
+    params.warningText,
+  );
 }
 
 function extractScriptTargetFromCommand(
@@ -538,9 +576,9 @@ export function createExecTool(
           // operator; the tool result is for the caller the sentence actually
           // addresses ("Set tools.exec.host explicitly"), which the 0.3.197
           // shakedown found never saw it (N5): four verbatim occurrences in the
-          // container log, zero in any quoted tool result. Still once, not once
-          // per call, so an instance with no sandbox does not prefix every exec
-          // output and corrupt callers that parse it.
+          // container log, zero in any quoted tool result. It rides in its own
+          // content block after the output (`withWarningBlock`), so it reaches
+          // the caller without touching the bytes the command printed.
           warnedNoSandboxRuntime = true;
           logWarn(`exec: ${routing.warning}`);
           warnings.push(routing.warning);
