@@ -56,6 +56,7 @@ import {
 import { createProviderAccountFailureReporter } from "../cooldown/provider-account-failure.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "../disk-safeguard.js";
+import { recordRunElevation } from "../exec-elevation-inheritance.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -397,6 +398,10 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
     agentId: params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
     sessionKey: params.sessionKey,
   });
+  // Every kind of agent work funnels through here, so this is the one place a
+  // run's elevation decision can be recorded for the subagents it spawns.
+  // Recording the absence matters as much as recording a decision.
+  recordRunElevation(params.sessionKey, params.bashElevated);
   let terminalLifecycleObserved = false;
   let lastAttemptError: string | undefined;
   const trackedOnAgentEvent: EmbeddedAgentEventCallback = (event) => {

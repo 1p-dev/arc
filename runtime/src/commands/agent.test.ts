@@ -10,6 +10,7 @@ import * as cliRunnerModule from "../agents/cli-runner.js";
 import { updateSessionStoreAfterAgentRun } from "../agents/command/session-store.js";
 import { resolveSession } from "../agents/command/session.js";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../agents/context-cache.js";
+import { clearRunElevationRecordsForTests, recordRunElevation } from "../agents/exec-elevation-inheritance.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
@@ -697,6 +698,50 @@ describe("agentCommand", () => {
       const ingressCall = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
       expect(ingressCall?.senderIsOwner).toBe(false);
       expect(ingressCall).not.toHaveProperty("allowModelOverride");
+    });
+  });
+
+  it("gives a spawned run its parent's elevation, and gives a child of an unresolved parent none", async () => {
+    // Elevation is resolved from a sender identity a subagent does not have, so
+    // a worker reached exec unresolved and could not finish work its parent
+    // could. The decision travels in-process, keyed by the PERSISTED lineage --
+    // the `agent` RPC never accepts it as a parameter, because a client holding
+    // operator scope would then be naming its own privilege.
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      clearRunElevationRecordsForTests();
+      recordRunElevation("agent:main:telegram:acct-1:direct:12345", {
+        enabled: true,
+        allowed: true,
+        defaultLevel: "full",
+      });
+
+      await agentCommandFromIngress(
+        {
+          message: "do the thing",
+          sessionKey: "agent:main:subagent:worker-1",
+          spawnedBy: "agent:main:telegram:acct-1:direct:12345",
+          senderIsOwner: true,
+          allowModelOverride: false,
+        },
+        runtime,
+      );
+      expect(getLastEmbeddedCall()?.bashElevated).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+
+      // The control: same shape, a parent that recorded no decision.
+      await agentCommandFromIngress(
+        {
+          message: "do the thing",
+          sessionKey: "agent:main:subagent:worker-2",
+          spawnedBy: "agent:main:telegram:acct-1:direct:99999",
+          senderIsOwner: true,
+          allowModelOverride: false,
+        },
+        runtime,
+      );
+      expect(getLastEmbeddedCall()?.bashElevated).toBeUndefined();
+      clearRunElevationRecordsForTests();
     });
   });
 

@@ -49,6 +49,7 @@ import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
 import { lookupCachedContextTokens } from "../agents/context-cache.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { resolveInheritedRunElevation } from "../agents/exec-elevation-inheritance.js";
 import { FailoverError } from "../agents/failover-error.js";
 import { prependAgentInternalEventContext } from "../agents/internal-events.js";
 import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
@@ -659,6 +660,11 @@ function runAgentAttempt(params: {
     replyToMode: params.runContext.replyToMode,
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
+    // A spawned run has no sender of its own to resolve elevation from, so it
+    // takes its parent's decision verbatim -- read from the persisted lineage
+    // the gateway canonicalised, never from a caller-supplied parent. A child
+    // of a run that resolved none resolves none.
+    bashElevated: resolveInheritedRunElevation(params.spawnedBy),
     sessionFile: params.sessionFile,
     workspaceDir: params.workspaceDir,
     config: params.cfg,
