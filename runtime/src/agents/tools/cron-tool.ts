@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
-import type { CronDelivery, CronMessageChannel } from "../../cron/types.js";
+import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -141,6 +141,15 @@ const CronToolSchema = Type.Object(
 
 type CronToolOptions = {
   agentSessionKey?: string;
+  /**
+   * The channel identity driving the turn that is using this tool. Stamped onto
+   * a job at creation as `createdBy`, which is how a task created in a
+   * dashboard chat gets an owner at all -- its session key names no person, so
+   * elevation would otherwise have nobody to ask the allow-list about.
+   */
+  turnProvider?: string;
+  turnSenderId?: string;
+  turnAccountId?: string;
 };
 
 type GatewayToolCaller = typeof callGatewayTool;
@@ -461,6 +470,18 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             }
             if (!("sessionKey" in job) && resolvedSessionKey) {
               (job as { sessionKey?: string }).sessionKey = resolvedSessionKey;
+            }
+            // Both halves or neither: an identity with no sender is not an
+            // identity, and the session-key fallback handles that case.
+            const turnProvider = opts?.turnProvider?.trim().toLowerCase();
+            const turnSenderId = opts?.turnSenderId?.trim();
+            if (!("createdBy" in job) && turnProvider && turnSenderId) {
+              const accountId = opts?.turnAccountId?.trim();
+              (job as { createdBy?: CronJobCreatedBy }).createdBy = {
+                provider: turnProvider,
+                senderId: turnSenderId,
+                ...(accountId ? { accountId } : {}),
+              };
             }
           }
 

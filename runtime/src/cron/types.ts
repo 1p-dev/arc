@@ -3,6 +3,8 @@ import type { ChannelId } from "../channels/plugins/types.js";
 import type { HookExternalContentSource } from "../security/external-content.js";
 import type { CronJobBase } from "./types-shared.js";
 
+export type { CronJobCreatedBy } from "./types-shared.js";
+
 export type CronSchedule =
   | { kind: "at"; at: string }
   | { kind: "every"; everyMs: number; anchorMs?: number }

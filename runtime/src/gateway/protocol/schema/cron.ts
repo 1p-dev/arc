@@ -73,6 +73,22 @@ const CronFailoverReasonSchema = Type.Union([
   Type.Literal("model_not_found"),
   Type.Literal("unknown"),
 ]);
+/**
+ * Creation provenance, and the only thing that tells elevation who owns a task
+ * created in a dashboard chat (whose session key names no person). Accepted on
+ * `cron.add` only: it is stamped once by the turn that creates the job and is
+ * deliberately absent from the patch schema, so `cron.update` cannot re-point
+ * a stored job's ownership.
+ */
+export const CronJobCreatedBySchema = Type.Object(
+  {
+    provider: NonEmptyString,
+    senderId: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 const CronCommonOptionalFields = {
   agentId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   sessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
@@ -271,6 +287,7 @@ export const CronJobSchema = Type.Object(
     id: NonEmptyString,
     agentId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
+    createdBy: Type.Optional(CronJobCreatedBySchema),
     name: NonEmptyString,
     description: Type.Optional(Type.String()),
     enabled: Type.Boolean(),
@@ -308,6 +325,7 @@ export const CronAddParamsSchema = Type.Object(
   {
     name: NonEmptyString,
     ...CronCommonOptionalFields,
+    createdBy: Type.Optional(CronJobCreatedBySchema),
     schedule: CronScheduleSchema,
     sessionTarget: CronSessionTargetSchema,
     wakeMode: CronWakeModeSchema,

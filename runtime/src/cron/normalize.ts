@@ -375,6 +375,22 @@ export function normalizeCronJobInput(raw: unknown, options: NormalizeOptions = 
     }
   }
 
+  // Provenance, trimmed only. The provider is lowercased because that is how
+  // `tools.elevated.allowFrom` is keyed; anything malformed is left for the
+  // schema to refuse by name rather than quietly dropped.
+  if (isRecord(base.createdBy)) {
+    const raw = base.createdBy;
+    const provider = typeof raw.provider === "string" ? raw.provider.trim().toLowerCase() : undefined;
+    const senderId = typeof raw.senderId === "string" ? raw.senderId.trim() : undefined;
+    const accountId = typeof raw.accountId === "string" ? raw.accountId.trim() : undefined;
+    next.createdBy = {
+      ...raw,
+      ...(provider ? { provider } : {}),
+      ...(senderId ? { senderId } : {}),
+      ...(accountId ? { accountId } : {}),
+    };
+  }
+
   if ("enabled" in base) {
     const enabled = base.enabled;
     if (typeof enabled === "boolean") {

@@ -275,6 +275,10 @@ export function createEasyTools(
     ...(channelPairingTool ? [channelPairingTool] : []),
     createCronTool({
       agentSessionKey: options?.agentSessionKey,
+      // The turn's own channel identity, stamped onto jobs this turn creates.
+      turnProvider: options?.agentChannel,
+      turnSenderId: options?.requesterSenderId ?? undefined,
+      turnAccountId: options?.agentAccountId,
     }),
     ...(timerTool ? [timerTool] : []),
     createWebhookTool({
