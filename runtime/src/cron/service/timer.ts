@@ -452,6 +452,7 @@ export function applyJobResult(
       );
     } else if (job.enabled) {
       let naturalNext: number | undefined;
+      let scheduleThrew = false;
       try {
         naturalNext =
           opts?.preserveSchedule && job.schedule.kind === "every"
@@ -461,9 +462,25 @@ export function applyJobResult(
         // If the schedule expression/timezone throws (croner edge cases),
         // record the schedule error (auto-disables after repeated failures)
         // so a persistent throw doesn't cause a MIN_REFIRE_GAP_MS hot loop.
+        scheduleThrew = true;
         recordScheduleComputeError({ state, job, err });
       }
-      if (job.schedule.kind === "cron") {
+      if (job.schedule.kind === "cron" && !scheduleThrew && naturalNext === undefined) {
+        // The schedule computed cleanly and said "never": the expression has no
+        // occurrence at all. The MIN_REFIRE_GAP_MS floor below is a safety net
+        // for a next run that lands in the same second, and applying it here
+        // turned "never" into "in two seconds" -- the 0.3.206 integration-3
+        // probe's `0 0 31 2 *` job took four paid model turns in 23 seconds off
+        // ONE forced run (abnormality 1). Disable it instead, with the
+        // expression in the line, and leave a job the dashboard reads as off
+        // with no next run.
+        job.enabled = false;
+        job.state.nextRunAtMs = undefined;
+        state.deps.log.warn(
+          { jobId: job.id, name: job.name, expr: job.schedule.expr, tz: job.schedule.tz },
+          "cron: disabling job whose schedule has no future run",
+        );
+      } else if (job.schedule.kind === "cron") {
         // Safety net: ensure the next fire is at least MIN_REFIRE_GAP_MS
         // after the current run ended.  Prevents spin-loops when the
         // schedule computation lands in the same second due to

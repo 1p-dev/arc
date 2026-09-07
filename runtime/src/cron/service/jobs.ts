@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { parseAbsoluteTimeMs } from "../parse.js";
-import { coerceFiniteScheduleNumber, computeNextRunAtMs, computePreviousRunAtMs } from "../schedule.js";
+import {
+  coerceFiniteScheduleNumber,
+  computeNextRunAtMs,
+  computePreviousRunAtMs,
+  CRON_NEXT_RUN_HORIZON_MS,
+} from "../schedule.js";
 import { normalizeCronStaggerMs, resolveCronStaggerMs, resolveDefaultCronStaggerMs } from "../stagger.js";
 import type {
   CronDelivery,
@@ -302,6 +307,25 @@ export function computeJobNextRunAtMs(job: CronJob, nowMs: number): number | und
   return isFiniteTimestamp(next) ? next : undefined;
 }
 
+/**
+ * Refuse a cron expression that has no run to schedule, by name.
+ *
+ * `0 0 31 2 *` parses, so nothing rejected it, and the 0.3.206 integration-3
+ * probe's job then took four paid model turns in 23 seconds (abnormality 1).
+ * The scheduler no longer loops on such a job, but accepting one at all leaves
+ * an enabled task on the dashboard that will never fire and never says why.
+ * Called wherever a job's schedule is set: creation, restore and update.
+ */
+export function assertCronScheduleCanFire(job: CronJob): void {
+  if (!job.enabled || job.schedule.kind !== "cron" || job.state.nextRunAtMs !== undefined) {
+    return;
+  }
+  const years = Math.round(CRON_NEXT_RUN_HORIZON_MS / (365 * 24 * 60 * 60 * 1000));
+  throw new Error(
+    `cron: schedule expression "${job.schedule.expr}" has no run in the next ${years} years, so it can never fire. Check the day of month against the month (there is no 31 February).`,
+  );
+}
+
 export function computeJobPreviousRunAtMs(job: CronJob, nowMs: number): number | undefined {
   if (!job.enabled || job.schedule.kind !== "cron") {
     return undefined;
@@ -564,6 +588,7 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
   assertDeliverySupport(job);
   assertFailureDestinationSupport(job);
   job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
+  assertCronScheduleCanFire(job);
   return job;
 }
 

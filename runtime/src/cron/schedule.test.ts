@@ -31,6 +31,31 @@ describe("cron schedule", () => {
     expect(new Date(next ?? 0).getUTCFullYear()).toBe(2026);
   });
 
+  it("answers never for an expression that has no occurrence at all", () => {
+    // The 31st of February parses and can never match. It resolved to "due now"
+    // downstream and cost four paid turns in 23 seconds (0.3.206 int-3 N1).
+    const nowMs = Date.parse("2026-09-08T00:00:00.000Z");
+    expect(computeNextRunAtMs({ kind: "cron", expr: "0 0 31 2 *", tz: "UTC" }, nowMs)).toBeUndefined();
+    expect(computeNextRunAtMs({ kind: "cron", expr: "0 0 30 2 *", tz: "UTC" }, nowMs)).toBeUndefined();
+    // The probe's own control ran exactly once and recorded 2027-01-01.
+    expect(computeNextRunAtMs({ kind: "cron", expr: "0 3 1 1 *", tz: "UTC" }, nowMs)).toBe(
+      Date.parse("2027-01-01T03:00:00.000Z"),
+    );
+  });
+
+  it("answers never for an occurrence beyond the five-year horizon", () => {
+    // 29 February is satisfiable and croner resolves it, but from 2097 the next
+    // one is 2104 -- outside the horizon, so it is "never" and is refused by
+    // name at creation rather than sitting enabled and silent.
+    const beyond = Date.parse("2097-03-01T00:00:00.000Z");
+    expect(computeNextRunAtMs({ kind: "cron", expr: "0 0 29 2 *", tz: "UTC" }, beyond)).toBeUndefined();
+    // The same expression inside the horizon still schedules normally.
+    const within = Date.parse("2026-09-08T00:00:00.000Z");
+    expect(computeNextRunAtMs({ kind: "cron", expr: "0 0 29 2 *", tz: "UTC" }, within)).toBe(
+      Date.parse("2028-02-29T00:00:00.000Z"),
+    );
+  });
+
   it("throws a clear error when cron expr is missing at runtime", () => {
     const nowMs = Date.parse("2025-12-13T00:00:00.000Z");
     expect(() =>

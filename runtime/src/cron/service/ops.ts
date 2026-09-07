@@ -5,6 +5,7 @@ import { cancelActiveRun } from "./active-runs.js";
 import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
 import {
   applyJobPatch,
+  assertCronScheduleCanFire,
   computeJobNextRunAtMs,
   createJob,
   findJob,
@@ -394,6 +395,7 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
     if (scheduleChanged || enabledChanged) {
       if (job.enabled) {
         job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
+        assertCronScheduleCanFire(job);
       } else {
         // Disabling clears the running marker, so it has to actually stop the
         // run as well -- otherwise the store says idle while the execution is

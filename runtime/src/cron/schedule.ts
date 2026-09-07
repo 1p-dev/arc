@@ -3,6 +3,26 @@ import { parseAbsoluteTimeMs } from "./parse.js";
 import type { CronSchedule } from "./types.js";
 
 const CRON_EVAL_CACHE_MAX = 512;
+
+/**
+ * How far ahead a cron expression must fire to count as schedulable at all.
+ *
+ * `0 0 31 2 *` -- the 31st of February -- is syntactically valid and can never
+ * occur. The 0.3.206 integration-3 probe scheduled one, forced a single run, and
+ * got four paid model turns in 23 seconds (abnormality 1): each run wrote a
+ * `nextRunAtMs` about seven seconds later, so "impossible" resolved to "due
+ * now". Answering "never" is what stops that, and it has to be an answer this
+ * module can give rather than a croner detail, so a bounded horizon decides it:
+ * an expression with no occurrence inside five years has no next run.
+ *
+ * The one satisfiable standard expression that horizon can misjudge is `29 2`
+ * in the run-up to a non-leap century year -- from 2097 the next 29 February is
+ * 2104, seven years out -- which is refused by name at creation rather than
+ * silently mis-scheduled. A job that fires once every eight years is not what
+ * this scheduler is for, and the trade buys a definite "never" for every
+ * expression that has one.
+ */
+export const CRON_NEXT_RUN_HORIZON_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 const cronEvalCache = new Map<string, Cron>();
 
 function resolveCronTimezone(tz?: string) {
@@ -97,41 +117,42 @@ export function computeNextRunAtMs(schedule: CronSchedule, nowMs: number): numbe
   if (!cron) {
     return undefined;
   }
-  let next = cron.nextRun(new Date(nowMs));
-  if (!next) {
-    return undefined;
-  }
-  let nextMs = next.getTime();
-  if (!Number.isFinite(nextMs)) {
-    return undefined;
+  // Every candidate leaves through here, so "no occurrence within the horizon"
+  // is one answer with one owner rather than a check each return had to repeat.
+  const withinHorizon = (candidate: number | undefined): number | undefined =>
+    candidate !== undefined &&
+    Number.isFinite(candidate) &&
+    candidate > nowMs &&
+    candidate <= nowMs + CRON_NEXT_RUN_HORIZON_MS
+      ? candidate
+      : undefined;
+
+  const nextMs = cron.nextRun(new Date(nowMs))?.getTime();
+  if (nextMs !== undefined && Number.isFinite(nextMs) && nextMs > nowMs) {
+    return withinHorizon(nextMs);
   }
 
   // Workaround for croner year-rollback bug: some timezone/date combinations
   // (e.g. Asia/Shanghai) cause nextRun to return a timestamp in a past year.
   // Retry from a later reference point when the returned time is not in the
-  // future.
-  if (nextMs <= nowMs) {
-    const nextSecondMs = Math.floor(nowMs / 1000) * 1000 + 1000;
-    const retry = cron.nextRun(new Date(nextSecondMs));
-    if (retry) {
-      const retryMs = retry.getTime();
-      if (Number.isFinite(retryMs) && retryMs > nowMs) {
-        return retryMs;
-      }
-    }
-    // Still in the past — try from start of tomorrow (UTC) as a broader reset.
-    const tomorrowMs = new Date(nowMs).setUTCHours(24, 0, 0, 0);
-    const retry2 = cron.nextRun(new Date(tomorrowMs));
-    if (retry2) {
-      const retry2Ms = retry2.getTime();
-      if (Number.isFinite(retry2Ms) && retry2Ms > nowMs) {
-        return retry2Ms;
-      }
-    }
+  // future. A missing first answer is a different thing: croner searched and
+  // found no occurrence at all (`0 0 31 2 *` answers null), and there is nothing
+  // for a later reference point to rescue, so that is already "never".
+  if (nextMs === undefined || !Number.isFinite(nextMs)) {
     return undefined;
   }
-
-  return nextMs;
+  const nextSecondMs = Math.floor(nowMs / 1000) * 1000 + 1000;
+  const retryMs = cron.nextRun(new Date(nextSecondMs))?.getTime();
+  if (retryMs !== undefined && Number.isFinite(retryMs) && retryMs > nowMs) {
+    return withinHorizon(retryMs);
+  }
+  // Still in the past — try from start of tomorrow (UTC) as a broader reset.
+  const tomorrowMs = new Date(nowMs).setUTCHours(24, 0, 0, 0);
+  const retry2Ms = cron.nextRun(new Date(tomorrowMs))?.getTime();
+  if (retry2Ms !== undefined && Number.isFinite(retry2Ms) && retry2Ms > nowMs) {
+    return withinHorizon(retry2Ms);
+  }
+  return undefined;
 }
 
 export function computePreviousRunAtMs(schedule: CronSchedule, nowMs: number): number | undefined {
