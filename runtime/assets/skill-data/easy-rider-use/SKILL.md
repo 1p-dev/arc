@@ -3,7 +3,7 @@ name: easy-rider-use
 parent: desktop-router
 description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe, control, advanced-access, full-access]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode]
 metadata:
   easy:
     emoji: "⌨️"
@@ -18,15 +18,21 @@ Easy Rider is the companion app on someone's own Windows PC or Mac. When one is 
 [Easy Rider on Frank's PC: Full access, PowerShell 7]
 ```
 
-The name is the computer, the middle is the access mode its owner has chosen, and the last part is the shell it will use. Commands need **Full access**; clicking and typing need **Control**; screenshots need **Observe** or higher; files need **Advanced access** with Files ticked, or Full access. No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
-
-**Advanced access** is the mode where the owner ticks the tools one at a time instead of taking a preset, and its line says which ones and which folders:
+The name is the computer, the middle is the access its owner chose, and the last part is the shell it will use. There are four choices, and the two in the middle list what the owner has ticked:
 
 ```
-[Easy Rider on host.example.com: Advanced access: screen, act, files (Documents rw, Projects r)]
+[Easy Rider on host.example.com: Off]
+[Easy Rider on host.example.com: Observe only: screen, files (Documents r, Projects r)]
+[Easy Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]
+[Easy Rider on host.example.com: Change things: screen, act, shell, PowerShell 7]
+[Easy Rider on host.example.com: Full access, PowerShell 7]
 ```
 
-Read it before you plan: `screen` is looking, `act` is clicking and typing, `shell` is commands, `files` is the `fs_` actions on the folders in the brackets. A tool that is not listed is not ticked, and using it comes back as `RIDER_TOOL_NOT_GRANTED` naming the box its owner has to tick. That is a different answer from a mode that is too low, which asks them to raise the mode instead.
+Read the line before you plan. `screen` is looking: screenshots, the window list, and `ui_snapshot` and `ui_verify`, which read a window and change nothing. `act` is clicking, typing, keys and dragging. `shell` is commands through `exec`. `files` is the `fs_` actions on the folders in the brackets, and under **Observe only** every one of them is read-only whatever it says. **Off** admits nothing. **Full access** has everything on and nothing to tick, so its line carries no list.
+
+A tool that is not listed is not ticked, and using it comes back as `RIDER_TOOL_NOT_GRANTED` naming the box its owner has to tick. That is a different answer from a mode that is too low, which asks them to raise the mode instead.
+
+No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
 
 ## The call
 
@@ -81,7 +87,7 @@ When something was cut, the marker says which limit cut it and what to do about 
 
 ## Seeing the screen
 
-A screenshot needs **Observe**, so it works at every mode except Off. Read the middle of the standing line before reaching for one.
+A screenshot needs **Observe only** or higher with **See the screen** ticked. Read the middle of the standing line before reaching for one.
 
 Three `oc_nodes` actions, in the order you use them:
 
@@ -105,7 +111,7 @@ What you are looking at is somebody's own desktop, their private mail and open d
 
 ## Acting on the screen
 
-Clicking and typing need **Control**. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
+Clicking and typing need **Change things** with **Act on the screen** ticked. Reading the window does not: `ui_snapshot` and `ui_verify` belong to See the screen, so they answer in Observe only too. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
 
 - `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
 - `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
@@ -162,14 +168,14 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 | What you see | What it means |
 |---|---|
-| `Easy Rider on <computer> is in <mode>; shell commands need Full access` (`RIDER_MODE_REFUSED`) | The owner's tray is set below Full access. Ask them to switch it to Full access, then continue. Retrying changes nothing. |
-| `the user's Easy Rider is in <mode>; this needs Observe or higher; ask the user to raise it, do not retry` (`RIDER_MODE_REFUSED`) | The tray is on Off. Ask them to raise it to Observe or higher. Retrying changes nothing. |
-| `this computer does not offer screen capture; it may be an older Easy Rider or a headless node` | The computer never advertised the verb, so no mode change helps. Say so; do not ask them to move the tray switch. |
+| `Easy Rider on <computer> is in <mode>; shell commands need Run commands ticked or Full access` (`RIDER_MODE_REFUSED`) | Either the access is below Change things, or it is Change things with Run commands unticked. Ask them to tick **Run commands**, or to choose Full access. Retrying changes nothing. |
+| `the user's Easy Rider is in <mode>; this needs Observe only or higher; ask the user to raise it, do not retry` (`RIDER_MODE_REFUSED`) | The access is Off. Ask them to choose Observe only or higher. Retrying changes nothing. |
+| `this computer does not offer screen capture; it may be an older Easy Rider or a headless node` | The computer never advertised the verb, so no mode change helps. Say so; do not ask them to change the access. |
 | `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved between the listing and the capture. List displays or windows again and pick from what comes back. |
 | `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | The OS has not granted screen capture. On macOS the owner grants Screen Recording in System Settings > Privacy & Security and restarts Easy Rider. Wait until they say they have. |
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | The capture itself failed. One more attempt is reasonable, then tell them. |
-| `the user's Easy Rider is in <mode>; this needs Control or higher` (`RIDER_MODE_REFUSED`) | The tray is below Control. Ask them to raise it, then continue. Retrying changes nothing. |
-| `this computer does not offer clicking, typing and scrolling` | An Easy Rider from before the Control stage. No mode change helps; say so. |
+| `the user's Easy Rider is in <mode>; this needs Change things or higher` (`RIDER_MODE_REFUSED`) | The access is below Change things. Ask them to choose it, then continue. Retrying changes nothing. |
+| `this computer does not offer clicking, typing and scrolling` | An Easy Rider from before it could act on a screen. No mode change helps; say so. |
 | `this computer does not offer dragging and drawing` | That Easy Rider clicks and types but does not drag. No mode change helps, and there is no other route to a stroke: say what cannot be done rather than approximating it with clicks. |
 | `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt, or to turn on auto takeover, then retry with `foreground: true`. |
 | `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop acting and wait; say what you were part-way through. |
@@ -182,7 +188,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 | `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They granted that folder for reading. Ask them to change the grant. Never write it through the shell instead. |
 | `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | Wrong name or wrong folder. List the folder it should be in and read the name from what comes back. |
 | `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes` instead of the whole file. |
-| `Easy Rider on this computer does not have <tool> ticked` (`RIDER_TOOL_NOT_GRANTED`) | The mode is already right and that box on the checklist is not ticked. Ask them to tick it. Raising the mode is not the control that fixes this. |
+| `Easy Rider on this computer does not have <tool> ticked` (`RIDER_TOOL_NOT_GRANTED`) | The mode is already right and that box under it is not ticked. Ask them to tick it. Raising the mode is not the control that fixes this. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
 | `<computer> is paired but disconnected since <time>` | Tell the user which computer went and when, then stop: it comes back only when they open Easy Rider, so retrying or polling does nothing. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
@@ -191,13 +197,13 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 ## What Full access is
 
-Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. Their tray switch is the boundary, and it is the only one.
+Full access is the person handing you their own account on their own machine. There is no sandbox and no isolation: you can do anything they can do to their files, their applications and their signed-in sessions, and nothing here undoes it. What they chose on that computer's connection page is the boundary, and it is the only one.
 
 So treat destructive work as you would on someone else's laptop: say what you are about to do, prefer a reversible step, and check before deleting, overwriting or installing. When they ask what Full access means, tell them this plainly rather than implying a safety net that does not exist.
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name and platform, whether it is connected right now with the mode it is in, or when it was last seen.
+`oc_nodes devices` lists every computer paired to this instance: its name and platform, whether it is connected right now with the access it is on, or when it was last seen.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 
