@@ -353,10 +353,23 @@ export function loadExecApprovals(): ExecApprovalsFile {
   }
 }
 
+function serializeExecApprovals(file: ExecApprovalsFile): string {
+  return `${JSON.stringify(file, null, 2)}\n`;
+}
+
+/** The bytes on disk, or null when the file is absent or cannot be read. */
+function readExecApprovalsRaw(): string | null {
+  try {
+    return fs.readFileSync(resolveExecApprovalsPath(), "utf8");
+  } catch {
+    return null;
+  }
+}
+
 export function saveExecApprovals(file: ExecApprovalsFile) {
   const filePath = resolveExecApprovalsPath();
   ensureDir(filePath);
-  fs.writeFileSync(filePath, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(filePath, serializeExecApprovals(file), { mode: 0o600 });
   try {
     fs.chmodSync(filePath, 0o600);
   } catch {
@@ -364,6 +377,19 @@ export function saveExecApprovals(file: ExecApprovalsFile) {
   }
 }
 
+/**
+ * Make sure the approvals file exists and is normalised, and leave it ALONE
+ * when it already is.
+ *
+ * Every reader goes through here, `exec.approvals.get` included, so an
+ * unconditional save made a read indistinguishable from a policy write: the
+ * file's mtime moved on each call, and a hygiene census that watches this file
+ * for "did anything write an exec policy" answered yes for its own reading.
+ * The bytes we would write are compared with the bytes on disk and the write
+ * is skipped when they match, so the same file gives the same answer however
+ * many times it is read. A file that is absent, unreadable, malformed or not
+ * yet normalised, or that has no socket path or token, is still written.
+ */
 export function ensureExecApprovals(): ExecApprovalsFile {
   const loaded = loadExecApprovals();
   const next = normalizeExecApprovals(loaded);
@@ -376,7 +402,9 @@ export function ensureExecApprovals(): ExecApprovalsFile {
       token: token && token.length > 0 ? token : generateToken(),
     },
   };
-  saveExecApprovals(updated);
+  if (readExecApprovalsRaw() !== serializeExecApprovals(updated)) {
+    saveExecApprovals(updated);
+  }
   return updated;
 }
 

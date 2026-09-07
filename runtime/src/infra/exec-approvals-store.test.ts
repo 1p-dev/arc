@@ -148,6 +148,70 @@ describe("exec approvals store helpers", () => {
     expect(readApprovalsFile(dir).socket).toEqual(ensured.socket);
   });
 
+  it("reads without rewriting: a settled approvals file is byte- and mtime-stable across ensures", () => {
+    const dir = createHomeDir();
+    const filePath = approvalsFilePath(dir);
+
+    // First ensure creates it. That write is the one write this file gets.
+    ensureExecApprovals();
+    const settledRaw = fs.readFileSync(filePath, "utf8");
+    const settledMtimeMs = fs.statSync(filePath).mtimeMs;
+
+    // A census reads this file through `exec.approvals.get`, which ensures
+    // first. An unconditional save made every such read look like a policy
+    // write to anything watching the file.
+    for (let read = 0; read < 3; read += 1) {
+      ensureExecApprovals();
+    }
+
+    expect(fs.readFileSync(filePath, "utf8")).toBe(settledRaw);
+    expect(fs.statSync(filePath).mtimeMs).toBe(settledMtimeMs);
+
+    // Control: the write still happens when the bytes genuinely have to change.
+    const withoutToken = JSON.parse(settledRaw) as ExecApprovalsFile;
+    delete withoutToken.socket?.token;
+    fs.writeFileSync(filePath, `${JSON.stringify(withoutToken, null, 2)}\n`, "utf8");
+    const reissued = ensureExecApprovals();
+    expect(reissued.socket?.token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(readApprovalsFile(dir).socket?.token).toBe(reissued.socket?.token);
+  });
+
+  it("answers the same snapshot hash for the same file, however often it is read", () => {
+    createHomeDir();
+
+    ensureExecApprovals();
+    const first = readExecApprovalsSnapshot();
+    ensureExecApprovals();
+    const second = readExecApprovalsSnapshot();
+
+    expect(second.hash).toBe(first.hash);
+    expect(second.raw).toBe(first.raw);
+    expect(JSON.stringify(second.file)).toBe(JSON.stringify(first.file));
+  });
+
+  it("serialises an absent defaults or agents section as {} and never as null", () => {
+    createHomeDir();
+
+    // The documented empty-policy shape, and what every hygiene census before
+    // 0.3.202 read. `normalizeExecApprovals` emits the section objects with
+    // undefined members, which JSON drops, so both must serialise as `{}`.
+    const normalized = normalizeExecApprovals({ version: 1, agents: {} });
+    const wire = JSON.parse(JSON.stringify(normalized)) as Record<string, unknown>;
+
+    expect(wire.defaults).toEqual({});
+    expect(wire.agents).toEqual({});
+    expect(wire.defaults).not.toBeNull();
+    expect(wire.agents).not.toBeNull();
+    expect(Object.hasOwn(wire, "defaults")).toBe(true);
+    expect(Object.hasOwn(wire, "agents")).toBe(true);
+
+    // Same answer off the file the runtime actually keeps.
+    ensureExecApprovals();
+    const onDisk = JSON.parse(JSON.stringify(readExecApprovalsSnapshot().file)) as Record<string, unknown>;
+    expect(onDisk.defaults).toEqual({});
+    expect(onDisk.agents).toEqual({});
+  });
+
   it("adds trimmed allowlist entries once and persists generated ids", () => {
     const dir = createHomeDir();
     vi.spyOn(Date, "now").mockReturnValue(123_456);
