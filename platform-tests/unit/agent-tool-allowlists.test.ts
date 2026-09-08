@@ -325,6 +325,53 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  /**
+   * The 0.3.210 shakedown of ai.host.example.com (abnormality 8) found
+   * `search_index_status` outside the `coder` and `general` agents' policy and
+   * asked whether that was deliberate. It is: the tool answers with the
+   * indexer's own URL, its version, and document and run totals for the whole
+   * instance, none of it scoped to the caller. That is the same infrastructure
+   * view `fold_status` gives for the other index, pinned main-only directly
+   * above, and it sits in TOOLS_MANAGEMENT beside the project-admin surface.
+   * The reasoning is recorded on the tool itself, in
+   * `runtime/src/agents/tools/search-index-tools.ts`.
+   *
+   * `general` and `coder` are both worker-grouped (`coder` is the deprecated
+   * alias of `worker`), so WORKER_TOOLS is the list that decides for both.
+   */
+  describe("search index controls", () => {
+    it("keeps the indexer's status and rebuild on the main management surface", () => {
+      expect(TOOLS_MANAGEMENT).toEqual(
+        expect.arrayContaining(["search_index_status", "search_reindex"]),
+      );
+      expect(MAIN_EXTRA_TOOLS).toEqual(
+        expect.arrayContaining(["search_index_status", "search_reindex"]),
+      );
+      for (const role of [COORDINATOR_TOOLS, WORKER_TOOLS, SUPPORT_TOOLS, SANDBOX_BUILTINS]) {
+        expect(role).not.toContain("search_index_status");
+        expect(role).not.toContain("search_reindex");
+      }
+      expect(resolveTools("coder").alsoAllow ?? []).not.toContain("search_index_status");
+      expect(resolveTools("worker").alsoAllow ?? []).not.toContain("search_index_status");
+    });
+
+    it("gives the search itself to every active internal role", () => {
+      expect(MAIN_EXTRA_TOOLS).toContain("search_query");
+      expect(COORDINATOR_TOOLS).toContain("search_query");
+      expect(WORKER_TOOLS).toContain("search_query");
+      expect(SUPPORT_TOOLS).not.toContain("search_query");
+      expect(resolveTools("coder").alsoAllow ?? []).toContain("search_query");
+    });
+
+    it("bundles all three in one toolset, so only main can load it whole", () => {
+      expect(getToolset("search-admin")?.tools).toEqual([
+        "search_index_status",
+        "search_reindex",
+        "search_query",
+      ]);
+    });
+  });
+
   describe("browser handoff toolset", () => {
     it("loads the preview tool with browser access", () => {
       expect(getToolset("web")?.tools).toEqual([

@@ -84,6 +84,29 @@ export function createSearchQueryTool() {
 // search_index_status — check search indexer health and statistics
 // ---------------------------------------------------------------------------
 
+/**
+ * Operator-only, deliberately.
+ *
+ * The 0.3.210 shakedown of ai.host.example.com (abnormality 8) found this tool outside
+ * the `coder` and `general` agents' policy -- both worker-grouped -- and asked
+ * whether that was an omission. It is not. What comes back is the indexer's own
+ * URL, its version, and document and run totals for the WHOLE instance: an
+ * infrastructure view of every project at once, with nothing in it scoped to
+ * the calling agent. That is the operator's reading, not a worker's, and it is
+ * exactly the treatment `fold_status` already gets for the other index
+ * (`TOOLS_MANAGEMENT` in agents/tools/policy/agent-tool-groups.ts, spread into
+ * `MAIN_EXTRA_TOOLS` alone).
+ *
+ * The ordinary read, `search_query`, is in `TOOLS_SEARCH` and reaches every
+ * active role. So the split is the decision: the search is for everyone, the
+ * infrastructure behind it is for the operator's own agent. An agent that asks
+ * for the `search-admin` toolset gets a clean `unavailable_for_agent` refusal
+ * rather than a silent gap, and an operator who wants a particular worker to
+ * have it can add it as a per-agent `alsoAllow` without leaving its group.
+ *
+ * Pinned by "search index controls" in
+ * platform-tests/unit/agent-tool-allowlists.test.ts.
+ */
 export function createSearchIndexStatusTool() {
   return {
     name: "search_index_status",
