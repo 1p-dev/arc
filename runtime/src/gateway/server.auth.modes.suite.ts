@@ -12,6 +12,7 @@ import {
   startGatewayServer,
   testState,
   testTailscaleWhois,
+  withGatewayServer,
 } from "./server.auth.shared.js";
 
 export function registerAuthModesSuite(): void {
@@ -83,21 +84,44 @@ export function registerAuthModesSuite(): void {
       ws.close();
     });
 
-    test("rejects control ui without device identity by default", async () => {
-      const ws = await openWs(port, { origin: originForPort(port) });
-      const res = await connectReq(ws, {
-        token: "secret",
-        device: null,
-        client: {
-          ...CONTROL_UI_CLIENT,
-        },
+    // `gateway.controlUi.allowInsecureAuth` is the platform default since the
+    // operator's ruling of 2026-09-08 (8c8640588): unset means on. Both states
+    // are pinned, on their own servers, so a change to the default cannot pass
+    // silently. Neither test spells a token: `connectReq` sends the server's
+    // own, so the connection is decided at the device-identity gate rather than
+    // dying earlier on a token mismatch, which is what the single test this
+    // replaces did once the default flipped.
+    test("admits loopback control ui without device identity at the platform default", async () => {
+      await withGatewayServer(async ({ port: uiPort }) => {
+        const ws = await openWs(uiPort, { origin: originForPort(uiPort) });
+        const res = await connectReq(ws, {
+          device: null,
+          client: {
+            ...CONTROL_UI_CLIENT,
+          },
+        });
+        expect(res.ok).toBe(true);
+        ws.close();
       });
-      expect(res.ok).toBe(false);
-      expect(res.error?.message ?? "").toContain("secure context");
-      expect((res.error?.details as { code?: string } | undefined)?.code).toBe(
-        ConnectErrorDetailCodes.CONTROL_UI_DEVICE_IDENTITY_REQUIRED,
-      );
-      ws.close();
+    });
+
+    test("rejects control ui without device identity when allowInsecureAuth is off", async () => {
+      testState.gatewayControlUi = { allowInsecureAuth: false };
+      await withGatewayServer(async ({ port: uiPort }) => {
+        const ws = await openWs(uiPort, { origin: originForPort(uiPort) });
+        const res = await connectReq(ws, {
+          device: null,
+          client: {
+            ...CONTROL_UI_CLIENT,
+          },
+        });
+        expect(res.ok).toBe(false);
+        expect(res.error?.message ?? "").toContain("secure context");
+        expect((res.error?.details as { code?: string } | undefined)?.code).toBe(
+          ConnectErrorDetailCodes.CONTROL_UI_DEVICE_IDENTITY_REQUIRED,
+        );
+        ws.close();
+      });
     });
   });
 

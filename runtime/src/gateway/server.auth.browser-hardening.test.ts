@@ -282,8 +282,12 @@ describe("gateway auth browser hardening", () => {
     });
   });
 
-  test("rejects forged loopback origin for control-ui when proxy headers make client non-local", async () => {
+  // `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` is the platform
+  // default since the operator's ruling of 2026-09-08 (8c8640588): unset means
+  // on. Both states are pinned so a change to the default cannot pass silently.
+  test("rejects forged loopback origin for control-ui when the host-header fallback is off", async () => {
     testState.gatewayAuth = { mode: "token", token: "secret" };
+    testState.gatewayControlUi = { dangerouslyAllowHostHeaderOriginFallback: false };
     await withGatewayServer(async ({ port }) => {
       const ws = await openWs(port, {
         origin: originForPort(port),
@@ -300,6 +304,35 @@ describe("gateway auth browser hardening", () => {
         });
         expect(res.ok).toBe(false);
         expect(res.error?.message ?? "").toContain("origin not allowed");
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  test("still refuses a forged loopback origin at the platform default, at the pairing gate", async () => {
+    // At the default the Host-header fallback accepts an Origin whose host is
+    // the one the request was addressed to, so this forged Origin passes the
+    // origin gate. It is a header a browser cannot forge, and the connection is
+    // still refused: the proxy headers make the client non-local, so it needs an
+    // approved device before it is admitted.
+    testState.gatewayAuth = { mode: "token", token: "secret" };
+    await withGatewayServer(async ({ port }) => {
+      const ws = await openWs(port, {
+        origin: originForPort(port),
+        "x-forwarded-for": "203.0.113.50",
+      });
+      try {
+        const res = await connectReq(ws, {
+          token: "secret",
+          client: {
+            ...TEST_OPERATOR_CLIENT,
+            id: GATEWAY_CLIENT_NAMES.CONTROL_UI,
+            mode: GATEWAY_CLIENT_MODES.UI,
+          },
+        });
+        expect(res.ok).toBe(false);
+        expect(res.error?.message ?? "").toContain("pairing required");
       } finally {
         ws.close();
       }
