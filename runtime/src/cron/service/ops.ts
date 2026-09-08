@@ -16,6 +16,7 @@ import {
   recomputeNextRunsForMaintenance,
 } from "./jobs.js";
 import { locked } from "./locked.js";
+import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronServiceState } from "./state.js";
 import { ensureLoaded, persist, warnIfDisabled } from "./store.js";
 import { applyJobResult, armTimer, emit, executeJobCoreWithTimeout, runMissedJobs, stopTimer, wake } from "./timer.js";
@@ -478,6 +479,7 @@ export async function remove(state: CronServiceState, id: string) {
     await persist(state);
     armTimer(state);
     if (removed) {
+      unlinkScheduledTaskFromProjects(state, id);
       emit(state, { jobId: id, action: "removed" });
     }
     return { ok: true, removed } as const;

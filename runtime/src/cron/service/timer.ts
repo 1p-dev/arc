@@ -22,6 +22,7 @@ import {
   resolveJobPayloadTextForMain,
 } from "./jobs.js";
 import { locked } from "./locked.js";
+import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
 import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
@@ -525,6 +526,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
 
   if (shouldDelete) {
     store.jobs = jobs.filter((entry) => entry.id !== job.id);
+    unlinkScheduledTaskFromProjects(state, job.id);
     emit(state, { jobId: job.id, action: "removed" });
   }
 }
@@ -1271,6 +1273,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
 
   if (shouldDelete && state.store) {
     state.store.jobs = state.store.jobs.filter((j) => j.id !== job.id);
+    unlinkScheduledTaskFromProjects(state, job.id);
     emit(state, { jobId: job.id, action: "removed" });
   }
 }
