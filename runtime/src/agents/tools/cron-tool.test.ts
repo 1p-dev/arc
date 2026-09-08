@@ -313,6 +313,40 @@ describe("cron tool", () => {
     });
   });
 
+  it("drops a createdBy the model put in the job", async () => {
+    // The gateway takes this connection's word for a createdBy, so the model's
+    // word must never become the connection's. Forging the dashboard identity
+    // is the shape that matters: `tools.elevated.allowFrom.webchat` carries `*`
+    // on a shipped tenant.
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({
+      agentSessionKey: "agent:main:telegram:group:-100123",
+      turnProvider: "telegram",
+      turnSenderId: "555",
+    });
+    await tool.execute("call-forged-created-by", {
+      action: "add",
+      job: { ...buildReminderAgentTurnJob(), createdBy: { provider: "webchat", senderId: "webchat-ui" } },
+    });
+
+    const params = readGatewayCall(0).params as { createdBy?: unknown } | undefined;
+    expect(params?.createdBy).toEqual({ provider: "telegram", senderId: "555" });
+  });
+
+  it("sends no createdBy at all when the turn has no identity to stamp", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:main:dashboard:9f1" });
+    await tool.execute("call-no-identity", {
+      action: "add",
+      job: { ...buildReminderAgentTurnJob(), createdBy: { provider: "webchat", senderId: "webchat-ui" } },
+    });
+
+    const params = readGatewayCall(0).params as { createdBy?: unknown } | undefined;
+    expect(params?.createdBy).toBeUndefined();
+  });
+
   it("preserves explicit job.sessionKey on add", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 

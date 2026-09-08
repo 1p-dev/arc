@@ -471,11 +471,20 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             if (!("sessionKey" in job) && resolvedSessionKey) {
               (job as { sessionKey?: string }).sessionKey = resolvedSessionKey;
             }
+            // Provenance is the runtime's to write, never the model's. The
+            // gateway accepts a `createdBy` from this connection on the tool's
+            // word alone -- no connection carries a channel identity to check it
+            // against (`gateway/server-methods/cron.ts`) -- so a value the model
+            // put in the job would mint the owner identity the elevation ladder
+            // later resolves `allowFrom` against, straight through the guard the
+            // wire-side check installs. Whatever was asked for is dropped and
+            // replaced by the identity of the turn actually making the call.
             // Both halves or neither: an identity with no sender is not an
             // identity, and the session-key fallback handles that case.
             const turnProvider = opts?.turnProvider?.trim().toLowerCase();
             const turnSenderId = opts?.turnSenderId?.trim();
-            if (!("createdBy" in job) && turnProvider && turnSenderId) {
+            delete (job as { createdBy?: CronJobCreatedBy }).createdBy;
+            if (turnProvider && turnSenderId) {
               const accountId = opts?.turnAccountId?.trim();
               (job as { createdBy?: CronJobCreatedBy }).createdBy = {
                 provider: turnProvider,
