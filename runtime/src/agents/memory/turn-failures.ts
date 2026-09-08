@@ -20,6 +20,7 @@ import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
+import { isMarkedToolRefusal, isPlatformRefusalCode } from "../tools/tool-refusal.js";
 
 interface FailureRecord {
   toolName: string;
@@ -222,6 +223,26 @@ const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   "workspace_media_access_denied",
 ]);
 
+/**
+ * A REFUSAL is not a failure to learn from, and the nudge must never fire on
+ * one.
+ *
+ * The banner ("distil the failure ... call save_memory") exists for a fault: a
+ * thrown error, a timeout, an `UNAVAILABLE`. The 0.3.208 shakedown of
+ * ai.host.example.com watched it render on the Vault's `kind_use_only` refusal, on a
+ * `tools_load` `owner_only`, on a `channel_pairing` INVALID_REQUEST and on a
+ * name that is not a tool (abnormality 2) -- every one of them the platform
+ * answering correctly, and every one of them pointing the agent at a durable
+ * memory write. The two 0.3.206 coordinator notes came from exactly that.
+ *
+ * The verdict is not re-derived here. `tools/tool-refusal.ts` owns it, and the
+ * tool-execution boundary already reads the same module to pick the log level,
+ * so the notice and the journal cannot disagree about what a refusal is.
+ */
+function isPlatformRefusal(params: { code?: unknown; envelope?: unknown }): boolean {
+  return isMarkedToolRefusal(params.envelope) || isPlatformRefusalCode(params.code);
+}
+
 export interface FailureDetection {
   /** Short, prompt-friendly error summary. */
   summary: string;
@@ -330,6 +351,7 @@ export function detectToolFailure(input: {
       const exploratory =
         errorKind === "missing" ||
         errorKind === "transient" ||
+        isPlatformRefusal({ code, envelope }) ||
         EXPLORATORY_ERROR_CODES.has(code) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary);
       return {
@@ -354,6 +376,7 @@ export function detectToolFailure(input: {
       return {
         summary,
         exploratory:
+          isPlatformRefusal({ code, envelope: r }) ||
           EXPLORATORY_ERROR_CODES.has(code) ||
           NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
           isNonLearnableTransientTransport(summary),
