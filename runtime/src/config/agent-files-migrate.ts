@@ -18,7 +18,7 @@ import {
 import { type AgentEntry, type AgentEntryFileReadResult, agentFilesMode, listAgentEntryFiles } from "./agent-files.js";
 import { writeRawConfigStructuralTransaction } from "./io.js";
 import type { EasyConfig, ConfigFileSnapshot } from "./types.js";
-import { hashConfigSourceRaw, type ConfigSourceIdentity } from "./write-transaction.js";
+import { hashConfigSourceRaw, isConfigWriteConflictError, type ConfigSourceIdentity } from "./write-transaction.js";
 
 export { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME };
 
@@ -318,9 +318,18 @@ export async function migrateAgentsListToFiles(params: {
     return null;
   }
 
+  // Read the pre-state ONCE, before the transaction, and use it as the fallback
+  // when the transaction fails before its mutate step ever runs. The fallback
+  // used to be an EMPTY file list, and every file that already existed then
+  // counted as "written this boot": three tenants upgrading from the 0.3.171 /
+  // 0.3.176 fleet floor logged "N written, N config entries, divergence: none"
+  // on a boot where nothing was written, nothing was pruned, and the root still
+  // carried agents.list. A false success is worse than the failure it hides.
+  const beforeFilesAtEntry = listAgentEntryFiles(env);
   const planState: { current: MigrationPlanState | null } = { current: null };
   let persisted = false;
   let transactionSucceeded = false;
+  let failureReason: string | null = null;
   let committedCounts = { prunedFromConfig: 0, rematerialized: 0 };
   try {
     committedCounts = await writeRawConfigStructuralTransaction({
@@ -423,14 +432,26 @@ export async function migrateAgentsListToFiles(params: {
       logger.warn(
         `agent-files-migration: config transaction persisted but finalization failed; it will recover on the next boot: ${String(error)}`,
       );
+    } else if (isConfigWriteConflictError(error)) {
+      // A genuine race: another writer moved the config under the transaction.
+      // This one really does clear itself, so "retry next boot" is honest here.
+      failureReason = "config changed under the transaction";
+      logger.warn(`agent-files-migration: config changed under the migration; retry next boot: ${String(error)}`);
     } else {
-      logger.warn(`agent-files-migration: config changed or migration failed; retry next boot: ${String(error)}`);
+      // Everything else is a refusal, not a race. Saying "retry next boot" of a
+      // condition nothing in the boot sequence clears is how this hid for months
+      // on the fleet: name what is missing and say the retry will not fix it.
+      failureReason = String(error);
+      logger.warn(
+        `agent-files-migration: REFUSED, and a retry cannot clear it on its own: ${String(error)} ` +
+          "-- agents.list stays in openclaw.json and no standing agents backup is written until this is resolved.",
+      );
     }
   }
 
   const finalPlan = planState.current;
   const sourceEntries = finalPlan?.sourceEntries ?? configuredEntries(params.config);
-  const beforeFiles = finalPlan?.beforeFiles ?? { entries: [], issues: [] };
+  const beforeFiles = finalPlan?.beforeFiles ?? beforeFilesAtEntry;
   const afterFiles = listAgentEntryFiles(env);
   const divergence = computeDivergence({ sourceEntries, files: afterFiles, mode });
   const written = countWrittenSourceEntries({ sourceEntries, beforeFiles, afterFiles });
@@ -438,7 +459,11 @@ export async function migrateAgentsListToFiles(params: {
   const rematerialized = transactionSucceeded || persisted ? committedCounts.rematerialized : 0;
 
   logger.info(
-    `agent-files-migration: mode=${mode}, ${written} written, ${sourceEntries.length} config entries` +
+    `agent-files-migration: mode=${mode}` +
+      // Say up front that the transaction did not run, so the counts after it
+      // are read as a report on disk state and not as work this boot did.
+      (failureReason === null ? "" : ` (TRANSACTION DID NOT COMMIT: ${failureReason})`) +
+      `, ${written} written, ${sourceEntries.length} config entries` +
       (prunedFromConfig > 0
         ? `, pruned ${prunedFromConfig} from openclaw.json (standing backup: ${AGENTS_BACKUP_BASENAME})`
         : "") +

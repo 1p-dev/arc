@@ -68,7 +68,7 @@ import { resolveConfigPath, resolveDefaultConfigCandidates, resolveStateDir } fr
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
 import { RedactedSecretRefWriteError, restoreRedactedSecretRefs } from "./secret-ref-guard.js";
-import type { EasyConfig, ConfigFileSnapshot, LegacyConfigIssue } from "./types.js";
+import type { EasyConfig, ConfigFileSnapshot, ConfigValidationIssue, LegacyConfigIssue } from "./types.js";
 import { validateConfigObjectRawWithPlugins, validateConfigObjectWithPlugins } from "./validation.js";
 import { shouldWarnOnTouchedVersion } from "./version.js";
 import {
@@ -361,6 +361,44 @@ function formatConfigValidationFailure(pathLabel: string, issueMessage: string):
     "Or switch policy:",
     `  openclaw config set ${policyPath} "pairing"`,
   ].join("\n");
+}
+
+function configValidationIssueKey(issue: ConfigValidationIssue): string {
+  return JSON.stringify([issue.path, issue.message]);
+}
+
+/**
+ * A structural migration may not DEGRADE config validity, but it must not demand
+ * validity it did not create.
+ *
+ * The runtime deliberately boots on a config that drifted out of schema after an
+ * upgrade -- that is what `boot-sanitize.ts` exists for -- and every boot step
+ * that repairs the shape on disk (the container reconcile, the legacy-key
+ * migration, plugin auto-enable) runs AFTER the agent-files boot migration, the
+ * one caller of the structural transaction. So a gate that demanded a strictly
+ * valid snapshot refused exactly the configs the migration exists for, on every
+ * boot, for ever.
+ *
+ * The guard that matters is this one: every issue the candidate carries must
+ * already be carried by the snapshot it was derived from. Anything else is the
+ * transaction's own doing and is refused as before. A clean snapshot passes an
+ * empty `preexisting`, which reproduces the strict behaviour exactly.
+ */
+function assertStructuralMigrationIntroducedNoIssue(
+  candidateIssues: readonly ConfigValidationIssue[],
+  preexisting: readonly ConfigValidationIssue[],
+  subject: string,
+): void {
+  const carried = new Set(preexisting.map(configValidationIssueKey));
+  const introduced = candidateIssues.find((issue) => !carried.has(configValidationIssueKey(issue)));
+  if (!introduced) {
+    return;
+  }
+  throw new Error(
+    `${formatConfigValidationFailure(introduced.path || "<root>", introduced.message || "invalid")}\n` +
+      `(introduced by the structural migration in the ${subject}; the config it read was already invalid, ` +
+      "so only issues the migration itself adds are refused)",
+  );
 }
 
 function isNumericPathSegment(raw: string): boolean {
@@ -1922,8 +1960,20 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               "Config structural migration requires an existing config; reload and retry.",
             );
           }
-          if (!snapshot.valid) {
-            throw new Error("Config structural migration requires a valid config snapshot.");
+          // Not "must be valid" but "must not be made worse" -- see
+          // `assertStructuralMigrationIntroducedNoIssue`. A tenant crossing up
+          // from the 0.3.171 / 0.3.176 fleet floor boots on a config the newer
+          // schema rejects; the runtime sanitises it in memory and repairs it on
+          // disk LATER in the same boot, so demanding validity here deferred the
+          // migration to "next boot" for ever.
+          const preexistingIssues: readonly ConfigValidationIssue[] = snapshot.valid ? [] : snapshot.issues;
+          if (preexistingIssues.length > 0) {
+            deps.logger.warn(
+              `Config structural migration "${options.label}" is running on a config that already fails validation ` +
+                `(${preexistingIssues.length} pre-existing issue(s), first: ` +
+                `${preexistingIssues[0]?.path || "<root>"}: ${preexistingIssues[0]?.message ?? "invalid"}). ` +
+                "The migration preserves the offending keys verbatim and refuses any issue of its own making.",
+            );
           }
           const expectedIdentity = currentRead.sourceIdentity;
           const plan = await options.mutate(snapshot, { sourceIdentity: expectedIdentity });
@@ -1957,8 +2007,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             env: candidateEnv,
           });
           if (!candidateValidated.ok) {
-            const issue = candidateValidated.issues[0];
-            throw new Error(formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"));
+            assertStructuralMigrationIntroducedNoIssue(candidateValidated.issues, preexistingIssues, "config root");
           }
           if (candidateValidated.warnings.length > 0) {
             const details = candidateValidated.warnings
@@ -1966,16 +2015,26 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               .join("\n");
             deps.logger.warn(`Config warnings:\n${details}`);
           }
-          const candidateSourceConfig = finalizeSnapshotConfig(candidateValidated.config);
+          // The coerced fallbacks mirror what the snapshot reader itself returns
+          // for an invalid config, so a migration allowed through above works on
+          // the same shape the rest of boot is already working on.
+          const candidateSourceConfig = candidateValidated.ok
+            ? finalizeSnapshotConfig(candidateValidated.config)
+            : coerceConfig(candidateReadResolution.resolvedConfigRaw);
           const agentCandidateInput = plan.agentConfig ?? candidateSourceConfig;
           const agentCandidateValidated = validateConfigObjectWithPlugins(agentCandidateInput, {
             env: candidateEnv,
           });
           if (!agentCandidateValidated.ok) {
-            const issue = agentCandidateValidated.issues[0];
-            throw new Error(formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"));
+            assertStructuralMigrationIntroducedNoIssue(
+              agentCandidateValidated.issues,
+              preexistingIssues,
+              "agent roster",
+            );
           }
-          const agentCandidate = agentCandidateValidated.config;
+          const agentCandidate = agentCandidateValidated.ok
+            ? agentCandidateValidated.config
+            : coerceConfig(agentCandidateInput);
           const duplicateAgentDirs = findDuplicateAgentDirs(agentCandidate, {
             env: deps.env,
             homedir: deps.homedir,
