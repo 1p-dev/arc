@@ -971,7 +971,18 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         )}
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground/90">{title}</p>
-          <p className="mt-1 whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75">
+          {/* The command is the decision surface, so it gets its own scroll
+              box. Unbounded, a long command pushes Run and Deny off a phone
+              screen; capped with `overflow-hidden` -- which is what the
+              operator inbox did -- it is simply cut off. Capped and scrollable
+              is the only shape that leaves the whole command reachable and the
+              buttons on screen. `overscroll-contain` keeps a flick inside the
+              box off the thread behind it, and the touch-action trio says both
+              axes pan and pinch-zoom still works. */}
+          <p
+            data-exec-approval-command
+            className="mt-1 max-h-[min(16rem,45dvh)] touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/75"
+          >
             {command}
           </p>
           {counting && expiresAtMs !== undefined ? (

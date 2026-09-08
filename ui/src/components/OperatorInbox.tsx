@@ -794,10 +794,13 @@ export default function OperatorInbox() {
           />
         </button>
       </PopoverTrigger>
+      {/* 24rem is 384px, wider than the content box of a 390px phone: the
+          panel sat edge to edge with its command text against the screen. The
+          `min()` is the same shape the project selector's popover uses. */}
       <PopoverContent
         align="end"
         sideOffset={HEADER_POPOVER_SIDE_OFFSET}
-        className="w-[24rem] p-0 rounded-t-none"
+        className="w-[min(24rem,calc(100vw-1rem))] p-0 rounded-t-none"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
@@ -835,7 +838,7 @@ export default function OperatorInbox() {
             aria-label="Toggle alert sound"
           />
         </div>
-        <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
+        <div className="h-[min(22rem,calc(100dvh-14rem))] overflow-y-auto">
           {execApprovals.length > 0 || expiredExecApprovals.length > 0 ? (
             <section className="border-b border-border">
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
@@ -865,7 +868,16 @@ export default function OperatorInbox() {
                             ? `${approval.request.agentId} wants to run a command`
                             : "A command needs approval"}
                         </p>
-                        <p className="mt-1 max-h-16 overflow-hidden whitespace-pre-wrap break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80">
+                        {/* `max-h-16 overflow-hidden` cut the command off with
+                            no way to see the rest of it -- on a 390px phone a
+                            wrapped command needs several times the four rems
+                            this used to allow. Capped and scrollable instead,
+                            so the whole command is reachable and the approve
+                            and deny buttons stay on screen. */}
+                        <p
+                          data-exec-approval-command={approval.id}
+                          className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
+                        >
                           {command}
                         </p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
@@ -940,7 +952,10 @@ export default function OperatorInbox() {
                             ? `${approval.request.agentId} asked to run a command that expired`
                             : "A command approval expired"}
                         </p>
-                        <p className="mt-1 max-h-16 overflow-hidden whitespace-pre-wrap break-all rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+                        <p
+                          data-exec-approval-command={approval.id}
+                          className="mt-1 max-h-24 touch-pan-x touch-pan-y touch-pinch-zoom overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                        >
                           {command}
                         </p>
                         <p className="mt-1 text-[11px] text-muted-foreground">

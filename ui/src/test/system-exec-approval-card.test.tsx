@@ -223,3 +223,71 @@ describe("SystemNoticeCard exec approval", () => {
     });
   });
 });
+
+/**
+ * The card has to be readable on a phone (operator, 2026-09-08: the approval
+ * card is "impossible to read").
+ *
+ * A long command grew this block without limit, which put Run and Deny below
+ * the fold of a 390px screen, and the operator inbox's copy of the same block
+ * capped it at four rems with `overflow-hidden`, which cut the command off with
+ * nothing to scroll. The block is its own scroll container now: capped,
+ * scrollable in both axes, and the buttons stay where they were.
+ */
+describe("SystemNoticeCard exec approval on a narrow screen", () => {
+  const LONG_COMMAND = [
+    "ssh deploy@example.internal 'set -euo pipefail;",
+    "  cd /srv/app/releases/2026-09-08T09-00-00Z &&",
+    "  ./bin/migrate --yes --batch-size 500 --report /var/log/app/migrate.log &&",
+    "  ./bin/reindex --shards 8 --since 2026-09-01 --exclude archived,drafts &&",
+    "  systemctl --user restart app.service app-worker.service app-scheduler.service &&",
+    "  curl -sS --fail --retry 3 https://example.internal/healthz'",
+  ].join("\n");
+
+  function longCommandCard() {
+    return (
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "requested",
+            approvalId: "hidden-approval-id",
+            command: LONG_COMMAND,
+            expiresAtMs: Date.now() + 60_000,
+          },
+        }}
+        text="Internal approval instructions"
+      />
+    );
+  }
+
+  it("gives the command its own scroll box instead of clipping or growing", () => {
+    render(longCommandCard());
+
+    const block = document.querySelector("[data-exec-approval-command]");
+    expect(block).not.toBeNull();
+    // Scrollable, capped, and not clipped: `overflow-hidden` here is the
+    // defect, not a variant of the fix.
+    expect(block).toHaveClass("overflow-auto");
+    expect(block).toHaveClass("overscroll-contain");
+    expect(block).toHaveClass("max-h-[min(16rem,45dvh)]");
+    expect(block?.className).not.toContain("overflow-hidden");
+    // Both axes pan under a finger, and pinch-zoom still works.
+    expect(block).toHaveClass("touch-pan-x", "touch-pan-y", "touch-pinch-zoom");
+    // A long command wraps rather than running off the side, and the line
+    // breaks the operator typed are kept.
+    expect(block).toHaveClass("whitespace-pre-wrap", "break-words");
+    expect(block?.textContent).toContain("--batch-size 500");
+    expect(block?.textContent).toContain("https://example.internal/healthz");
+  });
+
+  it("keeps the buttons reachable however long the command is", () => {
+    render(longCommandCard());
+
+    // The block scrolls inside itself, so the decision never moves off screen.
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeEnabled();
+  });
+});
