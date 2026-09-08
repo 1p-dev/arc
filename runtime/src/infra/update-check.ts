@@ -120,7 +120,7 @@ export async function checkGitUpdateStatus(params: {
     runCommandWithTimeout(["git", "-C", root, "rev-parse", "--abbrev-ref", "@{upstream}"], {
       timeoutMs,
     }).catch(() => null),
-    runCommandWithTimeout(["git", "-C", root, "status", "--porcelain", "--", ":!dist/control-ui/"], {
+    runCommandWithTimeout(["git", "-C", root, "status", "--porcelain"], {
       timeoutMs,
     }).catch(() => null),
   ]);

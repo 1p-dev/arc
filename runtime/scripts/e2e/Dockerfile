@@ -36,9 +36,5 @@ COPY --chown=appuser:appuser ui ./ui
 COPY --chown=appuser:appuser extensions ./extensions
 
 RUN pnpm build
-# Onboard Docker E2E does not exercise the Control UI itself; it only needs the
-# asset-existence check to pass so configure/onboard can continue.
-RUN mkdir -p dist/control-ui \
-  && printf '%s\n' '<!doctype html><title>OpenClaw Control UI</title>' > dist/control-ui/index.html
 
 CMD ["bash"]
