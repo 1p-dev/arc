@@ -1960,14 +1960,36 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               "Config structural migration requires an existing config; reload and retry.",
             );
           }
-          // Not "must be valid" but "must not be made worse" -- see
-          // `assertStructuralMigrationIntroducedNoIssue`. A tenant crossing up
-          // from the 0.3.171 / 0.3.176 fleet floor boots on a config the newer
-          // schema rejects; the runtime sanitises it in memory and repairs it on
-          // disk LATER in the same boot, so demanding validity here deferred the
-          // migration to "next boot" for ever.
-          const preexistingIssues: readonly ConfigValidationIssue[] = snapshot.valid ? [] : snapshot.issues;
-          if (preexistingIssues.length > 0) {
+          // Not "must be valid" but "must be one the runtime agreed to boot on".
+          //
+          // A tenant crossing up from the 0.3.171 / 0.3.176 fleet floor boots on
+          // a config the newer schema rejects; the runtime sanitises it in
+          // memory and repairs it on disk LATER in the same boot, so demanding
+          // validity here deferred the migration to "next boot" for ever.
+          let preexistingIssues: readonly ConfigValidationIssue[] = [];
+          if (!snapshot.valid) {
+            // The runtime already owns a definition of "invalid but safe to run
+            // on" -- the boot sanitizer -- so reuse it rather than invent a
+            // second one. It salvages a config that merely drifted out of schema
+            // and refuses one it could not READ: a JSON5 parse failure, or an
+            // $include the security guards rejected. That distinction matters
+            // doubly here, because a config whose include graph did not resolve
+            // also leaves the source identity WITHOUT its include entries, and
+            // this transaction's backup-path and unchanged-source guards are
+            // built on exactly those entries. Running blind there would let a
+            // migration delete a file the config graph still points at.
+            if (!sanitizeConfigForBoot(snapshot.resolved)) {
+              const issue = snapshot.issues[0];
+              throw new Error(
+                "Config structural migration cannot read this config: " +
+                  (issue
+                    ? `${issue.path || "<root>"}: ${issue.message}`
+                    : "the snapshot is invalid and could not be salvaged") +
+                  ". The migration runs only on a config the runtime itself can boot on, " +
+                  "so this will not clear until the config is repaired.",
+              );
+            }
+            preexistingIssues = snapshot.issues;
             deps.logger.warn(
               `Config structural migration "${options.label}" is running on a config that already fails validation ` +
                 `(${preexistingIssues.length} pre-existing issue(s), first: ` +

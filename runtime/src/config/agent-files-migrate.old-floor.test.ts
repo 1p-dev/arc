@@ -153,6 +153,35 @@ describe("agent-files boot migration on an old-floor config", () => {
   });
 
   it("says plainly that a refusal will not clear itself, instead of promising a retry", async () => {
+    // A config whose $include the security guards reject: a real, permanent
+    // refusal rather than a race. "retry next boot" would be a promise nothing
+    // in the boot sequence can honour -- which is how the fleet defect hid.
+    root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
+    const configPath = path.join(root, "openclaw.json");
+    const includePath = path.join(root, "included.json");
+    fs.writeFileSync(includePath, `${JSON.stringify({ logging: { level: "info" } }, null, 2)}\n`, "utf8");
+    fs.linkSync(includePath, path.join(root, "included-alias.json"));
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify({ $include: "./included.json", agents: { list: AGENTS } }, null, 2)}\n`,
+      "utf8",
+    );
+    const logger = { info: vi.fn(), warn: vi.fn() };
+
+    await migrateAgentsListToFiles({
+      config: { agents: { list: AGENTS } } as unknown as EasyConfig,
+      configPath,
+      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      logger,
+    });
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("a retry cannot clear it on its own"));
+    // And it names what is missing rather than shrugging.
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("cannot read this config"));
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("retry next boot"));
+  });
+
+  it("still calls a genuine write conflict transient, because that one does clear", async () => {
     root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
     const configPath = path.join(root, "openclaw.json");
     fs.mkdirSync(configPath);
@@ -165,8 +194,7 @@ describe("agent-files boot migration on an old-floor config", () => {
       logger,
     });
 
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("a retry cannot clear it on its own"));
-    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("retry next boot"));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("retry next boot"));
   });
 });
 
@@ -202,6 +230,33 @@ describe("structural transaction validity contract", () => {
         }),
       }),
     ).rejects.toThrow(/introduced by the structural migration/u);
+  });
+
+  it("still refuses a config it could not READ, and names the reason", async () => {
+    // An $include the security guards reject is not schema drift: the source
+    // graph did not resolve, so the identity carries no include entries and the
+    // transaction's backup-path guards have nothing to protect. Being allowed to
+    // run on a config that merely drifted out of schema must not extend to this.
+    root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agent-files-old-floor-"));
+    const configPath = path.join(root, "openclaw.json");
+    const includePath = path.join(root, "included.json");
+    fs.writeFileSync(includePath, `${JSON.stringify({ logging: { level: "info" } }, null, 2)}\n`, "utf8");
+    // A second hard link to the include is what the guard refuses.
+    fs.linkSync(includePath, path.join(root, "included-alias.json"));
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify({ $include: "./included.json", agents: { list: AGENTS } }, null, 2)}\n`,
+      "utf8",
+    );
+
+    await expect(
+      writeRawConfigStructuralTransaction({
+        configPath,
+        env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root, EASY_CONFIG_PATH: configPath },
+        label: "unreadable-config",
+        mutate: () => ({ raw: "{}\n", result: undefined }),
+      }),
+    ).rejects.toThrow(/cannot read this config[\s\S]*will not clear until the config is repaired/u);
   });
 
   it("carries an already-invalid config through unchanged when it adds nothing", async () => {
