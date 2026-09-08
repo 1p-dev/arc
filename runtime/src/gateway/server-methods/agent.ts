@@ -4,6 +4,12 @@ import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import {
+  resolveSessionOwnerAuthority,
+  shouldStampSessionOwnerAuthority,
+  type SessionOwnerAuthority,
+  type SessionOwnerAuthorityConnection,
+} from "../../agents/session-owner-authority.js";
+import {
   normalizeSpawnedRunMetadata,
   resolveIngressWorkspaceOverrideForSpawnedRun,
 } from "../../agents/spawned-context.js";
@@ -430,15 +436,23 @@ export const agentHandlers: GatewayRequestHandlers = {
       return;
     }
     const inputSystemEntry = request.inputSystemEntry ?? request.inputSystemEntries?.at(-1);
-    const clientSenderIsOwner =
-      resolveSenderIsOwnerFromClient(client) ||
-      (inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner");
+    // Everything this connection says about its sender, in the terms the one
+    // owner-authority resolver reads (`agents/session-owner-authority.ts`).
+    // Scopes are granted by the gateway at connect and `trustedRunAuthority` is
+    // a server-side internal permission, so neither is wire-settable.
+    const ownerAuthorityConnection: SessionOwnerAuthorityConnection = {
+      scopes: client?.connect?.scopes,
+      trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
+    };
     // Effective owner authority for this run. Platform-initiated turns (job
     // completion callbacks, needs-input prompts, announce turns) re-enter an
     // existing session on a synthetic WRITE-scope client, so the client check
-    // alone would strip the owner-only tools mid-conversation. Resolved against
-    // the session's established authority once the entry is loaded below.
-    let senderIsOwner = clientSenderIsOwner;
+    // alone would strip the owner-only tools mid-conversation. Re-resolved
+    // against the session's established authority once the entry is loaded below.
+    let ownerAuthority: SessionOwnerAuthority = resolveSessionOwnerAuthority({
+      connection: ownerAuthorityConnection,
+    });
+    let senderIsOwner = ownerAuthority.isOwner;
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
     const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const canResetSession = resolveCanResetSessionFromClient(client);
@@ -529,8 +543,15 @@ export const agentHandlers: GatewayRequestHandlers = {
     // remote client cannot claim it. Genuine external ingress is unaffected:
     // inbound channel and webchat messages are user deliveries with no system entry.
     const internalSystemEntryTurn = inputSystemEntry !== undefined && allowInternalSystemEntry;
+    // What the CALLER declared, kept apart from the default below: an ingress
+    // that states its turn carries an external user's message is making a claim
+    // about the sender, and that claim suppresses the session's owner-authority
+    // stamp. The default is a classification of the transport and decides
+    // nothing about tool policy.
+    const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
+    const declaredExternalUser = declaredInputProvenance?.kind === "external_user";
     const inputProvenance =
-      normalizeInputProvenance(request.inputProvenance) ??
+      declaredInputProvenance ??
       ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
         ? { kind: "external_user" as const, sourceChannel: "webchat" }
         : undefined);
@@ -844,23 +865,27 @@ export const agentHandlers: GatewayRequestHandlers = {
       resolvedGroupId = resolvedGroupId || inheritedGroup?.groupId;
       resolvedGroupChannel = resolvedGroupChannel || inheritedGroup?.groupChannel;
       resolvedGroupSpace = resolvedGroupSpace || inheritedGroup?.groupSpace;
-      // A session that has run under owner authority keeps it for platform-initiated
-      // re-entries, so a job callback or needs-input turn can still reach `oc_cron`
-      // and friends -- which `nano-follow-through` requires of every agent. An
-      // external user reaching the same session never inherits: their run carries
-      // external_user provenance and stays on the client's own authority.
+      // Owner authority for this run, through the one resolver every ingress
+      // shares. A session that has run under owner authority keeps it for
+      // platform-initiated re-entries, so a job callback or needs-input turn can
+      // still reach `oc_cron` and friends -- which `nano-follow-through` requires
+      // of every agent. Every internal re-entry (subagent control, orphan
+      // recovery, ACP spawn, `agent-via-gateway`, announce and system-entry
+      // turns) dispatches through this handler on `callGateway`, so converting
+      // it converts them; the write-scoped connection they all share carries no
+      // authority of its own and never mints the stamp.
       //
-      // Do NOT move this inheritance into `agentCommandFromIngress` alongside the
-      // ownerAuthority stamp. It is safe HERE because this handler tags every
-      // human/external caller with external_user provenance, so absent provenance
-      // reliably means a platform-internal re-entry. Public scoped OpenAI routes
-      // bypass agents and sessions entirely; any future external ingress added
-      // here must carry explicit external_user provenance rather than inheriting
-      // this platform authority. The stamp is shared because recording authority
-      // a run already had cannot escalate; granting it needs the trustworthy boundary.
-      if (!clientSenderIsOwner && entry?.ownerAuthority === true && inputProvenance?.kind !== "external_user") {
-        senderIsOwner = true;
-      }
+      // Only a caller that DECLARES an external user suppresses the stamp: a
+      // public ingress added here must say so, exactly as it must today. The
+      // operator-write default no longer decides -- that classification is what
+      // stripped the owner-only tools mid-conversation in the 0.3.208 shakedown
+      // (planning/oc-cron-owner-only-flip.md).
+      ownerAuthority = resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: entry?.ownerAuthority,
+        connection: ownerAuthorityConnection,
+        senderIsExternalUser: declaredExternalUser,
+      });
+      senderIsOwner = ownerAuthority.isOwner;
       const deliveryFields = normalizeSessionDeliveryFields(entry);
       const nextEntryPatch: SessionEntry = {
         sessionId,
@@ -879,7 +904,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         modelOverride: entry?.modelOverride,
         providerOverride: entry?.providerOverride,
         label: labelValue,
-        ownerAuthority: clientSenderIsOwner ? true : entry?.ownerAuthority,
+        ownerAuthority: shouldStampSessionOwnerAuthority(ownerAuthority) ? true : entry?.ownerAuthority,
         spawnedBy: spawnedByValue,
         spawnedWorkspaceDir: entry?.spawnedWorkspaceDir,
         spawnDepth: entry?.spawnDepth,
@@ -1386,6 +1411,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           workspaceDir: sessionEntry?.spawnedWorkspaceDir,
         }),
         senderIsOwner,
+        ownerAuthoritySource: ownerAuthority.source,
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the runtime and must use its pinned

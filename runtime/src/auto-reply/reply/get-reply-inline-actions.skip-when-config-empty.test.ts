@@ -50,6 +50,7 @@ const createHandleInlineActionsInput = (params: {
     channelId: "whatsapp",
     ownerList: [],
     senderIsOwner: false,
+    ownerAuthoritySource: "none",
     isAuthorizedSender: false,
     senderId: undefined,
     abortKey: "whatsapp:+999",

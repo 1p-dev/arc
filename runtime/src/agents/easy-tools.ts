@@ -8,6 +8,7 @@ import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-c
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { SpawnedToolContext } from "./spawned-context.js";
 import type { ToolFsPolicy } from "./tool-fs-policy.js";
 import { createAgentChatTool } from "./tools/agent-chat-tool.js";
@@ -102,6 +103,8 @@ export function createEasyTools(
     requesterSenderId?: string | null;
     /** Whether the requesting sender is an owner. */
     senderIsOwner?: boolean;
+    /** Which arm of the owner-authority resolver made this an owner turn. */
+    ownerAuthoritySource?: SessionOwnerAuthoritySource;
     /** Ephemeral session UUID — regenerated on /new and /reset. */
     sessionId?: string;
     /** Trusted causal context for team-chat tools in this run. */
@@ -427,6 +430,7 @@ export function createEasyTools(
       groupSpace: options?.agentGroupSpace,
       requesterSenderId: options?.requesterSenderId ?? undefined,
       senderIsOwner: options?.senderIsOwner ?? undefined,
+      ownerAuthoritySource: options?.ownerAuthoritySource,
       sandboxed: options?.sandboxed,
     },
     existingToolNames: new Set(tools.map((tool) => tool.name)),

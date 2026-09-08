@@ -106,6 +106,7 @@ import { createEasyCodingTools } from "../pi-tools.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "../session-transcript-repair.js";
 import { acquireSessionWriteLock, resolveSessionLockMaxHoldFromTimeout } from "../session-write-lock.js";
@@ -280,6 +281,8 @@ export type CompactEmbeddedPiSessionParams = {
   spawnedBy?: string | null;
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
+  /** Which arm of the owner-authority resolver made this an owner turn. */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   sessionFile: string;
   /** Optional caller-observed live prompt tokens used for compaction diagnostics. */
   currentTokenCount?: number;
@@ -1042,6 +1045,7 @@ export async function compactEmbeddedPiSessionDirect(
           groupSpace: params.groupSpace,
           spawnedBy: params.spawnedBy,
           senderIsOwner: params.senderIsOwner,
+          ownerAuthoritySource: params.ownerAuthoritySource,
           allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
           agentDir,
           workspaceDir: effectiveWorkspace,

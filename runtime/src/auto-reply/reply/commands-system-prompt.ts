@@ -71,6 +71,7 @@ export async function resolveCommandsSystemPromptBundle(
         groupSpace: params.sessionEntry?.space ?? undefined,
         spawnedBy: params.sessionEntry?.spawnedBy ?? undefined,
         senderIsOwner: params.command.senderIsOwner,
+        ownerAuthoritySource: params.command.ownerAuthoritySource,
         modelProvider: params.provider,
         modelId: params.model,
       });

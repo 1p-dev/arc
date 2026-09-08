@@ -1,5 +1,6 @@
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/params.js";
+import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
 import type { EnqueueCommandOptions } from "../../process/command-queue.js";
@@ -99,6 +100,8 @@ export type AgentCommandOpts = {
   runContext?: AgentRunContext;
   /** Whether this caller is authorized for owner-only tools (defaults true for local CLI calls). */
   senderIsOwner?: boolean;
+  /** Which arm of the owner-authority resolver made this an owner turn. */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /** Whether this caller is authorized to use provider/model per-run overrides. */
   allowModelOverride?: boolean;
   /** Whether an authorized per-run override may select any runtime-catalogue model. */

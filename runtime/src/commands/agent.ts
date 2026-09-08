@@ -690,6 +690,7 @@ function runAgentAttempt(params: {
     replyToMode: params.runContext.replyToMode,
     hasRepliedRef: params.runContext.hasRepliedRef,
     senderIsOwner: params.opts.senderIsOwner,
+    ownerAuthoritySource: params.opts.ownerAuthoritySource,
     bashElevated: runElevation.defaults,
     // The dashboard's own chat turns enter through this handler (the `agent`
     // RPC), and they have a person in front of them: they count as attended, so
@@ -2012,6 +2013,7 @@ async function agentCommandInternalAdmitted(
             groupSpace: runContext.groupSpace,
             spawnedBy,
             senderIsOwner: opts.senderIsOwner,
+            ownerAuthoritySource: opts.ownerAuthoritySource,
             sessionFile,
             currentTokenCount: candidate.persistedInputTokens,
             workspaceDir,

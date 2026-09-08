@@ -108,6 +108,12 @@ export async function updateSessionStoreAfterAgentRun(params: {
    * the agent RPC, the OpenAI-compatible HTTP routes, channel replies and the
    * local CLI. Sticky-true and never cleared; a run without owner authority
    * leaves an existing stamp alone rather than downgrading the session.
+   *
+   * Since 0.3.209 this is the resolved verdict of the one owner-authority
+   * resolver (`agents/session-owner-authority.ts`), so a `true` that came from
+   * the stamp itself re-writes a stamp the session already carries -- a no-op.
+   * Minting one still needs a connection that carries owner authority, which is
+   * what a write-scoped client never has.
    */
   senderIsOwner?: boolean;
 }) {

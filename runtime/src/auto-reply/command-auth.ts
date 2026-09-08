@@ -1,3 +1,4 @@
+import { resolveSessionOwnerAuthority, type SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId, ChannelPlugin } from "../channels/plugins/types.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
@@ -15,6 +16,8 @@ export type CommandAuthorization = {
   ownerList: string[];
   senderId?: string;
   senderIsOwner: boolean;
+  /** Which arm of the owner-authority resolver made this an owner turn. */
+  ownerAuthoritySource: SessionOwnerAuthoritySource;
   isAuthorizedSender: boolean;
   from?: string;
   to?: string;
@@ -528,14 +531,26 @@ export function resolveCommandAuthorization(params: {
     plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
   const senderIsOwnerByIdentity = Boolean(matchedSender);
-  const senderIsOwnerByScope =
-    isInternalMessageChannel(ctx.Provider) &&
-    Array.isArray(ctx.GatewayClientScopes) &&
-    ctx.GatewayClientScopes.includes("operator.admin");
   const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
   const ownerAllowlistConfigured = ownerAllowAll || explicitOwners.length > 0;
-  const senderIsOwner =
-    senderIsOwnerByIdentity || senderIsOwnerByScope || senderIsOwnerByTrustedRunAuthority || ownerAllowAll;
+  // The one owner-authority resolver, for the channel path and for chat.send
+  // alike (`agents/session-owner-authority.ts`). Its connection arm is this
+  // tenant's existing verdict -- the owner allow-list identity match, its
+  // wildcard, `operator.admin` on the runtime connection, or a trusted run
+  // authority -- and its session arm is the sticky stamp chat.send now supplies.
+  // Client scopes count only on the platform's own internal channel: a message
+  // that arrived over Telegram is not the owner's because the gateway
+  // connection relaying it happens to be admin-scoped.
+  const ownerAuthority = resolveSessionOwnerAuthority({
+    sessionOwnerAuthority: ctx.SessionOwnerAuthority,
+    senderIsExternalUser: ctx.SenderIsExternalUser,
+    connection: {
+      scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
+      senderIsOwner: senderIsOwnerByIdentity || ownerAllowAll,
+      trustedRunAuthority: senderIsOwnerByTrustedRunAuthority,
+    },
+  });
+  const senderIsOwner = ownerAuthority.isOwner;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
   const isOwnerForCommands = !requireOwner
     ? true
@@ -565,6 +580,7 @@ export function resolveCommandAuthorization(params: {
     ownerList,
     senderId: senderId || undefined,
     senderIsOwner,
+    ownerAuthoritySource: ownerAuthority.source,
     isAuthorizedSender,
     from: from || undefined,
     to: to || undefined,

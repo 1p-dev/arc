@@ -169,3 +169,87 @@ describe("senderIsOwner only reflects explicit owner authorization", () => {
     expect(auth.senderIsOwner).toBe(false);
   });
 });
+
+/**
+ * The chat.send half of the 0.3.208 flip (planning/oc-cron-owner-only-flip.md,
+ * mechanism B): chat.send never read the session's owner-authority stamp, so an
+ * owner's own dashboard chat lost `oc_cron` the moment a turn arrived on a
+ * connection without the admin scope. It now supplies the stamp and the
+ * external-sender declaration, and the one resolver decides.
+ */
+describe("owner authority is a property of the session", () => {
+  const internalCtx = (extra: Partial<MsgContext>): MsgContext =>
+    ({
+      Provider: "webchat",
+      Surface: "webchat",
+      ...extra,
+    }) as MsgContext;
+
+  it("keeps a stamped session an owner session on a write-scoped connection", () => {
+    const auth = resolveCommandAuthorization({
+      ctx: internalCtx({ GatewayClientScopes: ["operator.write"], SessionOwnerAuthority: true }),
+      cfg: {} as EasyConfig,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(true);
+    expect(auth.ownerAuthoritySource).toBe("session-stamp");
+  });
+
+  it("refuses a session that never ran as owner on the same connection", () => {
+    const auth = resolveCommandAuthorization({
+      ctx: internalCtx({ GatewayClientScopes: ["operator.write"] }),
+      cfg: {} as EasyConfig,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(false);
+    expect(auth.ownerAuthoritySource).toBe("none");
+  });
+
+  it("names the connection as the source when the caller carries the admin scope", () => {
+    const auth = resolveCommandAuthorization({
+      ctx: internalCtx({ GatewayClientScopes: ["operator.admin"], SessionOwnerAuthority: true }),
+      cfg: {} as EasyConfig,
+      commandAuthorized: true,
+    });
+
+    expect(auth.ownerAuthoritySource).toBe("connection");
+  });
+
+  it("does not read the stamp for a turn the ingress declares external", () => {
+    const auth = resolveCommandAuthorization({
+      ctx: internalCtx({
+        GatewayClientScopes: ["operator.write"],
+        SessionOwnerAuthority: true,
+        SenderIsExternalUser: true,
+      }),
+      cfg: {} as EasyConfig,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(false);
+    expect(auth.ownerAuthoritySource).toBe("none");
+  });
+
+  it("never reads a stamp on a channel turn: scopes are the internal channel's alone", () => {
+    // A Telegram message is not the owner's because the gateway connection
+    // relaying it happens to be admin-scoped, and a shared room's session has
+    // no single owner to inherit from.
+    const auth = resolveCommandAuthorization({
+      ctx: {
+        Provider: "telegram",
+        Surface: "telegram",
+        ChatType: "group",
+        From: "telegram:789",
+        SenderId: "789",
+        GatewayClientScopes: ["operator.admin"],
+      } as MsgContext,
+      cfg: { channels: { telegram: {} }, commands: { ownerAllowFrom: ["456"] } } as EasyConfig,
+      commandAuthorized: true,
+    });
+
+    expect(auth.senderIsOwner).toBe(false);
+    expect(auth.ownerAuthoritySource).toBe("none");
+  });
+});

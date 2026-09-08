@@ -1420,8 +1420,14 @@ export const chatHandlers: GatewayRequestHandlers = {
     }
     const inboundMessage = sanitizedMessageResult.message;
     const chatUiClient = isChatUiClient(client?.connect?.client);
+    // What the CALLER declared, kept apart from the default below. chat.send
+    // tags every turn `external_user` unless the ACP bridge says otherwise, so
+    // the default says nothing about who sent this turn -- only the declaration
+    // does, and only the declaration suppresses the session's owner-authority
+    // stamp (planning/oc-cron-owner-only-flip.md, mechanism B).
+    const declaredInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
     const inputProvenance =
-      normalizeInputProvenance(p.systemInputProvenance) ??
+      declaredInputProvenance ??
       ({ kind: "external_user" as const, sourceChannel: "webchat" } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
@@ -1680,6 +1686,13 @@ export const chatHandlers: GatewayRequestHandlers = {
         SenderName: clientInfo?.displayName,
         SenderUsername: clientInfo?.displayName,
         GatewayClientScopes: client?.connect?.scopes,
+        // Owner authority is a property of the SESSION, resolved through the one
+        // resolver every ingress shares (`agents/session-owner-authority.ts`).
+        // Before 0.3.209 chat.send never read the stamp at all, so an owner's
+        // own dashboard chat lost `oc_cron` the moment a turn arrived on a
+        // connection without the admin scope.
+        SessionOwnerAuthority: entry?.ownerAuthority === true ? true : undefined,
+        SenderIsExternalUser: declaredInputProvenance?.kind === "external_user" ? true : undefined,
       };
 
       const agentId = resolveSessionAgentId({

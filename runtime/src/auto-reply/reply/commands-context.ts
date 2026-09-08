@@ -35,6 +35,7 @@ export function buildCommandContext(params: {
     channelId: auth.providerId,
     ownerList: auth.ownerList,
     senderIsOwner: auth.senderIsOwner,
+    ownerAuthoritySource: auth.ownerAuthoritySource,
     isAuthorizedSender: auth.isAuthorizedSender,
     senderId: auth.senderId,
     abortKey,

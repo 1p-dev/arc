@@ -12,6 +12,7 @@ import type { AgentStreamParams } from "../../command/types.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import type { BlockReplyPayload } from "../../pi-embedded-payloads.js";
 import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-subscribe.js";
+import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
 import type { EmbeddedRunOrigin } from "../runs.js";
 
@@ -54,6 +55,13 @@ export type RunEmbeddedPiAgentParams = {
   senderE164?: string | null;
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
+  /**
+   * Which arm of the one owner-authority resolver made this an owner turn
+   * (`agents/session-owner-authority.ts`). Carried for the `[tools-load]`
+   * refusal line only: `session-stamp` there means the run held owner
+   * authority solely because the session carries the stamp.
+   */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /**
    * True when this attempt is a non-primary candidate of the model-fallback
    * chain. Hook-supplied provider/model overrides (before_model_resolve) are

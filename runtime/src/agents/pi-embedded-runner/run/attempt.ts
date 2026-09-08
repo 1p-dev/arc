@@ -1645,6 +1645,7 @@ export function buildAfterTurnRuntimeContext(params: {
     | "config"
     | "skillsSnapshot"
     | "senderIsOwner"
+    | "ownerAuthoritySource"
     | "senderId"
     | "provider"
     | "modelId"
@@ -1672,6 +1673,7 @@ export function buildAfterTurnRuntimeContext(params: {
     config: params.attempt.config,
     skillsSnapshot: params.attempt.skillsSnapshot,
     senderIsOwner: params.attempt.senderIsOwner,
+    ownerAuthoritySource: params.attempt.ownerAuthoritySource,
     senderId: params.attempt.senderId,
     provider: params.attempt.provider,
     modelId: params.attempt.modelId,
@@ -1928,6 +1930,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           senderUsername: params.senderUsername,
           senderE164: params.senderE164,
           senderIsOwner: params.senderIsOwner,
+          ownerAuthoritySource: params.ownerAuthoritySource,
           allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,

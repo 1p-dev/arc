@@ -1,4 +1,5 @@
 import type { BlockReplyChunking } from "../../agents/pi-embedded-block-chunker.js";
+import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -15,6 +16,8 @@ export type CommandContext = {
   channelId?: ChannelId;
   ownerList: string[];
   senderIsOwner: boolean;
+  /** Which arm of the owner-authority resolver made this an owner turn. */
+  ownerAuthoritySource: SessionOwnerAuthoritySource;
   isAuthorizedSender: boolean;
   senderId?: string;
   abortKey?: string;

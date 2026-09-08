@@ -1,6 +1,7 @@
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ExecElevatedDefaults } from "../bash-tools.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { SkillSnapshot } from "../skills.js";
 
 export type EmbeddedCompactionRuntimeContext = {
@@ -17,6 +18,7 @@ export type EmbeddedCompactionRuntimeContext = {
   config?: EasyConfig;
   skillsSnapshot?: SkillSnapshot;
   senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   senderId?: string;
   provider?: string;
   model?: string;
@@ -41,6 +43,7 @@ export function buildEmbeddedCompactionRuntimeContext(params: {
   config?: EasyConfig;
   skillsSnapshot?: SkillSnapshot;
   senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   senderId?: string | null;
   provider?: string | null;
   modelId?: string | null;
@@ -64,6 +67,7 @@ export function buildEmbeddedCompactionRuntimeContext(params: {
     config: params.config,
     skillsSnapshot: params.skillsSnapshot,
     senderIsOwner: params.senderIsOwner,
+    ownerAuthoritySource: params.ownerAuthoritySource,
     senderId: params.senderId ?? undefined,
     provider: params.provider ?? undefined,
     model: params.modelId ?? undefined,

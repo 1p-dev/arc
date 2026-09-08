@@ -29,6 +29,7 @@
 
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import { getTool } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
@@ -60,6 +61,14 @@ function err(code: string, message: string) {
  * a narrower type here would reject its object.
  */
 export interface SessionDeliveryContext {
+  /**
+   * Which arm of the one owner-authority resolver made this run an owner run
+   * (`agents/session-owner-authority.ts`). Named in the refusal line below:
+   * `session-stamp` is a run that held owner authority solely because the
+   * session carries the stamp, `connection` one whose caller carried it, and
+   * `none` a run that resolved neither.
+   */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   channel?: string;
   accountId?: string;
   to?: string;
@@ -85,6 +94,12 @@ const loadLog = createSubsystemLogger("tools-load");
  * authority at all -- a different defect with a different owner. `runOrigin` is
  * the registering run's delivery channel, which is what tells a platform
  * re-entry apart from a person typing.
+ *
+ * Since 0.3.209 the authority is one resolver's verdict, so the line names the
+ * arm that produced it too (`agents/session-owner-authority.ts`): `connection`
+ * for a caller that carried owner authority itself, `session-stamp` for a run
+ * that held it only because the session carries the stamp, `none` for neither,
+ * and `absent` for a registration site that resolved nothing at all.
  */
 export function buildOwnerOnlyLoadRefusalLog(params: {
   blocked: readonly string[];
@@ -92,13 +107,15 @@ export function buildOwnerOnlyLoadRefusalLog(params: {
   sessionKey: string;
   runOrigin?: string;
   registrationSenderIsOwner: boolean | undefined;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 }): string {
   const authority =
     params.registrationSenderIsOwner === undefined ? "absent" : String(params.registrationSenderIsOwner);
   return (
     `tools_load refused owner_only: tools=[${params.blocked.join(", ")}] ` +
     `agent=${params.agentId} session=${params.sessionKey} ` +
-    `runOrigin=${params.runOrigin?.trim() || "unknown"} registrationSenderIsOwner=${authority}`
+    `runOrigin=${params.runOrigin?.trim() || "unknown"} registrationSenderIsOwner=${authority} ` +
+    `authoritySource=${params.ownerAuthoritySource ?? "absent"}`
   );
 }
 
@@ -304,6 +321,7 @@ export function createToolsLoadTool(
                   sessionKey,
                   runOrigin,
                   registrationSenderIsOwner,
+                  ownerAuthoritySource: deliveryContext?.ownerAuthoritySource,
                 }),
               );
               const authorityFailure =

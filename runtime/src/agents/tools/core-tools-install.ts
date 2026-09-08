@@ -604,6 +604,7 @@ export function installCoreAgentTools(): void {
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
     return createToolsLoadTool(ctx.sessionKey, ctx.agentId, ctx.senderIsOwner, {
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
       channel: ctx.messageChannel,
       accountId: ctx.agentAccountId,
       to: ctx.messageTo,

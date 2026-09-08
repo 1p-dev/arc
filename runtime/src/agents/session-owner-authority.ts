@@ -1,0 +1,136 @@
+/**
+ * One owner-authority resolver for tool policy, for every ingress.
+ *
+ * `applyOwnerOnlyToolPolicy` and `createToolsLoadTool` read one boolean --
+ * `senderIsOwner` / `registrationSenderIsOwner` -- captured at tool-registration
+ * time for a run. Until 0.3.209 each ingress resolved that boolean its own way,
+ * off the connection that happened to carry the turn:
+ *
+ *   - the `agent` RPC took `operator.admin` off the connection and then
+ *     inherited the session's `ownerAuthority` stamp, but only when the turn's
+ *     provenance was not `external_user` -- and `callGateway`'s own backend
+ *     connections default to exactly that classification, so every internal
+ *     re-entry that sends a plain message (subagent control, orphan recovery,
+ *     ACP spawn, `agent-via-gateway`) silently lost the inheritance;
+ *   - `chat.send` never read the stamp at all: its verdict was `operator.admin`
+ *     on the connection plus the owner allow-list, and it tags every turn
+ *     `external_user` by default.
+ *
+ * That asymmetry is the 0.3.208 shakedown's first abnormality
+ * (planning/oc-cron-owner-only-flip.md): `oc_cron` loaded and served three calls
+ * in one session and then answered `owner_only` in the same session, with the
+ * same sender and no restart, because a later run resolved a different verdict
+ * from a different connection.
+ *
+ * So owner authority becomes a property of the SESSION, resolved once, exactly
+ * as exec elevation did after the 2026-09-07 incident (`exec-elevation-owner.ts`:
+ * "one pure function of the config, the agent, and the SESSION's owner identity
+ * -- never how the message arrived"). The rule:
+ *
+ *   | session stamp | connection carries owner | result                  |
+ *   | ------------- | ------------------------ | ----------------------- |
+ *   | any           | yes                      | owner, `connection`     |
+ *   | true          | no                       | owner, `session-stamp`  |
+ *   | false/absent  | no                       | not owner, `none`       |
+ *
+ * The connection arm is checked first so the source names what the turn
+ * actually depended on: `session-stamp` means this turn was an owner turn ONLY
+ * because the session carries the stamp, which is the fact the flip's
+ * instrumentation needed and could not report.
+ *
+ * What the connection arm is NOT: `operator.write`. A write-scoped client is
+ * every platform re-entry and every backend caller, so admitting it would make
+ * owner authority a property of being inside the platform. The arm is the
+ * tenant's existing verdict -- `operator.admin` on the connection, the owner
+ * allow-list identity match the channel path already computes, or a
+ * server-granted trusted run authority that is absent from the wire protocol --
+ * and only that arm MINTS the stamp (`shouldStampSessionOwnerAuthority`), so a
+ * hostile write-scoped client can neither claim owner authority nor create a
+ * session that grants it later.
+ *
+ * `inputProvenance` no longer decides tool policy by default: the
+ * `external_user` tag a connection gets merely for being operator-write-scoped
+ * is a classification of the transport, not of the sender. An ingress that
+ * KNOWS its turn carries an external user's message still says so
+ * (`senderIsExternalUser`), and that suppresses the session-stamp arm -- the
+ * stamp names the session's owner, and such an ingress has just said the sender
+ * is somebody else.
+ *
+ * Fails closed: no stamp and no owner-bearing connection is `none`, and a run
+ * that resolved `none` gets the owner-only tools stripped exactly as before.
+ */
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
+
+/** Which of the two arms made this turn an owner turn, for the run's log line. */
+export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "none";
+
+export type SessionOwnerAuthority = {
+  isOwner: boolean;
+  source: SessionOwnerAuthoritySource;
+};
+
+/**
+ * What the connection carrying this turn says about its sender. Every field is
+ * server-side: scopes are granted by the gateway at connect, the allow-list
+ * verdict is the tenant's own, and the trusted run authority is an internal
+ * permission absent from the wire protocol. Nothing here is wire-settable.
+ */
+export type SessionOwnerAuthorityConnection = {
+  /** Operator scopes granted to the connection. Only `operator.admin` counts. */
+  scopes?: readonly string[] | null;
+  /**
+   * The tenant's owner verdict for this turn's sender -- the `commands.ownerAllowFrom`
+   * identity match (or its wildcard) the channel path already resolves. Absent
+   * on ingresses that have no sender identity to judge.
+   */
+  senderIsOwner?: boolean;
+  /** A trusted run authority the gateway granted this run (cron owner runs). */
+  trustedRunAuthority?: boolean;
+};
+
+/**
+ * True when the connection itself carries owner authority. `operator.write` is
+ * deliberately absent: it is the scope every internal re-entry holds.
+ */
+export function connectionCarriesOwnerAuthority(connection?: SessionOwnerAuthorityConnection): boolean {
+  if (!connection) {
+    return false;
+  }
+  const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
+  return scopes.includes(ADMIN_SCOPE) || connection.senderIsOwner === true || connection.trustedRunAuthority === true;
+}
+
+/**
+ * The one resolver. Every ingress that registers tools for a run reads its
+ * owner authority from here: `chat.send`, the `agent` RPC (and with it every
+ * internal re-entry that dispatches through `callGateway`), announce turns,
+ * system-entry turns and channel ingress.
+ */
+export function resolveSessionOwnerAuthority(params: {
+  /** `SessionEntry.ownerAuthority` for the session this turn runs in. */
+  sessionOwnerAuthority?: boolean;
+  connection?: SessionOwnerAuthorityConnection;
+  /**
+   * The ingress states that this turn carries an external user's message, not
+   * the session owner's. A DEFAULT classification is not that statement.
+   */
+  senderIsExternalUser?: boolean;
+}): SessionOwnerAuthority {
+  if (connectionCarriesOwnerAuthority(params.connection)) {
+    return { isOwner: true, source: "connection" };
+  }
+  if (params.sessionOwnerAuthority === true && params.senderIsExternalUser !== true) {
+    return { isOwner: true, source: "session-stamp" };
+  }
+  return { isOwner: false, source: "none" };
+}
+
+/**
+ * Whether this turn may mint the session's sticky owner-authority stamp. Only
+ * the connection arm may: recording an authority the session already has is a
+ * no-op, and granting one needs the trustworthy boundary. This is what keeps a
+ * write-scoped client from creating an owner session it can come back to.
+ */
+export function shouldStampSessionOwnerAuthority(authority: SessionOwnerAuthority): boolean {
+  return authority.source === "connection";
+}

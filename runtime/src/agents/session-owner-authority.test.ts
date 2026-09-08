@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { ADMIN_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import {
+  connectionCarriesOwnerAuthority,
+  resolveSessionOwnerAuthority,
+  shouldStampSessionOwnerAuthority,
+} from "./session-owner-authority.js";
+
+/**
+ * The 0.3.208 shakedown's first abnormality: `oc_cron` loaded and served three
+ * calls in `agent:main:shakedown-208` between 08:51 and 08:53 and then answered
+ * `owner_only` at 08:57 -- same session, same sender, no restart. The gate's
+ * verdict changed because each ingress resolved it from the connection that
+ * happened to carry the turn (planning/oc-cron-owner-only-flip.md).
+ *
+ * These pin the one resolver those ingresses now share.
+ */
+describe("resolveSessionOwnerAuthority", () => {
+  it("pins the table: stamp, connection, neither", () => {
+    const rows = [
+      { stamp: true, scopes: [ADMIN_SCOPE], expected: { isOwner: true, source: "connection" } },
+      { stamp: true, scopes: [WRITE_SCOPE], expected: { isOwner: true, source: "session-stamp" } },
+      { stamp: true, scopes: [], expected: { isOwner: true, source: "session-stamp" } },
+      { stamp: false, scopes: [ADMIN_SCOPE], expected: { isOwner: true, source: "connection" } },
+      { stamp: false, scopes: [WRITE_SCOPE], expected: { isOwner: false, source: "none" } },
+      { stamp: false, scopes: [], expected: { isOwner: false, source: "none" } },
+      { stamp: undefined, scopes: [WRITE_SCOPE], expected: { isOwner: false, source: "none" } },
+    ] as const;
+    for (const row of rows) {
+      expect(
+        resolveSessionOwnerAuthority({
+          sessionOwnerAuthority: row.stamp,
+          connection: { scopes: row.scopes },
+        }),
+      ).toEqual(row.expected);
+    }
+  });
+
+  it("admits the tenant's own owner verdict and a trusted run authority on the connection arm", () => {
+    expect(resolveSessionOwnerAuthority({ connection: { senderIsOwner: true } })).toEqual({
+      isOwner: true,
+      source: "connection",
+    });
+    expect(resolveSessionOwnerAuthority({ connection: { trustedRunAuthority: true } })).toEqual({
+      isOwner: true,
+      source: "connection",
+    });
+    expect(connectionCarriesOwnerAuthority({ scopes: [WRITE_SCOPE], senderIsOwner: false })).toBe(false);
+  });
+
+  it("is never an owner turn merely because the connection has operator.write", () => {
+    // Every internal re-entry and every backend caller holds this scope, so
+    // admitting it would make owner authority a property of being inside the
+    // platform rather than of the session.
+    expect(connectionCarriesOwnerAuthority({ scopes: [WRITE_SCOPE, "operator.read"] })).toBe(false);
+    expect(resolveSessionOwnerAuthority({ connection: { scopes: [WRITE_SCOPE, "operator.approvals"] } })).toEqual({
+      isOwner: false,
+      source: "none",
+    });
+  });
+
+  it("suppresses the stamp for an ingress that declares an external sender", () => {
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+        senderIsExternalUser: true,
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+    // The declaration says who sent the turn; it does not revoke an authority
+    // the connection carries in its own right.
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [ADMIN_SCOPE] },
+        senderIsExternalUser: true,
+      }),
+    ).toEqual({ isOwner: true, source: "connection" });
+  });
+
+  it("only the connection arm may mint the session's stamp", () => {
+    // The security boundary: a write-scoped backend client cannot create an
+    // owner session for itself to come back to.
+    expect(
+      shouldStampSessionOwnerAuthority(resolveSessionOwnerAuthority({ connection: { scopes: [WRITE_SCOPE] } })),
+    ).toBe(false);
+    expect(
+      shouldStampSessionOwnerAuthority(
+        resolveSessionOwnerAuthority({ sessionOwnerAuthority: true, connection: { scopes: [WRITE_SCOPE] } }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldStampSessionOwnerAuthority(resolveSessionOwnerAuthority({ connection: { scopes: [ADMIN_SCOPE] } })),
+    ).toBe(true);
+  });
+});
+
+/**
+ * The flip itself, in the two ingresses' own input shapes: one session, one
+ * sender, a `chat.send` turn and then an internal re-entry through the `agent`
+ * RPC. Before 0.3.209 the first resolved owner and the second did not -- chat.send
+ * never read the stamp, and the RPC's inheritance was skipped because
+ * `callGateway`'s backend connection defaults to `external_user` provenance.
+ */
+describe("the oc_cron owner-only flip", () => {
+  /** chat.send: the internal channel, the connection's scopes, the session's stamp. */
+  const chatSendTurn = (params: { stamp?: boolean; scopes: string[] }) =>
+    resolveSessionOwnerAuthority({
+      sessionOwnerAuthority: params.stamp,
+      connection: { scopes: params.scopes, senderIsOwner: false },
+    });
+
+  /** An internal re-entry: `callGateway`'s backend client, write scope, no declared provenance. */
+  const internalReEntryTurn = (params: { stamp?: boolean }) =>
+    resolveSessionOwnerAuthority({
+      sessionOwnerAuthority: params.stamp,
+      connection: { scopes: [WRITE_SCOPE], trustedRunAuthority: false },
+      senderIsExternalUser: false,
+    });
+
+  it("keeps one owner session an owner session across both ingresses", () => {
+    // 08:51: the operator's own admin-scoped dashboard turn. It stamps.
+    const first = chatSendTurn({ stamp: undefined, scopes: [ADMIN_SCOPE] });
+    expect(first).toEqual({ isOwner: true, source: "connection" });
+    expect(shouldStampSessionOwnerAuthority(first)).toBe(true);
+
+    // 08:57: the same session and sender, reached on a connection without the
+    // admin scope, and then re-entered by the platform. Both are owner turns.
+    expect(chatSendTurn({ stamp: true, scopes: [WRITE_SCOPE] })).toEqual({
+      isOwner: true,
+      source: "session-stamp",
+    });
+    expect(internalReEntryTurn({ stamp: true })).toEqual({ isOwner: true, source: "session-stamp" });
+  });
+
+  it("refuses a non-owner session on both ingresses", () => {
+    expect(chatSendTurn({ stamp: undefined, scopes: [WRITE_SCOPE] })).toEqual({ isOwner: false, source: "none" });
+    expect(internalReEntryTurn({ stamp: undefined })).toEqual({ isOwner: false, source: "none" });
+  });
+});

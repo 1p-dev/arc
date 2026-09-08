@@ -145,6 +145,19 @@ export type MsgContext = {
   /** Runtime client scopes when the message originates from the runtime. */
   GatewayClientScopes?: string[];
   /**
+   * The session this turn runs in carries the sticky owner-authority stamp
+   * (`SessionEntry.ownerAuthority`). Read only by the one owner-authority
+   * resolver (`agents/session-owner-authority.ts`); never populate it from an
+   * inbound message or client payload.
+   */
+  SessionOwnerAuthority?: boolean;
+  /**
+   * The ingress DECLARES that this turn carries an external user's message
+   * rather than the session owner's, which suppresses the stamp above. A
+   * default classification of the transport is not that declaration.
+   */
+  SenderIsExternalUser?: boolean;
+  /**
    * Internal-only authority delegated by a trusted run producer.
    * Never populate this from an inbound message or client payload.
    */

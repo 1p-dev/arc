@@ -47,6 +47,7 @@ import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
 import type { SandboxContext } from "./sandbox.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import { createToolFsPolicy, resolveToolFsConfig } from "./tool-fs-policy.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "./tool-policy-pipeline.js";
 import {
@@ -262,6 +263,13 @@ export function createEasyCodingTools(options?: {
   disableMessageTool?: boolean;
   /** Whether the sender is an owner (required for owner-only tools). */
   senderIsOwner?: boolean;
+  /**
+   * Which arm of the one owner-authority resolver made this an owner turn
+   * (`agents/session-owner-authority.ts`). Carried for the `[tools-load]`
+   * refusal line only: `session-stamp` there means the run held owner
+   * authority solely because the session carries the stamp.
+   */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /** Callback invoked when sessions_yield tool is called. */
   onYield?: (message: string) => Promise<void> | void;
 }): AnyAgentTool[] {
@@ -559,6 +567,7 @@ export function createEasyCodingTools(options?: {
       requesterAgentIdOverride: agentId,
       requesterSenderId: options?.senderId,
       senderIsOwner: options?.senderIsOwner,
+      ownerAuthoritySource: options?.ownerAuthoritySource,
       sessionId: options?.sessionId,
       onYield: options?.onYield,
       allowGatewaySubagentBinding: options?.allowGatewaySubagentBinding,

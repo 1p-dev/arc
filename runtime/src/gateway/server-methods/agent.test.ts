@@ -1956,7 +1956,9 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: true }));
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: true, ownerAuthoritySource: "connection" }),
+    );
     expect(getCapturedEntry()).toEqual(expect.objectContaining({ ownerAuthority: true }));
   });
 
@@ -2093,6 +2095,79 @@ describe("gateway agent handler", () => {
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
     expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: false }));
+  });
+
+  it("keeps owner authority for an internal re-entry on callGateway's own backend client", async () => {
+    // The 0.3.208 flip's mechanism A (planning/oc-cron-owner-only-flip.md):
+    // subagent control, orphan recovery, ACP spawn and agent-via-gateway all
+    // re-enter through this handler on `callGateway`, whose connection is role
+    // "operator" with the write scope and a backend gateway-client -- exactly
+    // the shape that defaulted to external_user provenance and skipped the
+    // session's owner authority, so the owner's own session lost `oc_cron`
+    // mid-conversation. The default classifies the transport and now decides
+    // nothing; the session's stamp does.
+    mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "Worker 3 needs input on the deploy check.",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "internal-re-entry-owner-inherit",
+      },
+      {
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.write"],
+            client: { id: "gateway-client", mode: "backend" },
+          },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" }),
+    );
+  });
+
+  it("does not let a write-scoped backend client mint the session's owner stamp", async () => {
+    // The other half of the boundary: a client that carries no owner authority
+    // of its own cannot create an owner session it could come back to.
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    const getCapturedEntry = captureUpdatedMainEntry();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "Schedule the deploy check",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "write-scoped-no-owner-stamp",
+      },
+      {
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.write"],
+            client: { id: "gateway-client", mode: "backend" },
+          },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+    );
+    expect(getCapturedEntry()?.ownerAuthority).toBeUndefined();
   });
 
   it("leaves a session that never ran as owner without owner authority", async () => {

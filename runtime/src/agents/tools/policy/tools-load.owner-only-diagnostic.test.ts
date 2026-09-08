@@ -16,11 +16,37 @@ describe("owner-only tools_load refusal diagnostic", () => {
         sessionKey: "agent:main:shakedown-208",
         runOrigin: "webchat",
         registrationSenderIsOwner: false,
+        ownerAuthoritySource: "none",
       }),
     ).toBe(
       "tools_load refused owner_only: tools=[oc_cron] agent=main session=agent:main:shakedown-208 " +
-        "runOrigin=webchat registrationSenderIsOwner=false",
+        "runOrigin=webchat registrationSenderIsOwner=false authoritySource=none",
     );
+  });
+
+  it("names the arm the one resolver used, so a stamp-only owner run is legible", () => {
+    // The verdict is now one resolver's (agents/session-owner-authority.ts).
+    // `authoritySource` is what tells a run that resolved nothing from a
+    // registration site that resolved nothing -- the pair the flip needed.
+    expect(
+      buildOwnerOnlyLoadRefusalLog({
+        blocked: ["oc_cron"],
+        agentId: "main",
+        sessionKey: "agent:main:shakedown-208",
+        runOrigin: "webchat",
+        registrationSenderIsOwner: false,
+        ownerAuthoritySource: "connection",
+      }),
+    ).toContain("registrationSenderIsOwner=false authoritySource=connection");
+    expect(
+      buildOwnerOnlyLoadRefusalLog({
+        blocked: ["oc_cron"],
+        agentId: "main",
+        sessionKey: "agent:main:shakedown-208",
+        runOrigin: "webchat",
+        registrationSenderIsOwner: undefined,
+      }),
+    ).toContain("registrationSenderIsOwner=absent authoritySource=absent");
   });
 
   it("distinguishes a resolved non-owner from a registration that supplied no authority", () => {
