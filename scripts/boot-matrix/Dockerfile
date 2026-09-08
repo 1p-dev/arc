@@ -91,17 +91,19 @@ RUN for dir in /app/extensions /app/.agent /app/.agents; do \
       fi; \
     done
 
-ARG BUILD_COMMIT
-RUN GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
-
 ARG BUILD_VERSION
 ARG BUILD_COMMIT
+# Stamped BEFORE the build, as in the release Dockerfile: write-build-info.ts
+# reads package.json, so a stamp that lands afterwards leaves
+# dist/build-info.json reporting the sentinel 0.0.0.
 RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
       BV="${BUILD_VERSION}"; \
     else \
       BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
     fi \
     && BV="$BV" node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BV;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('version stamped:',p.version)"
+
+RUN GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
 
 # ============================================
 # Stage 3: runtime-assets -- verbatim from Dockerfile

@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBuildInfoVersion } from "../src/version.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(rootDir, "dist");
@@ -34,17 +35,21 @@ const resolveCommit = () => {
   }
 };
 
-const version = readPackageVersion();
+const version = resolveBuildInfoVersion({
+  env: process.env,
+  packageVersion: readPackageVersion(),
+});
 const commit = resolveCommit();
 const builtAt = new Date().toISOString();
 
-// The checked-in package.json version is the sentinel "0.0.0". The real
-// version is stamped over package.json by the image build (the runtime
-// Dockerfile rewrites it to "<tag>+<commit>" for CI releases, or
-// "0.0.0-dev.<utc>+<commit>" for non-CI builds); bare-metal deploys stamp
-// the staged package.json. build-info.json just records whatever version is
-// present at build time, plus the commit and timestamp, as a fallback for
-// version.ts (which reads package.json first).
+// The checked-in package.json version is the sentinel "0.0.0". The real version
+// is stamped over it by whichever path is building: the image builds rewrite
+// package.json BEFORE this runs ("<tag>" for CI releases, "0.0.0-dev.<utc>+<commit>"
+// otherwise), and the bare-metal deploy, which stamps a STAGED copy this build
+// never sees, passes the same value in EASY_BUILD_VERSION. Either way
+// build-info.json records the version that will be deployed rather than the
+// sentinel -- a 0.0.0 here now means a build nothing stamped. See
+// resolveBuildInfoVersion in src/version.ts.
 const buildInfo = {
   version,
   commit,

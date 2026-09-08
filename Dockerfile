@@ -124,15 +124,18 @@ RUN for dir in /app/extensions /app/.agent /app/.agents; do \
       fi; \
     done
 
-ARG BUILD_COMMIT
-RUN pnpm typecheck \
-    && GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
-
 # Stamp the PLATFORM version over the sentinel version, matching how the
 # plugin/UI are versioned. CI passes BUILD_VERSION (the release tag), which
 # is stamped as-is; non-CI image builds (BUILD_VERSION=0.0.0) get a build-time
 # dev stamp where the commit hash is the only build identity. The commit is
 # always recorded separately in dist/build-info.json and the image labels.
+#
+# BEFORE the build, not after: write-build-info.ts reads package.json, so a
+# stamp that lands afterwards leaves dist/build-info.json reporting the
+# sentinel 0.0.0 while the banner and `status` report the release. A tenant on
+# 0.3.208 did exactly that (shakedown abnormality 4). The build layer already
+# rebuilds on every commit (BUILD_COMMIT is an ARG it consumes), so ordering
+# the stamp first costs no cache.
 ARG BUILD_VERSION
 ARG BUILD_COMMIT
 RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
@@ -141,6 +144,9 @@ RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
       BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
     fi \
     && BV="$BV" node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BV;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('version stamped:',p.version)"
+
+RUN pnpm typecheck \
+    && GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
 
 # Prune dev dependencies and strip build-only metadata before copying
 # runtime assets into the final image.
