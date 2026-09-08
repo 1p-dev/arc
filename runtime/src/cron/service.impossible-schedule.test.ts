@@ -255,3 +255,108 @@ describe("refusing an impossible schedule", () => {
     }
   });
 });
+
+/**
+ * A refused update leaves the stored job alone, whatever else the patch carried.
+ *
+ * The 0.3.206 integration-5 probe sent one `cron.update` carrying a rename AND
+ * an impossible expression against a job that was on and had a next run. The
+ * call was refused by name -- and `cron.list` then read back the refused name,
+ * the refused expression and a cleared `state`, because the pre-check ran on a
+ * draft still carrying the OLD schedule's `nextRunAtMs` and took the early
+ * return, so the refusal came from the SECOND assert, after the stored job had
+ * been rewritten in place. 35 ms later an unrelated `cron.update {enabled:false}`
+ * persisted the store and the refused patch reached `jobs.json` permanently
+ * (FAIL 1). int-4's version of this healed on the next timer tick; this one did
+ * not, because the very next write committed it.
+ */
+describe("a refused update that changes the schedule of a running job", () => {
+  async function readStoredJobs(storePath: string) {
+    return (JSON.parse(await fs.readFile(storePath, "utf-8")) as { jobs: CronJob[] }).jobs;
+  }
+
+  async function serviceWithLiveJob() {
+    const store = await makeStorePath();
+    const { cron } = startedCronService(store.storePath);
+    await cron.start();
+    const job = await cron.add({
+      name: "probe-int5-original",
+      enabled: true,
+      schedule: { kind: "cron", expr: POSSIBLE_EXPR },
+      sessionTarget: "isolated",
+      wakeMode: "next-sentry",
+      payload: { kind: "agentTurn", message: "say hello" },
+    });
+    return { cron, store, job };
+  }
+
+  it("keeps the stored job byte-identical after a rename-plus-impossible-schedule patch", async () => {
+    const { cron, store, job } = await serviceWithLiveJob();
+    try {
+      const before = (await cron.list({ includeDisabled: true })).find((entry) => entry.id === job.id);
+      const beforeOnDisk = await readStoredJobs(store.storePath);
+      expect(before?.state.nextRunAtMs).toBeGreaterThan(Date.now());
+
+      await expect(
+        cron.update(job.id, {
+          name: "probe-int5-RENAMED",
+          schedule: { kind: "cron", expr: IMPOSSIBLE_EXPR },
+        }),
+      ).rejects.toThrow(new RegExp(`0 0 31 2 \\*.*can never fire`));
+
+      const after = (await cron.list({ includeDisabled: true })).find((entry) => entry.id === job.id);
+      // The probe's exact reading, inverted: the name, the expression and the
+      // run state all survive the refusal untouched.
+      expect(after?.name).toBe("probe-int5-original");
+      expect(after?.schedule).toMatchObject({ kind: "cron", expr: POSSIBLE_EXPR });
+      expect(after?.state.nextRunAtMs).toBe(before?.state.nextRunAtMs);
+      expect(after).toEqual(before);
+      expect(await readStoredJobs(store.storePath)).toEqual(beforeOnDisk);
+    } finally {
+      cron.stop();
+    }
+  });
+
+  it("does not let the next unrelated update carry the refused patch to disk", async () => {
+    const { cron, store, job } = await serviceWithLiveJob();
+    try {
+      await expect(
+        cron.update(job.id, {
+          name: "probe-int5-RENAMED",
+          schedule: { kind: "cron", expr: IMPOSSIBLE_EXPR },
+        }),
+      ).rejects.toThrow(/can never fire/);
+
+      // The write that committed the refused patch on mai: a legitimate,
+      // unrelated update landing milliseconds later.
+      const disabled = await cron.update(job.id, { enabled: false });
+      expect(disabled.name).toBe("probe-int5-original");
+      expect(disabled.schedule).toMatchObject({ kind: "cron", expr: POSSIBLE_EXPR });
+
+      const onDisk = (await readStoredJobs(store.storePath)).find((entry) => entry.id === job.id);
+      expect(onDisk?.name).toBe("probe-int5-original");
+      expect(onDisk?.schedule).toMatchObject({ kind: "cron", expr: POSSIBLE_EXPR });
+      // The store never carries the refused expression, so the defect is no
+      // longer a route to a stored job nobody can turn on.
+      expect(JSON.stringify(await readStoredJobs(store.storePath))).not.toContain(IMPOSSIBLE_EXPR);
+      expect(JSON.stringify(await readStoredJobs(store.storePath))).not.toContain("RENAMED");
+    } finally {
+      cron.stop();
+    }
+  });
+
+  it("still accepts an update that changes the schedule to one that can fire", async () => {
+    const { cron, job } = await serviceWithLiveJob();
+    try {
+      const updated = await cron.update(job.id, {
+        name: "probe-int5-hourly",
+        schedule: { kind: "cron", expr: "0 * * * *" },
+      });
+      expect(updated.name).toBe("probe-int5-hourly");
+      expect(updated.schedule).toMatchObject({ kind: "cron", expr: "0 * * * *" });
+      expect(updated.state.nextRunAtMs).toBeGreaterThan(Date.now());
+    } finally {
+      cron.stop();
+    }
+  });
+});

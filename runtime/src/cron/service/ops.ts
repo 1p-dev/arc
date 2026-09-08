@@ -380,6 +380,17 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
       defaultAgentId: state.deps.defaultAgentId,
       isAgentIdAllowed: state.deps.isAgentIdAllowed,
     });
+    // `applyJobPatch` never touches `state.nextRunAtMs`, so the draft still
+    // carries the run the OLD schedule was going to make, and
+    // `assertCronScheduleCanFire` takes its "already scheduled, nothing to ask"
+    // early return -- the pre-check was a no-op for exactly the patch it was
+    // added for. The 0.3.206 integration-5 probe renamed a job and set an
+    // impossible expression in one call, was refused by name, and then read the
+    // refused name and the refused expression back from `cron.list`; 35 ms
+    // later an unrelated `cron.update` persisted the store and wrote them to
+    // `jobs.json` for good (FAIL 1). Clearing the marker makes the pre-check ask
+    // the question the post-check asks, of the patched schedule.
+    draft.state.nextRunAtMs = undefined;
     // Setting a schedule is refused whether or not the task is on, so that
     // `enabled: false` cannot smuggle in an expression nobody can ever turn on;
     // turning a task ON is refused when its schedule can never fire. Turning
