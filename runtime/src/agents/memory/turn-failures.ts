@@ -20,7 +20,7 @@ import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
-import { isMarkedToolRefusal, isPlatformRefusalCode } from "../tools/tool-refusal.js";
+import { isMarkedToolRefusal, isPlatformRefusalCode, readPlatformRefusalCodeFromText } from "../tools/tool-refusal.js";
 
 interface FailureRecord {
   toolName: string;
@@ -272,6 +272,18 @@ export interface FailureDetection {
  * record. Callers MUST check `exploratory` before injecting the
  * "save the lesson" hint or recording into the failure tracker.
  */
+/** The text of every text-shaped content block, in order. */
+function textBlocks(content: readonly unknown[]): string[] {
+  return content
+    .filter(
+      (block): block is { type?: unknown; text?: unknown } =>
+        Boolean(block) &&
+        typeof block === "object" &&
+        ((block as { type?: unknown }).type === "text" || typeof (block as { text?: unknown }).text === "string"),
+    )
+    .map((block) => (typeof block.text === "string" ? block.text : ""));
+}
+
 export function detectToolFailure(input: {
   /** Tool identity. Shell-text inference is limited to command-producing tools
    *  so successful content cannot be mistaken for its quoted examples. */
@@ -388,19 +400,25 @@ export function detectToolFailure(input: {
     }
   }
   // Text-shaped results: scan for shell-style failure markers.
-  let text: string | null = null;
+  let blocks: string[] = [];
   if (typeof result === "string") {
-    text = result;
+    blocks = [result];
   } else if (Array.isArray(result)) {
-    text = result
-      .filter((c) => c && typeof c === "object" && (c.type === "text" || typeof c.text === "string"))
-      .map((c: any) => c.text ?? "")
-      .join("\n");
+    blocks = textBlocks(result);
   } else if (Array.isArray(input?.content)) {
-    text = input.content
-      .filter((c) => c && typeof c === "object" && (c.type === "text" || typeof c.text === "string"))
-      .map((c: any) => c.text ?? "")
-      .join("\n");
+    blocks = textBlocks(input.content);
+  }
+  const text: string | null = blocks.length > 0 ? blocks.join("\n") : null;
+  // A refusal whose only copy of its code is the serialised JSON in a text
+  // block, because the tool built its result by hand and attached no envelope
+  // beside it. Read per BLOCK: `tools_load` appends its own annotation as a
+  // second block, so the joined text is no longer a JSON document. Still a
+  // refusal, still not a lesson -- `exploratory` keeps it out of the nudge and
+  // out of the per-session tracker, so the success-after-failure hint cannot
+  // fire behind it either.
+  const refusalBlock = blocks.find((block) => readPlatformRefusalCodeFromText(block) !== undefined);
+  if (refusalBlock !== undefined) {
+    return { summary: summariseError(refusalBlock), exploratory: true };
   }
   const leadingError = !!text && /^\s*error\b/i.test(text);
   const shellFailure =

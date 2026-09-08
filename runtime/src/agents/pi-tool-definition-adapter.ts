@@ -8,7 +8,12 @@ import { isToolWrappedWithBeforeToolCallHook, runBeforeToolCallHook } from "./pi
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
-import { isGatewayInvalidRequestRefusal, TOOL_REFUSAL_RESULT_FIELD } from "./tools/tool-refusal.js";
+import {
+  isGatewayInvalidRequestRefusal,
+  isMarkedToolRefusal,
+  readPlatformRefusalCode,
+  TOOL_REFUSAL_RESULT_FIELD,
+} from "./tools/tool-refusal.js";
 
 type AnyAgentTool = AgentTool;
 
@@ -79,22 +84,49 @@ function extractAddedToolNames(record: Record<string, unknown>): string[] | unde
   return names.length > 0 ? names : undefined;
 }
 
+/**
+ * A tool that RETURNS a coded refusal gets the mark the throw path already
+ * stamps, so one reader downstream classifies both the same way.
+ *
+ * `tools_load` answers `owner_only` by returning `{status:"error", error:
+ * "owner_only", ...}`; it never throws, so `buildToolExecutionErrorResult` --
+ * the only site that stamped `refusal: true` -- never saw it. The int-7 probe
+ * of mai then watched the save_memory nudge render on every one of those
+ * refusals (`.local/next-stage/mai-probe-int7.md`, abnormality 2): the platform
+ * answering correctly, and the agent pointed at a durable memory write for it.
+ *
+ * The vocabulary is `tools/tool-refusal.ts`'s, not this file's, so the mark and
+ * the journal's own refusal-versus-fault level cannot drift. Only the envelope
+ * is stamped: the text block the model reads is built before this and stays
+ * exactly what the tool wrote.
+ */
+function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  const details = result.details;
+  if (isMarkedToolRefusal(details) || !readPlatformRefusalCode(details)) {
+    return result;
+  }
+  return {
+    ...result,
+    details: { ...(details as Record<string, unknown>), [TOOL_REFUSAL_RESULT_FIELD]: true },
+  };
+}
+
 function normalizeToolExecutionResult(params: { toolName: string; result: unknown }): AgentToolResult<unknown> {
   const { toolName, result } = params;
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
     if (Array.isArray(record.content)) {
-      return result as AgentToolResult<unknown>;
+      return markReturnedRefusal(result as AgentToolResult<unknown>);
     }
     logDebug(`tools: ${toolName} returned non-standard result (missing content[]); coercing`);
     const details = "details" in record ? record.details : record;
     const safeDetails = details ?? { status: "ok", tool: toolName };
     const coerced = payloadTextResult(safeDetails);
     const addedToolNames = extractAddedToolNames(record);
-    return addedToolNames ? { ...coerced, addedToolNames } : coerced;
+    return markReturnedRefusal(addedToolNames ? { ...coerced, addedToolNames } : coerced);
   }
   const safeDetails = result ?? { status: "ok", tool: toolName };
-  return payloadTextResult(safeDetails);
+  return markReturnedRefusal(payloadTextResult(safeDetails));
 }
 
 function buildToolExecutionErrorResult(params: {

@@ -94,6 +94,73 @@ export function isPlatformRefusalCode(code: unknown): boolean {
   return normalized.length > 0 && PLATFORM_REFUSAL_CODES.has(normalized);
 }
 
+/**
+ * The coded refusal a RETURNED result carries, if it is one.
+ *
+ * The throw path already has its verdict: `isGatewayInvalidRequestRefusal` reads
+ * the thrown error and the boundary stamps `refusal: true` on the envelope it
+ * builds. A tool that RETURNS `{status:"error", error:"owner_only", ...}` never
+ * throws, so nothing stamped it, and the int-7 probe of mai watched the
+ * save_memory nudge fire on all three of `tools_load`'s `owner_only` refusals
+ * (`.local/next-stage/mai-probe-int7.md`, abnormality 2) -- the platform
+ * answering correctly, and the agent told to distil the answer into a durable
+ * memory note each time.
+ *
+ * So the return path gets the same reading, from the same vocabulary. The code
+ * sits in `error` (the shape `tools_load` and the Vault tools use), in `code`,
+ * or nested under `error.code`; anything that is not a status-error envelope,
+ * and any code outside `PLATFORM_REFUSAL_CODES`, is not a refusal and this
+ * returns nothing rather than guessing.
+ */
+export function readPlatformRefusalCode(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return undefined;
+  }
+  const record = payload as Record<string, unknown>;
+  if (typeof record.status !== "string" || record.status.trim().toLowerCase() !== "error") {
+    return undefined;
+  }
+  const nested = record.error;
+  const code =
+    typeof record.code === "string"
+      ? record.code
+      : nested && typeof nested === "object" && typeof (nested as { code?: unknown }).code === "string"
+        ? (nested as { code: string }).code
+        : typeof nested === "string"
+          ? nested
+          : undefined;
+  return code !== undefined && isPlatformRefusalCode(code) ? code : undefined;
+}
+
+/**
+ * A refusal envelope is not always beside its text. Some tools build their
+ * result by hand -- `content: [{type:"text", text: JSON.stringify(payload)}]`
+ * and no `details` at all (`oc-vault-tool.results.ts` is the shape the probe
+ * read on the Vault's `kind_use_only` refusal) -- so the only copy of the code
+ * that reaches a reader downstream is the serialised JSON in the text block.
+ *
+ * Read that too, off the same vocabulary, so the classification does not depend
+ * on which result helper a tool author happened to use. Bounded and
+ * non-throwing: only a block that is itself a JSON object is parsed, and only
+ * up to a size no refusal envelope comes near.
+ */
+const MAX_REFUSAL_TEXT_CHARS = 16_384;
+
+export function readPlatformRefusalCodeFromText(text: unknown): string | undefined {
+  if (typeof text !== "string") {
+    return undefined;
+  }
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}") || trimmed.length > MAX_REFUSAL_TEXT_CHARS) {
+    return undefined;
+  }
+  try {
+    return readPlatformRefusalCode(JSON.parse(trimmed));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Did the tool-execution boundary already classify this envelope as a refusal? */
 export function isMarkedToolRefusal(envelope: unknown): boolean {
   if (!envelope || typeof envelope !== "object") {
