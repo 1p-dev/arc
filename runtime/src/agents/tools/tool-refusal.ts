@@ -71,10 +71,16 @@ export const TOOL_REFUSAL_RESULT_FIELD = "refusal" as const;
  * `not_found` is here as the resource probe it is; the `unavailable_for_agent`
  * / `excluded_by_design` / `unknown_*` names are `tools_load`'s verdicts for
  * "your policy does not include this tool" and "that is not a tool", both of
- * which the shakedown watched raise the banner.
+ * which the shakedown watched raise the banner. `invalid_argument` and
+ * `missing_argument` are the same tool's answers to a call it cannot read
+ * (`toolset` passed for `toolsets`, neither array passed at all) -- argument
+ * refusals of the `invalid_request` family, and the guard test beside this
+ * module is what found them still classified as faults.
  */
 export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_request",
+  "invalid_argument",
+  "missing_argument",
   "owner_only",
   "kind_use_only",
   "access_denied",
@@ -85,13 +91,40 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unknown_toolset",
 ]);
 
+/**
+ * The other half of the vocabulary: coded answers that ARE faults.
+ *
+ * A code that is in neither set is unclassified, and unclassified is how this
+ * defect kept coming back -- three times, each time by teaching the detector one
+ * more output shape after a live probe found it. The guard test beside this
+ * module reads the codes the refusal producers can actually emit
+ * (`policy/tools-load.ts` and `oc-vault-tool.results.ts`) and fails when one of
+ * them belongs to neither set, so a newly added code has to be called a refusal
+ * or a fault before it ships rather than silently becoming a fault by default.
+ */
+export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
+  "no_session",
+  "no_agent",
+  "load_failed",
+  "vault_unavailable",
+]);
+
+/** Normalised the same way as `isPlatformRefusalCode`; see the note there. */
+export function isPlatformFaultCode(code: unknown): boolean {
+  return typeof code === "string" && PLATFORM_FAULT_CODES.has(normalizeRefusalCode(code));
+}
+
 /** Codes arrive spelled both ways (`not-found`, `NOT_FOUND`); read one shape. */
 export function isPlatformRefusalCode(code: unknown): boolean {
   if (typeof code !== "string") {
     return false;
   }
-  const normalized = code.trim().toLowerCase().replace(/-/g, "_");
+  const normalized = normalizeRefusalCode(code);
   return normalized.length > 0 && PLATFORM_REFUSAL_CODES.has(normalized);
+}
+
+function normalizeRefusalCode(code: string): string {
+  return code.trim().toLowerCase().replace(/-/g, "_");
 }
 
 /**
@@ -182,4 +215,63 @@ export function isMarkedToolRefusal(envelope: unknown): boolean {
     return false;
   }
   return (envelope as Record<string, unknown>)[TOOL_REFUSAL_RESULT_FIELD] === true;
+}
+
+/** The text of every text-shaped block in a result's `content`, in order. */
+function toolResultTextBlocks(content: unknown): string[] {
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  return content.flatMap((block) =>
+    block && typeof block === "object" && typeof (block as { text?: unknown }).text === "string"
+      ? [(block as { text: string }).text]
+      : [],
+  );
+}
+
+/**
+ * The coded refusal a whole tool RESULT carries, wherever the tool put it.
+ *
+ * This is the reader the tool-execution boundary stamps from, and it is
+ * deliberately the LAST place that has to know about envelope shapes: a tool
+ * result reaches it before anything downstream has flattened, sanitised or
+ * re-wrapped it, so a reader here sees what the tool actually wrote.
+ *
+ * Three places, because tools write their results three ways and the previous
+ * two attempts each knew about one of them:
+ *
+ *   `details`      what `jsonResult` / `payloadTextResult` attach, so every
+ *                  tool that returns a plain object (`tools_load`) lands here.
+ *   the result     a tool that hands back the payload itself.
+ *   a text block   `oc-vault-tool.results.ts` builds `content: [{type:"text",
+ *                  text: JSON.stringify(payload)}]` and `isError: true` BY
+ *                  HAND, with no `details` at all. `markReturnedRefusal` read
+ *                  only `details`, so the Vault's `kind_use_only` was never
+ *                  stamped and the save_memory nudge went on rendering on it
+ *                  (`.local/next-stage/mai-probe-int8.md` FAIL 3, and again in
+ *                  the 0.3.210 shakedown's re-read 3).
+ *
+ * A block is read per block, not joined: `tools_load` appends a "could not
+ * attach" note as a second block, and the join is no longer a JSON document.
+ */
+export function readToolResultRefusalCode(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const record = result as Record<string, unknown>;
+  const fromDetails = readPlatformRefusalCode(record.details);
+  if (fromDetails !== undefined) {
+    return fromDetails;
+  }
+  const fromResult = readPlatformRefusalCode(record);
+  if (fromResult !== undefined) {
+    return fromResult;
+  }
+  for (const text of toolResultTextBlocks(record.content)) {
+    const fromText = readPlatformRefusalCodeFromText(text);
+    if (fromText !== undefined) {
+      return fromText;
+    }
+  }
+  return undefined;
 }

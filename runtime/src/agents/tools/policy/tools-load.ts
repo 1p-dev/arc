@@ -42,9 +42,22 @@ function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
 
-function err(code: string, message: string) {
+/**
+ * Every result `tools_load` returns for a refusal or a fault, in one place.
+ *
+ * Exported so a test builds the REAL envelope instead of restating it. The
+ * batch-9 fixture wrote `{status:"error", error:"kind_use_only", message}` by
+ * hand -- a shape no producer in this tree writes -- and that is exactly why it
+ * went green while the live refusal went on raising the save_memory nudge
+ * (`.local/next-stage/mai-probe-int8.md`, FAIL 3). A test that calls this
+ * cannot drift from what the tool ships.
+ */
+export function toolsLoadErrorResult(code: string, message: string) {
   return { status: "error", error: code, message };
 }
+
+/** Local alias: the branches below read as `err(code, message)` and stay put. */
+const err = toolsLoadErrorResult;
 
 // The auto-bump continuation machinery (bump budget, [[oc:tools-loaded]]
 // delivery, yield settle) went when tool loading became live-attach: the

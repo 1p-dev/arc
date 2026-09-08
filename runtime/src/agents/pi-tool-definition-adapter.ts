@@ -11,7 +11,7 @@ import { classifyToolError } from "./tools/tool-error-context.js";
 import {
   isGatewayInvalidRequestRefusal,
   isMarkedToolRefusal,
-  readPlatformRefusalCode,
+  readToolResultRefusalCode,
   TOOL_REFUSAL_RESULT_FIELD,
 } from "./tools/tool-refusal.js";
 
@@ -88,26 +88,39 @@ function extractAddedToolNames(record: Record<string, unknown>): string[] | unde
  * A tool that RETURNS a coded refusal gets the mark the throw path already
  * stamps, so one reader downstream classifies both the same way.
  *
- * `tools_load` answers `owner_only` by returning `{status:"error", error:
- * "owner_only", ...}`; it never throws, so `buildToolExecutionErrorResult` --
- * the only site that stamped `refusal: true` -- never saw it. The int-7 probe
- * of mai then watched the save_memory nudge render on every one of those
- * refusals (`.local/next-stage/mai-probe-int7.md`, abnormality 2): the platform
- * answering correctly, and the agent pointed at a durable memory write for it.
+ * THIS is the one place a refusal is recognised, and it is here because here is
+ * where the code is still known: the tool has just answered, and nothing has yet
+ * flattened, sanitised or re-wrapped what it wrote. Everything downstream --
+ * the log level, the save_memory nudge, the per-turn failure store -- reads the
+ * mark rather than re-deriving the verdict from output shape. Re-deriving it is
+ * how this defect came back three times: `d1bd0f67a` taught a reader
+ * `tools_load`'s envelope, `39367d8d3` moved the read ahead of `isError`, and
+ * `db1f144b6` taught it the Vault's `ok:false` -- each green, each still
+ * misfiring live, because the next tool wrote its result a fourth way.
+ *
+ * So the mark is taken from the WHOLE result (`readToolResultRefusalCode`),
+ * including the text block a tool that attaches no `details` of its own writes
+ * its payload into. That is the Vault: `oc-vault-tool.results.ts` hand-builds
+ * `{content:[{type:"text", text: JSON}], isError:true}`, so reading `details`
+ * alone found nothing to stamp and the nudge kept rendering on
+ * `kind_use_only` (`.local/next-stage/mai-probe-int8.md` FAIL 3; the 0.3.210
+ * shakedown re-read 3 saw it again on the build that shipped the fix).
  *
  * The vocabulary is `tools/tool-refusal.ts`'s, not this file's, so the mark and
  * the journal's own refusal-versus-fault level cannot drift. Only the envelope
  * is stamped: the text block the model reads is built before this and stays
- * exactly what the tool wrote.
+ * exactly what the tool wrote. A result with no `details` gains one carrying
+ * nothing but the mark -- the single fact this boundary knows.
  */
 function markReturnedRefusal(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
   const details = result.details;
-  if (isMarkedToolRefusal(details) || !readPlatformRefusalCode(details)) {
+  if (isMarkedToolRefusal(details) || !readToolResultRefusalCode(result)) {
     return result;
   }
+  const existing = details && typeof details === "object" && !Array.isArray(details) ? details : undefined;
   return {
     ...result,
-    details: { ...(details as Record<string, unknown>), [TOOL_REFUSAL_RESULT_FIELD]: true },
+    details: { ...(existing as Record<string, unknown> | undefined), [TOOL_REFUSAL_RESULT_FIELD]: true },
   };
 }
 

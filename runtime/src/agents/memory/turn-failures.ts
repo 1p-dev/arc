@@ -333,7 +333,34 @@ function readRefusalSummarySource(input: { result?: unknown; content?: unknown; 
   }
   // Read per BLOCK: `tools_load` appends its own annotation as a second block,
   // so the joined text is no longer a JSON document.
-  return inputTextBlocks(input).find((block) => readPlatformRefusalCodeFromText(block) !== undefined);
+  return refusalTextBlocks(input).find((block) => readPlatformRefusalCodeFromText(block) !== undefined);
+}
+
+/**
+ * The text blocks of a refusal, at EITHER hook's call shape.
+ *
+ * The two callers do not pass the same thing, and that is the hole the previous
+ * two attempts fell through. `sessions/assistant-images-hooks.ts` passes the
+ * message's own content array; `sessions/llm-capture-hooks.ts` passes
+ * `event.result`, which is the whole tool result and keeps its blocks under
+ * `.content`. `inputTextBlocks` reads only the first, so on the second call
+ * shape an unstamped refusal had no text to read -- and that is the call site
+ * that WRITES the failure store, and with it the success-after-failure hint and
+ * `buildFailuresWarning`. Reading one hook's shape and calling the job done is
+ * how the 0.3.210 shakedown still found the hint firing behind a correct
+ * refusal (re-read 3).
+ *
+ * Only the refusal read unwraps. The shell-text fault scan further down keeps
+ * `inputTextBlocks` exactly as it was, so a genuine fault is classified from
+ * the same evidence it always was.
+ */
+function refusalTextBlocks(input: { result?: unknown; content?: unknown }): string[] {
+  const direct = inputTextBlocks(input);
+  if (direct.length > 0) {
+    return direct;
+  }
+  const nested = asPlainObject(input?.result)?.content ?? asPlainObject(input?.content)?.content;
+  return Array.isArray(nested) ? textBlocks(nested) : [];
 }
 
 export function detectToolFailure(input: {
