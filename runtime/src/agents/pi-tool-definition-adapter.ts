@@ -1,6 +1,7 @@
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
-import { logDebug, logError } from "../logger.js";
+import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
+import { logDebug, logError, logWarn } from "../logger.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
@@ -39,6 +40,35 @@ function isLegacyToolExecuteArgs(args: ToolExecuteArgsAny): args is ToolExecuteA
     return true;
   }
   return isAbortSignal(fifth);
+}
+
+/**
+ * Did the gateway refuse the ARGUMENTS rather than fail at the work?
+ *
+ * `INVALID_REQUEST` is the runtime's answer to a caller who asked for something
+ * that is not askable -- `channel_pairing` with `channel: "telegram"` on a
+ * tenant configured for WhatsApp and Discord answers
+ * `Invalid channel: telegram (expected one of: whatsapp, discord)`. The sentence
+ * is correct and the tool behaved correctly; only the model's argument was
+ * wrong. Logged at error, as every tool failure was, an honest refusal reads as
+ * a fault in a log census -- it did on ai.host.example.com 0.3.206 (abnormality 5),
+ * twice.
+ *
+ * So the level follows the kind of failure, and the message does not move: the
+ * line is the same text at warn, which a census counts separately and a text
+ * search still finds. Every other failure -- a thrown bug, a timeout, an
+ * `UNAVAILABLE` -- stays at error. A tool that builds a malformed request is
+ * still a defect, and warn is where a post-deploy log read looks for it.
+ *
+ * `gatewayCode` is how a refusal's code reaches a caller
+ * (`gateway/client.ts`, `gateway/server-plugins.ts`), read structurally because
+ * the error class it rides on is not exported.
+ */
+function isGatewayInvalidRequestRefusal(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  return (err as { gatewayCode?: unknown }).gatewayCode === ErrorCodes.INVALID_REQUEST;
 }
 
 function describeToolExecutionError(err: unknown): {
@@ -168,7 +198,12 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
           if (described.stack && described.stack !== described.message) {
             logDebug(`tools: ${normalizedName} failed stack:\n${described.stack}`);
           }
-          logError(`[tools] ${normalizedName} failed: ${described.message}`);
+          const failureLine = `[tools] ${normalizedName} failed: ${described.message}`;
+          if (isGatewayInvalidRequestRefusal(err)) {
+            logWarn(failureLine);
+          } else {
+            logError(failureLine);
+          }
 
           return buildToolExecutionErrorResult({
             toolName: normalizedName,
