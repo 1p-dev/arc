@@ -13,8 +13,17 @@
  *
  * So the gateway stamps it from the identity it already holds, and a wire value
  * is accepted only as a restatement of that identity -- provenance a caller may
- * write for itself is not provenance. The in-process cron tool connects as a
- * backend client with no channel identity, and its calls are untouched.
+ * write for itself is not provenance.
+ *
+ * A connection with no identity of its own has nothing to restate, and the first
+ * cut of this guard let it through: `if (clientIdentity)` meant a backend client
+ * -- `easy gateway call` on the loopback -- had its wire `createdBy` stored
+ * unchecked, and that is the identity the elevation ladder later resolves
+ * `allowFrom` against (0.3.206 ai.host.example.com shakedown, abnormality 1). It is
+ * refused now, except from the one caller that genuinely vouches for an identity
+ * the gateway cannot see: the in-process cron tool, which stamps the channel
+ * identity of the turn it runs inside and reaches the gateway on a connection
+ * the handshake marked `internal.allowCronCreatedBy`.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
@@ -57,7 +66,11 @@ function chatUiClient() {
   } as never;
 }
 
-/** What the in-process cron tool sends: a backend client, no channel identity. */
+/**
+ * A backend client with no channel identity and nothing to vouch with: what
+ * `easy gateway call` on the loopback is, and what any holder of the shared
+ * token can present.
+ */
 function backendClient() {
   return {
     connect: {
@@ -68,6 +81,19 @@ function backendClient() {
         mode: GATEWAY_CLIENT_MODES.BACKEND,
       },
     },
+  } as never;
+}
+
+/**
+ * The in-process cron tool's own socket. Same wire shape as any backend client;
+ * the difference is server-issued and unreachable from connect params -- the
+ * handshake grants `internal.allowCronCreatedBy` only to a connection bound to
+ * the canonical gateway device identity.
+ */
+function runtimeBackendClient() {
+  return {
+    ...(backendClient() as object),
+    internal: { allowCronCreatedBy: true },
   } as never;
 }
 
@@ -165,15 +191,37 @@ describe("cron.add provenance", () => {
     expect(addMock).not.toHaveBeenCalled();
   });
 
-  it("leaves the in-process cron tool's own stamp alone", async () => {
-    // The tool stamps the turn's channel identity itself and reaches the gateway
-    // as a backend client. There is no connection identity to check it against,
-    // so the call is exactly what it was before this fix.
+  it("keeps the in-process cron tool's stamp: the turn identity no connection carries", async () => {
+    // The tool stamps the channel identity of the turn it is running inside --
+    // a Telegram sender the gateway cannot check against anything. It is kept
+    // because of who is asking, not because of what was asked.
     const toolStamp = { provider: "telegram", senderId: "123456789" };
-    const respond = await callAdd(addParams({ createdBy: toolStamp }), backendClient());
+    const respond = await callAdd(addParams({ createdBy: toolStamp }), runtimeBackendClient());
 
     expect(respond.mock.calls[0]?.[0]).toBe(true);
     expect(storedCreate().createdBy).toEqual(toolStamp);
+  });
+
+  it("refuses a wire createdBy from a backend client that cannot vouch for it", async () => {
+    // The shakedown's forgery: the loopback CLI minting a webchat identity for
+    // the owner ladder to resolve elevation against.
+    const respond = await callAdd(
+      addParams({ createdBy: { provider: "webchat", senderId: GATEWAY_CLIENT_IDS.WEBCHAT_UI } }),
+      backendClient(),
+    );
+
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    const message = String((respond.mock.calls[0]?.[2] as { message?: string })?.message ?? "");
+    expect(message).toContain("createdBy is stamped by the gateway from the connection's identity");
+    expect(message).toContain("this connection has none");
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it("creates the job with no owner when a backend client supplies none", async () => {
+    const respond = await callAdd(addParams(), backendClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate().createdBy).toBeUndefined();
   });
 
   it("stamps nothing for a connection with no client info at all", async () => {

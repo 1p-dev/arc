@@ -15,6 +15,7 @@ export type GatewayWsClient = {
   internal?: {
     allowEphemeralSessionDelete?: boolean;
     allowAcpSessionCreate?: boolean;
+    allowCronCreatedBy?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
   };
 };

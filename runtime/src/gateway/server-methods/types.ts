@@ -29,6 +29,14 @@ export type GatewayClient = {
     allowEphemeralSessionDelete?: boolean;
     /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */
     allowAcpSessionCreate?: boolean;
+    /**
+     * The runtime's own backend connection, bound to the canonical gateway
+     * device identity, may vouch for a `createdBy` it puts on the wire: the
+     * in-process cron tool stamps the channel identity of the turn it runs
+     * inside, which no connection carries. Every other connection either has an
+     * identity of its own to be stamped with, or none to vouch with.
+     */
+    allowCronCreatedBy?: boolean;
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;

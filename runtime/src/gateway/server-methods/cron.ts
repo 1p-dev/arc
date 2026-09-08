@@ -76,6 +76,30 @@ function resolveCronCreatedByFromClient(client: GatewayClient | null | undefined
 }
 
 /**
+ * May this connection speak for an identity that is not its own?
+ *
+ * Exactly one caller legitimately can: the in-process cron tool, which stamps
+ * the channel identity of the turn it is running inside -- a Telegram sender, a
+ * WhatsApp number -- and reaches the gateway over its own loopback socket as a
+ * backend client. No connection carries that identity, so the gateway cannot
+ * check the value; it checks the CALLER instead. `internal.allowCronCreatedBy`
+ * is server-issued and unreachable from connect params: the handshake sets it
+ * only for a connection bound to the canonical gateway device identity, with no
+ * browser origin, announcing itself as the runtime's own backend client
+ * (`server/ws-connection/message-handler.ts`).
+ *
+ * Every other identity-less connection -- the `cli` client behind
+ * `easy gateway call`, any backend client holding only the shared token -- gets
+ * its wire `createdBy` refused. Before this check the gate was
+ * `if (clientIdentity)`, so those callers had their wire value stored unchecked
+ * and the elevation ladder later resolved `allowFrom` against an identity the
+ * caller had minted for itself (0.3.206 ai.host.example.com shakedown, abnormality 1).
+ */
+function clientMayVouchForCronCreatedBy(client: GatewayClient | null | undefined): boolean {
+  return client?.internal?.allowCronCreatedBy === true;
+}
+
+/**
  * Is the identity on the wire the one this connection actually has? Provenance
  * a caller may write for itself is not provenance, and this field decides what a
  * scheduled run is allowed to do, so the wire value is accepted only when it
@@ -226,9 +250,12 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const jobCreate = normalized as unknown as CronJobCreate;
-    // Provenance is the gateway's to write when it knows who is asking. A
-    // dashboard connection has an identity; a wire value is then accepted only
-    // as a restatement of it, and refused by name otherwise.
+    // Provenance is the gateway's to write. A dashboard connection has an
+    // identity; a wire value is then accepted only as a restatement of it, and
+    // refused by name otherwise. A connection with no identity has nothing to
+    // restate, so its wire value is refused outright -- unless it is the
+    // runtime's own backend connection, which is vouching for a turn identity
+    // the gateway cannot see.
     const clientIdentity = resolveCronCreatedByFromClient(client);
     if (clientIdentity) {
       const supplied = jobCreate.createdBy;
@@ -246,6 +273,17 @@ export const cronHandlers: GatewayRequestHandlers = {
         return;
       }
       jobCreate.createdBy = clientIdentity;
+    } else if (jobCreate.createdBy && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid cron.add params: createdBy is stamped by the gateway from the connection's identity; ` +
+            `this connection has none. Omit createdBy and the job is created without an owner.`,
+        ),
+      );
+      return;
     }
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {

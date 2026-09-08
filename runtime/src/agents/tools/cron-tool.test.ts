@@ -289,6 +289,30 @@ describe("cron tool", () => {
     expect(sessionKey).toBe(callerSessionKey);
   });
 
+  it("stamps the turn's channel identity as createdBy, which the gateway then keeps", async () => {
+    // The owner ladder's first rung. Nothing on the connection carries this
+    // identity, so the gateway accepts it on the tool's word alone
+    // (`gateway/server-methods/cron.created-by.test.ts`); the tool must actually
+    // put it on the wire for that to be worth anything.
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({
+      agentSessionKey: "agent:main:telegram:dm:123456789",
+      turnProvider: "Telegram",
+      turnSenderId: "123456789",
+      turnAccountId: "acct-1",
+    });
+    await tool.execute("call-created-by", { action: "add", job: buildReminderAgentTurnJob() });
+
+    const call = readGatewayCall(0);
+    expect(call.method).toBe("cron.add");
+    expect((call.params as { createdBy?: unknown } | undefined)?.createdBy).toEqual({
+      provider: "telegram",
+      senderId: "123456789",
+      accountId: "acct-1",
+    });
+  });
+
   it("preserves explicit job.sessionKey on add", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 
