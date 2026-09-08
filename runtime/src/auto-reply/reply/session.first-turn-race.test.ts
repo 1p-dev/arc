@@ -82,7 +82,7 @@ describe("three sends into a brand-new chat in the same tick", () => {
 
     // The probe's reading, inverted: no message is refused.
     const rejected = settled.filter((entry) => entry.status === "rejected");
-    expect(rejected.map((entry) => String((entry as PromiseRejectedResult).reason))).toEqual([]);
+    expect(rejected.map((entry) => String(entry.reason))).toEqual([]);
     expect(settled).toHaveLength(3);
 
     const results = settled.map(
