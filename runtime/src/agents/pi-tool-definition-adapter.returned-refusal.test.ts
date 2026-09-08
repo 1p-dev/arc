@@ -15,8 +15,9 @@
  * These pin the return path getting the same mark, from the same vocabulary.
  */
 import { describe, expect, it } from "vitest";
-import { detectToolFailure } from "./memory/turn-failures.js";
+import { clearFailures, consumeSuccessHint, detectToolFailure, recordToolFailure } from "./memory/turn-failures.js";
 import { toToolDefinitions } from "./pi-tool-definition-adapter.js";
+import { errorResult } from "./tools/oc-vault-tool.results.js";
 
 type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
 
@@ -46,12 +47,20 @@ const OWNER_ONLY = {
     "registered its tools. Do NOT retry.",
 };
 
-/** What the Vault answers for an item whose kind may be used but never read back. */
-const KIND_USE_ONLY = {
-  status: "error",
-  error: "kind_use_only",
-  message: "This item's kind may be used in a binding but never read back.",
-};
+/**
+ * What the Vault ACTUALLY answers for an item whose kind may be used but never
+ * read back -- built by the tool's own result builder, not restated, so this
+ * fixture cannot drift from the shipped shape again.
+ *
+ * It is `{"ok":false,"error":"access_denied","reason":"kind_use_only"}` with
+ * `isError: true`, no `status` key and no `details` at all. The batch-8 fixture
+ * said `{status:"error", error:"kind_use_only", message}`, a shape
+ * `oc-vault-tool.results.ts` does not produce, so it passed against a reader
+ * that could not classify the live envelope and the save_memory nudge went on
+ * rendering on the Vault's refusal (`.local/next-stage/mai-probe-int8.md`,
+ * FAIL 3).
+ */
+const VAULT_KIND_USE_ONLY = errorResult("access_denied", { reason: "kind_use_only" });
 
 describe("a returned coded refusal is marked on the envelope", () => {
   it("marks tools_load's owner-only verdict, and the nudge then stays quiet", async () => {
@@ -68,13 +77,50 @@ describe("a returned coded refusal is marked on the envelope", () => {
     // `oc-vault-tool.results.ts` builds `{content:[{type:"text", text: JSON}]}`
     // by hand, so the only copy of the code that reaches a reader is the
     // serialised JSON in the text block. The detector reads that too.
-    const handBuilt = { content: [{ type: "text", text: JSON.stringify(KIND_USE_ONLY, null, 2) }] };
-    const result = await runTool(toolReturning("oc_vault", handBuilt));
+    const result = await runTool(toolReturning("oc_vault", VAULT_KIND_USE_ONLY));
 
-    expect(detectToolFailure({ toolName: "oc_vault", result: result.content, details: result.details })).toEqual({
+    // The shape the probe read off the wire, asserted rather than assumed.
+    expect(JSON.parse(String((result.content as Array<{ text?: unknown }>)[0]?.text))).toEqual({
+      ok: false,
+      error: "access_denied",
+      reason: "kind_use_only",
+    });
+    // The hook's own call shape: `isError` is true, because the boundary derives
+    // it from `isToolResultError` and `ok:false` says error.
+    expect(
+      detectToolFailure({ toolName: "oc_vault", isError: true, result: result.content, details: result.details }),
+    ).toEqual({
       summary: expect.any(String),
       exploratory: true,
     });
+  });
+
+  it("keeps the success-after-failure hint from firing behind the Vault's refusal", async () => {
+    // FAIL 4: the next successful call in the probe's chat carried "This tool
+    // call succeeded AFTER a previous failure in this session", because the
+    // refusal had been recorded as a failure. An exploratory verdict is never
+    // recorded, so nothing arms the hint.
+    const sessionKey = "agent:test:vault-kind-use-only";
+    clearFailures(sessionKey);
+    const refused = await runTool(toolReturning("oc_vault", VAULT_KIND_USE_ONLY));
+
+    // Exactly what `llm-capture-hooks.ts` does with the verdict.
+    const failure = detectToolFailure({
+      toolName: "oc_vault",
+      isError: true,
+      result: refused.content,
+      details: refused.details,
+    });
+    if (failure && !failure.exploratory) {
+      recordToolFailure(sessionKey, "oc_vault", failure.summary);
+    }
+
+    const succeeded = await runTool(toolReturning("oc_vault", { ok: true, item: "ref" }));
+    expect(
+      detectToolFailure({ toolName: "oc_vault", result: succeeded.content, details: succeeded.details }),
+    ).toBeNull();
+    expect(consumeSuccessHint(sessionKey)).toBe(false);
+    clearFailures(sessionKey);
   });
 
   it("reads the refusal past an annotation block the loader appends after it", async () => {

@@ -106,18 +106,30 @@ export function isPlatformRefusalCode(code: unknown): boolean {
  * answering correctly, and the agent told to distil the answer into a durable
  * memory note each time.
  *
- * So the return path gets the same reading, from the same vocabulary. The code
- * sits in `error` (the shape `tools_load` and the Vault tools use), in `code`,
- * or nested under `error.code`; anything that is not a status-error envelope,
- * and any code outside `PLATFORM_REFUSAL_CODES`, is not a refusal and this
- * returns nothing rather than guessing.
+ * So the return path gets the same reading, from the same vocabulary.
+ *
+ * TWO envelope shapes say "this failed", because two families of tools write
+ * them: `{status:"error", ...}` (the shape `tools_load` and the tool boundary
+ * produce) and `{ok:false, ...}` (the shape `oc-vault-tool.results.ts` produces
+ * by hand). Only the first was read until int-8, so the Vault's live refusal --
+ * `{"ok":false,"error":"access_denied","reason":"kind_use_only"}`, no `status`
+ * key at all -- classified as a fault and raised the save_memory nudge
+ * (`.local/next-stage/mai-probe-int8.md`, FAIL 3).
+ *
+ * Within either shape the code sits in `error`, in `code`, or nested under
+ * `error.code`, and the Vault puts the specific verdict in `reason` beside the
+ * generic code in `error`, so `reason` is read as a fallback. Anything that is
+ * neither shape, and any code outside `PLATFORM_REFUSAL_CODES`, is not a
+ * refusal and this returns nothing rather than guessing.
  */
 export function readPlatformRefusalCode(payload: unknown): string | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return undefined;
   }
   const record = payload as Record<string, unknown>;
-  if (typeof record.status !== "string" || record.status.trim().toLowerCase() !== "error") {
+  const statusSaysError = typeof record.status === "string" && record.status.trim().toLowerCase() === "error";
+  const okSaysError = record.ok === false;
+  if (!statusSaysError && !okSaysError) {
     return undefined;
   }
   const nested = record.error;
@@ -129,7 +141,10 @@ export function readPlatformRefusalCode(payload: unknown): string | undefined {
         : typeof nested === "string"
           ? nested
           : undefined;
-  return code !== undefined && isPlatformRefusalCode(code) ? code : undefined;
+  if (code !== undefined && isPlatformRefusalCode(code)) {
+    return code;
+  }
+  return isPlatformRefusalCode(record.reason) ? (record.reason as string) : undefined;
 }
 
 /**
