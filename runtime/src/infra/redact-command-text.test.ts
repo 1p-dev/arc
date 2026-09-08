@@ -12,6 +12,7 @@ import {
 // that is not a real credential but matches the live `ek_` line-key shape.
 const LINE_KEY = "ek_live_9f31c4a7b2e84d5f8c1a6b3d";
 const WEBHOOK_SECRET = "wh_s3cr3t_value_that_must_never_appear_at_all";
+const SK_TOKEN = "sk-abcdefgh1234ijkl";
 const INCIDENT_COMMAND = `printf '%s' '${WEBHOOK_SECRET}' | /usr/local/bin/easy-vault import --name line-webhook`;
 
 describe("redactCommandText", () => {
@@ -19,8 +20,18 @@ describe("redactCommandText", () => {
     const { text } = redactCommandText(INCIDENT_COMMAND);
     expect(text).not.toContain(WEBHOOK_SECRET);
     expect(text).toBe(
-      `printf '<redacted 2 chars>' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/easy-vault import --name line-webhook`,
+      `printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/easy-vault import --name line-webhook`,
     );
+  });
+
+  it("keeps a literal the operator has to read, which is the whole ruling", () => {
+    // The card the mai probe read (int-2, abnormality 3) said
+    // `stat -c '<redacted 5 chars>'` and asked the operator to approve a
+    // command they could not read. `%U %G` is not a secret and never was.
+    expect(redactCommandText("stat -c '%U %G' /etc/passwd").text).toBe("stat -c '%U %G' /etc/passwd");
+    expect(redactCommandText("jq '.items[] | .name' data.json").text).toBe("jq '.items[] | .name' data.json");
+    expect(redactCommandText("mkdir -p 'my dir'").text).toBe("mkdir -p 'my dir'");
+    expect(redactCommandText("git commit -m 'fix the card'").text).toBe("git commit -m 'fix the card'");
   });
 
   it("masks a token shape that is not quoted", () => {
@@ -30,10 +41,76 @@ describe("redactCommandText", () => {
     expect(text).toContain("…");
   });
 
-  it("redacts double-quoted literals too", () => {
+  it("redacts a quoted literal that matches a known token shape", () => {
+    // No key-like name in front of it: the shape alone is the reason.
+    const { text } = redactCommandText(`deploy --to prod '${SK_TOKEN}'`);
+    expect(text).not.toContain(SK_TOKEN);
+    expect(text).toBe(`deploy --to prod '<redacted ${SK_TOKEN.length} chars>'`);
+  });
+
+  it("redacts a quoted literal that is a long unbroken run of token characters", () => {
+    // The shapeless case: no prefix anyone recognises, but 24+ characters with
+    // no space, slash or dot is what a credential looks like and what a
+    // readable literal is not.
+    const opaque = "Zx8QwErTyUiOpAsDfGhJkLmN12345";
+    expect(redactCommandText(`login --as bob '${opaque}'`).text).toBe(
+      `login --as bob '<redacted ${opaque.length} chars>'`,
+    );
+    // One dot is enough to make it a filename again.
+    expect(redactCommandText("tar -xf 'my_backup_2026_09_08_full.tar'").text).toBe(
+      "tar -xf 'my_backup_2026_09_08_full.tar'",
+    );
+  });
+
+  it("redacts what stands where a credential stands", () => {
+    expect(redactCommandText("login --password 'hunter2'").text).toBe("login --password '<redacted 7 chars>'");
+    expect(redactCommandText("env PASSWORD='hunter2' ./login.sh").text).toBe(
+      "env PASSWORD='<redacted 7 chars>' ./login.sh",
+    );
+    expect(redactCommandText("api --api-key='k1' call").text).toBe("api --api-key='<redacted 2 chars>' call");
+    // mysql takes its password ATTACHED to `-p`; `mkdir -p 'my dir'` above is
+    // the same flag meaning something else, and stays readable.
+    expect(redactCommandText("mysql -p'hunter2' -e 'select 1'").text).toBe(
+      "mysql -p'<redacted 7 chars>' -e 'select 1'",
+    );
+  });
+
+  it("masks a credential assignment whose value is not quoted at all", () => {
+    // The dictionary owns this one: the plain runs between literals go through
+    // it, so `PASSWORD=hunter2` never depended on the quoting.
+    const { text } = redactCommandText("PASSWORD=hunter2 ./login.sh");
+    expect(text).not.toContain("hunter2");
+    expect(text).toBe("PASSWORD=*** ./login.sh");
+  });
+
+  it("keeps a URL readable and takes only the token out of it", () => {
+    const { text } = redactCommandText(`curl 'https://api.test/hook?limit=10&token=${LINE_KEY}'`);
+    expect(text).not.toContain(LINE_KEY);
+    expect(text).toContain("https://api.test/hook?limit=10");
+    expect(text).toContain("ek_liv");
+    expect(text).toContain("…");
+  });
+
+  it("renders a quoted literal that is itself a command line, one level down", () => {
+    // `sh -lc "<the whole command>"` is how every node-host approval arrives.
+    // The wrapper is the decision surface; the secret inside it is not.
+    const { text } = redactCommandText(`sh -lc "${INCIDENT_COMMAND}"`);
+    expect(text).not.toContain(WEBHOOK_SECRET);
+    expect(text).toBe(
+      `sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | /usr/local/bin/easy-vault import --name line-webhook"`,
+    );
+  });
+
+  it("takes the value out of a JSON body and leaves the body readable", () => {
+    const { text } = redactCommandText(`curl -d '{"password":"hunter2","name":"bob"}' https://api.test`);
+    expect(text).not.toContain("hunter2");
+    expect(text).toBe(`curl -d '{"password":"<redacted 7 chars>","name":"bob"}' https://api.test`);
+  });
+
+  it("masks a token inside a literal it keeps", () => {
     const { text } = redactCommandText(`curl -H "Authorization: Bearer ${LINE_KEY}" https://api.test`);
     expect(text).not.toContain(LINE_KEY);
-    expect(text).toBe('curl -H "<redacted 54 chars>" https://api.test');
+    expect(text).toBe('curl -H "Authorization: Bearer ek_liv…6b3d" https://api.test');
   });
 
   it("keeps an empty literal, which can hide nothing", () => {
@@ -42,21 +119,30 @@ describe("redactCommandText", () => {
 
   it("keeps a quoted program visible as the first token", () => {
     const { text } = redactCommandText(`'/opt/my tools/deploy' 'staging'`);
-    expect(text).toBe(`'/opt/my tools/deploy' '<redacted 7 chars>'`);
+    expect(text).toBe(`'/opt/my tools/deploy' 'staging'`);
   });
 
-  it("does not let an unterminated quote escape redaction", () => {
+  it("does not let an unterminated quote hide a token", () => {
     const { text } = redactCommandText(`echo 'oops ${LINE_KEY}`);
     expect(text).not.toContain(LINE_KEY);
-    expect(text).toBe(`echo '<redacted ${`oops ${LINE_KEY}`.length} chars>`);
+    expect(text).toBe("echo 'oops ek_liv…6b3d");
+  });
+
+  it("does not let an unterminated quote hide a secret-shaped value", () => {
+    const { text } = redactCommandText(`echo '${WEBHOOK_SECRET}`);
+    expect(text).not.toContain(WEBHOOK_SECRET);
+    expect(text).toBe(`echo '<redacted ${WEBHOOK_SECRET.length} chars>`);
+  });
+
+  it("keeps an apostrophe in a double-quoted literal readable", () => {
+    // The unterminated single quote is content here, and the literal is put
+    // back without a closing quote, so the text is exactly what was typed.
+    expect(redactCommandText(`echo "it's fine"`).text).toBe(`echo "it's fine"`);
   });
 
   it("treats an escaped quote inside a double-quoted literal as content", () => {
-    // The count is of the literal's SOURCE characters (`a\\"b`), so the escape
-    // is counted as written rather than as the shell would resolve it. The
-    // number is a size hint, and counting the source keeps it deterministic.
     const { text } = redactCommandText('run "a\\"b" tail');
-    expect(text).toBe('run "<redacted 4 chars>" tail');
+    expect(text).toBe('run "a\\"b" tail');
   });
 
   it("does not treat a backslash-escaped quote outside quotes as a literal opener", () => {
@@ -64,10 +150,9 @@ describe("redactCommandText", () => {
     expect(text).toBe("echo \\'plain tail");
   });
 
-  it("redacts every literal, so a short secret has no exemption", () => {
-    const { text } = redactCommandText("login --pass 'hunter2'");
-    expect(text).not.toContain("hunter2");
-    expect(text).toBe("login --pass '<redacted 7 chars>'");
+  it("keeps a Vault reference legible wherever it is quoted", () => {
+    const ref = "vault:{01234567-89ab-cdef-0123-456789abcdef}";
+    expect(redactCommandText(`easy-vault use '${ref}'`).text).toBe(`easy-vault use '${ref}'`);
   });
 });
 

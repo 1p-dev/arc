@@ -682,7 +682,7 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    expect(request["command"]).toBe('./env sh -c "<redacted 12 chars>" [#8301d96a]');
+    expect(request["command"]).toBe('./env sh -c "jq --version" [#8301d96a]');
     expect(request["commandPreview"]).toBeUndefined();
     // Derived from the fallback command, then rendered on the way out (#687).
     expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe("jq --version [#4b0be484]");

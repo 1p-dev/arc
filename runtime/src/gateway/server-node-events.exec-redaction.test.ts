@@ -17,6 +17,10 @@
  *
  *   [system] Command approval requested: sh -lc "<redacted 84 chars>" [#e1ad009d]
  *
+ * (that second line is the rendering of the day; since the 2026-09-08 ruling on
+ * approval cards the wrapper reads and only the secret-looking literal and the
+ * `ek_` token are taken out, which is what the pins below assert)
+ *
  * It fires on every node-host approval flow, because the tool's first
  * `system.run` attempt is always denied before the approval is requested.
  *
@@ -88,6 +92,8 @@ const SHELL_PAYLOAD = `printf '%s' '${WEBHOOK_SECRET}' | true --key ${LINE_KEY}`
 const PLAN_ARGV = ["sh", "-lc", SHELL_PAYLOAD];
 const PLAN_COMMAND_TEXT = formatExecCommand(PLAN_ARGV);
 const PLAN_HASH = hashCommandText(PLAN_COMMAND_TEXT);
+/** The whole rendering, pinned once: the wrapper reads, the two secrets do not. */
+const RENDERED_PLAN = `sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' | true --key ek_liv…0000"`;
 const SESSION_KEY = "agent:main:dashboard:9c4032cc";
 const NODE_ID = "node-1";
 
@@ -156,11 +162,13 @@ describe("node exec events never write the raw command (#682)", () => {
 
     expectNoSecret(text, "exec.denied entry text");
     expectNoSecret(JSON.stringify(call), "exec.denied delivered payload");
-    // The redacted form, not merely the absence of the value: the quoted
-    // literal becomes a placeholder of its own length and the hash names the
-    // command.
+    // The redacted form, not merely the absence of the value: the quoted secret
+    // becomes a placeholder of its own length, the bare token keeps its shape,
+    // and the hash names the command. Since the 2026-09-08 ruling the `sh -lc`
+    // wrapper itself reads, because the wrapper is what the operator is being
+    // told about and it is not a value.
     expect(text).toBe(
-      `Exec denied (node=${NODE_ID} id=run-denied, approval-required): sh -lc "<redacted 84 chars>" [#${PLAN_HASH}]`,
+      `Exec denied (node=${NODE_ID} id=run-denied, approval-required): ${RENDERED_PLAN} [#${PLAN_HASH}]`,
     );
     // The decision surface survives: an operator still sees the wrapper and the
     // run id.
@@ -177,7 +185,7 @@ describe("node exec events never write the raw command (#682)", () => {
 
     expectNoSecret(text, "exec.started entry text");
     expectNoSecret(JSON.stringify(call), "exec.started delivered payload");
-    expect(text).toBe(`Exec started (node=${NODE_ID} id=run-started): sh -lc "<redacted 84 chars>" [#${PLAN_HASH}]`);
+    expect(text).toBe(`Exec started (node=${NODE_ID} id=run-started): ${RENDERED_PLAN} [#${PLAN_HASH}]`);
   });
 
   it("keeps the command out of exec.finished, whose payload carries it too", async () => {

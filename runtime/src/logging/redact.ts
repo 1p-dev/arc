@@ -43,6 +43,10 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
+  // Resend, whose keys the exec approval cards asked for by name.
+  String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`,
+  // A JWT: `eyJ` is the base64url of `{"`, so the header gives the shape away.
+  String.raw`\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`,
   // Telegram Bot API URLs embed the token as `/bot<token>/...` (no word-boundary before digits).
   String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
   String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
@@ -101,8 +105,12 @@ function maskToken(token: string): string {
  * characters, under the minimum length -- to `password=***`. One dictionary,
  * applied twice, two answers. A token that is already a mask is left alone, so
  * the second pass is a no-op and the two surfaces agree by construction.
+ *
+ * Exported because `infra/redact-command-text.ts` asks the same question of a
+ * whole command literal: if masking the literal leaves nothing but a mask, the
+ * literal WAS the credential and the approval card shows a placeholder for it.
  */
-function isMaskedToken(token: string): boolean {
+export function isMaskedToken(token: string): boolean {
   return token === FULL_MASK || MASKED_TOKEN.test(token);
 }
 

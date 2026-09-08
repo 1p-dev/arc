@@ -100,6 +100,18 @@ const REDACTED: Row[] = [
     secret: "fold_shakedown0006key1",
     expected: "fold_s…key1",
   },
+  {
+    name: "re_ Resend key (named by the 2026-09-08 approval-card ruling)",
+    input: "send --key re_shakedown0006resendkey",
+    secret: "re_shakedown0006resendkey",
+    expected: "send --key re_sha…dkey",
+  },
+  {
+    name: "JWT, whose eyJ header is the base64url of a JSON brace",
+    input: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzaGFrZWRvd24wMDA2In0.c2hha2Vkb3duMDAwNnNpZ25hdHVyZQ",
+    secret: "c2hha2Vkb3duMDAwNnNpZ25hdHVyZQ",
+    expected: "eyJhbG…VyZQ",
+  },
 ];
 
 /** Ordinary text that must survive byte-identical: the dictionary is not a net. */
@@ -108,6 +120,8 @@ const UNTOUCHED = [
   "the vault reference vault:{551135d4-2242-404e-a29a-f1f1659c6446} is not a credential",
   "see -----BEGIN here for the start of the section",
   "sk-",
+  // Two dots and a base64url look, but no eyJ header: not a JWT.
+  "run.the.thing",
 ];
 
 describe("the redaction dictionary", () => {

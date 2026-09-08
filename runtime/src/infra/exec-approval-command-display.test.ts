@@ -46,7 +46,9 @@ describe("resolveExecApprovalCommandDisplay", () => {
         },
       }),
     ).toEqual({
-      commandText: 'python3 -c "<redacted 8 chars>" [#5803c49d]',
+      // `print(1)` is not a secret-looking literal (2026-09-08 ruling), so the
+      // fallback renders it as itself and still names the command by hash.
+      commandText: 'python3 -c "print(1)" [#5803c49d]',
       commandPreview: "print\\u{200B}(1)",
     });
   });

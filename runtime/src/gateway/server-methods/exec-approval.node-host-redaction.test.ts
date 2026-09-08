@@ -17,6 +17,12 @@
  * halves of the rendering. The strongest assertion here is not on one field: it
  * is that neither secret appears ANYWHERE in the serialised payload.
  *
+ * Since the 2026-09-08 ruling ("redact only secret-looking literals") the
+ * wrapper is rendered one level down instead of being replaced whole: an
+ * `sh -lc "<the command>"` literal is the command the operator is being asked
+ * to approve, not a value, so it reads -- and the secret inside it is still
+ * caught, which is what these pins hold.
+ *
  * These fail at the parent of the fix, which is the point.
  */
 
@@ -153,10 +159,15 @@ describe("a node-host approval publishes no raw command (#687)", () => {
     };
 
     // The prepare step's formatting puts the whole payload inside one double
-    // quoted literal, so that literal is the placeholder, and the hash names
-    // the command.
-    expect(request.command).toContain(`<redacted ${SHELL_PAYLOAD.length} chars>`);
-    expect(request.command).toContain(`[#${PLAN_HASH}]`);
+    // quoted literal. Since the 2026-09-08 ruling that literal is not itself a
+    // secret -- it is the command the operator is being asked about -- so it is
+    // rendered one level down: the wrapper and the pipeline read, the quoted
+    // secret is a placeholder, the bare token keeps its shape, and the hash
+    // still names the whole command.
+    expect(request.command).toBe(
+      `/bin/sh -lc "printf '%s' '<redacted ${WEBHOOK_SECRET.length} chars>' ` +
+        `| /usr/local/bin/easy-vault import --key ek_liv…6b3d" [#${PLAN_HASH}]`,
+    );
     expectNoSecret(request.command, "broadcast request.command");
 
     // The field the issue names, through the same renderer, so it agrees with
