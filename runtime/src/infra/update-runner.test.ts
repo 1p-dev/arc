@@ -683,5 +683,4 @@ describe("runGatewayUpdate", () => {
     expect(calls.some((call) => call.includes("doctor"))).toBe(false);
     expect(result.steps.some((step) => step.name.includes("doctor entry"))).toBe(false);
   });
-
 });

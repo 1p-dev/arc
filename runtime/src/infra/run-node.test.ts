@@ -39,14 +39,16 @@ function expectedBuildSpawn() {
 }
 
 describe("run-node script", () => {
-  it.runIf(process.platform !== "win32")("preserves copied dist assets by building with tsdown --no-clean", async () => {
+  it.runIf(process.platform !== "win32")("preserves copied assets by building with tsdown --no-clean", async () => {
     await withTempDir(async (tmp) => {
       const argsPath = path.join(tmp, ".build-args.txt");
-      const copiedAssetPath = path.join(tmp, "dist", "channel-catalog.json");
+      // Stands for anything the build's copy steps put in dist/ that tsdown itself
+      // does not emit; --no-clean is what keeps it there across a rebuild.
+      const copiedAssetPath = path.join(tmp, "dist", "assets", "copied-sentinel.txt");
 
       await writeRuntimePostBuildScaffold(tmp);
       await fs.mkdir(path.dirname(copiedAssetPath), { recursive: true });
-      await fs.writeFile(copiedAssetPath, '{"sentinel":true}\n', "utf-8");
+      await fs.writeFile(copiedAssetPath, "sentinel\n", "utf-8");
 
       const nodeCalls: string[][] = [];
       const spawn = (cmd: string, args: string[]) => {

@@ -501,9 +501,7 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
       return null;
     };
 
-    const statusCheck = await runStep(
-      step("clean check", ["git", "-C", gitRoot, "status", "--porcelain"], gitRoot),
-    );
+    const statusCheck = await runStep(step("clean check", ["git", "-C", gitRoot, "status", "--porcelain"], gitRoot));
     steps.push(statusCheck);
     const hasUncommittedChanges = statusCheck.stdoutTail && statusCheck.stdoutTail.trim().length > 0;
     if (hasUncommittedChanges) {
