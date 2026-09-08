@@ -57,7 +57,7 @@ async function callTool(
   const result = (await tool.execute("call-1", { workspaceId: WORKSPACE_ID, ...params })) as {
     content: Array<{ text: string }>;
   };
-  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
 beforeEach(() => {
