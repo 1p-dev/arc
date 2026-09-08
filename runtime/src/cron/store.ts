@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { expandHomePrefix } from "../infra/home-dir.js";
+import { createServiceLogger } from "../logging.js";
 import { CONFIG_DIR } from "../utils.js";
 import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 import type { CronStoreFile } from "./types.js";
@@ -62,7 +63,102 @@ export function resolveCronStorePath(storePath?: string) {
   return DEFAULT_CRON_STORE_PATH;
 }
 
+/**
+ * Atomic-write temporaries left behind by a writer that never finished.
+ *
+ * `saveCronStore` writes `<store>.<pid>.<hex>.tmp` and renames it over the
+ * store, so a process killed between the two leaves the temp file behind for
+ * ever -- nothing has ever removed one. mai's cron directory held 82 of them,
+ * all 0 bytes, all from one dead pid on a single morning in June, sitting
+ * beside the scheduler's only durable state (0.3.206 integration-4,
+ * abnormality 7).
+ *
+ * The sweep runs once per store path per process, on load, and only removes a
+ * file it can prove nobody is writing: the pid in the name is gone, or the file
+ * has not been touched for a day (a pid number is reused eventually). The store
+ * itself and its `.bak` cannot match the pattern, which requires both a pid
+ * segment and the `.tmp` suffix.
+ */
+const CRON_TEMP_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const sweptCronTempDirs = new Set<string>();
+const cronStoreLog = createServiceLogger({ subsystem: "cron-store" });
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM means the pid exists and belongs to somebody else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+export async function sweepOrphanedCronStoreTempFiles(storePath: string, opts?: { nowMs?: number }): Promise<number> {
+  const dir = path.dirname(storePath);
+  const pattern = new RegExp(`^${escapeRegExpLiteral(path.basename(storePath))}\\.(\\d+)\\.[0-9a-fA-F-]+\\.tmp$`);
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir(dir);
+  } catch {
+    return 0;
+  }
+  const nowMs = opts?.nowMs ?? Date.now();
+  let removed = 0;
+  for (const entry of entries) {
+    const match = pattern.exec(entry);
+    if (!match) {
+      continue;
+    }
+    const fullPath = path.join(dir, entry);
+    if (isProcessAlive(Number(match[1]))) {
+      let mtimeMs: number;
+      try {
+        mtimeMs = (await fs.promises.stat(fullPath)).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (nowMs - mtimeMs <= CRON_TEMP_FILE_MAX_AGE_MS) {
+        continue;
+      }
+    }
+    try {
+      await fs.promises.rm(fullPath, { force: true });
+      removed += 1;
+    } catch {
+      // Another sweeper, or a permission we do not have: leave it.
+    }
+  }
+  return removed;
+}
+
+async function sweepOrphanedCronStoreTempFilesOnce(storePath: string): Promise<void> {
+  if (sweptCronTempDirs.has(storePath)) {
+    return;
+  }
+  sweptCronTempDirs.add(storePath);
+  try {
+    const removed = await sweepOrphanedCronStoreTempFiles(storePath);
+    if (removed > 0) {
+      cronStoreLog.info({ storePath, removed }, `cron: removed ${removed} orphaned store temp file(s)`);
+    }
+  } catch {
+    // Housekeeping never blocks a load.
+  }
+}
+
+export const __testingCronStoreSweep = {
+  reset: () => sweptCronTempDirs.clear(),
+};
+
 export async function loadCronStore(storePath: string): Promise<CronStoreFile> {
+  await sweepOrphanedCronStoreTempFilesOnce(storePath);
   try {
     const raw = await fs.promises.readFile(storePath, "utf-8");
     let parsed: unknown;
@@ -125,18 +221,25 @@ export async function saveCronStore(storePath: string, store: CronStoreFile, opt
   }
   const skipBackup = opts?.skipBackup === true || shouldSkipCronBackupForRuntimeOnlyChanges(previous, store);
   const tmp = `${storePath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
-  await fs.promises.writeFile(tmp, json, { encoding: "utf-8", mode: 0o600 });
-  await setSecureFileMode(tmp);
-  if (previous !== null && !skipBackup) {
-    try {
-      const backupPath = `${storePath}.bak`;
-      await fs.promises.copyFile(storePath, backupPath);
-      await setSecureFileMode(backupPath);
-    } catch {
-      // best-effort
+  try {
+    await fs.promises.writeFile(tmp, json, { encoding: "utf-8", mode: 0o600 });
+    await setSecureFileMode(tmp);
+    if (previous !== null && !skipBackup) {
+      try {
+        const backupPath = `${storePath}.bak`;
+        await fs.promises.copyFile(storePath, backupPath);
+        await setSecureFileMode(backupPath);
+      } catch {
+        // best-effort
+      }
     }
+    await renameWithRetry(tmp, storePath);
+  } catch (err) {
+    // A failed write took its temp file with it, rather than adding to the
+    // pile the sweep above exists to clear.
+    await fs.promises.rm(tmp, { force: true }).catch(() => undefined);
+    throw err;
   }
-  await renameWithRetry(tmp, storePath);
   await setSecureFileMode(storePath);
   serializedStoreCache.set(storePath, json);
 }
