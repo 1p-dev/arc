@@ -12,6 +12,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { hasControlCommand } from "../command-detection.js";
 import { resolveEnvelopeFormatOptions } from "../envelope.js";
@@ -29,6 +30,7 @@ import {
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { applySessionHints } from "./body.js";
+import { buildUnauthorizedCommandRefusal } from "./commands-refusal.js";
 import type { buildCommandContext } from "./commands.js";
 import type { InlineDirectives } from "./directive-handling.js";
 import { buildGroupChatContext, buildGroupIntro } from "./groups.js";
@@ -294,7 +296,16 @@ export async function runPreparedReply(
     (hasControlCommand(rawBodyTrimmed, cfg) || isResetOrNewCommand)
   ) {
     typing.cleanup();
-    return undefined;
+    // A shared room stays silent -- see commands-refusal.ts for why the
+    // platform's own internal channel does not. The caller there was told its
+    // turn started, so an unanswered refusal is indistinguishable from a hang
+    // (int-7 abnormality 4: a non-owner's `/model` over chat.send answered
+    // `{"status":"started"}` and then nothing at all).
+    if (!isInternalMessageChannel(ctx.Provider)) {
+      logVerbose(`Ignoring unauthorized command from sender: ${command.senderId || "<unknown>"}`);
+      return undefined;
+    }
+    return { text: buildUnauthorizedCommandRefusal(command.commandBodyNormalized || rawBodyTrimmed) };
   }
   const isBareNewOrReset = rawBodyTrimmed === "/new" || rawBodyTrimmed === "/reset";
   const isBareSessionReset =
