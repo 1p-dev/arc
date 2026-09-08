@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { EasyConfig } from "../config/config.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
-import { isPackageProvenControlUiRootSync, resolveControlUiRootSync } from "../infra/control-ui-assets.js";
 import { isWithinDir } from "../infra/path-safety.js";
 import { openVerifiedFileSync } from "../infra/safe-open-sync.js";
 import { AVATAR_MAX_BYTES } from "../shared/avatar-policy.js";
@@ -26,7 +25,7 @@ import {
 
 const ROOT_PREFIX = "/";
 const CONTROL_UI_ASSETS_MISSING_MESSAGE =
-  "Control UI assets not found. Build them with `pnpm ui:build` (auto-installs UI deps), or run `pnpm ui:dev` during development.";
+  "No dashboard root configured. Set gateway.controlUi.root to the dashboard bundle.";
 
 export type ControlUiRequestOptions = {
   basePath?: string;
@@ -36,7 +35,6 @@ export type ControlUiRequestOptions = {
 };
 
 export type ControlUiRootState =
-  | { kind: "bundled"; path: string }
   | { kind: "resolved"; path: string }
   | { kind: "invalid"; path: string }
   | { kind: "missing" };
@@ -142,7 +140,7 @@ function respondControlUiAssetsUnavailable(res: ServerResponse, options?: { conf
     respondPlainText(
       res,
       503,
-      `Control UI assets not found at ${options.configuredRootPath}. Build them with \`pnpm ui:build\` (auto-installs UI deps), or update gateway.controlUi.root.`,
+      `Dashboard assets not found at ${options.configuredRootPath}. Point gateway.controlUi.root at a directory holding index.html.`,
     );
     return;
   }
@@ -389,14 +387,7 @@ export function handleControlUiHttpRequest(
     return true;
   }
 
-  const root =
-    rootState?.kind === "resolved" || rootState?.kind === "bundled"
-      ? rootState.path
-      : resolveControlUiRootSync({
-          moduleUrl: import.meta.url,
-          argv1: process.argv[1],
-          cwd: process.cwd(),
-        });
+  const root = rootState?.kind === "resolved" ? rootState.path : null;
   if (!root) {
     respondControlUiAssetsUnavailable(res);
     return true;
@@ -441,16 +432,9 @@ export function handleControlUiHttpRequest(
     return true;
   }
 
-  const isBundledRoot =
-    rootState?.kind === "bundled" ||
-    (rootState === undefined &&
-      isPackageProvenControlUiRootSync(root, {
-        moduleUrl: import.meta.url,
-        argv1: process.argv[1],
-        cwd: process.cwd(),
-      }));
-  const rejectHardlinks = !isBundledRoot;
-  const safeFile = resolveSafeControlUiFile(rootReal, filePath, rejectHardlinks);
+  // The root is always a configured bundle now, never a package this process can
+  // vouch for, so a hardlinked file under it is never served.
+  const safeFile = resolveSafeControlUiFile(rootReal, filePath, true);
   if (safeFile) {
     try {
       if (respondHeadForFile(req, res, safeFile.path)) {
@@ -479,7 +463,7 @@ export function handleControlUiHttpRequest(
 
   // SPA fallback (client-side router): serve index.html for unknown paths.
   const indexPath = path.join(root, "index.html");
-  const safeIndex = resolveSafeControlUiFile(rootReal, indexPath, rejectHardlinks);
+  const safeIndex = resolveSafeControlUiFile(rootReal, indexPath, true);
   if (safeIndex) {
     try {
       if (respondHeadForFile(req, res, safeIndex.path)) {

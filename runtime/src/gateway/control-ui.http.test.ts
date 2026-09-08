@@ -43,12 +43,11 @@ describe("handleControlUiHttpRequest", () => {
     method: "GET" | "HEAD" | "POST";
     rootPath: string;
     basePath?: string;
-    rootKind?: "resolved" | "bundled";
   }) {
     const { res, end } = makeMockHttpResponse();
     const handled = handleControlUiHttpRequest({ url: params.url, method: params.method } as IncomingMessage, res, {
       ...(params.basePath ? { basePath: params.basePath } : {}),
-      root: { kind: params.rootKind ?? "resolved", path: params.rootPath },
+      root: { kind: "resolved", path: params.rootPath },
     });
     return { res, end, handled };
   }
@@ -448,25 +447,6 @@ describe("handleControlUiHttpRequest", () => {
         expect(handled).toBe(true);
         expect(res.statusCode).toBe(404);
         expect(end).toHaveBeenCalledWith("Not Found");
-      },
-    });
-  });
-
-  it("serves hardlinked asset files for bundled roots (pnpm global install)", async () => {
-    await withControlUiRoot({
-      fn: async (tmp) => {
-        await createHardlinkedAssetFile(tmp);
-
-        const { res, end, handled } = runControlUiRequest({
-          url: "/assets/app.hl.js",
-          method: "GET",
-          rootPath: tmp,
-          rootKind: "bundled",
-        });
-
-        expect(handled).toBe(true);
-        expect(res.statusCode).toBe(200);
-        expect(String(end.mock.calls[0]?.[0] ?? "")).toBe("console.log('hi');");
       },
     });
   });

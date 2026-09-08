@@ -40,4 +40,18 @@ describe("gateway.controlUi.root", () => {
       );
     });
   });
+
+  test("serves nothing at / when no dashboard root is configured", async () => {
+    // The gateway no longer hunts for a bundled dist/control-ui, so an enabled
+    // Control UI with no root is a configuration gap and says so.
+    testState.gatewayControlUi = { enabled: true };
+    await withGatewayServer(
+      async ({ port }) => {
+        const res = await fetch(`http://127.0.0.1:${port}/`);
+        expect(res.status).toBe(503);
+        expect(await res.text()).toContain("gateway.controlUi.root");
+      },
+      { serverOptions: { controlUiEnabled: true } },
+    );
+  });
 });

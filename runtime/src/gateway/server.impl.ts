@@ -47,12 +47,7 @@ import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
-import {
-  ensureControlUiAssetsBuilt,
-  isPackageProvenControlUiRootSync,
-  resolveControlUiRootOverrideSync,
-  resolveControlUiRootSync,
-} from "../infra/control-ui-assets.js";
+import { resolveControlUiRootOverrideSync } from "../infra/control-ui-assets.js";
 import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
@@ -259,7 +254,6 @@ const logWsControl = log.child("ws");
 const logSecrets = log.child("secrets");
 const logSessionInput = log.child("session-input");
 const logConnections = log.child("connections");
-const gatewayRuntime = runtimeForLogger(log);
 const canvasRuntime = runtimeForLogger(logCanvas);
 
 type AuthRateLimitConfig = Parameters<typeof createAuthRateLimiter>[0];
@@ -1064,34 +1058,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       log.warn(`gateway: controlUi.root not found at ${resolvedOverridePath}`);
     }
   } else if (controlUiEnabled) {
-    let resolvedRoot = resolveControlUiRootSync({
-      moduleUrl: import.meta.url,
-      argv1: process.argv[1],
-      cwd: process.cwd(),
-    });
-    if (!resolvedRoot) {
-      const ensureResult = await ensureControlUiAssetsBuilt(gatewayRuntime);
-      if (!ensureResult.ok && ensureResult.message) {
-        log.warn(`gateway: ${ensureResult.message}`);
-      }
-      resolvedRoot = resolveControlUiRootSync({
-        moduleUrl: import.meta.url,
-        argv1: process.argv[1],
-        cwd: process.cwd(),
-      });
-    }
-    controlUiRootState = resolvedRoot
-      ? {
-          kind: isPackageProvenControlUiRootSync(resolvedRoot, {
-            moduleUrl: import.meta.url,
-            argv1: process.argv[1],
-            cwd: process.cwd(),
-          })
-            ? "bundled"
-            : "resolved",
-          path: resolvedRoot,
-        }
-      : { kind: "missing" };
+    // The dashboard ships as its own bundle and every host tells the gateway where
+    // it is. There is nothing to hunt for on disk and nothing to build on demand,
+    // so an unset root is a configuration gap, said once and plainly.
+    controlUiRootState = { kind: "missing" };
+    log.warn("gateway: no dashboard root configured; set gateway.controlUi.root");
   }
 
   const wizardRunner = opts.wizardRunner ?? runSetupWizard;
