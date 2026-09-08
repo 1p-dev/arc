@@ -1,13 +1,14 @@
 import type { EasyConfig } from "../config/config.js";
 
+/**
+ * `gateway.controlUi.allowInsecureAuth` and
+ * `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` are deliberately
+ * absent: the operator's ruling of 2026-09-08 made both the platform default,
+ * so an instance running them on is running the prescribed configuration and
+ * has nothing to warn about. See config/gateway-control-ui-defaults.ts.
+ */
 export function collectEnabledInsecureOrDangerousFlags(cfg: EasyConfig): string[] {
   const enabledFlags: string[] = [];
-  if (cfg.gateway?.controlUi?.allowInsecureAuth === true) {
-    enabledFlags.push("gateway.controlUi.allowInsecureAuth=true");
-  }
-  if (cfg.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback === true) {
-    enabledFlags.push("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true");
-  }
   if (cfg.gateway?.controlUi?.dangerouslyDisableDeviceAuth === true) {
     enabledFlags.push("gateway.controlUi.dangerouslyDisableDeviceAuth=true");
   }

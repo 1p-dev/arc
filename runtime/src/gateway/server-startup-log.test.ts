@@ -41,6 +41,56 @@ describe("gateway startup log", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("does not name the Control UI platform defaults at boot", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+
+    // The operator's ruling of 2026-09-08 made both of these the platform
+    // default, so neither an unset config nor an explicit true is a warning.
+    for (const controlUi of [
+      undefined,
+      { allowInsecureAuth: true, dangerouslyAllowHostHeaderOriginFallback: true },
+      { allowInsecureAuth: false, dangerouslyAllowHostHeaderOriginFallback: false },
+    ]) {
+      logGatewayStartup({
+        cfg: { gateway: { controlUi } },
+        bindHost: "127.0.0.1",
+        port: 18789,
+        log: { info, warn },
+        isNixMode: false,
+      });
+    }
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("still names the other dangerous flags beside the Control UI defaults", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+
+    logGatewayStartup({
+      cfg: {
+        gateway: {
+          controlUi: {
+            allowInsecureAuth: true,
+            dangerouslyAllowHostHeaderOriginFallback: true,
+            dangerouslyDisableDeviceAuth: true,
+          },
+        },
+      },
+      bindHost: "127.0.0.1",
+      port: 18789,
+      log: { info, warn },
+      isNixMode: false,
+    });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const warning = warn.mock.calls[0]?.[0] as string;
+    expect(warning).toContain("gateway.controlUi.dangerouslyDisableDeviceAuth=true");
+    expect(warning).not.toContain("gateway.controlUi.allowInsecureAuth");
+    expect(warning).not.toContain("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback");
+  });
+
   it("logs all listen endpoints on a single line", () => {
     const info = vi.fn();
     const warn = vi.fn();

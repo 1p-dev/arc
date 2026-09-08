@@ -8,6 +8,11 @@ import { hasPotentialConfiguredChannels } from "../channels/config-presence.js";
 import type { listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { ConfigFileSnapshot, EasyConfig } from "../config/config.js";
+import {
+  isControlUiTrustToggleDisabled,
+  resolveControlUiAllowInsecureAuth,
+  resolveControlUiHostHeaderOriginFallback,
+} from "../config/gateway-control-ui-defaults.js";
 import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { hasConfiguredSecretInput } from "../config/types.secrets.js";
 import { resolveGatewayAuth } from "../gateway/auth.js";
@@ -374,8 +379,12 @@ function collectGatewayConfigFindings(
   const controlUiAllowedOrigins = (cfg.gateway?.controlUi?.allowedOrigins ?? [])
     .map((value) => value.trim())
     .filter(Boolean);
-  const dangerouslyAllowHostHeaderOriginFallback =
-    cfg.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback === true;
+  const dangerouslyAllowHostHeaderOriginFallback = resolveControlUiHostHeaderOriginFallback(cfg.gateway?.controlUi);
+  const hostHeaderOriginFallbackDisabled = isControlUiTrustToggleDisabled(
+    cfg.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback,
+  );
+  const allowInsecureAuth = resolveControlUiAllowInsecureAuth(cfg.gateway?.controlUi);
+  const allowInsecureAuthDisabled = isControlUiTrustToggleDisabled(cfg.gateway?.controlUi?.allowInsecureAuth);
   const trustedProxies = Array.isArray(cfg.gateway?.trustedProxies) ? cfg.gateway.trustedProxies : [];
   const hasToken = typeof auth.token === "string" && auth.token.trim().length > 0;
   const hasPassword = typeof auth.password === "string" && auth.password.trim().length > 0;
@@ -482,11 +491,12 @@ function collectGatewayConfigFindings(
       severity: "critical",
       title: "Non-loopback Control UI missing explicit allowed origins",
       detail:
-        "Control UI is enabled on a non-loopback bind but gateway.controlUi.allowedOrigins is empty. " +
-        "Strict origin policy requires explicit allowed origins for non-loopback deployments.",
+        "Control UI is enabled on a non-loopback bind but gateway.controlUi.allowedOrigins is empty, and " +
+        "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback is explicitly false. The gateway refuses to " +
+        "start in this state, and every browser reaching the Control UI over a non-loopback address is refused.",
       remediation:
-        "Set gateway.controlUi.allowedOrigins to full trusted origins (for example https://control.example.com). " +
-        "If your deployment intentionally relies on Host-header origin fallback, set gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true.",
+        "Set gateway.controlUi.allowedOrigins to full trusted origins (for example https://control.example.com), " +
+        "or remove gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback to return it to the platform default.",
     });
   }
   if (controlUiAllowedOrigins.includes("*")) {
@@ -502,16 +512,19 @@ function collectGatewayConfigFindings(
     });
   }
   if (dangerouslyAllowHostHeaderOriginFallback) {
-    const exposed = bind !== "loopback";
     findings.push({
       checkId: "gateway.control_ui.host_header_origin_fallback",
-      severity: exposed ? "critical" : "warn",
-      title: "DANGEROUS: Host-header origin fallback enabled",
+      severity: "info",
+      title: "Host-header origin fallback is at the platform default",
       detail:
-        "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true enables Host-header origin fallback " +
-        "for Control UI/WebChat websocket checks and weakens DNS rebinding protections.",
+        "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback is on, which is the platform default since the " +
+        "ruling of 2026-09-08: a browser origin matching the request's own Host header is accepted for Control " +
+        "UI/WebChat websocket checks. Explicit gateway.controlUi.allowedOrigins are still matched first and remain " +
+        "the harder policy.",
       remediation:
-        "Disable gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback and configure explicit gateway.controlUi.allowedOrigins.",
+        "Set gateway.controlUi.allowedOrigins to full trusted origins if you want DNS-rebinding protection stricter " +
+        "than the platform default, and set gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=false to " +
+        "require them.",
     });
   }
 
@@ -562,14 +575,49 @@ function collectGatewayConfigFindings(
     });
   }
 
-  if (cfg.gateway?.controlUi?.allowInsecureAuth === true) {
+  if (allowInsecureAuth) {
     findings.push({
       checkId: "gateway.control_ui.insecure_auth",
-      severity: "warn",
-      title: "Control UI insecure auth toggle enabled",
+      severity: "info",
+      title: "Control UI insecure auth is at the platform default",
       detail:
-        "gateway.controlUi.allowInsecureAuth=true does not bypass secure context or device identity checks; only dangerouslyDisableDeviceAuth disables Control UI device identity checks.",
-      remediation: "Disable it or switch to HTTPS (Tailscale Serve) or localhost.",
+        "gateway.controlUi.allowInsecureAuth is on, which is the platform default since the ruling of 2026-09-08. " +
+        "It lets a local Control UI session authenticate with the gateway token where the browser has no secure " +
+        "context; it does not bypass device identity for remote sessions, and only dangerouslyDisableDeviceAuth " +
+        "disables Control UI device identity checks.",
+      remediation:
+        "No action needed. Serve the Control UI over HTTPS (Tailscale Serve) and set " +
+        "gateway.controlUi.allowInsecureAuth=false if you want every session to prove a device identity.",
+    });
+  }
+
+  if (allowInsecureAuthDisabled && controlUiEnabled && bind !== "loopback" && tailscaleMode === "off") {
+    findings.push({
+      checkId: "gateway.control_ui.insecure_auth_disabled",
+      severity: "warn",
+      title: "Control UI insecure auth disabled below the platform default",
+      detail:
+        "gateway.controlUi.allowInsecureAuth=false on a non-loopback bind with no Tailscale Serve endpoint. Every " +
+        "Control UI session then needs a secure context and a paired device identity, so an operator reaching the " +
+        "UI over plain HTTP is refused with no way in. This is safe only when a reverse proxy in front of the " +
+        "gateway terminates TLS, which this audit cannot see.",
+      remediation:
+        "Confirm the Control UI is reachable over HTTPS, or remove gateway.controlUi.allowInsecureAuth to return it " +
+        "to the platform default.",
+    });
+  }
+
+  if (hostHeaderOriginFallbackDisabled && controlUiEnabled && controlUiAllowedOrigins.length === 0) {
+    findings.push({
+      checkId: "gateway.control_ui.host_header_origin_fallback_disabled",
+      severity: bind === "loopback" ? "warn" : "critical",
+      title: "Host-header origin fallback disabled with no allowed origins",
+      detail:
+        "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=false and gateway.controlUi.allowedOrigins is " +
+        "empty, so the only browsers accepted are those on the gateway host itself. Any other origin is refused.",
+      remediation:
+        "Set gateway.controlUi.allowedOrigins to full trusted origins, or remove " +
+        "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback to return it to the platform default.",
     });
   }
 

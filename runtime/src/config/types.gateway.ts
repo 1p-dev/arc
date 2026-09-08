@@ -106,14 +106,16 @@ export type GatewayControlUiConfig = {
   /** Allowed browser origins for Control UI/WebChat websocket connections. */
   allowedOrigins?: string[];
   /**
-   * DANGEROUS: Keep Host-header origin fallback behavior.
-   * Supported long-term for deployments that intentionally rely on this policy.
+   * Host-header origin fallback for Control UI/WebChat websocket checks.
+   * Platform default: on when unset. Set it to false to require an explicit
+   * gateway.controlUi.allowedOrigins match on every browser connection.
    */
   dangerouslyAllowHostHeaderOriginFallback?: boolean;
   /**
-   * Insecure-auth toggle.
-   * Control UI still requires secure context + device identity unless
-   * dangerouslyDisableDeviceAuth is enabled.
+   * Insecure-auth toggle. Platform default: on when unset. Set it to false to
+   * require a secure context and a device identity for every Control UI
+   * browser session. Control UI still requires secure context + device identity
+   * unless dangerouslyDisableDeviceAuth is enabled.
    */
   allowInsecureAuth?: boolean;
   /** DANGEROUS: Disable device identity checks for the Control UI (default: false). */

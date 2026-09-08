@@ -93,12 +93,41 @@ describe("ws connect policy", () => {
       }).kind,
     ).toBe("allow");
 
-    // Control UI without allowInsecureAuth, even on localhost -> rejected.
-    const controlUiNoInsecure = resolveControlUiAuthPolicy({
+    // allowInsecureAuth unset is the platform default (on), so a localhost
+    // Control UI session with no device identity is allowed.
+    const controlUiDefault = resolveControlUiAuthPolicy({
       isControlUi: true,
       controlUiConfig: { dangerouslyDisableDeviceAuth: false },
       deviceRaw: null,
     });
+    expect(controlUiDefault.allowInsecureAuthConfigured).toBe(true);
+    expect(
+      evaluateMissingDeviceIdentity({
+        hasDeviceIdentity: false,
+        role: "operator",
+        isControlUi: true,
+        controlUiAuthPolicy: controlUiDefault,
+        trustedProxyAuthOk: false,
+        sharedAuthOk: true,
+        authOk: true,
+        hasSharedAuth: true,
+        isLocalClient: true,
+      }).kind,
+    ).toBe("allow");
+
+    // An absent controlUi block resolves to the same platform default.
+    expect(
+      resolveControlUiAuthPolicy({ isControlUi: true, controlUiConfig: undefined, deviceRaw: null })
+        .allowInsecureAuthConfigured,
+    ).toBe(true);
+
+    // allowInsecureAuth explicitly false, even on localhost -> rejected.
+    const controlUiNoInsecure = resolveControlUiAuthPolicy({
+      isControlUi: true,
+      controlUiConfig: { allowInsecureAuth: false, dangerouslyDisableDeviceAuth: false },
+      deviceRaw: null,
+    });
+    expect(controlUiNoInsecure.allowInsecureAuthConfigured).toBe(false);
     expect(
       evaluateMissingDeviceIdentity({
         hasDeviceIdentity: false,

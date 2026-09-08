@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import type { WebSocket } from "ws";
 import { loadConfig } from "../../../config/config.js";
+import { resolveControlUiHostHeaderOriginFallback } from "../../../config/gateway-control-ui-defaults.js";
 import {
   EASY_INTERNAL_NETWORK_DEVICE_NAME,
   isCanonicalGatewayDeviceId,
@@ -453,8 +454,9 @@ export function attachGatewayWsMessageHandler(params: {
         const isControlUi = isControlUiClientId(connectParams.client.id);
         const isWebchat = isWebchatConnect(connectParams);
         if (enforceOriginCheckForAnyClient || isControlUi || isWebchat) {
-          const hostHeaderOriginFallbackEnabled =
-            configSnapshot.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback === true;
+          const hostHeaderOriginFallbackEnabled = resolveControlUiHostHeaderOriginFallback(
+            configSnapshot.gateway?.controlUi,
+          );
           const originCheck = checkBrowserOrigin({
             requestHost,
             origin: requestOrigin,
@@ -488,11 +490,6 @@ export function attachGatewayWsMessageHandler(params: {
             logWsControl.warn(
               `security warning: websocket origin accepted via Host-header fallback conn=${connId} count=${originCheckMetrics.hostHeaderFallbackAccepted} host=${requestHost ?? "n/a"} origin=${requestOrigin ?? "n/a"}`,
             );
-            if (hostHeaderOriginFallbackEnabled) {
-              logGateway.warn(
-                "security metric: gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback accepted a websocket connect request",
-              );
-            }
           }
         }
 

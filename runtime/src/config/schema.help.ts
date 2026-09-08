@@ -391,9 +391,9 @@ export const FIELD_HELP: Record<string, string> = {
   "gateway.controlUi.allowedOrigins":
     'Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). Required for non-loopback Control UI deployments unless dangerous Host-header fallback is explicitly enabled. Setting ["*"] means allow any browser origin and should be avoided outside tightly controlled local testing.',
   "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback":
-    "DANGEROUS toggle that enables Host-header based origin fallback for Control UI/WebChat websocket checks. This mode is supported when your deployment intentionally relies on Host-header origin policy; explicit gateway.controlUi.allowedOrigins remains the recommended hardened default.",
+    "Enables Host-header based origin fallback for Control UI/WebChat websocket checks. This is the platform default and stays on when the key is unset. Set it to false to require every browser origin to match gateway.controlUi.allowedOrigins, which also makes a non-loopback deployment refuse to start until those origins are configured.",
   "gateway.controlUi.allowInsecureAuth":
-    "Loosens strict browser auth checks for Control UI when you must run a non-standard setup. Keep this off unless you trust your network and proxy path, because impersonation risk is higher.",
+    "Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the gateway token. This is the platform default and stays on when the key is unset. Set it to false to require a secure context (HTTPS or localhost) and a paired device identity for every Control UI session, which locks out operators who reach the UI over plain HTTP.",
   "gateway.controlUi.dangerouslyDisableDeviceAuth":
     "Disables Control UI device identity checks and relies on token/password only. Use only for short-lived debugging on trusted networks, then turn it off immediately.",
   "gateway.push":

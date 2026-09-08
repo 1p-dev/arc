@@ -1,3 +1,4 @@
+import { resolveControlUiAllowInsecureAuth } from "../../../config/gateway-control-ui-defaults.js";
 import type { ConnectParams } from "../../protocol/index.js";
 import type { GatewayRole } from "../../role-policy.js";
 import { roleCanSkipDeviceIdentity } from "../../role-policy.js";
@@ -20,7 +21,7 @@ export function resolveControlUiAuthPolicy(params: {
     | undefined;
   deviceRaw: ConnectParams["device"] | null | undefined;
 }): ControlUiAuthPolicy {
-  const allowInsecureAuthConfigured = params.isControlUi && params.controlUiConfig?.allowInsecureAuth === true;
+  const allowInsecureAuthConfigured = params.isControlUi && resolveControlUiAllowInsecureAuth(params.controlUiConfig);
   const dangerouslyDisableDeviceAuth =
     params.isControlUi && params.controlUiConfig?.dangerouslyDisableDeviceAuth === true;
   return {

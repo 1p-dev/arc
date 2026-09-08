@@ -1639,19 +1639,6 @@ description: test skill
   it("warns on insecure or dangerous flags", async () => {
     const cases = [
       {
-        name: "control UI allows insecure auth",
-        cfg: {
-          gateway: {
-            controlUi: { allowInsecureAuth: true },
-          },
-        } satisfies EasyConfig,
-        expectedFinding: {
-          checkId: "gateway.control_ui.insecure_auth",
-          severity: "warn",
-        },
-        expectedDangerousDetails: ["gateway.controlUi.allowInsecureAuth=true"],
-      },
-      {
         name: "control UI device auth is disabled",
         cfg: {
           gateway: {
@@ -1707,11 +1694,12 @@ description: test skill
 
   it.each([
     {
-      name: "flags non-loopback Control UI without allowed origins",
+      name: "flags non-loopback Control UI without allowed origins when the fallback is explicitly off",
       cfg: {
         gateway: {
           bind: "lan",
           auth: { mode: "token", token: "very-long-browser-token-0123456789" },
+          controlUi: { dangerouslyAllowHostHeaderOriginFallback: false },
         },
       } satisfies EasyConfig,
       expectedFinding: {
@@ -1755,7 +1743,7 @@ description: test skill
     }
   });
 
-  it("flags dangerous host-header origin fallback and suppresses missing allowed-origins finding", async () => {
+  it("reports host-header origin fallback as the platform default and suppresses the missing allowed-origins finding", async () => {
     const cfg: EasyConfig = {
       gateway: {
         bind: "lan",
@@ -1767,10 +1755,80 @@ description: test skill
     };
 
     const res = await audit(cfg);
-    expectFinding(res, "gateway.control_ui.host_header_origin_fallback", "critical");
+    expectFinding(res, "gateway.control_ui.host_header_origin_fallback", "info");
     expectNoFinding(res, "gateway.control_ui.allowed_origins_required");
+    const fallback = res.findings.find((f) => f.checkId === "gateway.control_ui.host_header_origin_fallback");
+    expect(fallback?.title ?? "").toContain("platform default");
     const flags = res.findings.find((f) => f.checkId === "config.insecure_or_dangerous_flags");
-    expect(flags?.detail ?? "").toContain("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true");
+    expect(flags?.detail ?? "").not.toContain("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback");
+  });
+
+  describe("Control UI platform defaults (operator's ruling of 2026-09-08)", () => {
+    const baseGateway = {
+      bind: "lan" as const,
+      auth: { mode: "token" as const, token: "very-long-browser-token-0123456789" },
+    };
+
+    it("reports both toggles as informational when the config leaves them unset", async () => {
+      const res = await audit({ gateway: { ...baseGateway, controlUi: { allowedOrigins: ["https://ui.example"] } } });
+
+      expectFinding(res, "gateway.control_ui.insecure_auth", "info");
+      expectFinding(res, "gateway.control_ui.host_header_origin_fallback", "info");
+      expectNoFinding(res, "gateway.control_ui.allowed_origins_required");
+      expectNoFinding(res, "gateway.control_ui.insecure_auth_disabled");
+      expectNoFinding(res, "gateway.control_ui.host_header_origin_fallback_disabled");
+      const insecure = res.findings.find((f) => f.checkId === "gateway.control_ui.insecure_auth");
+      expect(insecure?.title ?? "").toContain("platform default");
+    });
+
+    it("never names either toggle in the dangerous-flag roll-up", async () => {
+      for (const controlUi of [
+        {},
+        { allowInsecureAuth: true, dangerouslyAllowHostHeaderOriginFallback: true },
+        { allowInsecureAuth: false, dangerouslyAllowHostHeaderOriginFallback: false },
+      ]) {
+        const res = await audit({ gateway: { ...baseGateway, controlUi } });
+        const flags = res.findings.find((f) => f.checkId === "config.insecure_or_dangerous_flags");
+        expect(flags?.detail ?? "").not.toContain("gateway.controlUi.allowInsecureAuth");
+        expect(flags?.detail ?? "").not.toContain("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback");
+      }
+    });
+
+    it("reports an explicit false that would lock an operator out", async () => {
+      const res = await audit({
+        gateway: {
+          ...baseGateway,
+          controlUi: { allowInsecureAuth: false, dangerouslyAllowHostHeaderOriginFallback: false },
+        },
+      });
+
+      expectFinding(res, "gateway.control_ui.insecure_auth_disabled", "warn");
+      expectFinding(res, "gateway.control_ui.host_header_origin_fallback_disabled", "critical");
+      expectFinding(res, "gateway.control_ui.allowed_origins_required", "critical");
+      expectNoFinding(res, "gateway.control_ui.insecure_auth");
+      expectNoFinding(res, "gateway.control_ui.host_header_origin_fallback");
+      const lockout = res.findings.find((f) => f.checkId === "gateway.control_ui.insecure_auth_disabled");
+      expect(lockout?.remediation ?? "").toContain("platform default");
+    });
+
+    it("stays quiet about an explicit false that locks nobody out", async () => {
+      const res = await audit({
+        gateway: {
+          ...baseGateway,
+          tailscale: { mode: "serve" },
+          bind: "loopback",
+          controlUi: {
+            allowedOrigins: ["https://ui.example"],
+            allowInsecureAuth: false,
+            dangerouslyAllowHostHeaderOriginFallback: false,
+          },
+        },
+      });
+
+      expectNoFinding(res, "gateway.control_ui.insecure_auth_disabled");
+      expectNoFinding(res, "gateway.control_ui.host_header_origin_fallback_disabled");
+      expectNoFinding(res, "gateway.control_ui.allowed_origins_required");
+    });
   });
 
   it.each([

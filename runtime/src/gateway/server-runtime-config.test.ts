@@ -197,17 +197,30 @@ describe("resolveGatewayRuntimeConfig", () => {
 
     it.each([
       {
-        name: "rejects non-loopback control UI when allowed origins are missing",
+        name: "rejects non-loopback control UI when allowed origins are missing and the fallback is explicitly off",
+        cfg: {
+          gateway: {
+            bind: "lan" as const,
+            auth: TOKEN_AUTH,
+            controlUi: {
+              dangerouslyAllowHostHeaderOriginFallback: false,
+            },
+          },
+        },
+        expectedError: "non-loopback Control UI requires gateway.controlUi.allowedOrigins",
+      },
+      {
+        name: "boots a non-loopback control UI without allowed origins at the platform default",
         cfg: {
           gateway: {
             bind: "lan" as const,
             auth: TOKEN_AUTH,
           },
         },
-        expectedError: "non-loopback Control UI requires gateway.controlUi.allowedOrigins",
+        expectedBindHost: "0.0.0.0",
       },
       {
-        name: "allows non-loopback control UI without allowed origins when dangerous fallback is enabled",
+        name: "allows non-loopback control UI without allowed origins when the fallback is explicitly enabled",
         cfg: {
           gateway: {
             bind: "lan" as const,

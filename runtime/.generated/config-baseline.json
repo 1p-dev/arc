@@ -38955,8 +38955,8 @@
         "network",
         "security"
       ],
-      "label": "Insecure Control UI Auth Toggle",
-      "help": "Loosens strict browser auth checks for Control UI when you must run a non-standard setup. Keep this off unless you trust your network and proxy path, because impersonation risk is higher.",
+      "label": "Control UI Insecure Auth (platform default)",
+      "help": "Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the gateway token. This is the platform default and stays on when the key is unset. Set it to false to require a secure context (HTTPS or localhost) and a paired device identity for every Control UI session, which locks out operators who reach the UI over plain HTTP.",
       "hasChildren": false
     },
     {
@@ -38987,8 +38987,8 @@
         "network",
         "security"
       ],
-      "label": "Dangerously Allow Host-Header Origin Fallback",
-      "help": "DANGEROUS toggle that enables Host-header based origin fallback for Control UI/WebChat websocket checks. This mode is supported when your deployment intentionally relies on Host-header origin policy; explicit gateway.controlUi.allowedOrigins remains the recommended hardened default.",
+      "label": "Host-Header Origin Fallback (platform default)",
+      "help": "Enables Host-header based origin fallback for Control UI/WebChat websocket checks. This is the platform default and stays on when the key is unset. Set it to false to require every browser origin to match gateway.controlUi.allowedOrigins, which also makes a non-loopback deployment refuse to start until those origins are configured.",
       "hasChildren": false
     },
     {

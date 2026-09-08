@@ -1,4 +1,5 @@
 import type { GatewayAuthConfig, GatewayBindMode, GatewayTailscaleConfig, loadConfig } from "../config/config.js";
+import { resolveControlUiHostHeaderOriginFallback } from "../config/gateway-control-ui-defaults.js";
 import { assertGatewayAuthConfigured, type ResolvedGatewayAuth, resolveGatewayAuth } from "./auth.js";
 import { normalizeControlUiBasePath } from "./control-ui-shared.js";
 import { resolveHooksConfig } from "./hooks.js";
@@ -107,8 +108,9 @@ export async function resolveGatewayRuntimeConfig(params: {
   const controlUiAllowedOrigins = (params.cfg.gateway?.controlUi?.allowedOrigins ?? [])
     .map((value) => value.trim())
     .filter(Boolean);
-  const dangerouslyAllowHostHeaderOriginFallback =
-    params.cfg.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback === true;
+  const dangerouslyAllowHostHeaderOriginFallback = resolveControlUiHostHeaderOriginFallback(
+    params.cfg.gateway?.controlUi,
+  );
 
   assertGatewayAuthConfigured(resolvedAuth, params.cfg.gateway?.auth);
   if (tailscaleMode === "funnel" && authMode !== "password") {
@@ -131,7 +133,7 @@ export async function resolveGatewayRuntimeConfig(params: {
     !dangerouslyAllowHostHeaderOriginFallback
   ) {
     throw new Error(
-      "non-loopback Control UI requires gateway.controlUi.allowedOrigins (set explicit origins), or set gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true to use Host-header origin fallback mode",
+      "non-loopback Control UI requires gateway.controlUi.allowedOrigins (set explicit origins), or remove gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback to return it to the platform default",
     );
   }
 
