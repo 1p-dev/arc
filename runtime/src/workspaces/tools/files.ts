@@ -420,10 +420,14 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           updatePlanTimestampForWorkspace(baseRef.uri, planBasePath).catch(() => {});
         }
 
-        // Build a workspace:// markdown link agents can paste into messages
-        const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
+        // Build a workspace:// markdown link agents can paste into messages.
+        // Spelt from the path the write actually landed on, not from the raw
+        // request: the two differ whenever the resolver normalises anything
+        // (a leading slash, a Windows separator), and a link that names a file
+        // the listing does not have is worse than no link at all.
+        const linkPath = effectiveBasePath ? `${effectiveBasePath}/${result.path}` : result.path;
         emitWorkspaceFilesUpdated(effectiveWsId, { action: "write", path: linkPath });
-        const workspaceLink = `[${path.basename(relPath)}](workspace://${effectiveWsId}/${linkPath})`;
+        const workspaceLink = `[${path.basename(result.path)}](workspace://${effectiveWsId}/${linkPath})`;
 
         // Advisory only -- the write has already succeeded. This points at the
         // cheaper tool for what just happened; it never blocks or changes it.

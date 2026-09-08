@@ -104,13 +104,34 @@ describe("lexical resolution clamps every input into the root", () => {
     expect(listed.entries.map((entry) => entry.name)).toEqual(["etc-lookalike.txt"]);
   });
 
-  it("reads a backslash as a separator and an empty path as the root", async () => {
+  it("reads a backslash as a separator only where the OS does, and an empty path as the root", async () => {
+    // This case used to pin the opposite: `a\b` folded to `a/b` on every
+    // platform. The 0.3.210 shakedown of ai.host.example.com (abnormality 4) found what
+    // that costs on POSIX -- the fold renames the caller's file behind their
+    // back, and the ACL in access.ts, which resolves the caller's spelling with
+    // `path.resolve` and never folded, was left checking a different path from
+    // the one written. See runtime/src/workspaces/files.name-separators.test.ts.
     const root = makeTree("separators");
     fs.mkdirSync(path.join(root, "a", "b"), { recursive: true });
     fs.writeFileSync(path.join(root, "a", "b", "leaf.txt"), "leaf\n");
-    const listed = await workspace.listWorkspaceDirectory(refFor(root), "a\\b");
-    expect(listed.path).toBe("a/b");
-    expect(listed.entries.map((entry) => entry.name)).toEqual(["leaf.txt"]);
+
+    if (process.platform === "win32") {
+      const listed = await workspace.listWorkspaceDirectory(refFor(root), "a\\b");
+      expect(listed.path).toBe("a/b");
+      expect(listed.entries.map((entry) => entry.name)).toEqual(["leaf.txt"]);
+    } else {
+      // On POSIX `a\b` is one ordinary name, so it names a different place from
+      // `a/b` -- and both are inside the root.
+      fs.mkdirSync(path.join(root, "a\\b"));
+      fs.writeFileSync(path.join(root, "a\\b", "literal.txt"), "literal\n");
+      const listedLiteral = await workspace.listWorkspaceDirectory(refFor(root), "a\\b");
+      expect(listedLiteral.path).toBe("a\\b");
+      expect(listedLiteral.entries.map((entry) => entry.name)).toEqual(["literal.txt"]);
+      const listedNested = await workspace.listWorkspaceDirectory(refFor(root), "a/b");
+      expect(listedNested.path).toBe("a/b");
+      expect(listedNested.entries.map((entry) => entry.name)).toEqual(["leaf.txt"]);
+    }
+
     const atRoot = await workspace.listWorkspaceDirectory(refFor(root), undefined);
     expect(atRoot.path).toBe("");
     expect(atRoot.root).toBe(root);

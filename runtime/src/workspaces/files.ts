@@ -141,11 +141,33 @@ export async function workspaceExists(ref: WorkspaceRef): Promise<boolean> {
   }
 }
 
+/**
+ * The POSIX spelling of a host-relative path.
+ *
+ * A backslash separates segments on Windows and is an ordinary character in a
+ * file name everywhere else, so the fold has to be platform-conditional.
+ * Folding it on POSIX renamed the caller's file behind their back -- `a\b.txt`
+ * became the directory `a` holding `b.txt` -- and left the write, the listing
+ * and the returned `workspace://` link disagreeing about the name (0.3.210
+ * shakedown of ai.host.example.com, abnormality 4).
+ *
+ * The authority half matters more than the cosmetics. `requireWorkspaceFileAccess`
+ * resolves the caller's spelling with `path.resolve` and never folded, so the
+ * ACL was decided on one path and the write landed on another: naming a Memory
+ * root with a backslash put the check outside it and the write inside it.
+ * Both resolvers now read the same name.
+ *
+ * `platform` is the seam the tests use to read the Windows branch on a Mac.
+ */
+export function toPosixSeparators(value: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? value.replaceAll("\\", "/") : value;
+}
+
 function normaliseRelativePath(input?: string): string {
   if (!input) {
     return ".";
   }
-  const normalised = input.replaceAll("\\", "/").replace(/^\/+/, "");
+  const normalised = toPosixSeparators(input).replace(/^\/+/, "");
   return normalised.length === 0 ? "." : normalised;
 }
 
@@ -487,7 +509,7 @@ export async function inspectWorkspaceTree(
   const stack: InspectionFrame[] = [
     {
       abs: targetReal,
-      relative: resolved.relative.replaceAll("\\", "/"),
+      relative: toPosixSeparators(resolved.relative),
       opened: false,
       containsContent: false,
       complete: true,
@@ -785,7 +807,7 @@ export async function listWorkspaceDirectory(
       continue;
     }
 
-    const childRel = relative ? path.posix.join(relative.replaceAll("\\", "/"), dirent.name) : dirent.name;
+    const childRel = relative ? path.posix.join(toPosixSeparators(relative), dirent.name) : dirent.name;
     const childAbs = path.resolve(abs, dirent.name);
 
     if (options.enforcePhysicalContainment) {
@@ -825,7 +847,7 @@ export async function listWorkspaceDirectory(
 
     entries.push({
       name: dirent.name,
-      path: childRel.replaceAll("\\", "/"),
+      path: toPosixSeparators(childRel),
       kind: isDir ? "directory" : "file",
       size: isFile ? stat.size : undefined,
       childCount,
@@ -886,7 +908,7 @@ export async function searchWorkspace(
       }
 
       const entryAbs = path.join(dir, dirent.name);
-      const entryRel = path.relative(root, entryAbs).replaceAll("\\", "/");
+      const entryRel = toPosixSeparators(path.relative(root, entryAbs));
 
       if (options.enforcePhysicalContainment) {
         try {
@@ -2038,7 +2060,7 @@ export async function renameWorkspacePath(
     }
   }
   await fs.rename(abs, destAbs);
-  const destRel = path.relative(root, destAbs).replace(/\\/g, "/");
+  const destRel = toPosixSeparators(path.relative(root, destAbs));
   return { path: destRel };
 }
 
@@ -2067,7 +2089,7 @@ export async function moveWorkspacePath(
     }
   }
   await fs.rename(srcAbs, destFile);
-  const destRel = path.relative(root, destFile).replace(/\\/g, "/");
+  const destRel = toPosixSeparators(path.relative(root, destFile));
   return { path: destRel };
 }
 
@@ -2096,7 +2118,7 @@ export async function copyWorkspacePath(
     }
   }
   await fs.cp(srcAbs, destFile, { recursive: true });
-  const destRel = path.relative(destRoot, destFile).replace(/\\/g, "/");
+  const destRel = toPosixSeparators(path.relative(destRoot, destFile));
   return { path: destRel };
 }
 
@@ -2137,7 +2159,7 @@ export async function crossMoveWorkspacePath(
     await fs.cp(srcAbs, destFile, { recursive: true });
     await fs.rm(srcAbs, { recursive: true, force: true });
   }
-  const destRel = path.relative(destRoot, destFile).replace(/\\/g, "/");
+  const destRel = toPosixSeparators(path.relative(destRoot, destFile));
   return { path: destRel };
 }
 
