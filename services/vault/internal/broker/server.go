@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sync"
@@ -33,6 +34,10 @@ type Config struct {
 	MaxDataConnections   int
 	Executor             *httpbroker.Executor
 	Now                  func() time.Time
+	// Log receives the broker's session lifecycle records, one line when a
+	// session opens and one when it closes. The daemon passes its stderr so
+	// that systemd captures them into the journal.
+	Log io.Writer
 }
 
 type Server struct {
@@ -77,7 +82,7 @@ func New(config Config) (*Server, error) {
 	}
 	return &Server{
 		config:    config,
-		sessions:  session.NewStore(session.Options{Now: config.Now}),
+		sessions:  session.NewStore(session.Options{Now: config.Now, Log: config.Log}),
 		dataSlots: make(chan struct{}, config.MaxDataConnections),
 		startedAt: config.Now().UnixMilli(),
 		proxies:   proxyRegistry{byID: make(map[string][]*httpbroker.CompatibilityProxy)},

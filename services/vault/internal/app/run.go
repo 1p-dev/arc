@@ -82,7 +82,7 @@ func runBroker(ctx context.Context, arguments []string, stderr io.Writer) error 
 	controlUIDs := map[uint32]struct{}{currentUID: {}, uint32(*gatewayUID): {}}
 	server, err := broker.New(broker.Config{
 		ControlSocket: *controlSocket, DataSocket: *dataSocket, ControlUIDs: controlUIDs,
-		AuthorizationTimeout: *authorizationTimeout,
+		AuthorizationTimeout: *authorizationTimeout, Log: stderr,
 	})
 	if err != nil {
 		return err
