@@ -30,7 +30,14 @@ import {
   startArtifactRun,
   vendorRuntimeIntoFlow,
 } from "../../../flowdown/runtime/artifact-runner.js";
-import { clearRuns, getRun, getRunTree, listEvents, listRuns } from "../../../flowdown/store/runs.js";
+import {
+  clearRuns,
+  getRun,
+  getRunTree,
+  listEvents,
+  listRuns,
+  type UnreadableRun,
+} from "../../../flowdown/store/runs.js";
 import { getSessionProjectId } from "../../../projects/store.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
@@ -715,7 +722,8 @@ export function createFlowRunsListTool() {
       "List recent flow runs, most recent first. Filter by workspaceId / flowName / status " +
       "(single string or array). Default limit 50, max 500. Use to find a run id when " +
       "debugging ('which runs of zendesk-draft-replies failed in the last hour?'), then " +
-      "follow up with flow_runs_get / flow_runs_events for detail.",
+      "follow up with flow_runs_get / flow_runs_events for detail. A stored row that cannot " +
+      "be read is skipped and counted as `skippedUnreadable` rather than failing the page.",
     parameters: {
       type: "object",
       properties: {
@@ -762,9 +770,24 @@ export function createFlowRunsListTool() {
         if (!offset.ok) {
           return err("invalid_param", offset.message);
         }
-        const runs = listRuns({ workspaceId, flowName, status, limit: limit.value, offset: offset.value });
+        // A stored row whose JSON cannot be parsed is skipped, not fatal: int-9
+        // (abnormality 4) found ONE truncated payload on mai making every page
+        // of 400 rows or more answer `list_failed`. The page a caller can be
+        // served is served, and the count of what it is missing rides with it
+        // -- a short page nobody was told about is the fault this surface has
+        // already been fixed for once.
+        const unreadable: UnreadableRun[] = [];
+        const runs = listRuns({
+          workspaceId,
+          flowName,
+          status,
+          limit: limit.value,
+          offset: offset.value,
+          onUnreadableRun: (skipped) => unreadable.push(skipped),
+        });
         return ok({
           count: runs.length,
+          ...(unreadable.length > 0 ? { skippedUnreadable: unreadable.length } : {}),
           runs: runs.map((r) => ({
             id: r.id,
             flowName: r.flowName,

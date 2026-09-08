@@ -12,6 +12,7 @@ import { randomUUID, randomBytes } from "crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { emitFlowRunCancelled, emitFlowRunUpdated } from "../../infra/domain-events/publishers.js";
+import { logWarn } from "../../logger.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   DEFAULT_FLOW_SHAPE,
@@ -200,6 +201,19 @@ export interface ListRunsParams {
   order?: "active-order";
   /** Canonical `<workspaceId>::<flowName>` identities allowed by project scope. */
   projectEntityIds?: readonly string[];
+  /**
+   * Called once for each stored row on this page that could not be read. The
+   * row is skipped and the rest of the page is served; pass a collector when
+   * the caller has somewhere to report the loss (`flow_runs_list` returns the
+   * count). Every skip is also a warn log line naming the run.
+   */
+  onUnreadableRun?: (skipped: UnreadableRun) => void;
+}
+
+/** One stored row that could not be turned back into a `FlowRun`. */
+export interface UnreadableRun {
+  runId: string;
+  error: string;
 }
 
 function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLInputValue[] } {
@@ -236,6 +250,37 @@ function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLI
   return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", args };
 }
 
+/**
+ * Turn one page of rows back into runs, skipping any row that cannot be read.
+ *
+ * The int-9 probe of 0.3.211 (abnormality 4) found `flow_runs_list` on mai
+ * answering `list_failed: Unterminated string in JSON at position 4497` for
+ * every page of 400 rows or more, and `offset=200 limit=50` reproducing it
+ * while `offset=250 limit=50` was clean: ONE stored run in the 200-250 band has
+ * a truncated payload, `rowToRun` threw on it, and `rows.map(rowToRun)` lost
+ * the entire page with it. A page of 400 could never be served again.
+ *
+ * One unreadable row costs that row. The reader gets everything it can read,
+ * the skip is a warn line naming the run so the bad row can be found, and the
+ * caller is told how many rows it is missing rather than left to assume the
+ * page was complete -- silently short-changing a caller is the fault this whole
+ * surface was fixed for once already.
+ */
+function readRunRows(rows: Record<string, unknown>[], onUnreadable?: (skipped: UnreadableRun) => void): FlowRun[] {
+  const runs: FlowRun[] = [];
+  for (const row of rows) {
+    try {
+      runs.push(rowToRun(row));
+    } catch (e) {
+      const runId = typeof row.id === "string" ? row.id : "<unknown>";
+      const error = e instanceof Error ? e.message : String(e);
+      logWarn(`flow-runs: skipped unreadable run ${runId}: ${error}`);
+      onUnreadable?.({ runId, error });
+    }
+  }
+  return runs;
+}
+
 export function listRuns(params: ListRunsParams = {}): FlowRun[] {
   const db = getDb();
   const { where, args } = buildListRunsWhere(params);
@@ -252,7 +297,7 @@ export function listRuns(params: ListRunsParams = {}): FlowRun[] {
   const rows = db
     .prepare(`SELECT * FROM flow_runs ${where} ${orderBy} LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
-  return rows.map(rowToRun);
+  return readRunRows(rows, params.onUnreadableRun);
 }
 
 export function countRuns(params: ListRunsParams = {}): number {
