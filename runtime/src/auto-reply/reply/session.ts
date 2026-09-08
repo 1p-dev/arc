@@ -55,6 +55,7 @@ import { resolveEffectiveResetTargetSessionKey } from "./acp-reset-target.js";
 import { parseDiscordParentChannelFromSessionKey } from "./discord-parent-channel.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
+import { withSessionBindingQueue } from "./session-binding-queue.js";
 import { maybeRetireLegacyMainDeliveryRoute, resolveLastChannelRaw, resolveLastToRaw } from "./session-delivery.js";
 import { forkSessionFromParent, resolveParentForkMaxTokens } from "./session-fork.js";
 import { buildSessionEndHookPayload, buildSessionStartHookPayload } from "./session-hooks.js";
@@ -192,7 +193,44 @@ function resolveBoundAcpSessionForReset(params: { cfg: EasyConfig; ctx: MsgConte
   });
 }
 
+/**
+ * The chat this message's session state belongs to.
+ *
+ * One owner for the question, because two places ask it: the binding queue,
+ * which must know the chat BEFORE the init runs, and the init itself. Every
+ * input is settled at the top of the init and none of it is mutated on the way
+ * to `resolveSessionKey`, so asking early gives the same answer.
+ */
+function resolveSessionStateKey(params: { ctx: MsgContext; cfg: EasyConfig }): string {
+  const { ctx, cfg } = params;
+  const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
+  const sessionCtxForState =
+    targetSessionKey && targetSessionKey !== ctx.SessionKey ? { ...ctx, SessionKey: targetSessionKey } : ctx;
+  const sessionCfg = cfg.session;
+  return resolveSessionKey(
+    sessionCfg?.scope ?? "per-sender",
+    sessionCtxForState,
+    normalizeMainKey(sessionCfg?.mainKey),
+  );
+}
+
+/**
+ * Resolve and persist this message's session state.
+ *
+ * Serialised per chat: a message that arrives while the chat is still opening
+ * waits for the generation the first one binds instead of minting a rival and
+ * being refused `session generation changed before transcript binding`. See
+ * session-binding-queue.ts for the probe finding that recipe came from.
+ */
 export async function initSessionState(params: {
+  ctx: MsgContext;
+  cfg: EasyConfig;
+  commandAuthorized: boolean;
+}): Promise<SessionInitResult> {
+  return await withSessionBindingQueue(resolveSessionStateKey(params), async () => await initSessionStateInner(params));
+}
+
+async function initSessionStateInner(params: {
   ctx: MsgContext;
   cfg: EasyConfig;
   commandAuthorized: boolean;
@@ -304,7 +342,7 @@ export async function initSessionState(params: {
     }
   }
 
-  sessionKey = resolveSessionKey(sessionScope, sessionCtxForState, mainKey);
+  sessionKey = resolveSessionStateKey({ ctx, cfg });
   // Point-read the current session entry (O(1)) and thread it as a MINIMAL
   // one-entry store -- this replaces the per-message whole-store read. Every
   // downstream consumer reads sessionStore[sessionKey]; the few other-session
