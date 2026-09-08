@@ -76,8 +76,10 @@ describe("channel_pairing's invalid-argument refusal", () => {
     expect(logErrorMock).not.toHaveBeenCalled();
     expect(logWarnMock).toHaveBeenCalledTimes(1);
     // Same line, so a text search still finds it and a census counting by level
-    // stops reading it as a fault.
-    expect(logWarnMock.mock.calls[0]?.[0]).toBe(`[tools] channel_pairing failed: ${REFUSAL}`);
+    // stops reading it as a fault. The `tools:` prefix is what routes it to the
+    // subsystem logger, which renders it back as `[tools] ...` on the console
+    // and leaves ONE record rather than a console/file pair at two levels.
+    expect(logWarnMock.mock.calls[0]?.[0]).toBe(`tools: channel_pairing failed: ${REFUSAL}`);
   });
 
   it("still reaches the model as the same refusal", async () => {
@@ -99,7 +101,7 @@ describe("channel_pairing's invalid-argument refusal", () => {
 
     expect(logWarnMock).not.toHaveBeenCalled();
     expect(logErrorMock).toHaveBeenCalledTimes(1);
-    expect(logErrorMock.mock.calls[0]?.[0]).toBe("[tools] channel_pairing failed: pairing store unavailable");
+    expect(logErrorMock.mock.calls[0]?.[0]).toBe("tools: channel_pairing failed: pairing store unavailable");
   });
 
   it("leaves a thrown bug at error level", async () => {

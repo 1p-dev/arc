@@ -189,7 +189,16 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
             logDebug(`tools: ${normalizedName} failed stack:\n${described.stack}`);
           }
           const refusal = isGatewayInvalidRequestRefusal(err);
-          const failureLine = `[tools] ${normalizedName} failed: ${described.message}`;
+          // "tools: ..." and not "[tools] ...", which is what the console still
+          // renders. logger.ts routes a subsystem-PREFIXED message to the
+          // subsystem logger, which writes each sink once at the level it was
+          // given; a bracketed message misses that split and goes down the
+          // console arm AND the root file logger, so one refusal left two
+          // records. The 0.3.208 shakedown of ai.host.example.com read the pair on one
+          // channel_pairing refusal -- identical text, 11 ms apart, one INFO and
+          // one WARN -- beside this same tool's stack line, which is already
+          // prefixed this way and left exactly one.
+          const failureLine = `tools: ${normalizedName} failed: ${described.message}`;
           if (refusal) {
             logWarn(failureLine);
           } else {
