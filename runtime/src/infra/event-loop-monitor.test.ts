@@ -25,15 +25,42 @@ type Tick = () => void;
 let ticks: Tick[];
 let handles: Array<{ unref: ReturnType<typeof vi.fn> }>;
 let clock: number;
+/** Scripted like the clock, in MICROSECONDS, because `process.cpuUsage()` is. */
+let cpuUserUs: number;
+let cpuSystemUs: number;
 const log = { warn: vi.fn() };
+
+/**
+ * The expected line. Composed rather than written out, because the CPU clause is
+ * on EVERY blocked line -- it is the one attribution the monitor can always
+ * make -- and spelling it into a dozen assertions would hide the clause each
+ * case actually exists to pin.
+ */
+function blockedLine(params: { lagMs: number; userMs?: number; systemMs?: number; suspect?: string }): string {
+  const userMs = params.userMs ?? 0;
+  const systemMs = params.systemMs ?? 0;
+  const windowMs = params.lagMs + EVENT_LOOP_CHECK_MS;
+  const share = Math.round(((userMs + systemMs) / windowMs) * 100);
+  return (
+    `[event-loop] blocked for ${params.lagMs}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
+    `; cpu in that window: ${userMs}ms user + ${systemMs}ms system of ${windowMs}ms wall (${share}%)` +
+    `${params.suspect ?? ""})`
+  );
+}
 
 beforeEach(() => {
   stopEventLoopMonitor();
   ticks = [];
   handles = [];
   clock = 1_000;
+  cpuUserUs = 0;
+  cpuSystemUs = 0;
   log.warn.mockClear();
   vi.spyOn(Date, "now").mockImplementation(() => clock);
+  vi.spyOn(process, "cpuUsage").mockImplementation((() => ({
+    user: cpuUserUs,
+    system: cpuSystemUs,
+  })) as unknown as typeof process.cpuUsage);
   vi.spyOn(globalThis, "setInterval").mockImplementation(((fn: Tick, _ms?: number) => {
     ticks.push(fn);
     const handle = { unref: vi.fn() };
@@ -87,7 +114,7 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn).toHaveBeenCalledWith(`[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
+    expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 700 }));
   });
 
   it("names the busiest lane of the window it blocked in", async () => {
@@ -122,9 +149,12 @@ describe("startEventLoopMonitor", () => {
 
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
-        `; busiest lane in that window: ${lane} (1 task(s), 900ms, 900ms of it synchronous)` +
-        `; busiest synchronous section: system-entry:tail (1 hold(s), 4ms))`,
+      blockedLine({
+        lagMs: 700,
+        suspect:
+          `; busiest lane in that window: ${lane} (1 task(s), 900ms, 900ms of it synchronous)` +
+          "; busiest synchronous section: system-entry:tail (1 hold(s), 4ms)",
+      }),
     );
   });
 
@@ -151,8 +181,10 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
-        `; busiest lane in that window: session:agent:main:awaiting (1 task(s), 900ms, 0ms of it synchronous))`,
+      blockedLine({
+        lagMs: 700,
+        suspect: "; busiest lane in that window: session:agent:main:awaiting (1 task(s), 900ms, 0ms of it synchronous)",
+      }),
     );
 
     // The same 900 ms, spent before the first await.
@@ -164,8 +196,11 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
-        `; busiest lane in that window: session:agent:main:holding (1 task(s), 900ms, 900ms of it synchronous))`,
+      blockedLine({
+        lagMs: 700,
+        suspect:
+          "; busiest lane in that window: session:agent:main:holding (1 task(s), 900ms, 900ms of it synchronous)",
+      }),
     );
   });
 
@@ -188,8 +223,10 @@ describe("startEventLoopMonitor", () => {
     ticks[0]?.();
 
     expect(log.warn.mock.calls[0]?.[0]).toBe(
-      `[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms` +
-        `; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms))`,
+      blockedLine({
+        lagMs: 700,
+        suspect: "; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms)",
+      }),
     );
   });
 
@@ -204,7 +241,63 @@ describe("startEventLoopMonitor", () => {
 
     // A block with no holder behind it says so by omission rather than by
     // naming an innocent lane from some earlier window.
-    expect(log.warn).toHaveBeenCalledWith(`[event-loop] blocked for 700ms (check interval: ${EVENT_LOOP_CHECK_MS}ms)`);
+    expect(log.warn).toHaveBeenCalledWith(blockedLine({ lagMs: 700 }));
+  });
+
+  it("separates a block that burned CPU from one that was merely waited through", () => {
+    // The reason this clause exists. Across the 0.3.210 shakedown of
+    // ai.host.example.com and the mai int-4..int-8 probes, 219 of 222 blocked lines on
+    // the tenant and 78 of 78 on mai named neither a lane nor a section, and
+    // three investigations could not say whether the process had been busy or
+    // idle through them -- a distinction that decides whether the next reader
+    // profiles the runtime or looks at the box.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    // Busy: the whole window went in user code, which is our own synchronous
+    // work or our own garbage collection and nobody else's problem.
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    cpuUserUs += 880_000;
+    cpuSystemUs += 20_000;
+    ticks[0]?.();
+    expect(log.warn.mock.calls[0]?.[0]).toBe(blockedLine({ lagMs: 700, userMs: 880, systemMs: 20 }));
+
+    // Idle: the same 900 ms of wall with almost no CPU spent in it. The runtime
+    // was not running; it was descheduled, or waiting on something outside the
+    // process.
+    log.warn.mockClear();
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    cpuUserUs += 8_000;
+    ticks[0]?.();
+    expect(log.warn.mock.calls[0]?.[0]).toBe(blockedLine({ lagMs: 700, userMs: 8 }));
+  });
+
+  it("reports the CPU of the window it blocked in, not everything since the last block", () => {
+    // Drained on every tick, warning or not, exactly like the two maps: a
+    // counter read only when it warns describes the whole quiet stretch before
+    // the block and reads as though the loop had been busy all along.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    // Two quiet windows that between them burn half a second of CPU.
+    for (let i = 0; i < 2; i += 1) {
+      clock += EVENT_LOOP_CHECK_MS;
+      cpuUserUs += 250_000;
+      ticks[0]?.();
+    }
+    expect(log.warn).not.toHaveBeenCalled();
+
+    // The blocked window itself burned 30 ms. That is the number on the line.
+    clock += EVENT_LOOP_CHECK_MS + 700;
+    cpuUserUs += 30_000;
+    ticks[0]?.();
+    expect(log.warn.mock.calls[0]?.[0]).toBe(blockedLine({ lagMs: 700, userMs: 30 }));
   });
 
   it("stays quiet at the threshold and speaks just past it", () => {

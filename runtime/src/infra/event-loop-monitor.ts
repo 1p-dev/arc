@@ -78,6 +78,38 @@ function describeHolder(holder: LoopHolderActivity | null): string {
 }
 
 /**
+ * How much CPU this process actually burned in the window it blocked in.
+ *
+ * The two maps above are recorded at exactly two turn-time call sites, so most
+ * lines name nobody: across the 0.3.210 shakedown of ai.host.example.com and the mai
+ * int-4..int-8 probes, 219 of 222 blocked lines on the tenant and 78 of 78 on
+ * mai carried neither a lane nor a section. When that happens the first
+ * question is not WHICH code ran, it is whether any code ran at all, and
+ * nothing in the shipped build could answer it. A window that blocked for
+ * 4,652 ms having burned 4,600 ms of user time is our own synchronous work or
+ * our own garbage collection; one that burned 30 ms was descheduled, or sat in
+ * a blocking syscall, or waited on a disk. Those are different defects with
+ * different owners, and the difference decides whether the next reader profiles
+ * the runtime or looks at the box. (The tenant's cgroup read `nr_throttled 0`
+ * over 27,822 periods on 2026-09-08, which rules out the CPU quota and nothing
+ * else.)
+ *
+ * `process.cpuUsage()` is a synchronous counter read, which is why it is this
+ * rather than a GC observer: a `PerformanceObserver` on `gc` delivers its
+ * entries asynchronously, so the pauses inside a block arrive AFTER the tick
+ * that reports it and land on the following line. This number is exact for the
+ * window it is printed on.
+ *
+ * It counts every thread, the libuv pool included, so a window whose CPU
+ * exceeds its wall time had parallel work in it and is not by itself a loop
+ * block.
+ */
+function describeCpu(params: { userMs: number; systemMs: number; windowMs: number }): string {
+  const share = params.windowMs > 0 ? Math.round(((params.userMs + params.systemMs) / params.windowMs) * 100) : 0;
+  return `; cpu in that window: ${params.userMs}ms user + ${params.systemMs}ms system of ${params.windowMs}ms wall (${share}%)`;
+}
+
+/**
  * Start the lag monitor. Idempotent: a second call while one is running is a
  * no-op, so a reload keeps the monitor it already has instead of adding one.
  */
@@ -86,10 +118,19 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     return;
   }
   let lastCheck = Date.now();
+  let lastCpu = process.cpuUsage();
   const handle = setInterval(() => {
     const now = Date.now();
-    const lag = now - lastCheck - EVENT_LOOP_CHECK_MS;
+    const windowMs = now - lastCheck;
+    const lag = windowMs - EVENT_LOOP_CHECK_MS;
     lastCheck = now;
+    // Drained on every tick, warning or not, for the same reason the maps below
+    // are: the line has to describe the last sampling window, and a counter read
+    // only when it warns would describe everything since the previous block.
+    const cpu = process.cpuUsage();
+    const userMs = Math.round((cpu.user - lastCpu.user) / 1000);
+    const systemMs = Math.round((cpu.system - lastCpu.system) / 1000);
+    lastCpu = cpu;
     // Both drained on every tick, warning or not: the record has to describe the
     // last sampling window, not everything since the last block -- and draining
     // only the one that would have won leaves the other accumulating.
@@ -116,7 +157,11 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // named synchronous section under its own call site and outcome. Both,
       // because a section runs INSIDE a lane task and printing only the louder
       // of the two prints the lane and drops the call.
-      const suspect = `${describeLane(busiestLane)}${describeHolder(busiestHolder)}${boot}`;
+      // The CPU clause comes FIRST of the three, because it is the one clause
+      // that is always present and it is what the other two are read against: a
+      // block with no lane and no section is a different question depending on
+      // whether the process was busy or idle through it.
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${boot}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);

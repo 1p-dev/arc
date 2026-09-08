@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { runSqliteWrite } from "../../easy-db/write-slot.js";
+import { recordLoopHolder } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
 import { resolveStateDir } from "../paths.js";
@@ -712,11 +713,28 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
   }
   const ns = sessionStoreNamespace(storePath);
   const out: Record<string, SessionEntry> = {};
-  // [EASY_SESSION_READALL_DEBUG] temporary probe: this is the read+parse-ALL-rows
-  // path. It scales with conversation count and blocks the event loop on big
-  // tenants. Log who calls it (and how big/slow) so the per-turn callers can be
-  // converted to point queries. Off unless the env var is set; never throws.
-  const dbg = process.env.EASY_SESSION_READALL_DEBUG ? process.hrtime.bigint() : null;
+  // This is the read+parse-ALL-rows path. It is synchronous, it scales with
+  // conversation count, and until now it was invisible: on ai.host.example.com on
+  // 2026-09-08 one pass over the `main` namespace cost 604 ms of the tenant's
+  // own CPU (300 ms in SQLite, 304 ms in `JSON.parse`) for 7,343 rows carrying
+  // 27.7 MB of `data_json`, and not one of the 222 `[event-loop] blocked` lines
+  // that run recorded named it -- because nothing charged it to a name.
+  //
+  // So it is charged to one, always, the way `infra/loop-holders.ts` says a
+  // standing instrument has to be: "always is the only setting that helps,
+  // because nobody can arm an instrument for a block they have not had yet."
+  // The cost is a `Date.now()` pair around a read that already costs hundreds of
+  // milliseconds, and `recordLoopHolder` drops anything that rounds to zero, so
+  // a small tenant pays nothing and adds no name to the map.
+  //
+  // The namespace is in the name because the cost is per agent, and which agent
+  // is what says whether a caller should have been a point query
+  // (`dbReadEntry`) or a page (`dbListEntries`).
+  const startedAt = Date.now();
+  // [EASY_SESSION_READALL_DEBUG] the call site on top of the timing, for a
+  // session that is hunting one specific caller. Off unless the env var is set;
+  // never throws.
+  const wantStack = Boolean(process.env.EASY_SESSION_READALL_DEBUG);
   let count = 0;
   for (const row of stmt(
     s,
@@ -729,14 +747,15 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
       count++;
     }
   }
-  if (dbg !== null) {
-    const ms = Number(process.hrtime.bigint() - dbg) / 1e6;
+  const elapsedMs = Date.now() - startedAt;
+  recordLoopHolder(`session-store:read-all:${ns}`, elapsedMs);
+  if (wantStack) {
     const stack = (new Error().stack ?? "")
       .split("\n")
       .slice(2, 13)
       .map((l) => l.trim())
       .join(" <- ");
-    console.error(`[session-readall] ns=${ns} rows=${count} ms=${ms.toFixed(1)} stack=${stack}`);
+    console.error(`[session-readall] ns=${ns} rows=${count} ms=${elapsedMs} stack=${stack}`);
   }
   return out;
 }
