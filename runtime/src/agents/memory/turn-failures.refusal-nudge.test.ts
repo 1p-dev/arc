@@ -100,3 +100,73 @@ describe("real failures still arm it", () => {
     expect(detected?.exploratory).toBe(false);
   });
 });
+
+/**
+ * The shape the hook actually calls with.
+ *
+ * `sessions/assistant-images-hooks.ts:271` passes `isError: msg.isError` beside
+ * the result and the details, and the tool-result boundary derives that flag
+ * from `isToolResultError`, which is true for every coded refusal envelope. The
+ * detector's first branch was `if (input?.isError === true)` and it returned
+ * before any refusal reading, so the mark the boundary stamped was never read
+ * and the nudge rendered on a stamped refusal anyway
+ * (`.local/next-stage/mai-probe-int8.md`, FAIL 2). The batch-8 suite called the
+ * detector without `isError`, so it exercised a path the hook never takes.
+ */
+describe("the hook's own call shape, isError and all", () => {
+  const OWNER_ONLY = {
+    status: "error",
+    error: "owner_only",
+    message: "Owner-only, cannot load in this session: oc_cron. Do NOT retry.",
+  };
+
+  it("suppresses the nudge when isError is true and the boundary stamped the refusal", () => {
+    const detected = detectToolFailure({
+      toolName: "tools_load",
+      isError: true,
+      error: undefined,
+      result: [{ type: "text", text: JSON.stringify(OWNER_ONLY, null, 2) }],
+      details: { ...OWNER_ONLY, refusal: true },
+    });
+
+    expect(detected?.exploratory).toBe(true);
+  });
+
+  it("suppresses it when isError is true and only the coded envelope says refusal", () => {
+    // Nothing stamped this one; the code alone is enough, as it is on the path
+    // that does not set isError.
+    const detected = detectToolFailure({
+      toolName: "tools_load",
+      isError: true,
+      result: [{ type: "text", text: JSON.stringify(OWNER_ONLY, null, 2) }],
+      details: OWNER_ONLY,
+    });
+
+    expect(detected?.exploratory).toBe(true);
+  });
+
+  it("suppresses it when isError is true and the code reaches it only as text", () => {
+    // A tool that builds its result by hand attaches no envelope, so the
+    // serialised JSON in the text block is the only copy of the code.
+    const detected = detectToolFailure({
+      toolName: "tools_load",
+      isError: true,
+      result: [{ type: "text", text: JSON.stringify(OWNER_ONLY, null, 2) }],
+      details: undefined,
+    });
+
+    expect(detected?.exploratory).toBe(true);
+  });
+
+  it("still arms it when isError is true and nothing says refusal", () => {
+    const detected = detectToolFailure({
+      toolName: "oc_browser",
+      isError: true,
+      result: [{ type: "text", text: JSON.stringify({ status: "error", error: "spawn_failed" }) }],
+      details: { status: "error", error: "spawn_failed", message: "could not start the worker" },
+    });
+
+    expect(detected).not.toBeNull();
+    expect(detected?.exploratory).toBe(false);
+  });
+});

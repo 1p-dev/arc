@@ -20,7 +20,12 @@ import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
-import { isMarkedToolRefusal, isPlatformRefusalCode, readPlatformRefusalCodeFromText } from "../tools/tool-refusal.js";
+import {
+  isMarkedToolRefusal,
+  isPlatformRefusalCode,
+  readPlatformRefusalCode,
+  readPlatformRefusalCodeFromText,
+} from "../tools/tool-refusal.js";
 
 interface FailureRecord {
   toolName: string;
@@ -284,6 +289,53 @@ function textBlocks(content: readonly unknown[]): string[] {
     .map((block) => (typeof block.text === "string" ? block.text : ""));
 }
 
+/** Every text-shaped block this input carries, wherever the caller put it. */
+function inputTextBlocks(input: { result?: unknown; content?: unknown }): string[] {
+  const result = input?.result ?? input?.content;
+  if (typeof result === "string") {
+    return [result];
+  }
+  if (Array.isArray(result)) {
+    return textBlocks(result);
+  }
+  if (Array.isArray(input?.content)) {
+    return textBlocks(input.content);
+  }
+  return [];
+}
+
+/**
+ * Is this a coded refusal, and what should its summary read from?
+ *
+ * Every shape a refusal reaches this function in, read in one place: the mark
+ * the tool boundary stamps on the envelope, the code on the envelope itself
+ * (`details`, a nested `result.details`, or the result object), and the
+ * serialised JSON in a text block for tools that build their result by hand and
+ * attach no envelope at all (`oc-vault-tool.results.ts`).
+ *
+ * Returns the value to summarise, or `undefined` when this is not a refusal.
+ */
+function readRefusalSummarySource(input: { result?: unknown; content?: unknown; details?: unknown }): unknown {
+  const envelopes = [
+    asPlainObject(input?.details),
+    asPlainObject((input?.result as Record<string, unknown> | undefined)?.details),
+    asPlainObject((input?.content as Record<string, unknown> | undefined)?.details),
+    asPlainObject(input?.result),
+    asPlainObject(input?.content),
+  ];
+  for (const envelope of envelopes) {
+    if (!envelope) {
+      continue;
+    }
+    if (isMarkedToolRefusal(envelope) || readPlatformRefusalCode(envelope) !== undefined) {
+      return envelope.error?.message ?? envelope.message ?? envelope.error ?? envelope.status ?? "error";
+    }
+  }
+  // Read per BLOCK: `tools_load` appends its own annotation as a second block,
+  // so the joined text is no longer a JSON document.
+  return inputTextBlocks(input).find((block) => readPlatformRefusalCodeFromText(block) !== undefined);
+}
+
 export function detectToolFailure(input: {
   /** Tool identity. Shell-text inference is limited to command-producing tools
    *  so successful content cannot be mistaken for its quoted examples. */
@@ -297,6 +349,23 @@ export function detectToolFailure(input: {
    *  here — invisible to the content/text scan below (the body is a JSON blob). */
   details?: unknown;
 }): FailureDetection | null {
+  // A refusal is not a fault, however `isError` is set -- so this is read
+  // first, before any branch below can return.
+  //
+  // `sessions/assistant-images-hooks.ts` passes `isError: msg.isError` through
+  // with the rest, and the tool-result boundary derives that flag from
+  // `isToolResultError`, which is true for every coded refusal envelope
+  // (`{status:"error", error:"owner_only"}` and the Vault's `{ok:false, ...}`
+  // alike). The `isError` branch therefore returned before anything read the
+  // mark the boundary had taken the trouble to stamp, and the int-8 probe of
+  // mai watched the save_memory nudge render on a stamped refusal
+  // (`.local/next-stage/mai-probe-int8.md`, FAIL 2). `exploratory: true` keeps
+  // it out of the nudge AND out of the per-session tracker, so the
+  // success-after-failure hint cannot fire behind it either.
+  const refusalSource = readRefusalSummarySource(input);
+  if (refusalSource !== undefined) {
+    return { summary: summariseError(refusalSource), exploratory: true };
+  }
   if (input?.isError === true) {
     const r = input.result ?? input.content;
     // isError flag bypasses the exploratory check -- runtime flagged
@@ -399,27 +468,11 @@ export function detectToolFailure(input: {
       return { summary, exploratory: isNonLearnableTransientTransport(summary) };
     }
   }
-  // Text-shaped results: scan for shell-style failure markers.
-  let blocks: string[] = [];
-  if (typeof result === "string") {
-    blocks = [result];
-  } else if (Array.isArray(result)) {
-    blocks = textBlocks(result);
-  } else if (Array.isArray(input?.content)) {
-    blocks = textBlocks(input.content);
-  }
+  // Text-shaped results: scan for shell-style failure markers. A refusal whose
+  // only copy of its code is the serialised JSON in a text block was already
+  // read and returned at the top of this function.
+  const blocks = inputTextBlocks(input);
   const text: string | null = blocks.length > 0 ? blocks.join("\n") : null;
-  // A refusal whose only copy of its code is the serialised JSON in a text
-  // block, because the tool built its result by hand and attached no envelope
-  // beside it. Read per BLOCK: `tools_load` appends its own annotation as a
-  // second block, so the joined text is no longer a JSON document. Still a
-  // refusal, still not a lesson -- `exploratory` keeps it out of the nudge and
-  // out of the per-session tracker, so the success-after-failure hint cannot
-  // fire behind it either.
-  const refusalBlock = blocks.find((block) => readPlatformRefusalCodeFromText(block) !== undefined);
-  if (refusalBlock !== undefined) {
-    return { summary: summariseError(refusalBlock), exploratory: true };
-  }
   const leadingError = !!text && /^\s*error\b/i.test(text);
   const shellFailure =
     !!text &&
