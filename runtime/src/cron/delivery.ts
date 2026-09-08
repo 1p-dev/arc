@@ -6,7 +6,7 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
-import { createServiceLogger } from "../logging.js";
+import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { resolveDeliveryTarget } from "./isolated-agent/delivery-target.js";
 import type { CronDelivery, CronDeliveryMode, CronJob, CronMessageChannel } from "./types.js";
 
@@ -228,7 +228,12 @@ function isSameDeliveryTarget(delivery: CronDelivery, failurePlan: CronFailureDe
 }
 
 const FAILURE_NOTIFICATION_TIMEOUT_MS = 30_000;
-const cronDeliveryLogger = createServiceLogger({ subsystem: "cron-delivery" });
+// First use, not module load (see cron/store.ts for the import-cycle reason).
+let cronDeliveryLoggerInstance: ServiceLogger | undefined;
+function cronDeliveryLogger(): ServiceLogger {
+  cronDeliveryLoggerInstance ??= createServiceLogger({ subsystem: "cron-delivery" });
+  return cronDeliveryLoggerInstance;
+}
 
 export async function sendFailureNotificationAnnounce(
   deps: CliDeps,
@@ -245,7 +250,7 @@ export async function sendFailureNotificationAnnounce(
   });
 
   if (!resolvedTarget.ok) {
-    cronDeliveryLogger.warn(
+    cronDeliveryLogger().warn(
       { error: resolvedTarget.error.message },
       "cron: failed to resolve failure destination target",
     );
@@ -279,7 +284,7 @@ export async function sendFailureNotificationAnnounce(
       abortSignal: abortController.signal,
     });
   } catch (err) {
-    cronDeliveryLogger.warn(
+    cronDeliveryLogger().warn(
       {
         err: formatErrorMessage(err),
         channel: resolvedTarget.channel,

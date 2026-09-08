@@ -18,10 +18,15 @@ import {
   setEndpointEnabled,
   type EndpointSpec,
 } from "../infra/webhook-endpoints.js";
-import { createServiceLogger } from "../logging.js";
+import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { resolveHookMappings } from "./hooks-mapping.js";
 
-const log = createServiceLogger({ module: "webhook-sync" });
+// First use, not module load (see cron/store.ts for the import-cycle reason).
+let logInstance: ServiceLogger | undefined;
+function log(): ServiceLogger {
+  logInstance ??= createServiceLogger({ module: "webhook-sync" });
+  return logInstance;
+}
 
 /**
  * Reconcile the registry's `config`-source rows to match the current
@@ -42,7 +47,7 @@ export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
         }
       }
     } catch (err) {
-      log.warn({ err: String(err) }, "webhook config disable on hooks-off failed (continuing)");
+      log().warn({ err: String(err) }, "webhook config disable on hooks-off failed (continuing)");
     }
     return;
   }
@@ -115,6 +120,6 @@ export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
       setEndpointEnabled(deriveEndpointId("config", spec.key), true);
     }
   } catch (err) {
-    log.warn({ err: String(err) }, "webhook config reconcile failed (continuing)");
+    log().warn({ err: String(err) }, "webhook config reconcile failed (continuing)");
   }
 }

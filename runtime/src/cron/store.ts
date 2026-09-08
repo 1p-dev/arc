@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { expandHomePrefix } from "../infra/home-dir.js";
-import { createServiceLogger } from "../logging.js";
+import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { CONFIG_DIR } from "../utils.js";
 import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 import type { CronStoreFile } from "./types.js";
@@ -81,7 +81,15 @@ export function resolveCronStorePath(storePath?: string) {
  */
 const CRON_TEMP_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const sweptCronTempDirs = new Set<string>();
-const cronStoreLog = createServiceLogger({ subsystem: "cron-store" });
+// Made on first use, not at module load: the store is reached through the
+// plugin SDK's config-runtime barrel from inside the logging module's own
+// import cycle on some entry paths (the 0.3.207 battery's commands lane), and a
+// module-level call there ran before createServiceLogger existed.
+let cronStoreLogInstance: ServiceLogger | undefined;
+function cronStoreLog(): ServiceLogger {
+  cronStoreLogInstance ??= createServiceLogger({ subsystem: "cron-store" });
+  return cronStoreLogInstance;
+}
 
 function escapeRegExpLiteral(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -146,7 +154,7 @@ async function sweepOrphanedCronStoreTempFilesOnce(storePath: string): Promise<v
   try {
     const removed = await sweepOrphanedCronStoreTempFiles(storePath);
     if (removed > 0) {
-      cronStoreLog.info({ storePath, removed }, `cron: removed ${removed} orphaned store temp file(s)`);
+      cronStoreLog().info({ storePath, removed }, `cron: removed ${removed} orphaned store temp file(s)`);
     }
   } catch {
     // Housekeeping never blocks a load.
