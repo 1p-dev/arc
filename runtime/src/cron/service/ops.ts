@@ -368,6 +368,25 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
     const job = findJobOrThrow(state, id);
     const now = state.deps.nowMs();
     const wasEnabled = job.enabled;
+    // Try the patch on a copy first. `applyJobPatch` mutates in place and
+    // validates at the end, so every refusal used to leave the stored job
+    // carrying the change it was refused: the 0.3.206 integration-4 probe was
+    // refused `enabled: true` on an impossible schedule and then read
+    // `enabled: true` from `cron.list` while `jobs.json` still said false, for
+    // 39 seconds, until a timer tick reloaded the store (abnormality 1). A
+    // refusal from here throws before the stored job has been touched at all.
+    const draft = structuredClone(job);
+    applyJobPatch(draft, patch, {
+      defaultAgentId: state.deps.defaultAgentId,
+      isAgentIdAllowed: state.deps.isAgentIdAllowed,
+    });
+    // Setting a schedule is refused whether or not the task is on, so that
+    // `enabled: false` cannot smuggle in an expression nobody can ever turn on;
+    // turning a task ON is refused when its schedule can never fire. Turning
+    // one OFF is always allowed -- that is the way out of a stored bad job.
+    if (patch.schedule !== undefined || (patch.enabled !== undefined && draft.enabled)) {
+      assertCronScheduleCanFire(draft, now);
+    }
     applyJobPatch(job, patch, {
       defaultAgentId: state.deps.defaultAgentId,
       isAgentIdAllowed: state.deps.isAgentIdAllowed,
@@ -395,7 +414,7 @@ export async function update(state: CronServiceState, id: string, patch: CronJob
     if (scheduleChanged || enabledChanged) {
       if (job.enabled) {
         job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
-        assertCronScheduleCanFire(job);
+        assertCronScheduleCanFire(job, now);
       } else {
         // Disabling clears the running marker, so it has to actually stop the
         // run as well -- otherwise the store says idle while the execution is

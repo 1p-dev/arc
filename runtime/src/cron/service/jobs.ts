@@ -308,20 +308,58 @@ export function computeJobNextRunAtMs(job: CronJob, nowMs: number): number | und
 }
 
 /**
+ * A schedule that can never fire, refused as bad input rather than as a fault.
+ *
+ * The type is what lets the gateway answer INVALID_REQUEST with the sentence
+ * alone. An unhandled throw reaches the caller through the generic request
+ * wrapper as `UNAVAILABLE` with `Error: ` glued to the front of the message,
+ * which reads as "the service is down" for what is a typo in a day of month
+ * (0.3.206 integration-4, abnormality 2).
+ */
+export class CronScheduleUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CronScheduleUnreachableError";
+  }
+}
+
+/**
  * Refuse a cron expression that has no run to schedule, by name.
  *
  * `0 0 31 2 *` parses, so nothing rejected it, and the 0.3.206 integration-3
  * probe's job then took four paid model turns in 23 seconds (abnormality 1).
  * The scheduler no longer loops on such a job, but accepting one at all leaves
- * an enabled task on the dashboard that will never fire and never says why.
+ * a task on the dashboard that will never fire and never says why.
  * Called wherever a job's schedule is set: creation, restore and update.
+ *
+ * The question is about the expression, not about the switch beside it, so the
+ * enabled flag no longer gates it: `cron.add` with `enabled: false` used to be
+ * accepted because a disabled job has no `nextRunAtMs` to miss, and the refusal
+ * then surfaced only when somebody tried to turn the task on and could not, for
+ * ever (0.3.206 integration-4, abnormality 3). A disabled job is therefore
+ * asked what its next run would be with the flag lifted.
  */
-export function assertCronScheduleCanFire(job: CronJob): void {
-  if (!job.enabled || job.schedule.kind !== "cron" || job.state.nextRunAtMs !== undefined) {
+export function assertCronScheduleCanFire(job: CronJob, nowMs: number): void {
+  if (job.schedule.kind !== "cron") {
+    return;
+  }
+  if (job.enabled && job.state.nextRunAtMs !== undefined) {
+    return;
+  }
+  let nextRunAtMs: number | undefined;
+  try {
+    nextRunAtMs = computeJobNextRunAtMs(job.enabled ? job : { ...job, enabled: true }, nowMs);
+  } catch {
+    // A malformed expression is somebody else's refusal (the schema, or the
+    // schedule-error counter). This one only ever speaks about an expression
+    // that parses and still never matches.
+    return;
+  }
+  if (nextRunAtMs !== undefined) {
     return;
   }
   const years = Math.round(CRON_NEXT_RUN_HORIZON_MS / (365 * 24 * 60 * 60 * 1000));
-  throw new Error(
+  throw new CronScheduleUnreachableError(
     `cron: schedule expression "${job.schedule.expr}" has no run in the next ${years} years, so it can never fire. Check the day of month against the month (there is no 31 February).`,
   );
 }
@@ -588,7 +626,7 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
   assertDeliverySupport(job);
   assertFailureDestinationSupport(job);
   job.state.nextRunAtMs = computeJobNextRunAtMs(job, now);
-  assertCronScheduleCanFire(job);
+  assertCronScheduleCanFire(job, now);
   return job;
 }
 

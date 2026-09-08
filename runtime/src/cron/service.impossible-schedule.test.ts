@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { CronService } from "./service.js";
 import {
@@ -133,6 +134,122 @@ describe("a cron expression with no future occurrence", () => {
         name: "probe-int3 impossible",
         expr: IMPOSSIBLE_EXPR,
       });
+    } finally {
+      cron.stop();
+    }
+  });
+});
+
+/**
+ * The refusal is bad input, it applies whether the task is on or off, and it
+ * changes nothing when it refuses.
+ *
+ * The 0.3.206 integration-4 probe had to defeat the guard to reach the state
+ * item 1 was written for, and the way it got there is three defects (its
+ * abnormalities 1, 2 and 3): `cron.add` accepts an impossible expression as
+ * long as `enabled: false`, the later `cron.update {enabled:true}` is refused
+ * only AFTER `applyJobPatch` has already flipped the flag in memory, and the
+ * refusal itself arrives as `UNAVAILABLE` with `Error: ` on the front. The
+ * store on disk read `enabled: false` while `cron.list` read `enabled: true`
+ * for 39 seconds, until a timer tick reloaded the file.
+ */
+describe("refusing an impossible schedule", () => {
+  function impossibleCreate(overrides: Record<string, unknown> = {}) {
+    return {
+      name: "impossible",
+      enabled: true,
+      schedule: { kind: "cron" as const, expr: IMPOSSIBLE_EXPR },
+      sessionTarget: "isolated" as const,
+      wakeMode: "next-sentry" as const,
+      payload: { kind: "agentTurn" as const, message: "say hello" },
+      ...overrides,
+    };
+  }
+
+  async function readStoredJob(storePath: string, id: string) {
+    const raw = JSON.parse(await fs.readFile(storePath, "utf-8")) as { jobs: CronJob[] };
+    return raw.jobs.find((entry) => entry.id === id);
+  }
+
+  it("refuses an expression that can never fire even when the task is created off", async () => {
+    const store = await makeStorePath();
+    const { cron } = startedCronService(store.storePath);
+    await cron.start();
+    try {
+      await expect(cron.add(impossibleCreate({ enabled: false }))).rejects.toThrow(
+        new RegExp(`0 0 31 2 \\*.*can never fire`),
+      );
+      // A task nobody can ever turn on is not stored at all.
+      expect(await cron.list({ includeDisabled: true })).toHaveLength(0);
+
+      // The control: a valid expression is still accepted while off, and holds
+      // no next run precisely because it is off.
+      const accepted = await cron.add(
+        impossibleCreate({ name: "possible", enabled: false, schedule: { kind: "cron", expr: POSSIBLE_EXPR } }),
+      );
+      expect(accepted.enabled).toBe(false);
+      expect(accepted.state.nextRunAtMs).toBeUndefined();
+    } finally {
+      cron.stop();
+    }
+  });
+
+  it("refuses setting an impossible expression on a task that is off", async () => {
+    const store = await makeStorePath();
+    const { cron } = startedCronService(store.storePath);
+    await cron.start();
+    try {
+      const job = await cron.add(
+        impossibleCreate({ name: "editable", enabled: false, schedule: { kind: "cron", expr: POSSIBLE_EXPR } }),
+      );
+
+      await expect(cron.update(job.id, { schedule: { kind: "cron", expr: IMPOSSIBLE_EXPR } })).rejects.toThrow(
+        new RegExp(`0 0 31 2 \\*.*can never fire`),
+      );
+
+      const stored = (await cron.list({ includeDisabled: true })).find((entry) => entry.id === job.id);
+      expect(stored?.schedule).toMatchObject({ kind: "cron", expr: POSSIBLE_EXPR });
+    } finally {
+      cron.stop();
+    }
+  });
+
+  it("leaves the job byte-identical in memory and on disk when it refuses an update", async () => {
+    const store = await makeStorePath();
+    await writeCronStoreSnapshot({
+      storePath: store.storePath,
+      jobs: [{ ...impossibleJob(), enabled: false }],
+    });
+    const { cron } = startedCronService(store.storePath);
+    await cron.start();
+    try {
+      const before = (await cron.list({ includeDisabled: true })).find((entry) => entry.id === "impossible-1");
+      const beforeOnDisk = await readStoredJob(store.storePath, "impossible-1");
+
+      await expect(cron.update("impossible-1", { enabled: true })).rejects.toThrow(/can never fire/);
+
+      const after = (await cron.list({ includeDisabled: true })).find((entry) => entry.id === "impossible-1");
+      // The probe's exact reading, inverted: memory said enabled, disk said
+      // disabled, and only a timer tick's forced reload reconciled them.
+      expect(after?.enabled).toBe(false);
+      expect(after).toEqual(before);
+      expect(await readStoredJob(store.storePath, "impossible-1")).toEqual(beforeOnDisk);
+    } finally {
+      cron.stop();
+    }
+  });
+
+  it("still lets a stored impossible job be turned off", async () => {
+    const store = await makeStorePath();
+    await writeCronStoreSnapshot({ storePath: store.storePath, jobs: [impossibleJob()] });
+    const { cron } = startedCronService(store.storePath);
+    await cron.start();
+    try {
+      // The way out of a job the guard would refuse today: switching it off is
+      // never refused, whatever its expression says.
+      const updated = await cron.update("impossible-1", { enabled: false });
+      expect(updated.enabled).toBe(false);
+      expect(updated.state.nextRunAtMs).toBeUndefined();
     } finally {
       cron.stop();
     }
