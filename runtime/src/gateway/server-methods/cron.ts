@@ -3,7 +3,7 @@ import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
-import { applyJobPatch, CronScheduleUnreachableError } from "../../cron/service/jobs.js";
+import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
@@ -25,17 +25,25 @@ import { cronEmptyPatchMessage, cronParamsErrorMessage } from "./cron-param-erro
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**
- * A schedule that can never fire is bad input, answered like the createdBy
+ * A refusal about the parameters the caller sent, answered like the createdBy
  * refusal beside it: INVALID_REQUEST and one clean sentence.
  *
- * Left to the generic request wrapper it became
+ * Left to the generic request wrapper such a refusal became
  * `errorCode=UNAVAILABLE errorMessage=Error: cron: schedule expression ...` --
- * the wrong class for a typo in a day of month, with the `Error: ` prefix
- * of a stringified exception glued to the front (0.3.206 integration-4,
- * abnormality 2). Returns true when it has answered.
+ * the wrong class for a typo in a day of month, with the `Error: ` prefix of a
+ * stringified exception glued to the front, and a `request handler failed`
+ * ERROR in the log beside it (0.3.206 integration-4, abnormality 2). Catching
+ * only the schedule error fixed one refusal and left every sibling on the old
+ * path: integration-5 read the same two faults back on a webhook `delivery.to`
+ * that is not a URL (abnormality 1). The catch is therefore the family --
+ * `CronJobParamError` -- and not one member of it.
+ *
+ * A real fault is still a fault: anything else rethrows to the generic wrapper,
+ * so a store failure is not relabelled as bad input. Returns true when it has
+ * answered.
  */
-function respondIfScheduleUnreachable(err: unknown, respond: RespondFn): boolean {
-  if (!(err instanceof CronScheduleUnreachableError)) {
+function respondIfCronParamRefusal(err: unknown, respond: RespondFn): boolean {
+  if (!(err instanceof CronJobParamError)) {
     return false;
   }
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, err.message));
@@ -306,7 +314,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     try {
       job = await context.cron.add(jobCreate);
     } catch (err) {
-      if (respondIfScheduleUnreachable(err, respond)) {
+      if (respondIfCronParamRefusal(err, respond)) {
         return;
       }
       throw err;
@@ -401,7 +409,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     try {
       job = await context.cron.update(jobId, patch);
     } catch (err) {
-      if (respondIfScheduleUnreachable(err, respond)) {
+      if (respondIfCronParamRefusal(err, respond)) {
         return;
       }
       throw err;

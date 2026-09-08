@@ -125,20 +125,45 @@ function resolveEveryAnchorMs(params: { schedule: { everyMs: number; anchorMs?: 
   return 0;
 }
 
+/**
+ * A cron argument the caller can fix, refused as bad input rather than a fault.
+ *
+ * Everything `createJob` and `applyJobPatch` reject is a statement about the
+ * parameters the caller sent: a payload kind that does not go with a session
+ * target, a webhook destination that is not an http(s) URL, an agent id this
+ * installation does not have. The type is what lets the gateway answer
+ * INVALID_REQUEST with the sentence alone.
+ *
+ * Untyped, such a refusal reaches the caller through the generic request
+ * wrapper as `UNAVAILABLE` with `Error: ` glued to the front of the message,
+ * and raises a `request handler failed` ERROR in the log for what is a typo in
+ * a URL. The 0.3.206 integration-4 probe read that on the impossible-schedule
+ * refusal (abnormality 2); typing only that one left every sibling refusal on
+ * the old path, and integration-5 read the same two faults back on
+ * `delivery.to` (abnormality 1). The class is therefore the whole family, not
+ * one member of it.
+ */
+export class CronJobParamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CronJobParamError";
+  }
+}
+
 export function assertSupportedJobSpec(job: Pick<CronJob, "sessionTarget" | "payload">) {
   if (job.payload.kind === "sessionInput") {
     if (!job.sessionTarget.startsWith("session:")) {
-      throw new Error('sessionInput cron jobs require sessionTarget="session:<id>"');
+      throw new CronJobParamError('sessionInput cron jobs require sessionTarget="session:<id>"');
     }
     return;
   }
   const isIsolatedLike =
     job.sessionTarget === "isolated" || job.sessionTarget === "current" || job.sessionTarget.startsWith("session:");
   if (job.sessionTarget === "main" && job.payload.kind !== "systemEvent") {
-    throw new Error('main cron jobs require payload.kind="systemEvent"');
+    throw new CronJobParamError('main cron jobs require payload.kind="systemEvent"');
   }
   if (isIsolatedLike && job.payload.kind !== "agentTurn") {
-    throw new Error('isolated/current/session cron jobs require payload.kind="agentTurn"');
+    throw new CronJobParamError('isolated/current/session cron jobs require payload.kind="agentTurn"');
   }
 }
 
@@ -152,7 +177,7 @@ function assertMainSessionAgentId(job: Pick<CronJob, "sessionTarget" | "agentId"
   const normalized = normalizeAgentId(job.agentId);
   const normalizedDefault = normalizeAgentId(defaultAgentId);
   if (normalized !== normalizedDefault) {
-    throw new Error(
+    throw new CronJobParamError(
       `cron: sessionTarget "main" is only valid for the default agent. Use sessionTarget "isolated" with payload.kind "agentTurn" for non-default agents (agentId: ${job.agentId})`,
     );
   }
@@ -170,7 +195,7 @@ function assertCronAgentIdAllowed(
   }
   const agentId = normalizeAgentId(job.agentId ?? opts.defaultAgentId);
   if (!opts.isAgentIdAllowed(agentId)) {
-    throw new Error(`cron: unavailable agent id "${agentId}"`);
+    throw new CronJobParamError(`cron: unavailable agent id "${agentId}"`);
   }
 }
 
@@ -200,7 +225,7 @@ function assertDeliverySupport(job: Pick<CronJob, "sessionTarget" | "delivery">)
   if (job.delivery.mode === "webhook") {
     const target = normalizeHttpWebhookUrl(job.delivery.to);
     if (!target) {
-      throw new Error("cron webhook delivery requires delivery.to to be a valid http(s) URL");
+      throw new CronJobParamError("cron webhook delivery requires delivery.to to be a valid http(s) URL");
     }
     job.delivery.to = target;
     return;
@@ -208,12 +233,12 @@ function assertDeliverySupport(job: Pick<CronJob, "sessionTarget" | "delivery">)
   const isIsolatedLike =
     job.sessionTarget === "isolated" || job.sessionTarget === "current" || job.sessionTarget.startsWith("session:");
   if (!isIsolatedLike) {
-    throw new Error('cron channel delivery config is only supported for sessionTarget="isolated"');
+    throw new CronJobParamError('cron channel delivery config is only supported for sessionTarget="isolated"');
   }
   if (job.delivery.channel === "telegram") {
     const telegramError = validateTelegramDeliveryTarget(job.delivery.to);
     if (telegramError) {
-      throw new Error(telegramError);
+      throw new CronJobParamError(telegramError);
     }
   }
 }
@@ -224,14 +249,14 @@ function assertFailureDestinationSupport(job: Pick<CronJob, "sessionTarget" | "d
     return;
   }
   if (job.sessionTarget === "main" && job.delivery?.mode !== "webhook") {
-    throw new Error(
+    throw new CronJobParamError(
       'cron delivery.failureDestination is only supported for sessionTarget="isolated" unless delivery.mode="webhook"',
     );
   }
   if (failureDestination.mode === "webhook") {
     const target = normalizeHttpWebhookUrl(failureDestination.to);
     if (!target) {
-      throw new Error(
+      throw new CronJobParamError(
         "cron failure destination webhook requires delivery.failureDestination.to to be a valid http(s) URL",
       );
     }
@@ -308,15 +333,15 @@ export function computeJobNextRunAtMs(job: CronJob, nowMs: number): number | und
 }
 
 /**
- * A schedule that can never fire, refused as bad input rather than as a fault.
+ * A schedule that can never fire, named apart from its siblings.
  *
- * The type is what lets the gateway answer INVALID_REQUEST with the sentence
- * alone. An unhandled throw reaches the caller through the generic request
- * wrapper as `UNAVAILABLE` with `Error: ` glued to the front of the message,
- * which reads as "the service is down" for what is a typo in a day of month
- * (0.3.206 integration-4, abnormality 2).
+ * It is a `CronJobParamError` like every other refusal about the parameters a
+ * caller sent, so it answers INVALID_REQUEST with the sentence alone; the
+ * separate name is for the callers that treat "this expression never matches"
+ * differently from "this URL is not a URL" (0.3.206 integration-4,
+ * abnormality 2).
  */
-export class CronScheduleUnreachableError extends Error {
+export class CronScheduleUnreachableError extends CronJobParamError {
   constructor(message: string) {
     super(message);
     this.name = "CronScheduleUnreachableError";
@@ -695,7 +720,7 @@ export function applyJobPatch(
     job.failureAlert = mergeCronFailureAlert(job.failureAlert, patch.failureAlert);
   }
   if (job.sessionTarget === "main" && job.delivery?.mode !== "webhook" && job.delivery?.failureDestination) {
-    throw new Error(
+    throw new CronJobParamError(
       'cron delivery.failureDestination is only supported for sessionTarget="isolated" unless delivery.mode="webhook"',
     );
   }
@@ -830,20 +855,20 @@ function buildLegacyDeliveryPatch(payload: Extract<CronPayloadPatch, { kind: "ag
 function buildPayloadFromPatch(patch: CronPayloadPatch): CronPayload {
   if (patch.kind === "systemEvent") {
     if (typeof patch.text !== "string" || patch.text.length === 0) {
-      throw new Error('cron.update payload.kind="systemEvent" requires text');
+      throw new CronJobParamError('cron.update payload.kind="systemEvent" requires text');
     }
     return { kind: "systemEvent", text: patch.text };
   }
 
   if (patch.kind === "sessionInput") {
     if (typeof patch.systemMessage !== "string" || patch.systemMessage.length === 0) {
-      throw new Error('cron.update payload.kind="sessionInput" requires systemMessage');
+      throw new CronJobParamError('cron.update payload.kind="sessionInput" requires systemMessage');
     }
     if (typeof patch.uiMessage !== "string" || patch.uiMessage.length === 0) {
-      throw new Error('cron.update payload.kind="sessionInput" requires uiMessage');
+      throw new CronJobParamError('cron.update payload.kind="sessionInput" requires uiMessage');
     }
     if (typeof patch.maxRuns !== "number") {
-      throw new Error('cron.update payload.kind="sessionInput" requires maxRuns');
+      throw new CronJobParamError('cron.update payload.kind="sessionInput" requires maxRuns');
     }
     return {
       kind: "sessionInput",
@@ -854,7 +879,7 @@ function buildPayloadFromPatch(patch: CronPayloadPatch): CronPayload {
   }
 
   if (typeof patch.message !== "string" || patch.message.length === 0) {
-    throw new Error('cron.update payload.kind="agentTurn" requires message');
+    throw new CronJobParamError('cron.update payload.kind="agentTurn" requires message');
   }
 
   return {
