@@ -301,6 +301,27 @@ export function resolveSubagentConfiguredModelSelection(params: {
 }
 
 /**
+ * The effort twin of the model above, read from the same two places in the
+ * same order: `agents.<id>.subagents.thinking`, else
+ * `agents.defaults.subagents.thinking`. Returned as written -- the vocabulary
+ * check belongs to whoever is about to refuse by name.
+ */
+export function resolveSubagentConfiguredEffortSelection(params: {
+  cfg: EasyConfig;
+  agentId: string;
+}): string | undefined {
+  // `subagents.thinking` is not on the typed shape (the config schema carries
+  // allowAgents and model there), so it is read the way every other caller
+  // reads it: as an unknown string on the same bag.
+  const readThinking = (bag: unknown): string | undefined => {
+    const value = (bag as { thinking?: unknown } | undefined)?.thinking;
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  const agentConfig = resolveAgentConfig(params.cfg, params.agentId);
+  return readThinking(agentConfig?.subagents) ?? readThinking(params.cfg.agents?.defaults?.subagents);
+}
+
+/**
  * Build the selectable model set from the runtime catalogue plus explicit
  * config-only references.
  *

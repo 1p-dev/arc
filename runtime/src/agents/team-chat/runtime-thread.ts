@@ -304,7 +304,12 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
   return { record };
 }
 
-async function createTeamChatSession(params: { oriented: OrientedThread; deps: TeamChatRuntimeDeps }): Promise<void> {
+async function createTeamChatSession(params: {
+  oriented: OrientedThread;
+  deps: TeamChatRuntimeDeps;
+  /** The model and effort `action=start` named for this new session, already checked. */
+  pin?: TeamChatSessionPin;
+}): Promise<void> {
   const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
   await params.deps.callGateway({
     method: "sessions.create",
@@ -318,14 +323,31 @@ async function createTeamChatSession(params: { oriented: OrientedThread; deps: T
     timeoutMs: 10_000,
   });
   try {
-    await params.deps.callGateway({
+    const patched = (await params.deps.callGateway({
       method: "sessions.patch",
       params: {
         key: params.oriented.recipientSessionKey,
         spawnedBy: params.oriented.senderSessionKey,
+        // The starter's model and effort, written as a session pin on the
+        // same call that records the parentage -- the SAME field and the same
+        // handler the dashboard picker writes (`gateway/sessions-patch.ts`),
+        // so the new teammate is pinned exactly as an operator would have
+        // pinned it. `initiatedBy` says the agent chose it, which is what the
+        // transcript divider and the composer chip read to say so. Inside the
+        // existing try, so a refused pin rolls the session back rather than
+        // leaving a teammate running on a model nobody picked.
+        ...(params.pin?.model ? { model: params.pin.model, initiatedBy: "agent" } : {}),
+        ...(params.pin?.effort ? { thinkingLevel: params.pin.effort, initiatedBy: "agent" } : {}),
       },
       timeoutMs: 10_000,
-    });
+    })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+    // A refused pin rides the RESULT rather than throwing, so without this the
+    // teammate would start on a model nobody picked and the starter would be
+    // told it worked. Throwing lands in the rollback below.
+    const refused = patched?.modelRefused;
+    if (refused) {
+      throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
+    }
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
   } catch (error) {
     try {
@@ -358,6 +380,12 @@ async function createTeamChatSession(params: { oriented: OrientedThread; deps: T
   }
 }
 
+/** What `teammate action=start` may pin on the session it creates. */
+export type TeamChatSessionPin = {
+  model?: string;
+  effort?: string;
+};
+
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
   message: string;
@@ -369,6 +397,8 @@ export async function startTeamChatExchange(params: {
   idempotencyKey?: string;
   jobId?: string;
   taskId?: string;
+  /** Only read on first contact, which is the call that creates the session. */
+  pin?: TeamChatSessionPin;
 }): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
@@ -418,7 +448,7 @@ export async function startTeamChatExchange(params: {
 
     try {
       if (shouldCreateSession) {
-        await createTeamChatSession({ oriented, deps: params.deps });
+        await createTeamChatSession({ oriented, deps: params.deps, pin: params.pin });
       }
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,

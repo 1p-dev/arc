@@ -10,6 +10,10 @@ import {
 } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
+import {
+  type AgentModelNotInCatalogueRefusal,
+  resolveAgentModelCatalogueRefusal,
+} from "../agents/session-model-authority.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -96,7 +100,7 @@ export async function applySessionsPatchToStore(params: {
       ok: true;
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
-      modelRefused?: ModelFitRefusal | ModelPinRefusal;
+      modelRefused?: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
     }
   | { ok: false; error: ErrorShape }
 > {
@@ -123,7 +127,7 @@ export async function applySessionsPatchToStore(params: {
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
-  let modelRefused: ModelFitRefusal | ModelPinRefusal | undefined;
+  let modelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
   let acceptedModelSelection = false;
 
   if ("spawnedBy" in patch) {
@@ -485,6 +489,22 @@ export async function applySessionsPatchToStore(params: {
         if (pinRefusal) {
           modelRefused = pinRefusal;
         }
+      }
+      // A third arm, agent-only: the operator's ruling is that an agent may
+      // name any model IN THE CATALOGUE, and one that is not is refused by
+      // name rather than pinned and left to die on the session's first model
+      // call. `resolveAllowedModelRef` above cannot answer this -- with no
+      // allowlist it reports `allowAny` and admits anything well-formed -- and
+      // an operator keeps that latitude on purpose (explicit config is trusted
+      // ahead of a stale catalogue), so the arm reads `initiatedBy`. Free
+      // here: the catalogue is already loaded. Fails open when it is empty.
+      if (!modelRefused && patch.initiatedBy === "agent") {
+        modelRefused =
+          resolveAgentModelCatalogueRefusal({
+            catalog,
+            provider: resolved.ref.provider,
+            model: resolved.ref.model,
+          }) ?? undefined;
       }
       // Context-fit guard (same policy as the inline /model directive path):
       // when an existing conversation no longer fits a candidate model, SKIP

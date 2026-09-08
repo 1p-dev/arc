@@ -386,6 +386,12 @@ export function createSessionStatusTool(opts?: {
         const nextEntry: SessionEntry = { ...resolved.entry };
         const applied = applyModelOverrideToSessionEntry({
           entry: nextEntry,
+          // Only an agent's own turn reaches this tool, so the actor is known
+          // and must be stamped (#331). Without it this writer produced a pin
+          // indistinguishable from the operator's, and the transcript divider
+          // and the composer chip both said the operator chose -- the same
+          // ambiguity `models(action=switch)` was fixed to remove.
+          initiatedBy: "agent",
           selection:
             selection.kind === "reset"
               ? {

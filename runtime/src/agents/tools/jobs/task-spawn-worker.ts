@@ -69,6 +69,7 @@ import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import type { Job } from "../../../orchestration/types.js";
 import { markWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { resolveNamedEffortChoice } from "../../session-model-authority.js";
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 
 const log = getTaggedLogger("task-spawn-worker");
@@ -133,6 +134,8 @@ type SpawnFn = (params: {
   agentId: string;
   sessionKey?: string;
   label?: string;
+  model?: string;
+  thinking?: string;
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;
@@ -203,7 +206,18 @@ export const TaskSpawnWorkerInput = {
       type: "string",
       enum: ["coding", "research", "general"],
       description:
-        'REQUIRED. The worker\'s kind of work, so its MODEL is routed to match the domain: "coding" = build / write / test / debug / refactor / review code; "research" = research / analysis / deep reasoning; "general" = everything else (writing, design, ops, comms, planning, mixed). coding/research get a catalogue-graded model strong at that work; general uses the agent default. Pick the closest; use "general" when unsure.',
+        'REQUIRED. The worker\'s kind of work, so its MODEL is routed to match the domain: "coding" = build / write / test / debug / refactor / review code; "research" = research / analysis / deep reasoning; "general" = everything else (writing, design, ops, comms, planning, mixed). coding/research get a catalogue-graded model strong at that work; general uses the agent default. Pick the closest; use "general" when unsure, and leave the model to this unless you have a reason to name one.',
+    },
+    model: {
+      type: "string",
+      description:
+        "Optional. Pin this worker to a named model (provider/model-id, a bare id, or an alias) instead of letting taskType route it, exactly as an operator pinning it from the dashboard would. Strict: a model this instance's catalogue does not carry is refused by name and no worker is spawned; an unavailable one falls back down the usual chain. Cost is yours to weigh -- do NOT put a worker on a model dearer than taskType would pick unless the operator asked for it. models(action=list) shows what this instance carries.",
+    },
+    effort: {
+      type: "string",
+      enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      description:
+        "Optional. The reasoning effort this worker runs at. Travels with `model` and is equally strict. Omit to let the model's routing entry and the instance defaults decide, which is right for nearly every task.",
     },
   },
 } as const;
@@ -222,17 +236,28 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
       "only when no reusable worker session exists. Flowdown jobs re-check their stored operator pre-flight permit before claim or spawn; a changed FLOW.md or REVIEW.md must return to the build chat instead of using job_request_input.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, taskId, agentId, brief, label, taskType } = params as {
+      const { jobId, taskId, agentId, brief, label, taskType, model, effort } = params as {
         jobId: string;
         taskId: string;
         agentId: string;
         brief: string;
         label?: string;
         taskType?: string;
+        model?: string;
+        effort?: string;
       };
       // taskType is the required, coordinator-facing classification; the
       // capability route it implies is derived here (fail-open).
       const routeRole = routeRoleForTaskType(taskType);
+      const namedModel = typeof model === "string" && model.trim() ? model.trim() : undefined;
+      const namedEffortRaw = typeof effort === "string" && effort.trim() ? effort.trim() : undefined;
+      // Refuse a level BEFORE the claim: a rollback is a worse answer than a
+      // refusal, and this one needs no catalogue. The model's own check needs
+      // one and stays inside the spawn, where every spawn path gets it.
+      const namedEffort = namedEffortRaw ? resolveNamedEffortChoice(namedEffortRaw) : undefined;
+      if (namedEffort && !namedEffort.ok) {
+        return err("invalid_effort", namedEffort.refusal.message);
+      }
       let flowdownStage: FlowdownCompileDispatchStage | null = null;
       let flowdownPlanHash: string | undefined;
 
@@ -603,6 +628,13 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
           sessionKey: workerSessionKey,
           agentId,
           label,
+          // A named model pins the worker session exactly as an operator's
+          // dashboard pin would, and outranks the taskType route below it
+          // (agents/session-model-authority.ts). A model the catalogue does
+          // not carry is refused by name inside the spawn, which lands in the
+          // catch below with the claim rolled back.
+          ...(namedModel ? { model: namedModel } : {}),
+          ...(namedEffort?.ok ? { thinking: namedEffort.effort } : {}),
           ...(routeRole ? { routeRole } : {}),
           cleanup: "keep",
           expectsCompletionMessage: false,

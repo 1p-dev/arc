@@ -379,7 +379,50 @@ describe("easy-tools: subagents (sessions_spawn model + thinking)", () => {
     expect(result.details).toMatchObject({
       status: "error",
     });
-    expect((result.details as { error?: string }).error ?? "").toContain("invalid model");
+    // The gateway's own wording (`invalid model: bad-model`) is translated
+    // into the one sentence every model-choice surface says, so an agent gets
+    // the model spelled back and the remedy named rather than a bare code.
+    const error = (result.details as { error?: string }).error ?? "";
+    expect(error).toContain('"bad-model"');
+    expect(error).toContain("nothing was substituted");
+    expect(calls.some((call) => call.method === "agent")).toBe(false);
+  });
+
+  it("sessions_spawn fails when the patch REFUSES the model on its result", async () => {
+    // #488 and the agent-catalogue arm beside it ride the result rather than
+    // throwing, so a spawn that only watched for an exception would report a
+    // started child running on a model nobody picked.
+    const calls: GatewayCall[] = [];
+    mockLongRunningSpawnFlow({
+      calls,
+      acceptedAtBase: 4100,
+      patch: async (request) => {
+        const model = (request.params as { model?: unknown } | undefined)?.model;
+        if (model === "refused-model") {
+          return {
+            modelRefused: {
+              candidate: "anthropic/refused-model",
+              message: 'Model "anthropic/refused-model" is not in this instance\'s model catalogue.',
+            },
+          };
+        }
+        return { ok: true };
+      },
+    });
+
+    const tool = await getSessionsSpawnTool({
+      agentSessionKey: "main",
+      agentChannel: "whatsapp",
+    });
+
+    const result = await tool.execute("call-refused", {
+      task: "do thing",
+      runTimeoutSeconds: 1,
+      model: "refused-model",
+    });
+
+    expect(result.details).toMatchObject({ status: "error" });
+    expect((result.details as { error?: string }).error ?? "").toContain("refused-model");
     expect(calls.some((call) => call.method === "agent")).toBe(false);
   });
 

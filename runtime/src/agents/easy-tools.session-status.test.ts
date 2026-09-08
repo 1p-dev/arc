@@ -325,6 +325,9 @@ describe("session_status tool", () => {
       expect.objectContaining({
         "agent:main:subagent:child": expect.objectContaining({
           modelOverride: "claude-sonnet-4-6",
+          // #331: only an agent's turn reaches this tool, so the pin says the
+          // agent chose it -- the same stamp `models(action=switch)` writes.
+          modelInitiatedBy: "agent",
         }),
       }),
     );

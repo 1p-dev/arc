@@ -40,6 +40,31 @@ const TeammateToolSchema = Type.Object({
         "Optional reply IDs this message relates to. Cosmetic correlation only; never used for routing or delivery.",
     }),
   ),
+  model: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "action=start only. Pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict: a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. Cost is yours to weigh -- do NOT start a teammate on a model dearer than the agent default unless the operator asked for it. Omit to let the agent's own routing decide, which is right for nearly every chat. models(action=list) shows what this instance carries.",
+    }),
+  ),
+  effort: Type.Optional(
+    Type.Union(
+      [
+        Type.Literal("off"),
+        Type.Literal("minimal"),
+        Type.Literal("low"),
+        Type.Literal("medium"),
+        Type.Literal("high"),
+        Type.Literal("xhigh"),
+        Type.Literal("max"),
+        Type.Literal("adaptive"),
+      ],
+      {
+        description:
+          "action=start only. The reasoning effort the new teammate runs at. Travels with `model` and is equally strict. Omit to let the model's routing entry and the instance defaults decide.",
+      },
+    ),
+  ),
 });
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {

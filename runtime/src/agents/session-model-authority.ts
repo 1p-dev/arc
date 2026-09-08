@@ -48,34 +48,31 @@
  * concrete provider or model". The fallback chain is unchanged by this module
  * and must stay that way.
  *
- * Effort travels with the model on every one of those tiers, with the same
- * shape: a session-level level beats the spawn's, and absent both, nothing is
- * pinned and the thinking ladder (`canon/thinking-precedence.ts`) decides.
- * That ladder already owns its own order and is not restated here -- this
- * module answers only "did somebody name one, and which".
+ * Effort travels the same four tiers, from the same places: the session's own
+ * level, the level on the spawn, `subagents.thinking`, then nothing. Nothing
+ * means nothing is pinned and the thinking ladder
+ * (`canon/thinking-precedence.ts`) decides, which it already does for every
+ * attempt -- that ladder owns its own order and is not restated here. This
+ * module answers only "did somebody name a level, and which".
  *
- * The refusal is strict and by name. A model outside the catalogue, or outside
- * the instance's allowlist, is refused with the model spelled back; nothing
- * silently substitutes. The catalogue itself is not re-described --
- * `getModelRefStatus` over `buildModelAliasIndex` is what runs, the same pair
- * `resolveAllowedModelRef` runs for `gateway/sessions-patch.ts` when the pin
- * is written -- so a tool's pre-flight and the gateway's write read the same
- * catalogue. What this module adds is the sentence, so every surface says it
- * the same way.
+ * The refusal is strict and by name, and it is raised where the pin is
+ * WRITTEN rather than ahead of it. `gateway/sessions-patch.ts` is the one
+ * writer for every path here -- the dashboard picker, `models(action=switch)`,
+ * a teammate start, a spawned worker -- and it already holds the catalogue it
+ * resolved the reference against, so the arms below cost nothing there and no
+ * surface can report done about a pin the write would refuse. This module owns
+ * the sentences; the write raises them.
  *
- * Pure and catalogue-free except where a caller hands one in: no I/O, no
- * clock, no store. A caller that only needs the ORDER (the spawn deciding what
- * to pin) never loads a catalogue; a caller that is about to refuse by name
- * passes the one it already holds.
+ * Pure: no I/O, no clock, no store. The catalogue arrives as an argument from
+ * the one caller that has one.
  */
 import { normalizeThinkLevel, type ThinkLevel } from "../auto-reply/thinking.shared.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
+import { modelKey } from "./model-key.js";
 import {
-  buildModelAliasIndex,
-  getModelRefStatus,
   normalizeModelSelection,
-  resolveModelRefFromString,
+  resolveSubagentConfiguredEffortSelection,
   resolveSubagentConfiguredModelSelection,
 } from "./model-selection.js";
 
@@ -83,7 +80,7 @@ import {
 export type SessionModelSource = "session-pin" | "spawn" | "role-default" | "chain";
 
 /** Which tier answered for the effort. `ladder` means nothing did. */
-export type SessionEffortSource = "session-pin" | "spawn" | "ladder";
+export type SessionEffortSource = "session-pin" | "spawn" | "role-default" | "ladder";
 
 export type SessionModelChoice = {
   /**
@@ -141,6 +138,8 @@ export function resolveSessionModelChoice(params: {
   spawn?: SpawnModelChoice;
   /** Overrides the configured role default; pass `null` to suppress it entirely. */
   roleDefault?: string | null;
+  /** The effort twin of `roleDefault`, with the same override and `null` rules. */
+  roleDefaultEffort?: string | null;
 }): SessionModelChoice {
   const pinnedModel = trimmed(params.sessionPin?.model);
   const spawnModel = normalizeModelSelection(params.spawn?.model);
@@ -154,11 +153,22 @@ export function resolveSessionModelChoice(params: {
 
   const pinnedEffort = normalizeThinkLevel(params.sessionPin?.effort);
   const spawnEffort = normalizeThinkLevel(params.spawn?.effort);
+  const roleDefaultEffort =
+    params.roleDefaultEffort === null
+      ? undefined
+      : normalizeThinkLevel(
+          params.roleDefaultEffort ??
+            (params.agentId
+              ? resolveSubagentConfiguredEffortSelection({ cfg: params.cfg, agentId: params.agentId })
+              : undefined),
+        );
   const effort = pinnedEffort
     ? { effort: pinnedEffort, effortSource: "session-pin" as const }
     : spawnEffort
       ? { effort: spawnEffort, effortSource: "spawn" as const }
-      : { effortSource: "ladder" as const };
+      : roleDefaultEffort
+        ? { effort: roleDefaultEffort, effortSource: "role-default" as const }
+        : { effortSource: "ladder" as const };
 
   if (pinnedModel) {
     return {
@@ -178,75 +188,61 @@ export function resolveSessionModelChoice(params: {
 }
 
 /**
- * The catalogue check, and the one sentence every surface says when it fails.
+ * The refusal an AGENT's pin gets when this instance's catalogue does not
+ * carry the model it named.
  *
- * Reads the same status `resolveAllowedModelRef` reads (`getModelRefStatus`,
- * over the same alias index), but is deliberately STRICTER on one arm: the
- * operator's ruling is "any model IN THE CATALOGUE may be named", so a
- * reference the catalogue does not carry is refused here even on an instance
- * with no allowlist, where `allowAny` lets `resolveAllowedModelRef` through.
- * That extra strictness is agent-facing only -- it guards the model an agent
- * names for itself or for what it spawns. The dashboard's own write keeps its
- * existing latitude, because narrowing what an operator may pin is not this
- * work.
+ * A third arm beside `resolveModelPinRefusal`'s two, and raised in the same
+ * place they are -- `gateway/sessions-patch.ts`, on the catalogue it has
+ * already loaded to resolve the reference. Two consequences follow from that
+ * placement, and both are deliberate.
  *
- * The three arms are the three an agent can hit: a string that is not a model
- * reference at all, a reference this instance has never heard of, and a
- * reference the instance knows but has narrowed away.
+ * It costs nothing. The catalogue is in hand at the moment of the check, so no
+ * path pays a load for it, and no path can disagree with another about what is
+ * pickable.
+ *
+ * And it is AGENT-ONLY, gated on the patch's `initiatedBy`. An operator may
+ * pin ahead of a stale catalogue -- `buildAllowedModelSet` says explicit
+ * config entries "are always trusted, even when bundled catalog data is stale"
+ * -- and narrowing what an operator may pin is not this work. An agent naming
+ * a model it invented is the case the operator's ruling is about: strict, by
+ * name, nothing substituted.
+ *
+ * Fails OPEN on an empty catalogue. Nothing to check against is "we do not
+ * know", not "not in the catalogue", and refusing there would break every
+ * spawn on an instance whose catalogue has not built yet.
  */
-export function resolveNamedModelChoice(params: {
-  cfg: EasyConfig;
+export type AgentModelNotInCatalogueRefusal = {
+  kind: "MODEL_NOT_IN_CATALOGUE";
+  /** Provider-qualified model id. */
+  candidate: string;
+  message: string;
+};
+
+/** The one calm sentence, in the voice the other pin refusals use. */
+export function formatModelNotInCatalogueRefusal(candidate: string): string {
+  return `Model "${candidate}" is not in this instance's model catalogue, so the agent's pin was refused rather than substituted. Use models(action=list) to pick one that is.`;
+}
+
+export function resolveAgentModelCatalogueRefusal(params: {
   catalog: ModelCatalogEntry[];
-  raw: string;
-  defaultProvider: string;
-  defaultModel?: string;
-}): { ok: true; provider: string; model: string; key: string } | { ok: false; refusal: ModelChoiceRefusal } {
-  const candidate = params.raw.trim();
-  if (!candidate) {
-    return { ok: false, refusal: modelRefusalFromResolverError("invalid model: empty", candidate) };
+  provider: string;
+  model: string;
+}): AgentModelNotInCatalogueRefusal | null {
+  if (params.catalog.length === 0) {
+    return null;
   }
-  const resolved = resolveModelRefFromString({
-    raw: candidate,
-    defaultProvider: params.defaultProvider,
-    aliasIndex: buildModelAliasIndex({ cfg: params.cfg, defaultProvider: params.defaultProvider }),
-  });
-  if (!resolved) {
-    return { ok: false, refusal: modelRefusalFromResolverError(`invalid model: ${candidate}`, candidate) };
-  }
-  const status = getModelRefStatus({
-    cfg: params.cfg,
-    catalog: params.catalog,
-    ref: resolved.ref,
-    defaultProvider: params.defaultProvider,
-    defaultModel: params.defaultModel,
-  });
-  if (!status.inCatalog) {
-    return {
-      ok: false,
-      refusal: {
-        code: "model_unknown",
-        candidate: status.key,
-        message: `Model "${status.key}" is not in this instance's model catalogue. Use models(action=list) to pick one; nothing was substituted.`,
-      },
-    };
-  }
-  // A guard, not a live path today: `buildAllowedModelSet` only ever EXTENDS
-  // the catalogue (`agents.defaults.models` carries aliases and effort
-  // settings, and its docstring forbids narrowing), so nothing in the current
-  // config can make a catalogued model disallowed. Kept because `allowed` is
-  // the field that would go false if that ever changed, and admitting a
-  // disallowed model silently is the failure this whole module exists to stop.
-  if (!status.allowed) {
-    return { ok: false, refusal: modelRefusalFromResolverError(`model not allowed: ${status.key}`, candidate) };
-  }
-  return { ok: true, provider: resolved.ref.provider, model: resolved.ref.model, key: status.key };
+  const candidate = modelKey(params.provider, params.model);
+  const known = params.catalog.some((entry) => modelKey(entry.provider, entry.id) === candidate);
+  return known
+    ? null
+    : { kind: "MODEL_NOT_IN_CATALOGUE", candidate, message: formatModelNotInCatalogueRefusal(candidate) };
 }
 
 /**
- * Turn `resolveAllowedModelRef`'s error into the named refusal. Exported so a
- * caller that gets the same string back from the gateway (the spawn path
- * surfaces `sessions.patch`'s error verbatim) can say the same sentence
- * instead of relaying a bare `model not allowed: x`.
+ * Turn `resolveAllowedModelRef`'s error into a named refusal, for a caller
+ * that gets the string back from the gateway rather than running the check
+ * itself -- the spawn paths surface `sessions.patch`'s error verbatim, and a
+ * bare `model not allowed: x` is not a sentence to hand an agent.
  */
 export function modelRefusalFromResolverError(error: string, candidate: string): ModelChoiceRefusal {
   const notAllowed = error.startsWith("model not allowed:");
@@ -260,7 +256,7 @@ export function modelRefusalFromResolverError(error: string, candidate: string):
     : {
         code: "model_unknown",
         candidate,
-        message: `Model "${candidate}" is not in the model catalogue. Use models(action=list) to pick one; nothing was substituted.`,
+        message: `Model "${candidate}" is not a model this instance can resolve. Use models(action=list) to pick one; nothing was substituted.`,
       };
 }
 

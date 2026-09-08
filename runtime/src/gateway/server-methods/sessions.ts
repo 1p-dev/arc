@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { isModelPinRefusal } from "../../agents/model-selection.js";
 import {
   abortEmbeddedPiRun,
   isEmbeddedPiRunActive,
@@ -1503,17 +1502,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       },
       ...(applied.modelRefused
         ? {
-            modelRefused: isModelPinRefusal(applied.modelRefused)
-              ? {
-                  candidate: applied.modelRefused.candidate,
-                  message: applied.modelRefused.message,
-                }
-              : {
-                  candidate: applied.modelRefused.candidate,
-                  required: applied.modelRefused.required,
-                  candidateContextWindow: applied.modelRefused.candidateContextWindow,
-                  message: formatModelFitRefusal(applied.modelRefused),
-                },
+            // The fit arm is the only one with numbers to report; every
+            // other arm already carries its finished sentence.
+            modelRefused:
+              applied.modelRefused.kind === "MODEL_TOO_SMALL"
+                ? {
+                    candidate: applied.modelRefused.candidate,
+                    required: applied.modelRefused.required,
+                    candidateContextWindow: applied.modelRefused.candidateContextWindow,
+                    message: formatModelFitRefusal(applied.modelRefused),
+                  }
+                : {
+                    candidate: applied.modelRefused.candidate,
+                    message: applied.modelRefused.message,
+                  },
           }
         : {}),
     };

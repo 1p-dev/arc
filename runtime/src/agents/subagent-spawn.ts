@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
-import { formatThinkingLevels, normalizeThinkLevel } from "../auto-reply/thinking.js";
+import { formatThinkingLevels } from "../auto-reply/thinking.js";
 import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStore } from "../config/sessions.js";
@@ -22,7 +22,7 @@ import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
-import { resolveSessionModelChoice } from "./session-model-authority.js";
+import { modelRefusalFromResolverError, resolveSessionModelChoice } from "./session-model-authority.js";
 import {
   mapToolContextToSpawnedRunMetadata,
   normalizeSpawnedRunMetadata,
@@ -582,48 +582,66 @@ export async function spawnSubagentDirect(
       ? requestedRouteRole
       : undefined;
   const targetAgentConfig = resolveAgentConfig(cfg, targetAgentId);
-  // A model is pinned on the child ONLY when someone asked for one: the
-  // `model` on this spawn, else the configured `subagents.model`. The order
-  // and the reason the bottom tier is an ABSENCE both live in
-  // `session-model-authority.ts`; a child with no pin resolves its chain from
-  // the Model Router at run time with the context it holds by then -- agent,
-  // taskKind derived from its session key, and the capability scope stored
-  // just below. There is no session pin to consult: the child session does not
-  // exist yet.
-  const resolvedModel = resolveSessionModelChoice({
+  // Which model and effort this child runs on: one resolver
+  // (`session-model-authority.ts`), which also holds the reason the bottom
+  // tier is an ABSENCE. A child with no pin resolves its chain from the Model
+  // Router at run time with the context it holds by then -- agent, taskKind
+  // derived from its session key, and the capability scope stored just below.
+  // There is no session pin to consult: the child session does not exist yet.
+  const spawnChoice = resolveSessionModelChoice({
     cfg,
     agentId: targetAgentId,
-    spawn: { model: typeof modelOverride === "string" ? modelOverride : undefined },
-  }).model;
+    spawn: {
+      model: typeof modelOverride === "string" ? modelOverride : undefined,
+      effort: thinkingOverrideRaw,
+    },
+    roleDefaultEffort:
+      readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
+      readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking"),
+  });
+  const resolvedModel = spawnChoice.model;
 
-  const resolvedThinkingDefaultRaw =
-    readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
+  // A level nobody can read is a refusal, not a silent drop to the ladder: the
+  // caller meant to change one. The hint is model-aware, so it says what THIS
+  // child's model accepts rather than the whole vocabulary.
+  const thinkingCandidateRaw =
+    thinkingOverrideRaw ||
+    readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ||
     readStringParam(cfg.agents?.defaults?.subagents ?? {}, "thinking");
-
-  let thinkingOverride: string | undefined;
-  const thinkingCandidateRaw = thinkingOverrideRaw || resolvedThinkingDefaultRaw;
-  if (thinkingCandidateRaw) {
-    const normalized = normalizeThinkLevel(thinkingCandidateRaw);
-    if (!normalized) {
-      const { provider, model } = splitModelRef(resolvedModel);
-      const hint = formatThinkingLevels(provider, model);
-      return {
-        status: "error",
-        error: `Invalid thinking level "${thinkingCandidateRaw}". Use one of: ${hint}.`,
-      };
-    }
-    thinkingOverride = normalized;
+  if (thinkingCandidateRaw && !spawnChoice.effort) {
+    const { provider, model } = splitModelRef(resolvedModel);
+    const hint = formatThinkingLevels(provider, model);
+    return {
+      status: "error",
+      error: `Invalid thinking level "${thinkingCandidateRaw}". Use one of: ${hint}.`,
+    };
   }
+  const thinkingOverride = spawnChoice.effort;
+
   const patchChildSession = async (patch: Record<string, unknown>): Promise<string | undefined> => {
     try {
-      await callGateway({
+      const payload = (await callGateway({
         method: "sessions.patch",
         params: { key: childSessionKey, ...patch },
         timeoutMs: 10_000,
-      });
+      })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
+      // A refused pin rides the RESULT rather than throwing (#488 and the
+      // agent-catalogue arm beside it), so a spawn that only watched for an
+      // exception would report a started child running on a model nobody
+      // picked. Treat it as a spawn error, which unwinds the child the same
+      // way a thrown patch does.
+      const refused = payload?.modelRefused;
+      if (refused) {
+        return refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim();
+      }
       return undefined;
     } catch (err) {
-      return err instanceof Error ? err.message : typeof err === "string" ? err : "error";
+      const message = err instanceof Error ? err.message : typeof err === "string" ? err : "error";
+      // `sessions.patch` refuses an unresolvable model with its own wording;
+      // say it the way every other surface says it.
+      return typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
+        ? modelRefusalFromResolverError(message, patch.model).message
+        : message;
     }
   };
 

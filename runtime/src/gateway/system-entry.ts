@@ -3,8 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { isModelPinRefusal, type ModelPinRefusal } from "../agents/model-selection.js";
+import { type ModelPinRefusal } from "../agents/model-selection.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import type { AgentModelNotInCatalogueRefusal } from "../agents/session-model-authority.js";
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { REFUSAL_STAYS_SENTENCE } from "../canon/displacement.js";
 import {
@@ -504,9 +505,10 @@ export function appendSystemEntryInSessionLane(
  * the next turn to start. */
 export function appendModelFitRefusalSystemEntry(params: {
   sessionKey: string;
-  /** A context-fit refusal, or a pin refusal (provider arm #488, model arm
-   * ruling 25) -- one row shape. */
-  refusal: ModelFitRefusal | ModelPinRefusal;
+  /** A context-fit refusal, a pin refusal (provider arm #488, model arm
+   * ruling 25), or an agent naming a model the catalogue does not carry --
+   * one row shape. */
+  refusal: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
   idempotencyKey?: string;
   sessionEntry?: SessionEntry;
   storePath?: string;
@@ -553,7 +555,9 @@ export function appendModelFitRefusalSystemEntry(params: {
       });
       await prepareTranscriptForSystemEntryAppend(transcriptPath);
       const refusal = params.refusal;
-      const text = isModelPinRefusal(refusal) ? refusal.message : formatModelFitRefusal(refusal);
+      // Every arm but the fit one carries its own finished sentence; the fit
+      // arm is formatted from its numbers.
+      const text = refusal.kind === "MODEL_TOO_SMALL" ? formatModelFitRefusal(refusal) : refusal.message;
       // The explainer on a refused switch: the refusal sentence already says
       // what and why with the remedy; canon adds what stays. No walk happened,
       // so there is no trace.
@@ -578,12 +582,14 @@ export function appendModelFitRefusalSystemEntry(params: {
               }
             : refusal.kind === "MODEL_IGNORED"
               ? { candidate: refusal.candidate, reason: "model_ignored", why }
-              : {
-                  candidate: refusal.candidate,
-                  required: refusal.required,
-                  candidateContextWindow: refusal.candidateContextWindow,
-                  why,
-                },
+              : refusal.kind === "MODEL_NOT_IN_CATALOGUE"
+                ? { candidate: refusal.candidate, reason: "model_not_in_catalogue", why }
+                : {
+                    candidate: refusal.candidate,
+                    required: refusal.required,
+                    candidateContextWindow: refusal.candidateContextWindow,
+                    why,
+                  },
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });
     } catch (error) {

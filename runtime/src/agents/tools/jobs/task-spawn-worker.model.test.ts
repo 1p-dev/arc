@@ -1,0 +1,87 @@
+/**
+ * `task_spawn_worker` lets a coordinator name the model and the effort its
+ * worker runs on (planning/agent-model-choice/BRIEF.md).
+ *
+ * Two things are worth pinning here and nothing else: that the arguments exist
+ * on the schema the coordinator reads, and that an unreadable effort is
+ * refused BEFORE the task is claimed. The claim is the thing a refusal must
+ * not have to unwind -- the file already pre-flights provider capacity and the
+ * Flowdown permit ahead of it for the same reason. The model's own catalogue
+ * check needs a catalogue and lives inside the spawn, where every spawn path
+ * gets it (agents/subagent-spawn.ts); that it reaches the spawn at all is
+ * pinned at the seam in gateway/server-plugins.test.ts.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+const gate = vi.hoisted(() => ({
+  hold: vi.fn(async () => null as { retryAt: number | null } | null),
+}));
+
+vi.mock("../../../jobs/orchestrator/provider-capacity.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../jobs/orchestrator/provider-capacity.js")>()),
+  providerCapacityHold: gate.hold,
+}));
+
+const { createTaskSpawnWorkerTool, TaskSpawnWorkerInput } = await import("./task-spawn-worker.js");
+
+function toolWithSpy() {
+  const spawn = vi.fn(async () => ({ runId: "run-x", childSessionKey: "agent:worker:subagent:x" }));
+  const tool = createTaskSpawnWorkerTool("coordinator", "agent:coordinator:1", spawn as never);
+  return { tool, spawn };
+}
+
+function body(result: unknown): Record<string, unknown> {
+  return JSON.parse((result as { content: [{ text: string }] }).content[0].text);
+}
+
+describe("task_spawn_worker — naming the worker's model and effort", () => {
+  it("offers both on the schema, and neither is required", () => {
+    const properties = TaskSpawnWorkerInput.properties as Record<string, { description?: string }>;
+    expect(properties.model).toBeDefined();
+    expect(properties.effort).toBeDefined();
+    expect(TaskSpawnWorkerInput.required).not.toContain("model");
+    expect(TaskSpawnWorkerInput.required).not.toContain("effort");
+    // The cost rule is the skill's, but the tool says it too: an agent reading
+    // only the schema must still know not to upgrade itself unasked.
+    expect(properties.model?.description).toMatch(/operator asked/i);
+  });
+
+  it("refuses an unreadable effort by name, before the claim and without spawning", async () => {
+    gate.hold.mockResolvedValue(null);
+    const { tool, spawn } = toolWithSpy();
+
+    const result = await tool.execute("id", {
+      jobId: "job-1",
+      taskId: "task-1",
+      agentId: "worker",
+      brief: "do it",
+      taskType: "coding",
+      effort: "enormous",
+    });
+
+    expect(body(result)).toMatchObject({ status: "error", error: "invalid_effort" });
+    expect(String(body(result).message)).toContain("enormous");
+    expect(spawn).not.toHaveBeenCalled();
+    // Before the claim means before the capacity gate too: nothing was touched.
+    expect(gate.hold).not.toHaveBeenCalled();
+  });
+
+  it("accepts every level of the vocabulary", async () => {
+    gate.hold.mockResolvedValue(null);
+    const { tool } = toolWithSpy();
+
+    for (const effort of ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"]) {
+      const result = await tool.execute("id", {
+        jobId: "job-1",
+        taskId: "task-1",
+        agentId: "worker",
+        brief: "do it",
+        taskType: "coding",
+        effort,
+      });
+      // Whatever it fails on downstream (there is no such job here), it must
+      // not be the level.
+      expect(body(result).error).not.toBe("invalid_effort");
+    }
+  });
+});

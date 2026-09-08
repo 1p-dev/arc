@@ -364,6 +364,8 @@ function createGatewaySubagentRuntime(options?: {
           label: params.label,
           agentId: params.agentId,
           sessionKey: params.sessionKey,
+          model: params.model,
+          thinking: params.thinking,
           routeRole: params.routeRole,
           mode: "run",
           cleanup: params.cleanup ?? "keep",

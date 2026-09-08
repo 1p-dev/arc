@@ -3,8 +3,8 @@ import type { EasyConfig } from "../config/config.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import {
   modelRefusalFromResolverError,
+  resolveAgentModelCatalogueRefusal,
   resolveNamedEffortChoice,
-  resolveNamedModelChoice,
   resolveSessionModelChoice,
 } from "./session-model-authority.js";
 
@@ -131,47 +131,35 @@ describe("resolveSessionModelChoice — effort travels with the model", () => {
   });
 });
 
-describe("resolveNamedModelChoice — strict, and by name", () => {
-  it("resolves a model that is in the catalogue", () => {
-    const result = resolveNamedModelChoice({
-      cfg: cfg(),
-      catalog: CATALOG,
-      raw: "anthropic/claude-sonnet-5",
-      defaultProvider: "anthropic",
-      defaultModel: "claude-opus-4-8",
-    });
-    expect(result).toMatchObject({ ok: true, provider: "anthropic", model: "claude-sonnet-5" });
+describe("resolveAgentModelCatalogueRefusal — strict, and by name", () => {
+  it("admits a model the catalogue carries", () => {
+    expect(
+      resolveAgentModelCatalogueRefusal({ catalog: CATALOG, provider: "anthropic", model: "claude-sonnet-5" }),
+    ).toBeNull();
   });
 
   it("refuses a model the catalogue has never heard of, spelling it back", () => {
-    // Stricter than resolveAllowedModelRef on purpose: with no allowlist that
-    // helper answers `allowAny` and lets an uncatalogued reference through.
-    // The operator's ruling is "any model IN THE CATALOGUE may be named".
-    const result = resolveNamedModelChoice({
-      cfg: cfg(),
+    // Stricter than the write's own `resolveAllowedModelRef`, on purpose:
+    // with no allowlist that helper answers `allowAny` and admits anything
+    // well-formed. The ruling is "any model IN THE CATALOGUE may be named",
+    // and this arm is agent-only so the operator keeps that latitude.
+    const refusal = resolveAgentModelCatalogueRefusal({
       catalog: CATALOG,
-      raw: "anthropic/claude-imaginary-9",
-      defaultProvider: "anthropic",
-      defaultModel: "claude-opus-4-8",
+      provider: "anthropic",
+      model: "claude-imaginary-9",
     });
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      throw new Error("expected a refusal");
-    }
-    expect(result.refusal.code).toBe("model_unknown");
-    expect(result.refusal.message).toContain("claude-imaginary-9");
-    expect(result.refusal.message).toContain("nothing was substituted");
+    expect(refusal?.kind).toBe("MODEL_NOT_IN_CATALOGUE");
+    expect(refusal?.candidate).toBe("anthropic/claude-imaginary-9");
+    expect(refusal?.message).toContain("claude-imaginary-9");
+    expect(refusal?.message).toContain("rather than substituted");
   });
 
-  it("refuses an empty model rather than silently taking the default", () => {
-    const result = resolveNamedModelChoice({
-      cfg: cfg(),
-      catalog: CATALOG,
-      raw: "   ",
-      defaultProvider: "anthropic",
-      defaultModel: "claude-opus-4-8",
-    });
-    expect(result.ok).toBe(false);
+  it("fails OPEN on an empty catalogue: nothing to check against is not a refusal", () => {
+    // An instance whose catalogue has not built yet must still be able to
+    // spawn; "we do not know" is not "not in the catalogue".
+    expect(
+      resolveAgentModelCatalogueRefusal({ catalog: [], provider: "anthropic", model: "claude-imaginary-9" }),
+    ).toBeNull();
   });
 });
 

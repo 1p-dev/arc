@@ -95,6 +95,16 @@ export type SubagentSpawnParams = {
   agentId: string;
   sessionKey?: string;
   label?: string;
+  /**
+   * Pin the child session to this model, exactly as an operator pinning it
+   * from the dashboard would. Above `routeRole` and above the configured
+   * `subagents.model`; the order is `agents/session-model-authority.ts`.
+   * Refused by name when the catalogue does not carry it, before the child
+   * session is created.
+   */
+  model?: string;
+  /** The reasoning effort level to pin beside `model`, from the same ladder. */
+  thinking?: string;
   routeRole?: string;
   cleanup?: "delete" | "keep";
   expectsCompletionMessage?: boolean;

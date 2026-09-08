@@ -11,6 +11,7 @@ import {
   TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
 } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import {
   queueTeamChatPost,
@@ -18,6 +19,7 @@ import {
   startTeamChatExchange,
   teamChatThreadStatus,
   type TeamChatRuntimeDeps,
+  type TeamChatSessionPin,
 } from "./runtime-thread.js";
 import {
   checkAgentChatTargetAccess,
@@ -276,6 +278,45 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
+    // The model and effort `start` named for the session it is about to
+    // create. Checked HERE, before anything is created: a refusal that arrives
+    // after the session exists leaves a teammate to clean up, and the whole
+    // point of the strict pin is that nothing is silently substituted. Only
+    // `start` creates a session, so only `start` can carry a pin.
+    let pin: TeamChatSessionPin | undefined;
+    if (action !== "start") {
+      for (const key of ["model", "effort"] as const) {
+        if (args[key] !== undefined) {
+          // Named where it cannot apply. Refuse with the alternative in the
+          // sentence, the same shape as the `label` refusal on the tool: only
+          // `start` creates a session, and a live session's model is the
+          // session's own to change.
+          return jsonResult({
+            status: "error",
+            error: `${action} does not accept ${key}. ${key === "model" ? "A model" : "An effort level"} is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+          });
+        }
+      }
+    }
+    if (action === "start") {
+      const namedModel = typeof args.model === "string" ? args.model.trim() : "";
+      const namedEffort = typeof args.effort === "string" ? args.effort.trim() : "";
+      if (namedEffort) {
+        const checked = resolveNamedEffortChoice(namedEffort);
+        if (!checked.ok) {
+          return jsonResult({ status: "error", error: checked.refusal.message });
+        }
+        pin = { ...pin, effort: checked.effort };
+      }
+      if (namedModel) {
+        // No pre-flight here: the pin is written by `sessions.patch` on the
+        // same call that records the parentage, inside the rollback that
+        // deletes the half-made session, and that write IS the catalogue
+        // check every other pin goes through. Checking twice would mean two
+        // catalogues and two vocabularies -- the defect the inventory named.
+        pin = { ...pin, model: namedModel };
+      }
+    }
     const chain = nextWakeChain(parentChain);
     const started = await startTeamChatExchange({
       oriented,
@@ -293,6 +334,7 @@ export function createAgentChatRuntime(
             : undefined,
       jobId,
       taskId,
+      pin,
     });
     if (!started.ok) {
       return started.result;

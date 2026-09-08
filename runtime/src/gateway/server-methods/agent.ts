@@ -3,6 +3,7 @@ import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
+import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
   shouldStampSessionOwnerAuthority,
@@ -795,7 +796,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
     let sessionOverridesChanges: SessionSettingsDelta | undefined;
-    let sessionOverridesModelRefused: ModelFitRefusal | ModelPinRefusal | undefined;
+    let sessionOverridesModelRefused: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;

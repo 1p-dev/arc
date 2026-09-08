@@ -393,6 +393,48 @@ describe("loadGatewayPlugins", () => {
     );
   });
 
+  test("carries the model and effort a spawner named through to the spawn", async () => {
+    // The seam that made an agent-chosen model impossible for job workers:
+    // SubagentSpawnParams carried routeRole but neither model nor thinking, so
+    // the binding dropped both two frames above a call that accepts them
+    // (planning/agent-model-choice/INVENTORY.md).
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    await runtime.spawn({
+      requesterSessionKey: "agent:coordinator:subagent:job-1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      model: "anthropic/claude-opus-4-8",
+      thinking: "xhigh",
+      routeRole: "coding",
+    });
+
+    expect(spawnSubagentDirect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "anthropic/claude-opus-4-8",
+        thinking: "xhigh",
+        // The route stays underneath the named model rather than replacing it.
+        routeRole: "coding",
+      }),
+      { agentSessionKey: "agent:coordinator:subagent:job-1" },
+    );
+  });
+
+  test("leaves model and effort absent when the spawner named neither", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    await runtime.spawn({
+      requesterSessionKey: "agent:coordinator:subagent:job-1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      routeRole: "coding",
+    });
+
+    const passed = spawnSubagentDirect.mock.calls.at(-1)?.[0] as { model?: string; thinking?: string };
+    expect(passed.model).toBeUndefined();
+    expect(passed.thinking).toBeUndefined();
+  });
+
   test("maps plugin direct messages onto canonical non-blocking team-chat send", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const result = await runtime.send({

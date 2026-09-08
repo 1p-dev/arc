@@ -745,3 +745,64 @@ describe("gateway sessions patch", () => {
     expect(entry.modelOverride).toBe("hf:moonshotai/Kimi-K2.5");
   });
 });
+
+describe("an agent's pin is strict about the catalogue; the operator's is not", () => {
+  const CATALOG = async () => [
+    { provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" },
+    { provider: "anthropic", id: "claude-opus-4-8", name: "opus" },
+  ];
+
+  test("refuses an agent's pin on a model the catalogue does not carry, by name", async () => {
+    const result = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      loadGatewayModelCatalog: CATALOG,
+    });
+    const entry = expectPatchOk(result);
+
+    expect(result.ok && result.modelRefused).toMatchObject({
+      kind: "MODEL_NOT_IN_CATALOGUE",
+      candidate: "anthropic/claude-imaginary-9",
+    });
+    expect(String((result as { modelRefused?: { message?: string } }).modelRefused?.message)).toContain(
+      "claude-imaginary-9",
+    );
+    // Refused means NOT pinned: nothing was substituted and nothing was written.
+    expect(entry.modelOverride).toBeUndefined();
+  });
+
+  test("leaves the OPERATOR free to pin ahead of a stale catalogue", async () => {
+    // `buildAllowedModelSet` trusts explicit operator intent even when the
+    // bundled catalogue has not caught up; narrowing that is not this work.
+    const result = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9" },
+      loadGatewayModelCatalog: CATALOG,
+    });
+    const entry = expectPatchOk(result);
+
+    expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
+    expect(entry.modelOverride).toBe("claude-imaginary-9");
+  });
+
+  test("admits an agent's pin on a model the catalogue does carry", async () => {
+    const result = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      loadGatewayModelCatalog: CATALOG,
+    });
+    const entry = expectPatchOk(result);
+
+    expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
+    expect(entry.modelOverride).toBe("claude-opus-4-8");
+    expect(entry.modelInitiatedBy).toBe("agent");
+  });
+
+  test("fails OPEN on an empty catalogue rather than refusing every agent pin", async () => {
+    const result = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-imaginary-9", initiatedBy: "agent" },
+      loadGatewayModelCatalog: async () => [],
+    });
+    const entry = expectPatchOk(result);
+
+    expect((result as { modelRefused?: unknown }).modelRefused).toBeUndefined();
+    expect(entry.modelOverride).toBe("claude-imaginary-9");
+  });
+});
