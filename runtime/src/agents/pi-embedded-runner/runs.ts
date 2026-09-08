@@ -209,19 +209,20 @@ export function steerEmbeddedPiMessages(
     opts?.onRejected?.("compacting");
     return null;
   }
-  if (
-    (opts?.origin || opts?.sessionKey) &&
-    !doesEmbeddedRunSourceMatch(
-      handle,
-      opts?.origin,
-      ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey,
-      opts?.sessionKey,
-    )
-  ) {
+  const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
+  // The origin gate is an authority check between two identified sources, and a
+  // caller that supplies neither has always been let through. A key on its own
+  // is not a second identity to check: the session-input drain names the chat it
+  // is draining so the refusal lines above can print it, and a run registered
+  // without a key (`sessionKey` is optional on the run params) would otherwise
+  // turn that naming into an origin_mismatch refusal of a steer that is plainly
+  // for this session. So arm the gate only when there is something to compare.
+  const hasComparableSource = Boolean(opts?.origin) || Boolean(opts?.sessionKey && activeSessionKey);
+  if (hasComparableSource && !doesEmbeddedRunSourceMatch(handle, opts?.origin, activeSessionKey, opts?.sessionKey)) {
     diag.debug(
       `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch`,
     );
-    opts.onRejected?.("origin_mismatch");
+    opts?.onRejected?.("origin_mismatch");
     return null;
   }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });

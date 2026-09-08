@@ -331,6 +331,8 @@ export function steerSystemEntryIntoActiveRun(
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
+    /** Canonical session key from an already-authorized session-scoped ingress. */
+    sessionKey?: string;
     /** Why the active run refused this steer, when it did. */
     onRejected?: (reason: string) => void;
     /** Hold the steer for the next run rather than refusing it between turns. */
@@ -343,6 +345,7 @@ export function steerSystemEntryIntoActiveRun(
     messages: [{ kind: "agent", message: entry }],
     steerOptions: {
       ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.sessionKey ? { sessionKey: opts.sessionKey } : {}),
       ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
     },
     steerId: opts.steerId ?? generateSecureUuid(),

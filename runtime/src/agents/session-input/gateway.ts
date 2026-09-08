@@ -268,6 +268,10 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   if (input.kind === "user") {
     return steerIntoActiveRun(sessionId, input.text, {
       source: input.inputProvenance?.kind === "inter_session" ? "inter_session" : "user",
+      // The chat this drain belongs to, for the refusal diagnostics: on
+      // `no_active_run` the run that held the key has already ended, so the
+      // caller's own canonical key is the only thing left that names it.
+      sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
       displayText: input.text,
@@ -282,6 +286,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {
     steerId: item.deliveryId,
+    sessionKey: params.sessionKey,
     ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,

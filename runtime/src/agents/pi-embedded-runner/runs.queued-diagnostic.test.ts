@@ -47,6 +47,8 @@ vi.mock("../../logging/subsystem.js", async (importOriginal) => {
 const { resetDiagnosticStateForTest } = await import("../../logging/diagnostic.js");
 const { __testing, queueEmbeddedPiMessage, setActiveEmbeddedRun, steerCustomEmbeddedPiMessage } =
   await import("./runs.js");
+const { __testing: gatewayTesting } = await import("../session-input/gateway.js");
+type QueuedSessionInput = import("../session-input/types.js").QueuedSessionInput;
 
 const SESSION_ID = "364207e5-1874-414d-b894-9d999809077f";
 const SESSION_KEY = "agent:agent-test-1:probe-int2-b1-1788817397";
@@ -160,5 +162,99 @@ describe("the steer refusal diagnostic", () => {
     steerCustomEmbeddedPiMessage(SESSION_ID, { customType: "probe", content: "hello" });
 
     expect(steerRefusalLines()[0]).toContain("sessionKey=unknown");
+  });
+});
+/**
+ * The caller, not only the formatter.
+ *
+ * The 0.3.206 integration-4 probe re-read the line the fix above added and
+ * found it saying `sessionKey=unknown` on both routes it tried, `chat.send` and
+ * the `agent` RPC (FAIL 1). The ladder was right and nothing climbed it: the one
+ * user-message steer call site is the session-input drain, which holds the
+ * canonical key -- it uses it two lines earlier for `nextRun.sessionKey` -- and
+ * never passed it. These pin the caller.
+ */
+describe("the steer refusal diagnostic, from the drain that raised it", () => {
+  function queuedUserInput(): QueuedSessionInput {
+    return {
+      deliveryId: "delivery-int4",
+      sessionKey: SESSION_KEY,
+      idempotencyKey: "probe-int4-second-message",
+      inputKind: "user",
+      payload: { version: 1, input: { kind: "user", text: "second message" } },
+      attempts: 0,
+      availableAt: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+  }
+
+  function queuedSystemInput(): QueuedSessionInput {
+    return {
+      ...queuedUserInput(),
+      deliveryId: "delivery-int4-system",
+      inputKind: "system",
+      payload: {
+        version: 1,
+        input: { kind: "system", type: "system-notice", text: "runtime event" },
+      },
+    };
+  }
+
+  it("names the chat when the user message finds no active run", () => {
+    // The probe's exact shape: the first run ended between the queue and the
+    // steer, so the runner holds no key and only the caller's does.
+    expect(
+      gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+        sessionId: SESSION_ID,
+        sessionKey: SESSION_KEY,
+        item: queuedUserInput(),
+        callbacks: { onDrained: () => undefined, onLost: () => undefined },
+      }),
+    ).toBe(false);
+
+    const lines = steerRefusalLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionId=${SESSION_ID}`);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+    expect(lines[0]).toContain("reason=no_active_run");
+    expect(lines[0]).not.toContain("sessionKey=unknown");
+  });
+
+  it("names it for a typed system entry too", () => {
+    expect(
+      gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+        sessionId: SESSION_ID,
+        sessionKey: SESSION_KEY,
+        item: queuedSystemInput(),
+        callbacks: { onDrained: () => undefined, onLost: () => undefined },
+      }),
+    ).toBe(false);
+
+    const lines = steerRefusalLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`sessionKey=${SESSION_KEY}`);
+    expect(lines[0]).not.toContain("sessionKey=unknown");
+  });
+
+  it("still steers into a live run that registered no key of its own", () => {
+    // Naming the chat is a diagnostic, not an authority claim. The origin gate
+    // compares two identified sources; a run with no recorded key and a caller
+    // with no origin give it nothing to compare, so the steer goes through
+    // exactly as it did before the key was supplied.
+    const steerCustom = vi.fn((message: unknown) => message as object);
+    setActiveEmbeddedRun(SESSION_ID, { ...streamingHandle(), steerCustom } as never, undefined, "agent-test-1");
+
+    expect(
+      gatewayTesting.steerQueuedSessionInputIntoActiveRun({
+        sessionId: SESSION_ID,
+        sessionKey: SESSION_KEY,
+        item: queuedUserInput(),
+        callbacks: { onDrained: () => undefined, onLost: () => undefined },
+      }),
+    ).toBe(true);
+
+    expect(steerCustom).toHaveBeenCalledOnce();
+    expect(steerRefusalLines()).toHaveLength(0);
   });
 });
