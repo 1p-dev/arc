@@ -19,7 +19,7 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
-import { getWorkspaceProtection, matchProtectedEntry, protectedEntryFor } from "../files.js";
+import { getWorkspaceProtection, matchProtectedEntry, protectedEntryFor, toPosixSeparators } from "../files.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -252,7 +252,15 @@ export function structuralPathRefusal(args: {
 }): { code: string; message: string } | null {
   const { resolved, relPath, verb, toolName } = args;
   const absolute = path.resolve(resolved.ref.uri, relPath);
-  const workspaceRelative = path.relative(resolved.workspaceRoot, absolute).replace(/\\/g, "/");
+  // Folded only where the OS says a backslash is a separator. `299847619` gave
+  // the write resolver `toPosixSeparators` and left this one folding on every
+  // platform, so on POSIX the guard read a name the writer never would: the
+  // 0.3.212 shakedown (abnormality 1) watched it refuse `engram\x.txt` and say
+  // `engram/x.txt`, a file that was never in play -- the write would have put it
+  // at the workspace root, outside the protected tree. Fails closed, so it was
+  // never a hole, but the two resolvers have to read ONE name for the refusal to
+  // be about the path the caller actually gave.
+  const workspaceRelative = toPosixSeparators(path.relative(resolved.workspaceRoot, absolute));
   if (!workspaceRelative) {
     // The root is refused by each tool in its own words; this guard is about
     // what is inside it.

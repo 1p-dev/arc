@@ -2307,8 +2307,13 @@ export function protectedEntryFor(protection: WorkspaceProtection, relativePath:
  * safe direction for a guard two RPC verbs and a tool share.
  */
 function normaliseProtectionPath(relativePath: string): string {
-  return relativePath
-    .replace(/\\/g, "/")
+  // The separator fold is the one normalisation that is NOT safe unconditionally:
+  // on POSIX a backslash is an ordinary character in a name, so folding it here
+  // matched `engram\x.txt` against the `engram` tree while the writer put that
+  // file at the workspace root, outside it (0.3.212 shakedown, abnormality 1).
+  // Candidate and entry go through the same function, so both fold or neither
+  // does and a Windows spelling still matches.
+  return toPosixSeparators(relativePath)
     .replace(/^\.\//, "")
     .replace(/^\/+/, "")
     .replace(/\/+$/, "")

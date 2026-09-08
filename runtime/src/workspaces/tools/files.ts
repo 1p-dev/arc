@@ -41,6 +41,7 @@ import {
   protectedPathsWithin,
   readWorkspaceFileBounded,
   searchWorkspace,
+  toPosixSeparators,
   writeWorkspaceFileFromPath,
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
@@ -833,7 +834,10 @@ async function deleteTree(args: {
   // The workspace-root-relative path, resolved rather than string-joined: a
   // protection list is matched by name, and "flows/../engram" is engram.
   const absolute = path.resolve(resolved.ref.uri, relPath);
-  const workspaceRelative = path.relative(resolved.workspaceRoot, absolute).replace(/\\/g, "/");
+  // Platform-conditional, for the reason `structuralPathRefusal` gives: the
+  // recursive delete decides protection on the same name the single-file guard
+  // does, and neither may invent a separator the OS does not have.
+  const workspaceRelative = toPosixSeparators(path.relative(resolved.workspaceRoot, absolute));
   if (!workspaceRelative) {
     // Answered here rather than by the files layer's own root refusal, so the
     // message names the thing the caller did instead of an error code.
