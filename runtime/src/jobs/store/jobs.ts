@@ -19,8 +19,10 @@ import {
   emitRunsUpdated,
   emitTasksUpdated,
 } from "../../infra/domain-events/publishers.js";
-import type { Job, JobSummary, TeamMember } from "../../orchestration/types.js";
+import { logWarn } from "../../logger.js";
+import type { Job, JobSummary, OrchestratorState, TeamMember } from "../../orchestration/types.js";
 import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
+import { jobCallbackIdempotencyKey } from "../orchestrator/completion-turn.js";
 import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
 
 // ---------------------------------------------------------------------------
@@ -473,6 +475,52 @@ async function settleJobWorkspaces(
 }
 
 /**
+ * What a delete may be leaving behind, so the next stale announcement is
+ * attributable.
+ *
+ * The 0.3.212 shakedown of ai.host.example.com (abnormality 4) watched three lifecycle
+ * events arrive for a job across the two minutes AFTER `job_delete` removed it,
+ * one of them re-announcing success with links into a workspace that had been
+ * settled. The delete is genuine -- `job_status` answers `not_found` -- and this
+ * function does not fix that: the announcements live in queues this layer does
+ * not own (the durable session-input queue for completion and cancellation, the
+ * subagent-run dispatch for the `[[e:job-needs-input]]` bubbles), and neither is
+ * reachable from the jobs store. See `planning/job-stale-events.md`.
+ *
+ * What it does is make the next occurrence readable: the delete states, once, which
+ * callbacks had already been handed to a queue and which chat they were
+ * addressed to. An operator holding a stale card for job X now has the delete
+ * that orphaned it, the exact idempotency keys to look for, and the session they
+ * were queued against.
+ *
+ * A stamp means "this callback was ENQUEUED", which is exactly the condition
+ * that lets it arrive later -- the orchestrator writes it after the queue takes
+ * the row (`orchestrator/completion-turn.ts`).
+ */
+function outstandingJobCallbacks(orchestrator: OrchestratorState | undefined, jobId: string): string[] {
+  if (!orchestrator) {
+    return [];
+  }
+  const generation = orchestrator.notifyGeneration ?? 0;
+  const keys: string[] = [];
+  if (orchestrator.completionNotifiedAt) {
+    keys.push(jobCallbackIdempotencyKey("job-completion", jobId, generation));
+  }
+  if (orchestrator.cancellationNotifiedAt) {
+    keys.push(jobCallbackIdempotencyKey("job-cancelled", jobId, generation));
+  }
+  // These two carry a random suffix per dispatch, so the prefix is all a reader
+  // can be given -- and all it needs to match a row in the queue.
+  if (orchestrator.pendingReview) {
+    keys.push(`job-needs-input:${jobId}:*`);
+  }
+  if (orchestrator.operatorBubbleAt) {
+    keys.push(`job-attention:${jobId}:*`);
+  }
+  return keys;
+}
+
+/**
  * Delete a job and everything that belongs to it, including its directory.
  *
  * The workspace settle lives HERE, in the shared layer, rather than in a
@@ -491,8 +539,10 @@ async function settleJobWorkspaces(
 export async function deleteJob(jobId: string): Promise<{ deleted: boolean; workspaces?: WorkspaceOutcome[] }> {
   const db = getOrchestrationDb();
   // Read the refs before the rows that hold them are deleted.
-  const jobRow = db.prepare("SELECT workspaces FROM jobs WHERE id = ?").get(jobId) as
-    | { workspaces?: string }
+  const jobRow = db
+    .prepare("SELECT workspaces, orchestrator, operatorSession, createdBySession FROM jobs WHERE id = ?")
+    .get(jobId) as
+    | { workspaces?: string; orchestrator?: string; operatorSession?: string; createdBySession?: string }
     | undefined;
   let workspaceRefs: Array<{ provider?: string; uri?: string; path?: string }> = [];
   try {
@@ -500,6 +550,14 @@ export async function deleteJob(jobId: string): Promise<{ deleted: boolean; work
   } catch {
     workspaceRefs = [];
   }
+  let orchestratorState: OrchestratorState | undefined;
+  try {
+    orchestratorState = jobRow?.orchestrator ? (JSON.parse(jobRow.orchestrator) as OrchestratorState) : undefined;
+  } catch {
+    orchestratorState = undefined;
+  }
+  const outstanding = outstandingJobCallbacks(orchestratorState, jobId);
+  const announcedTo = jobRow?.operatorSession ?? jobRow?.createdBySession;
   let committed = false;
   db.exec("BEGIN");
   try {
@@ -526,7 +584,18 @@ export async function deleteJob(jobId: string): Promise<{ deleted: boolean; work
   if (!committed) {
     return { deleted: false };
   }
-  emitJobDeleted(jobId);
+  emitJobDeleted(
+    jobId,
+    outstanding.length > 0 ? { outstandingCallbacks: outstanding, ...(announcedTo ? { announcedTo } : {}) } : undefined,
+  );
+  if (outstanding.length > 0) {
+    // Warn, not info: a deleted job whose callbacks are still queued is the
+    // shape of a stale announcement, and this is the only line that can name
+    // both halves of it.
+    logWarn(
+      `jobs: deleted job ${jobId} with ${outstanding.length} lifecycle callback(s) already queued for ${announcedTo ?? "(no operator session)"}: ${outstanding.join(", ")}`,
+    );
+  }
   // The disk is touched only after the rows are actually gone, and OUTSIDE the
   // try/catch above: a filesystem failure here must not reach a ROLLBACK for a
   // transaction that has already committed. settleJobWorkspaces never throws --

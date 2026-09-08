@@ -99,9 +99,12 @@ function reportDuplicate(
  * callback as a duplicate. Generation 0 (never reactivated) keeps the original
  * unsuffixed key so existing jobs and their receipts are untouched.
  */
+export function jobCallbackIdempotencyKey(prefix: string, jobId: string, notifyGeneration = 0): string {
+  return notifyGeneration > 0 ? `${prefix}:${jobId}:g${notifyGeneration}` : `${prefix}:${jobId}`;
+}
+
 function lifecycleKey(prefix: string, job: Job): string {
-  const generation = job.orchestrator?.notifyGeneration ?? 0;
-  return generation > 0 ? `${prefix}:${job.id}:g${generation}` : `${prefix}:${job.id}`;
+  return jobCallbackIdempotencyKey(prefix, job.id, job.orchestrator?.notifyGeneration ?? 0);
 }
 
 export function buildJobCompletionTurn(job: Job, summary: string) {
