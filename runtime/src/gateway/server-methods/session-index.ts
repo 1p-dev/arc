@@ -46,6 +46,7 @@ import {
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree } from "../../trash/chat-trash.js";
+import { getTrashItem } from "../../trash/store.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -59,6 +60,27 @@ function toWireSessionRow(row: SessionIndexRow) {
     rest.lastText = `${rest.lastText.slice(0, LAST_TEXT_PREVIEW_CHARS).trimEnd()}…`;
   }
   return rest;
+}
+
+/**
+ * The index row alone does not say whether the chat still exists.
+ *
+ * `trash.move` writes the typed Trash record and leaves the catalogue row in
+ * place -- `ensureIndexedChat` even clears `deletedAt`, because that column is
+ * the older soft-delete and not the typed Trash. So a chat that `trash.list`
+ * reports as trashed reads back here as `deletedAt: null, isArchived: false`,
+ * and the int-7 probe of mai watched exactly that for all five of its chats
+ * (`.local/next-stage/mai-probe-int7.md`, abnormality 3): a cleanup verifier
+ * reading this method would report that nothing had been trashed.
+ *
+ * So the answer carries the Trash record's own verdict beside the row, and the
+ * index's stored fields are untouched: `trashed` is whether a typed Trash
+ * record names this chat, `trashedAt` is when it was moved. `deletedAt` keeps
+ * its existing meaning, so a reader that already understands it is unaffected.
+ */
+function withChatTrashState(row: SessionIndexRow): SessionIndexRow & { trashed: boolean; trashedAt: string | null } {
+  const trashed = getTrashItem(CHAT_TRASH_TYPE, row.sessionKey);
+  return { ...row, trashed: trashed !== null, trashedAt: trashed?.deletedAt ?? null };
 }
 
 /**
@@ -655,7 +677,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const row = sessionIndexGet(sessionKey);
-      respond(true, { session: row });
+      respond(true, { session: row ? withChatTrashState(row) : row });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get session from index" });
     }
