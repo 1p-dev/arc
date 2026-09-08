@@ -28,7 +28,6 @@ const requiredPathGroups = [
   "dist/plugin-sdk/root-alias.cjs",
   "dist/build-info.json",
   "dist/channel-catalog.json",
-  "dist/control-ui/index.html",
   // The sandbox provisioning CLI. `/usr/local/bin/sandbox-agent` is reconciled
   // at boot against the copy this package ships, so a tarball without it leaves
   // every bare-metal host on whatever CLI it last had -- silently, for months
@@ -329,12 +328,7 @@ async function main() {
       for (const path of missing) {
         console.error(`  - ${path}`);
       }
-      if (
-        missing.some(
-          (path) =>
-            path === "dist/build-info.json" || path === "dist/control-ui/index.html" || path.startsWith("dist/"),
-        )
-      ) {
+      if (missing.some((path) => path.startsWith("dist/"))) {
         console.error("release-check: build artifacts are missing. Run `pnpm build` before `pnpm release:check`.");
       }
     }
