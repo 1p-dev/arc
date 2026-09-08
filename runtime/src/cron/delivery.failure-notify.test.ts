@@ -33,6 +33,15 @@ vi.mock("../logging.js", () => ({
   getChildLogger: vi.fn(() => ({
     warn: mocks.warn,
   })),
+  // Delivery logs through a service logger since 0.3.207 (warn and error
+  // render to the console sink as well as the file); the pin reads the same
+  // warn spy either way.
+  createServiceLogger: vi.fn(() => ({
+    warn: mocks.warn,
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+  })),
 }));
 
 const { sendFailureNotificationAnnounce } = await import("./delivery.js");
