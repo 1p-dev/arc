@@ -18,9 +18,7 @@
       "allowedOrigins": [
         "*"
       ],
-      "dangerouslyAllowHostHeaderOriginFallback": true,
-      "dangerouslyDisableDeviceAuth": false,
-      "allowInsecureAuth": true
+      "dangerouslyDisableDeviceAuth": false
     }
   },
   "skills": {
