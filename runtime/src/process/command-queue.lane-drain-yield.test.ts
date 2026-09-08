@@ -192,13 +192,48 @@ describe("a lane draining queued work", () => {
 
     // A turn arriving at an idle lane: the enqueue path is untouched, so the
     // task starts inside the caller's own macrotask.
+    //
+    // READ STRUCTURALLY, NOT ON A CLOCK. This reading was a wall-clock one
+    // until the v0.3.210 release battery (run 34238233753), where it was the
+    // only red in twenty-five lanes: `expected 2 to be less than or equal to
+    // 1`. It measured `Date.now()` inside the task minus `Date.now()` before
+    // the enqueue -- but both statements sit in ONE synchronous stretch,
+    // because the task body runs on the caller's own stack inside
+    // `enqueueCommandInLane` (drainLane -> pump -> entry.task()). So the
+    // number counted millisecond boundaries crossed while the thread ran, was
+    // descheduled, or sat in a GC pause; it never counted a scheduling turn.
+    //
+    // Which made it fragile AND blind at the same time. Fragile: on this Mac
+    // under CPU contention that stretch measured 2, 3, 4, 5, 6, 7 and once 129
+    // milliseconds, 32 reds in 40 runs -- and identically 32 in 40 at
+    // `e7792d911^`, the control, whose command-queue is byte-identical. Blind:
+    // a real hop cannot produce a 2. Defer the enqueue path by one macrotask
+    // OR by one microtask and the task has not run at all when the assertion
+    // executes, so the variable is still its initial `-1` -- and `-1` passes a
+    // `<= 1` ceiling. The ceiling never guarded the thing it was named after.
+    //
+    // So the guard is a marker sequence, which has no clock in it and catches
+    // a hop of EITHER grain: a microtask and a timer are queued before the
+    // enqueue, and the task must still be the first of the three to run. A
+    // pumped-through-a-promise enqueue loses to the microtask; a
+    // `setTimeout`/`setImmediate` one loses to both. The latency itself is
+    // still measured and still reported, because the number is worth reading;
+    // it is simply no longer the thing that fails the run.
+    const marks: string[] = [];
+    queueMicrotask(() => marks.push("microtask"));
+    setTimeout(() => marks.push("timer"), 0);
+    let markedAhead: string[] = ["not started"];
     let firstStartedAfterMs = -1;
     const enqueuedAt = Date.now();
     const solo = enqueueCommandInLane(lane, async () => {
+      markedAhead = [...marks];
+      marks.push("task");
       firstStartedAfterMs = Date.now() - enqueuedAt;
     });
-    // Zero, give or take a millisecond boundary crossing mid-statement.
-    expect(firstStartedAfterMs, "a turn arriving at an idle lane starts at once").toBeLessThanOrEqual(1);
+    report(`[lane] a turn arriving at an idle lane started after ${firstStartedAfterMs}ms`);
+    expect(markedAhead, "a turn arriving at an idle lane starts at once, ahead of an already-queued microtask").toEqual(
+      [],
+    );
     expect(firstStartedAfterMs, "and it started at all, before the caller yielded").toBeGreaterThanOrEqual(0);
     await solo;
 
