@@ -28,6 +28,7 @@
  */
 
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { getTool } from "../registry/catalog.js";
 import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { readAgentToolAllowlist } from "./allowlist.js";
@@ -64,6 +65,41 @@ export interface SessionDeliveryContext {
   to?: string;
   threadId?: string | number;
   teamChat?: unknown;
+}
+
+const loadLog = createSubsystemLogger("tools-load");
+
+/**
+ * The one line that names the owner-only gate's inputs when it refuses a load.
+ *
+ * The 0.3.208 shakedown of ai.host.example.com watched `oc_cron` load and serve three
+ * calls at 08:51-08:53 and then answer `owner_only` at 08:57 -- same session,
+ * same sender, no restart (abnormality 1). Neither log sink named what the gate
+ * had been given, so the flip could not be attributed from the chair: the
+ * refusal sentence says owner authority was absent without saying which run
+ * asked, on whose authority, or whether an authority was supplied at all.
+ *
+ * So the refusal says it. The distinction that matters is `false` against
+ * absent: `false` is a run that resolved a non-owner sender (a subagent, an
+ * external user), while `undefined` is a registration site that passed no
+ * authority at all -- a different defect with a different owner. `runOrigin` is
+ * the registering run's delivery channel, which is what tells a platform
+ * re-entry apart from a person typing.
+ */
+export function buildOwnerOnlyLoadRefusalLog(params: {
+  blocked: readonly string[];
+  agentId: string;
+  sessionKey: string;
+  runOrigin?: string;
+  registrationSenderIsOwner: boolean | undefined;
+}): string {
+  const authority =
+    params.registrationSenderIsOwner === undefined ? "absent" : String(params.registrationSenderIsOwner);
+  return (
+    `tools_load refused owner_only: tools=[${params.blocked.join(", ")}] ` +
+    `agent=${params.agentId} session=${params.sessionKey} ` +
+    `runOrigin=${params.runOrigin?.trim() || "unknown"} registrationSenderIsOwner=${authority}`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +297,15 @@ export function createToolsLoadTool(
             if (toLoad.length === 0 && acceptedToolsets.length === 0) {
               const one = ownerOnlyBlocked.length === 1;
               const runOrigin = deliveryContext?.channel?.trim();
+              loadLog.info(
+                buildOwnerOnlyLoadRefusalLog({
+                  blocked: ownerOnlyBlocked,
+                  agentId,
+                  sessionKey,
+                  runOrigin,
+                  registrationSenderIsOwner,
+                }),
+              );
               const authorityFailure =
                 `Owner authority was not present when this${runOrigin ? ` ${runOrigin}` : ""} run registered its tools. ` +
                 "This is expected for a non-owner sender or subagent; for an owner-initiated internal run, it means delegated owner authority was not preserved to this point. ";
