@@ -28,6 +28,7 @@ import { DEFAULT_NOTIFY_TAIL_CHARS, createApprovalSlug, normalizeNotifyOutput } 
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type ExecuteNodeHostCommandParams = {
   command: string;
@@ -130,7 +131,7 @@ export async function executeNodeHostCommand(
   if (params.envVaultRefusal) {
     // Only a computer that substitutes values itself may take a reference in
     // `env`; a node host would pass the placeholder through verbatim.
-    throw new Error(params.envVaultRefusal);
+    throw new PlatformRefusalError(params.envVaultRefusal);
   }
   const supportsSystemRun = Array.isArray(nodeInfo?.commands) ? nodeInfo?.commands?.includes("system.run") : false;
   if (!supportsSystemRun) {
@@ -238,7 +239,7 @@ export async function executeNodeHostCommand(
   // asked. The user's own computer is the one host where an unanswered card is
   // even less use, since the command was going to run in front of them.
   if (requiresAsk && params.attended !== true) {
-    throw new Error(
+    throw new PlatformRefusalError(
       execHostShared.buildUnattendedApprovalRefusal({
         host: "node",
         gates: execHostShared.describeAskGates({

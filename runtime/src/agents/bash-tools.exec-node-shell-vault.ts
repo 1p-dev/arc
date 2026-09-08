@@ -7,6 +7,7 @@ import {
   releaseAgentExecVaultUse,
   type VaultReferenceToken,
 } from "../vault/agent-exec-use.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 /**
  * Vault references for a command that will run on someone's own computer.
@@ -67,7 +68,7 @@ export async function prepareNodeShellSecrets(params: {
   }
   const computer = params.node.displayName ?? params.node.nodeId;
   if (!declaresVaultSubstitute(params.node)) {
-    throw new Error(
+    throw new PlatformRefusalError(
       `exec denied: ${computer} does not offer Vault substitution, so the reference would reach the command as literal text. ` +
         "Remote node commands need a separately trusted runtime; run the command on the gateway host with easy-vault, or update Easy Rider on that computer.",
     );

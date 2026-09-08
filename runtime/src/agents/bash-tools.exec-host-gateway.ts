@@ -45,6 +45,7 @@ import {
   runExecProcess,
 } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type ProcessGatewayAllowlistParams = {
   command: string;
@@ -148,7 +149,7 @@ export async function enforceProcessInspectionGrant(params: {
     }
   }
   if (!granted) {
-    throw new Error(PROCESS_INSPECTION_REFUSAL);
+    throw new PlatformRefusalError(PROCESS_INSPECTION_REFUSAL);
   }
 }
 
@@ -664,7 +665,7 @@ export async function processGatewayAllowlist(
           : [];
   const vaultReferenceCommand = isAnalyzableEasyVaultReferenceCommand(params, securitySegments);
   if (params.vaultReferenceUse === true && !vaultReferenceCommand) {
-    throw new Error(
+    throw new PlatformRefusalError(
       describeVaultShapeRefusal({
         command: params.command,
         analysis: shellShapeAnalysis,
@@ -700,7 +701,9 @@ export async function processGatewayAllowlist(
       platform: process.platform,
     });
     if (!enforced.ok || !enforced.command) {
-      throw new Error(`exec denied: allowlist execution plan unavailable (${enforced.reason})`);
+      // A denial, not a defect of the caller's: the allowlist was satisfied and
+      // the plan builder could not render it, so the command does not run.
+      throw new PlatformRefusalError(`exec denied: allowlist execution plan unavailable (${enforced.reason})`);
     }
     enforcedCommand = enforced.command;
   }
@@ -748,7 +751,7 @@ export async function processGatewayAllowlist(
   const vaultProtectedCommandRequested =
     params.vaultReferenceUse === true || params.vaultBindingUse === true || params.vaultConnectionUse === true;
   if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
-    throw new Error(
+    throw new PlatformRefusalError(
       "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an easy-vault command.",
     );
   }
@@ -756,7 +759,7 @@ export async function processGatewayAllowlist(
   // Nobody to ask, so no card: the run is told which gate stopped it and what
   // makes the command runnable, in the tool result it can act on.
   if (requiresAsk && params.attended !== true) {
-    throw new Error(
+    throw new PlatformRefusalError(
       buildUnattendedApprovalRefusal({
         host: "gateway",
         gates: describeAskGates({
@@ -887,7 +890,7 @@ export async function processGatewayAllowlist(
         throw new Error("Exec approval request failed.");
       }
       if (outcome.status === "denied") {
-        throw new Error(`exec denied: ${outcome.reason}`);
+        throw new PlatformRefusalError(`exec denied: ${outcome.reason}`);
       }
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
       return { execCommandOverride: enforcedCommand };
@@ -998,7 +1001,7 @@ export async function processGatewayAllowlist(
   }
 
   if (!vaultMediatedCommand && hostSecurity === "allowlist" && (!analysisOk || !allowlistSatisfied)) {
-    throw new Error("exec denied: allowlist miss");
+    throw new PlatformRefusalError("exec denied: allowlist miss");
   }
 
   recordMatchedAllowlistUse(

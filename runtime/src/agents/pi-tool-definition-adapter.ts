@@ -11,6 +11,7 @@ import { classifyToolError } from "./tools/tool-error-context.js";
 import {
   isGatewayInvalidRequestRefusal,
   isMarkedToolRefusal,
+  isThrownPlatformRefusal,
   readToolResultRefusalCode,
   TOOL_REFUSAL_RESULT_FIELD,
 } from "./tools/tool-refusal.js";
@@ -233,7 +234,15 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
           if (described.stack && described.stack !== described.message) {
             logDebug(`tools: ${normalizedName} failed stack:\n${described.stack}`);
           }
-          const refusal = isGatewayInvalidRequestRefusal(err);
+          // BOTH throw-path vocabularies. `gatewayCode` is how a refused RPC
+          // arrives; `PlatformRefusalError` is how a tool that decides for
+          // itself says the same thing. The exec gates are the second kind, and
+          // until they carried the mark every one of them -- the process
+          // inspection grant, the Vault shapes the mediator cannot split, an
+          // approval nobody is there to answer, an allowlist miss -- reached
+          // here as a bare Error and was recorded as a fault (0.3.212
+          // shakedown, abnormality 2).
+          const refusal = isGatewayInvalidRequestRefusal(err) || isThrownPlatformRefusal(err);
           // "tools: ..." and not "[tools] ...", which is what the console still
           // renders. logger.ts routes a subsystem-PREFIXED message to the
           // subsystem logger, which writes each sink once at the level it was

@@ -113,6 +113,7 @@ import {
 } from "./nodes-screen-capture.js";
 import { runNodesDeviceAction } from "./nodes-tool.devices.js";
 import { listNodes, type NodeListNode, resolveNode, resolveNodeId, resolveNodeIdFromList } from "./nodes-utils.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 const NODES_TOOL_ACTIONS = [
   "status",
@@ -1522,11 +1523,14 @@ export function createNodesTool(options?: {
               decisionRaw === "allow-once" || decisionRaw === "allow-always" ? decisionRaw : null;
 
             if (!approvalDecision) {
+              // A person said no, or nobody answered: the platform refusing on
+              // purpose, in the same words the exec host uses. An unreadable
+              // decision is a different thing and stays a fault.
               if (decisionRaw === "deny") {
-                throw new Error("exec denied: user denied");
+                throw new PlatformRefusalError("exec denied: user denied");
               }
               if (decisionRaw === undefined || decisionRaw === null) {
-                throw new Error("exec denied: approval timed out");
+                throw new PlatformRefusalError("exec denied: approval timed out");
               }
               throw new Error("exec denied: invalid approval decision");
             }

@@ -90,6 +90,7 @@ import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult } from "./tools/common.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 import { workspaceWriteNotice } from "./workspace-write-notice.js";
 
 export type { BashSandboxConfig } from "./bash-tools.shared.js";
@@ -602,7 +603,7 @@ export function createExecTool(
       }
 
       if (envVaultRefusal && host !== "node") {
-        throw new Error(envVaultRefusal);
+        throw new PlatformRefusalError(envVaultRefusal);
       }
 
       const configuredSecurity = defaults?.security ?? (host === "sandbox" ? "deny" : "allowlist");

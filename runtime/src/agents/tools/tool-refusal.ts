@@ -63,6 +63,59 @@ export function isGatewayInvalidRequestRefusal(err: unknown): boolean {
 export const TOOL_REFUSAL_RESULT_FIELD = "refusal" as const;
 
 /**
+ * The same field, on a THROWN refusal.
+ *
+ * The return path and the throw path had different amounts of vocabulary. A
+ * tool that RETURNS a coded refusal is stamped by `markReturnedRefusal`; a tool
+ * that THROWS one carried a verdict only when it was a gateway
+ * `INVALID_REQUEST`, which `isGatewayInvalidRequestRefusal` reads structurally.
+ * Every other deliberate refusal the platform throws reached the boundary as a
+ * bare `Error` and was indistinguishable from a bug.
+ *
+ * The 0.3.212 shakedown of ai.host.example.com (abnormality 2, and its re-read 2) is
+ * that gap seen live: `exec denied: reading another process's environment or
+ * memory needs the process inspection grant for this agent; a request has been
+ * sent to the operator` is the platform answering correctly and telling the
+ * agent what happens next -- and it rendered the full save_memory banner,
+ * because `enforceProcessInspectionGrant` throws a plain `Error` and the
+ * boundary flattens it to `{status:"error", tool:"exec", error:<sentence>}`
+ * with no code anywhere in it. `markReturnedRefusal` is on the RETURN path and
+ * never saw it at all.
+ *
+ * So the throw path gets a mark of its own, read the same way `gatewayCode` is
+ * -- structurally, so an error copied or re-thrown across a module boundary
+ * still reads as one, and so a producer never has to reach for a class it
+ * cannot see. It is deliberately NOT a sentence match: re-deriving the verdict
+ * from output shape is how this defect came back three times.
+ */
+export const TOOL_REFUSAL_ERROR_FIELD = "platformRefusal" as const;
+
+/**
+ * The error a deliberate platform refusal is thrown as.
+ *
+ * Use it wherever the platform is saying no on purpose -- a policy, a missing
+ * grant, an operator denial, a shape the mediator cannot make safe -- and the
+ * sentence already tells the caller what to do instead. A bug, a timeout or a
+ * subsystem that failed is still a plain `Error`, and still a fault.
+ */
+export class PlatformRefusalError extends Error {
+  readonly [TOOL_REFUSAL_ERROR_FIELD] = true;
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "PlatformRefusalError";
+  }
+}
+
+/** Was this thrown as a deliberate refusal? Read structurally; see the field. */
+export function isThrownPlatformRefusal(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  return (err as Record<string, unknown>)[TOOL_REFUSAL_ERROR_FIELD] === true;
+}
+
+/**
  * Coded refusals: the platform answering a question it is entitled to answer
  * no to. Every one of these carries its own remedy in the same result, so a
  * durable memory note about it is noise at best and a contradiction of the
