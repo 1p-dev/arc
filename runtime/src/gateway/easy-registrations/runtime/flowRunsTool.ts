@@ -60,6 +60,18 @@ type PagingBound = { ok: true; value: number | undefined } | { ok: false; messag
  * Above the ceiling we clamp, because "give me everything" is a fair thing to
  * ask and the ceiling is the honest answer to it. At or below the floor we
  * refuse and name the parameter, because there is no honest answer to serve.
+ *
+ * The parameter schemas below carry the FLOOR and never the ceiling, and the
+ * two halves of that are deliberate. The model runner validates arguments
+ * against the schema before `execute` runs, so whatever the schema refuses, the
+ * tool never sees. A schema `minimum` therefore AGREES with the floor refusal
+ * here -- both say no, one just says it earlier. A schema `maximum` would
+ * CONTRADICT the clamp: the model would be refused the very value this helper
+ * exists to serve. The int-9 probe of 0.3.211 read exactly that (FAIL 2):
+ * `flow_runs_list({limit: 100000})` answered `Validation failed for tool
+ * "flow_runs_list": - limit: must be <= 500`, and `Math.min(raw, max)` was dead
+ * code for every model caller. Do not re-add `maximum`; the ceiling belongs in
+ * the parameter description, where it informs without refusing.
  */
 function readPagingBound(raw: unknown, field: string, min: number, max: number): PagingBound {
   if (raw === undefined || raw === null) {
@@ -728,8 +740,7 @@ export function createFlowRunsListTool() {
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: RUN_LIST_LIMIT_MAX,
-          description: `Max rows (default 50, clamped to ${RUN_LIST_LIMIT_MAX}). Zero or negative is refused.`,
+          description: `Max rows (default 50). A larger value is served clamped to ${RUN_LIST_LIMIT_MAX}, not refused. Zero or negative is refused.`,
         },
         offset: {
           type: "integer",
@@ -867,8 +878,7 @@ export function createFlowRunsEventsTool() {
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: EVENT_LIST_LIMIT_MAX,
-          description: `Max events (default 1000, clamped to ${EVENT_LIST_LIMIT_MAX}). Zero or negative is refused.`,
+          description: `Max events (default 1000). A larger value is served clamped to ${EVENT_LIST_LIMIT_MAX}, not refused. Zero or negative is refused.`,
         },
       },
     },
