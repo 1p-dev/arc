@@ -292,6 +292,140 @@ function logToFile(fileLogger: TsLogger<LogObj>, level: LogLevel, message: strin
   }
 }
 
+/**
+ * The console sink a service logger's warnings and errors are mirrored to.
+ *
+ * Everything below exists because of which logger a service was handed, not
+ * because of a level filter. `getChildLogger` returns a tslog child of a base
+ * logger built with `type: "hidden"`: it renders nothing itself and writes only
+ * through the attached file transport, so every line logged through it lands in
+ * the rolling file log and nowhere else, at every level. The 0.3.206
+ * integration-4 probe read that difference as a level problem (abnormality 4):
+ * `cron: disabling job whose schedule has no future run` sat in
+ * `/tmp/easy/openclaw-<date>.log` with `logLevelName WARN` and was absent from
+ * journald, while `cron: job created <id>` -- an INFO line from a SUBSYSTEM
+ * logger, which prints as well as writing -- was in both. Nothing on mai is
+ * configured to drop warnings.
+ *
+ * A journal is read for the things that went wrong, so a service logger's
+ * warnings, errors and fatals are rendered to the same console sink the
+ * subsystem loggers use, under the same console level and subsystem filter.
+ * Debug and info stay file-only: that volume is why these loggers exist.
+ */
+export type ServiceLogger = {
+  debug: (obj: unknown, msg?: string) => void;
+  info: (obj: unknown, msg?: string) => void;
+  warn: (obj: unknown, msg?: string) => void;
+  error: (obj: unknown, msg?: string) => void;
+  fatal: (obj: unknown, msg?: string) => void;
+};
+
+/** The console tag for a service logger, from the bindings it was created with. */
+function resolveServiceSubsystem(bindings: Record<string, unknown>): string {
+  for (const key of ["subsystem", "module", "name"]) {
+    const value = bindings[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return "runtime";
+}
+
+const SERVICE_META_VALUE_MAX = 120;
+const SERVICE_META_SUFFIX_MAX = 400;
+
+/**
+ * The structured fields, rendered onto the console line.
+ *
+ * The file record keeps them as JSON; a console line that dropped them would
+ * say a job was disabled without saying which job, which is most of what the
+ * probe wanted from that line. The json console style already carries the meta
+ * as fields, so it is left alone.
+ */
+function formatServiceMetaSuffix(meta: Record<string, unknown> | undefined): string {
+  if (!meta) {
+    return "";
+  }
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(meta)) {
+    if (value === undefined) {
+      continue;
+    }
+    const rendered = typeof value === "string" ? value : formatRuntimeArg(value);
+    const clipped =
+      rendered.length > SERVICE_META_VALUE_MAX ? `${rendered.slice(0, SERVICE_META_VALUE_MAX)}...` : rendered;
+    parts.push(`${key}=${clipped}`);
+  }
+  const suffix = parts.join(" ");
+  if (suffix.length === 0) {
+    return "";
+  }
+  return suffix.length > SERVICE_META_SUFFIX_MAX ? ` ${suffix.slice(0, SERVICE_META_SUFFIX_MAX)}...` : ` ${suffix}`;
+}
+
+/** tslog takes (meta, message) or (message); the console line needs them apart. */
+function splitServiceLogArgs(obj: unknown, msg?: string): { message: string; meta?: Record<string, unknown> } {
+  if (typeof msg === "string") {
+    return {
+      message: msg,
+      ...(obj && typeof obj === "object" && !Array.isArray(obj) ? { meta: obj as Record<string, unknown> } : {}),
+    };
+  }
+  return { message: typeof obj === "string" ? obj : formatRuntimeArg(obj) };
+}
+
+/**
+ * A runtime service's file logger, whose warnings and errors also reach the
+ * console -- and so the journal. Takes tslog's `(meta, message)` argument
+ * order, which is what the services calling it already write.
+ */
+export function createServiceLogger(bindings: Record<string, unknown>, opts?: { level?: LogLevel }): ServiceLogger {
+  const subsystem = resolveServiceSubsystem(bindings);
+  let fileLogger: TsLogger<LogObj> | null = null;
+  const getFileLogger = () => {
+    if (!fileLogger) {
+      fileLogger = getChildLogger(bindings, opts);
+    }
+    return fileLogger;
+  };
+  const write = (level: LogLevel, obj: unknown, msg?: string) => {
+    const target = getFileLogger() as unknown as Record<string, ((...args: unknown[]) => void) | undefined>;
+    const method = target[level];
+    if (typeof method === "function") {
+      if (msg === undefined) {
+        method.call(fileLogger, obj);
+      } else {
+        method.call(fileLogger, obj, msg);
+      }
+    }
+    if (level !== "warn" && level !== "error" && level !== "fatal") {
+      return;
+    }
+    const consoleSettings = getConsoleSettings();
+    if (!shouldLogToConsole(level, { level: consoleSettings.level }) || !shouldLogSubsystemToConsole(subsystem)) {
+      return;
+    }
+    const { message, meta } = splitServiceLogArgs(obj, msg);
+    writeConsoleLine(
+      level,
+      formatConsoleLine({
+        level,
+        subsystem,
+        message: consoleSettings.style === "json" ? message : `${message}${formatServiceMetaSuffix(meta)}`,
+        style: consoleSettings.style,
+        ...(meta ? { meta } : {}),
+      }),
+    );
+  };
+  return {
+    debug: (obj, msg) => write("debug", obj, msg),
+    info: (obj, msg) => write("info", obj, msg),
+    warn: (obj, msg) => write("warn", obj, msg),
+    error: (obj, msg) => write("error", obj, msg),
+    fatal: (obj, msg) => write("fatal", obj, msg),
+  };
+}
+
 export function createSubsystemLogger(subsystem: string): SubsystemLogger {
   let fileLogger: TsLogger<LogObj> | null = null;
   const getFileLogger = () => {

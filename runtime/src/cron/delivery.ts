@@ -6,7 +6,7 @@ import { formatErrorMessage } from "../infra/errors.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { resolveAgentOutboundIdentity } from "../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
-import { getChildLogger } from "../logging.js";
+import { createServiceLogger } from "../logging.js";
 import { resolveDeliveryTarget } from "./isolated-agent/delivery-target.js";
 import type { CronDelivery, CronDeliveryMode, CronJob, CronMessageChannel } from "./types.js";
 
@@ -228,7 +228,7 @@ function isSameDeliveryTarget(delivery: CronDelivery, failurePlan: CronFailureDe
 }
 
 const FAILURE_NOTIFICATION_TIMEOUT_MS = 30_000;
-const cronDeliveryLogger = getChildLogger({ subsystem: "cron-delivery" });
+const cronDeliveryLogger = createServiceLogger({ subsystem: "cron-delivery" });
 
 export async function sendFailureNotificationAnnounce(
   deps: CliDeps,

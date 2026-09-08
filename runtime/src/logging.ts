@@ -23,8 +23,9 @@ import {
   setLoggerOverride,
   toPinoLikeLogger,
 } from "./logging/logger.js";
-import type { SubsystemLogger } from "./logging/subsystem.js";
+import type { ServiceLogger, SubsystemLogger } from "./logging/subsystem.js";
 import {
+  createServiceLogger,
   createSubsystemLogger,
   createSubsystemRuntime,
   runtimeForLogger,
@@ -52,6 +53,7 @@ export {
   resetLogger,
   setLoggerOverride,
   toPinoLikeLogger,
+  createServiceLogger,
   createSubsystemLogger,
   createSubsystemRuntime,
   runtimeForLogger,
@@ -65,5 +67,6 @@ export type {
   LoggerResolvedSettings,
   LoggerSettings,
   PinoLikeLogger,
+  ServiceLogger,
   SubsystemLogger,
 };

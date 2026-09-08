@@ -27,7 +27,7 @@ import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { runSentryOnce } from "../infra/sentry-runner.js";
 import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
-import { getChildLogger } from "../logging.js";
+import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
@@ -117,7 +117,7 @@ async function postCronWebhook(params: {
   logContext: Record<string, unknown>;
   blockedLog: string;
   failedLog: string;
-  logger: ReturnType<typeof getChildLogger>;
+  logger: ServiceLogger;
 }): Promise<void> {
   const abortController = new AbortController();
   const timeout = setTimeout(() => {
@@ -165,7 +165,7 @@ export function buildGatewayCronService(params: {
   deps: CliDeps;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
 }): GatewayCronState {
-  const cronLogger = getChildLogger({ module: "cron" });
+  const cronLogger = createServiceLogger({ module: "cron" });
   const storePath = resolveCronStorePath(params.cfg.cron?.store);
   const cronEnabled = process.env.EASY_SKIP_CRON !== "1" && params.cfg.cron?.enabled !== false;
 
@@ -426,7 +426,7 @@ export function buildGatewayCronService(params: {
       }));
       return { run, defer };
     },
-    log: getChildLogger({ module: "cron", storePath }),
+    log: createServiceLogger({ module: "cron", storePath }),
     onEvent: (evt) => {
       params.broadcast("cron", evt, { dropIfSlow: true });
       if (evt.action === "finished") {

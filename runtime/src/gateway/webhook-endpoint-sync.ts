@@ -18,10 +18,10 @@ import {
   setEndpointEnabled,
   type EndpointSpec,
 } from "../infra/webhook-endpoints.js";
-import { getChildLogger } from "../logging.js";
+import { createServiceLogger } from "../logging.js";
 import { resolveHookMappings } from "./hooks-mapping.js";
 
-const log = getChildLogger({ module: "webhook-sync" });
+const log = createServiceLogger({ module: "webhook-sync" });
 
 /**
  * Reconcile the registry's `config`-source rows to match the current
