@@ -120,10 +120,6 @@ vi.mock("../daemon/systemd.js", () => ({
   readSystemdUserLingerStatus,
 }));
 
-vi.mock("../infra/control-ui-assets.js", () => ({
-  ensureControlUiAssetsBuilt: vi.fn(async () => ({ ok: true })),
-}));
-
 vi.mock("../terminal/restore.js", () => ({
   restoreTerminalState: vi.fn(),
 }));

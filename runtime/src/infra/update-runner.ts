@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { type CommandOptions, runCommandWithTimeout } from "../process/exec.js";
-import { resolveControlUiDistIndexHealth, resolveControlUiDistIndexPathForRoot } from "./control-ui-assets.js";
 import { detectPackageManager as detectPackageManagerImpl } from "./detect-package-manager.js";
 import { createManagedTempDir } from "./managed-temp.js";
 import { readPackageName, readPackageVersion } from "./package-json.js";
@@ -503,7 +502,7 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
     };
 
     const statusCheck = await runStep(
-      step("clean check", ["git", "-C", gitRoot, "status", "--porcelain", "--", ":!dist/control-ui/"], gitRoot),
+      step("clean check", ["git", "-C", gitRoot, "status", "--porcelain"], gitRoot),
     );
     steps.push(statusCheck);
     const hasUncommittedChanges = statusCheck.stdoutTail && statusCheck.stdoutTail.trim().length > 0;
@@ -815,76 +814,11 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
       };
     }
 
-    const uiBuildStep = await runStep(step("ui:build", managerScriptArgs(manager.manager, "ui:build"), gitRoot));
-    steps.push(uiBuildStep);
-    if (uiBuildStep.exitCode !== 0) {
-      return {
-        status: "error",
-        mode: "git",
-        root: gitRoot,
-        reason: "ui-build-failed",
-        before: { sha: beforeSha, version: beforeVersion },
-        steps,
-        durationMs: Date.now() - startedAt,
-      };
-    }
-
     // `openclaw doctor --non-interactive --fix` used to run here to strip unknown config
     // keys introduced by schema changes between versions. Doctor is disabled: its repairs
     // assume a self-hosted single-tenant layout and damage managed instances. A schema
     // change that leaves unknown keys now surfaces as a startup validation error instead of
     // being silently rewritten -- that is the intended trade.
-
-    const uiIndexHealth = await resolveControlUiDistIndexHealth({ root: gitRoot });
-    if (!uiIndexHealth.exists) {
-      const repairArgv = managerScriptArgs(manager.manager, "ui:build");
-      const started = Date.now();
-      const repairResult = await runCommand(repairArgv, { cwd: gitRoot, timeoutMs });
-      const repairStep: UpdateStepResult = {
-        name: "ui:build (repair)",
-        command: repairArgv.join(" "),
-        cwd: gitRoot,
-        durationMs: Date.now() - started,
-        exitCode: repairResult.code,
-        stdoutTail: trimLogTail(repairResult.stdout, MAX_LOG_CHARS),
-        stderrTail: trimLogTail(repairResult.stderr, MAX_LOG_CHARS),
-      };
-      steps.push(repairStep);
-
-      if (repairResult.code !== 0) {
-        return {
-          status: "error",
-          mode: "git",
-          root: gitRoot,
-          reason: repairStep.name,
-          before: { sha: beforeSha, version: beforeVersion },
-          steps,
-          durationMs: Date.now() - startedAt,
-        };
-      }
-
-      const repairedUiIndexHealth = await resolveControlUiDistIndexHealth({ root: gitRoot });
-      if (!repairedUiIndexHealth.exists) {
-        const uiIndexPath = repairedUiIndexHealth.indexPath ?? resolveControlUiDistIndexPathForRoot(gitRoot);
-        steps.push({
-          name: "ui assets verify",
-          command: `verify ${uiIndexPath}`,
-          cwd: gitRoot,
-          durationMs: 0,
-          exitCode: 1,
-          stderrTail: `missing ${uiIndexPath}`,
-        });
-        return {
-          status: "error",
-          mode: "git",
-          root: gitRoot,
-          reason: "ui-assets-missing",
-          before: { sha: beforeSha, version: beforeVersion },
-          steps,
-          durationMs: Date.now() - startedAt,
-        };
-      }
-    }
 
     const failedStep = steps.find((s) => s.exitCode !== 0);
     const afterShaStep = await runStep(

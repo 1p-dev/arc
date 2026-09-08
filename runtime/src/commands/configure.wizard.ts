@@ -3,7 +3,6 @@ import nodePath from "node:path";
 import type { EasyConfig } from "../config/config.js";
 import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
-import { ensureControlUiAssetsBuilt } from "../infra/control-ui-assets.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { note } from "../terminal/note.js";
@@ -619,11 +618,6 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
         outro("No changes selected.");
         return;
       }
-    }
-
-    const controlUiAssets = await ensureControlUiAssetsBuilt(runtime);
-    if (!controlUiAssets.ok && controlUiAssets.message) {
-      runtime.error(controlUiAssets.message);
     }
 
     const bind = nextConfig.gateway?.bind ?? "loopback";
