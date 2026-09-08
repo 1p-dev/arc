@@ -1461,7 +1461,7 @@
         "advanced"
       ],
       "label": "Embedded Pi",
-      "help": "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in OpenClaw sessions.",
+      "help": "Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Easy sessions.",
       "hasChildren": true
     },
     {
@@ -1690,7 +1690,7 @@
       "tags": [
         "advanced"
       ],
-      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
+      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
       "hasChildren": false
     },
     {
@@ -4566,7 +4566,7 @@
       "tags": [
         "advanced"
       ],
-      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
+      "help": "Delivery target (\"last\", \"none\", or a channel id). Known channels: telegram, whatsapp, discord, irc, googlechat, slack, signal, imessage, line, email, feishu, matrix, mattermost, msteams, nextcloud-talk, nostr, synology-chat, tlon, twitch, zalo, zalouser.",
       "hasChildren": false
     },
     {
@@ -5501,7 +5501,7 @@
         "advanced"
       ],
       "label": "Agent Runtime",
-      "help": "Optional runtime descriptor for this agent. Use embedded for default OpenClaw execution or acp for external ACP harness defaults.",
+      "help": "Optional runtime descriptor for this agent. Use embedded for default Easy execution or acp for external ACP harness defaults.",
       "hasChildren": true
     },
     {
@@ -5529,7 +5529,7 @@
         "advanced"
       ],
       "label": "Agent ACP Harness Agent",
-      "help": "Optional ACP harness agent id to use for this OpenClaw agent (for example codex, claude).",
+      "help": "Optional ACP harness agent id to use for this Easy agent (for example codex, claude).",
       "hasChildren": false
     },
     {
@@ -5589,7 +5589,7 @@
         "advanced"
       ],
       "label": "Agent Runtime Type",
-      "help": "Runtime type for this agent: \"embedded\" (default OpenClaw runtime) or \"acp\" (ACP harness defaults).",
+      "help": "Runtime type for this agent: \"embedded\" (default Easy runtime) or \"acp\" (ACP harness defaults).",
       "hasChildren": false
     },
     {
@@ -7110,6 +7110,60 @@
       "path": "agents.list.*.tools.exec.node",
       "kind": "core",
       "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.tools.exec.nodeHost",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "allow",
+        "deny"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.tools.exec.nodeOutput",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "agents.list.*.tools.exec.nodeOutput.defaultOutputChars",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.tools.exec.nodeOutput.retainOutputBytesPerSession",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "agents.list.*.tools.exec.nodeOutput.retainOutputMs",
+      "kind": "core",
+      "type": "integer",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -8853,6 +8907,62 @@
       "deprecated": false,
       "sensitive": false,
       "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "browser.watchdog",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Action Watchdog",
+      "help": "Bounds every page action the browser control layer runs. An action that never answers is abandoned, the tab is closed or the browser restarted, and the caller is told what happened instead of waiting.",
+      "hasChildren": true
+    },
+    {
+      "path": "browser.watchdog.actionBudgetMs",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Action Budget (ms)",
+      "help": "Budget in milliseconds for one page action when the caller supplies no deadline of its own, such as the HTTP control server (default 60000). In-process callers are watched just inside their own transport deadline.",
+      "hasChildren": false
+    },
+    {
+      "path": "browser.watchdog.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Action Watchdog Enabled",
+      "help": "Enables the page-action watchdog and the managed-browser memory cap (default true). Disable only when a page is expected to hold a single action open for longer than any configured budget.",
+      "hasChildren": false
+    },
+    {
+      "path": "browser.watchdog.memoryCapMb",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Memory Cap (MiB)",
+      "help": "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
       "hasChildren": false
     },
     {
@@ -12683,7 +12793,7 @@
         "performance"
       ],
       "label": "Discord EventQueue Listener Timeout (ms)",
-      "help": "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in OpenClaw; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
+      "help": "Canonical Discord listener timeout control in ms for gateway normalization/enqueue handlers. Default is 120000 in Easy; set per account via channels.discord.accounts.<id>.eventQueue.listenerTimeout.",
       "hasChildren": false
     },
     {
@@ -14925,6 +15035,877 @@
       "path": "channels.discord.voice.tts.timeoutMs",
       "kind": "channel",
       "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "channels",
+        "network"
+      ],
+      "label": "Email",
+      "help": "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounce surfacing to operator inbox.",
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.address",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.bounce",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.bounce.markTaskFailed",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.bounce.retainDays",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "defaultValue": 30,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.bounce.surfaceToOperator",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.displayName",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "defaultValue": "",
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.allowFrom",
+      "kind": "channel",
+      "type": "array",
+      "required": true,
+      "defaultValue": [],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.allowFrom.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.attachment",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.attachment.blockExt",
+      "kind": "channel",
+      "type": "array",
+      "required": true,
+      "defaultValue": [
+        ".exe",
+        ".bat",
+        ".scr",
+        ".vbs",
+        ".js"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.attachment.blockExt.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.attachment.maxSizeMb",
+      "kind": "channel",
+      "type": "number",
+      "required": true,
+      "defaultValue": 25,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.blockBody",
+      "kind": "channel",
+      "type": "array",
+      "required": true,
+      "defaultValue": [],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.blockBody.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.blockSubject",
+      "kind": "channel",
+      "type": "array",
+      "required": true,
+      "defaultValue": [],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.blockSubject.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perDomain",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perDomain.count",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perDomain.windowMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perSender",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perSender.count",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rateLimit.perSender.windowMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rejectAutoSubmitted",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.rejectListUnsubscribe",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.filters.requireDmarc",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "off",
+        "not-fail",
+        "quarantine",
+        "strict"
+      ],
+      "defaultValue": "off",
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.folder",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "defaultValue": "INBOX",
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.host",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.idleRefreshMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "defaultValue": 120000,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass",
+      "kind": "channel",
+      "type": [
+        "object",
+        "string"
+      ],
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.cmd",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.id",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.name",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.path",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.provider",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.source",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "env",
+        "file",
+        "exec",
+        "vault"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.timeoutMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pass.type",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.pollIntervalMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "defaultValue": 20000,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.port",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "defaultValue": 993,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.processExisting",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.secure",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.useIdle",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.imap.user",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.mode",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.path",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.provider",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "postmark",
+        "mailgun",
+        "ses",
+        "gmail-pubsub",
+        "generic"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret",
+      "kind": "channel",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret.cmd",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret.name",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret.path",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret.timeoutMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.inbound.webhook.signingSecret.type",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.from",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.replyToMode",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "thread",
+        "new",
+        "inbound-from"
+      ],
+      "defaultValue": "thread",
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp",
+      "kind": "channel",
+      "type": "object",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.host",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass",
+      "kind": "channel",
+      "type": [
+        "object",
+        "string"
+      ],
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.cmd",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.id",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.name",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.path",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.provider",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.source",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "enumValues": [
+        "env",
+        "file",
+        "exec",
+        "vault"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.timeoutMs",
+      "kind": "channel",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.pass.type",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.port",
+      "kind": "channel",
+      "type": "integer",
+      "required": true,
+      "defaultValue": 465,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.secure",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.outbound.smtp.user",
+      "kind": "channel",
+      "type": "string",
+      "required": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.preserveSubaddress",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.accounts.*.quoteStrip",
+      "kind": "channel",
+      "type": "boolean",
+      "required": true,
+      "defaultValue": true,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "channels.email.defaultAccount",
+      "kind": "channel",
+      "type": "string",
       "required": false,
       "deprecated": false,
       "sensitive": false,
@@ -29574,7 +30555,7 @@
         "network"
       ],
       "label": "Synology Chat",
-      "help": "Connect your Synology NAS Chat to OpenClaw with full agent capabilities.",
+      "help": "Connect your Synology NAS Chat to Easy with full agent capabilities.",
       "hasChildren": true
     },
     {
@@ -37505,7 +38486,7 @@
         "advanced"
       ],
       "label": "Allow /mcp",
-      "help": "Allow /mcp chat command to manage OpenClaw MCP server config under mcp.servers (default: false).",
+      "help": "Allow /mcp chat command to manage Easy MCP server config under mcp.servers (default: false).",
       "hasChildren": false
     },
     {
@@ -38540,7 +39521,7 @@
         "advanced"
       ],
       "label": "Environment Variable Overrides",
-      "help": "Explicit key/value environment variable overrides merged into runtime process environment for OpenClaw. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
+      "help": "Explicit key/value environment variable overrides merged into runtime process environment for Easy. Use this for deterministic env configuration instead of relying only on shell profile side effects.",
       "hasChildren": true
     },
     {
@@ -39033,7 +40014,7 @@
         "network"
       ],
       "label": "Control UI Assets Root",
-      "help": "Optional filesystem root for Control UI assets (defaults to dist/control-ui).",
+      "help": "Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /.",
       "hasChildren": false
     },
     {
@@ -40254,7 +41235,7 @@
         "advanced"
       ],
       "label": "Hooks",
-      "help": "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
+      "help": "Inbound webhook automation surface for mapping external events into wake or agent actions in Easy. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
       "hasChildren": true
     },
     {
@@ -41608,7 +42589,7 @@
         "advanced"
       ],
       "label": "MCP",
-      "help": "Global MCP server definitions managed by OpenClaw. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
+      "help": "Global MCP server definitions managed by Easy. Embedded Pi and other runtime adapters can consume these servers without storing them inside Pi-owned project settings.",
       "hasChildren": true
     },
     {
@@ -41622,7 +42603,7 @@
         "advanced"
       ],
       "label": "MCP Servers",
-      "help": "Named MCP server definitions. OpenClaw stores them in its own config and runtime adapters decide which transports are supported at execution time.",
+      "help": "Named MCP server definitions. Easy stores them in its own config and runtime adapters decide which transports are supported at execution time.",
       "hasChildren": true
     },
     {
@@ -41795,7 +42776,7 @@
         "storage"
       ],
       "label": "Memory Backend",
-      "help": "Selects the global memory engine: \"builtin\" uses OpenClaw memory internals, while \"qmd\" uses the QMD sidecar pipeline. Keep \"builtin\" unless you intentionally operate QMD.",
+      "help": "Selects the global memory engine: \"builtin\" uses Easy memory internals, while \"qmd\" uses the QMD sidecar pipeline. Keep \"builtin\" unless you intentionally operate QMD.",
       "hasChildren": false
     },
     {
@@ -43656,7 +44637,7 @@
         "advanced"
       ],
       "label": "Metadata",
-      "help": "Metadata fields automatically maintained by OpenClaw to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
+      "help": "Metadata fields automatically maintained by Easy to record write/version history for this config file. Keep these values system-managed and avoid manual edits unless debugging migration history.",
       "hasChildren": true
     },
     {
@@ -43684,7 +44665,7 @@
         "media"
       ],
       "label": "Config Last Touched Version",
-      "help": "Auto-set when OpenClaw writes the config.",
+      "help": "Auto-set when Easy writes the config.",
       "hasChildren": false
     },
     {
@@ -44052,7 +45033,7 @@
         "models"
       ],
       "label": "Model Provider Inject num_ctx (OpenAI Compat)",
-      "help": "Controls whether OpenClaw injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
+      "help": "Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). Default is true. Set false only if your proxy/upstream rejects unknown `options` payload fields.",
       "hasChildren": false
     },
     {
@@ -44365,6 +45346,16 @@
       "hasChildren": false
     },
     {
+      "path": "models.providers.*.models.*.faultInjection",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "models.providers.*.models.*.headers",
       "kind": "core",
       "type": "object",
@@ -44530,7 +45521,7 @@
         "storage"
       ],
       "label": "Node Browser Proxy Allowed Profiles",
-      "help": "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, OpenClaw enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
+      "help": "Optional allowlist of browser profile names exposed through node proxy routing. Leave empty to preserve the default full profile surface, including profile create/delete routes. When set, Easy enforces least-privilege profile access and blocks persistent profile create/delete through the proxy.",
       "hasChildren": true
     },
     {
@@ -44947,7 +45938,7 @@
         "advanced"
       ],
       "label": "Queue Owner TTL Seconds",
-      "help": "Idle queue-owner TTL for acpx prompt turns. Keep this short in OpenClaw to avoid delayed completion after each turn.",
+      "help": "Idle queue-owner TTL for acpx prompt turns. Keep this short in Easy to avoid delayed completion after each turn.",
       "hasChildren": false
     },
     {
@@ -45107,7 +46098,7 @@
         "advanced"
       ],
       "label": "@openclaw/amazon-bedrock-provider",
-      "help": "OpenClaw Amazon Bedrock provider plugin (plugin: amazon-bedrock)",
+      "help": "Easy Amazon Bedrock provider plugin (plugin: amazon-bedrock)",
       "hasChildren": true
     },
     {
@@ -45228,7 +46219,7 @@
         "advanced"
       ],
       "label": "@openclaw/anthropic-provider",
-      "help": "OpenClaw Anthropic provider plugin (plugin: anthropic)",
+      "help": "Easy Anthropic provider plugin (plugin: anthropic)",
       "hasChildren": true
     },
     {
@@ -45349,7 +46340,7 @@
         "advanced"
       ],
       "label": "@openclaw/brave-plugin",
-      "help": "OpenClaw Brave plugin (plugin: brave)",
+      "help": "Easy Brave plugin (plugin: brave)",
       "hasChildren": true
     },
     {
@@ -45516,7 +46507,7 @@
         "advanced"
       ],
       "label": "@openclaw/byteplus-provider",
-      "help": "OpenClaw BytePlus provider plugin (plugin: byteplus)",
+      "help": "Easy BytePlus provider plugin (plugin: byteplus)",
       "hasChildren": true
     },
     {
@@ -45637,7 +46628,7 @@
         "advanced"
       ],
       "label": "@openclaw/chutes-provider",
-      "help": "OpenClaw Chutes.ai provider plugin (plugin: chutes)",
+      "help": "Easy Chutes.ai provider plugin (plugin: chutes)",
       "hasChildren": true
     },
     {
@@ -45758,7 +46749,7 @@
         "advanced"
       ],
       "label": "@openclaw/cloudflare-ai-gateway-provider",
-      "help": "OpenClaw Cloudflare AI Gateway provider plugin (plugin: cloudflare-ai-gateway)",
+      "help": "Easy Cloudflare AI Gateway provider plugin (plugin: cloudflare-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -45879,7 +46870,7 @@
         "advanced"
       ],
       "label": "@openclaw/copilot-proxy",
-      "help": "OpenClaw Copilot Proxy provider plugin (plugin: copilot-proxy)",
+      "help": "Easy Copilot Proxy provider plugin (plugin: copilot-proxy)",
       "hasChildren": true
     },
     {
@@ -46000,7 +46991,7 @@
         "advanced"
       ],
       "label": "@openclaw/deepgram-provider",
-      "help": "OpenClaw Deepgram media-understanding provider (plugin: deepgram)",
+      "help": "Easy Deepgram media-understanding provider (plugin: deepgram)",
       "hasChildren": true
     },
     {
@@ -46121,7 +47112,7 @@
         "advanced"
       ],
       "label": "@openclaw/deepseek-provider",
-      "help": "OpenClaw DeepSeek provider plugin (plugin: deepseek)",
+      "help": "Easy DeepSeek provider plugin (plugin: deepseek)",
       "hasChildren": true
     },
     {
@@ -46377,7 +47368,7 @@
         "observability"
       ],
       "label": "@openclaw/diagnostics-otel",
-      "help": "OpenClaw diagnostics OpenTelemetry exporter (plugin: diagnostics-otel)",
+      "help": "Easy diagnostics OpenTelemetry exporter (plugin: diagnostics-otel)",
       "hasChildren": true
     },
     {
@@ -46956,7 +47947,7 @@
         "advanced"
       ],
       "label": "@openclaw/discord",
-      "help": "OpenClaw Discord channel plugin (plugin: discord)",
+      "help": "Easy Discord channel plugin (plugin: discord)",
       "hasChildren": true
     },
     {
@@ -47077,7 +48068,7 @@
         "advanced"
       ],
       "label": "@openclaw/duckduckgo-plugin",
-      "help": "OpenClaw DuckDuckGo plugin (plugin: duckduckgo)",
+      "help": "Easy DuckDuckGo plugin (plugin: duckduckgo)",
       "hasChildren": true
     },
     {
@@ -47231,6 +48222,127 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.easy-models",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Easy Models (curated)",
+      "help": "Plugin-owned curated model catalogues for Anthropic, OpenAI, OpenAI Codex, xAI, and Z.AI. Adding a new model is a plugin-only edit. (plugin: easy-models)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.easy-models.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Easy Models (curated) Config",
+      "help": "Plugin-defined config payload for easy-models.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.easy-models.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable Easy Models (curated)",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.easy-models.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.easy-models.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.easy-models.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.easy-models.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.easy-models.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.easy-models.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.elevenlabs",
       "kind": "plugin",
       "type": "object",
@@ -47241,7 +48353,7 @@
         "advanced"
       ],
       "label": "@openclaw/elevenlabs-speech",
-      "help": "OpenClaw ElevenLabs speech plugin (plugin: elevenlabs)",
+      "help": "Easy ElevenLabs speech plugin (plugin: elevenlabs)",
       "hasChildren": true
     },
     {
@@ -47352,6 +48464,127 @@
       "hasChildren": false
     },
     {
+      "path": "plugins.entries.email",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/email",
+      "help": "Email channel plugin for the Easy gateway (IMAP inbound, SMTP outbound). (plugin: email)",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.email.config",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "@openclaw/email Config",
+      "help": "Plugin-defined config payload for email.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.email.enabled",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Enable @openclaw/email",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.email.hooks",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Hook Policy",
+      "help": "Per-plugin typed hook policy controls for core-enforced safety gates. Use this to constrain high-impact hook categories without disabling the entire plugin.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.email.hooks.allowPromptInjection",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Prompt Injection Hooks",
+      "help": "Controls whether this plugin may mutate prompts through typed hooks. Set false to block `before_prompt_build` and ignore prompt-mutating fields from legacy `before_agent_start`, while preserving legacy `modelOverride` and `providerOverride` behavior.",
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.email.subagent",
+      "kind": "plugin",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Plugin Subagent Policy",
+      "help": "Per-plugin subagent runtime controls for model override trust and allowlists. Keep this unset unless a plugin must explicitly steer subagent model selection.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.email.subagent.allowedModels",
+      "kind": "plugin",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Plugin Subagent Allowed Models",
+      "help": "Allowed override targets for trusted plugin subagent runs as canonical \"provider/model\" refs. Use \"*\" only when you intentionally allow any model.",
+      "hasChildren": true
+    },
+    {
+      "path": "plugins.entries.email.subagent.allowedModels.*",
+      "kind": "plugin",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "plugins.entries.email.subagent.allowModelOverride",
+      "kind": "plugin",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "access"
+      ],
+      "label": "Allow Plugin Subagent Model Override",
+      "help": "Explicitly allows this plugin to request provider/model overrides in background subagent runs. Keep false unless the plugin is trusted to steer model selection.",
+      "hasChildren": false
+    },
+    {
       "path": "plugins.entries.exa",
       "kind": "plugin",
       "type": "object",
@@ -47362,7 +48595,7 @@
         "advanced"
       ],
       "label": "@openclaw/exa-plugin",
-      "help": "OpenClaw Exa plugin (plugin: exa)",
+      "help": "Easy Exa plugin (plugin: exa)",
       "hasChildren": true
     },
     {
@@ -47511,7 +48744,7 @@
         "advanced"
       ],
       "label": "@openclaw/fal-provider",
-      "help": "OpenClaw fal provider plugin (plugin: fal)",
+      "help": "Easy fal provider plugin (plugin: fal)",
       "hasChildren": true
     },
     {
@@ -47632,7 +48865,7 @@
         "advanced"
       ],
       "label": "@openclaw/feishu",
-      "help": "OpenClaw Feishu/Lark channel plugin (community maintained by @m1heng) (plugin: feishu)",
+      "help": "Easy Feishu/Lark channel plugin (community maintained by @m1heng) (plugin: feishu)",
       "hasChildren": true
     },
     {
@@ -47753,7 +48986,7 @@
         "advanced"
       ],
       "label": "@openclaw/firecrawl-plugin",
-      "help": "OpenClaw Firecrawl plugin (plugin: firecrawl)",
+      "help": "Easy Firecrawl plugin (plugin: firecrawl)",
       "hasChildren": true
     },
     {
@@ -47916,7 +49149,7 @@
         "advanced"
       ],
       "label": "@openclaw/github-copilot-provider",
-      "help": "OpenClaw GitHub Copilot provider plugin (plugin: github-copilot)",
+      "help": "Easy GitHub Copilot provider plugin (plugin: github-copilot)",
       "hasChildren": true
     },
     {
@@ -48037,7 +49270,7 @@
         "advanced"
       ],
       "label": "@openclaw/google-plugin",
-      "help": "OpenClaw Google plugin (plugin: google)",
+      "help": "Easy Google plugin (plugin: google)",
       "hasChildren": true
     },
     {
@@ -48200,7 +49433,7 @@
         "advanced"
       ],
       "label": "@openclaw/googlechat",
-      "help": "OpenClaw Google Chat channel plugin (plugin: googlechat)",
+      "help": "Easy Google Chat channel plugin (plugin: googlechat)",
       "hasChildren": true
     },
     {
@@ -48321,7 +49554,7 @@
         "advanced"
       ],
       "label": "@openclaw/groq-provider",
-      "help": "OpenClaw Groq media-understanding provider (plugin: groq)",
+      "help": "Easy Groq media-understanding provider (plugin: groq)",
       "hasChildren": true
     },
     {
@@ -48442,7 +49675,7 @@
         "advanced"
       ],
       "label": "@openclaw/huggingface-provider",
-      "help": "OpenClaw Hugging Face provider plugin (plugin: huggingface)",
+      "help": "Easy Hugging Face provider plugin (plugin: huggingface)",
       "hasChildren": true
     },
     {
@@ -48563,7 +49796,7 @@
         "advanced"
       ],
       "label": "@openclaw/irc",
-      "help": "OpenClaw IRC channel plugin (plugin: irc)",
+      "help": "Easy IRC channel plugin (plugin: irc)",
       "hasChildren": true
     },
     {
@@ -48684,7 +49917,7 @@
         "advanced"
       ],
       "label": "@openclaw/kilocode-provider",
-      "help": "OpenClaw Kilo Gateway provider plugin (plugin: kilocode)",
+      "help": "Easy Kilo Gateway provider plugin (plugin: kilocode)",
       "hasChildren": true
     },
     {
@@ -48805,7 +50038,7 @@
         "advanced"
       ],
       "label": "@openclaw/kimi-provider",
-      "help": "OpenClaw Kimi provider plugin (plugin: kimi)",
+      "help": "Easy Kimi provider plugin (plugin: kimi)",
       "hasChildren": true
     },
     {
@@ -48926,7 +50159,7 @@
         "advanced"
       ],
       "label": "@openclaw/line",
-      "help": "OpenClaw LINE channel plugin (plugin: line)",
+      "help": "Easy LINE channel plugin (plugin: line)",
       "hasChildren": true
     },
     {
@@ -49359,7 +50592,7 @@
         "advanced"
       ],
       "label": "@openclaw/matrix",
-      "help": "OpenClaw Matrix channel plugin (plugin: matrix)",
+      "help": "Easy Matrix channel plugin (plugin: matrix)",
       "hasChildren": true
     },
     {
@@ -49480,7 +50713,7 @@
         "advanced"
       ],
       "label": "@openclaw/mattermost",
-      "help": "OpenClaw Mattermost channel plugin (plugin: mattermost)",
+      "help": "Easy Mattermost channel plugin (plugin: mattermost)",
       "hasChildren": true
     },
     {
@@ -49601,7 +50834,7 @@
         "advanced"
       ],
       "label": "@openclaw/memory-core",
-      "help": "OpenClaw core memory search plugin (plugin: memory-core)",
+      "help": "Easy core memory search plugin (plugin: memory-core)",
       "hasChildren": true
     },
     {
@@ -49722,7 +50955,7 @@
         "storage"
       ],
       "label": "@openclaw/memory-lancedb",
-      "help": "OpenClaw LanceDB-backed long-term memory plugin with auto-recall/capture (plugin: memory-lancedb)",
+      "help": "Easy LanceDB-backed long-term memory plugin with auto-recall/capture (plugin: memory-lancedb)",
       "hasChildren": true
     },
     {
@@ -49972,7 +51205,7 @@
         "advanced"
       ],
       "label": "@openclaw/microsoft-speech",
-      "help": "OpenClaw Microsoft speech plugin (plugin: microsoft)",
+      "help": "Easy Microsoft speech plugin (plugin: microsoft)",
       "hasChildren": true
     },
     {
@@ -50093,7 +51326,7 @@
         "performance"
       ],
       "label": "@openclaw/minimax-provider",
-      "help": "OpenClaw MiniMax provider and OAuth plugin (plugin: minimax)",
+      "help": "Easy MiniMax provider and OAuth plugin (plugin: minimax)",
       "hasChildren": true
     },
     {
@@ -50214,7 +51447,7 @@
         "advanced"
       ],
       "label": "@openclaw/mistral-provider",
-      "help": "OpenClaw Mistral provider plugin (plugin: mistral)",
+      "help": "Easy Mistral provider plugin (plugin: mistral)",
       "hasChildren": true
     },
     {
@@ -50335,7 +51568,7 @@
         "advanced"
       ],
       "label": "@openclaw/modelstudio-provider",
-      "help": "OpenClaw Model Studio provider plugin (plugin: modelstudio)",
+      "help": "Easy Model Studio provider plugin (plugin: modelstudio)",
       "hasChildren": true
     },
     {
@@ -50456,7 +51689,7 @@
         "advanced"
       ],
       "label": "@openclaw/moonshot-provider",
-      "help": "OpenClaw Moonshot provider plugin (plugin: moonshot)",
+      "help": "Easy Moonshot provider plugin (plugin: moonshot)",
       "hasChildren": true
     },
     {
@@ -50633,7 +51866,7 @@
         "advanced"
       ],
       "label": "@openclaw/msteams",
-      "help": "OpenClaw Microsoft Teams channel plugin (plugin: msteams)",
+      "help": "Easy Microsoft Teams channel plugin (plugin: msteams)",
       "hasChildren": true
     },
     {
@@ -50754,7 +51987,7 @@
         "advanced"
       ],
       "label": "@openclaw/nextcloud-talk",
-      "help": "OpenClaw Nextcloud Talk channel plugin (plugin: nextcloud-talk)",
+      "help": "Easy Nextcloud Talk channel plugin (plugin: nextcloud-talk)",
       "hasChildren": true
     },
     {
@@ -50875,7 +52108,7 @@
         "advanced"
       ],
       "label": "@openclaw/nostr",
-      "help": "OpenClaw Nostr channel plugin for NIP-04 encrypted DMs (plugin: nostr)",
+      "help": "Easy Nostr channel plugin for NIP-04 encrypted DMs (plugin: nostr)",
       "hasChildren": true
     },
     {
@@ -50996,7 +52229,7 @@
         "advanced"
       ],
       "label": "@openclaw/nvidia-provider",
-      "help": "OpenClaw NVIDIA provider plugin (plugin: nvidia)",
+      "help": "Easy NVIDIA provider plugin (plugin: nvidia)",
       "hasChildren": true
     },
     {
@@ -51117,7 +52350,7 @@
         "advanced"
       ],
       "label": "@openclaw/ollama-provider",
-      "help": "OpenClaw Ollama provider plugin (plugin: ollama)",
+      "help": "Easy Ollama provider plugin (plugin: ollama)",
       "hasChildren": true
     },
     {
@@ -51359,7 +52592,7 @@
         "advanced"
       ],
       "label": "@openclaw/openai-provider",
-      "help": "OpenClaw OpenAI provider plugins (plugin: openai)",
+      "help": "Easy OpenAI provider plugins (plugin: openai)",
       "hasChildren": true
     },
     {
@@ -51480,7 +52713,7 @@
         "advanced"
       ],
       "label": "@openclaw/opencode-provider",
-      "help": "OpenClaw OpenCode Zen provider plugin (plugin: opencode)",
+      "help": "Easy OpenCode Zen provider plugin (plugin: opencode)",
       "hasChildren": true
     },
     {
@@ -51494,7 +52727,7 @@
         "advanced"
       ],
       "label": "@openclaw/opencode-go-provider",
-      "help": "OpenClaw OpenCode Go provider plugin (plugin: opencode-go)",
+      "help": "Easy OpenCode Go provider plugin (plugin: opencode-go)",
       "hasChildren": true
     },
     {
@@ -51722,7 +52955,7 @@
         "advanced"
       ],
       "label": "@openclaw/openrouter-provider",
-      "help": "OpenClaw OpenRouter provider plugin (plugin: openrouter)",
+      "help": "Easy OpenRouter provider plugin (plugin: openrouter)",
       "hasChildren": true
     },
     {
@@ -52131,7 +53364,7 @@
         "advanced"
       ],
       "label": "@openclaw/perplexity-plugin",
-      "help": "OpenClaw Perplexity plugin (plugin: perplexity)",
+      "help": "Easy Perplexity plugin (plugin: perplexity)",
       "hasChildren": true
     },
     {
@@ -52429,7 +53662,7 @@
         "advanced"
       ],
       "label": "@openclaw/qianfan-provider",
-      "help": "OpenClaw Qianfan provider plugin (plugin: qianfan)",
+      "help": "Easy Qianfan provider plugin (plugin: qianfan)",
       "hasChildren": true
     },
     {
@@ -52671,7 +53904,7 @@
         "advanced"
       ],
       "label": "@openclaw/sglang-provider",
-      "help": "OpenClaw SGLang provider plugin (plugin: sglang)",
+      "help": "Easy SGLang provider plugin (plugin: sglang)",
       "hasChildren": true
     },
     {
@@ -52792,7 +54025,7 @@
         "advanced"
       ],
       "label": "@openclaw/signal",
-      "help": "OpenClaw Signal channel plugin (plugin: signal)",
+      "help": "Easy Signal channel plugin (plugin: signal)",
       "hasChildren": true
     },
     {
@@ -52913,7 +54146,7 @@
         "advanced"
       ],
       "label": "@openclaw/slack",
-      "help": "OpenClaw Slack channel plugin (plugin: slack)",
+      "help": "Easy Slack channel plugin (plugin: slack)",
       "hasChildren": true
     },
     {
@@ -53034,7 +54267,7 @@
         "advanced"
       ],
       "label": "@openclaw/synology-chat",
-      "help": "Synology Chat channel plugin for OpenClaw (plugin: synology-chat)",
+      "help": "Synology Chat channel plugin for Easy (plugin: synology-chat)",
       "hasChildren": true
     },
     {
@@ -53155,7 +54388,7 @@
         "advanced"
       ],
       "label": "@openclaw/synthetic-provider",
-      "help": "OpenClaw Synthetic provider plugin (plugin: synthetic)",
+      "help": "Easy Synthetic provider plugin (plugin: synthetic)",
       "hasChildren": true
     },
     {
@@ -53397,7 +54630,7 @@
         "advanced"
       ],
       "label": "@openclaw/tavily-plugin",
-      "help": "OpenClaw Tavily plugin (plugin: tavily)",
+      "help": "Easy Tavily plugin (plugin: tavily)",
       "hasChildren": true
     },
     {
@@ -53560,7 +54793,7 @@
         "advanced"
       ],
       "label": "@openclaw/telegram",
-      "help": "OpenClaw Telegram channel plugin (plugin: telegram)",
+      "help": "Easy Telegram channel plugin (plugin: telegram)",
       "hasChildren": true
     },
     {
@@ -53840,7 +55073,7 @@
         "advanced"
       ],
       "label": "@openclaw/tlon",
-      "help": "OpenClaw Tlon/Urbit channel plugin (plugin: tlon)",
+      "help": "Easy Tlon/Urbit channel plugin (plugin: tlon)",
       "hasChildren": true
     },
     {
@@ -53961,7 +55194,7 @@
         "advanced"
       ],
       "label": "@openclaw/together-provider",
-      "help": "OpenClaw Together provider plugin (plugin: together)",
+      "help": "Easy Together provider plugin (plugin: together)",
       "hasChildren": true
     },
     {
@@ -54082,7 +55315,7 @@
         "advanced"
       ],
       "label": "@openclaw/twitch",
-      "help": "OpenClaw Twitch channel plugin (plugin: twitch)",
+      "help": "Easy Twitch channel plugin (plugin: twitch)",
       "hasChildren": true
     },
     {
@@ -54203,7 +55436,7 @@
         "advanced"
       ],
       "label": "@openclaw/venice-provider",
-      "help": "OpenClaw Venice provider plugin (plugin: venice)",
+      "help": "Easy Venice provider plugin (plugin: venice)",
       "hasChildren": true
     },
     {
@@ -54324,7 +55557,7 @@
         "advanced"
       ],
       "label": "@openclaw/vercel-ai-gateway-provider",
-      "help": "OpenClaw Vercel AI Gateway provider plugin (plugin: vercel-ai-gateway)",
+      "help": "Easy Vercel AI Gateway provider plugin (plugin: vercel-ai-gateway)",
       "hasChildren": true
     },
     {
@@ -54445,7 +55678,7 @@
         "advanced"
       ],
       "label": "@openclaw/vllm-provider",
-      "help": "OpenClaw vLLM provider plugin (plugin: vllm)",
+      "help": "Easy vLLM provider plugin (plugin: vllm)",
       "hasChildren": true
     },
     {
@@ -54566,7 +55799,7 @@
         "advanced"
       ],
       "label": "@openclaw/voice-call",
-      "help": "OpenClaw voice-call plugin (plugin: voice-call)",
+      "help": "Easy voice-call plugin (plugin: voice-call)",
       "hasChildren": true
     },
     {
@@ -56043,7 +57276,7 @@
         "advanced"
       ],
       "label": "@openclaw/volcengine-provider",
-      "help": "OpenClaw Volcengine provider plugin (plugin: volcengine)",
+      "help": "Easy Volcengine provider plugin (plugin: volcengine)",
       "hasChildren": true
     },
     {
@@ -56164,7 +57397,7 @@
         "advanced"
       ],
       "label": "@openclaw/whatsapp",
-      "help": "OpenClaw WhatsApp channel plugin (plugin: whatsapp)",
+      "help": "Easy WhatsApp channel plugin (plugin: whatsapp)",
       "hasChildren": true
     },
     {
@@ -56285,7 +57518,7 @@
         "advanced"
       ],
       "label": "@openclaw/xai-plugin",
-      "help": "OpenClaw xAI plugin (plugin: xai)",
+      "help": "Easy xAI plugin (plugin: xai)",
       "hasChildren": true
     },
     {
@@ -56462,7 +57695,7 @@
         "advanced"
       ],
       "label": "@openclaw/xiaomi-provider",
-      "help": "OpenClaw Xiaomi provider plugin (plugin: xiaomi)",
+      "help": "Easy Xiaomi provider plugin (plugin: xiaomi)",
       "hasChildren": true
     },
     {
@@ -56583,7 +57816,7 @@
         "advanced"
       ],
       "label": "@openclaw/zai-provider",
-      "help": "OpenClaw Z.AI provider plugin (plugin: zai)",
+      "help": "Easy Z.AI provider plugin (plugin: zai)",
       "hasChildren": true
     },
     {
@@ -56704,7 +57937,7 @@
         "advanced"
       ],
       "label": "@openclaw/zalo",
-      "help": "OpenClaw Zalo channel plugin (plugin: zalo)",
+      "help": "Easy Zalo channel plugin (plugin: zalo)",
       "hasChildren": true
     },
     {
@@ -56825,7 +58058,7 @@
         "advanced"
       ],
       "label": "@openclaw/zalouser",
-      "help": "OpenClaw Zalo Personal Account plugin via native zca-js integration (plugin: zalouser)",
+      "help": "Easy Zalo Personal Account plugin via native zca-js integration (plugin: zalouser)",
       "hasChildren": true
     },
     {
@@ -58410,7 +59643,7 @@
         "storage"
       ],
       "label": "Session Parent Fork Max Tokens",
-      "help": "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, OpenClaw starts a fresh thread session instead of forking; set 0 to disable this protection.",
+      "help": "Maximum parent-session token count allowed for thread/session inheritance forking. If the parent exceeds this, Easy starts a fresh thread session instead of forking; set 0 to disable this protection.",
       "hasChildren": false
     },
     {
@@ -60102,6 +61335,64 @@
       ],
       "label": "Exec Node Binding",
       "help": "Node binding configuration for exec tooling when command execution is delegated through connected nodes. Use explicit node binding only when multi-node routing is required.",
+      "hasChildren": false
+    },
+    {
+      "path": "tools.exec.nodeHost",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "allow",
+        "deny"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "tools"
+      ],
+      "label": "Exec Node Host Policy",
+      "help": "Whether an explicit host=\"node\" may run on the user's Easy Rider computer whatever tools.exec.host is set to (default: allow). Set deny to refuse the node host unless it is also the configured default host.",
+      "hasChildren": false
+    },
+    {
+      "path": "tools.exec.nodeOutput",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "tools.exec.nodeOutput.defaultOutputChars",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "tools.exec.nodeOutput.retainOutputBytesPerSession",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "tools.exec.nodeOutput.retainOutputMs",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
       "hasChildren": false
     },
     {
@@ -64380,6 +65671,30 @@
       "hasChildren": false
     },
     {
+      "path": "ui.frameAncestors",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Compact Presentation Frame Ancestors",
+      "help": "Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response; every other route stays unframeable whatever is listed here.",
+      "hasChildren": true
+    },
+    {
+      "path": "ui.frameAncestors.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "ui.seamColor",
       "kind": "core",
       "type": "string",
@@ -64404,7 +65719,7 @@
         "advanced"
       ],
       "label": "Updates",
-      "help": "Update-channel and startup-check behavior for keeping OpenClaw runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
+      "help": "Update-channel and startup-check behavior for keeping Easy runtime versions current. Use conservative channels in production and more experimental channels only in controlled environments.",
       "hasChildren": true
     },
     {
@@ -64708,7 +66023,7 @@
         "advanced"
       ],
       "label": "Wizard Last Run Version",
-      "help": "OpenClaw version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
+      "help": "Easy version recorded at the time of the most recent wizard run on this config. Use this when diagnosing behavior differences across version-to-version setup changes.",
       "hasChildren": false
     }
   ]
