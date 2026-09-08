@@ -553,7 +553,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean | `true` | Enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
 | `gateway.controlUi.dangerouslyDisableDeviceAuth` | boolean |  | Disables Control UI device identity checks and relies on token/password only. | restart |
 | `gateway.controlUi.enabled` | boolean |  | Enables serving the runtime Control UI from the runtime HTTP process when true. | restart |
-| `gateway.controlUi.root` | string |  | Optional filesystem root for Control UI assets (defaults to dist/control-ui). | restart |
+| `gateway.controlUi.root` | string |  | Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /. | restart |
 | `gateway.customBindHost` | string |  | Explicit bind host/IP used when gateway.bind is set to custom for manual interface targeting. | restart |
 | `gateway.http` | object |  | Runtime HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. | restart |
 | `gateway.http.endpoints` | object |  | HTTP endpoint feature toggles under the runtime API surface for compatibility routes and optional integrations. | restart |

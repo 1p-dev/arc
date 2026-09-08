@@ -387,7 +387,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional CIDR allowlist for container-edge CDP ingress (for example 172.21.0.1/32).",
   "agents.list[].sandbox.browser.cdpSourceRange": "Per-agent override for CDP source CIDR allowlist.",
   "gateway.controlUi.basePath": "Optional URL prefix where the Control UI is served (e.g. /openclaw).",
-  "gateway.controlUi.root": "Optional filesystem root for Control UI assets (defaults to dist/control-ui).",
+  "gateway.controlUi.root":
+    "Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /.",
   "gateway.controlUi.allowedOrigins":
     'Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). Required for non-loopback Control UI deployments unless dangerous Host-header fallback is explicitly enabled. Setting ["*"] means allow any browser origin and should be avoided outside tightly controlled local testing.',
   "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback":

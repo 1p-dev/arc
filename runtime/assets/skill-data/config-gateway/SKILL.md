@@ -83,9 +83,9 @@ trusted-proxy   -- upstream proxy injects identity headers
 
 ## Control UI
 
-`gateway.controlUi` is the harness's admin UI. **Not part of Easy** -- do not enable/disable it in response to an Easy UI symptom (rule from `heal-troubleshooting`).
+`gateway.controlUi` is the block that decides whether this runtime serves a dashboard over HTTP, and on what terms. On a bare-metal host it is how the Easy dashboard reaches the browser (`root` points at the installed bundle); on a k8s tenant a separate nginx container serves it and `enabled` is false. Either way, **do not enable, disable or repoint it in response to a UI symptom** (rule from `heal-troubleshooting`) -- on a gateway-served host that is how you take the dashboard down.
 
-Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `root` (assets path), `allowedOrigins[]`, `allowInsecureAuth`, `dangerouslyAllowHostHeaderOriginFallback`, `dangerouslyDisableDeviceAuth`.
+Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `root` (the dashboard bundle: a directory holding `index.html`, or that `index.html`; no default, and an unset or unreadable root means nothing is served at `/`), `allowedOrigins[]`, `allowInsecureAuth`, `dangerouslyAllowHostHeaderOriginFallback`, `dangerouslyDisableDeviceAuth`.
 
 `allowedOrigins` is the WebSocket origin allowlist. For any non-loopback Control UI deployment, set it explicitly. `["*"]` is "allow any browser origin" -- avoid outside tightly controlled local testing.
 

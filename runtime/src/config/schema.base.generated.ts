@@ -14323,8 +14323,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "gateway.controlUi.root": {
       label: "Control UI Assets Root",
-      help: "Optional filesystem root for Control UI assets (defaults to dist/control-ui).",
-      placeholder: "dist/control-ui",
+      help: "Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /.",
+      placeholder: "/app/ui-dist",
       tags: ["network"],
     },
     "gateway.controlUi.allowedOrigins": {

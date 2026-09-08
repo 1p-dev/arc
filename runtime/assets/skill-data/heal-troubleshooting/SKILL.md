@@ -165,9 +165,9 @@ Then, and only then:
 
 If you're unsure which category the operator falls into, default to non-technical. You cannot un-break a shut-down platform by apologising.
 
-### Do not touch config that isn't ours
+### Do not touch config that does not drive the symptom
 
-**The harness Control UI is not part of Easy.** It's an upstream admin feature of the underlying agentic harness. If the operator is using the Easy UI (`ui/`), `gateway.controlUi.*` has nothing to do with their experience. **Do not enable, disable, or even mention the Control UI in response to an Easy UI symptom.** You'll be "fixing" something that isn't the problem and risking a restart for nothing.
+**`gateway.controlUi.*` is not a knob for a UI symptom.** The keys are named after an upstream admin surface, but on a host where the runtime serves the dashboard itself they are the serving path: `root` is the installed bundle and `enabled` is what puts it on `/`. Where a separate container serves the dashboard, they drive nothing the operator can see. **Do not enable, disable or repoint the Control UI in response to a UI symptom** -- in the first case you take the dashboard down, in the second you restart for nothing. Neither is the fix.
 
 More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Easy + guess that a matching-sounding harness setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base-harness behaviour or an Easy subsystem.
 
