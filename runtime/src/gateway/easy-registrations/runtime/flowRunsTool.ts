@@ -43,6 +43,40 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
+/** The paging ceilings this surface serves. The store applies the same numbers. */
+const RUN_LIST_LIMIT_MAX = 500;
+const EVENT_LIST_LIMIT_MAX = 10_000;
+
+type PagingBound = { ok: true; value: number | undefined } | { ok: false; message: string };
+
+/**
+ * Read one paging bound, or say why it cannot be read.
+ *
+ * `flow_runs_list({limit: -5})` answered `ok` on 0.3.210 (shakedown of
+ * ai.host.example.com, abnormality 5). The store folds a non-positive limit to 1, so
+ * the call served one row and reported nothing about the number it was given:
+ * the caller reads that single run as the answer to the question they asked.
+ *
+ * Above the ceiling we clamp, because "give me everything" is a fair thing to
+ * ask and the ceiling is the honest answer to it. At or below the floor we
+ * refuse and name the parameter, because there is no honest answer to serve.
+ */
+function readPagingBound(raw: unknown, field: string, min: number, max: number): PagingBound {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "number" || !Number.isInteger(raw)) {
+    return {
+      ok: false,
+      message: `${field} must be a whole number between ${min} and ${max}; got ${JSON.stringify(raw)}`,
+    };
+  }
+  if (raw < min) {
+    return { ok: false, message: `${field} must be at least ${min}; got ${raw}` };
+  }
+  return { ok: true, value: Math.min(raw, max) };
+}
+
 const PLACEHOLDER_RUN_IDS = new Set([
   "do_not_use",
   "placeholder",
@@ -691,8 +725,17 @@ export function createFlowRunsListTool() {
           ],
           description: "Single status or array of statuses (OR'd).",
         },
-        limit: { type: "number", description: "Max rows (default 50, max 500)." },
-        offset: { type: "number", description: "Pagination offset (default 0)." },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: RUN_LIST_LIMIT_MAX,
+          description: `Max rows (default 50, clamped to ${RUN_LIST_LIMIT_MAX}). Zero or negative is refused.`,
+        },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "Pagination offset (default 0). Negative is refused.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -700,9 +743,15 @@ export function createFlowRunsListTool() {
         const workspaceId = optString(params.workspaceId) || undefined;
         const flowName = optString(params.flowName) || undefined;
         const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
-        const limit = typeof params.limit === "number" ? params.limit : undefined;
-        const offset = typeof params.offset === "number" ? params.offset : undefined;
-        const runs = listRuns({ workspaceId, flowName, status, limit, offset });
+        const limit = readPagingBound(params.limit, "limit", 1, RUN_LIST_LIMIT_MAX);
+        if (!limit.ok) {
+          return err("invalid_param", limit.message);
+        }
+        const offset = readPagingBound(params.offset, "offset", 0, Number.MAX_SAFE_INTEGER);
+        if (!offset.ok) {
+          return err("invalid_param", offset.message);
+        }
+        const runs = listRuns({ workspaceId, flowName, status, limit: limit.value, offset: offset.value });
         return ok({
           count: runs.length,
           runs: runs.map((r) => ({
@@ -815,7 +864,12 @@ export function createFlowRunsEventsTool() {
           items: { type: "string" },
           description: "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
         },
-        limit: { type: "number", description: "Max events (default 1000, max 10000)." },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: EVENT_LIST_LIMIT_MAX,
+          description: `Max events (default 1000, clamped to ${EVENT_LIST_LIMIT_MAX}). Zero or negative is refused.`,
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -824,11 +878,15 @@ export function createFlowRunsEventsTool() {
         if (!runId) {
           return err("missing_field", "runId is required");
         }
+        const limit = readPagingBound(params.limit, "limit", 1, EVENT_LIST_LIMIT_MAX);
+        if (!limit.ok) {
+          return err("invalid_param", limit.message);
+        }
         const events = listEvents({
           runId,
           since: typeof params.since === "number" ? params.since : undefined,
           kinds: Array.isArray(params.kinds) ? (params.kinds as FlowEventKind[]) : undefined,
-          limit: typeof params.limit === "number" ? params.limit : undefined,
+          limit: limit.value,
         });
         return ok({ runId, count: events.length, events });
       } catch (e) {
