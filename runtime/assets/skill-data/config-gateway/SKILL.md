@@ -89,6 +89,8 @@ Keys (all `.strict()`): `enabled`, `basePath` (URL prefix like `/openclaw`), `ro
 
 `allowedOrigins` is the WebSocket origin allowlist. For any non-loopback Control UI deployment, set it explicitly. `["*"]` is "allow any browser origin" -- avoid outside tightly controlled local testing.
 
+`allowInsecureAuth` and `dangerouslyAllowHostHeaderOriginFallback` are the **platform default**: both are on when unset, by the operator's ruling of 2026-09-08, so a tenant no longer sets them and the gateway no longer warns about them at boot. Only an explicit `false` turns one off, and either `false` can lock an operator out -- `allowInsecureAuth: false` refuses any Control UI session without a secure context and a paired device, and `dangerouslyAllowHostHeaderOriginFallback: false` refuses every browser origin absent from `allowedOrigins`, which also stops a non-loopback gateway starting until those origins are set. `security audit` reports both as informational while they are at the default.
+
 ## `gateway.http`
 
 ```

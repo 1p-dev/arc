@@ -547,10 +547,10 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.channelMaxRestartsPerHour` | integer |  | Maximum number of health-monitor-initiated channel restarts allowed within a rolling one-hour window. | hot |
 | `gateway.channelStaleEventThresholdMinutes` | integer |  | How many minutes a connected channel can go without receiving any event before the health monitor treats it as a stale socket and triggers a restart. | hot |
 | `gateway.controlUi` | object |  | Control UI hosting settings including enablement, pathing, and browser-origin/auth hardening behavior. | restart |
-| `gateway.controlUi.allowInsecureAuth` | boolean |  | Loosens strict browser auth checks for Control UI when you must run a non-standard setup. | restart |
+| `gateway.controlUi.allowInsecureAuth` | boolean | `true` | Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the gateway token. | restart |
 | `gateway.controlUi.allowedOrigins` | string[] |  | Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). | restart |
 | `gateway.controlUi.basePath` | string |  | Optional URL prefix where the Control UI is served (e.g. /openclaw). | restart |
-| `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean |  | DANGEROUS toggle that enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
+| `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean | `true` | Enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
 | `gateway.controlUi.dangerouslyDisableDeviceAuth` | boolean |  | Disables Control UI device identity checks and relies on token/password only. | restart |
 | `gateway.controlUi.enabled` | boolean |  | Enables serving the runtime Control UI from the runtime HTTP process when true. | restart |
 | `gateway.controlUi.root` | string |  | Optional filesystem root for Control UI assets (defaults to dist/control-ui). | restart |
