@@ -157,6 +157,12 @@ export function buildEmbeddedRunBaseParams(params: {
     replyToMessage: params.run.replyToMessage,
     inputProvenance: params.run.inputProvenance,
     senderIsOwner: params.run.senderIsOwner,
+    // Beside the boolean, never without it: the refusal the runtime logs names
+    // WHICH arm granted owner authority, and this explicit field list is where
+    // the value was lost on the `chat.send` ingress -- `authoritySource=absent`
+    // on every one of the int-8 probe's chat.send refusals while the agent RPC
+    // named `none` (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
+    ownerAuthoritySource: params.run.ownerAuthoritySource,
     enforceFinalTag: resolveEnforceFinalTag(params.run, params.provider),
     provider: params.provider,
     model: params.model,

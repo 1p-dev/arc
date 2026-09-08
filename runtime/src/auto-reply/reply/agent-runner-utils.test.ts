@@ -81,6 +81,29 @@ describe("agent-runner-utils", () => {
     expect(resolved.fallbacksOverride).toEqual(["fallback-model"]);
   });
 
+  it("carries the owner-authority arm beside senderIsOwner", () => {
+    // The field list here named only the boolean, so every `chat.send` refusal
+    // logged `authoritySource=absent` while the agent RPC named its arm
+    // (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
+    const run = makeRun({ senderIsOwner: false, ownerAuthoritySource: "none" });
+    const authProfile = resolveProviderScopedAuthProfile({
+      provider: "openai",
+      primaryProvider: "openai",
+      authProfileId: "profile-openai",
+      authProfileIdSource: "user",
+    });
+
+    const resolved = buildEmbeddedRunBaseParams({
+      run,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      runId: "run-1",
+      authProfile,
+    });
+
+    expect(resolved).toMatchObject({ senderIsOwner: false, ownerAuthoritySource: "none" });
+  });
+
   it("builds embedded run base params with auth profile and run metadata", () => {
     const run = makeRun({ enforceFinalTag: true });
     const authProfile = resolveProviderScopedAuthProfile({

@@ -1,4 +1,5 @@
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
+import type { SessionOwnerAuthoritySource } from "../../../agents/session-owner-authority.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { AttemptThinkingInputs } from "../../../agents/thinking-resolution.js";
 import type { EasyConfig } from "../../../config/config.js";
@@ -103,6 +104,15 @@ export type FollowupRun = {
     senderUsername?: string;
     senderE164?: string;
     senderIsOwner?: boolean;
+    /**
+     * WHICH arm granted that owner authority -- the connection, the session
+     * stamp, or nothing. Carried beside `senderIsOwner` because a refusal that
+     * cannot name its arm is unreadable: the int-8 probe of mai read
+     * `authoritySource=absent` on every `chat.send` refusal while the agent RPC
+     * named `none`, and the field was simply not on this type
+     * (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
+     */
+    ownerAuthoritySource?: SessionOwnerAuthoritySource;
     sessionFile: string;
     workspaceDir: string;
     config: EasyConfig;

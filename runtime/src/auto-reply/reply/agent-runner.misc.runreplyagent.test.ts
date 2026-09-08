@@ -2180,3 +2180,98 @@ describe("runReplyAgent terminal provider failure copy", () => {
     expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The `chat.send` ingress, end to end through the reply pipeline.
+ *
+ * `command-auth.ts` resolves WHICH arm granted owner authority and
+ * `get-reply-run.ts` puts it on the run object, but the explicit field list in
+ * `agent-runner-utils.ts` carried only `senderIsOwner`, so every `owner_only`
+ * refusal logged on this ingress read `authoritySource=absent` while the same
+ * refusal over the agent RPC named `none`
+ * (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
+ *
+ * This asserts the ingress rather than the formatter: `runReplyAgent` on the
+ * webchat surface is what `chat.send` drives, and the assertion is on the
+ * parameters the embedded run actually receives.
+ */
+describe("runReplyAgent owner-authority source", () => {
+  function runWith(runOverrides: Partial<FollowupRun["run"]>) {
+    const sessionCtx = {
+      Provider: "webchat",
+      OriginatingTo: "session:1",
+      AccountId: "primary",
+      MessageSid: "msg",
+    } as unknown as TemplateContext;
+    const followupRun = {
+      prompt: "hello",
+      summaryLine: "hello",
+      enqueuedAt: Date.now(),
+      run: {
+        sessionId: "session",
+        sessionKey: "main",
+        messageProvider: "webchat",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {},
+        skillsSnapshot: {},
+        provider: "anthropic",
+        model: "claude",
+        thinkLevel: "low",
+        verboseLevel: "off",
+        elevatedLevel: "off",
+        bashElevated: { enabled: false, allowed: false, defaultLevel: "off" },
+        timeoutMs: 1_000,
+        blockReplyBreak: "message_end",
+        ...runOverrides,
+      },
+    } as unknown as FollowupRun;
+
+    return runReplyAgent({
+      commandBody: "hello",
+      followupRun,
+      queueKey: "main",
+      resolvedQueue: { mode: "interrupt" } as unknown as QueueSettings,
+      shouldSteer: false,
+      shouldFollowup: false,
+      isActive: false,
+      isStreaming: false,
+      typing: createMockTypingController(),
+      sessionCtx,
+      defaultModel: "anthropic/claude",
+      resolvedVerboseLevel: "off",
+      isNewSession: false,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      shouldInjectGroupIntro: false,
+      typingMode: "instant",
+    });
+  }
+
+  beforeEach(() => {
+    runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+  });
+
+  it("carries the arm that refused into the embedded run beside senderIsOwner", async () => {
+    await runWith({ senderIsOwner: false, ownerAuthoritySource: "none" });
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+    );
+  });
+
+  it("carries the session-stamp arm too, so a served re-entry reads as clearly as a refusal", async () => {
+    await runWith({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" }),
+    );
+  });
+
+  it("leaves it undefined when the run carries no arm, rather than inventing one", async () => {
+    await runWith({});
+
+    const [params] = runEmbeddedPiAgentMock.mock.calls.at(-1) ?? [];
+    expect(params).toHaveProperty("ownerAuthoritySource", undefined);
+  });
+});

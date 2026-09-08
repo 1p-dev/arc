@@ -794,3 +794,27 @@ describe("createFollowupRunner agentDir forwarding", () => {
     expect(call?.agentDir).toBe(agentDir);
   });
 });
+
+describe("createFollowupRunner owner-authority source", () => {
+  it("carries the authority arm into the queued embedded run beside senderIsOwner", async () => {
+    // The queued half of the same hop: `queue/types.ts` declared no such field,
+    // so a follow-up run could not carry it even once the caller did
+    // (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({
+      payloads: [{ text: "handled" }],
+      meta: { agentMeta: {} },
+    });
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: createAsyncReplySpy() },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+
+    await runner(createQueuedRun({ run: { senderIsOwner: false, ownerAuthoritySource: "none" } }));
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+    );
+  });
+});
