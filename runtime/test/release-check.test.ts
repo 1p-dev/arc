@@ -132,7 +132,7 @@ describe("collectForbiddenPackPaths", () => {
 });
 
 describe("collectMissingPackPaths", () => {
-  it("requires the shipped channel catalog, control ui, and optional bundled metadata", () => {
+  it("requires the shipped channel catalog and optional bundled metadata", () => {
     const missing = collectMissingPackPaths([
       "dist/index.js",
       "dist/entry.js",
@@ -146,7 +146,6 @@ describe("collectMissingPackPaths", () => {
     expect(missing).toEqual(
       expect.arrayContaining([
         "dist/channel-catalog.json",
-        "dist/control-ui/index.html",
         "dist/extensions/matrix/helper-api.js",
         "dist/extensions/matrix/runtime-api.js",
         "dist/extensions/matrix/thread-bindings-runtime.js",
@@ -159,6 +158,11 @@ describe("collectMissingPackPaths", () => {
         ...requiredRuntimePatchPackPaths,
       ]),
     );
+    // The dashboard is not a required pack path: nothing builds
+    // `dist/control-ui`, it ships as its own bundle (the plugin's `ui-dist` on
+    // bare metal, the `ui` image elsewhere), and while the pin stood it refused
+    // every release (62fc6e3d7). Pinned so a re-add has to be deliberate.
+    expect(missing).not.toContain("dist/control-ui/index.html");
   });
 
   it("requires the sandbox provisioning CLI", () => {
@@ -171,7 +175,6 @@ describe("collectMissingPackPaths", () => {
       collectMissingPackPaths([
         "dist/index.js",
         "dist/entry.js",
-        "dist/control-ui/index.html",
         ...requiredBundledPluginPackPaths,
         ...requiredPluginSdkPackPaths,
         ...requiredRuntimePatchPackPaths,
@@ -187,7 +190,6 @@ describe("collectMissingPackPaths", () => {
       collectMissingPackPaths([
         "dist/index.js",
         "dist/entry.js",
-        "dist/control-ui/index.html",
         ...requiredBundledPluginPackPaths,
         ...requiredPluginSdkPackPaths,
         ...requiredRuntimePatchPackPaths,
