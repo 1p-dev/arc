@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
-import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
+import { resolveSessionModelChoice } from "../session-model-authority.js";
 import { type RouteEvent, setRouteEventSink } from "./events.js";
 import { buildMigratedRoutingTable, hasLegacyModelConfig, migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
@@ -1587,18 +1587,23 @@ describe("coding/research capability scope (built-in fallback)", () => {
     // its chain at run time with its own full context. Resolving a default
     // here saw only `{agentId}`, so it answered with the default chain's head
     // and pinning that outranked the run-time route (D1, 2026-08-31).
-    expect(resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main" })).toBeUndefined();
+    const unasked = resolveSessionModelChoice({ cfg: {}, agentId: "main" });
+    expect(unasked.source).toBe("chain");
+    expect(unasked.model).toBeUndefined();
 
     // An explicit model override is real intent and is still pinned.
-    expect(resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT })).toBe(GPT);
+    expect(resolveSessionModelChoice({ cfg: {}, agentId: "main", spawn: { model: GPT } })).toMatchObject({
+      model: GPT,
+      source: "spawn",
+    });
 
     // So is a configured subagents.model.
     expect(
-      resolveSubagentSpawnModelSelection({
+      resolveSessionModelChoice({
         cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as EasyConfig,
         agentId: "main",
       }),
-    ).toBe(SONNET);
+    ).toMatchObject({ model: SONNET, source: "role-default" });
   });
 });
 

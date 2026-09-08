@@ -62,11 +62,13 @@ vi.mock("./subagent-depth.js", () => ({
   getSubagentDepthFromSessionStore: () => 0,
 }));
 
-vi.mock("./model-selection.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./model-selection.js")>();
+vi.mock("./session-model-authority.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./session-model-authority.js")>();
   return {
     ...actual,
-    resolveSubagentSpawnModelSelection: () => undefined,
+    // This suite is about workspace inheritance, not model choice: keep the
+    // spawn pinning nothing so no session patch depends on a catalogue.
+    resolveSessionModelChoice: () => ({ source: "chain", effortSource: "ladder" }),
   };
 });
 

@@ -19,10 +19,10 @@ import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import { resolveSubagentSpawnModelSelection } from "./model-selection.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
+import { resolveSessionModelChoice } from "./session-model-authority.js";
 import {
   mapToolContextToSpawnedRunMetadata,
   normalizeSpawnedRunMetadata,
@@ -582,20 +582,19 @@ export async function spawnSubagentDirect(
       ? requestedRouteRole
       : undefined;
   const targetAgentConfig = resolveAgentConfig(cfg, targetAgentId);
-  // A model is pinned on the child ONLY when someone asked for one: an
-  // explicit `model` on the spawn, or the configured `subagents.model`.
-  // Undefined otherwise, and then nothing below persists a model, so the
-  // child's own run resolves its chain from the Model Router with the context
-  // it holds by then -- agent, taskKind derived from its session key, and the
-  // capability scope stored just below. Resolving a default HERE cannot see
-  // that context (an absent predicate value never matches), so it answered
-  // with the default chain's head and pinning it silently outranked the real
-  // resolution: the D1 defect of 2026-08-31.
-  const resolvedModel = resolveSubagentSpawnModelSelection({
+  // A model is pinned on the child ONLY when someone asked for one: the
+  // `model` on this spawn, else the configured `subagents.model`. The order
+  // and the reason the bottom tier is an ABSENCE both live in
+  // `session-model-authority.ts`; a child with no pin resolves its chain from
+  // the Model Router at run time with the context it holds by then -- agent,
+  // taskKind derived from its session key, and the capability scope stored
+  // just below. There is no session pin to consult: the child session does not
+  // exist yet.
+  const resolvedModel = resolveSessionModelChoice({
     cfg,
     agentId: targetAgentId,
-    modelOverride,
-  });
+    spawn: { model: typeof modelOverride === "string" ? modelOverride : undefined },
+  }).model;
 
   const resolvedThinkingDefaultRaw =
     readStringParam(targetAgentConfig?.subagents ?? {}, "thinking") ??
