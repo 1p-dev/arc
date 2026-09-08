@@ -4,6 +4,7 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
 import {
   discardPendingChatAbortPersistence,
   queuePendingChatAbortPersistence,
@@ -13,6 +14,10 @@ import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-
 import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
+import {
+  resolveSessionOwnerAuthority,
+  shouldStampSessionOwnerAuthority,
+} from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
@@ -1663,6 +1668,47 @@ export const chatHandlers: GatewayRequestHandlers = {
       // See: https://github.com/moltbot/moltbot/issues/3658
       const stampedMessage = injectTimestamp(messageForAgent, timestampOptsFromConfig(cfg));
 
+      const sessionOwnerAuthorityStamp = entry?.ownerAuthority === true ? true : undefined;
+      const senderIsExternalUser = declaredInputProvenance?.kind === "external_user" ? true : undefined;
+      // ...and chat.send MINTS it too. Reading the stamp was only half the fix:
+      // the store write that creates one lives on the agent-RPC path
+      // (`commands/agent.ts` -> `updateSessionStoreAfterAgentRun`), and
+      // chat.send runs the auto-reply reply pipeline instead, so a tenant
+      // owner's own dashboard chat never carried a stamp for a platform
+      // re-entry to inherit and the 0.3.208 flip reproduced on the build that
+      // shipped its fix (`.local/next-stage/mai-probe-int7.md`, FAIL 1).
+      //
+      // The same resolver decides, on the same terms: only its CONNECTION arm
+      // may mint, and the only fact this ingress can put in that arm is the
+      // scopes the gateway granted at connect. `operator.write` is not one of
+      // them, so the write-scoped connection every internal re-entry and every
+      // backend caller shares can neither claim owner authority here nor create
+      // an owner session to come back to.
+      const turnOwnerAuthority = resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: sessionOwnerAuthorityStamp,
+        senderIsExternalUser,
+        connection: { scopes: client?.connect?.scopes },
+      });
+      const mintsSessionOwnerAuthority = shouldStampSessionOwnerAuthority(turnOwnerAuthority);
+      // Stamped after the turn, which is where the agent RPC's own post-run
+      // write puts it, and only for a turn that actually RAN: a command-only
+      // send (`/model`, `/compact`) starts no agent run and the stamp records
+      // that the session has run one under its owner's authority. The row is
+      // read fresh because a brand-new chat's row is created by the run itself.
+      const stampOwnerAuthorityForTurn = async () => {
+        if (!mintsSessionOwnerAuthority) {
+          return;
+        }
+        try {
+          const { storePath: latestStorePath } = loadSessionEntry(sessionKey);
+          if (!latestStorePath) {
+            return;
+          }
+          await stampSessionOwnerAuthority({ storePath: latestStorePath, sessionKey });
+        } catch (error) {
+          context.logGateway.warn(`webchat owner-authority stamp failed: ${formatForLog(error)}`);
+        }
+      };
       const ctx: MsgContext = {
         Body: messageForAgent,
         BodyForAgent: stampedMessage,
@@ -1691,8 +1737,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         // Before 0.3.209 chat.send never read the stamp at all, so an owner's
         // own dashboard chat lost `oc_cron` the moment a turn arrived on a
         // connection without the admin scope.
-        SessionOwnerAuthority: entry?.ownerAuthority === true ? true : undefined,
-        SenderIsExternalUser: declaredInputProvenance?.kind === "external_user" ? true : undefined,
+        SessionOwnerAuthority: sessionOwnerAuthorityStamp,
+        SenderIsExternalUser: senderIsExternalUser,
       };
 
       const agentId = resolveSessionAgentId({
@@ -1910,6 +1956,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       })
         .then(async () => {
           await rewriteUserTranscriptMedia();
+          if (agentRunStarted) {
+            await stampOwnerAuthorityForTurn();
+          }
           if (!agentRunStarted) {
             // No agent run means the message was intercepted as a command
             // (/compact, /model, ...). The embedded runner never persists the

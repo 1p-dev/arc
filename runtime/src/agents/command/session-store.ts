@@ -85,6 +85,48 @@ export async function promoteSessionFallbackModel(params: {
   return { promoted, entry: persisted ?? undefined };
 }
 
+/**
+ * Mint the session's sticky owner-authority stamp on its own, for an ingress
+ * whose turn does not end in `updateSessionStoreAfterAgentRun`.
+ *
+ * `chat.send` is that ingress. It runs the auto-reply reply pipeline straight
+ * into the embedded runner rather than `commands/agent.ts`, so until now the
+ * stamp had exactly one writer and exactly one caller, and a tenant owner's
+ * own dashboard chat carried no stamp at all. The int-7 probe of mai read the
+ * store after two owner turns over `chat.send` -- `oc_cron` loaded and
+ * dispatched in both, so the runs unquestionably held owner authority -- and
+ * found every post-run field present and `ownerAuthority` absent, so the next
+ * platform re-entry had nothing to inherit and the 0.3.208 flip reproduced on
+ * the build that shipped its fix (`.local/next-stage/mai-probe-int7.md`,
+ * FAIL 1; `planning/oc-cron-owner-only-flip.md`).
+ *
+ * Same rule as the stamp beside it, and deliberately the same module so the
+ * field keeps one owner: sticky-true, never cleared, and never created for a
+ * session that does not exist -- a row absent here was deleted or reset while
+ * the turn drained, and recreating it would resurrect a session the operator
+ * removed. The CALLER owes the authority check: only a turn whose authority
+ * came from the connection arm may mint (`shouldStampSessionOwnerAuthority`),
+ * which is what keeps a write-scoped client from creating an owner session to
+ * come back to.
+ *
+ * Returns whether this call was the one that wrote it.
+ */
+export async function stampSessionOwnerAuthority(params: { storePath: string; sessionKey: string }): Promise<boolean> {
+  let stamped = false;
+  await mutateSessionStoreEntry({
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    mutate: (existing) => {
+      if (!existing || existing.ownerAuthority === true) {
+        return undefined;
+      }
+      stamped = true;
+      return { ...existing, ownerAuthority: true };
+    },
+  });
+  return stamped;
+}
+
 export async function updateSessionStoreAfterAgentRun(params: {
   cfg: EasyConfig;
   /** `agents.defaults.contextTokens`: an upper bound, never the window (#573). */
