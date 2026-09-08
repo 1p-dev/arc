@@ -545,7 +545,6 @@ async function executeSystemRunPhase(opts: HandleSystemRunInvokeOptions, phase: 
         phase.approvals.file,
         phase.agentId,
         match,
-        phase.commandText,
         resolveApprovalAuditCandidatePath(phase.segments[0]?.resolution ?? null, phase.cwd),
       );
     }

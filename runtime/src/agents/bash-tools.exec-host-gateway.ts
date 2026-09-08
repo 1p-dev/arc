@@ -723,7 +723,7 @@ export async function processGatewayAllowlist(
         continue;
       }
       seen.add(match.pattern);
-      recordAllowlistUse(approvals.file, params.agentId, match, params.command, resolvedPath);
+      recordAllowlistUse(approvals.file, params.agentId, match, resolvedPath);
     }
   };
   const hasHeredocSegment = securitySegments.some((segment) => segment.argv.some((token) => token.startsWith("<<")));

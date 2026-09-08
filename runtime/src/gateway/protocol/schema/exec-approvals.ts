@@ -6,6 +6,12 @@ export const ExecApprovalsAllowlistEntrySchema = Type.Object(
     id: Type.Optional(NonEmptyString),
     pattern: Type.String(),
     lastUsedAt: Type.Optional(Type.Integer({ minimum: 0 })),
+    // Retired 2026-09-08: nothing writes `lastUsedCommand` any more, and the
+    // store drops it from every entry on the next write. It stays accepted
+    // here, and only here, because a client round-trips the file it read: an
+    // `openclaw approvals allowlist add` against an instance whose file was
+    // written by an older build posts that field straight back, and this
+    // object refuses anything it does not name. The save is what cleans it.
     lastUsedCommand: Type.Optional(Type.String()),
     lastResolvedPath: Type.Optional(Type.String()),
   },

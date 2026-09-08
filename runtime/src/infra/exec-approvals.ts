@@ -107,7 +107,6 @@ export type ExecAllowlistEntry = {
   id?: string;
   pattern: string;
   lastUsedAt?: number;
-  lastUsedCommand?: string;
   lastResolvedPath?: string;
 };
 
@@ -366,10 +365,50 @@ function readExecApprovalsRaw(): string | null {
   }
 }
 
+/**
+ * Drop the retired `lastUsedCommand` from every allowlist entry that still
+ * carries it.
+ *
+ * A file written before the 2026-09-08 ruling holds the raw command line on
+ * each used entry, and it must not survive: the next write of that file loses
+ * it. The drop lives on the WRITE path and deliberately not in
+ * `normalizeExecApprovals`, because every reader normalises and
+ * `ensureExecApprovals` writes whenever the normalised bytes differ from the
+ * bytes on disk. Normalising it away would therefore make `exec.approvals.get`
+ * rewrite a legacy file merely by reading it, which is the very thing the
+ * 0.3.204 fix below stopped. Here, a read of a legacy file still compares
+ * equal and leaves it alone, and the first real write cleans it.
+ */
+function dropRetiredCommandText(file: ExecApprovalsFile): ExecApprovalsFile {
+  const agents = file.agents;
+  if (!agents) {
+    return file;
+  }
+  let changed = false;
+  const next: Record<string, ExecApprovalsAgent> = {};
+  for (const [key, agent] of Object.entries(agents)) {
+    const allowlist = agent.allowlist;
+    if (!Array.isArray(allowlist) || !allowlist.some((entry) => entry && "lastUsedCommand" in entry)) {
+      next[key] = agent;
+      continue;
+    }
+    changed = true;
+    next[key] = {
+      ...agent,
+      allowlist: allowlist.map((entry) => {
+        const stripped = { ...entry } as ExecAllowlistEntry & { lastUsedCommand?: unknown };
+        delete stripped.lastUsedCommand;
+        return stripped as ExecAllowlistEntry;
+      }),
+    };
+  }
+  return changed ? { ...file, agents: next } : file;
+}
+
 export function saveExecApprovals(file: ExecApprovalsFile) {
   const filePath = resolveExecApprovalsPath();
   ensureDir(filePath);
-  fs.writeFileSync(filePath, serializeExecApprovals(file), { mode: 0o600 });
+  fs.writeFileSync(filePath, serializeExecApprovals(dropRetiredCommandText(file)), { mode: 0o600 });
   try {
     fs.chmodSync(filePath, 0o600);
   } catch {
@@ -506,11 +545,22 @@ export function requiresExecApproval(params: {
   );
 }
 
+/**
+ * Stamp the matching allowlist entry with the time of use.
+ *
+ * The raw command line is deliberately NOT recorded. This entry used to carry
+ * `lastUsedCommand`, the command exactly as the agent wrote it; nothing ever
+ * read it, and the operator's ruling of 2026-09-08 (decision 3 of
+ * `planning/exec-approvals/learn-mode.md`) stops the write, because this file
+ * is about to hold learned patterns and must never carry raw command text.
+ * Anything that genuinely needs to show a command line goes through
+ * `renderExecApprovalCommandText`, which redacts it, and shows it rather than
+ * storing it.
+ */
 export function recordAllowlistUse(
   approvals: ExecApprovalsFile,
   agentId: string | undefined,
   entry: ExecAllowlistEntry,
-  command: string,
   resolvedPath?: string,
 ) {
   const target = agentId ?? DEFAULT_AGENT_ID;
@@ -523,7 +573,6 @@ export function recordAllowlistUse(
           ...item,
           id: item.id ?? crypto.randomUUID(),
           lastUsedAt: Date.now(),
-          lastUsedCommand: command,
           lastResolvedPath: resolvedPath,
         }
       : item,

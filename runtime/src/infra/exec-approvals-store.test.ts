@@ -245,18 +245,82 @@ describe("exec approvals store helpers", () => {
     fs.mkdirSync(path.dirname(approvalsFilePath(dir)), { recursive: true });
     fs.writeFileSync(approvalsFilePath(dir), JSON.stringify(approvals, null, 2), "utf8");
 
-    recordAllowlistUse(approvals, undefined, { pattern: "/usr/bin/rg" }, "rg needle", "/opt/homebrew/bin/rg");
+    recordAllowlistUse(approvals, undefined, { pattern: "/usr/bin/rg" }, "/opt/homebrew/bin/rg");
 
     expect(readApprovalsFile(dir).agents?.main?.allowlist).toEqual([
       expect.objectContaining({
         pattern: "/usr/bin/rg",
         lastUsedAt: 999_000,
-        lastUsedCommand: "rg needle",
         lastResolvedPath: "/opt/homebrew/bin/rg",
       }),
       { pattern: "/usr/bin/jq", id: "keep-id" },
     ]);
     expect(readApprovalsFile(dir).agents?.main?.allowlist?.[0]?.id).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it("keeps the raw command line out of the file: a recorded use stamps the time and nothing else", () => {
+    const dir = createHomeDir();
+
+    const approvals = ensureExecApprovals();
+    addAllowlistEntry(approvals, "main", "/usr/bin/rg");
+    recordAllowlistUse(approvals, "main", { pattern: "/usr/bin/rg" }, "/opt/homebrew/bin/rg");
+
+    // The ruling of 2026-09-08 (learn-mode.md decision 3): this file is about
+    // to hold learned patterns, so it never carries raw command text. The
+    // pattern, the time and the resolved path are the whole record.
+    const entry = readApprovalsFile(dir).agents?.main?.allowlist?.[0] as Record<string, unknown> | undefined;
+    expect(Object.keys(entry ?? {}).toSorted()).toEqual(["id", "lastResolvedPath", "lastUsedAt", "pattern"]);
+    expect(fs.readFileSync(approvalsFilePath(dir), "utf8")).not.toContain("lastUsedCommand");
+  });
+
+  it("drops a legacy lastUsedCommand on the next write, and a read alone does not touch the file", () => {
+    const dir = createHomeDir();
+    const filePath = approvalsFilePath(dir);
+
+    // A file as an older build left it: the raw command line on every entry
+    // that was ever used. `secret-in-the-argv` stands in for whatever a
+    // command carried; a raw command line is exactly as sensitive as its
+    // arguments.
+    ensureExecApprovals();
+    // Written as bytes, not through the store's types: the field no longer
+    // exists in `ExecAllowlistEntry`, which is the point of the change.
+    const settled = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    settled.agents = {
+      main: {
+        allowlist: [
+          { id: "rg-id", pattern: "/usr/bin/rg", lastUsedAt: 1, lastUsedCommand: "rg secret-in-the-argv" },
+          { id: "jq-id", pattern: "/usr/bin/jq", lastUsedAt: 2, lastUsedCommand: "jq secret-in-the-argv" },
+        ],
+      },
+    };
+    fs.writeFileSync(filePath, `${JSON.stringify(settled, null, 2)}\n`, "utf8");
+    const legacyRaw = fs.readFileSync(filePath, "utf8");
+    const legacyMtimeMs = fs.statSync(filePath).mtimeMs;
+
+    // Reading is reading. `exec.approvals.get` ensures first, and normalising
+    // the field away there would rewrite a legacy file on every census read --
+    // the 0.3.204 defect. So the drop is on the write path, and three reads
+    // leave the bytes and the mtime exactly where they were.
+    for (let read = 0; read < 3; read += 1) {
+      ensureExecApprovals();
+    }
+    readExecApprovalsSnapshot();
+    expect(fs.readFileSync(filePath, "utf8")).toBe(legacyRaw);
+    expect(fs.statSync(filePath).mtimeMs).toBe(legacyMtimeMs);
+
+    // The first real write cleans the whole file, not only the entry it
+    // touched: `/usr/bin/jq` is not the recorded pattern and loses its raw
+    // command line too.
+    vi.spyOn(Date, "now").mockReturnValue(4_242);
+    recordAllowlistUse(readExecApprovalsSnapshot().file, "main", { pattern: "/usr/bin/rg" }, "/opt/homebrew/bin/rg");
+
+    const written = fs.readFileSync(filePath, "utf8");
+    expect(written).not.toContain("lastUsedCommand");
+    expect(written).not.toContain("secret-in-the-argv");
+    expect(readApprovalsFile(dir).agents?.main?.allowlist).toEqual([
+      { id: "rg-id", pattern: "/usr/bin/rg", lastUsedAt: 4_242, lastResolvedPath: "/opt/homebrew/bin/rg" },
+      { id: "jq-id", pattern: "/usr/bin/jq", lastUsedAt: 2 },
+    ]);
   });
 
   it("returns null when approval socket credentials are missing", async () => {
