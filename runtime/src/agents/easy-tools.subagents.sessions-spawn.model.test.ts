@@ -460,6 +460,16 @@ describe("easy-tools: subagents (sessions_spawn model + thinking)", () => {
     expect(result.details).toMatchObject({ status: "error" });
     expect((result.details as { error?: string }).error ?? "").toContain("refused-model");
     expect(calls.some((call) => call.method === "agent")).toBe(false);
+    // And the half-made row goes with it. `sessions.patch` is not
+    // all-or-nothing: it applies the spawn-depth, role and control-scope
+    // fields while the model arm refuses, so without this delete every refused
+    // spawn left a session row carrying those three and nothing else -- no
+    // model, no transcript, no index entry (probe int-11 on host.example.com, 2026-09-09).
+    expect(
+      calls.some(
+        (call) => call.method === "sessions.delete" && (call.params as { key?: string })?.key?.includes("subagent:"),
+      ),
+    ).toBe(true);
   });
 
   it("sessions_spawn supports legacy timeoutSeconds alias", async () => {

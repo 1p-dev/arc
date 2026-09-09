@@ -155,6 +155,30 @@ export type SpawnSubagentResult = {
   };
 };
 
+/**
+ * Remove a child session that was created but never got to run, so a spawn
+ * that fails partway leaves nothing behind.
+ *
+ * Best-effort by design: the caller is already returning an error and the
+ * session is unreachable either way, so a failure to clean up must not replace
+ * the real reason with a cleanup error.
+ */
+async function deleteHalfMadeChildSession(childSessionKey: string): Promise<void> {
+  try {
+    await callGateway({
+      method: "sessions.delete",
+      params: {
+        key: childSessionKey,
+        internalDeleteKind: "ephemeral",
+        emitLifecycleHooks: false,
+      },
+      timeoutMs: 10_000,
+    });
+  } catch {
+    // Best-effort cleanup only.
+  }
+}
+
 export function splitModelRef(ref?: string) {
   if (!ref) {
     return { provider: undefined, model: undefined };
@@ -678,6 +702,14 @@ export async function spawnSubagentDirect(
 
   const initialPatchError = await patchChildSession(initialChildSessionPatch);
   if (initialPatchError) {
+    // Take the half-made row with us, exactly as the persist branch below
+    // does. The patch is not all-or-nothing: `sessions.patch` applies the
+    // spawn-depth, role and control-scope fields while the model arm refuses,
+    // so a refused pin left behind a session row carrying those three and
+    // nothing else -- no model, no transcript, no index entry, one per refusal
+    // for ever (probe int-11 on host.example.com, 2026-09-09). The two branches ended one
+    // apart with only this cleanup between them.
+    await deleteHalfMadeChildSession(childSessionKey);
     return {
       status: "error",
       error: initialPatchError,
@@ -691,19 +723,7 @@ export async function spawnSubagentDirect(
       resolvedModel,
     });
     if (runtimeModelPersistError) {
-      try {
-        await callGateway({
-          method: "sessions.delete",
-          params: {
-            key: childSessionKey,
-            internalDeleteKind: "ephemeral",
-            emitLifecycleHooks: false,
-          },
-          timeoutMs: 10_000,
-        });
-      } catch {
-        // Best-effort cleanup only.
-      }
+      await deleteHalfMadeChildSession(childSessionKey);
       return {
         status: "error",
         error: runtimeModelPersistError,
