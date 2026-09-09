@@ -19,6 +19,7 @@ import {
   stopEventLoopMonitor,
 } from "./event-loop-monitor.js";
 import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { __resetPeriodicTasksForTest, runPeriodicTask, takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 type Tick = () => void;
 
@@ -50,6 +51,7 @@ function blockedLine(params: { lagMs: number; userMs?: number; systemMs?: number
 
 beforeEach(() => {
   stopEventLoopMonitor();
+  __resetPeriodicTasksForTest();
   ticks = [];
   handles = [];
   clock = 1_000;
@@ -73,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   stopEventLoopMonitor();
+  __resetPeriodicTasksForTest();
 });
 
 describe("startEventLoopMonitor", () => {
@@ -228,6 +231,76 @@ describe("startEventLoopMonitor", () => {
         suspect: "; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms)",
       }),
     );
+  });
+
+  it("names the periodic timer whose synchronous tick held the loop", () => {
+    // The reading this lane exists for. ai.host.example.com on 0.3.213 blocked for
+    // 205-453 ms on a strict 30 second cadence at 32 and 2 seconds past each
+    // minute, at 46-96 per cent CPU, and every one of those lines named nothing:
+    // `recordLoopHolder` had two call sites in the whole runtime and neither was
+    // on a timer. A tick through the periodic seam reaches the blocked line as
+    // both a named section and a named task.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    takePeriodicTasksSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    // The timer IS the block: its synchronous body advances the scripted clock
+    // by 421 ms, which is the worst of the eight readings above.
+    runPeriodicTask("vault-secret-sweep", () => {
+      clock += 421;
+    });
+    cpuUserUs += 400_000;
+    cpuSystemUs += 21_000;
+    ticks[0]?.();
+
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      blockedLine({
+        lagMs: 221,
+        userMs: 400,
+        systemMs: 21,
+        suspect:
+          "; busiest synchronous section: timer:vault-secret-sweep (1 hold(s), 421ms)" +
+          "; periodic tasks in that window: vault-secret-sweep",
+      }),
+    );
+  });
+
+  it("names a periodic timer that was merely open across the window, without charging it loop time", () => {
+    // The half the holder clause cannot see. A tick that awaits before it does
+    // its work has a synchronous prefix of nothing, so it can only appear as an
+    // in-flight name -- and it must NOT appear as a holder, because wall time in
+    // that map would let an idle task outbid the section that held the loop.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    takePeriodicTasksSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void runPeriodicTask("flow-cron-scan", () => gate);
+    // Something else entirely spent the window.
+    recordLoopHolder("session-store:read-all:main", 260);
+    clock += EVENT_LOOP_CHECK_MS + 300;
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      blockedLine({
+        lagMs: 300,
+        suspect:
+          "; busiest synchronous section: session-store:read-all:main (1 hold(s), 260ms)" +
+          "; periodic tasks in that window: flow-cron-scan",
+      }),
+    );
+
+    release?.();
   });
 
   it("says nothing about holders when none ran in the window", () => {

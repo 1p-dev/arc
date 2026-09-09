@@ -12,6 +12,7 @@
 // is a closure here for the same reason: there is no module state to share.
 
 import { runDbMaintenance } from "../../infra/db-maintenance/maintenance-pass.js";
+import { startPeriodicTask } from "../../infra/periodic-tasks.js";
 import { createTaggedLogger } from "../../logging/tagged-log.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task, TaskResumeNudge } from "../../orchestration/types.js";
@@ -238,7 +239,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
       const log = createTaggedLogger(ctx.logger, "orch");
       await startupRecovery(log);
 
-      timer = setInterval(async () => {
+      const runPoll = async () => {
         try {
           // Throttled (self-limiting to hourly) DB maintenance: prune the
           // domain_events outbox and truncate the WAL. Best-effort, never throws.
@@ -303,7 +304,16 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
         } catch (err) {
           log.error({ evt: "poll-error", error: String(err) });
         }
-      }, POLL_INTERVAL_MS);
+      };
+      // Through the periodic seam, so a block on this poll's 30s cadence names
+      // it. Its first statement is an await, so the prefix charged to
+      // `timer:job-orchestration-poll` is nothing and the evidence is the
+      // in-flight name against the CPU share on the same line.
+      timer = startPeriodicTask({
+        name: "job-orchestration-poll",
+        intervalMs: POLL_INTERVAL_MS,
+        run: runPoll,
+      });
     },
 
     async stop() {

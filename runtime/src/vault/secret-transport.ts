@@ -24,6 +24,7 @@
 
 import { randomUUID } from "crypto";
 import { getAllAgentOwners } from "../agents/sandbox/ownership.js";
+import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 interface VaultEntry {
@@ -69,19 +70,26 @@ function ensureSweep() {
   if (state.sweepTimer) {
     return;
   }
-  state.sweepTimer = setInterval(() => {
-    const now = Date.now();
-    for (const [token, entry] of store) {
-      if (now >= entry.expiresAt) {
-        store.delete(token);
+  // Through the periodic seam. The body is synchronous, so what it charges to
+  // `timer:vault-secret-sweep` is the whole tick -- and this timer's period is
+  // 30s, which is the cadence 0.3.213 blocked on.
+  state.sweepTimer = startPeriodicTask({
+    name: "vault-secret-sweep",
+    intervalMs: SWEEP_INTERVAL_MS,
+    run: () => {
+      const now = Date.now();
+      for (const [token, entry] of store) {
+        if (now >= entry.expiresAt) {
+          store.delete(token);
+        }
       }
-    }
-    // Stop the sweep timer when the store is empty
-    if (store.size === 0 && state.sweepTimer) {
-      clearInterval(state.sweepTimer);
-      state.sweepTimer = null;
-    }
-  }, SWEEP_INTERVAL_MS);
+      // Stop the sweep timer when the store is empty
+      if (store.size === 0 && state.sweepTimer) {
+        clearInterval(state.sweepTimer);
+        state.sweepTimer = null;
+      }
+    },
+  });
   // Don't let the sweep timer keep the process alive
   if (state.sweepTimer && typeof state.sweepTimer === "object" && "unref" in state.sweepTimer) {
     state.sweepTimer.unref();

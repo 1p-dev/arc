@@ -11,6 +11,7 @@ import type { RunRecord } from "../process/supervisor/types.js";
 import { setTurnBackgroundHold } from "../process/turn-budget.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeJsonAtomic } from "./json-files.js";
+import { runPeriodicTask } from "./periodic-tasks.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
 import {
@@ -1400,7 +1401,11 @@ export function startResourceMonitor(opts: {
     const delayMs = Math.max(MIN_SCHEDULE_DELAY_MS, cadenceMs - elapsedMs);
     timer = setTimeout(() => {
       timer = null;
-      void tick().finally(() => schedule(generation));
+      // Through the periodic seam, and by the `runPeriodicTask` door rather than
+      // `startPeriodicTask`, because this is a self-rescheduling chain and not a
+      // `setInterval`. Its prefix is worth having: the tick reads memory, CPU
+      // and the cgroup counters synchronously before it awaits anything.
+      void runPeriodicTask("resource-sample", tick).finally(() => schedule(generation));
     }, delayMs);
     timer.unref?.();
   };
@@ -1420,7 +1425,7 @@ export function startResourceMonitor(opts: {
   const startChain = () => {
     runGeneration += 1;
     const generation = runGeneration;
-    void tick().finally(() => schedule(generation));
+    void runPeriodicTask("resource-sample", tick).finally(() => schedule(generation));
   };
 
   const stop = () => {

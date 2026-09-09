@@ -5,6 +5,7 @@ import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { MANAGED_EASY_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries } from "../infra/managed-temp.js";
+import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
@@ -85,18 +86,30 @@ export function startGatewayMaintenanceTimers(params: {
   });
 
   // periodic keepalive
-  const tickInterval = setInterval(() => {
-    const payload = { ts: Date.now() };
-    params.broadcast("tick", payload, { dropIfSlow: true });
-    params.nodeSendToAllSubscribed("tick", payload);
-  }, TICK_INTERVAL_MS);
+  //
+  // Every timer below goes through the periodic seam rather than `setInterval`,
+  // so that a block landing on one of their cadences names the task instead of
+  // naming nothing. They are the densest cluster of periodic work in the gateway
+  // process, their periods are deliberately coprime (see `server-constants.ts`),
+  // and the 0.3.210 tenant carried a standing ~300 ms block every 60 s at :39
+  // that nobody has been able to attribute.
+  const tickInterval = startPeriodicTask({
+    name: "gateway-keepalive-broadcast",
+    intervalMs: TICK_INTERVAL_MS,
+    run: () => {
+      const payload = { ts: Date.now() };
+      params.broadcast("tick", payload, { dropIfSlow: true });
+      params.nodeSendToAllSubscribed("tick", payload);
+    },
+  });
 
   // periodic health refresh to keep cached snapshot warm
-  const healthInterval = setInterval(() => {
-    void params
-      .refreshGatewayHealthSnapshot({ probe: true })
-      .catch((err) => params.logHealth.error(`refresh failed: ${formatError(err)}`));
-  }, HEALTH_REFRESH_INTERVAL_MS);
+  const healthInterval = startPeriodicTask({
+    name: "gateway-health-refresh",
+    intervalMs: HEALTH_REFRESH_INTERVAL_MS,
+    run: () => params.refreshGatewayHealthSnapshot({ probe: true }),
+    onError: (err) => params.logHealth.error(`refresh failed: ${formatError(err)}`),
+  });
 
   // Prime cache so first client gets a snapshot without waiting.
   void params
@@ -104,7 +117,7 @@ export function startGatewayMaintenanceTimers(params: {
     .catch((err) => params.logHealth.error(`initial refresh failed: ${formatError(err)}`));
 
   // dedupe cache cleanup
-  const dedupeCleanup = setInterval(() => {
+  const runDedupeCleanup = () => {
     const AGENT_RUN_SEQ_MAX = 10_000;
     const now = Date.now();
     for (const [k, v] of params.dedupe) {
@@ -187,7 +200,12 @@ export function startGatewayMaintenanceTimers(params: {
       params.chatDeltaSentAt.delete(runId);
       params.chatDeltaLastBroadcastLen.delete(runId);
     }
-  }, MAINTENANCE_SWEEP_INTERVAL_MS);
+  };
+  const dedupeCleanup = startPeriodicTask({
+    name: "gateway-dedupe-sweep",
+    intervalMs: MAINTENANCE_SWEEP_INTERVAL_MS,
+    run: runDedupeCleanup,
+  });
 
   // Model Router store hygiene: runtimes run for weeks, so expired voice
   // activations, per-chat rows for deleted sessions, and aged unavailable
@@ -215,14 +233,12 @@ export function startGatewayMaintenanceTimers(params: {
     await maintainRoutingStoreAsync(liveSessionKeys ? { liveSessionKeys } : undefined);
   };
 
-  const routingMaintenance = setInterval(
-    () => {
-      void runRoutingMaintenance().catch((err) => {
-        params.logHealth.error(`routing maintenance failed: ${formatError(err)}`);
-      });
-    },
-    6 * 60 * 60_000,
-  );
+  const routingMaintenance = startPeriodicTask({
+    name: "routing-store-maintenance",
+    intervalMs: 6 * 60 * 60_000,
+    run: runRoutingMaintenance,
+    onError: (err) => params.logHealth.error(`routing maintenance failed: ${formatError(err)}`),
+  });
 
   let tempCleanupInFlight: Promise<void> | null = null;
   const runTempCleanup = (): Promise<void> => {
@@ -246,9 +262,11 @@ export function startGatewayMaintenanceTimers(params: {
     return tempCleanupInFlight;
   };
 
-  const tempCleanup = setInterval(() => {
-    void runTempCleanup();
-  }, MANAGED_EASY_TMP_SWEEP_INTERVAL_MS);
+  const tempCleanup = startPeriodicTask({
+    name: "managed-temp-sweep",
+    intervalMs: MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
+    run: runTempCleanup,
+  });
   void runTempCleanup();
 
   // Per-call usage rows age out on a rolling window; the permanent daily
@@ -267,7 +285,11 @@ export function startGatewayMaintenanceTimers(params: {
       params.logHealth.error(`usage retention failed: ${formatError(err)}`);
     }
   };
-  const usageRetention = setInterval(runUsageRetention, 60 * 60_000);
+  const usageRetention = startPeriodicTask({
+    name: "usage-retention-prune",
+    intervalMs: 60 * 60_000,
+    run: runUsageRetention,
+  });
   runUsageRetention();
 
   // The orphan chat-index sweep used to run only from inside readHistoryPage,
@@ -276,7 +298,11 @@ export function startGatewayMaintenanceTimers(params: {
   // interval were dials on a machine that was switched off. A timer gives it a
   // trigger that does not depend on anyone being logged in; the read-driven one
   // stays, because it is free clearance wherever the box is already busy.
-  const orphanIndexSweep = setInterval(runOrphanIndexSweep, ORPHAN_INDEX_SWEEP_INTERVAL_MS);
+  const orphanIndexSweep = startPeriodicTask({
+    name: "chat-index-orphan-sweep",
+    intervalMs: ORPHAN_INDEX_SWEEP_INTERVAL_MS,
+    run: () => runOrphanIndexSweep(),
+  });
 
   if (typeof params.mediaCleanupTtlMs !== "number") {
     return {
@@ -309,9 +335,11 @@ export function startGatewayMaintenanceTimers(params: {
     return mediaCleanupInFlight;
   };
 
-  const mediaCleanup = setInterval(() => {
-    void runMediaCleanup();
-  }, 60 * 60_000);
+  const mediaCleanup = startPeriodicTask({
+    name: "media-cleanup",
+    intervalMs: 60 * 60_000,
+    run: runMediaCleanup,
+  });
 
   void runMediaCleanup();
 

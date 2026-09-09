@@ -1,5 +1,6 @@
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
+import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { redactGoogleWorkspaceDriveSecrets } from "../workspaces/google-workspace-drive.js";
 import { workspaceSyncAll } from "../workspaces/manager.js";
@@ -289,17 +290,25 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
   // Periodic poll: catches changes made on the remote side (e.g. files added
   // directly to Google Drive) that the local FS watcher can't see.
   if (config.enabled && config.pollIntervalMs > 0) {
-    setInterval(() => {
-      const workspaceIds = getMountedWorkspaceIds();
-      for (const workspaceId of workspaceIds) {
-        const entry = getOrCreateEntry(workspaceId);
-        if (entry.running) {
-          continue;
+    // Through the periodic seam. This poll was the standing hypothesis for the
+    // 0.3.213 30s block and was disproved by its cadence alone -- it runs once a
+    // minute at :40, eight seconds after the block -- so instrumenting it is how
+    // that stays disproved on the next reading rather than being re-argued.
+    startPeriodicTask({
+      name: "workspace-sync-poll",
+      intervalMs: config.pollIntervalMs,
+      run: () => {
+        const workspaceIds = getMountedWorkspaceIds();
+        for (const workspaceId of workspaceIds) {
+          const entry = getOrCreateEntry(workspaceId);
+          if (entry.running) {
+            continue;
+          }
+          logger?.info?.(`[workspace-sync] poll workspace=${workspaceId}`);
+          void runScheduledSync(workspaceId);
         }
-        logger?.info?.(`[workspace-sync] poll workspace=${workspaceId}`);
-        void runScheduledSync(workspaceId);
-      }
-    }, config.pollIntervalMs);
+      },
+    });
   }
 
   return {

@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import { emitDiagnosticEvent } from "../infra/diagnostic-events.js";
+import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import {
   diagnosticSessionStates,
   getDiagnosticSessionState,
@@ -319,7 +320,7 @@ export function startDiagnosticHeartbeat(config?: EasyConfig) {
   if (heartbeatInterval) {
     return;
   }
-  heartbeatInterval = setInterval(() => {
+  const runHeartbeat = () => {
     let heartbeatConfig = config;
     if (!heartbeatConfig) {
       try {
@@ -379,8 +380,16 @@ export function startDiagnosticHeartbeat(config?: EasyConfig) {
         });
       }
     }
-  }, 30_000);
-  heartbeatInterval.unref?.();
+  };
+  // Through the periodic seam: the body above is synchronous end to end, so the
+  // prefix charged to `timer:diagnostic-heartbeat` IS the tick, and a block on
+  // this 30s cadence arrives naming it instead of naming nothing.
+  heartbeatInterval = startPeriodicTask({
+    name: "diagnostic-heartbeat",
+    intervalMs: 30_000,
+    run: runHeartbeat,
+    unref: true,
+  });
 }
 
 export function stopDiagnosticHeartbeat() {

@@ -27,6 +27,7 @@ import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 
 /** How often the monitor samples the loop. */
 export const EVENT_LOOP_CHECK_MS = 200;
@@ -75,6 +76,29 @@ function describeHolder(holder: LoopHolderActivity | null): string {
     return "";
   }
   return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${holder.ms}ms)`;
+}
+
+/**
+ * Which periodic tasks had a tick open across the window.
+ *
+ * The weakest of the four clauses and the last of them, because it is WALL-time
+ * evidence: a name here says a tick was open, not that it ran. It exists for the
+ * shape the holder clause cannot see -- a timer whose synchronous work sits in a
+ * continuation after its first await, so its measured prefix is nothing. It is
+ * read against the CPU clause: a periodic task open across a window that burned
+ * 96 per cent CPU is the suspect for a block on its cadence, and the same name
+ * on a window that burned 3 per cent was waiting on something.
+ *
+ * The reason it is here at all: ai.host.example.com on 0.3.213 blocked for 205-453 ms on
+ * a strict 30 second cadence, at 32 and 2 seconds past each minute, at 46-96 per
+ * cent CPU, and not one of those lines named anything. A cadence that exact is a
+ * timer, and nothing in the shipped build could say which.
+ */
+function describePeriodic(names: string[]): string {
+  if (names.length === 0) {
+    return "";
+  }
+  return `; periodic tasks in that window: ${names.join(", ")}`;
 }
 
 /**
@@ -136,6 +160,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
     // only the one that would have won leaves the other accumulating.
     const busiestLane = takeBusiestLaneSinceLastRead();
     const busiestHolder = takeBusiestLoopHolderSinceLastRead();
+    const periodicTasks = takePeriodicTasksSinceLastRead();
     const blocked = lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS;
     // Both windows above are recorded at exactly two turn-time call sites, so
     // every BOOT line they produce is blind: the tenant's `blocked for 9073ms`
@@ -157,11 +182,15 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn">): void {
       // named synchronous section under its own call site and outcome. Both,
       // because a section runs INSIDE a lane task and printing only the louder
       // of the two prints the lane and drops the call.
-      // The CPU clause comes FIRST of the three, because it is the one clause
-      // that is always present and it is what the other two are read against: a
-      // block with no lane and no section is a different question depending on
-      // whether the process was busy or idle through it.
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${boot}`;
+      // The CPU clause comes FIRST, because it is the one clause that is always
+      // present and it is what the others are read against: a block with no lane
+      // and no section is a different question depending on whether the process
+      // was busy or idle through it. The periodic clause comes LAST, because it
+      // is the only one that is not work-that-ran -- a periodic task open across
+      // the window may have spent it awaiting -- and it is there for the timers
+      // whose synchronous work sits after their first await, where the holder
+      // clause measures a prefix of nothing.
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${boot}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
     }
   }, EVENT_LOOP_CHECK_MS);

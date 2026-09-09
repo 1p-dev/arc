@@ -24,6 +24,7 @@ import { getAllFlowTriggerSubscriptions } from "../../flowdown/list.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import { flowScheduleFromDeclaration, setFlowTriggerState } from "../../flowdown/store/trigger-registry.js";
 import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
+import { startPeriodicTask } from "../../infra/periodic-tasks.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 
 const TICK_INTERVAL_MS = 30_000;
@@ -168,9 +169,15 @@ export function startFlowCronScheduler(api: EasyPluginApi): void {
   setTimeout(() => {
     void tick(api);
   }, 5_000).unref?.();
-  _timer = setInterval(() => {
-    void tick(api);
-  }, TICK_INTERVAL_MS);
+  // Through the periodic seam, so a block on this scheduler's 30s cadence says
+  // so. Its own synchronous work is in a continuation -- the subscription list
+  // is awaited before a single cron expression is parsed -- so the prefix this
+  // records is nothing and the evidence is the in-flight name.
+  _timer = startPeriodicTask({
+    name: "flow-cron-scan",
+    intervalMs: TICK_INTERVAL_MS,
+    run: () => tick(api),
+  });
   if (typeof _timer.unref === "function") {
     _timer.unref();
   }

@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
 const DEFAULT_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -390,8 +391,15 @@ function startSweeper() {
   if (sweeper) {
     return;
   }
-  sweeper = setInterval(pruneFinishedSessions, Math.max(30_000, jobTtlMs / 6));
-  sweeper.unref?.();
+  // Through the periodic seam. `pruneFinishedSessions` is synchronous, so the
+  // prefix charged to `timer:bash-session-prune` is the whole tick -- and this
+  // period floors at 30s, the cadence 0.3.213 blocked on.
+  sweeper = startPeriodicTask({
+    name: "bash-session-prune",
+    intervalMs: Math.max(30_000, jobTtlMs / 6),
+    run: () => pruneFinishedSessions(),
+    unref: true,
+  });
 }
 
 function stopSweeper() {
