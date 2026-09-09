@@ -123,6 +123,25 @@ function trimmed(value: string | undefined): string | undefined {
 }
 
 /**
+ * Does this session carry an explicit pin?
+ *
+ * The one test for "somebody named this model on purpose", exported so the
+ * WRITERS agree with the resolver above about what a pin is. `modelOverride`
+ * alone answers it, because that is the field the resolver reads
+ * (`resolveSessionModelChoice`, tier `session-pin`) and the field every pin
+ * writer sets -- the operator's dashboard picker and the agent's own
+ * `models(action=switch)` both land there.
+ *
+ * Deliberately NOT keyed on `modelInitiatedBy` (#715). A pin set by the
+ * operator and a pin set by an agent are both explicit and both protected; the
+ * stamp says WHO chose, which is a different question from WHETHER anyone did,
+ * and an operator's pin carries no stamp at all.
+ */
+export function hasExplicitSessionModelPin(pin: SessionModelPin | undefined): boolean {
+  return trimmed(pin?.model) !== undefined;
+}
+
+/**
  * The order, and only the order. No catalogue, so this cannot refuse -- a
  * caller that must refuse by name passes the winner to
  * `resolveNamedModelChoice` next.

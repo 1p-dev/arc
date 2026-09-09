@@ -6,6 +6,7 @@ import { setCliSessionId } from "../cli-session.js";
 import { resolveContextTokensForModel } from "../context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { isCliProvider } from "../model-selection.js";
+import { hasExplicitSessionModelPin } from "../session-model-authority.js";
 import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage } from "../usage.js";
 
 type RunResult = Awaited<ReturnType<(typeof import("../pi-embedded.js"))["runEmbeddedPiAgent"]>>;
@@ -62,6 +63,21 @@ export async function promoteSessionFallbackModel(params: {
         // operator intent and must win over automatic fallback promotion. A
         // missing or replaced session is a different generation and must not
         // be recreated from the run-start snapshot.
+        return existing;
+      }
+      // The pin is a wish and the run is a fact (#715). An explicit pin already
+      // on the session is intent too -- the same reasoning as the mid-run
+      // change above, one step further back -- so a failover must not overwrite
+      // it. Without this, one transient provider outage silently and
+      // PERMANENTLY repinned the session to the substitute and wiped the
+      // `modelInitiatedBy` stamp that said who had chosen, and nothing brought
+      // the session back when the provider recovered. The substitution is
+      // recorded against the run, where the displacement trace already lives.
+      //
+      // Promotion still happens when nothing was pinned, which is the case it
+      // was built for: the chain's own head is not a choice anyone made, so
+      // moving off a durably dead model is a service, not an override.
+      if (hasExplicitSessionModelPin({ model: existing.modelOverride, provider: existing.providerOverride })) {
         return existing;
       }
       const next = { ...existing };

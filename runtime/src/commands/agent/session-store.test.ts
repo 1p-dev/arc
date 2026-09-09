@@ -574,17 +574,140 @@ describe("updateSessionStoreAfterAgentRun", () => {
 });
 
 describe("promoteSessionFallbackModel", () => {
+  // #715, found live on ai.host.example.com during the 0.3.216 shakedown: when a
+  // session was pinned to a model and that model's provider failed, the chain
+  // substituted another model and the substitute was written into the
+  // session's own override -- wiping both the original choice and the
+  // `modelInitiatedBy` stamp saying who made it. One transient outage silently
+  // and permanently repinned the session, and nothing returned it when the
+  // provider recovered.
+  //
+  // The ruling: the pin is a wish and the run is a fact. A failover leaves
+  // modelOverride, providerOverride and modelInitiatedBy untouched.
+  it("leaves an explicit pin, its provider and its actor stamp untouched after a failover", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-survives-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const pinned: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+      modelInitiatedBy: "agent",
+    };
+    const sessionStore = { [sessionKey]: pinned };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(pinned),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+
+    expect(result.promoted).toBe(false);
+    expect(result.entry).toMatchObject({
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+      modelInitiatedBy: "agent",
+    });
+    // And nothing was written to disk either: the session returns to its
+    // pinned model by itself once the provider recovers.
+    const onDisk = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    expect(onDisk?.modelOverride).toBe("claude-primary");
+    expect(onDisk?.providerOverride).toBe("anthropic");
+    expect(onDisk?.modelInitiatedBy).toBe("agent");
+  });
+
+  it("protects an OPERATOR pin exactly as it protects an agent's", async () => {
+    // The discriminator is the presence of an explicit override, never the
+    // value of `modelInitiatedBy` -- an operator's pin from the dashboard
+    // carries no stamp at all, and is no less explicit for it.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-operator-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const pinned: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+    };
+    const sessionStore = { [sessionKey]: pinned };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(pinned),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+
+    expect(result.promoted).toBe(false);
+    expect(result.entry?.modelOverride).toBe("claude-primary");
+    expect(result.entry?.modelInitiatedBy).toBeUndefined();
+  });
+
+  it("still promotes a session nobody pinned", async () => {
+    // The case automatic promotion was built for: the chain's own head is not
+    // a choice anyone made, so moving off a durably dead model is a service.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-absent-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const unpinned: SessionEntry = { sessionId: randomUUID(), updatedAt: 100 };
+    const sessionStore = { [sessionKey]: unpinned };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(unpinned),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+
+    expect(result.promoted).toBe(true);
+    expect(result.entry).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-fallback" });
+  });
+
+  it("treats a blank pin as no pin", async () => {
+    // Same reading as the resolver's (`resolveSessionModelChoice` trims), so
+    // the writer and the resolver cannot disagree about what a pin is.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-blank-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const blank: SessionEntry = { sessionId: randomUUID(), updatedAt: 100, modelOverride: "   " };
+    const sessionStore = { [sessionKey]: blank };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(blank),
+      provider: "openai",
+      model: "gpt-fallback",
+    });
+
+    expect(result.promoted).toBe(true);
+    expect(result.entry?.modelOverride).toBe("gpt-fallback");
+  });
+
   it("promotes from the fresh row without restoring stale lifecycle state", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
+    // Deliberately UNPINNED: automatic promotion only applies to a session
+    // nobody pinned (#715). The subject here is lifecycle-state freshness.
     const runStart: SessionEntry = {
       sessionId,
       updatedAt: 100,
       status: "failed",
-      providerOverride: "anthropic",
-      modelOverride: "claude-primary",
       authProfileOverride: "anthropic:account-a",
       authProfileOverrideSource: "user",
     };
@@ -721,11 +844,11 @@ describe("promoteSessionFallbackModel", () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promoted-accounting-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
+    // Unpinned, for the same reason as above: this test's subject is the
+    // accounting that follows a promotion, not whether one may happen.
     const runStart: SessionEntry = {
       sessionId: randomUUID(),
       updatedAt: 100,
-      providerOverride: "anthropic",
-      modelOverride: "claude-primary",
     };
     const sessionStore = { [sessionKey]: runStart };
     await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
