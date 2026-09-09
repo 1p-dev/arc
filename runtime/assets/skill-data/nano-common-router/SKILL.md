@@ -51,4 +51,5 @@ Boundary examples:
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
 - Set up or change voice, or place a call → `voice-setup`.
+- The customer documentation lives at https://docs.host.example.com — what Easy is, first hour, guides, recipes, the glossary and troubleshooting. Point a person there when they want to read it themselves, and read a page yourself when you need the wording a customer will have seen; it is public, so no credential is needed.
 - Anything about the web UI -- what a page does, where a setting lives, which surface covers it → `ui-assistant-sitemap` (the coverage map; each row names the `ui-*` skill for that area). Routes and deep links → `web-ui-pages`.
