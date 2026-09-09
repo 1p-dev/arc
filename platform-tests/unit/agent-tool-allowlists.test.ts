@@ -44,6 +44,7 @@ import {
   TOOLS_MANAGEMENT,
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
+  TOOLS_MODELS_ROUTING,
 } from "easy/plugin-sdk/tool-policy";
 import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import { getToolset } from "../../runtime/src/agents/tools/registry/toolsets.js";
@@ -245,6 +246,47 @@ describe("agent tool allowlists", () => {
       expect(WORKER_TOOLS).not.toContain("operator_open_chat");
       expect(SUPPORT_TOOLS).not.toContain("operator_open_chat");
       expect(SANDBOX_BUILTINS).not.toContain("operator_open_chat");
+    });
+  });
+
+  describe("models and identity", () => {
+    /**
+     * The operator's ruling of 2026-09-09: every agent that is not sandboxed
+     * and not passthrough chooses its own model and effort. Both tools used to
+     * sit in TOOLS_MODELS_ROUTING, which only main receives, so a worker or a
+     * coordinator asking for either was answered `unavailable_for_agent` and
+     * had no way to read or change what it was running on.
+     */
+    it("gives the catalogue and self-identity to every active role", () => {
+      for (const tool of ["models", "whoami"]) {
+        expect(TOOLS_ANY_ACTIVE).toContain(tool);
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).toContain(tool);
+        expect(WORKER_TOOLS).toContain(tool);
+        // Customer-facing agents keep an operator-managed model, and the jail
+        // floor is written out in full rather than derived, so neither list
+        // gains a tool by a group widening above it.
+        expect(SUPPORT_TOOLS).not.toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+      }
+    });
+
+    /**
+     * The line the move draws. These three change or reveal something that
+     * belongs to the whole instance -- provider accounts and their credential
+     * state, the routing chains every agent's turn resolves through, and the
+     * process-wide model/provider cache -- so they stay main's.
+     */
+    it("keeps the instance-wide model surface on main alone", () => {
+      expect(TOOLS_MODELS_ROUTING).toEqual(["providers_info", "routing", "oc_flush_model_caches"]);
+      for (const tool of TOOLS_MODELS_ROUTING) {
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).not.toContain(tool);
+        expect(WORKER_TOOLS).not.toContain(tool);
+        expect(SUPPORT_TOOLS).not.toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+        expect(TOOLS_ANY_ACTIVE).not.toContain(tool);
+      }
     });
   });
 
