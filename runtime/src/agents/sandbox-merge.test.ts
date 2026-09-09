@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SANDBOX_BACKEND } from "./sandbox/backend-policy.js";
 import {
   resolveSandboxBrowserConfig,
   resolveSandboxConfigForAgent,
@@ -163,7 +164,13 @@ describe("sandbox config merges", () => {
     expect(sshShared.target).toBe("global@example.com:22");
   });
 
-  it("defaults sandbox backend to docker", () => {
-    expect(resolveSandboxConfigForAgent().backend).toBe("docker");
+  // Was "docker" until #715. A k8s tenant pod has no Docker, so that default
+  // made every sandboxed turn there fail before any provider call, for ever,
+  // with nothing at write time saying so. `ssh` works on both a tenant pod and
+  // bare metal -- and, needing an explicit ssh.target, it is refused at write
+  // time rather than silently becoming a different broken sandbox.
+  it("defaults sandbox backend to ssh", () => {
+    expect(resolveSandboxConfigForAgent().backend).toBe(DEFAULT_SANDBOX_BACKEND);
+    expect(DEFAULT_SANDBOX_BACKEND).toBe("ssh");
   });
 });

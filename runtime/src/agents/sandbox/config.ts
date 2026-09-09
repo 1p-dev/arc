@@ -17,6 +17,7 @@ import {
   DEFAULT_SANDBOX_WORKDIR,
   DEFAULT_SANDBOX_WORKSPACE_ROOT,
 } from "./constants.js";
+import { DEFAULT_SANDBOX_BACKEND } from "./backend-policy.js";
 import { resolveSandboxToolPolicyForAgent } from "./tool-policy.js";
 import type {
   SandboxBrowserConfig,
@@ -219,7 +220,13 @@ export function resolveSandboxConfigForAgent(cfg?: EasyConfig, agentId?: string)
 
   return {
     mode: agentSandbox?.mode ?? agent?.mode ?? "off",
-    backend: agentSandbox?.backend?.trim() || agent?.backend?.trim() || "docker",
+    // NOT "docker" (#715). A k8s tenant pod has no Docker, so the old bare
+    // default made every sandboxed turn on such a pod fail before any provider
+    // call, for ever, with nothing at write time saying so. `ssh` is the
+    // backend that works on both a tenant pod and bare metal -- and it needs an
+    // `ssh.target`, which `backend-policy.ts` refuses a write without, so an
+    // implicit sandbox is caught rather than quietly re-pointed.
+    backend: agentSandbox?.backend?.trim() || agent?.backend?.trim() || DEFAULT_SANDBOX_BACKEND,
     scope,
     workspaceAccess: agentSandbox?.workspaceAccess ?? agent?.workspaceAccess ?? "none",
     workspaceRoot: agentSandbox?.workspaceRoot ?? agent?.workspaceRoot ?? DEFAULT_SANDBOX_WORKSPACE_ROOT,

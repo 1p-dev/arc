@@ -69,6 +69,7 @@ import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
 import { RedactedSecretRefWriteError, restoreRedactedSecretRefs } from "./secret-ref-guard.js";
 import type { EasyConfig, ConfigFileSnapshot, ConfigValidationIssue, LegacyConfigIssue } from "./types.js";
+import { findIntroducedSandboxProblems } from "../agents/sandbox/config-problems.js";
 import { validateConfigObjectRawWithPlugins, validateConfigObjectWithPlugins } from "./validation.js";
 import { shouldWarnOnTouchedVersion } from "./version.js";
 import {
@@ -2405,6 +2406,27 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           if (validated.warnings.length > 0) {
             const details = validated.warnings.map((warning) => `- ${warning.path}: ${warning.message}`).join("\n");
             deps.logger.warn(`Config warnings:\n${details}`);
+          }
+
+          // Resolve-and-refuse (#715): a sandbox that cannot run must fail HERE,
+          // at write time with a person reading the message, not inside every
+          // model attempt for ever. This is the one choke point every config
+          // write passes through -- config.patch, config.apply, site_admin,
+          // agent files -- so the rule cannot be routed around.
+          //
+          // Scoped to what this write INTRODUCES, deliberately. The candidate is
+          // the whole merged config, so a flat refusal would stop a tenant that
+          // already holds a bad sandbox from writing ANY config change again --
+          // wedging the admin surface of the instance least able to recover,
+          // which is exactly the tenant #715 is about. Pre-existing state is
+          // reported by the boot warning above instead.
+          const introducedSandboxProblems = findIntroducedSandboxProblems({
+            previous: snapshot.valid && snapshot.exists ? snapshot.config : undefined,
+            next: validated.config,
+          });
+          if (introducedSandboxProblems.length > 0) {
+            const first = introducedSandboxProblems[0];
+            throw new Error(formatConfigValidationFailure(first.path, first.message));
           }
 
           // Restore ${VAR} env var references that were resolved during config loading.

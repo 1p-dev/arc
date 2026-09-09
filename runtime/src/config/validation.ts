@@ -1,5 +1,6 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { listSandboxConfigProblems } from "../agents/sandbox/config-problems.js";
 import { RESERVED_CHANNEL_CONFIG_KEYS } from "../canon/channel-ids.js";
 import { CHANNEL_IDS, normalizeChatChannelId } from "../channels/registry.js";
 import { withBundledPluginAllowlistCompat } from "../plugins/bundled-compat.js";
@@ -324,6 +325,15 @@ function validateConfigObjectWithPluginsBase(
       `${path} is deprecated for web search provider config. ` +
       "Move it under plugins.entries.<plugin>.config.webSearch.*; Easy mapped it automatically for compatibility.",
   }));
+  // A sandbox that cannot run is reported here as a WARNING, never an issue.
+  // Issues from this function are fatal on the LOAD path (io.ts throws
+  // INVALID_CONFIG), so refusing here would crash-loop the very tenant whose
+  // already-written sandbox we are trying to tell somebody about (#715). The
+  // refusal lives on the write path instead, scoped to what the write
+  // introduces (config/io.ts, findIntroducedSandboxProblems).
+  for (const problem of listSandboxConfigProblems(config)) {
+    warnings.push({ path: problem.path, message: problem.message });
+  }
   const hasExplicitPluginsConfig = isRecord(raw) && Object.prototype.hasOwnProperty.call(raw, "plugins");
 
   const resolvePluginConfigIssuePath = (pluginId: string, errorPath: string): string => {

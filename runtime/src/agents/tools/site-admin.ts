@@ -30,6 +30,13 @@ import {
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { getSandboxBackendFactory } from "../sandbox/backend.js";
+import {
+  describeUnusableSandboxBackend,
+  isSandboxEnabled,
+  resolveSandboxBackendId,
+  type SandboxBackendSettingsInput,
+} from "../sandbox/backend-policy.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
   diffConfig,
@@ -722,6 +729,49 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
   return changed;
 }
 
+
+/**
+ * Resolve-and-refuse for a sandbox this tool is about to write (#715).
+ *
+ * Runs on the sandbox as it will BE after the update, not on the patch: an
+ * update that sets only `sandbox.mode` inherits the backend and ssh target
+ * already on the entry, and judging the patch alone would miss exactly the
+ * shape that caused the incident.
+ *
+ * Unlike the config-validation layer, this runs inside a live gateway, so the
+ * backend registry is populated and "is this backend one we can actually run"
+ * is a real question here. That knowledge is passed IN rather than duplicated,
+ * so both callers refuse with the same sentences.
+ */
+function resolveSandboxWriteForAgent(
+  agent: Record<string, any>,
+  safeUpdates: Record<string, any>,
+): { ok: true; recordBackend?: string } | { ok: false; message: string } {
+  const touchesSandbox = Object.keys(safeUpdates).some((key) => key === "sandbox" || key.startsWith("sandbox."));
+  if (!touchesSandbox) {
+    return { ok: true };
+  }
+  // The entry as it will be once these updates land.
+  const projected: Record<string, any> = JSON.parse(JSON.stringify(agent ?? {}));
+  applyUpdates(projected, safeUpdates);
+  const sandbox = projected.sandbox as SandboxBackendSettingsInput | undefined;
+  if (!isSandboxEnabled(sandbox)) {
+    return { ok: true };
+  }
+  const message = describeUnusableSandboxBackend({
+    sandbox,
+    configPath: "sandbox",
+    isBackendRegistered: (backendId) => getSandboxBackendFactory(backendId) !== null,
+  });
+  if (message) {
+    return { ok: false, message };
+  }
+  // Usable, but implicit: record the backend it resolved to so the config
+  // describes itself and cannot be re-pointed by a later change of default.
+  const named = typeof sandbox?.backend === "string" && sandbox.backend.trim().length > 0;
+  return named ? { ok: true } : { ok: true, recordBackend: resolveSandboxBackendId(sandbox) };
+}
+
 /** Apply an update_agent operation to the in-memory config. Returns a result summary. */
 export function applyAgentOp(
   config: Record<string, any>,
@@ -767,6 +817,13 @@ export function applyAgentOp(
     } else {
       rejected.push(key);
     }
+  }
+  const sandboxWrite = resolveSandboxWriteForAgent(agent, safeUpdates);
+  if (!sandboxWrite.ok) {
+    return { ok: false, error: "unusable_sandbox", message: sandboxWrite.message };
+  }
+  if (sandboxWrite.recordBackend) {
+    safeUpdates["sandbox.backend"] = sandboxWrite.recordBackend;
   }
   const changed = applyUpdates(agent, safeUpdates);
   return { ok: true, agentId, changed, rejected };
