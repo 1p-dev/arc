@@ -1,7 +1,7 @@
 ---
 name: easy-rider-setup
 parent: rider-router
-description: "Help a person install Easy Rider on their own computer and connect it to this instance: download, install, add the connection, sign in with the browser, approve the device, choose the access (Off, Observe only, Change things, Full access) and its tick boxes, and fix a companion that will not connect. Load when someone wants their computer paired or their access changed."
+description: "Help a person install Easy Rider on their own computer and connect it to this instance: first their explicit acceptance that it is a power-user feature with real control of the machine, then download, install, add the connection, sign in with the browser, approve the device, choose the access (Off, Observe only, Change things, Full access) and its tick boxes, and fix a companion that will not connect. Load when someone wants their computer paired or their access changed."
 tier: deferred
 tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access]
 metadata:
@@ -17,6 +17,14 @@ disable-model-invocation: true
 Easy Rider is a small app that sits in the tray of a computer and connects it to this instance, so agents can work on that machine; a person can pair as many as they like, each with its own access. **Windows today; macOS follows on the same code**, so tell a Mac user it is coming rather than walking them through steps that do not exist yet.
 
 You are guiding a person through their own screen, one step at a time. Plain words, no internal names, and wait for them after each step. When they are done, `easy-rider-use` is the skill for actually working on the machine.
+
+## Before anything else: they accept what this is
+
+Easy Rider is a power-user feature. Say so, in plain words, before the download link and before any step, and wait for a clear yes:
+
+> Easy Rider gives an AI real control of a computer. Depending on the access you choose, it can read what is on the screen, click and type, run commands and change files, and nothing undoes what it does. Using it means accepting the consequences of that on your own machine. It is recommended for people who already have some experience working with AI. Do you want to go ahead?
+
+No yes, no setup: answer their questions, and stop. A "yes" given with a question inside it ("yes but is it safe?") is answered honestly first, then asked again. Do not soften it into a formality, and do not claim a safety net that does not exist. Once they have agreed, do not repeat it at every step; the access choices later are where the detail of what each level allows belongs.
 
 ## The download
 
