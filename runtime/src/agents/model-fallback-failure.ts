@@ -459,6 +459,33 @@ export function presentTerminalModelFailure(params: {
     };
   }
 
+  if (reason === "invalid_config") {
+    // The real message, verbatim. Every other arm on this card replaces the
+    // provider's words with our own, because a provider's wording is rarely
+    // actionable -- but here the message IS the remedy ("the docker command
+    // was not found in PATH... or set agents.defaults.sandbox.mode=off"), and
+    // replacing it with "A provider returned an error we could not read" is
+    // exactly what sent a tenant hunting a provider outage that never
+    // happened (#715). No provider is named and no availableProviders hint is
+    // offered: nothing here is about a provider, and naming one misdirects
+    // (the same correction #542 made for a drain).
+    const detail = attempts.find((attempt) => attempt.error?.trim())?.error?.trim();
+    return {
+      reason,
+      title: "This instance is misconfigured",
+      message: detail
+        ? `${detail} No provider was contacted, so no model or account is at fault.`
+        : "This instance's configuration prevents it from running the request. No provider was contacted, so no model or account is at fault.",
+      action: { label: "Back to the chat", path: "/" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
   if (reason === "timeout") {
     return {
       reason,

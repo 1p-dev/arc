@@ -168,6 +168,8 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
       return "no usable account (switched off or cooling down)";
     case "gateway_restarting":
       return "this instance is restarting";
+    case "invalid_config":
+      return "this instance is misconfigured";
     case "billing":
       return "billing problem on the account";
     case "rate_limit":
@@ -230,6 +232,8 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
       return "Selected model has no usable account";
     case "gateway_restarting":
       return "This instance is restarting";
+    case "invalid_config":
+      return "This instance is misconfigured";
     case "billing":
       return "Selected model has a billing problem on the account";
     case "rate_limit":
@@ -302,7 +306,8 @@ type RemedyKey =
   | "allowed_model"
   | "compact"
   | "account"
-  | "retry_shortly";
+  | "retry_shortly"
+  | "fix_config";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -317,6 +322,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   compact: "compact the conversation or start a new chat",
   account: "re-enable or reconnect an account under Settings → Providers",
   retry_shortly: "wait for the restart to finish and send it again",
+  fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -352,6 +358,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "account";
     case "gateway_restarting":
       return "retry_shortly";
+    case "invalid_config":
+      return "fix_config";
     default:
       return undefined;
   }

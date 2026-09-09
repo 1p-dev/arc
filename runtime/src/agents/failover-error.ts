@@ -1,4 +1,4 @@
-import { readErrorName } from "../infra/errors.js";
+import { isLocalConfigError, readErrorName } from "../infra/errors.js";
 import { isGatewayDrainingError } from "../process/command-queue.js";
 import {
   classifyFailoverReason,
@@ -86,6 +86,12 @@ export function resolveFailoverStatus(reason: FailoverReason): number | undefine
       // Service Unavailable: the instance is coming back, so a caller should
       // retry rather than treat this as a fault of its own request (#509).
       return 503;
+    case "invalid_config":
+      // The request was fine and no upstream was asked: this instance is
+      // misconfigured. 500, and deliberately NOT 503 -- there is nothing to
+      // retry until a person changes the config, and a client that backs off
+      // and retries would hammer a door that cannot open (#715).
+      return 500;
     default:
       return undefined;
   }
@@ -242,6 +248,16 @@ export function isTimeoutError(err: unknown): boolean {
 export function resolveFailoverReasonFromError(err: unknown): FailoverReason | null {
   if (isFailoverError(err)) {
     return err.reason;
+  }
+
+  // Before every provider heuristic below, because this error is not the
+  // provider's and the heuristics can only mislabel it. It says so itself --
+  // the `INVALID_CONFIG` code its thrower stamped on -- so this is a positive
+  // assertion, not a fall-through for anything we cannot read. An unreadable
+  // PROVIDER error still lands on `unknown` at the bottom of this function and
+  // still walks the chain (#715).
+  if (isLocalConfigError(err)) {
+    return "invalid_config";
   }
 
   const status = getStatusCode(err);

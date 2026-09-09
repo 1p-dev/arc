@@ -4,7 +4,7 @@ import {
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
-import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
+import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -1741,6 +1741,44 @@ export async function runWithModelFallback<T>(params: {
       const isKnownFailover = isFailoverError(normalized);
       lastError = isKnownFailover ? normalized : err;
       const described = describeFailoverError(normalized);
+      // Some failures are about THIS INSTANCE, not about the candidate that
+      // happened to raise them: a drain (#542), or a broken local
+      // configuration (#715). Every remaining candidate would fail the same
+      // way in the same few milliseconds, so walking on only manufactures
+      // "All models failed (N)" for a condition no model can fix, marks
+      // healthy candidates failed and -- through the reason each row carries
+      // -- cools the accounts behind them. Canon says which reasons behave
+      // this way; record one truthful row and stop. Nothing benches: their
+      // policy rows are all-false. `dispatched` is deliberately unset because
+      // no provider was contacted, so the trace reads "skipped", not "failed".
+      if (doesReasonStopWalk(described.reason)) {
+        const haltingAttempt: FallbackAttempt = {
+          provider: candidate.provider,
+          model: candidate.model,
+          error: described.message,
+          reason: described.reason ?? "unknown",
+          ...(described.status !== undefined ? { status: described.status } : {}),
+          ...(described.code !== undefined ? { code: described.code } : {}),
+        };
+        attempts.push(haltingAttempt);
+        logModelFallbackDecision({
+          decision: "candidate_failed",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: described.reason,
+          status: described.status,
+          code: described.code,
+          error: described.message,
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+        });
+        break;
+      }
       if (described.reason === "model_not_found") {
         if (shouldFlagRouteCandidateUnavailable(candidate, normalized)) {
           // Feed the Model Router so future resolutions skip this model until a

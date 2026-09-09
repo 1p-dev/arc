@@ -14,6 +14,34 @@ export function extractErrorCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * The code an error stamps on itself to say "this instance's configuration or
+ * local environment is wrong", as opposed to "a remote service answered
+ * badly". Owned here, beside {@link extractErrorCode}, because several readers
+ * need the same literal: the uncaught-error formatter below, the
+ * unhandled-rejection triage, and the model-fallback classifier.
+ */
+export const LOCAL_CONFIG_ERROR_CODE = "INVALID_CONFIG";
+
+/**
+ * Does this error POSITIVELY assert that it is a local configuration or
+ * environment fault?
+ *
+ * The test is the code the thrower stamped on itself, never the absence of a
+ * match against something else. That distinction is the whole point: an error
+ * we merely fail to recognise may still be a provider's, and a provider error
+ * must keep walking the model chain. Only an error that names itself a config
+ * fault may cut the walk short (#715).
+ *
+ * Walks the `cause` chain, because a config fault raised deep in a call stack
+ * is routinely re-thrown inside a wrapper that carries no code of its own.
+ */
+export function isLocalConfigError(err: unknown): boolean {
+  return collectErrorGraphCandidates(err, (current) => [current.cause]).some(
+    (candidate) => extractErrorCode(candidate) === LOCAL_CONFIG_ERROR_CODE,
+  );
+}
+
 export function readErrorName(err: unknown): string {
   if (!err || typeof err !== "object") {
     return "";
@@ -85,7 +113,7 @@ export function formatErrorMessage(err: unknown): string {
 }
 
 export function formatUncaughtError(err: unknown): string {
-  if (extractErrorCode(err) === "INVALID_CONFIG") {
+  if (extractErrorCode(err) === LOCAL_CONFIG_ERROR_CODE) {
     return formatErrorMessage(err);
   }
   if (err instanceof Error) {

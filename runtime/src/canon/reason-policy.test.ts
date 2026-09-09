@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  doesReasonStopWalk,
   type FailoverReason,
   isBenchableFailureReason,
   isOAuthRefreshRescueReason,
@@ -31,11 +32,26 @@ describe("canon reason policy derived views", () => {
     expect(reasonsPassing((reason) => !isBenchableFailureReason(reason))).toEqual([
       "context_too_small",
       "gateway_restarting",
+      // invalid_config: this instance's own configuration is wrong. A sibling
+      // account runs the same broken config, so benching one punishes an
+      // account that did nothing (#715).
+      "invalid_config",
       "model_not_found",
       "no_usable_account",
       "overloaded",
       "timeout",
     ]);
+  });
+
+  it("stops the walk on exactly the reasons that are about this instance", () => {
+    // Both mean "no other model and no other account can serve either": a
+    // drain (#542) and a broken local configuration (#715). Everything else --
+    // including `unknown` -- keeps walking, because the next provider may
+    // answer. Widening this set is how a fix to #715 would break failover.
+    expect(reasonsPassing(doesReasonStopWalk)).toEqual(["gateway_restarting", "invalid_config"]);
+    expect(doesReasonStopWalk("unknown")).toBe(false);
+    expect(doesReasonStopWalk(null)).toBe(false);
+    expect(doesReasonStopWalk(undefined)).toBe(false);
   });
 
   it("sidelines a whole provider only for auth reasons", () => {

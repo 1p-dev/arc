@@ -41,6 +41,17 @@ export type FailoverReason =
    * restart (#542). Not a model fault and not an account fault -- no other
    * model and no other account can serve either, so the walk stops here. */
   | "gateway_restarting"
+  /** THIS INSTANCE is misconfigured, or its local environment cannot do what
+   * the config asks (#717). The error positively says so -- it carries the
+   * `INVALID_CONFIG` code -- rather than merely failing to match a provider
+   * pattern, which is what keeps this apart from `unknown`. No provider was
+   * asked anything, so no provider, model or account is at fault and none can
+   * help: the walk stops at the first candidate and the operator reads the
+   * real message. A sandbox whose backend defaulted to `docker` on a pod with
+   * no Docker raised this inside EVERY model attempt in 105-190 ms, and the
+   * walk read seven of them as a provider outage and paused the accounts
+   * (tenant 4d5e6f71, #715). */
+  | "invalid_config"
   | "unknown";
 
 /** The subset recordable on an auth profile's usage stats: everything except
@@ -49,7 +60,10 @@ export type FailoverReason =
  * it is never WRITTEN to a profile, but stays in this type so the resolver
  * that aggregates accounts can return it.) Owned here; auth-profiles/types.ts
  * re-exports it. */
-export type AuthProfileFailureReason = Exclude<FailoverReason, "context_too_small" | "gateway_restarting">;
+export type AuthProfileFailureReason = Exclude<
+  FailoverReason,
+  "context_too_small" | "gateway_restarting" | "invalid_config"
+>;
 
 export type ReasonPolicy = {
   /** THIS ACCOUNT cannot serve the request -- trying a sibling is worth a
@@ -69,6 +83,13 @@ export type ReasonPolicy = {
   /** A probe on this reason consumes the one-shot transient probe slot
    * (billing probes deliberately do not). */
   probeConsumesSlot: boolean;
+  /** Nothing further down the chain can serve either, so the walk stops at
+   * this candidate instead of manufacturing "All models failed (N)" for a
+   * condition that is not about models at all. Reserved for reasons that are
+   * about THIS INSTANCE -- a drain, a broken local configuration -- never for
+   * a provider verdict, however unrecognised: an unreadable PROVIDER error
+   * must still walk the chain, because the next provider may well answer. */
+  stopsWalk: boolean;
   /** On an oauth-type profile, attempt ONE forced refresh and retry the same
    * account BEFORE this failure may bench, rotate, or claim sign-out. Only
    * `auth`: a 401 can mean a stale access token whose refresh chain is alive
@@ -86,6 +107,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: true,
+    stopsWalk: false,
   },
   auth_permanent: {
     rotationWorthy: true,
@@ -94,6 +116,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   billing: {
     rotationWorthy: true,
@@ -102,6 +125,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: true,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   rate_limit: {
     rotationWorthy: true,
@@ -110,6 +134,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: true,
     probeConsumesSlot: true,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   overloaded: {
     rotationWorthy: false,
@@ -118,6 +143,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: true,
     probeConsumesSlot: true,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   timeout: {
     rotationWorthy: false,
@@ -126,6 +152,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   format: {
     rotationWorthy: false,
@@ -134,6 +161,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   model_not_found: {
     rotationWorthy: false,
@@ -142,6 +170,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   session_expired: {
     rotationWorthy: false,
@@ -150,6 +179,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   context_too_small: {
     rotationWorthy: false,
@@ -158,6 +188,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   // No account of the provider can serve: nothing to rotate to or bench, and
   // the provider's other models are skipped for the rest of the walk (the same
@@ -173,6 +204,21 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: true,
+  },
+  // Nothing here is a provider's, an account's or a model's fault: this
+  // instance's own configuration is wrong. Bench nothing, skip nothing, probe
+  // nothing, rotate to nothing -- a sibling account runs the same broken
+  // config -- and stop the walk so the operator reads the real message instead
+  // of a manufactured provider outage (#715).
+  invalid_config: {
+    rotationWorthy: false,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+    stopsWalk: true,
   },
   no_usable_account: {
     rotationWorthy: false,
@@ -181,6 +227,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: false,
     probeConsumesSlot: false,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
   unknown: {
     rotationWorthy: false,
@@ -189,6 +236,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     probeAllowed: true,
     probeConsumesSlot: true,
     oauthRefreshRescue: false,
+    stopsWalk: false,
   },
 };
 
@@ -203,6 +251,18 @@ export const ROTATE_WORTHY_REASONS: ReadonlySet<FailoverReason> = reasonsWhere("
  * transient-throttle message exception lives in cooldown/failure-signal.ts.) */
 export function isBenchableFailureReason(reason: FailoverReason): boolean {
   return REASON_POLICY[reason].benchesProfile;
+}
+
+/**
+ * Does this failure end the walk at the candidate that raised it?
+ *
+ * The model-fallback loop asks this instead of hand-coding each terminal
+ * condition: `gateway_restarting` was special-cased in the loop for #542, and
+ * #715 needed the same shape for a second reason, which is the point at which
+ * the fact belongs in the table with the other per-reason answers.
+ */
+export function doesReasonStopWalk(reason: FailoverReason | null | undefined): boolean {
+  return reason != null && REASON_POLICY[reason].stopsWalk;
 }
 
 /** The model-fallback walk's rule: skip the provider's whole model family. */

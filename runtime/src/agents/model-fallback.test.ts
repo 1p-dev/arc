@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isBenchableFailureReason } from "../canon/reason-policy.js";
 import type { EasyConfig } from "../config/config.js";
 import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
@@ -126,6 +127,98 @@ describe("run-level fallback failure event", () => {
     // The falsifying measurement: the SECOND model is never tried. Before the
     // fix this was 2, and the card counted them as evidence of a broken chain.
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  // #715 (tenant-4d5e6f71, 0.3.216): the default agent's sandbox had
+  // `mode: "all"` and no `backend`, the backend defaulted to "docker", and a
+  // k8s tenant pod has no Docker -- so `execDockerRaw` threw ENOENT INSIDE
+  // every model attempt, in 105-190 ms, before any provider was contacted. The
+  // walk counted each one as a failed candidate (reason=unknown), burned all
+  // seven models, presented a provider outage and paused the accounts. This is
+  // the test that would have caught it.
+  it("stops the walk on a local configuration fault and blames no provider (#715)", async () => {
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-opus-5", fallbacks: ["openai-codex/gpt-5.6-terra"] },
+        },
+      },
+    });
+    // The live error, verbatim in shape: a plain Error that POSITIVELY names
+    // itself a config fault with the INVALID_CONFIG code. It is not a
+    // FailoverError and its message classifies as no provider verdict.
+    const sandboxFault = Object.assign(
+      new Error(
+        'Sandbox mode requires Docker, but the "docker" command was not found in PATH. Install Docker (and ensure "docker" is available), or set `agents.defaults.sandbox.mode=off` to disable sandboxing.',
+      ),
+      { code: "INVALID_CONFIG" },
+    );
+    const run = vi.fn().mockRejectedValue(sandboxFault);
+    const onError = vi.fn();
+
+    const failure: any = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: "claude-opus-5",
+      runId: "run-invalid-config",
+      run,
+      onError,
+    }).then(
+      () => null,
+      (err) => err,
+    );
+
+    // 1. The run fails at the FIRST candidate: no second model is tried.
+    expect(run).toHaveBeenCalledTimes(1);
+    // 2. No candidate is reported failed to the caller, so nothing downstream
+    //    treats a healthy model as broken.
+    expect(onError).not.toHaveBeenCalled();
+    // 3. One truthful row, and it is not a dispatch: no provider was contacted.
+    expect(failure.presentation.reason).toBe("invalid_config");
+    expect(failure.presentation.attempts).toHaveLength(1);
+    expect(failure.presentation.attempts[0]?.dispatched).toBeUndefined();
+    // 4. No account is paused or cooled: the reason does not bench a profile.
+    expect(isBenchableFailureReason("invalid_config")).toBe(false);
+    // 5. The REAL message reaches the card, in place of the headline that sent
+    //    the tenant hunting a provider outage that never happened.
+    expect(failure.presentation.message).toContain("the \"docker\" command was not found in PATH");
+    expect(failure.presentation.message).not.toContain("returned an error we could not read");
+    expect(failure.presentation.message).not.toContain("account is paused");
+    expect(failure.presentation.title).toBe("This instance is misconfigured");
+  });
+
+  // The negative twin, and the regression a careless fix to the case above
+  // would cause: "an error we do not recognise" must NOT stop the walk. Only
+  // an error that positively asserts it is a local config fault may. An
+  // unreadable PROVIDER error is still the provider's, and the next provider
+  // may well answer.
+  it("still walks the whole chain on an unrecognised PROVIDER error (#715 negative twin)", async () => {
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-opus-5", fallbacks: ["openai-codex/gpt-5.6-terra"] },
+        },
+      },
+    });
+    // No code, no status, no recognisable message: this is exactly the
+    // "unknown" class, and it must behave today exactly as it did before.
+    const run = vi.fn().mockRejectedValue(new Error("provider said something we cannot read"));
+
+    const failure: any = await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: "claude-opus-5",
+      runId: "run-unreadable-provider",
+      run,
+    }).then(
+      () => null,
+      (err) => err,
+    );
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(failure.presentation.reason).toBe("unknown");
+    expect(failure.presentation.attempts).toHaveLength(2);
+    expect(failure.presentation.attempts.every((attempt: any) => attempt.dispatched === true)).toBe(true);
   });
 
   it("emits safe terminal copy with the raw multi-attempt summary in structured details", async () => {
