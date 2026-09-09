@@ -33,7 +33,7 @@ Four public addresses, no credential needed. When someone wants to read for them
 | For | Address |
 | --- | --- |
 | What Easy is, and something to show a colleague | **https://host.example.com** |
-| Help | **https://host.example.com/help** |
+| Submitting a help ticket | **https://host.example.com/help** |
 | The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.host.example.com** |
 | The Easy Rider download | **https://rider.host.example.com** |
 
