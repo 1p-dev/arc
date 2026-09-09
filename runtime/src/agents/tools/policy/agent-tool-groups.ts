@@ -314,16 +314,27 @@ export const TOOLS_OC_TTS = ["oc_tts"];
 export const TOOLS_OC_GATEWAY_OPS = ["gateway", "oc_gateway", "oc_nodes"];
 
 /**
- * Models & Model Router surface. Operator-facing (main): browse the live
- * catalogue + switch a session's model (models), session/account identity
- * (whoami), provider accounts (providers_info), read/simulate/write routing
- * (routing -- writes are further admin-gated inside the tool), and the
- * model/provider cache flush (oc_flush_model_caches). The models-providers
- * and config-routing skills load these via tools_load, which clamps to the
- * agent's policy -- without this category the skills dead-end with
- * "unavailable_for_agent" (live hit: main on mai, 2026-06-12).
+ * The INSTANCE-WIDE half of the Models & Model Router surface. Main only,
+ * because every tool here changes or reveals something that belongs to the
+ * whole box rather than to one session: provider accounts and their credential
+ * state (providers_info), the routing chains every agent's turn resolves
+ * through (routing -- writes are further admin-gated inside the tool), and the
+ * model/provider cache flush (oc_flush_model_caches).
+ *
+ * `models` and `whoami` used to be here and are now in TOOLS_ANY_ACTIVE
+ * (2026-09-09, the operator's ruling that every agent chooses its own model).
+ * They moved because this group's boundary is "the instance", and reading the
+ * catalogue and switching YOUR OWN session are neither -- see the note beside
+ * them there. `models` keeps three instance-wide actions (ignore / unignore /
+ * set_effort_default) and refuses them in-tool for anyone but the main agent,
+ * which is the same shape `avatar_set` uses for cross-agent retargeting: the
+ * tool is reachable, the operator-owned action is not.
+ *
+ * The models-providers and config-routing skills load these via tools_load,
+ * which clamps to the agent's policy -- without this category the skills
+ * dead-end with "unavailable_for_agent" (live hit: main on mai, 2026-06-12).
  */
-export const TOOLS_MODELS_ROUTING = ["models", "whoami", "providers_info", "routing", "oc_flush_model_caches"];
+export const TOOLS_MODELS_ROUTING = ["providers_info", "routing", "oc_flush_model_caches"];
 
 /**
  * Built-in host file + shell tools (the runtime "coding" built-ins from
@@ -415,6 +426,24 @@ export const TOOLS_ANY_ACTIVE = [
   // keep operator-managed looks.
   "avatar_browse",
   "avatar_set",
+  // Which models this instance carries, and this session's own model and
+  // effort. The operator's ruling of 2026-09-09: every agent that is not
+  // sandboxed and not passthrough may swap its OWN session's model and effort,
+  // and the choice pins exactly as the operator's dashboard pin does. Both
+  // tools were in TOOLS_MODELS_ROUTING, which only main receives, so a worker
+  // or a coordinator asking for either was answered `unavailable_for_agent`
+  // and had no way to read or change what it was running on.
+  //
+  // Nothing instance-wide travels with them. `models` keeps ignore, unignore
+  // and set_effort_default, which change the whole box, and refuses all three
+  // in-tool unless the caller is the main/default agent -- the same in-tool
+  // shape `avatar_set` uses above. `switch` is safe here because it only ever
+  // targets the CALLING session (ctx.sessionKey) and goes through the one pin
+  // writer, `gateway/sessions-patch.ts`, so it gets the catalogue refusal, the
+  // pin refusals and the context-fit guard the picker gets. `whoami` reads the
+  // caller's own session, model and signed-in account and nothing else.
+  "models",
+  "whoami",
   // Run a CLI / tail a file and mirror its output into the session live.
   // Available to every active (non-sandboxed, non-passthrough) agent.
   "cli_mirror",

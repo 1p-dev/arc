@@ -128,9 +128,12 @@ export const MAIN_EXTRA_TOOLS = [
   ...TOOLS_OC_WEBHOOK,
   ...TOOLS_OC_TTS,
   ...TOOLS_OC_GATEWAY_OPS,
-  // Models & Model Router management is an operator surface: main drives the
-  // models-providers + config-routing skills (routing writes stay admin-gated
-  // inside the tool).
+  // Provider accounts, routing chains and the model-cache flush: the
+  // instance-wide half of the model surface, and main's alone. Reading the
+  // catalogue and switching your own session (`models`, `whoami`) are NOT
+  // here any more -- they moved to TOOLS_ANY_ACTIVE on 2026-09-09 so every
+  // active agent can choose its own model, and main still gets them from
+  // there through the spread at the top of this list.
   ...TOOLS_MODELS_ROUTING,
   // Host file + shell built-ins (read/write/edit/apply_patch/exec/process) now
   // come via TOOLS_CODING inside TOOLS_ANY_ACTIVE -- loadable for every active
