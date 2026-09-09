@@ -92,7 +92,12 @@ export async function executeNodeHostCommand(
   const nodeQuery = params.boundNode || params.requestedNode;
   const nodes = await listNodes({});
   if (nodes.length === 0) {
-    throw new Error(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
+    // No attached node can run commands. Its own sentence says "this is not a
+    // policy refusal", meaning the command did not silently run elsewhere -- but
+    // the agent can do nothing about it and the sentence ends
+    // `nextAction: escalate_to_operator`, which is the test the conversion
+    // states. 0.3.213 probe, abnormality 2.
+    throw new PlatformRefusalError(nodeHostUnavailableRefusal({ configuredHost: params.configuredHost }).message);
   }
   const selection = selectExecNode({ nodes, query: nodeQuery });
   if (!selection.ok) {
@@ -100,7 +105,7 @@ export async function executeNodeHostCommand(
     // selector's own sentence says which (named, ambiguous, or none capable);
     // the refusal wraps it so the caller still learns the policy let it through
     // and the command did not quietly run somewhere else.
-    throw new Error(
+    throw new PlatformRefusalError(
       nodeHostUnavailableRefusal({ configuredHost: params.configuredHost, detail: selection.message }).message,
     );
   }

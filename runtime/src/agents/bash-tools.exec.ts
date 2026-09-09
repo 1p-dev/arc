@@ -534,7 +534,12 @@ export function createExecTool(
         sessionKey: defaults?.sessionKey,
       });
       if (elevation.refusal) {
-        throw new Error(elevation.refusal);
+        // A configuration policy refusing, naming its own failing gates and its
+        // own fix-it keys. The mai probe of 0.3.213 (abnormality 2) read this
+        // sentence behind the full save_memory banner: `24ca5c197` scoped the
+        // conversion to the `exec denied:` vocabulary, and this refusal does not
+        // use those words. The mark is what decides it, not the words.
+        throw new PlatformRefusalError(elevation.refusal);
       }
       const elevationDroppedForConnectedCommand = elevation.droppedForConnectedCommand;
       const elevationDroppedForNodeHost = elevation.droppedForNodeHost;
@@ -571,7 +576,7 @@ export function createExecTool(
         // default was already dropped above, so this message can no longer
         // assert `elevated: true` of a caller who never sent it (N3).
         if (requestedHost === "node") {
-          throw new Error(elevatedNodeHostRefusal({ configuredHost }).message);
+          throw new PlatformRefusalError(elevatedNodeHostRefusal({ configuredHost }).message);
         }
         host = "gateway";
       } else {
@@ -585,7 +590,7 @@ export function createExecTool(
           nodeHostPolicy: defaults?.nodeHost ?? RIDER_DEFAULT_NODE_HOST_POLICY,
         });
         if (routing.kind === "refuse") {
-          throw new Error(routing.refusal.message);
+          throw new PlatformRefusalError(routing.refusal.message);
         }
         host = routing.host;
         if (routing.warning && !warnedNoSandboxRuntime) {

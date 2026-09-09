@@ -24,11 +24,17 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { resolveExecElevation } from "../bash-tools.exec-elevation.js";
 import {
   describeVaultShapeRefusal,
   enforceProcessInspectionGrant,
   PROCESS_INSPECTION_REFUSAL,
 } from "../bash-tools.exec-host-gateway.js";
+import {
+  elevatedNodeHostRefusal,
+  nodeHostUnavailableRefusal,
+  resolveExecHostRouting,
+} from "../bash-tools.exec-host-routing.js";
 import { buildUnattendedApprovalRefusal, describeAskGates } from "../bash-tools.exec-host-shared.js";
 import { detectToolFailure } from "../memory/turn-failures.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
@@ -152,6 +158,86 @@ describe("the exec gates throw refusals the boundary recognises", () => {
   }
 });
 
+/**
+ * The two the 0.3.213 probe found still rendering the banner, and the siblings
+ * beside them, each built by RUNNING its own shipped producer.
+ *
+ * Neither sentence begins `exec denied:`, which is precisely why `24ca5c197`
+ * missed them: it scoped the conversion to that vocabulary, and its
+ * source-derived guard only looked for `exec denied:` sentences thrown bare.
+ * The mark is what decides it, so the sentence is asserted here only to prove
+ * these are the refusals the probe read.
+ */
+/** The routing resolver's refuse arm, narrowed the way the call site narrows it. */
+function noExecutionRouteRefusal(): string {
+  const decision = resolveExecHostRouting({
+    requestedHost: undefined,
+    configuredHost: "sandbox",
+    configuredHostIsExplicit: true,
+    sandboxRuntimeAvailable: false,
+    nodeHostPolicy: "deny",
+  });
+  return decision.kind === "refuse" ? decision.refusal.message : "";
+}
+
+const POLICY_DENIALS: Array<{ what: string; message: string; says: string }> = [
+  {
+    what: "the elevated policy denial (bash-tools.exec.ts:537)",
+    // The gates arm of the real resolver, which is the arm the probe drove.
+    message:
+      resolveExecElevation({
+        defaults: { enabled: true, allowed: false, defaultLevel: "full" },
+        requested: true,
+        isolatedConnectionRequested: false,
+        nodeHostRequested: false,
+        sandboxed: false,
+      }).refusal ?? "",
+    says: "elevated is not available right now (runtime=direct)",
+  },
+  {
+    what: "the node-host denial (bash-tools.exec-host-node.ts:95)",
+    message: nodeHostUnavailableRefusal({ configuredHost: "gateway" }).message,
+    says: "nextAction: escalate_to_operator",
+  },
+  {
+    what: "the elevated-with-host=node denial",
+    message: elevatedNodeHostRefusal({ configuredHost: "gateway" }).message,
+    says: "exec host not allowed",
+  },
+  {
+    what: "the no-execution-route denial",
+    message: noExecutionRouteRefusal(),
+    says: "sandbox runtime is unavailable",
+  },
+];
+
+describe("the exec POLICY denials are refusals too", () => {
+  for (const { what, message, says } of POLICY_DENIALS) {
+    it(`marks ${what}`, async () => {
+      expect(message).toContain(says);
+      // The half `24ca5c197`'s guard could never have caught.
+      expect(message.startsWith("exec denied:")).toBe(false);
+
+      const result = await throughBoundary("exec", new PlatformRefusalError(message));
+
+      expect(detailsOf(result).refusal).toBe(true);
+      expect(detectToolFailure(bannerInput("exec", result))?.exploratory).toBe(true);
+      expect(detectToolFailure(failureStoreInput("exec", result))?.exploratory).toBe(true);
+    });
+  }
+
+  it("throws the elevation refusal as a refusal, read from the call site", () => {
+    // The behavioural tests above prove the boundary; this proves the SITE was
+    // converted, because a message built here and thrown here would pass even
+    // if `bash-tools.exec.ts` still threw a bare Error. The multi-line shape is
+    // the same one the logger routed twice (probe abnormality 3).
+    const source = readModule("../bash-tools.exec.ts");
+    expect(source).toContain("throw new PlatformRefusalError(elevation.refusal);");
+    expect(source).toContain("throw new PlatformRefusalError(routing.refusal.message);");
+    expect(POLICY_DENIALS[0]?.message).toContain("\n");
+  });
+});
+
 describe("red controls: the mark is what decides it", () => {
   it("still records a genuine exec fault as a failure", async () => {
     // The same module's own fault sentence, thrown the way it is thrown there.
@@ -174,13 +260,29 @@ describe("red controls: the mark is what decides it", () => {
 });
 
 /**
- * The guard, derived from the source: no `exec denied:` sentence in the exec
- * host modules may be thrown as a bare `Error` again.
+ * The guard, derived from the source: no refusal these modules BUILD may be
+ * thrown as a bare `Error` again.
  *
- * A behavioural test covers the sentences that exist today. This is what stops
- * the NEXT gate -- a new Vault shape, a new allowlist verdict -- from quietly
- * becoming a turn failure, which is exactly how the sibling defect on the
- * return path came back three times.
+ * The first version of this guard looked for two things: the literal
+ * `exec denied:` and four producer names typed out below it. Both halves were
+ * derived from the refusals that round happened to convert, and the mai probe
+ * of 0.3.213 (abnormality 2) found what that missed -- two refusals in these
+ * same modules whose sentences do not begin `exec denied:`:
+ *
+ *   `elevated is not available right now (runtime=direct). Failing gates:
+ *   allowFrom (tools.elevated.allowFrom.<provider> ...) Fix-it keys: ...`
+ *   -- a configuration policy refusing, from `bash-tools.exec.ts:537`, and
+ *
+ *   `exec host=node: no attached node can run commands. Paired nodes: ...
+ *   nextAction: escalate_to_operator` -- from `bash-tools.exec-host-node.ts:95`.
+ *
+ * So the producer list is no longer typed out. A refusal producer in these
+ * modules is any identifier whose NAME says it builds one -- `elevation.refusal`,
+ * `routing.refusal.message`, `nodeHostUnavailableRefusal(...)`,
+ * `describeVaultShapeRefusal(...)`, `PROCESS_INSPECTION_REFUSAL` -- and it is
+ * read out of the source rather than remembered here. Add a gate that returns a
+ * `...Refusal` and throw it bare, and this fails; the `exec denied:` arm stays
+ * as the second reading, for a refusal sentence built without such a name.
  */
 const EXEC_HOST_MODULES = [
   "../bash-tools.exec.ts",
@@ -190,13 +292,18 @@ const EXEC_HOST_MODULES = [
   "../bash-tools.exec-node-shell-vault.ts",
 ];
 
-/** The producers whose whole output is an `exec denied:` sentence. */
-const REFUSAL_PRODUCERS = [
-  "PROCESS_INSPECTION_REFUSAL",
-  "describeVaultShapeRefusal",
-  "buildUnattendedApprovalRefusal",
-  "envVaultRefusal",
-];
+/**
+ * The convention this reads, and the reason it is not a list: in these modules a
+ * refusal is a value whose name says so. `elevation.refusal`,
+ * `routing.refusal.message`, `nodeHostUnavailableRefusal({...}).message`,
+ * `elevatedNodeHostRefusal({...}).message`, `envVaultRefusal`,
+ * `PROCESS_INSPECTION_REFUSAL`, `describeVaultShapeRefusal(...).message`,
+ * `buildUnattendedApprovalRefusal({...})` -- every one of them, and every one
+ * the probe caught. A name is a weaker signal than a type, which is why the
+ * behavioural tests above run the real gates; this catches the ones nobody
+ * thought to write a test for.
+ */
+const REFUSAL_IDENTIFIER = /\brefusal\b/i;
 
 /** Every argument expression passed to `new <ctor>(` in this source. */
 function argumentsOf(source: string, ctor: string): string[] {
@@ -230,17 +337,24 @@ function readModule(relativePath: string): string {
 describe("guard: an exec refusal is never thrown as a bare Error", () => {
   it("throws every exec denial as a PlatformRefusalError", () => {
     let refusals = 0;
+    let producerNames = 0;
+    const offenders: string[] = [];
     for (const relativePath of EXEC_HOST_MODULES) {
       const source = readModule(relativePath);
       refusals += argumentsOf(source, "PlatformRefusalError").length;
+      producerNames += [...source.matchAll(/\brefusal\b/gi)].length;
       for (const argument of argumentsOf(source, "Error")) {
-        const names = REFUSAL_PRODUCERS.filter((producer) => argument.includes(producer));
-        expect(argument.includes("exec denied:"), `${relativePath}: bare Error(${argument.slice(0, 80)})`).toBe(false);
-        expect(names, `${relativePath}: bare Error built from ${names.join(", ")}`).toEqual([]);
+        const flat = argument.replaceAll(/\s+/g, " ").trim();
+        if (flat.includes("exec denied:") || REFUSAL_IDENTIFIER.test(flat)) {
+          offenders.push(`${relativePath}: new Error(${flat.slice(0, 90)})`);
+        }
       }
     }
-    // Not vacuous: the modules really do throw refusals, so a rename that
-    // emptied this scan would fail here rather than pass silently.
+    expect(offenders, "a refusal these modules build, thrown as a bare Error").toEqual([]);
+    // Not vacuous, both ways: the modules really do throw refusals, and they
+    // really do name them, so a rename that emptied either scan fails here
+    // rather than passing silently.
     expect(refusals).toBeGreaterThanOrEqual(10);
+    expect(producerNames).toBeGreaterThanOrEqual(10);
   });
 });
