@@ -43,6 +43,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
 - [Managed browser](subsystems/browser.md)
+- [Easy Rider companion](subsystems/easy-rider.md)
 
 ## Flowdown
 
