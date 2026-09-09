@@ -26,6 +26,21 @@ Each row gives you keywords to use, not a literal command -- pick the ones that 
 
 ---
 
+## Where to send a person
+
+Four public addresses, no credential needed. When someone wants to read for themselves, or wants help from a human, give them the address rather than a description of it.
+
+| For | Address |
+| --- | --- |
+| What Easy is, and something to show a colleague | **https://host.example.com** |
+| Help | **https://host.example.com/help** |
+| The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.host.example.com** |
+| The Easy Rider download | **https://rider.host.example.com** |
+
+Read a docs page yourself when you need the wording a customer will have seen.
+
+---
+
 ## Useful router skills
 
 A handful of skills exist to *route* a class of request to the right place. Worth knowing by name -- everything else stays behind `context_search`.
