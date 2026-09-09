@@ -131,6 +131,57 @@ describe("resolveSessionModelChoice — effort travels with the model", () => {
   });
 });
 
+describe("a spawn that pinned the session — what its FIRST turn resolves", () => {
+  /**
+   * The whole point of writing the spawn's choice as a session PIN rather than
+   * carrying it as a spawn argument for ever.
+   *
+   * `teammate action=start` and `task_spawn_worker` pin the model and effort on
+   * the session they create, before the first delivery. From that moment the
+   * spawn tier is history: every turn the new session runs, starting with its
+   * first, reads the pin -- so the teammate never has to switch itself, and an
+   * operator who later repins from the dashboard writes the SAME field and
+   * simply wins from their turn onwards.
+   */
+  it("reads the pin, not the spawn, and carries the pinned effort with it", () => {
+    const choice = resolveSessionModelChoice({
+      cfg: cfg({
+        agents: {
+          defaults: { subagents: { model: "openai/gpt-5.6", thinking: "low" } },
+        },
+      } as Partial<EasyConfig>),
+      agentId: "research",
+      // What `sessions.patch` wrote when the starter named them.
+      sessionPin: { model: "claude-opus-4-8", provider: "anthropic", effort: "high" },
+      // Still on the spawn call, and correctly outranked now that it is pinned.
+      spawn: { model: "anthropic/claude-sonnet-5", effort: "minimal" },
+    });
+    expect(choice).toEqual({
+      model: "claude-opus-4-8",
+      provider: "anthropic",
+      source: "session-pin",
+      effort: "high",
+      effortSource: "session-pin",
+    });
+  });
+
+  it("keeps the spawn's effort on the first turn when only the model was pinned", () => {
+    // A starter may name one without the other; the tiers are read per field,
+    // so a model pin does not drag the effort up with it.
+    const choice = resolveSessionModelChoice({
+      cfg: cfg(),
+      agentId: "research",
+      sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
+      spawn: { effort: "max" },
+    });
+    expect(choice).toMatchObject({
+      source: "session-pin",
+      effort: "max",
+      effortSource: "spawn",
+    });
+  });
+});
+
 describe("resolveAgentModelCatalogueRefusal — strict, and by name", () => {
   it("admits a model the catalogue carries", () => {
     expect(

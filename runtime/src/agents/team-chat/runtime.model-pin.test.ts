@@ -74,6 +74,14 @@ function patchCall(gateway: ReturnType<typeof harness>["gateway"]) {
   return (call?.[0] as { params: Record<string, unknown> } | undefined)?.params;
 }
 
+/** When the patch ran, in the run's own call order. */
+function patchOrder(gateway: ReturnType<typeof harness>["gateway"]) {
+  const index = gateway.mock.calls.findIndex(
+    ([request]) => (request as { method: string }).method === "sessions.patch",
+  );
+  return index === -1 ? Number.POSITIVE_INFINITY : gateway.mock.invocationCallOrder[index];
+}
+
 describe("teammate action=start — the model and effort the starter names", () => {
   it("pins the new session exactly as the dashboard would, and says the agent chose it", async () => {
     const { gateway, deliverSessionInput, execute } = harness();
@@ -95,6 +103,12 @@ describe("teammate action=start — the model and effort the starter names", () 
     });
     // And the message still went out on the same call.
     expect(deliverSessionInput).toHaveBeenCalledTimes(1);
+    // STARTS pinned, which is the operator's ruling in three words: the pin is
+    // written before the first delivery, so the teammate's very first turn
+    // already resolves `session-pin` and it never has to switch itself. A pin
+    // that landed after delivery would leave the first turn on the wrong model
+    // and be invisible in every assertion above.
+    expect(patchOrder(gateway)).toBeLessThan(deliverSessionInput.mock.invocationCallOrder[0]);
   });
 
   it("carries a model on its own, with no effort", async () => {
@@ -179,6 +193,9 @@ describe("teammate action=start — the model and effort the starter names", () 
     });
 
     expect(result.details).toMatchObject({ status: "error" });
+    // Both halves of the sentence: where a model IS chosen, and where a live
+    // session changes its own.
+    expect((result.details as { error: string }).error).toContain("action=start");
     expect((result.details as { error: string }).error).toContain("models(action=switch)");
     expect(patchCall(gateway)).toBeUndefined();
     expect(deliverSessionInput).not.toHaveBeenCalled();
