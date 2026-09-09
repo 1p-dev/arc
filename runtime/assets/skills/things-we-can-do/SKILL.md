@@ -39,7 +39,7 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.
 - **`presentations`** -- create, redesign, edit, render or validate PowerPoint and slide decks.
 - **`communication`** -- reach the operator across any channel; configure channels.
-- **`desktop-router`** -- anything on a computer that has Easy Rider installed: see its screen, act on it, run commands, reach its files; or get Easy Rider installed and connected.
+- **`rider-router`** -- anything on a computer that has Easy Rider installed: see its screen, act on it, run commands, reach its files; or get Easy Rider installed and connected.
 - **`easy-system`** -- explain what the platform is, how the pieces fit together.
 
 If a request matches one of these cleanly, jump straight to the router and let it dispatch. Otherwise use the catalogue below + `context_search` to find the actual implementation.
@@ -205,7 +205,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Easy Rider
 
-> Easy Rider is a small app that pairs a Windows PC (Mac soon) to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Easy may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `desktop-router`.
+> Easy Rider is a small app that pairs a Windows PC (Mac soon) to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Easy may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *easy rider, screen capture, window list, observe only*

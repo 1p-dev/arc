@@ -1,0 +1,59 @@
+---
+name: easy-rider-troubleshoot
+parent: rider-router
+description: "What every Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a computer that is paired but not connected or that went away mid-work, a device removed on the instance, a missing Screen Recording or Accessibility grant on a Mac, the SmartScreen warning on Windows, a stale or duplicate pairing, and node commands turned off by the operator. Load when something on a paired computer does not work."
+tier: deferred
+tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices]
+metadata:
+  easy:
+    emoji: "🩺"
+disable-model-invocation: true
+---
+
+# When Easy Rider does not do what was asked
+
+Every refusal names its cause, and almost every fix is one thing the person does in the app. Read the message, ask for that one thing, and carry on when they say it is done. Retrying a refusal changes nothing.
+
+## Two refusals that look alike
+
+- `RIDER_MODE_REFUSED` names a mode: the access is too low for what was asked. Shell commands need **Run commands** ticked under Change things, or Full access; screenshots and file reads need Observe only or higher; input and file writes need Change things or higher. Ask them to choose that access.
+- `RIDER_TOOL_NOT_GRANTED` names a box: the access is already right and that one box under it is not ticked. Ask them to tick it. Raising the access is not the control that fixes this.
+
+## The rest, by message
+
+| What you see | What it means, and what fixes it |
+|---|---|
+| `this computer does not offer screen capture` / `does not offer clicking, typing and scrolling` / `does not offer dragging and drawing` / `does not offer Vault substitution` | That Easy Rider is too old for the verb. No access change helps; say so, or ask them to update the app. |
+| `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved. List displays or windows again and pick from what comes back. |
+| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting, both under System Settings > Privacy & Security, and Easy Rider restarted afterwards. Wait until they say it is done. |
+| `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | One more attempt is reasonable, then tell them. |
+| `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt Easy Rider shows, or to turn on auto takeover, then retry with `foreground: true`. |
+| `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop and say what you were part-way through. |
+| `snapshot the window again before acting` (`RIDER_REOBSERVE_REQUIRED`) | They handed back. Look at the window as it is now. |
+| `snapshot again, the element token is stale` (`RIDER_STALE_ELEMENT`) | The token came from a superseded snapshot. Take a fresh one. |
+| `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | Retry with `foreground: true`, which asks them to allow it once. |
+| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | The action went out and could not be proven. `ui_verify` or a snapshot first; never repeat the action on the strength of this. |
+| `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Usually a hotkey the app does not expose. Snapshot and click the element instead. |
+| `that path is outside the folders the user granted (...)` (`RIDER_FS_OUTSIDE_ROOTS`) | The message names the granted folders. Ask them to add the one you need on the connection page; another spelling will not get in. |
+| `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They chose read-only. Ask them to change the grant. Never write it through the shell instead. |
+| `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | List the folder it should be in and read the name from what comes back. |
+| `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes`. |
+| `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has turned node commands off for this instance. Only they can change it: say so and continue without the command. |
+| `<computer> is paired but disconnected since <time>` | Tell them which computer went and when, then stop: it comes back only when they open Easy Rider there. Polling does nothing. |
+| `exec host=node requires a paired node (none available)` | Nobody has connected a computer: `easy-rider-setup`. |
+| `exec host=node has N attached computers to choose from` | Ask which computer they mean, then pass `node`. |
+| `process log` says the output is no longer retained | The 30 minute window passed. That is an expired id, not an invented one: do not re-run a command that already did its work on someone's machine. |
+
+## The app itself
+
+**Paired but not connected.** `oc_nodes devices` lists it with a last-seen time. It only needs waking: ask them to open Easy Rider on that computer and, if the app says signed out, use **Sign in with browser** on the connection's page. When the standing line appears, carry on.
+
+**Removed on the instance.** A device deleted on the instance's **Devices** page has to sign in again from scratch on the connection's page. That is the expected result of a revocation, not a fault.
+
+**Nothing appears in the chat after they say they connected.** The pairing did not complete. Start again at Add connection in the app.
+
+**Windows warns about the app.** The build is unsigned, so SmartScreen shows "Windows protected your PC" on first run; **More info**, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
+
+**Duplicate or stale pairings.** A reinstall or a fresh sign-in can leave a second row for the same machine in `oc_nodes devices`. Offer to `forget` entries not seen for a long time. Never forget a connected computer unless the person asks for that computer by name; for a connected one the app asks its owner to confirm.
+
+**Access dropped to Off by itself.** Switching which connection controls the computer, a restart and the tray's Pause all access each put it at Off on purpose. Ask them to choose the access again on the connection's page, or to turn Pause off.

@@ -29,6 +29,6 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Engram sleep, queue, health check, cooldown or Memory Space consolidation | `heal-engram` |
 | Fold search, indexing or API | `fold-api` |
 | Flow trigger or provider | `flow-router` |
-| Companion node connection or pairing | `node-connect` |
+| A paired computer (Easy Rider) that will not connect, refuses, or lost a permission | `rider-router`, then its `easy-rider-troubleshoot` |
 
 If the disk safeguard is active, load `heal-diskspace` before inspecting anything. Otherwise, load the closest specialist and gather read-only evidence before changing state. Fix and verify one fault at a time. If no route fits, preserve what you found and use `bug-report`.

@@ -1,6 +1,6 @@
 ---
 name: easy-rider-setup
-parent: desktop-router
+parent: rider-router
 description: "Help a person install Easy Rider on their own computer and connect it to this instance: download, install, add the connection, sign in with the browser, approve the device, choose the access (Off, Observe only, Change things, Full access) and its tick boxes, and fix a companion that will not connect. Load when someone wants their computer paired or their access changed."
 tier: deferred
 tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access]
@@ -44,10 +44,4 @@ A person can change any of this at any moment, and it resets to Off when they sw
 
 ## When it does not work
 
-**The app says it is not connected.** Have them open the connection in the companion window and use **Sign in with browser** again. A device that was removed on the instance's **Devices** page has to sign in again from scratch; that is the expected behaviour after a revocation, not a fault.
-
-**Commands come back refused.** `RIDER_MODE_REFUSED` means the access is too low for what was asked: shell commands need **Run commands** ticked under Change things, or Full access. `RIDER_TOOL_NOT_GRANTED` means the mode is right and one box is not ticked, and it names the box. Ask them for the one thing the message names, then carry on. If instead the refusal names `tools.exec.nodeHost="deny"`, the operator has turned node commands off for this instance and only they can change it.
-
-**Windows warns about the app.** Dev builds are not signed yet, so SmartScreen shows "Windows protected your PC". They can choose **More info**, then **Run anyway**. Only say this about a build the operator handed them; never talk somebody through that warning for a file from anywhere else.
-
-**Nothing at all appears in this chat.** A connected computer puts a standing line in the agent's prompt. If there is no line after they say they have connected, the pairing did not complete: start again at Add connection.
+A companion that will not connect, a refusal, a device removed on the instance or a missing OS permission: `easy-rider-troubleshoot` has each one and its fix.

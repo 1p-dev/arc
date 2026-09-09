@@ -1,6 +1,6 @@
 ---
 name: easy-rider-use
-parent: desktop-router
+parent: rider-router
 description: "Operating manual for working on any computer paired through Easy Rider, the person's own or another they name: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode]
@@ -12,29 +12,9 @@ disable-model-invocation: true
 
 # Working on a computer through Easy Rider
 
-With more than one computer paired, the standing lines name each, and the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
+The manual behind `rider-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 
-Easy Rider is the companion app on someone's own Windows PC or Mac. When one is reachable from this chat, your prompt carries a standing line for it:
-
-```
-[Easy Rider on Frank's PC: Full access, PowerShell 7]
-```
-
-The name is the computer, the middle is the access its owner chose, and the last part is the shell it will use. There are four choices, and the two in the middle list what the owner has ticked:
-
-```
-[Easy Rider on host.example.com: Off]
-[Easy Rider on host.example.com: Observe only: screen, files (Documents r, Projects r)]
-[Easy Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]
-[Easy Rider on host.example.com: Change things: screen, act, shell, PowerShell 7]
-[Easy Rider on host.example.com: Full access, PowerShell 7]
-```
-
-Read the line before you plan. `screen` is looking: screenshots, the window list, and `ui_snapshot` and `ui_verify`, which read a window and change nothing. `act` is clicking, typing, keys and dragging. `shell` is commands through `exec`. `files` is the `fs_` actions on the folders in the brackets, and under **Observe only** every one of them is read-only whatever it says. **Off** admits nothing. **Full access** has everything on and nothing to tick, so its line carries no list.
-
-A tool that is not listed is not ticked, and using it comes back as `RIDER_TOOL_NOT_GRANTED` naming the box its owner has to tick. That is a different answer from a mode that is too low, which asks them to raise the mode instead.
-
-No line at all means no computer is attached: load `easy-rider-setup` and help them connect one.
+The standing line, for reference: `screen` is looking (screenshots, the window list, `ui_snapshot` and `ui_verify`); `act` is clicking, typing, keys and dragging; `shell` is commands through `exec`; `files` is the `fs_` actions on the folders in the brackets, read-only under Observe only whatever it says. Full access has everything on and its line carries no list.
 
 ## The call
 
@@ -168,34 +148,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 ## When it refuses
 
-| What you see | What it means |
-|---|---|
-| `Easy Rider on <computer> is in <mode>; shell commands need Run commands ticked or Full access` (`RIDER_MODE_REFUSED`) | Either the access is below Change things, or it is Change things with Run commands unticked. Ask them to tick **Run commands**, or to choose Full access. Retrying changes nothing. |
-| `the user's Easy Rider is in <mode>; this needs Observe only or higher; ask the user to raise it, do not retry` (`RIDER_MODE_REFUSED`) | The access is Off. Ask them to choose Observe only or higher. Retrying changes nothing. |
-| `this computer does not offer screen capture; it may be an older Easy Rider or a headless node` | The computer never advertised the verb, so no mode change helps. Say so; do not ask them to change the access. |
-| `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved between the listing and the capture. List displays or windows again and pick from what comes back. |
-| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | The OS has not granted screen capture. On macOS the owner grants Screen Recording in System Settings > Privacy & Security and restarts Easy Rider. Wait until they say they have. |
-| `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | The capture itself failed. One more attempt is reasonable, then tell them. |
-| `the user's Easy Rider is in <mode>; this needs Change things or higher` (`RIDER_MODE_REFUSED`) | The access is below Change things. Ask them to choose it, then continue. Retrying changes nothing. |
-| `this computer does not offer clicking, typing and scrolling` | An Easy Rider from before it could act on a screen. No mode change helps; say so. |
-| `this computer does not offer dragging and drawing` | That Easy Rider clicks and types but does not drag. No mode change helps, and there is no other route to a stroke: say what cannot be done rather than approximating it with clicks. |
-| `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt, or to turn on auto takeover, then retry with `foreground: true`. |
-| `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop acting and wait; say what you were part-way through. |
-| `snapshot the window again before acting` (`RIDER_REOBSERVE_REQUIRED`) | They handed back. Look at the window as it is now rather than replaying what you saw before. |
-| `snapshot again, the element token is stale` (`RIDER_STALE_ELEMENT`) | The token came from a superseded snapshot. Take a fresh one and use its tokens. |
-| `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | That surface drops background input. Retry with `foreground: true`, which asks them to allow it once. |
-| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | The action went out and the computer could not prove what it did. Look before anything else: `ui_verify`, or a snapshot or capture of the window. Never repeat the action on the strength of this. |
-| `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Often a hotkey the app does not expose. Snapshot the window and click the element instead. |
-| `that path is outside the folders the user granted (...)` (`RIDER_FS_OUTSIDE_ROOTS`) | The path is not in any granted folder, and the message names the ones that are. Ask them to add it on the connection page; another path spelling will not get in. |
-| `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They granted that folder for reading. Ask them to change the grant. Never write it through the shell instead. |
-| `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | Wrong name or wrong folder. List the folder it should be in and read the name from what comes back. |
-| `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes` instead of the whole file. |
-| `Easy Rider on this computer does not have <tool> ticked` (`RIDER_TOOL_NOT_GRANTED`) | The mode is already right and that box under it is not ticked. Ask them to tick it. Raising the mode is not the control that fixes this. |
-| `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has forbidden node commands here. You cannot change that setting: say so and continue without the command. |
-| `<computer> is paired but disconnected since <time>` | Tell the user which computer went and when, then stop: it comes back only when they open Easy Rider, so retrying or polling does nothing. |
-| `exec host=node requires a paired node (none available)` | Nobody has connected a computer. Load `easy-rider-setup` and help them. |
-| `exec host=node has N attached computers to choose from` | Ask the person which computer they mean, then pass `node`. |
-| `... does not offer Vault substitution` | That companion is too old for inline references. Run it without the secret, or ask them to update Easy Rider. |
+Every refusal names its cause and `easy-rider-troubleshoot` has each one with its fix. The two to tell apart on sight: `RIDER_MODE_REFUSED` names a mode the person has to choose, `RIDER_TOOL_NOT_GRANTED` names a box they have to tick.
 
 ## What Full access is
 
