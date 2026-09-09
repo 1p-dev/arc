@@ -203,30 +203,22 @@ function isNonLearnableTransientTransport(value: unknown): boolean {
   return NON_LEARNABLE_TRANSIENT_TRANSPORT_REGEX.test(text);
 }
 
-const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
-  // Resource probes: file/path doesn't exist, search returned nothing.
-  // workspace_read_file / workspace_search / context_search / agents_list
-  // / job_status (job-id probes) / flowdown_check_capabilities all return
-  // this for "checked, not there" which is a legitimate exploratory outcome.
-  "not_found",
-  // Task lifecycle idempotency: trying to claim an already-claimed task,
-  // complete an already-done task. The agent learns "OK someone else has
-  // it / it's already finished" and moves on -- nothing to save.
-  "invalid_status",
-  // Dependency check during planning: task A depends on B; B isn't done;
-  // claim is correctly blocked. Expected during multi-phase orchestration.
-  "blocked",
-  // A Flowdown plan is intentionally immutable after it binds the first build.
-  // The rejection already directs evidence to the typed result or requires a
-  // fresh compile stage, so it is a guard outcome rather than a new lesson.
-  "flowdown_compile_plan_locked",
-  // Media validation: the caller should use the authorised Workspace link or
-  // the trusted scratch root named in the remedy. Re-saving that fixed product
-  // contract as a skill lesson creates contradictory notes.
-  "local_media_path_not_allowed",
-  "workspace_media_reference_invalid",
-  "workspace_media_access_denied",
-]);
+/**
+ * The codes below used to live here, in a SECOND list of the same fact.
+ *
+ * `not_found`, `invalid_status`, `blocked`, `flowdown_compile_plan_locked` and
+ * the media-validation trio were the nudge's private vocabulary of "the
+ * platform answered correctly, do not distil this"; `tools/tool-refusal.ts`
+ * held the other one. Two owners for a single distinction is the habitat this
+ * defect kept coming back in -- a producer taught to one list stayed unknown to
+ * the other, and each fix only ever widened the list it happened to be reading.
+ * They are one list now, in the module that owns the verdict, and this reader
+ * asks it rather than keeping a copy.
+ *
+ * `NON_LEARNABLE_VALIDATION_REGEX` below is NOT a copy of that vocabulary: it
+ * reads the SENTENCE, for a producer that puts the name in its message rather
+ * than in a code slot.
+ */
 
 /**
  * A REFUSAL is not a failure to learn from, and the nudge must never fire on
@@ -460,7 +452,6 @@ export function detectToolFailure(input: {
         errorKind === "missing" ||
         errorKind === "transient" ||
         isPlatformRefusal({ code, envelope }) ||
-        EXPLORATORY_ERROR_CODES.has(code) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary);
       return {
         summary,
@@ -485,7 +476,6 @@ export function detectToolFailure(input: {
         summary,
         exploratory:
           isPlatformRefusal({ code, envelope: r }) ||
-          EXPLORATORY_ERROR_CODES.has(code) ||
           NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
           isNonLearnableTransientTransport(summary),
       };

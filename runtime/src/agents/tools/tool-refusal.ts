@@ -121,6 +121,21 @@ export function isThrownPlatformRefusal(err: unknown): boolean {
  * durable memory note about it is noise at best and a contradiction of the
  * product contract at worst.
  *
+ * THIS LIST IS THE FALLBACK, NOT THE MECHANISM. A refusal this runtime builds
+ * is marked at birth -- thrown as `PlatformRefusalError`, or returned through
+ * `registry/tool-result.ts`'s `toolRefusalResult` -- and every downstream
+ * reader honours the mark without consulting a vocabulary at all. Making the
+ * list the mechanism is what kept this defect alive: five commits taught it one
+ * more producer each (`d1bd0f67a`, `39367d8d3` / `db1f144b6`, `c1f3f4de6`,
+ * `24ca5c197`) and the mai probe of 0.3.213 found the sixth still waiting
+ * (abnormality 1: `protected_path`, from the Workspace structural guard).
+ *
+ * What the list is still FOR: an envelope this runtime did not build -- a
+ * plugin tool's result, the Vault's `reason` beside a generic `error` -- and
+ * the producers that pre-date the mark. The guard beside this module derives
+ * both halves from the source, so the list cannot fall behind the producers
+ * silently; see `tool-refusal.platform-codes.test.ts`.
+ *
  * `not_found` is here as the resource probe it is; the `unavailable_for_agent`
  * / `excluded_by_design` / `unknown_*` names are `tools_load`'s verdicts for
  * "your policy does not include this tool" and "that is not a tool", both of
@@ -142,24 +157,104 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "excluded_by_design",
   "unknown_tool",
   "unknown_toolset",
+  // ── The Workspace authority guards. `structuralPathRefusal` and its siblings
+  // in `workspaces/tools/` are the producer the 0.3.213 probe caught rendering
+  // the full banner: the platform refusing a write to a protected structural
+  // tree, with `save_memory` named in its own remedy sentence. They now mark
+  // their results as well; the codes are here so a copy of the same envelope
+  // arriving unmarked -- the plugin's module graph reaches these tools through
+  // `easy/plugin-sdk/easy-workspaces` -- reads the same way.
+  "protected_path",
+  "flowdown_compile_plan_locked",
+  "workspace_delete_confirm_required",
+  "cloud_sync_folder_shadowed",
+  "workspace_mount_capacity_blocked",
+  "workspace_mount_capacity_confirmation_required",
+  // The rest of what those same tools answer no to, read message by message:
+  // an argument the tool cannot act on, or a resource it looked for and did not
+  // find. Each names the remedy in its own sentence ("Use workspace_write_file
+  // to create a new file", "pass replace_all:true", "Use workspace_cloud_status
+  // to list mounts"), which is the definition at the top of this file.
+  "missing_path",
+  "missing_content",
+  "missing_old_string",
+  "missing_new_string",
+  "missing_workspace_id",
+  "invalid_path",
+  "invalid_params",
+  "empty_old_string",
+  "noop",
+  "not_unique",
+  "file_not_found",
+  "file_too_large_to_edit",
+  "not_a_file",
+  "connect_session_not_found",
+  "mount_not_found",
+  "provider_not_configured",
+  "unsupported_provider",
+  // `oc_vault_manage`: the item is referenced, so it is not deletable. A
+  // deliberate no with the reference list in the same result.
+  "item_in_use",
+  // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
+  // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
+  // owners for one distinction is the habitat this defect kept coming back in:
+  // a producer taught to one list stayed unknown to the other. One owner now,
+  // and the nudge reads it.
+  "invalid_status",
+  "blocked",
+  "local_media_path_not_allowed",
+  "workspace_media_reference_invalid",
+  "workspace_media_access_denied",
+  "invalid_workspace_path",
 ]);
 
 /**
  * The other half of the vocabulary: coded answers that ARE faults.
  *
  * A code that is in neither set is unclassified, and unclassified is how this
- * defect kept coming back -- three times, each time by teaching the detector one
- * more output shape after a live probe found it. The guard test beside this
- * module reads the codes the refusal producers can actually emit
- * (`policy/tools-load.ts` and `oc-vault-tool.results.ts`) and fails when one of
- * them belongs to neither set, so a newly added code has to be called a refusal
- * or a fault before it ships rather than silently becoming a fault by default.
+ * defect kept coming back -- five times, each time by teaching the detector one
+ * more output shape or one more producer after a live probe found it. The guard
+ * test beside this module walks `runtime/src` itself, enumerates the coded
+ * refusal producers it finds, and fails when a code one of them emits belongs to
+ * neither set, so a newly added code in the guarded producers has to be called a
+ * refusal or a fault before it ships rather than silently becoming a fault by
+ * default. The producers it enumerates are named there, and it fails when the
+ * enumeration finds fewer than it did.
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
   "no_agent",
   "load_failed",
   "vault_unavailable",
+  // `oc_vault_manage`: the check itself failed, which is a fault, unlike
+  // `item_in_use` beside it -- a deliberate no with the remedy in the sentence.
+  "reference_check_failed",
+  // The Workspace file and cloud tools. Every one of these is a subsystem that
+  // failed on the tool's behalf (a read, a write, a sync, a mount), which is
+  // exactly the shape the save_memory nudge exists for.
+  "read_failed",
+  "workspace_read_file_failed",
+  "workspace_write_file_failed",
+  "workspace_edit_file_failed",
+  "workspace_delete_file_failed",
+  "workspace_move_file_failed",
+  "workspace_list_files_failed",
+  "workspace_search_failed",
+  "workspace_show_failed",
+  "workspace_preview_failed",
+  "workspace_get_failed",
+  "workspace_list_failed",
+  "workspace_update_failed",
+  "workspace_delete_failed",
+  "workspace_cloud_attach_failed",
+  "workspace_cloud_browse_failed",
+  "workspace_cloud_connect_failed",
+  "workspace_cloud_connect_status_failed",
+  "workspace_cloud_detach_failed",
+  "workspace_cloud_history_failed",
+  "workspace_cloud_mkdir_failed",
+  "workspace_cloud_status_failed",
+  "workspace_cloud_sync_failed",
 ]);
 
 /** Normalised the same way as `isPlatformRefusalCode`; see the note there. */

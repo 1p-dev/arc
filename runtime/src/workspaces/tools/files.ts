@@ -10,6 +10,11 @@ import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
   toolErrorResult as err,
+  // The authority guards below answer no on purpose, so their results carry the
+  // structural refusal mark rather than relying on a central vocabulary having
+  // been told about them. `protected_path` behind the full save_memory banner is
+  // the 0.3.213 probe's abnormality 1, and the sixth producer of this defect.
+  toolRefusalResult as refuse,
 } from "../../agents/tools/registry/tool-result.js";
 import {
   WorkspaceEditFileInput,
@@ -301,7 +306,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         try {
           const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
-            return err(
+            return refuse(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
             );
@@ -348,11 +353,11 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           toolName: "workspace_write_file",
         });
         if (structural) {
-          return err(structural.code, structural.message);
+          return refuse(structural.code, structural.message);
         }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) {
-          return err("flowdown_compile_plan_locked", planLockMessage);
+          return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
 
         // A job-scoped write whose path names a mounted folder would land beside
@@ -372,7 +377,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
             // Never block a write because the mount lookup itself failed.
           }
           if (conflict) {
-            return err("cloud_sync_folder_shadowed", conflict);
+            return refuse("cloud_sync_folder_shadowed", conflict);
           }
         }
 
@@ -515,7 +520,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         try {
           const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
           if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
-            return err(
+            return refuse(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
             );
@@ -542,11 +547,11 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           toolName: "workspace_edit_file",
         });
         if (structural) {
-          return err(structural.code, structural.message);
+          return refuse(structural.code, structural.message);
         }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) {
-          return err("flowdown_compile_plan_locked", planLockMessage);
+          return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
       } catch (error) {
         return err("workspace_edit_file_failed", workspaceFailureMessage(error, relPath));
@@ -679,14 +684,14 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
             toolName: "workspace_move_file",
           });
         if (structural) {
-          return err(structural.code, structural.message);
+          return refuse(structural.code, structural.message);
         }
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [
           { ref: source.ref, relPath },
           { ref: destination.ref, relPath: destinationPath },
         ]);
         if (planLockMessage) {
-          return err("flowdown_compile_plan_locked", planLockMessage);
+          return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
         const result = await withWorkspaceFileLocks(
           [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
@@ -743,7 +748,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           { ref: resolved.ref, relPath, subtree: recursive === true },
         ]);
         if (planLockMessage) {
-          return err("flowdown_compile_plan_locked", planLockMessage);
+          return refuse("flowdown_compile_plan_locked", planLockMessage);
         }
         if (recursive === true) {
           return await deleteTree({ resolved, relPath, confirm });
@@ -757,7 +762,7 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
           toolName: "workspace_delete_file",
         });
         if (structural) {
-          return err(structural.code, structural.message);
+          return refuse(structural.code, structural.message);
         }
         const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
@@ -826,7 +831,7 @@ async function deleteTree(args: {
 }) {
   const { resolved, relPath, confirm } = args;
   if (typeof confirm !== "string" || confirm.trim() !== relPath.trim()) {
-    return err(
+    return refuse(
       "workspace_delete_confirm_required",
       `Deleting ${relPath} removes everything inside it and cannot be undone. Repeat the exact path to confirm: confirm: "${relPath}".`,
     );
@@ -853,7 +858,7 @@ async function deleteTree(args: {
     toolName: "workspace_delete_file",
   });
   if (structural) {
-    return err(structural.code, structural.message);
+    return refuse(structural.code, structural.message);
   }
   const protection = getWorkspaceProtection(resolved.workspace);
   const contained = protectedPathsWithin(protection, workspaceRelative);
@@ -861,6 +866,12 @@ async function deleteTree(args: {
     console.warn(
       `[workspace-guard] workspace_delete_file refused: tree "${workspaceRelative}" contains ${contained.join(", ")} in workspace ${resolved.workspaceId}`,
     );
+    // NOT converted, and not marked: on the shipped protection lists every
+    // entry is a single top-level name, so `protectedPathsWithin` can only
+    // match an entry the structural guard above has already refused. The branch
+    // is unreachable today; changing its code or its class here would be an
+    // unverifiable edit to dead code. Recorded with the lane rather than
+    // guessed at.
     return err(
       "workspace_delete_file_failed",
       `"${workspaceRelative}" contains protected ${contained.length === 1 ? "entry" : "entries"} (${contained.join(", ")}) and cannot be deleted as a tree. Delete the parts you own instead.`,

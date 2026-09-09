@@ -1,24 +1,40 @@
 /**
- * The guard: every coded refusal the platform can emit is recognised, and no
- * code the refusal producers write is left unclassified.
+ * The guard: every coded refusal the platform can emit is recognised, and the
+ * producers are found by reading the tree rather than by being listed here.
  *
- * This defect came back three times (`d1bd0f67a`, then `39367d8d3` and
- * `db1f144b6`) because each fix was written against the ONE shape the latest
- * live probe had caught, and nothing stopped the next refusal -- a new code, or
- * an old code down a call site nobody had read -- from quietly becoming a turn
- * failure again. A refusal recorded as a failure tells the model it has an
- * unresolved fault after the platform has correctly said no, which invites it to
- * retry or work around its own guardrails.
+ * This defect has now been fixed five times -- `d1bd0f67a`, then `39367d8d3` /
+ * `db1f144b6`, then `c1f3f4de6`, then `24ca5c197` -- and every one of them
+ * fixed the producers it knew about and derived its guard from the producers it
+ * knew about. So the next unknown producer walked through untouched. The mai
+ * probe of 0.3.213 (`.local/next-stage/mai-probe-int10.md`, abnormality 1)
+ * found the sixth: `protected_path`, from `workspaces/tools/shared.ts`, in
+ * neither vocabulary, behind the full save_memory banner -- while this file's
+ * guard read `policy/tools-load.ts` and `oc-vault-tool.results.ts` and nothing
+ * else. A refusal recorded as a failure tells the model it has an unresolved
+ * fault after the platform has correctly said no, which invites it to retry or
+ * work around its own guardrails.
  *
- * Two guards, both derived from the source rather than typed out here:
+ * Four guards. None of them holds a list of producers:
  *
- *   A. every member of `PLATFORM_REFUSAL_CODES` survives the whole real path --
- *      built by a shipped result builder, stamped by the shipped tool boundary,
- *      read as a refusal at BOTH hook call shapes. Add a code to the set and it
- *      is covered from that moment.
- *   B. every code the refusal producers can actually emit is either a refusal or
- *      a fault. Add `err("something_new", ...)` to `tools_load` and this fails
- *      until somebody decides which it is.
+ *   A. every member of `PLATFORM_REFUSAL_CODES` survives the whole real path,
+ *      in every envelope SHAPE a producer in this tree actually writes, built
+ *      by the shipped builder that writes it, and read as a refusal at BOTH
+ *      hook call shapes. Add a code to the set and it is covered at once.
+ *   B. the producer census: `findRefusalProducers` walks `runtime/src` and
+ *      returns every agent-tool module that writes a machine-readable code into
+ *      an error envelope. The census must not shrink, and it must contain the
+ *      producers each previous round was fixed for -- so a scan broken by a
+ *      refactor fails loudly instead of passing on an empty set.
+ *   C. every producer whose codes are not yet decided is NAMED here, and the
+ *      set is exact. A new producer file is either fully classified or it fails
+ *      this guard by name; a producer that gets classified must be struck off.
+ *      That is the debt, visible and shrinking, rather than invisible and
+ *      growing.
+ *   D. a code handed to `toolRefusalResult` -- the return path's structural
+ *      mark, the twin of `PlatformRefusalError` -- is in the vocabulary. A
+ *      refusal added in a NEW file registers itself through the mark (nothing
+ *      downstream needs the vocabulary at all) and this fails until the code is
+ *      written down, so the two can never disagree.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,7 +44,11 @@ import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
 import { isToolResultError } from "../pi-tool-result-error.js";
 import { errorResult } from "./oc-vault-tool.results.js";
 import { toolsLoadErrorResult } from "./policy/tools-load.js";
+import { toolErrorResult, toolRefusalResult } from "./registry/tool-result.js";
 import { isPlatformFaultCode, isPlatformRefusalCode, PLATFORM_REFUSAL_CODES } from "./tool-refusal.js";
+import { codesFrom, findRefusalProducers } from "./tool-refusal.producers.js";
+
+const SRC_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
 type ToolResult = Awaited<ReturnType<ReturnType<typeof toToolDefinitions>[number]["execute"]>>;
@@ -81,14 +101,23 @@ function failureStoreInput(toolName: string, result: ToolResult) {
 }
 
 /**
- * The three envelopes a coded refusal actually reaches a reader in, each built
- * by the shipped builder that writes it:
+ * Every envelope a coded refusal actually reaches a reader in, each built by the
+ * shipped builder that writes it. The list is the census's, not an author's:
+ * every one of these shapes is written by a module `findRefusalProducers`
+ * returns, and each was added only after a live probe found the reader could not
+ * see it.
  *
- *   `{status:"error", error:<code>, message}`   `tools_load`
+ *   `{status:"error", error:<code>, message}`   `tools_load`, `toolErrorResult`
+ *   the same, marked                            `toolRefusalResult`
  *   `{ok:false, error:<code>}`                  the Vault, code in `error`
  *   `{ok:false, error:"access_denied",
  *     reason:<code>}`                           the Vault, code in `reason` --
  *                                               the live `kind_use_only` shape
+ *   `{ok:false, error:<code>, message}` bare    `site_admin`, `task_claim` and
+ *                                               `sandbox_memory_search` return
+ *                                               the payload itself, with no
+ *                                               `content[]` for the boundary to
+ *                                               read; the adapter coerces it.
  *
  * The Vault builder's parameter is a union of the three codes it happens to
  * write today; the cast puts an arbitrary code in the same slot without
@@ -99,8 +128,11 @@ type VaultCode = Parameters<typeof errorResult>[0];
 function envelopesFor(code: string): Array<{ tool: string; result: unknown }> {
   return [
     { tool: "tools_load", result: toolsLoadErrorResult(code, `refused: ${code}.`) },
+    { tool: "workspace_write_file", result: toolErrorResult(code, `refused: ${code}.`) },
+    { tool: "workspace_write_file", result: toolRefusalResult(code, `refused: ${code}.`) },
     { tool: "oc_vault", result: errorResult(code as VaultCode) },
     { tool: "oc_vault", result: errorResult("access_denied", { reason: code }) },
+    { tool: "site_admin", result: { ok: false, error: code, message: `refused: ${code}.` } },
   ];
 }
 
@@ -119,28 +151,81 @@ describe("guard A: every platform refusal code survives the real path", () => {
   }
 });
 
-/**
- * Read a producer's own source and return the codes it passes to its result
- * builder. Deriving them beats listing them: a list here would go stale the
- * first time somebody adds a refusal, which is the failure mode this guard
- * exists to stop.
- */
-function codesPassedTo(builder: string, relativePath: string): string[] {
-  const source = readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
-  const found = new Set<string>();
-  for (const match of source.matchAll(new RegExp(String.raw`\b${builder}\(\s*"([a-z_]+)"`, "g"))) {
-    const code = match[1];
-    if (code) {
-      found.add(code);
-    }
-  }
-  return [...found].toSorted();
-}
+const PRODUCERS = findRefusalProducers(SRC_ROOT);
 
-describe("guard B: no code a refusal producer emits is left unclassified", () => {
-  it("classifies every code tools_load returns", () => {
-    const codes = codesPassedTo("err", "./policy/tools-load.ts");
-    expect(codes.length).toBeGreaterThan(5);
+/**
+ * The producers each earlier round was fixed for, plus the one the 0.3.213
+ * probe found. Not the guard's input -- the census is that -- but its control:
+ * a scan that stopped matching would otherwise report an empty tree and pass.
+ */
+const KNOWN_PRODUCERS = [
+  "agents/tools/policy/tools-load.ts",
+  "workspaces/tools/files.ts",
+  "workspaces/cloud-tools.ts",
+  "agents/memory/save-memory.ts",
+  "agents/tools/site-admin.ts",
+  "agents/tools/todo.ts",
+];
+
+describe("guard B: the producers are found by reading the tree", () => {
+  it("finds every agent-tool module that writes a machine-readable code", () => {
+    expect(PRODUCERS.length).toBeGreaterThanOrEqual(45);
+    expect(codesFrom(PRODUCERS).length).toBeGreaterThanOrEqual(250);
+    for (const known of KNOWN_PRODUCERS) {
+      expect(
+        PRODUCERS.map((producer) => producer.file),
+        `${known} is a producer this defect was already fixed for; the scan no longer sees it`,
+      ).toContain(known);
+    }
+    expect(PRODUCERS.find((producer) => producer.file === "workspaces/tools/files.ts")?.codes).toContain(
+      "protected_path",
+    );
+  });
+
+  /**
+   * A call site that passes a code from somewhere else -- `err(structural.code,
+   * ...)` -- is a producer whose codes live in another module. `protected_path`
+   * is exactly that, and reading only literal arguments is one of the ways it
+   * stayed invisible. Every such site is resolved here by name, so a new one
+   * fails rather than being skipped.
+   */
+  const RESOLVED_INDIRECT: Record<string, string> = {
+    // `structuralPathRefusal`, the Workspace structural guard.
+    "structural.code": "workspaces/tools/shared.ts",
+    // `WorkspaceMountCapacityError`, the mount-capacity guard.
+    "error.code": "workspaces/manager.ts",
+    // Local descriptors: the code is a literal in the same module, already in
+    // that module's census row.
+    "targets.error.code": "agents/tools/tools-manage.ts",
+    "transition.error": "agents/tools/jobs/job-operator-input.ts",
+    "transition.detail.error": "agents/tools/jobs/job-operator-input.ts",
+    "claim.error": "agents/tools/jobs/task-claim.ts",
+    "writeResult.error": "agents/tools/acpx-setup.ts",
+    "permitted.code": "knowledge/memory-system-access.ts",
+    "invocation.code": "gateway/easy-registrations/runtime/flowRunsTool.ts",
+  };
+
+  it("resolves every code a producer passes indirectly", () => {
+    const seen = new Set<string>();
+    for (const producer of PRODUCERS) {
+      for (const expression of producer.indirect) {
+        seen.add(expression);
+        expect(
+          RESOLVED_INDIRECT[expression],
+          `${producer.file} passes ${expression} to a coded-error builder and nothing says where those codes come from`,
+        ).toBeTruthy();
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("classifies the structural guard's own code, read from its module", () => {
+    // Read from `shared.ts`, not typed out: the guard returns `{code, message}`
+    // and never reaches a builder with a literal, so the census cannot see it.
+    const source = readFileSync(fileURLToPath(new URL("../../workspaces/tools/shared.ts", import.meta.url)), "utf8");
+    const codes = [...source.matchAll(/\bcode:\s*"([a-z][a-z0-9_]*)"/g)].map((match) => match[1] ?? "");
+
+    expect(codes).toContain("protected_path");
     for (const code of codes) {
       expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${code} is neither refusal nor fault`).toBe(
         true,
@@ -148,14 +233,13 @@ describe("guard B: no code a refusal producer emits is left unclassified", () =>
     }
   });
 
-  it("classifies every code the Vault's result builder accepts", () => {
-    // The builder's own parameter union, not its call sites: it is the complete
-    // list by construction, and it survives a code written through a ternary.
-    const source = readFileSync(fileURLToPath(new URL("./oc-vault-tool.results.ts", import.meta.url)), "utf8");
-    const signature = source.match(/export function errorResult\(\s*error:([^,]+),/)?.[1] ?? "";
-    const codes = [...signature.matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? "");
+  it("classifies the mount-capacity guard's codes, read from its module", () => {
+    const source = readFileSync(fileURLToPath(new URL("../../workspaces/manager.ts", import.meta.url)), "utf8");
+    const codes = [...source.matchAll(/new WorkspaceMountCapacityError\(\s*"([a-z][a-z0-9_]*)"/g)].map(
+      (match) => match[1] ?? "",
+    );
 
-    expect(codes).toContain("access_denied");
+    expect(codes.length).toBeGreaterThan(0);
     for (const code of codes) {
       expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${code} is neither refusal nor fault`).toBe(
         true,
@@ -171,5 +255,136 @@ describe("guard B: no code a refusal producer emits is left unclassified", () =>
 
     expect(reasons).toContain("kind_use_only");
     expect(isPlatformRefusalCode("kind_use_only")).toBe(true);
+  });
+
+  it("classifies every code the Vault's two result builders accept", () => {
+    // The builders' own parameter unions, not their call sites: complete by
+    // construction, and they survive a code written through a ternary.
+    for (const module of ["./oc-vault-tool.results.ts", "./oc-vault-manage-tool.results.ts"]) {
+      const source = readFileSync(fileURLToPath(new URL(module, import.meta.url)), "utf8");
+      // Inline union in the signature, or a named union declared beside it:
+      // both are complete by construction, and one module uses each.
+      const signature = [
+        source.match(/export function errorResult\(\s*error:([^,]+),/s)?.[1] ?? "",
+        source.match(/export type ManagementError =([^;]+);/s)?.[1] ?? "",
+      ].join(" ");
+      const codes = [...signature.matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? "");
+
+      expect(codes, module).toContain("access_denied");
+      for (const code of codes) {
+        expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${module}: ${code}`).toBe(true);
+      }
+    }
+  });
+});
+
+/**
+ * The producers whose codes are NOT yet decided, named, and exact.
+ *
+ * This is the debt, and the guard's whole value is that it cannot grow in
+ * silence: a new agent-tool module that writes a code is either classified in
+ * `tool-refusal.ts` or it fails below, by path. It is not the producer list --
+ * the census is that, and it covers the whole tree. It is the list of producers
+ * the census has found and nobody has ruled on, and it must only ever shrink.
+ *
+ * The rest -- `tools_load`, the Vault, and every Workspace file, pane, crud and
+ * cloud tool, which is where the 0.3.213 probe's finding lives -- are decided,
+ * so they are absent from here and guarded by the assertion below.
+ */
+const UNDECIDED_PRODUCERS = new Set([
+  "agents/memory/save-memory.ts",
+  "agents/pi-tools.search.ts",
+  "agents/skills/tools/refresh.ts",
+  "agents/skills/tools/search.ts",
+  "agents/tools/acp-test.ts",
+  "agents/tools/acpx-setup.ts",
+  "agents/tools/chat-info.ts",
+  "agents/tools/env-info.ts",
+  "agents/tools/files-search.ts",
+  "agents/tools/flowdown/flow-compilation-notes.ts",
+  "agents/tools/forge-pack-open.ts",
+  "agents/tools/jobs/job-create.ts",
+  "agents/tools/jobs/job-operator-input.ts",
+  "agents/tools/jobs/task-claim.ts",
+  "agents/tools/jobs/task-spawn-worker.ts",
+  "agents/tools/logs-query.ts",
+  "agents/tools/model-cache-flush.ts",
+  "agents/tools/models.ts",
+  "agents/tools/onboarding-complete.ts",
+  "agents/tools/panel-command.ts",
+  "agents/tools/preview-url.ts",
+  "agents/tools/providers.ts",
+  "agents/tools/routing.ts",
+  "agents/tools/search-index-tools.ts",
+  "agents/tools/sessions/context-usage.ts",
+  "agents/tools/sessions/session-index-repair.ts",
+  "agents/tools/sessions/session-recovery.ts",
+  "agents/tools/site-admin.ts",
+  "agents/tools/todo.ts",
+  "agents/tools/tools-list.ts",
+  "agents/tools/tools-manage.ts",
+  "agents/tools/tools-search.ts",
+  "agents/tools/whoami-tool.ts",
+  "context-connections/tool.ts",
+  "gateway/easy-registrations/runtime/contactsAgentTools.ts",
+  "gateway/easy-registrations/runtime/flowBuildTool.ts",
+  "gateway/easy-registrations/runtime/flowInstantiateTool.ts",
+  "gateway/easy-registrations/runtime/flowPatchTool.ts",
+  "gateway/easy-registrations/runtime/flowResponseTool.ts",
+  "gateway/easy-registrations/runtime/flowRunsTool.ts",
+  "knowledge/fold-sources/tool.ts",
+  "knowledge/memory-system-create.ts",
+  "knowledge/memory-system-manage.ts",
+  "knowledge/memory-system-rebuild-fold.ts",
+  "knowledge/sandbox-memory-search.ts",
+]);
+
+describe("guard C: no decided producer leaves a code unclassified", () => {
+  it("classifies every code the decided producers emit", () => {
+    const offenders: string[] = [];
+    for (const producer of PRODUCERS) {
+      if (UNDECIDED_PRODUCERS.has(producer.file)) {
+        continue;
+      }
+      for (const code of producer.codes) {
+        if (!isPlatformRefusalCode(code) && !isPlatformFaultCode(code)) {
+          offenders.push(`${producer.file}: ${code}`);
+        }
+      }
+    }
+    expect(offenders, "a decided producer emits a code that is neither refusal nor fault").toEqual([]);
+  });
+
+  it("keeps the undecided list exact, so it can only shrink", () => {
+    const found = new Set(PRODUCERS.map((producer) => producer.file));
+    const gone = [...UNDECIDED_PRODUCERS].filter((file) => !found.has(file));
+    expect(gone, "listed as undecided but the scan no longer finds it -- strike it off or fix the scan").toEqual([]);
+
+    const decided = [...UNDECIDED_PRODUCERS].filter((file) =>
+      (PRODUCERS.find((producer) => producer.file === file)?.codes ?? []).every(
+        (code) => isPlatformRefusalCode(code) || isPlatformFaultCode(code),
+      ),
+    );
+    expect(decided, "every code here is now classified -- strike the file off the undecided list").toEqual([]);
+  });
+});
+
+describe("guard D: the return path's mark keeps the vocabulary honest", () => {
+  it("has the vocabulary know every code handed to toolRefusalResult", () => {
+    const missing: string[] = [];
+    for (const producer of PRODUCERS) {
+      if (!producer.builders.includes("refuse") && !producer.builders.includes("toolRefusalResult")) {
+        continue;
+      }
+      for (const code of producer.codes) {
+        // Only the codes this module marks; a module also builds faults.
+        const source = readFileSync(new URL(`../../${producer.file}`, import.meta.url), "utf8");
+        const marked = new RegExp(String.raw`\b(?:refuse|toolRefusalResult)\(\s*"${code}"`).test(source);
+        if (marked && !isPlatformRefusalCode(code)) {
+          missing.push(`${producer.file}: ${code}`);
+        }
+      }
+    }
+    expect(missing, "marked as a refusal at the producer and absent from PLATFORM_REFUSAL_CODES").toEqual([]);
   });
 });

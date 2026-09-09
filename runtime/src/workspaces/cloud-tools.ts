@@ -12,7 +12,15 @@
 
 import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
-import { jsonToolResult as ok, toolErrorResult as err } from "../agents/tools/registry/tool-result.js";
+import {
+  jsonToolResult as ok,
+  toolErrorResult as err,
+  // The mount-capacity guard is the platform refusing a storage commitment and
+  // naming what to do next; it is marked as a refusal rather than trusted to a
+  // vocabulary that has to be told about it. Same family as the Workspace
+  // structural guard the 0.3.213 probe caught (abnormality 1).
+  toolRefusalResult as refuse,
+} from "../agents/tools/registry/tool-result.js";
 import {
   WorkspaceCloudAttachInput,
   WorkspaceCloudBrowseInput,
@@ -625,7 +633,7 @@ export function createWorkspaceCloudAttachTool(context: WorkspaceCallerContext =
             error.code === "workspace_mount_capacity_confirmation_required"
               ? " Ask the user to confirm this storage use, then call this tool again with confirmLargeSync=true."
               : " This limit cannot be overridden.";
-          return err(error.code, `${error.message}${nextStep}`);
+          return refuse(error.code, `${error.message}${nextStep}`);
         }
         return err("workspace_cloud_attach_failed", (error as Error).message);
       }
