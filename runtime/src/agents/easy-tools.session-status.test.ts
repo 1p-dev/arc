@@ -138,8 +138,8 @@ function fakeSessionsPatch(method: string, params: Record<string, unknown>) {
     return {};
   }
   const store = loadSessionStoreMock("/tmp/main/sessions.json") as Record<string, Record<string, unknown>>;
-  const key = String(params.key ?? "");
-  const entry: Record<string, unknown> = { ...(store[key] ?? {}) };
+  const key = typeof params.key === "string" ? params.key : "";
+  const entry: Record<string, unknown> = { ...store[key] };
   if (params.model === null) {
     delete entry.modelOverride;
     delete entry.providerOverride;
@@ -620,7 +620,7 @@ describe("session_status tool", () => {
             modelRefused: {
               candidate: "anthropic/claude-imaginary-9",
               message:
-                'Model "anthropic/claude-imaginary-9" is not in this instance\'s model catalogue, so the agent\'s pin was refused rather than substituted. Use models(action=list) to pick one that is.',
+                "Model \"anthropic/claude-imaginary-9\" is not in this instance's model catalogue, so the agent's pin was refused rather than substituted. Use models(action=list) to pick one that is.",
             },
           }
         : {},

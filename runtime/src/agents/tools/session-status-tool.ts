@@ -25,7 +25,6 @@ import { resolveModelAuthLabel } from "../model-auth-label.js";
 import { resolveDefaultModelForAgent } from "../model-selection.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
-import { PlatformRefusalError } from "./tool-refusal.js";
 import {
   createSessionVisibilityGuard,
   shouldResolveSessionIdInput,
@@ -34,6 +33,7 @@ import {
   resolveInternalSessionKey,
   resolveSandboxedSessionToolContext,
 } from "./sessions-helpers.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 const SessionStatusToolSchema = Type.Object({
   sessionKey: Type.Optional(Type.String()),
