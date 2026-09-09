@@ -1,7 +1,7 @@
 ---
 name: easy-rider-use
 parent: desktop-router
-description: "Operating manual for working on a person's own computer through Easy Rider: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
+description: "Operating manual for working on any computer paired through Easy Rider, the person's own or another they name: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode]
 metadata:
@@ -10,7 +10,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Working on the user's computer
+# Working on a computer through Easy Rider
+
+With more than one computer paired, the standing lines name each, and the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 
 Easy Rider is the companion app on someone's own Windows PC or Mac. When one is reachable from this chat, your prompt carries a standing line for it:
 
