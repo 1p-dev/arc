@@ -20,7 +20,7 @@ You are guiding a person through their own screen, one step at a time. Plain wor
 
 ## The download
 
-**Team test builds only, for now.** The Windows installer is published on the Easy Rider releases page, https://github.com/agency-agent/easy-rider/releases: the newest release, the file named `EasyRider-Setup-<version>-win-x64.exe`. The repository is private, so the person needs access to it; if they do not have it, ask the operator for the link rather than inventing one or pointing them at a search. The build is unsigned: on first run Windows shows "Windows protected your PC", and the way past it is **More info**, then **Run anyway**. Say so before they run it, so the warning does not look like a fault. There is no Mac build yet and no public download page.
+The download page is **https://rider.host.example.com**. Give the person that address and nothing else; it carries the Windows installer, `EasyRider-Setup-<version>-win-x64.exe`, which installs for their own account with no administrator prompt. The build is unsigned, so on first run Windows shows "Windows protected your PC"; the way past it is **More info**, then **Run anyway**. Say so before they run it, so the warning does not look like a fault. The Mac build arrives on the same page; a Mac user is told it is coming, and nothing more.
 
 ## The steps
 
