@@ -18,6 +18,7 @@ import {
   moveWorkspacePath,
   readWorkspaceFileForDownload,
   renameWorkspacePath,
+  toPosixSeparators,
 } from "../../runtime/src/workspaces/files.js";
 
 /**
@@ -355,7 +356,18 @@ describe("workspace protection has two modes", () => {
     const agent = getWorkspaceProtection(workspaceLike({ agentId: "coordinator" }));
     expect(isProtectedPath(agent, "agents.md")).toBe(true);
     expect(isProtectedPath(agent, "/AGENTS.md")).toBe(true);
-    expect(isProtectedPath(agent, "engram\\inbox\\note.md")).toBe(true);
+    // The separator fold is win32-only ON PURPOSE, and this line asserted the
+    // behaviour it replaced. On POSIX a backslash is an ordinary character in a
+    // filename, so folding it here matched `engram\x.txt` against the `engram`
+    // tree while the writer put that file at the workspace root, OUTSIDE it --
+    // rights decided on one path, the write landing on another (0.3.212
+    // shakedown abnormality 1, fixed in 0.3.213). The stale expectation has
+    // been failing the `tests-unit` battery lane ever since. Assert the
+    // platform we are on, and pin both sides where the fold can be asked
+    // directly, so neither half can drift again.
+    expect(isProtectedPath(agent, "engram\\inbox\\note.md")).toBe(process.platform === "win32");
+    expect(toPosixSeparators("engram\\inbox\\note.md", "win32")).toBe("engram/inbox/note.md");
+    expect(toPosixSeparators("engram\\inbox\\note.md", "linux")).toBe("engram\\inbox\\note.md");
     expect(isProtectedPath(agent, "")).toBe(false);
     expect(isProtectedPath({ protectedPaths: [], protectedExact: [], immutablePaths: [] }, "AGENTS.md")).toBe(false);
   });
