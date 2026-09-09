@@ -4,7 +4,8 @@ import { getFollowupQueueDepth, resolveQueueSettings } from "../../auto-reply/re
 import { buildStatusMessage } from "../../auto-reply/status.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { loadSessionStore, resolveStorePath, type SessionEntry, updateSessionStore } from "../../config/sessions.js";
+import { loadSessionStore, resolveStorePath, type SessionEntry } from "../../config/sessions.js";
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadCombinedSessionStoreForGateway } from "../../gateway/session-utils.js";
 import {
   formatUsageWindowSummary,
@@ -17,21 +18,14 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
-import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../../sessions/session-id-resolution.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
 import { resolveModelAuthLabel } from "../model-auth-label.js";
-import { loadModelCatalog } from "../model-catalog.js";
-import {
-  buildAllowedModelSet,
-  buildModelAliasIndex,
-  modelKey,
-  resolveDefaultModelForAgent,
-  resolveModelRefFromString,
-} from "../model-selection.js";
+import { resolveDefaultModelForAgent } from "../model-selection.js";
 import type { AnyAgentTool } from "./common.js";
 import { readStringParam } from "./common.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 import {
   createSessionVisibilityGuard,
   shouldResolveSessionIdInput,
@@ -130,69 +124,6 @@ function resolveStoreScopedRequesterKey(params: { requesterKey: string; agentId:
   return parsed.rest === params.mainKey ? params.mainKey : params.requesterKey;
 }
 
-async function resolveModelOverride(params: {
-  cfg: EasyConfig;
-  raw: string;
-  sessionEntry?: SessionEntry;
-  agentId: string;
-}): Promise<
-  | { kind: "reset" }
-  | {
-      kind: "set";
-      provider: string;
-      model: string;
-      isDefault: boolean;
-    }
-> {
-  const raw = params.raw.trim();
-  if (!raw) {
-    return { kind: "reset" };
-  }
-  if (raw.toLowerCase() === "default") {
-    return { kind: "reset" };
-  }
-
-  const configDefault = resolveDefaultModelForAgent({
-    cfg: params.cfg,
-    agentId: params.agentId,
-  });
-  const currentProvider = params.sessionEntry?.providerOverride?.trim() || configDefault.provider;
-  const currentModel = params.sessionEntry?.modelOverride?.trim() || configDefault.model;
-
-  const aliasIndex = buildModelAliasIndex({
-    cfg: params.cfg,
-    defaultProvider: currentProvider,
-  });
-  const catalog = await loadModelCatalog({ config: params.cfg });
-  const allowed = buildAllowedModelSet({
-    cfg: params.cfg,
-    catalog,
-    defaultProvider: currentProvider,
-    defaultModel: currentModel,
-    agentId: params.agentId,
-  });
-
-  const resolved = resolveModelRefFromString({
-    raw,
-    defaultProvider: currentProvider,
-    aliasIndex,
-  });
-  if (!resolved) {
-    throw new Error(`Unrecognized model "${raw}".`);
-  }
-  const key = modelKey(resolved.ref.provider, resolved.ref.model);
-  if (allowed.allowedKeys.size > 0 && !allowed.allowedKeys.has(key)) {
-    throw new Error(`Model "${key}" is not allowed.`);
-  }
-  const isDefault = resolved.ref.provider === configDefault.provider && resolved.ref.model === configDefault.model;
-  return {
-    kind: "set",
-    provider: resolved.ref.provider,
-    model: resolved.ref.model,
-    isDefault,
-  };
-}
-
 export function createSessionStatusTool(opts?: {
   agentSessionKey?: string;
   config?: EasyConfig;
@@ -202,7 +133,7 @@ export function createSessionStatusTool(opts?: {
     label: "Session Status",
     name: "session_status",
     description:
-      "Show a /status-equivalent session status card (usage + time + cost when available). Use for model-use questions (📊 session_status). Optional: set per-session model override (model=default resets overrides).",
+      "Show a /status-equivalent session status card (usage + time + cost when available). Use for model-use questions (📊 session_status). Optional: set the session's model override (model=default clears it). The pin goes through the same validated path the dashboard picker uses, so a model this instance's catalogue does not carry is refused by name and nothing is substituted; use models(action=switch) to change your own session's model and effort together.",
     parameters: SessionStatusToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -377,42 +308,53 @@ export function createSessionStatusTool(opts?: {
       const modelRaw = readStringParam(params, "model");
       let changedModel = false;
       if (typeof modelRaw === "string") {
-        const selection = await resolveModelOverride({
-          cfg,
-          raw: modelRaw,
-          sessionEntry: resolved.entry,
-          agentId,
-        });
-        const nextEntry: SessionEntry = { ...resolved.entry };
-        const applied = applyModelOverrideToSessionEntry({
-          entry: nextEntry,
-          // Only an agent's own turn reaches this tool, so the actor is known
-          // and must be stamped (#331). Without it this writer produced a pin
-          // indistinguishable from the operator's, and the transcript divider
-          // and the composer chip both said the operator chose -- the same
-          // ambiguity `models(action=switch)` was fixed to remove.
-          initiatedBy: "agent",
-          selection:
-            selection.kind === "reset"
-              ? {
-                  provider: configured.provider,
-                  model: configured.model,
-                  isDefault: true,
-                }
-              : {
-                  provider: selection.provider,
-                  model: selection.model,
-                  isDefault: selection.isDefault,
-                },
-        });
-        if (applied.updated) {
-          store[resolved.key] = nextEntry;
-          await updateSessionStore(storePath, (nextStore) => {
-            nextStore[resolved.key] = nextEntry;
-          });
-          resolved.entry = nextEntry;
-          changedModel = true;
+        // THE ONE PIN WRITER, not a second one.
+        //
+        // This tool used to resolve the reference itself and write
+        // modelOverride/providerOverride straight into the store, around
+        // `gateway/sessions-patch.ts`. That bought it a private vocabulary
+        // ("Unrecognized model", "Model X is not allowed") and, worse, none of
+        // the arms the one writer raises: no catalogue refusal for an agent
+        // naming a model this instance does not carry, no switched-off-provider
+        // or ignored-model pin refusal, no context-fit guard. A pin written
+        // here was a pin nobody had checked (planning/agent-model-choice).
+        //
+        // So it goes through the loopback gateway on the resolved target key,
+        // exactly as `models(action=switch)` does, with `initiatedBy: "agent"`
+        // -- only an agent's own turn reaches this tool, so the actor is known
+        // and the transcript divider and composer chip can say who chose
+        // (#331). `model=default` still clears the override; the gateway reads
+        // a null setting as the reset.
+        const requested = modelRaw.trim();
+        const clearing = !requested || requested.toLowerCase() === "default";
+        const beforeModel = resolved.entry.modelOverride;
+        const beforeProvider = resolved.entry.providerOverride;
+        const patched = await withLoopbackGateway(async (client) =>
+          client.request<{
+            entry?: SessionEntry;
+            modelRefused?: { candidate?: string; message?: string };
+          }>("sessions.patch", {
+            key: resolved.key,
+            initiatedBy: "agent",
+            model: clearing ? null : requested,
+          }),
+        );
+        // A refusal rides the RESULT rather than throwing, so a caller that
+        // only watched for an exception would report a switch that never
+        // happened. Thrown as a platform refusal, not a fault: the sentence
+        // already carries the remedy.
+        if (patched?.modelRefused) {
+          throw new PlatformRefusalError(
+            patched.modelRefused.message ??
+              `The gateway refused the switch to ${patched.modelRefused.candidate ?? requested}.`,
+          );
         }
+        if (patched?.entry) {
+          resolved.entry = patched.entry;
+          store[resolved.key] = patched.entry;
+        }
+        changedModel =
+          resolved.entry.modelOverride !== beforeModel || resolved.entry.providerOverride !== beforeProvider;
       }
 
       const agentDir = resolveAgentDir(cfg, agentId);

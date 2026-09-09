@@ -4,6 +4,16 @@ const loadSessionStoreMock = vi.fn();
 const updateSessionStoreMock = vi.fn();
 const callGatewayMock = vi.fn();
 const loadCombinedSessionStoreForGatewayMock = vi.fn();
+/**
+ * The loopback gateway `session_status` now writes its model pin through.
+ *
+ * It used to write `modelOverride` into the store itself, which is why this
+ * file watched `updateSessionStore` for the pin. It goes through
+ * `sessions.patch` -- the one pin writer -- so the pin is what the fake
+ * gateway is ASKED, and the store write is the gateway's business, not this
+ * tool's. Mocked the way `models-tool.test.ts` mocks the same seam.
+ */
+const loopbackRequestMock = vi.fn();
 
 const createMockConfig = () => ({
   session: { mainKey: "main", scope: "per-sender" },
@@ -42,6 +52,17 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
 vi.mock("../gateway/call.js", async () => ({
   ...(await vi.importActual("../gateway/call.js")),
   callGateway: (opts: unknown) => callGatewayMock(opts),
+}));
+
+vi.mock("../gateway/loopback/client.js", () => ({
+  // Enumerated rather than spread: the real module's graph is heavy and every
+  // export this tool's graph binds is stubbed here.
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({
+      request: async (method: string, params: Record<string, unknown>) => loopbackRequestMock(method, params),
+    }),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
 }));
 
 vi.mock("../gateway/session-utils.js", async (importOriginal) => {
@@ -107,11 +128,49 @@ vi.mock("../infra/provider-usage.js", async () => ({
 import "./test-helpers/fast-core-tools.js";
 import { createEasyTools } from "./easy-tools.js";
 
+/**
+ * What the real `sessions.patch` does to the entry, in the three lines this
+ * suite needs: a provider/model reference becomes the pair of overrides, `null`
+ * clears them, and `initiatedBy` is stamped beside them.
+ */
+function fakeSessionsPatch(method: string, params: Record<string, unknown>) {
+  if (method !== "sessions.patch") {
+    return {};
+  }
+  const store = loadSessionStoreMock("/tmp/main/sessions.json") as Record<string, Record<string, unknown>>;
+  const key = String(params.key ?? "");
+  const entry: Record<string, unknown> = { ...(store[key] ?? {}) };
+  if (params.model === null) {
+    delete entry.modelOverride;
+    delete entry.providerOverride;
+    delete entry.authProfileOverride;
+    delete entry.modelInitiatedBy;
+  } else if (typeof params.model === "string") {
+    const slash = params.model.indexOf("/");
+    if (slash > 0) {
+      entry.providerOverride = params.model.slice(0, slash);
+      entry.modelOverride = params.model.slice(slash + 1);
+    } else {
+      entry.modelOverride = params.model;
+    }
+    if (typeof params.initiatedBy === "string") {
+      entry.modelInitiatedBy = params.initiatedBy;
+    }
+  }
+  return { ok: true, key, entry };
+}
+
+function patchRequests() {
+  return loopbackRequestMock.mock.calls.filter(([method]) => method === "sessions.patch");
+}
+
 function resetSessionStore(store: Record<string, unknown>) {
   loadSessionStoreMock.mockClear();
   updateSessionStoreMock.mockClear();
   callGatewayMock.mockClear();
   loadCombinedSessionStoreForGatewayMock.mockClear();
+  loopbackRequestMock.mockReset();
+  loopbackRequestMock.mockImplementation(fakeSessionsPatch);
   loadSessionStoreMock.mockReturnValue(store);
   loadCombinedSessionStoreForGatewayMock.mockReturnValue({
     storePath: "(multiple)",
@@ -320,17 +379,20 @@ describe("session_status tool", () => {
     const details = result.details as { ok?: boolean; sessionKey?: string };
     expect(details.ok).toBe(true);
     expect(details.sessionKey).toBe("agent:main:subagent:child");
-    expect(updateSessionStoreMock).toHaveBeenCalledWith(
-      "/tmp/main/sessions.json",
-      expect.objectContaining({
-        "agent:main:subagent:child": expect.objectContaining({
-          modelOverride: "claude-sonnet-4-6",
-          // #331: only an agent's turn reaches this tool, so the pin says the
-          // agent chose it -- the same stamp `models(action=switch)` writes.
-          modelInitiatedBy: "agent",
-        }),
-      }),
-    );
+    // The ONE pin writer, on the session the tool resolved, with the actor
+    // stamped: #331, and the same call `models(action=switch)` makes. The tool
+    // no longer writes the store itself, so the store write is not the proof.
+    expect(patchRequests()).toEqual([
+      [
+        "sessions.patch",
+        {
+          key: "agent:main:subagent:child",
+          initiatedBy: "agent",
+          model: "anthropic/claude-sonnet-4-6",
+        },
+      ],
+    ]);
+    expect(updateSessionStoreMock).not.toHaveBeenCalled();
   });
 
   it("resolves sessionId inputs", async () => {
@@ -439,6 +501,8 @@ describe("session_status tool", () => {
 
     expect(loadSessionStoreMock).not.toHaveBeenCalled();
     expect(updateSessionStoreMock).not.toHaveBeenCalled();
+    // The visibility guard runs before the pin, so no patch was even attempted.
+    expect(patchRequests()).toEqual([]);
     expectSpawnedSessionLookupCalls("agent:main:subagent:child");
   });
 
@@ -530,12 +594,43 @@ describe("session_status tool", () => {
 
     const tool = getSessionStatusTool();
 
-    await tool.execute("call3", { model: "default" });
-    expect(updateSessionStoreMock).toHaveBeenCalled();
-    const [, savedStore] = updateSessionStoreMock.mock.calls.at(-1) as [string, Record<string, unknown>];
-    const saved = savedStore.main as Record<string, unknown>;
-    expect(saved.providerOverride).toBeUndefined();
-    expect(saved.modelOverride).toBeUndefined();
-    expect(saved.authProfileOverride).toBeUndefined();
+    const result = await tool.execute("call3", { model: "default" });
+    // `default` is a CLEAR, and the gateway reads a null setting as the reset:
+    // the tool must not invent its own reset semantics beside the one writer.
+    expect(patchRequests()).toEqual([["sessions.patch", { key: "main", initiatedBy: "agent", model: null }]]);
+    const details = result.details as { changedModel?: boolean };
+    expect(details.changedModel).toBe(true);
+  });
+
+  it("relays a refused pin instead of reporting a switch that never happened", async () => {
+    resetSessionStore({
+      main: {
+        sessionId: "s1",
+        updatedAt: 10,
+        providerOverride: "openai",
+        modelOverride: "gpt-5.4",
+      },
+    });
+    // The refusal rides the RESULT, which is exactly the shape a caller that
+    // only watches for a throw would sail past (#488 and the agent-catalogue
+    // arm beside it).
+    loopbackRequestMock.mockImplementation((method: string) =>
+      method === "sessions.patch"
+        ? {
+            modelRefused: {
+              candidate: "anthropic/claude-imaginary-9",
+              message:
+                'Model "anthropic/claude-imaginary-9" is not in this instance\'s model catalogue, so the agent\'s pin was refused rather than substituted. Use models(action=list) to pick one that is.',
+            },
+          }
+        : {},
+    );
+
+    const tool = getSessionStatusTool();
+
+    await expect(tool.execute("call-refused", { model: "anthropic/claude-imaginary-9" })).rejects.toThrow(
+      /claude-imaginary-9/,
+    );
+    expect(updateSessionStoreMock).not.toHaveBeenCalled();
   });
 });
