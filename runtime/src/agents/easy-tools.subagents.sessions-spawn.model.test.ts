@@ -97,6 +97,11 @@ async function expectSpawnUsesConfiguredModel(params: {
   expect(patchCall?.params).toMatchObject({
     model: params.expectedModel,
   });
+  // A CONFIGURED default is the operator's, not an agent's choice, so it must
+  // NOT be stamped: the one pin writer reads this to decide whether to apply
+  // the agent-only catalogue refusal, and an operator keeps the latitude to
+  // configure a model ahead of a stale catalogue.
+  expect(patchCall?.params).not.toHaveProperty("initiatedBy");
 }
 
 /**
@@ -171,6 +176,37 @@ describe("easy-tools: subagents (sessions_spawn model + thinking)", () => {
       key: expect.stringContaining("subagent:"),
       model: "claude-haiku-4-5",
       spawnDepth: 1,
+    });
+  });
+
+  it("sessions_spawn marks a CALLER-NAMED model as the agent's pin", async () => {
+    // The strictness lives in the one pin writer and is gated on this
+    // property: without it a spawned child's invented model is written as
+    // though the operator had configured it, so nothing refuses, nothing rolls
+    // back, and the run falls down the chain onto whatever the router has next
+    // (probe int-11 on host.example.com, 2026-09-09 -- an aborted job worker on a paid
+    // model). The teammate and session-status paths always passed it.
+    const calls: GatewayCall[] = [];
+    mockLongRunningSpawnFlow({ calls, acceptedAtBase: 3200 });
+
+    const tool = await getSessionsSpawnTool({
+      agentSessionKey: "discord:group:req",
+      agentChannel: "discord",
+    });
+
+    await tool.execute("call-initiated-by", {
+      task: "do thing",
+      runTimeoutSeconds: 1,
+      model: "claude-haiku-4-5",
+      cleanup: "keep",
+    });
+
+    const patchCall = calls.find(
+      (call) => call.method === "sessions.patch" && (call.params as { model?: string })?.model,
+    );
+    expect(patchCall?.params).toMatchObject({
+      model: "claude-haiku-4-5",
+      initiatedBy: "agent",
     });
   });
 

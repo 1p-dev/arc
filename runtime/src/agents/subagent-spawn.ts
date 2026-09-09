@@ -653,6 +653,24 @@ export async function spawnSubagentDirect(
   };
   if (resolvedModel) {
     initialChildSessionPatch.model = resolvedModel;
+    // Say WHO chose, because the one pin writer decides how strict to be from
+    // exactly this. `gateway/sessions-patch.ts` refuses a model the catalogue
+    // does not carry only for an agent's pin: an operator keeps the latitude to
+    // pin ahead of a stale catalogue, and narrowing that is not this work. A
+    // model that came from the SPAWN CALL was named by the spawning agent, so
+    // it is an agent's pin and is checked as one; `role-default` came from
+    // `subagents.model` in the operator's own config and is not.
+    //
+    // Without this the strictness was unreachable from here. A job worker
+    // spawned on an invented model was written unchecked, the refusal never
+    // raised, the claim never rolled back, and the run fell down the chain onto
+    // whatever model the router had next -- on host.example.com that was a paid model at
+    // $1.36 for one aborted worker (probe int-11, 2026-09-09). The teammate and
+    // session-status paths passed this from the start; the spawn did not, and
+    // `sessions_spawn` shares this function.
+    if (spawnChoice.source === "spawn") {
+      initialChildSessionPatch.initiatedBy = "agent";
+    }
   }
   if (thinkingOverride !== undefined) {
     initialChildSessionPatch.thinkingLevel = thinkingOverride === "off" ? null : thinkingOverride;
