@@ -79,3 +79,65 @@ describe("site_admin update_agent: sandbox writes", () => {
     expect(result.ok).toBe(true);
   });
 });
+
+describe("site_admin update_agent: the default agent cannot be sandboxed (#717)", () => {
+  function configWithDefault(agents: Record<string, unknown>[]): Record<string, any> {
+    return { agents: { list: agents } };
+  }
+
+  it("refuses sandboxing the default agent, naming the reason and the alternative", () => {
+    const config = configWithDefault([{ id: "main", default: true }, { id: "support" }]);
+    const result = applyAgentOp(config, "main", {
+      "sandbox.mode": "all",
+      "sandbox.backend": "ssh",
+      "sandbox.ssh.target": "agent@example.com",
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.error).toBe("unusable_sandbox");
+    const message = result.ok === false ? result.message : "";
+    expect(message).toContain("'main' is the default agent and cannot be sandboxed");
+    expect(message).toContain("site_admin");
+    expect(message).toContain("Create a separate agent");
+    // Nothing was written.
+    expect(config.agents.list[0].sandbox).toBeUndefined();
+  });
+
+  it("refuses even a perfectly usable sandbox on the default agent", () => {
+    // The refusal is about WHO, not about whether the backend works: a jailed
+    // default agent leaves nobody able to administer the instance however well
+    // its sandbox runs.
+    const config = configWithDefault([{ id: "main", default: true, ssh: { target: "agent@example.com" } }]);
+    const result = applyAgentOp(config, "main", {
+      "sandbox.mode": "all",
+      "sandbox.backend": "docker",
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("still allows sandboxing a NON-default agent", () => {
+    const config = configWithDefault([{ id: "main", default: true }, { id: "support" }]);
+    const result = applyAgentOp(config, "support", {
+      "sandbox.mode": "all",
+      "sandbox.backend": "ssh",
+      "sandbox.ssh.target": "agent@example.com",
+    });
+    expect(result.ok).toBe(true);
+    expect(config.agents.list[1].sandbox.mode).toBe("all");
+  });
+
+  it("allows switching the default agent's sandbox OFF", () => {
+    // The repair path must never be refused.
+    const config = configWithDefault([{ id: "main", default: true, sandbox: { mode: "all" } }]);
+    const result = applyAgentOp(config, "main", { "sandbox.mode": "off" });
+    expect(result.ok).toBe(true);
+    expect(config.agents.list[0].sandbox.mode).toBe("off");
+  });
+
+  it("honours the legacy agents.default field too", () => {
+    const config: Record<string, any> = { agents: { default: "support", list: [{ id: "main" }, { id: "support" }] } };
+    const result = applyAgentOp(config, "support", { "sandbox.mode": "all", "sandbox.backend": "docker" });
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.message).toContain("is the default agent");
+  });
+});

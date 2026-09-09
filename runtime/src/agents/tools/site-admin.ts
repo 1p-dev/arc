@@ -16,6 +16,7 @@ import * as path from "path";
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
 import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
+import type { EasyConfig } from "../../config/config.js";
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
@@ -29,9 +30,11 @@ import {
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
+import { resolveDefaultAgentId } from "../agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { getSandboxBackendFactory } from "../sandbox/backend.js";
 import {
+  describeDefaultAgentSandboxRefusal,
   describeUnusableSandboxBackend,
   isSandboxEnabled,
   resolveSandboxBackendId,
@@ -744,6 +747,8 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
  * so both callers refuse with the same sentences.
  */
 function resolveSandboxWriteForAgent(
+  config: Record<string, any>,
+  agentId: string,
   agent: Record<string, any>,
   safeUpdates: Record<string, any>,
 ): { ok: true; recordBackend?: string } | { ok: false; message: string } {
@@ -757,6 +762,19 @@ function resolveSandboxWriteForAgent(
   const sandbox = projected.sandbox as SandboxBackendSettingsInput | undefined;
   if (!isSandboxEnabled(sandbox)) {
     return { ok: true };
+  }
+  // #717: jailing the default agent leaves the instance with no agent that can
+  // administer it. `resolveDefaultAgentId` is the canonical resolver (the
+  // entry's own `default` flag, else the first entry); `agents.default` is a
+  // legacy field kept in the test the way `agent_delete` keeps it, so a config
+  // that still carries one is not judged by a different rule than it runs by.
+  const isDefaultAgent =
+    resolveDefaultAgentId(config as EasyConfig) === agentId || config?.agents?.default === agentId;
+  if (isDefaultAgent) {
+    return {
+      ok: false,
+      message: describeDefaultAgentSandboxRefusal({ sandbox, agentId, configPath: "sandbox" }) ?? "",
+    };
   }
   const message = describeUnusableSandboxBackend({
     sandbox,
@@ -818,7 +836,7 @@ export function applyAgentOp(
       rejected.push(key);
     }
   }
-  const sandboxWrite = resolveSandboxWriteForAgent(agent, safeUpdates);
+  const sandboxWrite = resolveSandboxWriteForAgent(config, agentId, agent, safeUpdates);
   if (!sandboxWrite.ok) {
     return { ok: false, error: "unusable_sandbox", message: sandboxWrite.message };
   }

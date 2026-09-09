@@ -19,7 +19,11 @@
 
 import { resolveDefaultAgentId } from "../agent-scope.js";
 import type { EasyConfig } from "../../config/config.js";
-import { describeUnusableSandboxBackend, type SandboxBackendSettingsInput } from "./backend-policy.js";
+import {
+  describeDefaultAgentSandboxRefusal,
+  describeUnusableSandboxBackend,
+  type SandboxBackendSettingsInput,
+} from "./backend-policy.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 
 export type SandboxConfigProblem = {
@@ -95,6 +99,7 @@ export function listSandboxConfigProblems(config: EasyConfig | undefined): Sandb
     return [];
   }
   const problems: SandboxConfigProblem[] = [];
+  const defaultAgentId = resolveDefaultAgentId(config);
   for (const agentId of knownAgentIds(config)) {
     let sandbox: SandboxBackendSettingsInput;
     try {
@@ -106,7 +111,14 @@ export function listSandboxConfigProblems(config: EasyConfig | undefined): Sandb
       continue;
     }
     const path = sandboxConfigPathForAgent(config, agentId);
-    const message = describeUnusableSandboxBackend({ sandbox, configPath: path });
+    // The default agent is judged first and alone: "this agent must not be
+    // sandboxed at all" (#717) answers the question that "and its backend
+    // cannot run" only elaborates, and reporting both would bury the one that
+    // matters under the one that does not.
+    const message =
+      agentId === defaultAgentId
+        ? describeDefaultAgentSandboxRefusal({ sandbox, agentId, configPath: path })
+        : describeUnusableSandboxBackend({ sandbox, configPath: path });
     if (message) {
       problems.push({ agentId, path, message });
     }

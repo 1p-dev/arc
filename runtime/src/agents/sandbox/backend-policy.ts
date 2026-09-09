@@ -111,3 +111,41 @@ export function describeUnusableSandboxBackend(params: {
 
   return null;
 }
+
+/**
+ * Why the DEFAULT agent may not be sandboxed (#717), or `null` when the write
+ * is fine.
+ *
+ * The sandbox design presumes the default agent is the un-jailed owner. Every
+ * sandboxed agent has an owner (defaulting to `main`) and only that owner can
+ * mutate its tools, skills, prompt and workspaces (`registry/create.ts`); the
+ * operator tools that do the mutating -- `site_admin` and the rest of
+ * TOOLS_PROVISIONING -- are owner-only and deliberately never sandbox-reachable.
+ *
+ * A jailed default agent therefore owns itself and can reach none of them, and
+ * because it is the DEFAULT, no supervisor exists anywhere else either. The
+ * live instance had 117 agents and not one of them could reach an operator
+ * tool. That is not a degraded state the instance recovers from; it is an
+ * instance with nobody left who can administer it.
+ *
+ * Shaped after `agent_delete`'s refusals, which already protect main, the
+ * default agent and core-provisioned agents: name the agent, say why, and give
+ * the alternative in the same sentence.
+ */
+export function describeDefaultAgentSandboxRefusal(params: {
+  sandbox: SandboxBackendSettingsInput | undefined;
+  agentId: string;
+  configPath: string;
+}): string | null {
+  if (!isSandboxEnabled(params.sandbox)) {
+    return null;
+  }
+  return (
+    `'${params.agentId}' is the default agent and cannot be sandboxed. ` +
+    "Only an un-jailed owner can administer a sandboxed agent, and the operator tools that do it " +
+    "(site_admin and the rest) are never reachable from inside a jail -- so a jailed default agent owns " +
+    "itself, can reach none of them, and leaves the instance with no agent able to administer it. " +
+    `Create a separate agent for the jailed, public-facing role and leave the default agent un-jailed, ` +
+    `or set ${params.configPath}.mode="off".`
+  );
+}
