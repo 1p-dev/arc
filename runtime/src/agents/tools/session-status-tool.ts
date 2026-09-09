@@ -133,7 +133,7 @@ export function createSessionStatusTool(opts?: {
     label: "Session Status",
     name: "session_status",
     description:
-      "Show a /status-equivalent session status card (usage + time + cost when available). Use for model-use questions (📊 session_status). Optional: set the session's model override (model=default clears it). The pin goes through the same validated path the dashboard picker uses, so a model this instance's catalogue does not carry is refused by name and nothing is substituted; use models(action=switch) to change your own session's model and effort together.",
+      "Show a /status-equivalent session status card (usage + time + cost when available). Use for model-use questions (📊 session_status). Optional: set the session's model override (model=default clears it), which you do only when the operator asked for a particular model or your instructions name one -- otherwise leave the routing alone. The pin goes through the same validated path the dashboard picker uses, so a model this instance's catalogue does not carry is refused by name and nothing is substituted; use models(action=switch) to change your own session's model and effort together.",
     parameters: SessionStatusToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

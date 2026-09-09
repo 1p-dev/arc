@@ -206,18 +206,18 @@ export const TaskSpawnWorkerInput = {
       type: "string",
       enum: ["coding", "research", "general"],
       description:
-        'REQUIRED. The worker\'s kind of work, so its MODEL is routed to match the domain: "coding" = build / write / test / debug / refactor / review code; "research" = research / analysis / deep reasoning; "general" = everything else (writing, design, ops, comms, planning, mixed). coding/research get a catalogue-graded model strong at that work; general uses the agent default. Pick the closest; use "general" when unsure, and leave the model to this unless you have a reason to name one.',
+        'REQUIRED. The worker\'s kind of work, so its MODEL is routed to match the domain: "coding" = build / write / test / debug / refactor / review code; "research" = research / analysis / deep reasoning; "general" = everything else (writing, design, ops, comms, planning, mixed). coding/research get a catalogue-graded model strong at that work; general uses the agent default. Pick the closest; use "general" when unsure. This is the NORMAL way a worker gets a model that fits its work -- leave the model to it.',
     },
     model: {
       type: "string",
       description:
-        "Optional. Pin this worker to a named model (provider/model-id, a bare id, or an alias) instead of letting taskType route it, exactly as an operator pinning it from the dashboard would. Strict: a model this instance's catalogue does not carry is refused by name and no worker is spawned; an unavailable one falls back down the usual chain. Cost is yours to weigh -- do NOT put a worker on a model dearer than taskType would pick unless the operator asked for it. models(action=list) shows what this instance carries.",
+        "Optional, and OMITTED for nearly every task. Name a model only when the operator asked for a particular one, or when a skill, job brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off: taskType already routes the worker to a model strong at that domain, under the operator's own routing rules, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: this pins the worker's session to the named model (provider/model-id, a bare id, or an alias) above taskType, exactly as an operator pinning it from the dashboard would. Strict -- a model this instance's catalogue does not carry is refused by name and no worker is spawned; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
     },
     effort: {
       type: "string",
       enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
       description:
-        "Optional. The reasoning effort this worker runs at. Travels with `model` and is equally strict. Omit to let the model's routing entry and the instance defaults decide, which is right for nearly every task.",
+        "Optional. The reasoning effort this worker runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
     },
   },
 } as const;

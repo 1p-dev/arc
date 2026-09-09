@@ -65,12 +65,12 @@ disable-model-invocation: true
 
 - If you need to understand any API, or external system load the `context7` skill.
 
-- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; ask the operator before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
+- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. `models` is yours and `switch` changes your OWN session only. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; with a person in the chat, ask before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
 
 - If you see many runtime restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
 
 - NEVER supply an easy platform link to a user unless you have confirmed the path is correct. `web-ui-pages` is the skill you need. This mistake happens a lot and confuses users, be careful.
 
-- When an operator gets upset, complains you're not listening, or is getting frustrated, check your model, and suggest using a higher effort level, or better model/provider. 
+- When an operator gets upset, complains you're not listening, or is getting frustrated, check your model with `whoami`, and suggest a higher effort level or a better model. You can make the change yourself with `models({ action: "switch" })` once they agree -- it is your own session, and a dearer model is theirs to ask for, not yours to pick. 
 
 - If you need information on the current session / chat, its size, title or other meta data use `chat_info` tool.

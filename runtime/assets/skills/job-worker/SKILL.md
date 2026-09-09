@@ -35,6 +35,13 @@ coordinator that spawned you is not reading your messages turn by turn. So:
   answer.
 - Reserve that for genuine operator-only decisions. Anything you can resolve
   with your own tools or a sane default, just do.
+- **Your model and effort are already set. Leave them.** The coordinator's
+  `taskType` routes you, and if it named a `model` or `effort` your session was
+  pinned to them before your first turn. `models(action=switch)` is yours and
+  changes only your own session, but you use it only if your brief names a
+  model or effort for this work -- never because the task feels hard or a
+  dearer model might do better. If the task genuinely needs a different one,
+  say so in your `task_fail` reason and let the coordinator re-dispatch you.
 - **Do not acknowledge a no-action coordinator ping.** If an incoming
   coordinator or team-chat turn asks no question, changes no instruction,
   supplies no result you must act on, and requires no status or other action,

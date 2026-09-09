@@ -44,7 +44,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        "action=start only. Pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict: a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. Cost is yours to weigh -- do NOT start a teammate on a model dearer than the agent default unless the operator asked for it. Omit to let the agent's own routing decide, which is right for nearly every chat. models(action=list) shows what this instance carries.",
+        "action=start only. OMIT THIS unless one of two things is true: the operator asked for a particular model, or a skill, brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off and let the teammate's own routing decide -- that is the right answer for nearly every chat, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: pin the new teammate's session to a named model (provider/model-id, a bare id, or an alias), exactly as an operator pinning it from the dashboard would. The pin is exact and strict -- a model this instance's catalogue does not carry is refused by name and no session is created; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
     }),
   ),
   effort: Type.Optional(
@@ -61,7 +61,7 @@ const TeammateToolSchema = Type.Object({
       ],
       {
         description:
-          "action=start only. The reasoning effort the new teammate runs at. Travels with `model` and is equally strict. Omit to let the model's routing entry and the instance defaults decide.",
+          "action=start only. The reasoning effort the new teammate runs at. Travels with `model`, is equally strict, and is omitted on the same rule: name a level only when the operator asked for one or your instructions require it, otherwise let the model's routing entry and the instance defaults decide.",
       },
     ),
   ),

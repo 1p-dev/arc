@@ -32,6 +32,8 @@ Returns, for THIS session:
 
 `whoami` reports the run's live identity only. Whether the operator has switched an account off is read from the `providers` tool's account rows, and switching one on or off is the operator's, on the Providers page.
 
+Every active agent has `whoami`: it reads your own session and the account serving it, so a worker or a teammate can check what it is running on before deciding whether to switch. `providers_info` is the main agent's, because it reads every provider and account on the instance.
+
 This is the model/subscription identity. It is NOT the chat sender — for the
 person you are talking to, the `/whoami` command shows the sender id.
 
@@ -47,6 +49,11 @@ it to see what else is available, or to read a field `whoami` summarised away.
 
 For the runnable model catalogue (list, search) or to switch this session's
 model, use the `models` tool — contract in the `models-providers` router skill.
+That switch is yours whatever agent you are, and it pins your session exactly as
+the operator's picker would — but you use it only when the operator asked for a
+particular model or effort, or an instruction you are following names one;
+otherwise leave the routing alone. The instance-wide actions beside it are the
+main agent's.
 
 ## Reading the account
 

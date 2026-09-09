@@ -45,6 +45,9 @@ single tool loads in the same turn.
     outside the list is clamped to the nearest one, and `off` is listed only
     where reasoning can genuinely be switched off.
   - `action: "ignore", model: "provider/model-id"`: makes automatic routing skip that model instance-wide. `action: "unignore"` clears either a manual ignore or an automatic availability quarantine. Both leave the model available for explicit manual selection. Catalogue rows expose this as `route:ignored` / `route:quarantined` in compact format and `automaticRouting` in full format.
+  - `action: "effort_defaults"` reads the instance-wide effort defaults; `action: "set_effort_default"` writes one, global or per model.
+
+Every active agent has this tool, and `list`, `levels`, `effort_defaults` and `switch` are open to all of them. `ignore`, `unignore` and `set_effort_default` change the whole instance, so they are the main agent's alone — any other agent is refused by name and told to ask the operator or main.
 - **`whoami`** — current identity in full: live model + provider, context-window
   fullness, and the signed-in subscription account behind it (email, plan, org).
 - **`providers_info`** — every configured provider and the account behind each
@@ -53,7 +56,7 @@ single tool loads in the same turn.
 
 The `providers` tool's `action: "list"` includes `unavailableModels`, and `action: "discover"` reports any discovered models already skipped by routing. `whoami` reports the automatic-routing status of the model serving the current run. These are routing signals, not provider disconnection or catalogue removal. The account rows also report a switched-off account: no end time means off until the operator turns it back on, a time means it comes back by itself then. That is deliberate operator intent, not a fault -- answer "the work account is off" truthfully rather than reporting it as healthy or as broken. For lifting a cooldown (per-account via the `providers` tool), the `heal-models-providers` skill has the recipe.
 
-**Seeing this state and changing it are separate capabilities, and you must say which one you have.** You can read whether an account is on or off. You CANNOT switch one on or off: no action does it. Never promise to turn an account back on -- the switch is the operator's, on the Providers page, and reconnecting that account also turns it back on. The split does not apply to models: ignoring and unignoring a model IS yours, on the operator's request.
+**Seeing this state and changing it are separate capabilities, and you must say which one you have.** You can read whether an account is on or off. You CANNOT switch one on or off: no action does it. Never promise to turn an account back on -- the switch is the operator's, on the Providers page, and reconnecting that account also turns it back on. Ignoring and unignoring a model is the main agent's, on the operator's request: if you are not main, say so and hand it on rather than promising it.
 
 The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
@@ -119,10 +122,13 @@ service — see the `image-generation` skill.
 
 ## Switching — the way we do it here
 
-- Switch only when the operator asks, or when the task clearly needs it (e.g.
-  the target needs vision and the current model has none) — and say what you
-  changed. It is the operator's picker you are driving.
+- Switch only when the operator asks, or when an instruction you are following
+  names a model or effort for this work — a capability the task genuinely
+  requires, such as vision the current model lacks, is that kind of instruction
+  — and say what you changed. It is the operator's picker you are driving.
 - You can only switch your own session. Other sessions belong to their owners.
+- The switch pins your session exactly as an operator pinning it from the dashboard would, and it is strict: any model in this instance's catalogue can be named, and one that is not in it is refused BY NAME rather than substituted. An unavailable model still falls back down the usual chain.
+- **Switching is not the normal course.** Leave the routing alone unless the operator asked for a particular model or effort, or a skill, brief, `AGENTS.md` or team page you are following names one for this work. Never switch because the task feels hard or a dearer model might do better; cost is the second reason to hold off, and a dearer model is the operator's call. `models(action=list)` shows each model's cost tier and which are subscription-billed.
 - Check `current.contextPct` (or `whoami`) before moving to a model with a
   smaller context window; the tool warns if the live prompt won't fit, and a
   forced compaction on the very next run is rarely what the operator wanted.
@@ -132,7 +138,7 @@ service — see the `image-generation` skill.
 
 ## Ignoring a model
 
-- Ignore and unignore only on the operator's request. The change is instance-wide and affects every automatic route.
+- The main agent's, and only on the operator's request. The change is instance-wide and affects every automatic route, which is why every other agent is refused it.
 - Use the full `provider/model-id` shown by `models` when possible.
 - Tell the operator that manual selection still works. Ignore changes routing eligibility, not catalogue visibility or provider connection. An active ignore shows on every choosing surface as a solid red "Ignored" label; the operator's own control for it is in the model's information panel.
 - If routing is skipping a model because its ACCOUNTS are off, unignoring will not help -- that is a different level, and only the operator can lift it on the Providers page.
