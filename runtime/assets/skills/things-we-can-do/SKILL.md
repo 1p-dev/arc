@@ -33,7 +33,7 @@ Four public addresses, no credential needed. When someone wants to read for them
 | For | Address |
 | --- | --- |
 | What Easy is, and something to show a colleague | **https://host.example.com** |
-| Submitting a help ticket | **https://host.example.com/help** |
+| Submitting a help ticket themselves, when you have not filed it for them | **https://host.example.com/help** |
 | The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.host.example.com** |
 | The Easy Rider download | **https://rider.host.example.com** |
 
@@ -285,6 +285,8 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *platform updates, version updates, release notes*
 - **Explain what Easy is and how it works.**
   Keywords: *easy platform, architecture, agentic harness*
+- **File a help ticket with Easy's support team for them** -- an unresolved Easy fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
+  Keywords: *bug report, support ticket, feature request, report a fault*
 
 ---
 
