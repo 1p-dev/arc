@@ -257,7 +257,20 @@ describe("sessions_spawn depth + child limits", () => {
     expect(result.details).toMatchObject({
       status: "error",
     });
-    expect((result.details as { error?: string }).error ?? "").toContain("invalid model");
+    // The gateway's raw wording (`invalid model: bad-model`) is translated into
+    // the one sentence every model-choice surface says, so an agent gets the
+    // model spelled back and the remedy named rather than a bare code
+    // (`modelRefusalFromResolverError`, 0.3.216). This assertion held the old
+    // raw text and failed the `runtime-agents` battery lane.
+    const error = (result.details as { error?: string }).error ?? "";
+    expect(error).toContain('"bad-model"');
+    expect(error).toContain("nothing was substituted");
     expect(callGatewayMock.mock.calls.some((call) => (call[0] as { method?: string }).method === "agent")).toBe(false);
+    // The half-made child goes with the refusal: `sessions.patch` applies the
+    // non-model fields while the model arm rejects, so without the delete a
+    // refused spawn leaves an empty row behind (probe int-11, 2026-09-09).
+    expect(
+      callGatewayMock.mock.calls.some((call) => (call[0] as { method?: string }).method === "sessions.delete"),
+    ).toBe(true);
   });
 });
