@@ -1,0 +1,120 @@
+/**
+ * `models` reaches every active agent since 2026-09-09, so the three actions
+ * that change the WHOLE INSTANCE have to say no to everyone but main.
+ *
+ * The tool moved out of TOOLS_MODELS_ROUTING (main only) into TOOLS_ANY_ACTIVE
+ * on the operator's ruling that every non-sandboxed, non-passthrough agent
+ * picks its own model. `ignore`, `unignore` and `set_effort_default` did not
+ * travel with that ruling: they decide what automatic routing may pick and what
+ * effort every agent's turn inherits. This file pins the gate in BOTH
+ * directions -- main still gets through, a worker is refused by the registered
+ * code -- and that a worker's own `switch` is untouched, because a refusal that
+ * also blocked the self-switch would undo the ruling it was written to serve.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+const loopbackRequest = vi.fn(async (method: string, _params: Record<string, unknown>) => {
+  if (method === "sessions.patch") {
+    return { resolved: { modelProvider: "easy-dev-fake", model: "echo-128k" } };
+  }
+  if (method === "models.list") {
+    return { models: [{ id: "echo-128k", provider: "easy-dev-fake", contextWindow: 128_000 }] };
+  }
+  if (method === "routing.get") {
+    return { unavailable: [] };
+  }
+  if (method === "config.get") {
+    return { hash: "h", config: { agents: { defaults: {} } } };
+  }
+  return {};
+});
+
+vi.mock("../../gateway/loopback/client.js", () => ({
+  // Enumerated, not spread: the real module's graph reaches the session tools
+  // and is not worth loading to answer four fake requests.
+  withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
+    fn({ request: (method: string, params: Record<string, unknown>) => loopbackRequest(method, params) }),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+}));
+
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({
+    agents: { list: [{ id: "main", default: true }, { id: "researcher" }] },
+  }),
+}));
+
+vi.mock("../../sessions/context-usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/context-usage.js")>()),
+  getSessionContextUsage: async () => ({
+    modelProvider: "easy-dev-fake",
+    model: "echo-64k",
+    effective: 1_000,
+  }),
+}));
+
+const { createModelsTool } = await import("./models.js");
+
+type ToolResult = Record<string, unknown>;
+
+function run(sessionKey: string, params: Record<string, unknown>): Promise<ToolResult> {
+  loopbackRequest.mockClear();
+  return (
+    createModelsTool({ sessionKey }).execute as (
+      id: string,
+      params: Record<string, unknown>,
+      ctx?: unknown,
+    ) => Promise<ToolResult>
+  )("call", params);
+}
+
+/** The refusal is a coded refusal, so it comes back on `details`, marked. */
+function refusal(result: ToolResult) {
+  return result.details as { status?: string; error?: string; message?: string; refusal?: boolean } | undefined;
+}
+
+const MAIN = "agent:main:main";
+const WORKER = "agent:researcher:main";
+const INSTANCE_WIDE = ["ignore", "unignore", "set_effort_default"] as const;
+
+describe("models — the instance-wide actions are the main agent's", () => {
+  for (const action of INSTANCE_WIDE) {
+    it(`refuses ${action} from an agent that is not the default one`, async () => {
+      const result = await run(WORKER, { action, model: "easy-dev-fake/echo-128k", thinkingLevel: "high" });
+      expect(refusal(result)).toMatchObject({ status: "error", error: "main_agent_only" });
+      expect(String(refusal(result)?.message)).toContain("main agent");
+      // Named the alternative rather than just saying no.
+      expect(String(refusal(result)?.message)).toMatch(/operator/i);
+      // And refused BEFORE any catalogue was read or any connection opened.
+      expect(loopbackRequest).not.toHaveBeenCalled();
+    });
+
+    it(`lets main run ${action} through to the real work`, async () => {
+      const result = await run(MAIN, { action, model: "easy-dev-fake/echo-128k", thinkingLevel: "high" });
+      expect(refusal(result)?.error).not.toBe("main_agent_only");
+      expect(loopbackRequest).toHaveBeenCalled();
+    });
+  }
+
+  it("refuses when there is no session key to identify the caller by", async () => {
+    const result = await run("", { action: "ignore", model: "easy-dev-fake/echo-128k" });
+    expect(refusal(result)).toMatchObject({ error: "main_agent_only" });
+  });
+
+  it("still lets a worker switch its OWN session, which is the point of the move", async () => {
+    const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-128k" });
+    expect(result.status).toBe("ok");
+    expect(loopbackRequest).toHaveBeenCalledWith(
+      "sessions.patch",
+      expect.objectContaining({ key: WORKER, initiatedBy: "agent", model: "easy-dev-fake/echo-128k" }),
+    );
+  });
+
+  it("leaves the read-only actions open to a worker", async () => {
+    const levels = await run(WORKER, { action: "levels", model: "easy-dev-fake/echo-128k" });
+    expect(levels.status).toBe("ok");
+    const defaults = await run(WORKER, { action: "effort_defaults" });
+    expect(defaults.status).toBe("ok");
+  });
+});

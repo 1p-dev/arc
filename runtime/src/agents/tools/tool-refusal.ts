@@ -195,6 +195,13 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `oc_vault_manage`: the item is referenced, so it is not deletable. A
   // deliberate no with the reference list in the same result.
   "item_in_use",
+  // `models`: the tool reaches every active agent since 2026-09-09 so that any
+  // of them can pick its own model, but three of its actions (ignore /
+  // unignore / set_effort_default) change the whole instance and stay the main
+  // agent's. The refusal names who to ask, which is the definition at the top
+  // of this file; it is marked at birth by `toolRefusalResult` as well, and is
+  // here so a copy of the same envelope arriving unmarked reads alike.
+  "main_agent_only",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

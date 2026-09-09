@@ -25,13 +25,25 @@
  * Switching only ever targets the CALLING session (ctx.sessionKey) -- the
  * same thing the operator could do in the picker. Other sessions' models are
  * out of scope here on purpose.
+ *
+ * WHO MAY CALL WHAT. Since 2026-09-09 this tool is in TOOLS_ANY_ACTIVE, so
+ * every active (non-sandbox, non-passthrough) agent has it: the operator's
+ * ruling is that every such agent chooses its own model and effort. Three of
+ * the actions are not about the caller's session at all -- `ignore`,
+ * `unignore` and `set_effort_default` change what the WHOLE INSTANCE routes
+ * and reasons at -- so they are refused in-tool for anyone but the main
+ * (default) agent, the same shape `avatar_set` uses for retargeting another
+ * agent. `list`, `levels`, `effort_defaults` and `switch` stay open to every
+ * agent that has the tool.
  */
 
 import { listThinkingLevels, resolveThinkingDefaultForModel } from "../../auto-reply/thinking.js";
 import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
 import { curatedEffortSpec } from "../../catalog/curated-models.js";
+import { loadConfig } from "../../config/config.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
+import { resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { isSubscriptionServed } from "./model-billing.js";
@@ -43,6 +55,7 @@ import {
   type RoutingUnavailableModel,
   type RoutingUnavailableReason,
 } from "./model-routing-status.js";
+import { toolRefusalResult } from "./registry/tool-result.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 
 function ok(data: Record<string, unknown>) {
@@ -370,13 +383,59 @@ function matchesCapability(model: CatalogModel, pid: string, key: string): boole
   }
 }
 
+/**
+ * The three actions that change the INSTANCE, not the caller's session.
+ *
+ * `ignore` / `unignore` decide whether automatic routing may pick a model for
+ * anybody, and `set_effort_default` writes the global or per-model effort
+ * default every agent's turn then inherits. None of them is a session choice,
+ * so none of them travels with the ruling that put this tool in every active
+ * agent's policy.
+ */
+const INSTANCE_WIDE_ACTIONS = new Set(["ignore", "unignore", "set_effort_default"]);
+
+/** What the caller is told instead, per action. Names the alternative, once. */
+const INSTANCE_WIDE_ALTERNATIVE: Record<string, string> = {
+  ignore: "Ask the operator, or the main agent, to take a model out of automatic routing for this instance.",
+  unignore: "Ask the operator, or the main agent, to put a model back into automatic routing for this instance.",
+  set_effort_default:
+    "Ask the operator, or the main agent, to change an instance-wide effort default; models(action=switch) sets the level for your own session.",
+};
+
+/**
+ * Main-only, derived from the caller's own session key.
+ *
+ * The key carries the agent (`agent:<id>:...`), and the config says which
+ * agent is the default -- that pair IS "am I the operator's agent", and it is
+ * the same pair `avatar_set` asks before letting a caller retarget somebody
+ * else. A key we cannot parse resolves to the default agent id, which would
+ * open the gate, so an unreadable or absent key is refused too: the caller
+ * has not shown it is main.
+ *
+ * Returns the refusal to send back, or `null` when the caller may proceed.
+ */
+function refuseInstanceWideForNonMain(sessionKey: string, action: string) {
+  const trimmed = sessionKey.trim();
+  const cfg = loadConfig();
+  const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({ config: cfg, sessionKey: trimmed });
+  if (trimmed && sessionAgentId === defaultAgentId) {
+    return null;
+  }
+  return toolRefusalResult(
+    "main_agent_only",
+    `models(action=${action}) changes this whole instance, so it belongs to the main agent. ${
+      INSTANCE_WIDE_ALTERNATIVE[action] ?? "Ask the operator, or the main agent, to make an instance-wide change."
+    }`,
+  );
+}
+
 export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
   const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "models",
     label: "Models (list / switch / routing availability / effort defaults)",
     description:
-      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model and leave explicit manual selection available. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Use providers_info for account/plan detail and whoami for current identity.",
+      "The live model catalogue, this session's model switch, automatic-routing availability, and instance-wide effort defaults. action=list (default): CONNECTED providers' models, grouped by provider and paged (page/pageSize). Compact rows (default) carry the routing essentials -- `id (name) · context · flags · cost:tier · eff:default` -- with a legend in the reply; format='full' returns complete metadata per model (capability grades, accepted thinking levels + effort defaults, automatic-routing status, tagline, input modes) -- combine it with provider/search to keep the result small. `current` carries this session's model, effective thinkingLevel with override provenance, and fastMode. Routing rules: STRONGLY prefer subscription (`sub`) models -- non-subscription models bill per token and need explicit operator confirmation; do NOT route autonomous tool-using work at a model graded `agentic` limited or unsupported (a model with no agentic flag is simply uncurated -- no grades exist for it). Only providers with active credentials list by default; any provider/search/capabilities/usage filter searches the full catalogue regardless of connection state (search also matches names and taglines). action=switch changes only THIS session's model and/or thinkingLevel from the next run; use model='default' or thinkingLevel='default' to clear a session override. action=ignore makes automatic routing skip one model INSTANCE-WIDE; action=unignore makes it eligible again. Both require model, leave explicit manual selection available, and are the MAIN agent's alone -- every other agent is refused and told to ask. action=effort_defaults reads INSTANCE-WIDE global and per-model effort defaults. action=set_effort_default changes an INSTANCE-WIDE default and is likewise the MAIN agent's alone: omit model for the global default, or pass provider/model for one model; thinkingLevel='default' clears that setting. action=levels answers the thinking levels one or more models accept (`model`, or `models` for several) with each model's catalogue default and the instance's configured default, without listing the catalogue: the read to make before writing a level on a routing chain entry (`provider/model[level]`) or switching a session's level. Precedence of a turn's level: the chat/session's own level, then the level on the routing chain entry that names the model, then the per-agent default, the per-model default, the global default, the catalogue default; the model's own list clamps last. Every active agent has this tool and may run list, levels, effort_defaults and switch; switch only ever changes YOUR OWN session, exactly as an operator pinning it from the dashboard would, and a model this instance's catalogue does not carry is refused by name rather than substituted. Cost is yours to weigh: do NOT switch yourself to a model dearer than your default unless the operator asked. Use providers_info for account/plan detail and whoami for current identity.",
     parameters: {
       type: "object",
       properties: {
@@ -442,6 +501,14 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       const action = typeof params.action === "string" ? params.action : "list";
       try {
+        // Before anything reads a catalogue or opens a connection: the three
+        // instance-wide actions are the main agent's alone.
+        if (INSTANCE_WIDE_ACTIONS.has(action)) {
+          const refusal = refuseInstanceWideForNonMain(sessionKey, action);
+          if (refusal) {
+            return refusal;
+          }
+        }
         if (action === "switch") {
           return await executeSwitch(sessionKey, params);
         }
