@@ -24,12 +24,13 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
     description: "Mark a run as done with a summary and report downstream runs unblocked by completion.",
     parameters: RunCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason } = params as {
+      const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason, nothingDoneReason } = params as {
         jobId: string;
         runId: string;
         summary: string;
         planStagesResolved?: boolean;
         planStagesResolvedReason?: string;
+        nothingDoneReason?: string;
       };
 
       // Lock: reads all runs, updates target + unblocks downstream
@@ -55,7 +56,8 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // A recovery reminder can be queued while every task is terminal, then
         // arrive after the coordinator has retried or added work. Never let
         // stale completion prose close a run out from under a live worker.
-        const activeTasks = (await listTasks(jobId)).filter(
+        const allTasks = await listTasks(jobId);
+        const activeTasks = allTasks.filter(
           (task) => task.runId === runId && ["pending", "approved", "claimed", "planning"].includes(task.status),
         );
         if (activeTasks.length > 0) {
@@ -78,6 +80,26 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         const wouldCompleteJob = classifyTerminal(
           runs.map((candidate) => (candidate.id === runId ? { ...candidate, status: "done" as const } : candidate)),
         ).allTerminal;
+        // A job in which no task was ever done is not complete. The 0.3.220
+        // shakedown's compile coordinator, started on a flow with no REVIEW.md
+        // beside it, dropped its one task and completed the run; the job read
+        // as done with nothing built (task #73). A coordinator that finds no
+        // work says so through job_cancel, or asks, or adds the work.
+        if (wouldCompleteJob && !nothingDoneReason?.trim() && !allTasks.some((task) => task.status === "done")) {
+          return {
+            error: {
+              error: "nothing_done",
+              message:
+                `Completing run ${runId} would complete this job with no task done ` +
+                `(${allTasks.length} created, none done). A job that did no work is not complete: ` +
+                "if the input was missing or the work impossible, job_cancel(jobId, reason) says why; " +
+                "if the operator must decide, operator_ask; if the work is still to do, task_add + " +
+                "task_spawn_worker. To complete anyway, say why with nothingDoneReason; it is recorded " +
+                "on the job's message board.",
+              tasksCreated: allTasks.length,
+            },
+          } as const;
+        }
         if (wouldCompleteJob && !planStagesResolved) {
           const progress = await readJobPlanProgress(job);
           if (progress.outstanding.length > 0 && progress.location) {
@@ -170,6 +192,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           allTerminal: term.allTerminal,
           cleanlyComplete,
           hasFailures: term.hasFailures,
+          nothingDone: !allTasks.some((task) => task.status === "done"),
         } as const;
       });
 
@@ -179,7 +202,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         };
       }
 
-      const { job, run, runs, unblockedRuns, allTerminal, cleanlyComplete, hasFailures } = result;
+      const { job, run, runs, unblockedRuns, allTerminal, cleanlyComplete, hasFailures, nothingDone } = result;
       const dirtyClose = allTerminal && hasFailures;
       let completionTurn: JobCompletionTurnResult = "skipped";
 
@@ -270,6 +293,24 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
             body: [
               `Run "${run.instruction}" (${run.id}) was completed while plan.md still had unchecked items.`,
               `Coordinator's reason:\n${planStagesResolvedReason.trim()}`,
+            ].join("\n\n"),
+            sentAt: new Date().toISOString(),
+            readBy: [],
+          });
+        }
+        // Completing with nothing done is the same kind of judgement call, and
+        // is recorded in the same place.
+        if (nothingDoneReason?.trim() && nothingDone) {
+          messages.push({
+            id: randomUUID(),
+            jobId,
+            fromAgentId: "orchestrator",
+            toAgentId: "operator",
+            inputNeeded: false,
+            subject: `Job completed with no task done: ${job.title}`,
+            body: [
+              `Run "${run.instruction}" (${run.id}) completed the job with no task done.`,
+              `Coordinator's reason:\n${nothingDoneReason.trim()}`,
             ].join("\n\n"),
             sentAt: new Date().toISOString(),
             readBy: [],

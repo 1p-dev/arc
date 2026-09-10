@@ -466,6 +466,11 @@ export const RunCompleteInput = {
       description:
         "Why the unchecked plan items do not block completion. Required when planStagesResolved is true; recorded on the job's message board.",
     },
+    nothingDoneReason: {
+      type: "string",
+      description:
+        "Only when completing this run would complete a job in which NO task was ever done: why the job is nonetheless complete. A job whose input was missing or whose work was impossible is not complete; job_cancel(jobId, reason) says why instead. Recorded on the job's message board.",
+    },
   },
 } as const;
 

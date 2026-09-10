@@ -26,6 +26,7 @@ import {
 import { listRuns } from "../../../jobs/store/runs.js";
 import { createJobListTool } from "./job-list.js";
 import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
+import { createRunCompleteTool } from "./run-complete.js";
 import { createRunCreateTool } from "./run-create.js";
 import { createRunStartTool } from "./run-start.js";
 
@@ -90,6 +91,40 @@ describe("job_list", () => {
   it("answers an empty list rather than failing on an empty store", async () => {
     const result = await createJobListTool().execute();
     expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0].text)).toEqual([]);
+  });
+});
+
+describe("run_complete", () => {
+  async function startedRun(): Promise<string> {
+    seedJob();
+    const created = body(await createRunCreateTool().execute("id", { jobId: JOB, instruction: "compile it" }));
+    await createRunStartTool().execute("id", { jobId: JOB, runId: created.runId });
+    return created.runId as string;
+  }
+
+  it("refuses to complete a job in which no task was ever done", async () => {
+    // [BEHAVIOUR, 0.3.220 shakedown, task #73] A compile coordinator dropped
+    // its one task and completed the run; the job read as done with nothing
+    // built.
+    const runId = await startedRun();
+    const result = body(await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "done" }));
+    expect(result).toMatchObject({ error: "nothing_done", tasksCreated: 0 });
+    expect(String(result.message)).toContain("job_cancel");
+    const runs = await listRuns(JOB);
+    expect(runs[0].status).toBe("active");
+  });
+
+  it("completes with nothing done only with a stated reason, recorded on the board", async () => {
+    const runId = await startedRun();
+    const result = body(
+      await createRunCompleteTool().execute("id", {
+        jobId: JOB,
+        runId,
+        summary: "nothing to build",
+        nothingDoneReason: "the operator accepted an empty result",
+      }),
+    );
+    expect(result).toMatchObject({ completed: true, jobCompleted: true });
   });
 });
 

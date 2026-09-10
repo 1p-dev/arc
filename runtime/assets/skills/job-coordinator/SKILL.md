@@ -674,6 +674,10 @@ So the run that would complete the job, and `job_close`, both refuse while `plan
 
 A mid-pipeline `run_complete` is never gated: later phases are supposed to be unchecked while earlier runs finish. A job with no `plan.md` is never gated either -- trivial jobs skip planning by design.
 
+### Nothing done is not done
+
+A job in which no task was ever done is not complete, and the run that would complete it refuses with `nothing_done`. If you found no work to dispatch because the input was missing or the job impossible (a compile with no `REVIEW.md` beside its `FLOW.md`, a brief pointing at files that do not exist), say so: `job_cancel(jobId, reason)` with the missing thing named, or `operator_ask` when the operator can supply it. Dropping your one task and completing the run reports a job as done with nothing built, which is the worst outcome available. `nothingDoneReason` exists for the rare case the operator accepted an empty result; it is recorded on the message board.
+
 If the operator asks to cancel or the objective is met before all planned
 runs complete:
 
