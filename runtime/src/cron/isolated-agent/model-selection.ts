@@ -222,6 +222,26 @@ export async function resolveCronModelSelection(
       // than killing a scheduled run.
       continue;
     }
+    if (candidate.source === "run") {
+      // Admission with no allowlist answers allowAny, so a model that exists
+      // nowhere passes it and reaches the chain, which runs the job on the
+      // routing default and calls it healthy: `anthropic/claude-nonexistent-9`
+      // ran on gpt-5.6-terra in the 0.3.219 shakedown. The spawn path refuses
+      // the same string by name; the run tier does too.
+      const status = getModelRefStatus({
+        cfg: params.cfgWithAgentDefaults,
+        catalog: await loadCatalogOnce(),
+        ref: resolved.ref,
+        defaultProvider: resolvedDefault.provider,
+        defaultModel: resolvedDefault.model,
+      });
+      if (!status.inCatalog) {
+        return {
+          ok: false,
+          error: `model unknown: ${resolved.key} is not a model this instance can resolve; nothing was substituted`,
+        };
+      }
+    }
     return selected(resolved.ref.provider, resolved.ref.model);
   }
 

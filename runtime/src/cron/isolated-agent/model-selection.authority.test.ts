@@ -115,6 +115,29 @@ describe("a payload model is strict about PERMISSION", () => {
     expect(result.error).toContain(FORBIDDEN);
   });
 
+  it("fails the run by name when the payload names a model the catalogue does not carry, even with admission wide open", async () => {
+    // [BEHAVIOUR, ai.host.example.com 0.3.219 shakedown] With no allowlist configured
+    // admission answers allowAny, so `anthropic/claude-nonexistent-9` passed it
+    // and the job ran on the routing default, reporting itself healthy. The
+    // spawn path refuses the identical string by name; the run tier must too.
+    const open = {} as unknown as EasyConfig;
+    const result = await selection({
+      cfg: open,
+      cfgWithAgentDefaults: open,
+      payload: agentTurn({ model: "easy-dev-fake/echo-nonexistent-9" }),
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("expected a refusal");
+    }
+    expect(result.error).toContain("easy-dev-fake/echo-nonexistent-9");
+    // The control: the same open admission still runs a model the catalogue carries.
+    await expectSelected(
+      { cfg: open, cfgWithAgentDefaults: open, payload: agentTurn({ model: PERMITTED }) },
+      PERMITTED,
+    );
+  });
+
   it("still runs a payload model that is merely UNAVAILABLE, and hands the run a chain", async () => {
     // The regression a careless fix to the case above causes: a job must not
     // die at three in the morning because one provider is down. Availability

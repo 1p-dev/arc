@@ -46,7 +46,7 @@ import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
-import { modelRefusalFromResolverError } from "../session-model-authority.js";
+import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
 import { isSubscriptionServed } from "./model-billing.js";
 import {
   automaticRoutingStatus,
@@ -1054,6 +1054,18 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   });
 }
 
+function effortRefusalFromPatchError(rawThinking: string): { candidate: string; message: string } {
+  const named = resolveNamedEffortChoice(rawThinking);
+  if (!named.ok) {
+    return { candidate: named.refusal.candidate, message: `${named.refusal.message} Nothing was changed.` };
+  }
+  // A level the resolver reads but this model refuses (rejectUnsupportedThinkingLevel).
+  return {
+    candidate: rawThinking,
+    message: `Effort level "${rawThinking}" is not one this model takes. Check models(action=levels) for what it supports; nothing was changed.`,
+  };
+}
+
 async function executeSwitch(sessionKey: string, params: Record<string, unknown>) {
   if (!sessionKey) {
     return err("no_session", "No session key for this tool call, so there is nothing to switch.");
@@ -1101,10 +1113,16 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!/^(invalid model|model not allowed)/.test(message)) {
+    if (!/^(invalid model|model not allowed|invalid thinkingLevel)/.test(message)) {
       throw error;
     }
-    const refusal = modelRefusalFromResolverError(message, rawModel);
+    // The effort half of 8115d598c: the patch THROWS "invalid thinkingLevel"
+    // the same way it throws a model refusal, and it fell to the blanket catch
+    // as models_failed, a fault, while the resolver already carried the
+    // effort_unknown refusal (ai.host.example.com 0.3.219 shakedown, A4).
+    const refusal = message.startsWith("invalid thinkingLevel")
+      ? effortRefusalFromPatchError(rawThinking)
+      : modelRefusalFromResolverError(message, rawModel);
     return {
       status: "error",
       error: "switch_refused",

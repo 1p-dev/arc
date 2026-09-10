@@ -118,6 +118,19 @@ describe("models — the instance-wide actions are the main agent's", () => {
     expect(String(result.message)).toContain("nothing was substituted");
   });
 
+  it("answers a THROWN effort refusal as a refusal, not as a failure", async () => {
+    // The effort half of the case above: sessions.patch throws "invalid
+    // thinkingLevel" for a level nobody can read, and it came back as
+    // models_failed, a fault, where the resolver carries effort_unknown.
+    loopbackRequest.mockImplementationOnce(async () => {
+      throw new Error("invalid thinkingLevel (use off|low|medium|high|xhigh|max)");
+    });
+    const result = await run(WORKER, { action: "switch", thinkingLevel: "ludicrous" });
+    expect(result.error).toBe("switch_refused");
+    expect(String(result.message)).toContain("ludicrous");
+    expect(String(result.message)).toContain("Nothing was changed");
+  });
+
   it("still lets a worker switch its OWN session, which is the point of the move", async () => {
     const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-128k" });
     expect(result.status).toBe("ok");
