@@ -359,9 +359,6 @@ export async function runCronIsolatedAgentTurn(params: {
   }
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
-  if (resolvedModelSelection.warning) {
-    logWarn(resolvedModelSelection.warning);
-  }
 
   // The thinking level, per attempt (agents/thinking-resolution.ts): the job's
   // own level, then the gmail hook's, take the explicit slot; below them sit

@@ -1,0 +1,133 @@
+/**
+ * What a cron payload's model does when this instance will not have it.
+ *
+ * These run against the real admission logic (`resolveAllowedModelRef` and the
+ * router's own stores) rather than a double, because every case here turns on
+ * a distinction that lives inside it: "not permitted here", which will never
+ * work and now fails the run by name, against "not answering just now", which
+ * is the fallback chain's job and must not. A test that mocked the admission
+ * check could not tell those apart, which is precisely the mistake it exists
+ * to catch. Fake provider ids throughout (router-testing: never a curated id).
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { loadModelCatalogMock } = vi.hoisted(() => ({ loadModelCatalogMock: vi.fn() }));
+
+vi.mock("../../agents/model-catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/model-catalog.js")>()),
+  loadModelCatalog: loadModelCatalogMock,
+}));
+
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { flushRouterCaches } from "../../agents/routing/router.js";
+import {
+  flagModelUnavailable,
+  readUnavailableModelKeys,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../../agents/routing/store.js";
+import type { EasyConfig } from "../../config/config.js";
+import { resolveCronModelSelection, type ResolveCronModelSelectionParams } from "./model-selection.js";
+
+const PERMITTED = "easy-dev-fake/echo-32k";
+const ALSO_PERMITTED = "easy-dev-fake/echo-64k";
+const FORBIDDEN = "easy-dev-fake/echo-128k";
+
+/**
+ * A non-empty `agents.defaults.models` is what turns admission ON: with none
+ * configured `buildAllowedModelSet` answers `allowAny` and nothing is ever
+ * refused, so a strictness test written without it passes against any code.
+ */
+const CFG = {
+  agents: { defaults: { models: { [PERMITTED]: {} } } },
+} as unknown as EasyConfig;
+
+function catalogueRows(): ModelCatalogEntry[] {
+  return [
+    { provider: "easy-dev-fake", id: "echo-32k", name: "Echo 32k" },
+    { provider: "easy-dev-fake", id: "echo-64k", name: "Echo 64k" },
+  ] as unknown as ModelCatalogEntry[];
+}
+
+function freshStores(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cron-model-authority-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  setProvidersDbPathForTests(path.join(dir, "providers.db"));
+  flushRouterCaches();
+  writeRoutingTable({ default: { models: [PERMITTED, ALSO_PERMITTED] } });
+}
+
+beforeEach(() => {
+  loadModelCatalogMock.mockReset();
+  loadModelCatalogMock.mockResolvedValue(catalogueRows());
+  freshStores();
+});
+
+afterEach(() => {
+  setRoutingDbPathForTests(null);
+  setProvidersDbPathForTests(null);
+  flushRouterCaches();
+});
+
+function selection(overrides: Partial<ResolveCronModelSelectionParams> = {}) {
+  return resolveCronModelSelection({
+    cfg: CFG,
+    cfgWithAgentDefaults: CFG,
+    sessionEntry: {},
+    payload: { kind: "agentTurn", message: "digest" } as never,
+    isGmailHook: false,
+    ...overrides,
+  });
+}
+
+function agentTurn(fields: Record<string, unknown>) {
+  return { kind: "agentTurn", message: "digest", ...fields } as never;
+}
+
+async function expectSelected(
+  overrides: Partial<ResolveCronModelSelectionParams>,
+  expected: string,
+): Promise<Awaited<ReturnType<typeof selection>>> {
+  const result = await selection(overrides);
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error(`expected a selection, got ${result.error}`);
+  }
+  expect(`${result.provider}/${result.model}`).toBe(expected);
+  return result;
+}
+
+describe("a payload model is strict about PERMISSION", () => {
+  it("fails the run by name when the payload names a model this instance does not permit", async () => {
+    // [BEHAVIOUR] It used to warn and continue on the agent defaults, so a job
+    // pinned to a strong model could run for months on a different one and
+    // report itself healthy (the operator's cron ruling, 2026-09-09).
+    const result = await selection({ payload: agentTurn({ model: FORBIDDEN }) });
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("expected a refusal");
+    }
+    expect(result.error).toContain(FORBIDDEN);
+  });
+
+  it("still runs a payload model that is merely UNAVAILABLE, and hands the run a chain", async () => {
+    // The regression a careless fix to the case above causes: a job must not
+    // die at three in the morning because one provider is down. Availability
+    // is the fallback chain's business and no part of admission.
+    flagModelUnavailable({ modelKey: PERMITTED, reason: "model_not_found", catalogSignature: "sig" });
+    // Prove the instrument is armed before reading anything off it: a flag
+    // that never landed would make this case pass against any code at all.
+    expect(readUnavailableModelKeys().has(PERMITTED)).toBe(true);
+
+    const result = await expectSelected({ payload: agentTurn({ model: PERMITTED }) }, PERMITTED);
+    const chain = [
+      `${result.ok && result.route?.primary.provider}/${result.ok && result.route?.primary.model}`,
+      ...((result.ok && result.route?.fallbacks) || []),
+    ];
+    expect(chain).toContain(ALSO_PERMITTED);
+  });
+});

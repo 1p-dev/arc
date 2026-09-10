@@ -207,30 +207,34 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
       expect(runParams.model).toBe("claude-sonnet-4-6");
     });
 
-    it("falls back to agent defaults when payload.model is not allowed", async () => {
+    it("fails the run by name when payload.model is not allowed", async () => {
+      // [BEHAVIOUR, cron ruling 2026-09-09] This case used to assert the
+      // opposite: a warning, the agent defaults, and a run that reported
+      // itself healthy on a model nobody chose. A job the operator pinned
+      // deliberately could sit on the wrong model for months.
       resolveAllowedModelRefMock.mockReturnValueOnce({
         error: "model not allowed: anthropic/claude-sonnet-4-6",
       });
 
-      await runSkillFilterCase({
-        cfg: {
-          agents: {
-            defaults: {
-              model: { primary: "openai-codex/gpt-5.4", fallbacks: defaultFallbacks },
+      const result = await runCronIsolatedAgentTurn(
+        makeSkillParams({
+          cfg: {
+            agents: {
+              defaults: {
+                model: { primary: "openai-codex/gpt-5.4", fallbacks: defaultFallbacks },
+              },
             },
           },
-        },
-        job: makeSkillJob({
-          payload: { kind: "agentTurn", message: "test", model: "anthropic/claude-sonnet-4-6" },
+          job: makeSkillJob({
+            payload: { kind: "agentTurn", message: "test", model: "anthropic/claude-sonnet-4-6" },
+          }),
         }),
-      });
-      expect(logWarnMock).toHaveBeenCalledWith(
-        "cron: payload.model 'anthropic/claude-sonnet-4-6' not allowed, falling back to agent defaults",
       );
-      expectDefaultModelCall({
-        primary: "openai-codex/gpt-5.4",
-        fallbacks: defaultFallbacks,
-      });
+
+      expect(result.status).toBe("error");
+      expect(result.error).toContain("anthropic/claude-sonnet-4-6");
+      // Nothing ran: no silent substitution onto the agent defaults.
+      expect(runWithModelFallbackMock).not.toHaveBeenCalled();
     });
 
     it("returns an error when payload.model is invalid", async () => {

@@ -34,7 +34,6 @@ export type ResolveCronModelSelectionResult =
       ok: true;
       provider: string;
       model: string;
-      warning?: string;
       /**
        * The route the default came from, carried for its per-entry thinking
        * levels (`ResolvedRoute.thinking`): each attempt of the run resolves its
@@ -120,15 +119,22 @@ export async function resolveCronModelSelection(
       defaultModel: resolvedDefault.model,
     });
     if ("error" in resolvedOverride) {
-      if (resolvedOverride.error.startsWith("model not allowed:")) {
-        return {
-          ok: true,
-          provider,
-          model,
-          route,
-          warning: `cron: payload.model '${modelOverride}' not allowed, falling back to agent defaults`,
-        };
-      }
+      // Strict, and by name -- the same answer this branch already gave every
+      // other resolution error, and the answer every model surface in this
+      // release gives (the operator's cron ruling, 2026-09-09;
+      // planning/agent-model-choice/BRIEF.md). It used to warn and continue on
+      // the agent defaults for `model not allowed:`, so a job the operator had
+      // deliberately pinned to a strong model could run for months on a
+      // different one and report itself healthy.
+      //
+      // The line this draws is between "not permitted here", which will never
+      // work, and "not answering just now", which is the fallback chain's job:
+      // `resolveAllowedModelRef` refuses only on the admission set
+      // (`buildAllowedModelSet` -- the allowlist and the catalogue), and knows
+      // nothing about a provider being down or a model flagged unavailable, so
+      // a merely unavailable model still reaches `runWithModelFallback` and
+      // still walks the chain. `resolvedOverride.error` already spells the
+      // model back (`model not allowed: <provider/model>`).
       return { ok: false, error: resolvedOverride.error };
     }
     provider = resolvedOverride.ref.provider;
