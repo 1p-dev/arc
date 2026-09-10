@@ -122,7 +122,7 @@ function handleAgentConfigWriteFailure(error: unknown, respond: RespondFn): bool
     if (!isConfigWriteConflictError(error)) {
       throw error;
     }
-    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE));
+    respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, CONFIG_WRITE_CONFLICT_MESSAGE));
     return false;
   }
 }

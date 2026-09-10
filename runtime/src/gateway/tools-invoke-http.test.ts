@@ -409,6 +409,20 @@ describe("POST /tools/invoke", () => {
     );
   });
 
+  it("refuses a body that carries the input as `arguments` instead of `args`", async () => {
+    // [BEHAVIOUR, ai.host.example.com 0.3.219 shakedown A11] The wrong key ran the
+    // tool with an empty input and said nothing.
+    allowAgentsListForMain();
+    const res = await postToolsInvoke({
+      port: sharedPort,
+      headers: gatewayAuthHeaders(),
+      body: { tool: "agents_list", action: "json", arguments: {}, sessionKey: "main" },
+    });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(JSON.stringify(body)).toContain("body.args");
+  });
+
   // #638. The agent-facing dispatch path validates against the tool's own
   // `parameters`; this loopback path did not, so the same tool had two contracts
   // depending on how it was called. A missing required field reached the handler

@@ -12,6 +12,13 @@
  * `writeAgentConfigOrRespond`, and `skills.update` (#664). `config.set` keeps
  * its own sentence -- it has a base-hash contract, so re-running `config.get`
  * genuinely is the remedy there.
+ *
+ * The code is UNAVAILABLE, the same one a busy write lock answers with: both
+ * mean "something else holds the config right now, try again", and a caller
+ * retrying on code alone must not see two codes for one condition (six
+ * concurrent writers on ai.host.example.com at 0.3.219 got four of one and one of
+ * the other). INVALID_REQUEST said the caller had sent something wrong, which
+ * it had not.
  */
 export const CONFIG_WRITE_CONFLICT_MESSAGE =
   "another process was writing the config at the same time; nothing was changed -- try again shortly";

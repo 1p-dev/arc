@@ -1,7 +1,21 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+// A switchable auth store for the provider-connected arm: null means the real
+// store (empty under vitest, which fails the arm open), a value stands in for
+// an instance with accounts connected.
+const authStoreMock = vi.hoisted(() => ({ store: null as null | Record<string, unknown> }));
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/auth-profiles.js")>();
+  return {
+    ...actual,
+    ensureAuthProfileStore: (...args: Parameters<typeof actual.ensureAuthProfileStore>) =>
+      (authStoreMock.store as ReturnType<typeof actual.ensureAuthProfileStore> | null) ??
+      actual.ensureAuthProfileStore(...args),
+  };
+});
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { flagModelUnavailable, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
@@ -24,6 +38,7 @@ const MAIN_SESSION_KEY = "agent:main:main";
 const EMPTY_CFG = {} as EasyConfig;
 
 afterEach(() => {
+  authStoreMock.store = null;
   resetVoiceRoutingSessionsForTests();
   resetModelFallbackFixture();
 });
@@ -751,6 +766,50 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
     { provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" },
     { provider: "anthropic", id: "claude-opus-4-8", name: "opus" },
   ];
+
+  test("refuses an agent's pin on a catalogue row whose provider has no account connected", async () => {
+    // [BEHAVIOUR, ai.host.example.com 0.3.219 shakedown A3] The row was in the
+    // catalogue, so the pin was written, and every run after it walked the
+    // chain. An instance with accounts (here: one, for anthropic) refuses the
+    // agent's pin to a provider with none; the operator's pin is untouched.
+    authStoreMock.store = {
+      version: 1,
+      profiles: { "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-test" } },
+      usageStats: {},
+    };
+    const catalogue = async () => [
+      { provider: "anthropic", id: "claude-opus-4-8", name: "opus" },
+      { provider: "nobody", id: "ghost-1", name: "ghost" },
+    ];
+    const refused = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "nobody/ghost-1", initiatedBy: "agent" },
+      loadGatewayModelCatalog: catalogue,
+    });
+    const entry = expectPatchOk(refused);
+    expect(refused.ok && refused.modelRefused).toMatchObject({
+      kind: "PROVIDER_NOT_CONNECTED",
+      candidate: "nobody/ghost-1",
+    });
+    expect(String((refused as { modelRefused?: { message?: string } }).modelRefused?.message)).toContain(
+      "no account connected",
+    );
+    expect(entry.modelOverride).toBeUndefined();
+
+    // The control: the connected provider's row still pins.
+    const pinned = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-opus-4-8", initiatedBy: "agent" },
+      loadGatewayModelCatalog: catalogue,
+    });
+    expect(expectPatchOk(pinned).modelOverride).toBe("claude-opus-4-8");
+    expect(pinned.ok && pinned.modelRefused).toBeUndefined();
+
+    // And the operator's pin to the same row is theirs to make.
+    const operator = await runPatch({
+      patch: { key: MAIN_SESSION_KEY, model: "nobody/ghost-1" },
+      loadGatewayModelCatalog: catalogue,
+    });
+    expect(expectPatchOk(operator).modelOverride).toBe("ghost-1");
+  });
 
   test("refuses an agent's pin on a model the catalogue does not carry, by name", async () => {
     const result = await runPatch({

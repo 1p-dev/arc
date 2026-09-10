@@ -339,7 +339,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
       if (!isConfigWriteConflictError(error)) {
         throw error;
       }
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE));
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, CONFIG_WRITE_CONFLICT_MESSAGE));
       return;
     }
     respond(true, { ok: true, skillKey: p.skillKey, config: current }, undefined);

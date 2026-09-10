@@ -53,7 +53,13 @@ const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(Symbol.for(
 const CONFIG_SOURCE_IDENTITY = Symbol.for("openclaw.configSourceIdentity");
 const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("openclaw.configSourceIdentityTokens");
 const MAX_LINEAGE_BUCKETS = 512;
-const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
+// Fifteen seconds, up from five: the boot and any burst block the event loop
+// for five to eight seconds at a time, and a writer that gives up inside one
+// such block reports a refusal for a lock that was only ever briefly held (one
+// boot writer at every 0.3.218 and 0.3.219 boot; five of six concurrent
+// agents.create at 0.3.219). A config write is never on a user-facing hot
+// path, and a refused write costs more than a wait.
+const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
 const CONFIG_LOCK_STALE_MS = 30_000;
 
 export class ConfigWriteConflictError extends Error {

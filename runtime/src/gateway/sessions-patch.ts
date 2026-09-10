@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   type ModelPinRefusal,
@@ -12,6 +13,7 @@ import { isKnownRole } from "../agents/routing/roles.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
   type AgentModelNotInCatalogueRefusal,
+  resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
 } from "../agents/session-model-authority.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
@@ -502,6 +504,19 @@ export async function applySessionsPatchToStore(params: {
         modelRefused =
           resolveAgentModelCatalogueRefusal({
             catalog,
+            provider: resolved.ref.provider,
+            model: resolved.ref.model,
+          }) ?? undefined;
+      }
+      // A catalogue row of a provider nobody has connected: the pin would be
+      // written and every run after it would answer on the chain instead.
+      // Agent-only, like the catalogue arm above; the shared store is the one
+      // every agent's profile file links to.
+      if (!modelRefused && patch.initiatedBy === "agent") {
+        modelRefused =
+          resolveAgentProviderConnectedRefusal({
+            cfg,
+            store: ensureAuthProfileStore(),
             provider: resolved.ref.provider,
             model: resolved.ref.model,
           }) ?? undefined;

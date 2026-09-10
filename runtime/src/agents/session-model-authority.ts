@@ -82,6 +82,8 @@
  */
 import { normalizeThinkLevel, type ThinkLevel } from "../auto-reply/thinking.shared.js";
 import type { EasyConfig } from "../config/config.js";
+import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import type { AuthProfileStore } from "./auth-profiles/types.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { modelKey } from "./model-key.js";
 import {
@@ -295,12 +297,62 @@ export function resolveSessionModelChoice(params: SessionModelChoiceParams): Ses
  * know", not "not in the catalogue", and refusing there would break every
  * spawn on an instance whose catalogue has not built yet.
  */
-export type AgentModelNotInCatalogueRefusal = {
-  kind: "MODEL_NOT_IN_CATALOGUE";
-  /** Provider-qualified model id. */
-  candidate: string;
-  message: string;
-};
+export type AgentModelNotInCatalogueRefusal =
+  | {
+      kind: "MODEL_NOT_IN_CATALOGUE";
+      /** Provider-qualified model id. */
+      candidate: string;
+      message: string;
+    }
+  | {
+      /** The catalogue carries the row, but nobody has connected its provider here. */
+      kind: "PROVIDER_NOT_CONNECTED";
+      candidate: string;
+      message: string;
+    };
+
+/** The sentence for a provider with no account behind it, in the same voice. */
+export function formatProviderNotConnectedRefusal(provider: string, candidate: string): string {
+  return `Model "${candidate}" belongs to ${provider}, which has no account connected on this instance, so the agent's pin was refused rather than written. Use models(action=list) to pick a model whose provider is connected.`;
+}
+
+/**
+ * The fourth arm, beside the catalogue one: an AGENT's pin to a catalogue row
+ * whose provider has no account at all. The catalogue lists what the platform
+ * knows, not what this instance can reach, so a row of a provider nobody has
+ * connected passed the catalogue check and the pin was written; every run
+ * after it then walked the chain and answered on something else, with the
+ * card saying so (ai.host.example.com 0.3.219 shakedown, A3). Agent-only for the
+ * same reason as the catalogue arm: an operator may pin ahead of connecting.
+ * Fails OPEN when the account order cannot be read.
+ */
+export function resolveAgentProviderConnectedRefusal(params: {
+  cfg: EasyConfig;
+  store: AuthProfileStore;
+  provider: string;
+  model: string;
+}): AgentModelNotInCatalogueRefusal | null {
+  // An instance with nothing connected at all cannot be judged, the same way
+  // an empty catalogue cannot: "we do not know" is not "not connected".
+  if (Object.keys(params.store.profiles ?? {}).length === 0) {
+    return null;
+  }
+  let order: string[];
+  try {
+    order = resolveAuthProfileOrder({ cfg: params.cfg, store: params.store, provider: params.provider });
+  } catch {
+    return null;
+  }
+  if (order.length > 0) {
+    return null;
+  }
+  const candidate = modelKey(params.provider, params.model);
+  return {
+    kind: "PROVIDER_NOT_CONNECTED",
+    candidate,
+    message: formatProviderNotConnectedRefusal(params.provider, candidate),
+  };
+}
 
 /** The one calm sentence, in the voice the other pin refusals use. */
 export function formatModelNotInCatalogueRefusal(candidate: string): string {

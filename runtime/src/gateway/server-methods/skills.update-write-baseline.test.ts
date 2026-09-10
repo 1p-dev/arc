@@ -149,7 +149,7 @@ describe("skills.update on a booted gateway", () => {
         false,
         undefined,
         expect.objectContaining({
-          code: "INVALID_REQUEST",
+          code: "UNAVAILABLE",
           message: expect.stringMatching(/another process was writing the config/iu),
         }),
       );

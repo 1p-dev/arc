@@ -297,6 +297,12 @@ export async function handleToolsInvokeHttpRequest(
 
   const action = typeof body.action === "string" ? body.action.trim() : undefined;
 
+  // The input travels as `args`. A body that carries `arguments` and no `args`
+  // used to run the tool with an empty input and no word about it.
+  if (body.args === undefined && (body as Record<string, unknown>).arguments !== undefined) {
+    sendInvalidRequest(res, "tools.invoke takes the tool's input as body.args; body.arguments is not read");
+    return true;
+  }
   const argsRaw = body.args;
   const args =
     argsRaw && typeof argsRaw === "object" && !Array.isArray(argsRaw) ? (argsRaw as Record<string, unknown>) : {};
