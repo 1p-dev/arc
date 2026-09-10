@@ -37,7 +37,7 @@
  *      written down, so the two can never disagree.
  */
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { detectToolFailure } from "../memory/turn-failures.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
@@ -291,53 +291,44 @@ describe("guard B: the producers are found by reading the tree", () => {
  * cloud tool, which is where the 0.3.213 probe's finding lives -- are decided,
  * so they are absent from here and guarded by the assertion below.
  */
-const UNDECIDED_PRODUCERS = new Set([
-  "agents/memory/save-memory.ts",
-  "agents/pi-tools.search.ts",
-  "agents/skills/tools/refresh.ts",
-  "agents/skills/tools/search.ts",
-  "agents/tools/acp-test.ts",
-  "agents/tools/acpx-setup.ts",
-  "agents/tools/chat-info.ts",
-  "agents/tools/env-info.ts",
-  "agents/tools/files-search.ts",
-  "agents/tools/flowdown/flow-compilation-notes.ts",
-  "agents/tools/forge-pack-open.ts",
-  "agents/tools/jobs/job-create.ts",
-  "agents/tools/jobs/job-operator-input.ts",
-  "agents/tools/jobs/task-claim.ts",
-  "agents/tools/jobs/task-spawn-worker.ts",
-  "agents/tools/logs-query.ts",
-  "agents/tools/model-cache-flush.ts",
-  "agents/tools/models.ts",
-  "agents/tools/onboarding-complete.ts",
-  "agents/tools/panel-command.ts",
-  "agents/tools/preview-url.ts",
-  "agents/tools/providers.ts",
-  "agents/tools/routing.ts",
-  "agents/tools/search-index-tools.ts",
-  "agents/tools/sessions/context-usage.ts",
-  "agents/tools/sessions/session-index-repair.ts",
-  "agents/tools/sessions/session-recovery.ts",
-  "agents/tools/site-admin.ts",
-  "agents/tools/todo.ts",
-  "agents/tools/tools-list.ts",
-  "agents/tools/tools-manage.ts",
-  "agents/tools/tools-search.ts",
-  "agents/tools/whoami-tool.ts",
-  "context-connections/tool.ts",
-  "gateway/easy-registrations/runtime/contactsAgentTools.ts",
-  "gateway/easy-registrations/runtime/flowBuildTool.ts",
-  "gateway/easy-registrations/runtime/flowInstantiateTool.ts",
-  "gateway/easy-registrations/runtime/flowPatchTool.ts",
-  "gateway/easy-registrations/runtime/flowResponseTool.ts",
-  "gateway/easy-registrations/runtime/flowRunsTool.ts",
-  "knowledge/fold-sources/tool.ts",
-  "knowledge/memory-system-create.ts",
-  "knowledge/memory-system-manage.ts",
-  "knowledge/memory-system-rebuild-fold.ts",
-  "knowledge/sandbox-memory-search.ts",
+const UNDECIDED_PRODUCERS = new Set<string>([
+  // Empty, and it must stay that way: the 2026-09-10 census pass ruled every
+  // code the forty-five producers emit. A new producer is classified in
+  // `tool-refusal.ts` before it ships, or guard C below fails by path.
 ]);
+
+/**
+ * Guard E: a hand-built error envelope must be one the detector can READ.
+ *
+ * Classifying a code buys nothing if the envelope carrying it is invisible.
+ * `readPlatformRefusalCode` looks for a code only after `status === "error"` or
+ * `ok === false`; a tool that serialises `{error, message}` into a text block
+ * and nothing else has every refusal it issues read as a fault, whatever the
+ * vocabulary says. That is the Vault shape a live probe caught, and the
+ * 2026-09-10 census found it again in `knowledge/sandbox-memory-search.ts`,
+ * whose refusals are the ones a JAILED agent meets. Reverting that one word
+ * left all 231 assertions here green, which is why this guard exists.
+ */
+describe("guard E: a hand-built error envelope is readable", () => {
+  it("carries status or ok beside the code", () => {
+    const offenders: string[] = [];
+    for (const producer of PRODUCERS) {
+      const text = readFileSync(new URL(producer.file, pathToFileURL(SRC_ROOT)), "utf8");
+      for (const match of text.matchAll(/JSON\.stringify\(\{([^{}]*)\}/g)) {
+        const body = match[1] ?? "";
+        const carriesCode = /\b(error|code)\s*:/.test(body);
+        const readable = /\b(status|ok)\s*:/.test(body);
+        if (carriesCode && !readable) {
+          offenders.push(`${producer.file}: ${body.trim().slice(0, 60)}`);
+        }
+      }
+    }
+    expect(
+      offenders,
+      "a producer serialises a code into a text block with no `status`/`ok` beside it, so the detector cannot read it",
+    ).toEqual([]);
+  });
+});
 
 describe("guard C: no decided producer leaves a code unclassified", () => {
   it("classifies every code the decided producers emit", () => {

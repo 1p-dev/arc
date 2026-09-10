@@ -69,7 +69,15 @@ function ok(payload: Record<string, unknown>) {
 }
 
 function err(code: string, message: string, extra: Record<string, unknown> = {}) {
-  return { content: [{ type: "text", text: JSON.stringify({ error: code, message, ...extra }) }] };
+  // `status: "error"` is not decoration: it is what makes this envelope
+  // READABLE. The refusal detector parses a hand-built text block and then
+  // requires `status === "error"` or `ok === false` before it will look for a
+  // code (`agents/tools/tool-refusal.ts`, `readPlatformRefusalCode`). Without
+  // it every refusal this tool issues -- a jailed agent denied a Memory Space,
+  // a name it may not read -- reached the boundary unclassified and was
+  // recorded as a turn failure, whatever the vocabulary said. Same shape as the
+  // Vault envelope a live probe caught, found here by the 2026-09-10 census.
+  return { content: [{ type: "text", text: JSON.stringify({ status: "error", error: code, message, ...extra }) }] };
 }
 
 // ── Access checks ────────────────────────────────────────────────────

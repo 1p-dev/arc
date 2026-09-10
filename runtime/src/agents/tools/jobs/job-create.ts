@@ -185,6 +185,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "description_required",
                 message:
                   "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
@@ -210,6 +211,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "workspace_ref_invalid",
                 message:
                   `Every entry in \`workspaces\` needs \`provider\` and \`uri\`: ` +
@@ -229,6 +231,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "coordinator_spawn_depth_unavailable",
                 message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). No job was created.`,
               }),
@@ -242,6 +245,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "coordinator_start_unavailable",
                 message: "The coordinator runtime is unavailable, so no job was created.",
               }),
@@ -265,7 +269,14 @@ export function createJobCreateTool(
       } catch (error) {
         return {
           content: [
-            { type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) },
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "error",
+                error: "project_not_found",
+                message: (error as Error).message,
+              }),
+            },
           ],
         };
       }
@@ -275,6 +286,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "job_requires_single_project",
                 message: "A job must resolve to exactly one Project before its Workspace access can be checked.",
               }),
@@ -296,6 +308,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "flowdown_preflight_required",
                   message:
                     "A Flowdown compiler job requires a structured workflow permit from flowdown_check_capabilities. Complete operator pre-flight interactively in the build chat before creating the job.",
@@ -310,6 +323,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "flowdown_revision_requires_resume",
                   message:
                     "A correction to an accepted flow must resume its existing job and run with job_run(resumeRunId, workflow). No new job was created.",
@@ -331,6 +345,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: workflowVerification.error,
                   message: `${workflowVerification.message} No job was created.`,
                   ...(workflowVerification.preflightStatus
@@ -359,6 +374,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "flowdown_revision_requires_resume",
                   message: `This flow already has an accepted build. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No new job was created.`,
                   ...revisionTarget,
@@ -375,6 +391,7 @@ export function createJobCreateTool(
             {
               type: "text",
               text: JSON.stringify({
+                status: "error",
                 error: "job_exists",
                 message: `A job with slug "${metadata.slug}" already exists.`,
               }),
@@ -399,6 +416,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "project_default_workspace_unavailable",
                   message: error instanceof Error ? error.message : String(error),
                   projectId: projectIds[0],
@@ -436,6 +454,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "workspace_not_registered",
                   message: "Register the local path as a Workspace before assigning it to a Project Job.",
                 }),
@@ -460,6 +479,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: message.split(":", 1)[0],
                   message,
                   workspaceId: matchedWorkspaceId,
@@ -493,6 +513,7 @@ export function createJobCreateTool(
                 {
                   type: "text",
                   text: JSON.stringify({
+                    status: "error",
                     error: "job_workspace_agent_manage_access_required",
                     message: `Job agent "${agentId}" needs write access to Workspace ${workspaceId} before this job can start. Use a standalone Workspace linked to the job Project with manage access, or grant the required write access first. Owner-bound agent Workspaces cannot be shared with a job team.`,
                     cause,
@@ -620,6 +641,7 @@ export function createJobCreateTool(
               {
                 type: "text",
                 text: JSON.stringify({
+                  status: "error",
                   error: "flowdown_job_persistence_failed",
                   message:
                     "The Flowdown job could not be persisted. Its dispatch permit was not consumed, so the same reviewed request can be retried.",

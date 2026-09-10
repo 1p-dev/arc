@@ -358,7 +358,12 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
           };
         }
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: result.error, message: result.message, taskId }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ status: "error", error: result.error, message: result.message, taskId }),
+            },
+          ],
         };
       }
       return {

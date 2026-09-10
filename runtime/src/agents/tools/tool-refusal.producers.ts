@@ -38,7 +38,11 @@ import path from "node:path";
  * hundreds of `{ok:false, error:"<sentence>"}` Result values the runtime uses
  * internally, which never reach a tool boundary at all.
  */
-const CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+// Single-word codes count too. Requiring an underscore was a silent blind
+// spot: `unauthorized` (flowResponseTool), `noop` and `blocked` walked past
+// the census and were therefore faults by default. Widening it across the
+// whole tree surfaces exactly those three, so the cost is nil.
+const CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
 /** Test files, harnesses and the fake provider are not producers. */
 const NOT_SOURCE =
