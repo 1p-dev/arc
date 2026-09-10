@@ -1,3 +1,4 @@
+import { RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
 import {
   readRiderFileGrantsFromCaps,
   readRiderModeFromCaps,
@@ -27,15 +28,14 @@ import {
  *
  * The mode arrives as a `rider.mode:<mode>` capability because the connect
  * frame is closed to extra fields (see `rider-mode.ts`). The shell name, when
- * a companion reports one, arrives the same way as `rider.shell:<name>`; a
- * companion that reports none simply renders without it. So do the ticked tools
+ * a companion reports one, arrives the same way as `rider.shell:<name>` (the
+ * prefix belongs to the contract, `rider-contract.ts`, since both sides read
+ * it); a companion that reports none simply renders without it. So do the ticked tools
  * (`rider.tool:<tool>`) and the folders the connection has been granted
  * (`rider.files:<r|rw>:<name>`), which is what lets the line read
  * `Change things: screen, act, files (Documents rw, Projects r)` without a
  * round trip to the computer.
  */
-
-export const RIDER_SHELL_CAP_PREFIX = "rider.shell:";
 
 /**
  * How many granted folders reach the line before the rest are counted.
@@ -78,6 +78,8 @@ function oneLine(value: string | undefined, maxChars: number): string {
     .trim();
   return collapsed.length > maxChars ? collapsed.slice(0, maxChars).trimEnd() : collapsed;
 }
+
+export { RIDER_SHELL_CAP_PREFIX };
 
 /** The shell a computer declares, or undefined when it declares none. */
 export function readRiderShellFromCaps(caps: readonly string[] | undefined): string | undefined {

@@ -90,10 +90,51 @@ describe("buildNodeShellResultText", () => {
     // Head, not tail: `process log offset=...` continues from where this ends.
     expect(text).toContain(`stdout:\n${"a".repeat(99)}`);
     expect(text).not.toContain("b".repeat(10));
+    // The offset is NAMED, and named in lines: every other number in this
+    // marker is a character count, and a model handed both units and no label
+    // paged by characters, landed past the end of the log, and read the empty
+    // slice as lost output (macOS lane 4, 2026-09-10). One `\n` was shown, so
+    // paging resumes at line 1.
     expect(text).toContain(
       "[output truncated: showing first 100 of 1,000 chars; " +
-        "process log sessionId=ab12cd34 offset/limit reads the rest, retained for 30 min]",
+        "process log sessionId=ab12cd34 offset=1 reads the rest " +
+        "(offset and limit count lines, not chars), retained for 30 min]",
     );
+  });
+
+  it("resumes at the line the result stopped inside, not after it", () => {
+    // Cut mid-line, so that line was shown in part. The offset counts only the
+    // lines that ENDED, and paging re-reads the partial one whole rather than
+    // resuming inside it and silently dropping the half nobody saw.
+    const text = buildNodeShellResultText({
+      result: result({ stdout: "one\ntwo\nthree\nfour\n", totalBytes: { stdout: 19, stderr: 0 } }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 10 }),
+    });
+    expect(text).toContain("stdout:\none\ntwo\nth\n");
+    expect(text).toContain("offset=2 reads the rest");
+  });
+
+  it("counts the whole of stdout before stderr's offset, since the log holds both", () => {
+    // The registry keeps one aggregated string per run with stdout first, so a
+    // stderr offset that started at zero would page a line stdout already
+    // showed.
+    const text = buildNodeShellResultText({
+      result: result({
+        stdout: "a\nb\nc\n",
+        stderr: "e1\ne2\ne3\ne4\n",
+        totalBytes: { stdout: 6, stderr: 12 },
+      }),
+      sessionId: "ab12cd34",
+      substitutedRefs: [],
+      scrubbedMatches: 0,
+      limits: limits({ shownChars: 12 }),
+    });
+    const stderrMarker = text.split("stderr:")[1];
+    // Three stdout lines, then whatever of stderr was shown.
+    expect(stderrMarker).toMatch(/offset=([4-9]|\d{2,}) reads the rest/);
   });
 
   it("says when the computer capped the run, so the rest was never sent", () => {
@@ -113,7 +154,7 @@ describe("buildNodeShellResultText", () => {
         "the computer capped the output at 5 MB, so the rest was never sent]",
     );
     // Everything that arrived is on screen, so there is nothing to page.
-    expect(text).not.toContain("offset/limit");
+    expect(text).not.toContain("process log sessionId=");
   });
 
   it("names both the paging and the computer's cap when both cut the same stream", () => {
@@ -129,7 +170,11 @@ describe("buildNodeShellResultText", () => {
       limits: limits({ shownChars: 1_000 }),
     });
     expect(text).toContain("showing first 1,000 of 9,000,000 chars");
-    expect(text).toContain("process log sessionId=ab12cd34 offset/limit reads the rest, retained for 30 min");
+    // One unbroken line of x's, so nothing has ended and paging resumes at 0.
+    expect(text).toContain(
+      "process log sessionId=ab12cd34 offset=0 reads the rest " +
+        "(offset and limit count lines, not chars), retained for 30 min",
+    );
     expect(text).toContain("the computer capped the output at 5 MB, so the rest was never sent");
   });
 

@@ -265,6 +265,27 @@ describe("the access a listing reports", () => {
       `[Easy Rider on Frank's PC: ${accessOf(caps)}]`,
     );
   });
+
+  it("keeps the shell in the line and out of the listing, on a Mac as on a PC", () => {
+    // The Mac half of what lane 4 reported on 2026-09-10. The missing clause
+    // was real and is fixed on the companion (it advertised no `rider.shell:`
+    // on any platform); the empty `shell` field in the listing was NOT -- the
+    // ruling of 2026-09-07 keeps the shell out of `devices`, because which
+    // shell a command lands in says nothing about what this connection grants.
+    // Both halves are pinned here so the next person reading that report finds
+    // the answer rather than re-opening it.
+    const mac = ["rider.mode:full-access", "rider.shell:zsh"];
+    const pc = ["rider.mode:full-access", "rider.shell:PowerShell 7"];
+
+    expect(accessOf(mac)).toBe("Full access");
+    expect(accessOf(pc)).toBe("Full access");
+    expect(buildRiderNodeFragment({ nodeId: "rider-2", displayName: "Frank's Mac", caps: mac })).toBe(
+      "[Easy Rider on Frank's Mac: Full access, zsh]",
+    );
+    expect(buildRiderNodeFragment({ nodeId: "rider-1", displayName: "Frank's PC", caps: pc })).toBe(
+      "[Easy Rider on Frank's PC: Full access, PowerShell 7]",
+    );
+  });
 });
 
 describe("nodes forget", () => {

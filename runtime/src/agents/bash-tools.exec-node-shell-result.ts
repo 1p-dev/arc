@@ -94,7 +94,34 @@ export type NodeStreamCut = {
   retainMs: number;
   wireClampBytes: number;
   sessionId: string;
+  /** The `process log` offset that resumes where this result stopped. */
+  logOffset: number;
 };
+
+/**
+ * Lines this text fully consumes, which is the `process log` offset after it.
+ *
+ * `process log` slices the retained output by LINE (`sliceLogLines`), and every
+ * number in this marker is a CHARACTER count, so the two units must never be
+ * left for the model to reconcile: it reconciled them by passing the character
+ * count as the offset, read the empty slice past the end of a 20,000-line log
+ * as lost output, and reported the retention broken when it was intact
+ * (macOS lane 4, 2026-09-10). The marker therefore names the offset outright.
+ *
+ * A result cut mid-line leaves that line partly shown, and this counts only the
+ * lines that ended, so paging from here re-reads the partial line whole rather
+ * than resuming inside it. Overlapping one line is the honest side to err on:
+ * the alternative silently drops the half the result never showed.
+ */
+function linesConsumedBy(text: string): number {
+  let lines = 0;
+  let at = text.indexOf("\n");
+  while (at !== -1) {
+    lines += 1;
+    at = text.indexOf("\n", at + 1);
+  }
+  return lines;
+}
 
 /**
  * Say what was cut, where the rest is, and where it is not.
@@ -111,7 +138,8 @@ export function buildStreamTruncationMarker(cut: NodeStreamCut): string {
   if (cut.received > cut.shown) {
     const pageable = Math.min(cut.received, cut.retainChars);
     clauses.push(
-      `process log sessionId=${cut.sessionId} offset/limit reads the rest, retained for ${formatRetention(cut.retainMs)}`,
+      `process log sessionId=${cut.sessionId} offset=${cut.logOffset} reads the rest ` +
+        `(offset and limit count lines, not chars), retained for ${formatRetention(cut.retainMs)}`,
     );
     if (pageable < cut.received) {
       clauses.push(`only the first ${formatCount(pageable)} chars were retained`);
@@ -131,6 +159,15 @@ function streamCut(params: {
   budget: number;
   limits: { retainChars: number; retainMs: number; wireClampBytes: number };
   sessionId: string;
+  /**
+   * Lines of this run that sit before this stream in the retained log.
+   *
+   * The registry holds one aggregated string per run and both streams are
+   * appended to it, stdout first (`bash-tools.exec-host-node-shell.ts`), so a
+   * `process log` offset is an offset into the pair rather than into one
+   * stream. Zero for stdout; stdout's own line count for stderr.
+   */
+  baseLogOffset: number;
 }): { text: string; marker: string } {
   const received = params.text.length;
   const shown = Math.min(received, params.budget);
@@ -150,6 +187,7 @@ function streamCut(params: {
       retainMs: params.limits.retainMs,
       wireClampBytes: params.limits.wireClampBytes,
       sessionId: params.sessionId,
+      logOffset: params.baseLogOffset + linesConsumedBy(text),
     }),
   };
 }
@@ -182,6 +220,7 @@ export function buildNodeShellResultText(params: {
     budget: budget.stdout,
     limits,
     sessionId: params.sessionId,
+    baseLogOffset: 0,
   });
   const stderr = streamCut({
     text: result.stderr,
@@ -190,6 +229,9 @@ export function buildNodeShellResultText(params: {
     budget: budget.stderr,
     limits,
     sessionId: params.sessionId,
+    // The whole of stdout is in the log before stderr starts, however little of
+    // it this result showed.
+    baseLogOffset: linesConsumedBy(result.stdout),
   });
   const lines: string[] = [];
   if (params.warningText?.trim()) {

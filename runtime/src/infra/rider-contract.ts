@@ -195,6 +195,30 @@ export const RIDER_VAULT_SUBSTITUTE_CAP = "vault.substitute";
 export const RIDER_MODE_CAP_PREFIX = "rider.mode:";
 
 /**
+ * The shell a command would land in, as `rider.shell:PowerShell 7`.
+ *
+ * The last clause of the standing line, and the reason it is a capability
+ * rather than a field is the reason the mode is: the connect frame is closed to
+ * extra fields. The companion sends the product's name (`PowerShell 7`,
+ * `Windows PowerShell`, or the unix shell's own name), never the executable, so
+ * the model knows which syntax it is writing before it writes any. No version
+ * for a unix shell: at connect no session has run and nothing has asked one for
+ * its version, and a guessed number in this line would be worse than none.
+ *
+ * A companion that names no shell renders without the clause. That is not the
+ * same as a computer with no shell -- it is a companion that did not say -- and
+ * only a run finds out which.
+ *
+ * The companion's half is `SHELL_CAP_PREFIX` in
+ * `core/crates/shell/src/discovery.rs`, advertised from the caps provider in
+ * `core/crates/ffi/src/config.rs`. Until 2026-09-10 the gateway read this
+ * capability and no companion had ever sent one, so the clause was missing on
+ * every platform; it was reported as a macOS defect because the Mac was the
+ * first place anybody compared the line against the plan.
+ */
+export const RIDER_SHELL_CAP_PREFIX = "rider.shell:";
+
+/**
  * A granted folder, as `rider.files:<r|rw>:<folder name>`.
  *
  * The companion advertises its grants so the standing line can read

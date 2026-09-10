@@ -1757,6 +1757,25 @@ describe("the Easy Rider standing line", () => {
     );
   });
 
+  it("names the Mac's shell in its line, the way it names the PC's", async () => {
+    // Lane 4 found the Mac reading `Full access` where PLAN.md section 6
+    // promises `Full access, PowerShell 7` on Windows. The clause was missing
+    // on BOTH: the gateway read `rider.shell:` from the day the line was built
+    // and no companion had ever sent one. Now that the companion advertises it
+    // (`core/crates/shell/src/discovery.rs`), a unix shell rides the same
+    // clause, and this holds the whole path from a cap to the rendered prompt.
+    fullFixture();
+    setRiderPromptNodeSource({
+      listConnected: () => [
+        { nodeId: "n-1", displayName: "Frank's MacBook", caps: ["rider.mode:full-access", "rider.shell:zsh"] },
+      ],
+    });
+
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendFinalSystemContext).toContain("[Easy Rider on Frank's MacBook: Full access, zsh]");
+  });
+
   it("adds nothing at all when no computer is attached", async () => {
     fullFixture();
 

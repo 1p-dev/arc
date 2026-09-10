@@ -67,6 +67,27 @@ function defaultTailNote(totalLines: number, usingDefaultTail: boolean) {
   return `\n\n[showing last ${DEFAULT_LOG_TAIL_LINES} of ${totalLines} lines; pass offset/limit to page]`;
 }
 
+/**
+ * What an empty slice means, when the log itself is not empty.
+ *
+ * `offset` and `limit` are LINE numbers, and anything that reports a size in
+ * characters -- an Easy Rider run's truncation marker, a skill's worked example
+ * -- invites an offset in characters, which lands past the end of the log. The
+ * old answer was the same `(no output recorded)` a run with no output gets, so
+ * an intact retained log read as a lost one and was reported as a platform
+ * defect (macOS lane 4, 2026-09-10). An empty slice now says which it is.
+ */
+function emptySliceText(params: { totalLines: number; totalChars: number; offset?: number; whenEmpty: string }) {
+  if (params.totalLines === 0) {
+    return params.whenEmpty;
+  }
+  const offset = typeof params.offset === "number" && Number.isFinite(params.offset) ? Math.floor(params.offset) : 0;
+  return (
+    `(nothing at offset ${offset}: this log has ${params.totalLines} lines and ${params.totalChars} chars, ` +
+    "and offset and limit count lines, not chars)"
+  );
+}
+
 const processSchema = Type.Object({
   action: stringEnum(PROCESS_ACTIONS, { description: "Process action" }),
   sessionId: Type.Optional(Type.String({ description: "Session id for actions other than list" })),
@@ -77,8 +98,8 @@ const processSchema = Type.Object({
   text: Type.Optional(Type.String({ description: "Text to paste for paste" })),
   bracketed: Type.Optional(Type.Boolean({ description: "Wrap paste in bracketed mode" })),
   eof: Type.Optional(Type.Boolean({ description: "Close stdin after write" })),
-  offset: Type.Optional(Type.Number({ description: "Log offset" })),
-  limit: Type.Optional(Type.Number({ description: "Log length" })),
+  offset: Type.Optional(Type.Number({ description: "Log offset, counted in LINES (not characters)" })),
+  limit: Type.Optional(Type.Number({ description: "Log length, counted in LINES (not characters)" })),
   timeout: Type.Optional(
     Type.Number({
       description: "For poll: wait up to this many milliseconds before returning",
@@ -481,7 +502,19 @@ export function createProcessTool(
             );
             const logDefaultTailNote = defaultTailNote(totalLines, window.usingDefaultTail);
             return {
-              content: [{ type: "text", text: (slice || "(no output yet)") + logDefaultTailNote }],
+              content: [
+                {
+                  type: "text",
+                  text:
+                    (slice ||
+                      emptySliceText({
+                        totalLines,
+                        totalChars,
+                        offset: window.effectiveOffset,
+                        whenEmpty: "(no output yet)",
+                      })) + logDefaultTailNote,
+                },
+              ],
               details: {
                 status: scopedSession.exited ? "completed" : "running",
                 sessionId: params.sessionId,
@@ -503,7 +536,19 @@ export function createProcessTool(
             const status = scopedFinished.status === "completed" ? "completed" : "failed";
             const logDefaultTailNote = defaultTailNote(totalLines, window.usingDefaultTail);
             return {
-              content: [{ type: "text", text: (slice || "(no output recorded)") + logDefaultTailNote }],
+              content: [
+                {
+                  type: "text",
+                  text:
+                    (slice ||
+                      emptySliceText({
+                        totalLines,
+                        totalChars,
+                        offset: window.effectiveOffset,
+                        whenEmpty: "(no output recorded)",
+                      })) + logDefaultTailNote,
+                },
+              ],
               details: {
                 status,
                 sessionId: params.sessionId,

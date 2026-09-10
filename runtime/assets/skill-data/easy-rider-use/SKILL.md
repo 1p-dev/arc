@@ -58,10 +58,10 @@ The result shows 20,000 characters of stdout and stderr combined, with stderr gu
 When something was cut, the marker says which limit cut it and what to do about it:
 
 ```
-[output truncated: showing first 20,000 of 812,340 chars; process log sessionId=brisk-harbor offset/limit reads the rest, retained for 30 min]
+[output truncated: showing first 20,000 of 812,340 chars; process log sessionId=brisk-harbor offset=1247 reads the rest (offset and limit count lines, not chars), retained for 30 min]
 ```
 
-- Page it: `process { action: "log", sessionId: "brisk-harbor", offset: 20000, limit: 20000 }`. Every result ends with the session id to use.
+- Page it with the offset the marker names: `process { action: "log", sessionId: "brisk-harbor", offset: 1247, limit: 500 }`. **`offset` and `limit` count LINES, not characters**, which is why the marker names the offset rather than leaving you to work it out from the character counts beside it; passing a character count lands past the end of the log and reads back as if nothing were retained. Keep going with the offset plus the lines you just read. Every result ends with the session id to use.
 - `maxOutput` raises what one call shows, up to the tool's cap. It also caps what the computer sends, so a small value discards the rest at the source and there is then nothing to page.
 - For a long job, use the exec tool's ordinary `background: true` or `yieldMs`, which start the run and stream output into the same session id; then `process poll` and `process log`. `process kill` on a node run closes the whole shell session, so the next command starts in a fresh shell with the working directory reset.
 - A clause saying the computer capped the output means those bytes never crossed the wire and no amount of paging will find them. Re-run with a filter.

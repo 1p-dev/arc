@@ -27,6 +27,7 @@ import {
 } from "../vault/agent-exec-use.js";
 import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
+import { createProcessTool } from "./bash-tools.process.js";
 
 const RIDER: NodeListNode = {
   nodeId: "rider-1",
@@ -451,5 +452,106 @@ describe("a backgrounded run", () => {
     });
     expect(outcome?.ok).toBe(true);
     expect(outcome?.message).toContain("ends the whole shell");
+  });
+});
+
+// The seam lane 4 fell through on 2026-09-10: an over-budget run whose result
+// carried the marker, then `process log` with the number the marker named,
+// answering `(no output recorded)`. The retention was never the problem -- the
+// registry held the whole run -- but the marker quoted CHARACTERS and
+// `process log`'s offset counts LINES, so the agent paged from a line index far
+// past the end of a 20,000-line log and read the empty slice as lost output.
+// These tests hold the two units together end to end.
+describe("paging an over-budget run through the process tool", () => {
+  const LINE_COUNT = 20_000;
+  const commas = (value: number) => value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+  /** `probe-line-1\n ... probe-line-20000\n`, the shape lane 4 ran. */
+  const probeLines = () => `${Array.from({ length: LINE_COUNT }, (_, i) => `probe-line-${i + 1}`).join("\n")}\n`;
+
+  /** The offset the marker tells the model to pass, read back out of the marker. */
+  function pagingOffsetFrom(text: string): number {
+    const match = text.match(/process log sessionId=\S+ offset=(\d+)/);
+    expect(match, `no paging offset in the marker:\n${text}`).toBeTruthy();
+    return Number(match?.[1]);
+  }
+
+  async function logAt(sessionId: string, offset?: number, limit?: number) {
+    const page = await createProcessTool().execute("toolcall", { action: "log", sessionId, offset, limit });
+    return page.content[0].type === "text" ? page.content[0].text : "";
+  }
+
+  async function runOverBudget(overrides: Record<string, unknown> = {}) {
+    const stdout = probeLines();
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({ stdout, totalBytes: { stdout: stdout.length, stderr: 0 }, ...overrides }),
+    );
+    const result = await executeNodeShellCommand(baseParams());
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    const sessionId = result.details?.status === "completed" ? (result.details.sessionId as string) : "";
+    expect(sessionId).toBeTruthy();
+    return { stdout, text, sessionId };
+  }
+
+  it("over the shown budget but under the wire clamp: the marker names the offset that resumes the log", async () => {
+    const { stdout, text, sessionId } = await runOverBudget();
+    // Under the clamp, so nothing was lost at the source and every clause about
+    // the computer's own cap must be absent.
+    expect(text).toContain(`showing first ${commas(20_000)} of ${commas(stdout.length)} chars`);
+    expect(text).not.toContain("the computer capped the output");
+
+    const offset = pagingOffsetFrom(text);
+    const lines = stdout.split("\n");
+    // Exactly where the result stopped: the last line it showed whole is the
+    // one before the offset, and the offset is the next one.
+    expect(text).toContain(lines[offset - 1]);
+    expect(await logAt(sessionId, offset, 1)).toBe(lines[offset]);
+  });
+
+  it("keeps every line of the run pageable, so the last line is still readable", async () => {
+    const { sessionId } = await runOverBudget();
+    expect((await logAt(sessionId, LINE_COUNT - 1)).trim()).toBe(`probe-line-${LINE_COUNT}`);
+  });
+
+  it("says an offset is past the end rather than answering as if nothing was retained", async () => {
+    const { stdout, sessionId } = await runOverBudget();
+    // What lane 4's agent actually did: pass the marker's CHARACTER count as
+    // the offset. It must not read as "the output is gone".
+    const paged = await logAt(sessionId, stdout.length);
+    expect(paged).not.toBe("(no output recorded)");
+    expect(paged).toContain(`nothing at offset ${stdout.length}`);
+    expect(paged).toContain(`${LINE_COUNT} lines`);
+  });
+
+  it("over both limits: the marker names the paging offset and the computer's own cap", async () => {
+    const { text } = await runOverBudget({
+      truncated: { stdout: true, stderr: false },
+      totalBytes: { stdout: 9_000_000, stderr: 0 },
+    });
+    expect(text).toMatch(/process log sessionId=\S+ offset=\d+ reads the rest/);
+    expect(text).toContain("offset and limit count lines, not chars");
+    expect(text).toContain("the computer capped the output at 5 MB, so the rest was never sent");
+  });
+
+  it("pages stderr from past the whole of stdout, since the log holds both streams", async () => {
+    const stdout = "out-1\nout-2\nout-3\n";
+    // Fixed-width names, so "was this line shown?" has one answer: a cut line
+    // cannot read as a shorter whole one.
+    const errLines = Array.from({ length: 400 }, (_, i) => `err-${String(i + 1).padStart(4, "0")}`);
+    const stderr = `${errLines.join("\n")}\n`;
+    mocks.callGatewayTool.mockResolvedValue(
+      runResult({ stdout, stderr, totalBytes: { stdout: stdout.length, stderr: stderr.length } }),
+    );
+    const result = await executeNodeShellCommand(baseParams({ nodeOutput: { defaultOutputChars: 500 } }));
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    const sessionId = result.details?.status === "completed" ? (result.details.sessionId as string) : "";
+
+    // stderr's own marker: its offset has to count the whole of stdout first,
+    // or it pages a line the result already showed.
+    const offset = pagingOffsetFrom(text.split("stderr:")[1]);
+    const next = await logAt(sessionId, offset, 1);
+    expect(errLines).toContain(next);
+    expect(text).not.toContain(next);
+    expect(text).toContain(errLines[errLines.indexOf(next) - 1]);
   });
 });
