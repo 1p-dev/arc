@@ -492,9 +492,14 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
         },
         thinkingLevel: {
           type: "string",
-          enum: [...THINKING_LEVELS],
-          description:
-            "switch: thinking level for this session. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. Unsupported per-model levels fail without changing config; use action=list with format:'full' to inspect effort.levels first.",
+          // No `enum` here, on purpose. The runner validates arguments against
+          // the schema before execute runs, and a schema refusal reaches the
+          // agent as "Validation failed for tool", a FAULT with the failure
+          // banner and the save-a-memory nudge behind it (0.3.220 shakedown,
+          // A1). The tool answers an unknown level itself, as a refusal, so
+          // the list lives in the description, where it informs without
+          // refusing.
+          description: `switch: thinking level for this session, one of ${THINKING_LEVELS.join(", ")}. set_effort_default: instance-wide global or per-model default. Use 'default' to clear the relevant setting. An unknown level is refused by name; unsupported per-model levels fail without changing config; use action=list with format:'full' to inspect effort.levels first.`,
         },
       },
     },

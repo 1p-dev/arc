@@ -118,6 +118,16 @@ describe("models — the instance-wide actions are the main agent's", () => {
     expect(String(result.message)).toContain("nothing was substituted");
   });
 
+  it("does not let the schema refuse a thinking level before the tool can", () => {
+    // [BEHAVIOUR, 0.3.220 shakedown A1] With `enum` on the parameter the
+    // runner refused "ludicrous" as "Validation failed for tool", a fault the
+    // agent met with the failure banner; the tool's own answer is a refusal.
+    const tool = createModelsTool({ sessionKey: WORKER }) as {
+      parameters?: { properties?: Record<string, { enum?: unknown }> };
+    };
+    expect(tool.parameters?.properties?.thinkingLevel?.enum).toBeUndefined();
+  });
+
   it("answers a THROWN effort refusal as a refusal, not as a failure", async () => {
     // The effort half of the case above: sessions.patch throws "invalid
     // thinkingLevel" for a level nobody can read, and it came back as
