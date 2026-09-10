@@ -483,14 +483,19 @@ COPY --chown=node:node ops/deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
 ENV EASY_STATE_DIR=/data/state
-# V8 compile cache on the persistent state volume (PVC on k8s, host volume on
-# compose), so pod restarts and reschedules boot with warm bytecode instead of
-# recompiling the whole module graph. entry.ts already enables the cache; this
-# only places it somewhere that survives the container. Unset, Node defaults to
-# the container-local tmpdir, which made every fresh pod a cold compile. The
-# first boot after an image roll is still cold (entries are content-keyed) and
-# each generation costs ~34MB. Bare metal sets the same var via systemd drop-in.
-ENV NODE_COMPILE_CACHE=/data/state/.node-compile-cache
+# NODE_COMPILE_CACHE is deliberately NOT set. entry.ts enables the compile cache
+# either way; this var only chose WHERE it lives, and pointing it at the state
+# volume made every boot pay to read the cache back over a network-backed disk.
+# Measured on a one-CPU tenant, same node, same build, warm cache both sides:
+# on the state volume 40.0s to ready with 18.2s spent before the first line of
+# JS ran; left at Node's container-local default 31.2s and 10.1s. Nine seconds
+# of boot, and cpuTotal was flat across the pair (13.5s vs 13.1s), so the cache
+# was not saving compile work to pay for the I/O -- it had grown to 30k files
+# and 541MB per tenant. Container-local means a cold cache on each fresh pod,
+# which is the cheaper half of that trade. docker-setup.mjs removes the old
+# state-volume directory once. Bare metal must drop the same var from its
+# systemd unit; NODE_DISABLE_COMPILE_CACHE=1 turns the cache off entirely and
+# is untested here.
 ENV HOME=/home/node
 ENV NODE_ENV=production
 # Cap glibc malloc arenas. On glibc (this base is node:24-bookworm) the default

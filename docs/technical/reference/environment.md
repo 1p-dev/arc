@@ -739,7 +739,6 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 | `COREPACK_HOME` | ENV | `/usr/local/share/corepack` |
 | `EASY_BUNDLED_PLUGINS_DIR` | ENV | `/app/dist/extensions` |
 | `EASY_STATE_DIR` | ENV | `/data/state` |
-| `NODE_COMPILE_CACHE` | ENV | `/data/state/.node-compile-cache` |
 | `HOME` | ENV | `/home/node` |
 | `NODE_ENV` | ENV | `production` |
 | `MALLOC_ARENA_MAX` | ENV | `2` |
