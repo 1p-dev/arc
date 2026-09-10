@@ -48,6 +48,11 @@ describe("sandbox skill mirroring", () => {
         defaults: {
           sandbox: {
             mode: "all",
+            // Named, not inherited. The backend default became `ssh` on
+            // 2026-09-10, and this file mocks `sandbox/docker.js` -- its
+            // subject is skill mirroring, so it says which backend it means
+            // rather than resting on whatever the default happens to be.
+            backend: "docker",
             scope: "session",
             workspaceAccess,
             workspaceRoot: path.join(bundledDir, "sandboxes"),
