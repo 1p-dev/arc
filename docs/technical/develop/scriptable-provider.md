@@ -7,7 +7,7 @@ Enable it with `EASY_TEST_HARNESS_PROVIDER=1`. With the gate off the provider is
 ## What it is
 
 - Registered on the model registry in process by `registerTestHarnessProvider`, credentialled by provider name in `runtime/src/agents/model-auth.ts`. No config entry, no auth profile, no key to place.
-- Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of three wire paths -- OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`) and Anthropic Messages (`anthropic-*`) -- plus a tool-less and a vision model per path.
+- Four context sizes (`16k`, `32k`, `64k`, `128k`) on each of three wire paths, OpenAI Chat Completions (`chat-*`), OpenAI Responses (`responses-*`) and Anthropic Messages (`anthropic-*`), plus a tool-less and a vision model per path.
 - A real HTTP server on `127.0.0.1:19791` (`EASY_TEST_HARNESS_PROVIDER_PORT` moves it), so the request that arrives is the request the runtime actually built.
 
 Select it with a session model override such as `easy-test-harness/chat-128k`. The embedded runner tags every request with the session key and run id, which is how a scenario and its recording find each other.
@@ -61,7 +61,7 @@ The first step holds one request open for the pause and answers with a tool call
 Every request is recorded per session key with its raw body, parsed body, headers in the exact order Node saw them, the protocol, the scenario step it claimed, and the status and code it answered with. The last hundred per key are kept.
 
 - In a test: `listTestHarnessRequests({ key })` and `readTestHarnessRequest({ key, id })` from `runtime/src/agents/test-harness/captures.ts`.
-- On a running instance: `sessions.harnessRequests.list { key, limit }` and `sessions.harnessRequests.read { key, id }`, both `operator.admin`. They project and redact exactly as `sessions.modelCopy` does -- the message array through the shared projection, the whole record through the diagnostic redaction, so a credential-shaped field is dropped and image data becomes a digest and a byte count.
+- On a running instance: `sessions.harnessRequests.list { key, limit }` and `sessions.harnessRequests.read { key, id }`, both `operator.admin`. They project and redact exactly as `sessions.modelCopy` does, the message array through the shared projection, the whole record through the diagnostic redaction, so a credential-shaped field is dropped and image data becomes a digest and a byte count.
 - Over loopback HTTP: `GET /control/requests/<key>`, `GET /control/requests/all`, `DELETE /control/state/<key>`.
 
 The RPCs answer `enabled: false` when the provider is not enabled in that runtime, which is a different fact from a session that made no requests.

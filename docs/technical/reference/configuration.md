@@ -46,7 +46,7 @@ The Applies column has three values, decided by `runtime/src/gateway/config-relo
 | [`diagnostics`](#diagnostics) | Targeted tracing, OpenTelemetry export, cache tracing and debug flags. |
 | [`discovery`](#discovery) | How this installation advertises and finds other nodes on the network. |
 | [`env`](#env) | Environment import from the login shell and explicit variable injection into the runtime process. |
-| [`gateway`](#runtime) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
+| [`gateway`](#gateway) | The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out. |
 | [`hooks`](#hooks) | Inbound webhook and event mappings, mail push subscriptions, and typed handler modules loaded from disk. |
 | [`logging`](#logging) | Log level, output style and destination, and the redaction applied to logged values. |
 | [`mcp`](#mcp) | Global MCP server definitions that the embedded runner and other adapters consume. |
@@ -254,7 +254,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].runtime.acp.backend` | string |  | Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend). | next read |
 | `agents.list[].runtime.acp.cwd` | string |  | Optional default working directory for this agent's ACP sessions. | next read |
 | `agents.list[].runtime.acp.mode` | `persistent` \| `oneshot` |  | Optional ACP session mode default for this agent (persistent or oneshot). | next read |
-| `agents.list[].runtime.type` | `embedded` |  | Runtime type for this agent: "embedded" (the default runtime) or "acp" (ACP harness defaults). | next read |
+| `agents.list[].runtime.type` | `embedded` | `Easy runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
 | `agents.list[].sandbox` | object |  |  | next read |
 | `agents.list[].sandbox.browser.cdpSourceRange` | string |  | Per-agent override for CDP source CIDR allowlist. | next read |
 | `agents.list[].sandbox.browser.network` | string |  | Per-agent override for sandbox browser Docker network. | next read |
@@ -393,6 +393,10 @@ Managed browser launch and attachment, per-profile routing, and the fetch policy
 | `browser.ssrfPolicy.allowedHostnames` | string[] |  | Explicit hostname allowlist exceptions for SSRF policy checks on browser/network requests. | hot |
 | `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` | boolean | `enabled` | Allows access to private-network address ranges from browser tooling.; disable to enforce strict public-only resolution checks. | hot |
 | `browser.ssrfPolicy.hostnameAllowlist` | string[] |  | Legacy/alternate hostname allowlist field used by SSRF policy consumers for explicit host exceptions. | hot |
+| `browser.watchdog` | object |  | Bounds every page action the browser control layer runs. | hot |
+| `browser.watchdog.actionBudgetMs` | integer | `60000` | Budget in milliseconds for one page action when the caller supplies no deadline of its own, such as the HTTP control server. | hot |
+| `browser.watchdog.enabled` | boolean | `true` | Enables the page-action watchdog and the managed-browser memory cap. | hot |
+| `browser.watchdog.memoryCapMb` | integer | `2048` | Managed-browser private memory in MiB above which a page action is refused and the browser is recovered. | hot |
 
 ## canvasHost
 
@@ -451,7 +455,7 @@ Scheduled jobs and their retention.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `cron.enabled` | boolean |  | Enables cron job execution for stored schedules managed by the runtime. | hot |
+| `cron.enabled` | boolean |  | Enables cron job execution for stored schedules managed by the gateway. | hot |
 | `cron.failureAlert` | object |  |  | hot |
 | `cron.failureAlert.accountId` | string |  |  | hot |
 | `cron.failureAlert.after` | integer |  |  | hot |
@@ -528,7 +532,7 @@ Environment import from the login shell and explicit variable injection into the
 | `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Easy. | restart |
 | `env.vars.*` | string |  |  | restart |
 
-## runtime
+## gateway
 
 The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HTTP endpoints, nodes, push and reload behaviour. The most dangerous section to edit, because a wrong bind or auth value locks every client out.
 
@@ -547,13 +551,13 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.channelMaxRestartsPerHour` | integer |  | Maximum number of health-monitor-initiated channel restarts allowed within a rolling one-hour window. | hot |
 | `gateway.channelStaleEventThresholdMinutes` | integer |  | How many minutes a connected channel can go without receiving any event before the health monitor treats it as a stale socket and triggers a restart. | hot |
 | `gateway.controlUi` | object |  | Control UI hosting settings including enablement, pathing, and browser-origin/auth hardening behavior. | restart |
-| `gateway.controlUi.allowInsecureAuth` | boolean | `true` | Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the gateway token. | restart |
+| `gateway.controlUi.allowInsecureAuth` | boolean |  | Loosens strict browser auth checks for Control UI so a plain-HTTP or LAN operator session can authenticate with the runtime token. | restart |
 | `gateway.controlUi.allowedOrigins` | string[] |  | Allowed browser origins for Control UI/WebChat websocket connections (full origins only, e.g. https://control.example.com). | restart |
 | `gateway.controlUi.basePath` | string |  | Optional URL prefix where the Control UI is served (e.g. /openclaw). | restart |
-| `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean | `true` | Enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
+| `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback` | boolean |  | Enables Host-header based origin fallback for Control UI/WebChat websocket checks. | restart |
 | `gateway.controlUi.dangerouslyDisableDeviceAuth` | boolean |  | Disables Control UI device identity checks and relies on token/password only. | restart |
 | `gateway.controlUi.enabled` | boolean |  | Enables serving the runtime Control UI from the runtime HTTP process when true. | restart |
-| `gateway.controlUi.root` | string |  | Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. There is no default -- unset means nothing is served at /. | restart |
+| `gateway.controlUi.root` | string |  | Filesystem root of the dashboard bundle this runtime serves: a directory holding index.html, or that index.html itself. | restart |
 | `gateway.customBindHost` | string |  | Explicit bind host/IP used when gateway.bind is set to custom for manual interface targeting. | restart |
 | `gateway.http` | object |  | Runtime HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. | restart |
 | `gateway.http.endpoints` | object |  | HTTP endpoint feature toggles under the runtime API surface for compatibility routes and optional integrations. | restart |
@@ -579,7 +583,7 @@ The runtime's own listener: bind mode, port, TLS, authentication, Control UI, HT
 | `gateway.nodes.denyCommands` | string[] |  | Node command names to block even if present in node claims or default allowlist (exact command-name matching only, e.g. | restart |
 | `gateway.port` | integer |  | TCP port used by the runtime listener for API, control UI, and channel-facing ingress paths. | restart |
 | `gateway.push` | object |  | Push-delivery settings used by the runtime when it needs to wake or notify paired devices. | restart |
-| `gateway.push.apns` | object |  | APNs delivery settings for iOS devices paired to this runtime. | restart |
+| `gateway.push.apns` | object |  | APNs delivery settings for iOS devices paired to this gateway. | restart |
 | `gateway.push.apns.relay` | object |  | External relay settings for relay-backed APNs sends. | restart |
 | `gateway.push.apns.relay.baseUrl` | string |  | Base HTTPS URL for the external APNs relay service used by official/TestFlight iOS builds. | restart |
 | `gateway.push.apns.relay.timeoutMs` | integer | `10000` | Timeout in milliseconds for relay send requests from the runtime to the APNs relay. | restart |
@@ -1071,7 +1075,8 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.exec.cleanupMs` | integer |  |  | next read |
 | `tools.exec.host` | `sandbox` \| `gateway` \| `node` |  | Selects execution host strategy for shell commands, typically controlling local vs delegated execution environment. | next read |
 | `tools.exec.node` | string |  | Node binding configuration for exec tooling when command execution is delegated through connected nodes. | next read |
-| `tools.exec.nodeHost` | `allow` \| `deny` | `allow` | Whether an explicit `host="node"` may run on the user's Easy Rider computer whatever `tools.exec.host` is set to. `deny` refuses it unless node is also the configured default host. Per-agent override: `agents.list[].tools.exec.nodeHost`. | next read |
+| `tools.exec.nodeHost` | `allow` \| `deny` | `allow` | Whether an explicit host="node" may run on the user's Easy Rider computer whatever tools.exec.host is set to. | next read |
+| `tools.exec.nodeOutput` | object |  |  | next read |
 | `tools.exec.notifyOnExit` | boolean |  | When true (default), an ordinary interactive exec registers an in-memory completion callback after backgrounding. | next read |
 | `tools.exec.notifyOnExitEmptySuccess` | boolean |  | Deprecated compatibility setting. | next read |
 | `tools.exec.pathPrepend` | string[] |  | Directories to prepend to PATH for exec runs (runtime/sandbox). | next read |
@@ -1190,7 +1195,7 @@ Accent colour and assistant presentation in the web UI.
 | `ui.assistant` | object |  | Assistant display identity settings for name and avatar shown in UI surfaces. | next read |
 | `ui.assistant.avatar` | string |  | Assistant avatar image source used in UI surfaces (URL, path, or data URI depending on runtime support). | next read |
 | `ui.assistant.name` | string |  | Display name shown for the assistant in UI views, chat chrome, and status contexts. | next read |
-| `ui.frameAncestors` | string[] |  | Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response. | next read |
+| `ui.frameAncestors` | string[] |  | Origins allowed to embed the compact presentation route (/chat/.?presentation=compact) in a frame, such as a pinned browser-extension origin. | next read |
 | `ui.seamColor` | string |  | Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. | next read |
 
 ## update
@@ -1236,7 +1241,7 @@ State recorded by the last guided setup run. System managed; do not hand-edit.
 
 ## How this page is produced
 
-Generated from `runtime/src/config/schema.base.generated.ts` at commit `efc7013c5` by `planning/documentation/generate-config-keys.py`. That module is written from the Zod schema in `runtime/src/config/zod-schema.ts` by `runtime/scripts/generate-base-config-schema.ts`, and carries the key paths, types, enum values and field help. The Applies column mirrors the reload rules in `runtime/src/gateway/config-reload-plan.ts` and the reload prefixes each channel extension declares. The section summaries are written by hand from the `config-*` skills the runtime ships.
+Generated from `runtime/src/config/schema.base.generated.ts` at commit `d5072acf9` by `planning/documentation/generate-config-keys.py`. That module is written from the Zod schema in `runtime/src/config/zod-schema.ts` by `runtime/scripts/generate-base-config-schema.ts`, and carries the key paths, types, enum values and field help. The Applies column mirrors the reload rules in `runtime/src/gateway/config-reload-plan.ts` and the reload prefixes each channel extension declares. The section summaries are written by hand from the `config-*` skills the runtime ships.
 
 ## Related
 

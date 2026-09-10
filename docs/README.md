@@ -42,7 +42,6 @@ Easy is your own AI staff, working for you around the clock. These pages explain
 - [Fold](parts/fold.md)
 - [The Forge](parts/forge.md)
 - [The browser](parts/browser.md)
-- [Easy Rider](parts/easy-rider.md)
 - [Engram](parts/engram.md)
 - [Scheduled tasks and watchers](parts/scheduled-tasks-and-watchers.md)
 - [Memory](parts/memory.md)
@@ -52,6 +51,7 @@ Easy is your own AI staff, working for you around the clock. These pages explain
 - [Vault and sandboxing](parts/vault.md)
 - [Models and providers](parts/models.md)
 - [Help inside Easy](parts/help.md)
+- [Easy Rider](parts/easy-rider.md)
 - [Your installation](parts/your-installation.md)
 
 ## [Guides](guides/README.md)

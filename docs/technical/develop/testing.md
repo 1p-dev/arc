@@ -32,10 +32,10 @@ The fuller procedure lives in the repository's development skills: `router-testi
 
 ### The gateway tier boots twice
 
-A suite that calls `installGatewayTestHooks` asks for the **minimal** gateway boot, which skips about forty side systems -- the resource monitor and governor, disk safeguards, notices, heartbeats, Sentry, the update check, the config reloader, the engram coordinator, lifecycle hooks. Two commands, and which one you want:
+A suite that calls `installGatewayTestHooks` asks for the **minimal** gateway boot, which skips about forty side systems, the resource monitor and governor, disk safeguards, notices, heartbeats, Sentry, the update check, the config reloader, the engram coordinator, lifecycle hooks. Two commands, and which one you want:
 
-- `pnpm -C runtime test:gateway` -- the default, and what the `runtime-gateway` battery lane runs. Minimal wherever a suite opted in. Use it for anything about a gateway method, a handler, auth, routing, a session: the boot is not what you are testing and it costs a fifth of the wall clock.
-- `pnpm -C runtime test:gateway:full-boot` -- the same 308 files with `EASY_TEST_MINIMAL_GATEWAY=0`, so every suite boots the real gateway. Battery lane `runtime-gateway-full-boot`. Use it when you touched the boot sequence itself, anything the minimal path stubs out, or `server.impl.ts`; and read it in a battery as the lane that proves the real boot still works.
+- `pnpm -C runtime test:gateway`, the default, and what the `runtime-gateway` battery lane runs. Minimal wherever a suite opted in. Use it for anything about a gateway method, a handler, auth, routing, a session: the boot is not what you are testing and it costs a fifth of the wall clock.
+- `pnpm -C runtime test:gateway:full-boot`, the same 308 files with `EASY_TEST_MINIMAL_GATEWAY=0`, so every suite boots the real gateway. Battery lane `runtime-gateway-full-boot`. Use it when you touched the boot sequence itself, anything the minimal path stubs out, or `server.impl.ts`; and read it in a battery as the lane that proves the real boot still works.
 
 The minimal mode was dead from June to 2026-09-04 (both gates compared vitest's marker against `"1"` while vitest writes `"true"`), so every gateway suite booted fully by accident. The full-boot lane exists so that fixing it did not quietly delete that coverage. `canon/test-gateway-mode.ts` owns the decision; a suite that genuinely needs a full boot opts itself out rather than widening the mode.
 
@@ -94,7 +94,7 @@ The runtime's method census is not a snapshot. `runtime/src/gateway/server-metho
 
 Two deterministic fixtures exist so a behavioural test never pins a curated model id, which would turn routine catalogue work into a cascade of unrelated breaks.
 
-1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `EASY_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`. It scripts a turn step by step -- tool calls, failures, a mid-turn pause, a stream that drops -- and records every request it served: see [The scriptable provider](scriptable-provider.md).
+1. For protocol, cache, malformed-call, timing, safety-stop and compaction tests, enable `EASY_TEST_HARNESS_PROVIDER=1`. It serves four context sizes on each of three wire paths from loopback, needs no credential, and takes scripted scenarios and request captures over its control endpoints on `127.0.0.1:19791`. It scripts a turn step by step, tool calls, failures, a mid-turn pause, a stream that drops, and records every request it served: see [The scriptable provider](scriptable-provider.md).
 2. For context overflow, provider failures and real tool loops, enable `EASY_DEV_FAKE_PROVIDER=1`. It registers `easy-dev-fake/*` models pinned to `dev-fake-*` agents by fixture-owned router rules, so a fake test cannot fall through to a paid model.
 3. For a catalogue test, assert an invariant rather than an id, and derive the flagship with `recommendedModelForProvider(provider)`.
 

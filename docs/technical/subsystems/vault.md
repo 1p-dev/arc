@@ -71,9 +71,13 @@ Nothing model-authored supplies material. Three write paths:
 
 **Generated.** `oc_vault` `generate` mints a value server-side, 16 to 256 characters (default 32) in `hex`, `base64url`, `alphanumeric` or paste-safe `printable`; reusing a name rotates that item and keeps its reference. `reveal: true` returns the value once in that receipt, and no later read surface exists.
 
-**Produced by a command.** `exec.vaultImport` runs the source under the secure identity, suppresses its output, and uploads the bytes once over a loopback-only capability capped at 1 MiB with a two-minute lifetime. `isDirectLoopbackVaultImport` (`runtime/src/vault/import-http.ts`) demands loopback remote and local addresses, an exact `127.0.0.1:<port>` host, no `Origin` and no forwarding headers.
+**Produced by a command.** `exec.vaultImport` runs the source as the runtime's own user, suppresses its output, and uploads the bytes once over a loopback-only capability capped at 1 MiB with a two-minute lifetime. `isDirectLoopbackVaultImport` (`runtime/src/vault/import-http.ts`) demands loopback remote and local addresses, an exact `127.0.0.1:<port>` host, no `Origin` and no forwarding headers.
 
 Provider, voice and channel credentials resolve references server-side under an integration principal derived from the destination.
+
+## Process inspection
+
+Process inspection is the first Vault resource that is not an item: `capability:process-inspection`, carrying the label the operator surfaces read from the catalogue rather than holding a copy of. Reading another process on the host, its command line and its environment among them, needs that capability, and `authorizeVaultCapability` answers it through the same `evaluateResourceAccess` as an item grant, with the same principal matching, deny precedence and project scoping. There is no operator bypass and no shortcut for the main agent, so nobody holds it until it is granted. The gate is applied where the command actually runs rather than where its host routing labelled it. Grants and requests live in two additive tables beside the item ones, and `oc_vault_manage` gains `capability_grants`, `capability_grant`, `capability_grant_revoke`, `capability_requests` and `capability_request_decide`, mirroring the item actions; the Vault Requests tab renders a capability panel beside the item panel.
 
 ## The audit trail
 

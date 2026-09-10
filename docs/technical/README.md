@@ -43,7 +43,6 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
 - [Managed browser](subsystems/browser.md)
-- [Easy Rider companion](subsystems/easy-rider.md)
 
 ## Flowdown
 
@@ -64,6 +63,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Engram](memory/engram.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
+- [Easy Rider](subsystems/easy-rider.md)
 
 ## Reference (Phase 3)
 
