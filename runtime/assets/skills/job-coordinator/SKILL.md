@@ -203,6 +203,13 @@ reached, a task has failed twice with the same root cause, requirements are
 ambiguous and no reasonable default exists, or the operator explicitly asked
 to be consulted.
 
+A worker whose command needs an approval writes it to `task_log` (the
+command, the approval id, waiting). That is an approval gate: pass the
+command and the approve action to the operator with `operator_ask`, then let
+the worker resume. The card sits in the worker's chat, where nobody is
+looking. Such a task is waiting, not stuck: do not fail it, and do not run
+the command yourself instead.
+
 **Do not contact for:** routine progress (put it in plan.md), permission for
 things in your authority, transient errors you can retry, confirmation of
 obvious decisions.

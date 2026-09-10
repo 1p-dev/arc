@@ -238,6 +238,12 @@ If you cannot proceed, choose the most specific path:
   pull it in, and continue.
 - **A domain skill would help.** Call `skills_search(query: "...")`
   and `skills_load(skills: ["..."])`. Continue.
+- **A command needs an approval** (exec answers `approval-pending`).
+  `task_log` it at once: the exact command, the approval id, and that
+  you are waiting. The approval card sits in your worker chat, where
+  nobody is looking; the log is how the coordinator learns to surface
+  it to the operator. Then wait for the decision. Do not `task_fail`,
+  retry, rephrase the command or work around the approval.
 - **You are mid-task and the context is filling up.** Finish the
   current write, summarise what you did, `task_complete` with what
   you have plus a note about what remains. The coordinator decides
