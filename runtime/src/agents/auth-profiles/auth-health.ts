@@ -199,7 +199,11 @@ async function proactiveRefresh(
   if (replaced.status !== "updated") {
     const code = replaced.status === "exchange_failed" ? replaced.diagnostic.code : replaced.status;
     log.error(
-      `[auth-health] OAuth refresh failed profile=${profileId} provider=${cred.provider} status=${replaced.status} code=${code}`,
+      `[auth-health] OAuth refresh failed profile=${profileId} provider=${cred.provider} status=${replaced.status} code=${code}${
+        typeof (cred as { expires?: number }).expires === "number" && (cred as { expires: number }).expires > Date.now()
+          ? `; the credential still works until ${new Date((cred as { expires: number }).expires).toISOString()}, reconnect before then`
+          : ""
+      }`,
     );
     return false;
   }

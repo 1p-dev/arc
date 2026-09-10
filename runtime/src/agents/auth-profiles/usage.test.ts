@@ -532,6 +532,29 @@ describe("listReconnectNeededAccounts", () => {
     const rows = listReconnectNeededAccounts(store, ["anthropic:default", "openai:default"]);
     expect(rows).toEqual([{ profileId: "anthropic:default", accountLabel: "default" }]);
   });
+
+  it("carries the deadline when the credential still works, and the sentence says so", () => {
+    const now = Date.now();
+    const until = Date.UTC(2026, 0, 1, 22, 22);
+    const store = makeStore({
+      "anthropic:default": {
+        oauthRefreshFailure: { kind: "terminal", credentialHash: "abc", attemptCount: 1, failedAt: now - 60_000 },
+      } as ProfileUsageStats,
+    });
+    (store.profiles["anthropic:default"] as { expires?: number }).expires = now + 2 * 60 * 60_000;
+    const rows = listReconnectNeededAccounts(store, ["anthropic:default"]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].until).toBe(now + 2 * 60 * 60_000);
+    expect(
+      formatUsageCooldownMessage({
+        providerLabel: "Claude",
+        cooldowns: [],
+        reconnectNeeded: [{ profileId: "anthropic:default", accountLabel: "D1", until }],
+      }),
+    ).toBe(
+      "Your Claude account (D1) still works until 22:22 UTC, but its sign-in on this instance can no longer be refreshed. Reconnect it under Settings → Providers before then.",
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

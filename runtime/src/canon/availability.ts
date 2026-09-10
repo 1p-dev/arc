@@ -77,7 +77,12 @@ export type AvailabilityStats = Pick<
 };
 
 export type AccountAvailability =
-  | { state: "available" }
+  | {
+      state: "available";
+      /** Usable now, with a deadline: the credential the refresh could not
+       * renew still works until `until`; only a reconnect keeps it past that. */
+      warning?: { kind: "reconnect_before"; until: number };
+    }
   | {
       state: "cooled";
       kind: "usage" | "transient" | "refresh";
@@ -207,9 +212,12 @@ export function resolveAccountAvailability(params: {
   profileId?: string;
   operatorDisable?: OperatorDisable;
   agentDisable?: AgentDisable;
+  /** When the credential itself expires, where the store knows it (an OAuth
+   * profile's `expires`). Read by the terminal-refresh arm only. */
+  credentialExpiresAt?: number;
   now: number;
 }): AccountAvailability {
-  const { stats, provider, profileId, operatorDisable, agentDisable, now } = params;
+  const { stats, provider, profileId, operatorDisable, agentDisable, credentialExpiresAt, now } = params;
   if (operatorDisable) {
     const until = operatorDisable.until;
     if (until === undefined) {
@@ -250,8 +258,17 @@ export function resolveAccountAvailability(params: {
   // outranks the timed failure window below (which the bench may also have
   // written) so the verdict carries no `until`; only a reconnect (a new
   // credential clears the evidence) lifts it.
+  // Amended 2026-09-11 (operator ruling: "warning"): the credential the refresh
+  // could not renew still works until it expires. Serve on it, carry the
+  // deadline as a warning, and let the standing disable begin at expiry --
+  // several accounts were out at once and the one that
+  // still had two hours of valid token was being refused with the others.
+  let reconnectBefore: number | null = null;
   if (hasTerminalOAuthRefreshEvidence(stats.oauthRefreshFailure)) {
-    return { state: "disabled", source: "failure", reason: "auth_permanent" };
+    reconnectBefore = activeWindow(credentialExpiresAt, now);
+    if (reconnectBefore === null) {
+      return { state: "disabled", source: "failure", reason: "auth_permanent" };
+    }
   }
   const disabled = activeWindow(stats.disabledUntil, now);
   if (disabled !== null) {
@@ -264,6 +281,9 @@ export function resolveAccountAvailability(params: {
   const refresh = activeRefreshWindow(stats.oauthRefreshFailure, now);
   if (refresh !== null) {
     return { state: "cooled", kind: "refresh", until: refresh };
+  }
+  if (reconnectBefore !== null) {
+    return { state: "available", warning: { kind: "reconnect_before", until: reconnectBefore } };
   }
   return { state: "available" };
 }

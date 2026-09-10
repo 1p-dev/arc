@@ -1,7 +1,7 @@
 import { isAccountUsable, resolveAccountAvailability } from "../../canon/availability.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import type { AuthProfileStore } from "./types.js";
-import { getSoonestCooldownExpiry, isProfileInCooldown } from "./usage.js";
+import { credentialExpiryOf, getSoonestCooldownExpiry, isProfileInCooldown } from "./usage.js";
 
 /**
  * Whether ANY configured account on this instance can currently serve a model
@@ -109,6 +109,7 @@ export function resolveChainCapacity(params: {
       provider: cred.provider,
       profileId,
       operatorDisable: params.store.operatorDisabled?.[profileId],
+      credentialExpiresAt: credentialExpiryOf(cred),
       now,
     });
     if (isAccountUsable(verdict)) {

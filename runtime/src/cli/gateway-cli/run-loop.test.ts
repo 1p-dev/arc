@@ -199,7 +199,9 @@ describe("runGatewayLoop", () => {
 
   it("tells in-flight work the gateway is stopping instead of holding the close open (#509)", async () => {
     vi.clearAllMocks();
-    getActiveEmbeddedRunCount.mockReturnValueOnce(1);
+    getActiveEmbeddedRunCount.mockReturnValue(1);
+    // The bounded wait lapses with the turn still running: it is ended.
+    waitForActiveEmbeddedRuns.mockResolvedValueOnce({ drained: false });
 
     await withIsolatedSignals(async ({ captureSignal }) => {
       const { exited } = await createSignaledLoopHarness();
@@ -212,7 +214,27 @@ describe("runGatewayLoop", () => {
       // waits on its request, and the force-exit timer kills the process ~25s
       // later -- the caller learns nothing and the stop is never clean.
       expect(markGatewayDraining).toHaveBeenCalledTimes(1);
+      expect(waitForActiveEmbeddedRuns).toHaveBeenCalledWith(15_000);
       expect(abortEmbeddedPiRun).toHaveBeenCalledWith(undefined, { mode: "all" });
+    });
+  });
+
+  it("lets a turn in flight finish inside the bounded wait before a stop ends it", async () => {
+    // Operator ruling 2026-09-11: a stop waits a bounded time first; a turn
+    // that finishes inside it is never aborted.
+    vi.clearAllMocks();
+    getActiveEmbeddedRunCount.mockReturnValueOnce(1);
+    waitForActiveEmbeddedRuns.mockResolvedValueOnce({ drained: true });
+
+    await withIsolatedSignals(async ({ captureSignal }) => {
+      const { exited } = await createSignaledLoopHarness();
+      const sigterm = captureSignal("SIGTERM");
+
+      sigterm();
+
+      await expect(exited).resolves.toBe(0);
+      expect(waitForActiveEmbeddedRuns).toHaveBeenCalledWith(15_000);
+      expect(abortEmbeddedPiRun).not.toHaveBeenCalled();
     });
   });
 

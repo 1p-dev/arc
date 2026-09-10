@@ -83,6 +83,7 @@ export function isProfileInCooldown(store: AuthProfileStore, profileId: string, 
       provider: store.profiles[profileId]?.provider,
       profileId,
       operatorDisable: store.operatorDisabled?.[profileId],
+      credentialExpiresAt: credentialExpiryOf(store.profiles[profileId]),
       now: now ?? Date.now(),
     }),
   );
@@ -204,6 +205,7 @@ export function resolveProfilesUnavailableReason(params: {
               // candidate set would be attributed to "unknown" instead.
               profileId,
               operatorDisable: params.store.operatorDisabled?.[profileId],
+              credentialExpiresAt: credentialExpiryOf(params.store.profiles[profileId]),
               now,
             }),
           ),
@@ -294,7 +296,15 @@ export type ReconnectNeededAccount = {
   profileId: string;
   /** Operator display name, else the signed-in email, else the profile slot name. */
   accountLabel: string;
+  /** Set when the credential still works: the deadline a reconnect must beat. */
+  until?: number;
 };
+
+/** The expiry an OAuth profile carries; an API key has none. */
+export function credentialExpiryOf(profile: unknown): number | undefined {
+  const expires = (profile as { expires?: unknown } | undefined)?.expires;
+  return typeof expires === "number" && Number.isFinite(expires) ? expires : undefined;
+}
 
 /**
  * Accounts whose sign-in on this instance can no longer be refreshed (ruling
@@ -314,7 +324,9 @@ export function listReconnectNeededAccounts(store: AuthProfileStore, profileIds:
     const slotName = profileId.split(":").slice(1).join(":");
     const accountLabel =
       authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
-    rows.push({ profileId, accountLabel });
+    const expires = credentialExpiryOf(store.profiles[profileId]);
+    const until = expires !== undefined && expires > Date.now() ? expires : undefined;
+    rows.push(until !== undefined ? { profileId, accountLabel, until } : { profileId, accountLabel });
   }
   return rows;
 }
@@ -323,11 +335,26 @@ function formatReconnectNeededSentence(providerLabel: string, accounts: Reconnec
   if (accounts.length === 0) {
     return null;
   }
-  const labels = accounts.map((a) => a.accountLabel).join(", ");
-  if (accounts.length === 1) {
-    return `Your ${providerLabel} account (${labels}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.`;
+  const dead = accounts.filter((a) => a.until === undefined);
+  const expiring = accounts.filter((a) => a.until !== undefined);
+  const sentences: string[] = [];
+  if (dead.length === 1) {
+    sentences.push(
+      `Your ${providerLabel} account (${dead[0].accountLabel}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.`,
+    );
+  } else if (dead.length > 1) {
+    const labels = dead.map((a) => a.accountLabel).join(", ");
+    sentences.push(
+      `${dead.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Settings → Providers.`,
+    );
   }
-  return `${accounts.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Settings → Providers.`;
+  for (const a of expiring) {
+    const clock = `${new Date(a.until as number).toISOString().slice(11, 16)} UTC`;
+    sentences.push(
+      `Your ${providerLabel} account (${a.accountLabel}) still works until ${clock}, but its sign-in on this instance can no longer be refreshed. Reconnect it under Settings → Providers before then.`,
+    );
+  }
+  return sentences.join(" ");
 }
 
 export function formatUsageCooldownMessage(params: {

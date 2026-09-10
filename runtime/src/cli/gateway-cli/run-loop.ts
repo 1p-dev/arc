@@ -122,6 +122,11 @@ export async function runGatewayLoop(params: {
   const DRAIN_TIMEOUT_MS = 90_000;
   const SUPERVISOR_STOP_TIMEOUT_MS = 30_000;
   const SHUTDOWN_TIMEOUT_MS = SUPERVISOR_STOP_TIMEOUT_MS - 5_000;
+  // Operator ruling 2026-09-11: a stop waits a bounded time for the turns in
+  // flight before ending them. Inside the force-exit budget above with ten
+  // seconds left for the close; a turn that outlasts it is aborted and keeps
+  // its marker, so the next boot resumes it.
+  const STOP_DRAIN_MS = 15_000;
 
   const request = (action: GatewayRunSignalAction, signal: string) => {
     if (shuttingDown) {
@@ -180,8 +185,16 @@ export async function runGatewayLoop(params: {
         if (!isRestart) {
           const stoppingRuns = getActiveEmbeddedRunCount();
           if (stoppingRuns > 0) {
-            gatewayLog.info(`ending ${stoppingRuns} active embedded run(s) for shutdown`);
-            abortEmbeddedPiRun(undefined, { mode: "all" });
+            gatewayLog.info(
+              `waiting up to ${STOP_DRAIN_MS}ms for ${stoppingRuns} active embedded run(s) before shutdown`,
+            );
+            const stopDrain = await waitForActiveEmbeddedRuns(STOP_DRAIN_MS);
+            if (stopDrain.drained) {
+              gatewayLog.info("active embedded runs finished before shutdown");
+            } else {
+              gatewayLog.info(`ending ${getActiveEmbeddedRunCount()} active embedded run(s) for shutdown`);
+              abortEmbeddedPiRun(undefined, { mode: "all" });
+            }
           }
         }
         // On restart, wait for in-flight agent turns to finish before

@@ -444,6 +444,37 @@ describe("terminal refresh evidence is a standing failure disable (ruling 27)", 
     expect("until" in benchedAndDead).toBe(false);
   });
 
+  it("serves on a credential the refresh could not renew until it expires, with the deadline as a warning", () => {
+    // Amended 2026-09-11 (operator: "warning"): the account that still had two
+    // hours of valid token was being refused with the two on their limits.
+    const live = resolveAccountAvailability({
+      stats: { oauthRefreshFailure: terminal },
+      provider: "anthropic",
+      credentialExpiresAt: FUTURE,
+      now: NOW,
+    });
+    expect(live).toEqual({ state: "available", warning: { kind: "reconnect_before", until: FUTURE } });
+    expect(isAccountUsable(live)).toBe(true);
+    // At expiry the standing disable begins, as before.
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal },
+        provider: "anthropic",
+        credentialExpiresAt: PAST,
+        now: NOW,
+      }),
+    ).toEqual({ state: "disabled", source: "failure", reason: "auth_permanent" });
+    // A usage window still outranks the live credential.
+    expect(
+      resolveAccountAvailability({
+        stats: { oauthRefreshFailure: terminal, usageCooldownUntil: FUTURE, usageCooldownReason: "weekly-limit" },
+        provider: "anthropic",
+        credentialExpiresAt: FUTURE,
+        now: NOW,
+      }).state,
+    ).toBe("cooled");
+  });
+
   it("a transient refresh backoff is still only a cooled window", () => {
     expect(
       resolveAccountAvailability({

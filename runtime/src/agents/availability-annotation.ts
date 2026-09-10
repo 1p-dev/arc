@@ -53,6 +53,7 @@ import {
 } from "../canon/availability.js";
 import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { credentialExpiryOf } from "./auth-profiles/usage.js";
 import { modelKey } from "./model-selection.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./provider-id.js";
 import { readProviders } from "./providers/store.js";
@@ -152,6 +153,7 @@ export function collectModelAvailabilityAnnotations(params?: {
             provider: credential.provider,
             profileId,
             operatorDisable: store.operatorDisabled?.[profileId],
+            credentialExpiresAt: credentialExpiryOf(credential),
             now,
           }),
         );
