@@ -669,6 +669,12 @@ export function createAgentEventHandler({
     runId: string;
     sessionKey?: string;
     terminal: boolean;
+    /**
+     * A run the shutdown drain aborted keeps its marker: noteGatewayInterruptedRun
+     * clears it once the interruption notice has landed, and if the process is
+     * gone before that, the next boot reads the marker and resumes the run.
+     */
+    keepMarker?: boolean;
   }) => {
     // Clearing the active-run marker is SYNCHRONOUS. A stop or restart exits
     // before a deferred callback runs, so a marker cleared there survives into
@@ -681,7 +687,7 @@ export function createAgentEventHandler({
     // The session-lifecycle persistence stays deferred: keeping that off the
     // event path is what the deferral was added for, and it is a bounded
     // write rather than a marker the next boot reasons from.
-    if (params.terminal) {
+    if (params.terminal && !params.keepMarker) {
       markRunEnded({ runId: params.runId });
     }
     setImmediate(() => {
@@ -1231,6 +1237,7 @@ export function createAgentEventHandler({
         runId: clientRunId,
         sessionKey,
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
+        keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
       });
     }
 

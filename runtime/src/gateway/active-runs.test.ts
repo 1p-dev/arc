@@ -497,6 +497,47 @@ describe("gateway restart notices", () => {
     );
   });
 
+  it("clears a drain-aborted run's marker only once its interruption notice has landed", async () => {
+    const sessionKey = "agent:designer:subagent:helper";
+    markRunActive({ sessionKey, runId: "aborted-by-drain" });
+    let landed!: (result: { ok: boolean }) => void;
+    systemEntryMocks.appendSystemEntryInSessionLane.mockImplementationOnce(
+      () => new Promise<{ ok: boolean }>((resolve) => (landed = resolve)),
+    );
+
+    noteGatewayInterruptedRun({
+      sessionKey,
+      runId: "aborted-by-drain",
+      interruptedBy: "stop",
+      deliveredChars: 0,
+    });
+    // The notice is queued on the draining lane; until it lands the marker is
+    // what the next boot resumes from.
+    expect(readStoredRuns()).toEqual([expect.objectContaining({ sessionKey, runId: "aborted-by-drain" })]);
+
+    landed({ ok: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(readStoredRuns()).toEqual([]);
+  });
+
+  it("keeps a drain-aborted run's marker when the notice never lands", async () => {
+    const sessionKey = "agent:designer:subagent:helper";
+    markRunActive({ sessionKey, runId: "aborted-by-drain" });
+    systemEntryMocks.appendSystemEntryInSessionLane.mockResolvedValueOnce({
+      ok: false,
+      error: "Runtime is draining for restart",
+    } as never);
+
+    noteGatewayInterruptedRun({
+      sessionKey,
+      runId: "aborted-by-drain",
+      interruptedBy: "stop",
+      deliveredChars: 0,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(readStoredRuns()).toEqual([expect.objectContaining({ sessionKey, runId: "aborted-by-drain" })]);
+  });
+
   it("appends synchronously when surfaced before dispatch", () => {
     const sessionKey = "agent:main:main";
     seedInterruptedRun(sessionKey);

@@ -471,6 +471,14 @@ export function noteGatewayInterruptedRun(params: {
       },
       mode: "after-active-run",
       allowWhileDraining: true,
+      // The marker outlives the run on purpose. This notice is queued on the
+      // very lane the shutdown is draining, and on a pod roll the process is
+      // gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
+      // 19:43:47Z, no notice in its transcript, no marker at the next boot,
+      // and it never resumed). Clearing the marker here, once the notice is
+      // in the transcript, means the next boot finds the marker in every
+      // other case and queues the continuation durably instead.
+      onSurfaced: () => markRunEnded({ runId: params.runId }),
     });
   } catch (error) {
     logRestartNoticeFailure(params.sessionKey, error instanceof Error ? error.message : String(error));
@@ -491,6 +499,8 @@ function surfaceGatewayRestartEntry(params: {
    * "failed to surface interrupted run: Runtime is draining for restart".
    */
   allowWhileDraining?: boolean;
+  /** Runs once the notice is durably in the transcript, and never otherwise. */
+  onSurfaced?: () => void;
 }): void {
   const entry = params.entry;
   if (params.mode === "before-dispatch") {
@@ -500,6 +510,7 @@ function surfaceGatewayRestartEntry(params: {
       return;
     }
     log.info(`gateway-restart: surfaced interrupted run on ${entry.sessionKey}`);
+    params.onSurfaced?.();
     return;
   }
 
@@ -520,6 +531,7 @@ function surfaceGatewayRestartEntry(params: {
         return;
       }
       log.info(`gateway-restart: surfaced interrupted run on ${entry.sessionKey}`);
+      params.onSurfaced?.();
     })
     .catch((error: unknown) => {
       logRestartNoticeFailure(entry.sessionKey, error instanceof Error ? error.message : String(error));
