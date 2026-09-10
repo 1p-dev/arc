@@ -41,7 +41,7 @@ import {
   hasNonzeroUsage,
 } from "../../agents/usage.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
-import { normalizeThinkLevel, normalizeVerboseLevel } from "../../auto-reply/thinking.js";
+import { normalizeVerboseLevel } from "../../auto-reply/thinking.js";
 import type { CliDeps } from "../../cli/outbound-send-deps.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
@@ -360,15 +360,13 @@ export async function runCronIsolatedAgentTurn(params: {
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
 
-  // The thinking level, per attempt (agents/thinking-resolution.ts): the job's
-  // own level, then the gmail hook's, take the explicit slot; below them sit
-  // the chain entry's level for the model being tried and then the defaults;
-  // the clamp comes last and replaces the old xhigh-only downgrade.
-  const hooksGmailThinking = isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
-  const jobThink = normalizeThinkLevel(
-    (params.job.payload.kind === "agentTurn" ? params.job.payload.thinking : undefined) ?? undefined,
-  );
-  const explicitThink = jobThink ?? hooksGmailThinking;
+  // The thinking level, per attempt (agents/thinking-resolution.ts). Whoever
+  // named a level for this run fills the explicit slot, and which tier that
+  // was is `resolveCronModelSelection`'s answer now, beside the model -- the
+  // two travel the same tiers. Below the explicit slot sit the chain entry's
+  // level for the model being tried and then the defaults; the clamp comes
+  // last and replaces the old xhigh-only downgrade.
+  const explicitThink = resolvedModelSelection.effort;
   const thinkingCatalog = explicitThink ? undefined : await loadCatalog();
   const thinkLevelFor = (attemptProvider: string, attemptModel: string) => {
     const resolved = resolveAttemptThinking({

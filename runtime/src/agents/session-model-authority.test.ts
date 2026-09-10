@@ -6,6 +6,7 @@ import {
   resolveAgentModelCatalogueRefusal,
   resolveNamedEffortChoice,
   resolveSessionModelChoice,
+  resolveSessionModelLadder,
 } from "./session-model-authority.js";
 
 const CATALOG = [
@@ -19,6 +20,32 @@ function cfg(extra?: Partial<EasyConfig>): EasyConfig {
 }
 
 describe("resolveSessionModelChoice — the order", () => {
+  it("puts a model named for the RUN above an explicit session pin", () => {
+    // [BEHAVIOUR, cron ruling 2026-09-09] The tier exists because a cron fires
+    // into a long-lived session again and again: if the payload's model sat
+    // below the pin, whoever last repinned that chat would silently downgrade
+    // a job the operator configured, on every fire after the first.
+    const choice = resolveSessionModelChoice({
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      agentId: "main",
+      run: { model: "anthropic/claude-sonnet-5" },
+      sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
+    });
+    expect(choice).toMatchObject({ model: "anthropic/claude-sonnet-5", source: "run" });
+  });
+
+  it("lets the session pin govern when nothing named a model for the run", () => {
+    // The other side of the same gate: the run tier wins only when somebody
+    // filled it, so a job naming nothing resolves exactly as it always did.
+    const choice = resolveSessionModelChoice({
+      cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+      agentId: "main",
+      run: {},
+      sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
+    });
+    expect(choice).toMatchObject({ model: "claude-opus-4-8", source: "session-pin" });
+  });
+
   it("puts an explicit session pin above everything, whoever set it", () => {
     const choice = resolveSessionModelChoice({
       cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
@@ -93,7 +120,47 @@ describe("resolveSessionModelChoice — the order", () => {
   });
 });
 
+describe("resolveSessionModelLadder — every tier that named one, highest first", () => {
+  it("orders the run, the pin, the spawn and the role default", () => {
+    expect(
+      resolveSessionModelLadder({
+        cfg: cfg({ agents: { defaults: { subagents: { model: "openai/gpt-5.6" } } } } as Partial<EasyConfig>),
+        agentId: "main",
+        run: { model: "anthropic/claude-sonnet-5" },
+        sessionPin: { model: "claude-opus-4-8", provider: "anthropic" },
+        spawn: { model: "openai/gpt-5.6" },
+      }),
+    ).toEqual([
+      { model: "anthropic/claude-sonnet-5", source: "run" },
+      { model: "claude-opus-4-8", provider: "anthropic", source: "session-pin" },
+      { model: "openai/gpt-5.6", source: "spawn" },
+      { model: "openai/gpt-5.6", source: "role-default" },
+    ]);
+  });
+
+  it("lists only the tiers that named a model, and nothing when none did", () => {
+    // A caller resolving each candidate against a catalogue needs the tiers
+    // BELOW the winner too: cron drops through a stale pin to the role default
+    // rather than failing a scheduled run, and this list is what keeps the
+    // order of that fallthrough owned here.
+    expect(resolveSessionModelLadder({ cfg: cfg(), sessionPin: { model: "claude-opus-4-8" } })).toEqual([
+      { model: "claude-opus-4-8", source: "session-pin" },
+    ]);
+    expect(resolveSessionModelLadder({ cfg: cfg(), agentId: "main" })).toEqual([]);
+  });
+});
+
 describe("resolveSessionModelChoice — effort travels with the model", () => {
+  it("puts an effort named for the run above the session's", () => {
+    const choice = resolveSessionModelChoice({
+      cfg: cfg(),
+      run: { effort: "minimal" },
+      sessionPin: { effort: "high" },
+      spawn: { effort: "low" },
+    });
+    expect(choice).toMatchObject({ effort: "minimal", effortSource: "run" });
+  });
+
   it("puts a session-level effort above the spawn's", () => {
     const choice = resolveSessionModelChoice({
       cfg: cfg(),

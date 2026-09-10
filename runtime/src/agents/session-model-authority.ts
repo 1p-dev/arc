@@ -15,8 +15,21 @@
  * a spawned teammate or job worker could name no model at all
  * (planning/agent-model-choice/INVENTORY.md).
  *
- * The order, highest first (operator's rulings, 2026-09-08):
+ * The order, highest first (operator's rulings, 2026-09-08 and 2026-09-09):
  *
+ *   run            a model named for the RUN BEING STARTED, for that run only
+ *                  and without writing anything to the session. Cron is the
+ *                  path that needs it: a job's payload model is a spawn event
+ *                  the operator configured deliberately, and it fires into a
+ *                  long-lived session again and again, so "write it at
+ *                  creation and let the pin govern after" would honour it on
+ *                  the first fire and silently ignore it ever after. It sits
+ *                  ABOVE the pin on purpose -- if somebody repinned the target
+ *                  chat, the next fire reasserts the job's own model (the
+ *                  operator's cron ruling, 2026-09-09). The one-shot spawns
+ *                  below do not use this tier: they create a fresh session and
+ *                  never fire again, so writing the model once as a pin says
+ *                  the same thing.
  *   session-pin    an explicit pin on the session, whoever set it -- the
  *                  operator from the dashboard or the agent from a turn. Both
  *                  write the same field (`modelOverride`/`providerOverride`),
@@ -48,8 +61,9 @@
  * concrete provider or model". The fallback chain is unchanged by this module
  * and must stay that way.
  *
- * Effort travels the same four tiers, from the same places: the session's own
- * level, the level on the spawn, `subagents.thinking`, then nothing. Nothing
+ * Effort travels the same tiers, from the same places: the level named for the
+ * run, the session's own level, the level on the spawn, `subagents.thinking`,
+ * then nothing. Nothing
  * means nothing is pinned and the thinking ladder
  * (`canon/thinking-precedence.ts`) decides, which it already does for every
  * attempt -- that ladder owns its own order and is not restated here. This
@@ -77,10 +91,10 @@ import {
 } from "./model-selection.js";
 
 /** Which tier answered for the model. `chain` means nothing did. */
-export type SessionModelSource = "session-pin" | "spawn" | "role-default" | "chain";
+export type SessionModelSource = "run" | "session-pin" | "spawn" | "role-default" | "chain";
 
 /** Which tier answered for the effort. `ladder` means nothing did. */
-export type SessionEffortSource = "session-pin" | "spawn" | "role-default" | "ladder";
+export type SessionEffortSource = "run" | "session-pin" | "spawn" | "role-default" | "ladder";
 
 export type SessionModelChoice = {
   /**
@@ -117,6 +131,43 @@ export type SpawnModelChoice = {
   effort?: string;
 };
 
+/**
+ * What the event STARTING this run named, for this run and nothing else.
+ *
+ * Distinct from `SpawnModelChoice` in exactly one way, and it is the whole
+ * reason the tier exists: a spawn happens once, at the birth of a session, and
+ * writes its answer as a pin; a run-level name applies to one run of a session
+ * that already exists and may run many more times. Nothing here is written to
+ * the session -- the run is a fact, the pin is a wish.
+ */
+export type RunModelChoice = {
+  model?: string;
+  effort?: string;
+};
+
+/** One tier that named a model, spelled the way that tier spells it. */
+export type SessionModelCandidate = {
+  /** As written by whoever named it: `provider/model`, a bare id or an alias. */
+  model: string;
+  /** The provider a session pin recorded beside its model, when it had one. */
+  provider?: string;
+  source: Exclude<SessionModelSource, "chain">;
+};
+
+export type SessionModelChoiceParams = {
+  cfg: EasyConfig;
+  /** The agent the session runs as, for the role default. */
+  agentId?: string;
+  /** Named for THIS run only; above the pin, and never written to the session. */
+  run?: RunModelChoice;
+  sessionPin?: SessionModelPin;
+  spawn?: SpawnModelChoice;
+  /** Overrides the configured role default; pass `null` to suppress it entirely. */
+  roleDefault?: string | null;
+  /** The effort twin of `roleDefault`, with the same override and `null` rules. */
+  roleDefaultEffort?: string | null;
+};
+
 function trimmed(value: string | undefined): string | undefined {
   const next = value?.trim();
   return next ? next : undefined;
@@ -142,26 +193,40 @@ export function hasExplicitSessionModelPin(pin: SessionModelPin | undefined): bo
 }
 
 /**
- * The order, and only the order. No catalogue, so this cannot refuse -- a
- * caller that must refuse by name passes the winner to
- * `resolveNamedModelChoice` next.
+ * Every tier that named a model, highest first. The order, and only the order:
+ * no catalogue, so this cannot refuse -- a caller that must refuse by name
+ * passes a candidate to `resolveNamedModelChoice` next.
+ *
+ * A LIST rather than a single answer because a caller that resolves each
+ * candidate against a catalogue has to know what to try when the winner does
+ * not resolve. Cron is that caller: a session pin naming a model this instance
+ * no longer admits has always fallen through to the role default and then to
+ * the chain rather than failing the run, and the list is what keeps that true
+ * with the order owned here. A caller that only wants the winner asks
+ * `resolveSessionModelChoice`, which is this function's head.
  *
  * `roleDefault` is read from config when the caller does not supply one, so a
  * spawn path gets `subagents.model` without repeating the two-level lookup.
  */
-export function resolveSessionModelChoice(params: {
-  cfg: EasyConfig;
-  /** The agent the session runs as, for the role default. */
-  agentId?: string;
-  sessionPin?: SessionModelPin;
-  spawn?: SpawnModelChoice;
-  /** Overrides the configured role default; pass `null` to suppress it entirely. */
-  roleDefault?: string | null;
-  /** The effort twin of `roleDefault`, with the same override and `null` rules. */
-  roleDefaultEffort?: string | null;
-}): SessionModelChoice {
+export function resolveSessionModelLadder(params: SessionModelChoiceParams): SessionModelCandidate[] {
+  const candidates: SessionModelCandidate[] = [];
+  const runModel = normalizeModelSelection(params.run?.model);
+  if (runModel) {
+    candidates.push({ model: runModel, source: "run" });
+  }
   const pinnedModel = trimmed(params.sessionPin?.model);
+  if (pinnedModel) {
+    const pinnedProvider = trimmed(params.sessionPin?.provider);
+    candidates.push({
+      model: pinnedModel,
+      ...(pinnedProvider ? { provider: pinnedProvider } : {}),
+      source: "session-pin",
+    });
+  }
   const spawnModel = normalizeModelSelection(params.spawn?.model);
+  if (spawnModel) {
+    candidates.push({ model: spawnModel, source: "spawn" });
+  }
   const roleDefault =
     params.roleDefault === null
       ? undefined
@@ -169,7 +234,18 @@ export function resolveSessionModelChoice(params: {
         (params.agentId
           ? resolveSubagentConfiguredModelSelection({ cfg: params.cfg, agentId: params.agentId })
           : undefined));
+  if (roleDefault) {
+    candidates.push({ model: roleDefault, source: "role-default" });
+  }
+  return candidates;
+}
 
+/**
+ * The winner, and the effort beside it. The head of the ladder above; `chain`
+ * when the ladder is empty.
+ */
+export function resolveSessionModelChoice(params: SessionModelChoiceParams): SessionModelChoice {
+  const runEffort = normalizeThinkLevel(params.run?.effort);
   const pinnedEffort = normalizeThinkLevel(params.sessionPin?.effort);
   const spawnEffort = normalizeThinkLevel(params.spawn?.effort);
   const roleDefaultEffort =
@@ -181,29 +257,18 @@ export function resolveSessionModelChoice(params: {
               ? resolveSubagentConfiguredEffortSelection({ cfg: params.cfg, agentId: params.agentId })
               : undefined),
         );
-  const effort = pinnedEffort
-    ? { effort: pinnedEffort, effortSource: "session-pin" as const }
-    : spawnEffort
-      ? { effort: spawnEffort, effortSource: "spawn" as const }
-      : roleDefaultEffort
-        ? { effort: roleDefaultEffort, effortSource: "role-default" as const }
-        : { effortSource: "ladder" as const };
+  const effort = runEffort
+    ? { effort: runEffort, effortSource: "run" as const }
+    : pinnedEffort
+      ? { effort: pinnedEffort, effortSource: "session-pin" as const }
+      : spawnEffort
+        ? { effort: spawnEffort, effortSource: "spawn" as const }
+        : roleDefaultEffort
+          ? { effort: roleDefaultEffort, effortSource: "role-default" as const }
+          : { effortSource: "ladder" as const };
 
-  if (pinnedModel) {
-    return {
-      model: pinnedModel,
-      ...(trimmed(params.sessionPin?.provider) ? { provider: trimmed(params.sessionPin?.provider) } : {}),
-      source: "session-pin",
-      ...effort,
-    };
-  }
-  if (spawnModel) {
-    return { model: spawnModel, source: "spawn", ...effort };
-  }
-  if (roleDefault) {
-    return { model: roleDefault, source: "role-default", ...effort };
-  }
-  return { source: "chain", ...effort };
+  const [winner] = resolveSessionModelLadder(params);
+  return winner ? { ...winner, ...effort } : { source: "chain", ...effort };
 }
 
 /**

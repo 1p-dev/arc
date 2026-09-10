@@ -1,5 +1,6 @@
 /**
- * What a cron payload's model does when this instance will not have it.
+ * Cron reads the one resolver now (agents/session-model-authority.ts), with a
+ * tier ABOVE the session pin for the model named for the run being started.
  *
  * These run against the real admission logic (`resolveAllowedModelRef` and the
  * router's own stores) rather than a double, because every case here turns on
@@ -129,5 +130,77 @@ describe("a payload model is strict about PERMISSION", () => {
       ...((result.ok && result.route?.fallbacks) || []),
     ];
     expect(chain).toContain(ALSO_PERMITTED);
+  });
+
+  it("fails by name when the payload names a level nobody can read", async () => {
+    const result = await selection({ payload: agentTurn({ model: PERMITTED, thinking: "enormous" }) });
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error("expected a refusal");
+    }
+    expect(result.error).toContain("enormous");
+  });
+});
+
+describe("a payload model wins for the run it starts", () => {
+  const PINNED_SESSION = { modelOverride: "echo-64k", providerOverride: "easy-dev-fake" };
+
+  it("outranks a pin on the session the run happens in", async () => {
+    // [BEHAVIOUR] The core of the cron ruling and the trap in adopting the
+    // shared resolver: its plain order puts the session pin ABOVE the spawn,
+    // which would let whoever last repinned the chat silently downgrade a job
+    // the operator configured.
+    await expectSelected({ sessionEntry: { ...PINNED_SESSION }, payload: agentTurn({ model: PERMITTED }) }, PERMITTED);
+  });
+
+  it("leaves the session's stored pin exactly as it found it", async () => {
+    // For that run only: whoever uses this chat interactively keeps their own
+    // choice. The run is a fact, the pin is a wish.
+    const sessionEntry = { ...PINNED_SESSION };
+    await expectSelected({ sessionEntry, payload: agentTurn({ model: PERMITTED }) }, PERMITTED);
+    expect(sessionEntry).toEqual(PINNED_SESSION);
+  });
+
+  it("carries the payload's effort with it", async () => {
+    const result = await expectSelected(
+      { sessionEntry: { ...PINNED_SESSION }, payload: agentTurn({ model: PERMITTED, thinking: "xhigh" }) },
+      PERMITTED,
+    );
+    expect(result.ok && result.effort).toBe("xhigh");
+  });
+
+  it("reads the generous spellings the rest of the platform takes", async () => {
+    const result = await expectSelected({ payload: agentTurn({ thinking: "extra-high" }) }, PERMITTED);
+    expect(result.ok && result.effort).toBe("xhigh");
+  });
+});
+
+describe("a payload naming nothing resolves exactly as it did", () => {
+  it("lets the session pin govern", async () => {
+    await expectSelected(
+      { sessionEntry: { modelOverride: "echo-64k", providerOverride: "easy-dev-fake" } },
+      ALSO_PERMITTED,
+    );
+  });
+
+  it("falls to the role default when no pin names one", async () => {
+    await expectSelected({ agentConfigOverride: { subagents: { model: ALSO_PERMITTED } } }, ALSO_PERMITTED);
+  });
+
+  it("falls THROUGH a pin this instance no longer permits, to the role default", async () => {
+    // A stale pin is a wish, not a fact: it drops to the next tier rather than
+    // killing a scheduled run, which is the one asymmetry with the run tier.
+    await expectSelected(
+      {
+        sessionEntry: { modelOverride: "echo-128k", providerOverride: "easy-dev-fake" },
+        agentConfigOverride: { subagents: { model: ALSO_PERMITTED } },
+      },
+      ALSO_PERMITTED,
+    );
+  });
+
+  it("ends on the chain's own head when nothing named a model", async () => {
+    const result = await expectSelected({}, PERMITTED);
+    expect(result.ok && result.effort).toBeUndefined();
   });
 });

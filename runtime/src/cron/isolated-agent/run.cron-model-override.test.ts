@@ -239,6 +239,35 @@ describe("runCronIsolatedAgentTurn — cron model override (#21057)", () => {
     expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining("Failed to persist pre-run session entry"));
   });
 
+  it("never writes the payload model to the session's stored pin", async () => {
+    // [BEHAVIOUR, cron ruling 2026-09-09] The payload model applies to the RUN
+    // and nothing else. `model`/`modelProvider` are the record of what this
+    // run used; `modelOverride`/`providerOverride` are the session's own pin,
+    // and a nightly job silently repinning somebody's chat is what this
+    // forbids. The run is a fact, the pin is a wish.
+    cronSession.sessionEntry = makeFreshSessionEntry({
+      modelOverride: "claude-haiku-4-5",
+      providerOverride: "anthropic",
+    });
+    resolveCronSessionMock.mockReturnValue(cronSession);
+    runWithModelFallbackMock.mockResolvedValueOnce(makeSuccessfulRunResult());
+
+    const result = await runCronIsolatedAgentTurn(makeParams());
+
+    expect(result.status).toBe("ok");
+    // The payload's model beat the pin for the run...
+    expect(cronSession.sessionEntry.model).toBe("claude-sonnet-4-6");
+    // ...and left the pin exactly where the person using this chat set it.
+    expect(cronSession.sessionEntry.modelOverride).toBe("claude-haiku-4-5");
+    expect(cronSession.sessionEntry.providerOverride).toBe("anthropic");
+    for (const call of upsertSessionStoreEntryMock.mock.calls as Array<
+      [{ entry: { modelOverride?: string; providerOverride?: string } }]
+    >) {
+      expect(call[0].entry.modelOverride).toBe("claude-haiku-4-5");
+      expect(call[0].entry.providerOverride).toBe("anthropic");
+    }
+  });
+
   it("persists default model pre-run when no payload override is present", async () => {
     // No cron payload model override
     const jobWithoutModel = makeJob({

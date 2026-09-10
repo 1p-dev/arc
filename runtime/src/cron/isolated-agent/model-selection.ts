@@ -8,6 +8,13 @@ import {
   resolveHooksGmailModel,
 } from "../../agents/model-selection.js";
 import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
+import {
+  resolveNamedEffortChoice,
+  resolveSessionModelChoice,
+  resolveSessionModelLadder,
+  type SessionModelChoiceParams,
+} from "../../agents/session-model-authority.js";
+import { normalizeThinkLevel, type ThinkLevel } from "../../auto-reply/thinking.shared.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { CronJob } from "../types.js";
 
@@ -35,6 +42,13 @@ export type ResolveCronModelSelectionResult =
       provider: string;
       model: string;
       /**
+       * The level somebody named for this run, when anybody did. Absent means
+       * nothing did and the thinking ladder decides
+       * (agents/thinking-resolution.ts), which is what it already does for
+       * every attempt.
+       */
+      effort?: ThinkLevel;
+      /**
        * The route the default came from, carried for its per-entry thinking
        * levels (`ResolvedRoute.thinking`): each attempt of the run resolves its
        * own level from it (agents/thinking-resolution.ts).
@@ -46,6 +60,31 @@ export type ResolveCronModelSelectionResult =
       error: string;
     };
 
+/**
+ * Which model and effort run one scheduled fire.
+ *
+ * The ORDER is not this module's any more: it belongs to the one resolver
+ * every other path reads (`agents/session-model-authority.ts`), which cron
+ * asks for the tiers highest-first and then resolves against the catalogue.
+ * Cron keeps exactly two facts of its own, and both are here because they are
+ * cron's alone:
+ *
+ *   The gmail hook's configured model (`hooks.gmail.model`) is a tier the
+ *   shared resolver has never heard of. It sits between the run tier and the
+ *   session pin -- named for a hook run, but operator config rather than a
+ *   per-job choice, so it stays lenient where the payload's model is strict.
+ *
+ *   The floor is an ANSWER, not an absence. A spawn with nothing named leaves
+ *   the model unpinned and lets the router resolve it at run time; a cron run
+ *   has to hand `runWithModelFallback` a primary, so the configured default
+ *   stands in for the chain tier and the route travels beside it.
+ *
+ * A payload model wins for the run it starts, above a pin on the session that
+ * run happens in, and is never written to that pin (the operator's cron
+ * ruling, 2026-09-09; planning/agent-model-choice/BRIEF.md). The run is a fact,
+ * the pin is a wish: a nightly job keeps its configured model however the chat
+ * has been repinned, and whoever uses that chat keeps their own choice.
+ */
 export async function resolveCronModelSelection(
   params: ResolveCronModelSelectionParams,
 ): Promise<ResolveCronModelSelectionResult> {
@@ -58,8 +97,6 @@ export async function resolveCronModelSelection(
   // asked again for the whole route so the per-entry thinking levels travel
   // with the selection. Cached by the router, so this is a map lookup.
   const route = resolveRoute({ cfg: params.cfgWithAgentDefaults, context: {} });
-  let provider = resolvedDefault.provider;
-  let model = resolvedDefault.model;
 
   let catalog: Awaited<ReturnType<typeof loadModelCatalog>> | undefined;
   const loadCatalogOnce = async () => {
@@ -69,95 +106,118 @@ export async function resolveCronModelSelection(
     return catalog;
   };
 
-  const subagentModelRaw =
-    normalizeModelSelection(params.agentConfigOverride?.subagents?.model) ??
-    normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model);
-  if (subagentModelRaw) {
-    const resolvedSubagent = resolveAllowedModelRef({
-      cfg: params.cfgWithAgentDefaults,
-      catalog: await loadCatalogOnce(),
-      raw: subagentModelRaw,
-      defaultProvider: resolvedDefault.provider,
-      defaultModel: resolvedDefault.model,
-    });
-    if (!("error" in resolvedSubagent)) {
-      provider = resolvedSubagent.ref.provider;
-      model = resolvedSubagent.ref.model;
+  const payload = params.payload.kind === "agentTurn" ? params.payload : undefined;
+
+  // A level nobody can read is a refusal, not a silent drop to the ladder: the
+  // job named one meaning to change it, and cron is the surface where a silent
+  // drop goes unnoticed for months. Same sentence every other path uses.
+  const payloadEffortRaw = payload?.thinking?.trim() || undefined;
+  if (payloadEffortRaw) {
+    const namedEffort = resolveNamedEffortChoice(payloadEffortRaw);
+    if (!namedEffort.ok) {
+      return { ok: false, error: namedEffort.refusal.message };
     }
   }
 
-  let hooksGmailModelApplied = false;
-  const hooksGmailModelRef = params.isGmailHook
-    ? resolveHooksGmailModel({
+  const authority: SessionModelChoiceParams = {
+    cfg: params.cfgWithAgentDefaults,
+    // The run tier: what the operator named ON THE JOB, for this fire only.
+    run: { model: payload?.model, effort: payloadEffortRaw },
+    // The pin the target session carries. No `effort` on purpose: cron has
+    // never read a session's pinned level -- neither here nor in the ladder it
+    // delegates to -- and starting to would change what a job naming nothing
+    // resolves to, which is a separate decision from this one.
+    sessionPin: {
+      model: params.sessionEntry.modelOverride,
+      provider: params.sessionEntry.providerOverride,
+    },
+    // `subagents.model`, read from the agent config the run already resolved
+    // rather than looked up again by id.
+    roleDefault:
+      normalizeModelSelection(params.agentConfigOverride?.subagents?.model) ??
+      normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model),
+    // `subagents.thinking` has never been a cron tier either; suppress it
+    // rather than let the shared default leak a level in.
+    roleDefaultEffort: null,
+  };
+
+  const hooksGmailEffort = params.isGmailHook ? normalizeThinkLevel(params.cfg.hooks?.gmail?.thinking) : undefined;
+  const effort = resolveSessionModelChoice(authority).effort ?? hooksGmailEffort;
+  const selected = (provider: string, model: string): ResolveCronModelSelectionResult => ({
+    ok: true,
+    provider,
+    model,
+    route,
+    ...(effort ? { effort } : {}),
+  });
+
+  const ladder = resolveSessionModelLadder(authority);
+
+  // Cron's own tier, between the run tier and the session pin. Only reachable
+  // when the payload named nothing, because a payload model either wins or
+  // fails the run below.
+  if (ladder[0]?.source !== "run") {
+    const hooksGmailModelRef = params.isGmailHook
+      ? resolveHooksGmailModel({
+          cfg: params.cfg,
+          defaultProvider: DEFAULT_PROVIDER,
+        })
+      : null;
+    if (hooksGmailModelRef) {
+      const status = getModelRefStatus({
         cfg: params.cfg,
-        defaultProvider: DEFAULT_PROVIDER,
-      })
-    : null;
-  if (hooksGmailModelRef) {
-    const status = getModelRefStatus({
-      cfg: params.cfg,
-      catalog: await loadCatalogOnce(),
-      ref: hooksGmailModelRef,
-      defaultProvider: resolvedDefault.provider,
-      defaultModel: resolvedDefault.model,
-    });
-    if (status.allowed) {
-      provider = hooksGmailModelRef.provider;
-      model = hooksGmailModelRef.model;
-      hooksGmailModelApplied = true;
-    }
-  }
-
-  const modelOverrideRaw = params.payload.kind === "agentTurn" ? params.payload.model : undefined;
-  const modelOverride = typeof modelOverrideRaw === "string" ? modelOverrideRaw.trim() : undefined;
-  if (modelOverride !== undefined && modelOverride.length > 0) {
-    const resolvedOverride = resolveAllowedModelRef({
-      cfg: params.cfgWithAgentDefaults,
-      catalog: await loadCatalogOnce(),
-      raw: modelOverride,
-      defaultProvider: resolvedDefault.provider,
-      defaultModel: resolvedDefault.model,
-    });
-    if ("error" in resolvedOverride) {
-      // Strict, and by name -- the same answer this branch already gave every
-      // other resolution error, and the answer every model surface in this
-      // release gives (the operator's cron ruling, 2026-09-09;
-      // planning/agent-model-choice/BRIEF.md). It used to warn and continue on
-      // the agent defaults for `model not allowed:`, so a job the operator had
-      // deliberately pinned to a strong model could run for months on a
-      // different one and report itself healthy.
-      //
-      // The line this draws is between "not permitted here", which will never
-      // work, and "not answering just now", which is the fallback chain's job:
-      // `resolveAllowedModelRef` refuses only on the admission set
-      // (`buildAllowedModelSet` -- the allowlist and the catalogue), and knows
-      // nothing about a provider being down or a model flagged unavailable, so
-      // a merely unavailable model still reaches `runWithModelFallback` and
-      // still walks the chain. `resolvedOverride.error` already spells the
-      // model back (`model not allowed: <provider/model>`).
-      return { ok: false, error: resolvedOverride.error };
-    }
-    provider = resolvedOverride.ref.provider;
-    model = resolvedOverride.ref.model;
-  }
-
-  if (!modelOverride && !hooksGmailModelApplied) {
-    const sessionModelOverride = params.sessionEntry.modelOverride?.trim();
-    if (sessionModelOverride) {
-      const sessionProviderOverride = params.sessionEntry.providerOverride?.trim() || resolvedDefault.provider;
-      const resolvedSessionOverride = resolveAllowedModelRef({
-        cfg: params.cfgWithAgentDefaults,
         catalog: await loadCatalogOnce(),
-        raw: `${sessionProviderOverride}/${sessionModelOverride}`,
+        ref: hooksGmailModelRef,
         defaultProvider: resolvedDefault.provider,
         defaultModel: resolvedDefault.model,
       });
-      if (!("error" in resolvedSessionOverride)) {
-        provider = resolvedSessionOverride.ref.provider;
-        model = resolvedSessionOverride.ref.model;
+      if (status.allowed) {
+        return selected(hooksGmailModelRef.provider, hooksGmailModelRef.model);
       }
     }
   }
 
-  return { ok: true, provider, model, route };
+  for (const candidate of ladder) {
+    // A session pin stores its provider beside its model and is qualified with
+    // the run's default provider when it has none -- as cron has always read
+    // it, so a bare pinned id never reaches the alias index. Every other tier
+    // is passed as written, aliases and all.
+    const raw =
+      candidate.source === "session-pin"
+        ? `${candidate.provider ?? resolvedDefault.provider}/${candidate.model}`
+        : candidate.model;
+    const resolved = resolveAllowedModelRef({
+      cfg: params.cfgWithAgentDefaults,
+      catalog: await loadCatalogOnce(),
+      raw,
+      defaultProvider: resolvedDefault.provider,
+      defaultModel: resolvedDefault.model,
+    });
+    if ("error" in resolved) {
+      if (candidate.source === "run") {
+        // Strict, and by name -- the answer every model surface in this
+        // release gives (the operator's cron ruling, 2026-09-09). It used to
+        // warn and continue on the agent defaults for `model not allowed:`, so
+        // a job the operator had deliberately pinned to a strong model could
+        // run for months on a different one and report itself healthy.
+        //
+        // The line this draws is between "not permitted here", which will
+        // never work, and "not answering just now", which is the fallback
+        // chain's job: `resolveAllowedModelRef` refuses only on the admission
+        // set (`buildAllowedModelSet` -- the allowlist and the catalogue) and
+        // knows nothing about a provider being down or a model flagged
+        // unavailable, so a merely unavailable model still reaches
+        // `runWithModelFallback` and still walks the chain.
+        // `resolved.error` already spells the model back.
+        return { ok: false, error: resolved.error };
+      }
+      // Every tier below the run is a wish, not a fact: a stale pin or a role
+      // default this instance no longer admits drops to the next tier rather
+      // than killing a scheduled run.
+      continue;
+    }
+    return selected(resolved.ref.provider, resolved.ref.model);
+  }
+
+  return selected(resolvedDefault.provider, resolvedDefault.model);
 }
