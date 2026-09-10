@@ -8,6 +8,7 @@ import {
   formatUsageCooldownMessage,
   isProfileInCooldown,
   listActiveUsageCooldowns,
+  listReconnectNeededAccounts,
   markAuthProfileFailure,
   markAuthProfileUsed,
   markProfileUsageCooldown,
@@ -485,6 +486,51 @@ describe("formatUsageCooldownMessage", () => {
 
   it("returns null when nothing is usage-cooled", () => {
     expect(formatUsageCooldownMessage({ providerLabel: "Claude", cooldowns: [] })).toBeNull();
+  });
+
+  it("names the account a reconnect would bring back beside the limited ones", () => {
+    const until = Date.UTC(2026, 0, 1, 4, 0);
+    const now = until - 7 * 60 * 60_000;
+    const message = formatUsageCooldownMessage({
+      providerLabel: "Claude",
+      cooldowns: [
+        { profileId: "anthropic:d3", accountLabel: "D3", until, reason: "weekly-limit" },
+        { profileId: "anthropic:d2", accountLabel: "D2", until: until + 38 * 60 * 60_000, reason: "weekly-limit" },
+      ],
+      reconnectNeeded: [{ profileId: "anthropic:default", accountLabel: "D1" }],
+      now,
+    });
+    expect(message).toBe(
+      "2 Claude accounts (D3, D2) hit their usage limits; the first is usable again in about 7 hours (04:00 UTC). " +
+        "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.",
+    );
+  });
+
+  it("names the reconnect alone when nothing is usage-cooled", () => {
+    expect(
+      formatUsageCooldownMessage({
+        providerLabel: "Claude",
+        cooldowns: [],
+        reconnectNeeded: [{ profileId: "anthropic:default", accountLabel: "D1" }],
+      }),
+    ).toBe(
+      "Your Claude account (D1) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.",
+    );
+  });
+});
+
+describe("listReconnectNeededAccounts", () => {
+  it("lists only the accounts with standing terminal refresh evidence", () => {
+    const now = Date.now();
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: now - 1_000,
+        oauthRefreshFailure: { kind: "terminal", credentialHash: "abc", attemptCount: 1, failedAt: now - 60_000 },
+      } as ProfileUsageStats,
+      "openai:default": { usageCooldownUntil: now + 60_000 },
+    });
+    const rows = listReconnectNeededAccounts(store, ["anthropic:default", "openai:default"]);
+    expect(rows).toEqual([{ profileId: "anthropic:default", accountLabel: "default" }]);
   });
 });
 

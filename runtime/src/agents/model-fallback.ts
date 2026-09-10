@@ -31,6 +31,7 @@ import {
   getSoonestProbeFloor,
   isProfileInCooldown,
   listActiveUsageCooldowns,
+  listReconnectNeededAccounts,
   resolveProfilesUnavailableReason,
   resolveAuthProfileOrder,
 } from "./auth-profiles.js";
@@ -969,6 +970,7 @@ function resolveCooldownDecision(params: {
     const usageDetail = formatUsageCooldownMessage({
       providerLabel: providerDisplayName(params.candidate.provider),
       cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
+      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
       now: params.now,
     });
     const floorPhrase =
@@ -1059,6 +1061,7 @@ function resolveCooldownDecision(params: {
     const usageDetail = formatUsageCooldownMessage({
       providerLabel: providerDisplayName(params.candidate.provider),
       cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
+      reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
       now: params.now,
     });
     return {

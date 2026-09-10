@@ -63,6 +63,7 @@ export {
   isProfileInCooldown,
   isProfileInUsageCooldown,
   listActiveUsageCooldowns,
+  listReconnectNeededAccounts,
   markAuthProfileCooldown,
   markAuthProfileFailure,
   markAuthProfileUsed,

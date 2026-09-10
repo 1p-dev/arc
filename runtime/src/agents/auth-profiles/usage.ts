@@ -290,27 +290,77 @@ function usageCooldownReasonLabel(reason: string | undefined): string {
  * timezone is not the user's; the absolute time is pinned as UTC. Returns null
  * when nothing is usage-cooled (callers fall back to their generic copy).
  */
+export type ReconnectNeededAccount = {
+  profileId: string;
+  /** Operator display name, else the signed-in email, else the profile slot name. */
+  accountLabel: string;
+};
+
+/**
+ * Accounts whose sign-in on this instance can no longer be refreshed (ruling
+ * 27: terminal refresh evidence is a standing disable until a reconnect). They
+ * carry no window, so the cooldown list cannot see them, and a card built from
+ * that list alone told the operator "rate-limited, 7 hours to go" about the two
+ * accounts on their weekly limit while the third, the one they could actually
+ * fix, went unmentioned (ai.host.example.com, 2026-09-10 20:33Z).
+ */
+export function listReconnectNeededAccounts(store: AuthProfileStore, profileIds: string[]): ReconnectNeededAccount[] {
+  const accounts = readStoredAccounts(store);
+  const rows: ReconnectNeededAccount[] = [];
+  for (const profileId of profileIds) {
+    if (!hasTerminalOAuthRefreshEvidence(store.usageStats?.[profileId]?.oauthRefreshFailure)) {
+      continue;
+    }
+    const slotName = profileId.split(":").slice(1).join(":");
+    const accountLabel =
+      authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
+    rows.push({ profileId, accountLabel });
+  }
+  return rows;
+}
+
+function formatReconnectNeededSentence(providerLabel: string, accounts: ReconnectNeededAccount[]): string | null {
+  if (accounts.length === 0) {
+    return null;
+  }
+  const labels = accounts.map((a) => a.accountLabel).join(", ");
+  if (accounts.length === 1) {
+    return `Your ${providerLabel} account (${labels}) needs reconnecting: its sign-in on this instance was rejected. Reconnect it under Settings → Providers.`;
+  }
+  return `${accounts.length} ${providerLabel} accounts (${labels}) need reconnecting: their sign-ins on this instance were rejected. Reconnect them under Settings → Providers.`;
+}
+
 export function formatUsageCooldownMessage(params: {
   /** Display label for the provider, e.g. "Claude" (pass providerDisplayName). */
   providerLabel: string;
   cooldowns: ActiveUsageCooldown[];
+  /** Accounts a reconnect, not time, will bring back. Named after the limited ones. */
+  reconnectNeeded?: ReconnectNeededAccount[];
   now?: number;
 }): string | null {
   const { providerLabel, cooldowns } = params;
+  const reconnectSentence = formatReconnectNeededSentence(providerLabel, params.reconnectNeeded ?? []);
   if (cooldowns.length === 0) {
-    return null;
+    return reconnectSentence;
   }
   const now = params.now ?? Date.now();
   const soonest = cooldowns[0];
   const resetClock = `${new Date(soonest.until).toISOString().slice(11, 16)} UTC`;
   const resetPhrase = `usable again in ${formatApproxDuration(soonest.until - now)} (${resetClock})`;
+  const withReconnect = (sentence: string) => (reconnectSentence ? `${sentence} ${reconnectSentence}` : sentence);
   if (cooldowns.length === 1) {
-    return `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
-      soonest.reason,
-    )}; it is ${resetPhrase}.`;
+    return withReconnect(
+      `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
+        soonest.reason,
+      )}; it is ${resetPhrase}.`,
+    );
   }
   const labels = cooldowns.map((c) => c.accountLabel).join(", ");
-  return `All ${cooldowns.length} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`;
+  // "All" is only true when nothing else is wrong with the rest of them.
+  const scope = reconnectSentence ? `${cooldowns.length}` : `All ${cooldowns.length}`;
+  return withReconnect(
+    `${scope} ${providerLabel} accounts (${labels}) hit their usage limits; the first is ${resetPhrase}.`,
+  );
 }
 
 /**

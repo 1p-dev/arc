@@ -39,6 +39,7 @@ vi.mock("./auth-profiles.js", async (importOriginal) => ({
   getSoonestProbeFloor: vi.fn(() => null),
   isProfileInCooldown: vi.fn(),
   listActiveUsageCooldowns: vi.fn(() => []),
+  listReconnectNeededAccounts: vi.fn(() => []),
   resolveProfilesUnavailableReason: vi.fn(),
   resolveAuthProfileOrder: vi.fn(),
 }));

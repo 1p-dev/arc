@@ -31,6 +31,7 @@ import {
   isProfileInCooldown,
   isProfileInUsageCooldown,
   listActiveUsageCooldowns,
+  listReconnectNeededAccounts,
   markAuthProfileGood,
   markAuthProfileUsed,
   resolveProfilesUnavailableReason,
@@ -869,6 +870,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 const usageMessage = formatUsageCooldownMessage({
                   providerLabel: providerDisplayName(provider),
                   cooldowns: listActiveUsageCooldowns(authStore, candidateIds),
+                  reconnectNeeded: listReconnectNeededAccounts(authStore, candidateIds),
                 });
                 if (!usageMessage) {
                   return generic;
