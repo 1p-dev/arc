@@ -471,6 +471,11 @@ export const RunCompleteInput = {
       description:
         "Only when completing this run would complete a job in which NO task was ever done: why the job is nonetheless complete. A job whose input was missing or whose work was impossible is not complete; job_cancel(jobId, reason) says why instead. Recorded on the job's message board.",
     },
+    buildId: {
+      type: "string",
+      description:
+        "Compile jobs only: the id flow_build returned as accepted. Completing the last run of a flowdown-compile job is refused without an accepted build. The record can settle minutes after the artifact is written; read flow.builds.list for the flow before deciding it never came.",
+    },
   },
 } as const;
 

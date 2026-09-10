@@ -171,6 +171,8 @@ Never call a synthetic `flow_runs_start` ingress proof. Do not send a real exter
 
 ## 8. Complete the job
 
+`run_complete` on the last run of a compile job carries `buildId`, the id `flow_build` returned as accepted, and refuses without one (`build_not_accepted`): a compile with no accepted build is not complete. The build record can settle a few minutes after the artifact is written, so read `flow.builds.list` for the flow again before concluding it never came; a closing report that says "no build was produced" while the record is still settling is the wrong report. If the compiler task failed, retry it or `job_cancel` with the reason; never complete around it.
+
 Record one structured result:
 
 ```text

@@ -18,11 +18,17 @@ import * as nodePath from "node:path";
  * difference between fixing a broken link and inventing one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The flow-build registry lives in its own store; run_complete only asks it
+// whether a build id is accepted.
+const flowBuildMocks = vi.hoisted(() => ({ getFlowBuild: vi.fn((_id: string) => null as null | { status: string }) }));
+vi.mock("../../../flowdown/builds/registry.js", () => ({ getFlowBuild: flowBuildMocks.getFlowBuild }));
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../easy-db/orchestration-store.js";
+import { getJob } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { createJobListTool } from "./job-list.js";
 import { createJobWorkspaceRepairTool } from "./job-workspace-repair.js";
@@ -112,6 +118,63 @@ describe("run_complete", () => {
     expect(String(result.message)).toContain("job_cancel");
     const runs = await listRuns(JOB);
     expect(runs[0].status).toBe("active");
+  });
+
+  function seedTask(runId: string, status: string, id = `task-${status}`): void {
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(
+        `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, createdBy, createdAt, sessionKey)
+         VALUES (?, ?, ?, 'Compile it', 'desc', ?, 'worker', 'coordinator', ?, 'agent:worker:subagent:x')`,
+      )
+      .run(id, JOB, runId, status, now);
+  }
+
+  it("parks the job for review when a task in the run failed, instead of completing it", async () => {
+    // [BEHAVIOUR, task #74] The compile re-drive's only task failed and the
+    // job still read completed with runsFailed 0.
+    const runId = await startedRun();
+    seedTask(runId, "failed");
+    const result = body(await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "gave up" }));
+    expect(result).toMatchObject({ completed: true, jobCompleted: false });
+    const job = await getJob(JOB);
+    expect(job?.status).toBe("active");
+    expect(String(job?.orchestrator?.needsOperatorReason)).toContain("failed");
+  });
+
+  it("refuses to complete a compile job without an accepted build, and completes on one", async () => {
+    // [BEHAVIOUR, task #74] "No build was produced" was reported while the
+    // build record was still settling; the record is the witness.
+    seedJob(JOB, "active", []);
+    getDb()
+      .prepare("UPDATE jobs SET team = ? WHERE id = ?")
+      .run(
+        JSON.stringify({
+          coordinator: { agentId: "coord", role: "coordinator", mode: "normal" },
+          members: [{ agentId: "worker", role: "worker", mode: "normal" }],
+          config: { workflow: { kind: "flowdown-compile", flowPath: "flows/x/FLOW.md" } },
+        }),
+        JOB,
+      );
+    const created = body(await createRunCreateTool().execute("id", { jobId: JOB, instruction: "compile" }));
+    await createRunStartTool().execute("id", { jobId: JOB, runId: created.runId });
+    const runId = created.runId as string;
+    seedTask(runId, "done");
+
+    const refused = body(await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "built" }));
+    expect(refused).toMatchObject({ error: "build_not_accepted" });
+
+    flowBuildMocks.getFlowBuild.mockReturnValueOnce({ status: "rejected" });
+    const rejected = body(
+      await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "built", buildId: "flow_build_1" }),
+    );
+    expect(rejected).toMatchObject({ error: "build_not_accepted", buildId: "flow_build_1", buildStatus: "rejected" });
+
+    flowBuildMocks.getFlowBuild.mockReturnValueOnce({ status: "built" });
+    const done = body(
+      await createRunCompleteTool().execute("id", { jobId: JOB, runId, summary: "built", buildId: "flow_build_1" }),
+    );
+    expect(done).toMatchObject({ completed: true, jobCompleted: true });
   });
 
   it("completes with nothing done only with a stated reason, recorded on the board", async () => {

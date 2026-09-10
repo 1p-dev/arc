@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { getFlowBuild } from "../../../flowdown/builds/registry.js";
 import {
   describeOutstandingPlanItems,
   MAX_LISTED_PLAN_ITEMS,
@@ -24,14 +25,16 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
     description: "Mark a run as done with a summary and report downstream runs unblocked by completion.",
     parameters: RunCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason, nothingDoneReason } = params as {
-        jobId: string;
-        runId: string;
-        summary: string;
-        planStagesResolved?: boolean;
-        planStagesResolvedReason?: string;
-        nothingDoneReason?: string;
-      };
+      const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason, nothingDoneReason, buildId } =
+        params as {
+          jobId: string;
+          runId: string;
+          summary: string;
+          planStagesResolved?: boolean;
+          planStagesResolvedReason?: string;
+          nothingDoneReason?: string;
+          buildId?: string;
+        };
 
       // Lock: reads all runs, updates target + unblocks downstream
       const result = await withJobLock(jobId, async () => {
@@ -77,15 +80,27 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // task board was terminal, so the objective read as met. Only gate the
         // last run standing; a mid-pipeline run legitimately finishes with later
         // phases still unchecked, and blocking it would stall every pipeline job.
+        // Tasks count too (task #74): a run completed with a failed task left
+        // behind used to read as clean here, while every other reader of the
+        // board (task_complete, the health check, attention) already counted
+        // the tasks. A compile whose only task failed completed its job.
         const wouldCompleteJob = classifyTerminal(
           runs.map((candidate) => (candidate.id === runId ? { ...candidate, status: "done" as const } : candidate)),
+          allTasks,
         ).allTerminal;
         // A job in which no task was ever done is not complete. The 0.3.220
         // shakedown's compile coordinator, started on a flow with no REVIEW.md
         // beside it, dropped its one task and completed the run; the job read
         // as done with nothing built (task #73). A coordinator that finds no
         // work says so through job_cancel, or asks, or adds the work.
-        if (wouldCompleteJob && !nothingDoneReason?.trim() && !allTasks.some((task) => task.status === "done")) {
+        // "Nothing done" is nothing attempted: no task done AND none failed. A
+        // failed task left behind is a different case, handled below by the
+        // dirty close that parks the job for the operator's review.
+        if (
+          wouldCompleteJob &&
+          !nothingDoneReason?.trim() &&
+          !allTasks.some((task) => task.status === "done" || task.status === "failed")
+        ) {
           return {
             error: {
               error: "nothing_done",
@@ -99,6 +114,27 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
               tasksCreated: allTasks.length,
             },
           } as const;
+        }
+        // A compile job completes on an accepted build and nothing else: the
+        // coordinator's own skill says so, and the 0.3.220 re-drive completed
+        // one with "no build was produced" while the build record was still
+        // settling (task #74). The record is the witness, not the report.
+        if (wouldCompleteJob && job.team?.config?.workflow?.kind === "flowdown-compile") {
+          const build = buildId?.trim() ? getFlowBuild(buildId.trim()) : null;
+          if (!build || build.status !== "built") {
+            return {
+              error: {
+                error: "build_not_accepted",
+                message:
+                  `Completing run ${runId} would complete this compile job without an accepted build. ` +
+                  "Pass buildId with the id flow_build returned as accepted; a compile with no accepted " +
+                  "build is not complete. If the compile failed, job_cancel(jobId, reason) or task_retry the " +
+                  "compiler task. The build record can settle a few minutes after the artifact is written, so " +
+                  "read flow.builds.list for this flow again before deciding it never came.",
+                ...(buildId?.trim() ? { buildId: buildId.trim(), buildStatus: build?.status ?? "not_found" } : {}),
+              },
+            } as const;
+          }
         }
         if (wouldCompleteJob && !planStagesResolved) {
           const progress = await readJobPlanProgress(job);
@@ -165,7 +201,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // Auto-complete only when terminal AND clean (#29). A failed run means
         // the job did not finish cleanly -- park it for the operator instead of
         // flipping to `completed`.
-        const term = classifyTerminal(runs);
+        const term = classifyTerminal(runs, allTasks);
         const cleanlyComplete = term.allClean && !hasPendingOperatorWork(job);
         if (cleanlyComplete && job.status === "active") {
           job.status = "completed";
@@ -178,7 +214,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           job.orchestrator = {
             ...job.orchestrator,
             needsOperatorAt: new Date().toISOString(),
-            needsOperatorReason: "Job finished with failed runs; awaiting operator review.",
+            needsOperatorReason: "Job finished with failed runs or tasks; awaiting operator review.",
           };
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
@@ -192,7 +228,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           allTerminal: term.allTerminal,
           cleanlyComplete,
           hasFailures: term.hasFailures,
-          nothingDone: !allTasks.some((task) => task.status === "done"),
+          nothingDone: !allTasks.some((task) => task.status === "done" || task.status === "failed"),
         } as const;
       });
 
@@ -271,7 +307,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
             ? [`Job "${job.title}" has finished. All runs are complete.`, `Final run summary:\n${summary}`].join("\n\n")
             : dirtyClose
               ? [
-                  `Job "${job.title}" has finished, but some runs failed, so it is not marked complete.`,
+                  `Job "${job.title}" has finished, but some runs or tasks failed, so it is not marked complete.`,
                   `Latest run summary:\n${summary}`,
                   `Review the failed runs and either retry them or close the job.`,
                 ].join("\n\n")
