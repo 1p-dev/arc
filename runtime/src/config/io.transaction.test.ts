@@ -1395,8 +1395,10 @@ describe("config transaction locking", () => {
         });
         await fs.link(lockPath, barrierPath);
         await fs.unlink(lockPath);
-        const silentSince = new Date(Date.now() - 300_000);
-        await fs.utimes(barrierPath, silentSince, silentSince);
+        // Age the record by moving the clock, not the file: utimes resets ctime
+        // to now, and the barrier's staleness reads ctime (red on the hosted
+        // 0.3.219 battery, green on the dev box by filesystem luck).
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 300_000);
 
         const lock = await acquireFileLock(configPath, {
           retries: { retries: 3, factor: 1, minTimeout: 1, maxTimeout: 1 },
