@@ -228,14 +228,17 @@ export async function resolveCronModelSelection(
       // routing default and calls it healthy: `anthropic/claude-nonexistent-9`
       // ran on gpt-5.6-terra in the 0.3.219 shakedown. The spawn path refuses
       // the same string by name; the run tier does too.
+      // Fails OPEN on an empty catalogue, as the spawn path's check does: a
+      // catalogue that has not built yet is "we do not know", not "unknown".
+      const catalog = await loadCatalogOnce();
       const status = getModelRefStatus({
         cfg: params.cfgWithAgentDefaults,
-        catalog: await loadCatalogOnce(),
+        catalog,
         ref: resolved.ref,
         defaultProvider: resolvedDefault.provider,
         defaultModel: resolvedDefault.model,
       });
-      if (!status.inCatalog) {
+      if (catalog.length > 0 && !status.inCatalog) {
         return {
           ok: false,
           error: `model unknown: ${resolved.key} is not a model this instance can resolve; nothing was substituted`,

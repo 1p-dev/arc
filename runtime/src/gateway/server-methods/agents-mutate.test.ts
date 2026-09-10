@@ -318,7 +318,7 @@ describe("agents.create", () => {
       false,
       undefined,
       expect.objectContaining({
-        code: "INVALID_REQUEST",
+        code: "UNAVAILABLE",
         message: expect.stringMatching(/nothing was changed/iu),
       }),
     );
@@ -653,7 +653,7 @@ describe("agents.delete", () => {
         false,
         undefined,
         expect.objectContaining({
-          code: "INVALID_REQUEST",
+          code: "UNAVAILABLE",
           message: expect.stringMatching(/nothing was changed/iu),
         }),
       );
