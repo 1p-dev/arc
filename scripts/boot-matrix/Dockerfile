@@ -158,7 +158,12 @@ RUN chmod +x /app/deploy/start.sh
 RUN mkdir -p /opt/empty-app && chown node:node /opt/empty-app
 
 ENV EASY_STATE_DIR=/data/state
-ENV NODE_COMPILE_CACHE=/data/state/.node-compile-cache
+# NODE_COMPILE_CACHE is deliberately NOT set, matching the production
+# Dockerfile: pointing the V8 compile cache at the state volume cost ~9s of
+# every boot reading it back over a network-backed disk, which is exactly the
+# kind of thing this harness exists to measure. Setting it here would make the
+# harness measure the placement production no longer ships. run.sh passes its
+# own container-local -e NODE_COMPILE_CACHE for the runs that want a warm one.
 ENV HOME=/home/node
 ENV NODE_ENV=production
 ENV MALLOC_ARENA_MAX=2
