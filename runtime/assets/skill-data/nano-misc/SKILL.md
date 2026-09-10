@@ -65,7 +65,7 @@ disable-model-invocation: true
 
 - If you need to understand any API, or external system load the `context7` skill.
 
-- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. `models` is yours and `switch` changes your OWN session only. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; with a person in the chat, ask before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree.
+- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. `models` is yours and `switch` changes your OWN session only. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; with a person in the chat, ask before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree. Raise it for YOUR session, or name an `effort` on the teammate or worker you start. The instance-wide default (`agents.defaults.thinkingDefault`, `models(action="set_effort_default")`) is the operator's and changes every agent's every turn -- asking for more thinking here is never a reason to reach for it.
 
 - If you see many runtime restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
 

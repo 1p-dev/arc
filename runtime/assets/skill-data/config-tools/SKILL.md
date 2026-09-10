@@ -23,6 +23,10 @@ For any given tool call:
 
 Two facts the order above does not show. A `profile` grants core tools only; every plugin tool (`oc_*`, `teammate`, `operator_notify`, `tools_load`) reaches an agent through `alsoAllow`, an exclusive `allow`, or the runtime floor. The floor (`tools_load`, `operator_notify`, and `teammate` unless an exclusive `allow` omits it) survives any `deny` except `deny: ["*"]`; sandboxed, passthrough and engram agents have no floor. Which layer decides at turn time: `engram/concepts/tools/tool-policy-layering.md`.
 
+**Where a per-agent entry actually lives, before you go reading files.** `agents.list[]` is the SHAPE, not the address. On an install in files mode the list in the config document is empty and each agent is its own file at `<state dir>/agents/<id>/agent.json`, where the entry sits under a nested `agent` key rather than at the top level. Both traps are real: an audit that reads the config's `agents.list` sees nothing and concludes every agent has no policy, and one that reads the file but forgets the nesting concludes the same. A live audit on 2026-09-10 reported all twenty-two agents as missing every tool, and both halves of that were artefact.
+
+So do not read the files to answer "what can this agent call". Ask `agent.tools.get`, which returns the stored group, the overrides, the RESOLVED policy and the agent's current config together, from whichever layer is authoritative on that install. Read the file only when you need to know which layer a value came from.
+
 Per-agent `allow`/`deny`/`alsoAllow`/`profile` resolves into `agents.list[].tools.*`, but it is not a generic config-write surface. Operators change it in **Agents > Advanced > Tools**; programmatic operator clients use the `agent.tools.set` RPC. Never write per-agent `tools` or `tools.*` through `site_admin`, including inside a batch.
 
 ## Tool profile system
