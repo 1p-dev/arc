@@ -57,6 +57,8 @@ You are not blind between spawn and announce. Cheapest first:
 
 If a helper goes quiet, inspect its session rather than assuming it finished.
 
+After a gateway stop or restart notice in this chat, do the glance for every helper you are waiting on before anything else: a helper cut off mid-command or mid-approval may not resume by itself. One that has not moved since the restart gets its last instruction again with `teammate(send)`, told that the restart happened so it re-checks its own half-done work first.
+
 ## Taking the work back
 
 A helper's brief is frozen at the moment you spawned it, so one that went quiet and later wakes resumes that plan against a world that has moved on -- and it acts last, so it wins.
