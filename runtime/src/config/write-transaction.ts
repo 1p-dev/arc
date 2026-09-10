@@ -59,7 +59,7 @@ const MAX_LINEAGE_BUCKETS = 512;
 // boot writer at every 0.3.218 and 0.3.219 boot; five of six concurrent
 // agents.create at 0.3.219). A config write is never on a user-facing hot
 // path, and a refused write costs more than a wait.
-const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
+export const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
 const CONFIG_LOCK_STALE_MS = 30_000;
 
 export class ConfigWriteConflictError extends Error {

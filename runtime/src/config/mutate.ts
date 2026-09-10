@@ -21,7 +21,7 @@ import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import type { EasyConfig } from "./types.js";
-import { type ConfigWriteLease, withConfigWriteLease } from "./write-transaction.js";
+import { type ConfigWriteLease, withConfigWriteLease, DEFAULT_LOCK_TIMEOUT_MS } from "./write-transaction.js";
 
 export type ConfigLockRelease = (() => Promise<void>) & { readonly lease: ConfigWriteLease };
 
@@ -46,7 +46,13 @@ function persistedLockFinalizationError(cause: unknown): Error & {
  * (`writeConfigFile` with `configWriteLease`) recognises the holder, while
  * independent writers still contend.
  */
-export async function acquireConfigLock(timeoutMs = 5000, label = "config-write"): Promise<ConfigLockRelease> {
+export async function acquireConfigLock(
+  // The transaction's own default, not a second number: the boot writers come
+  // through here, and one of them still gave up at five seconds on the first
+  // 0.3.220 boot after the transaction had moved to fifteen.
+  timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
+  label = "config-write",
+): Promise<ConfigLockRelease> {
   let signalRelease!: () => void;
   let resolveReady!: (release: ConfigLockRelease) => void;
   let rejectReady!: (error: unknown) => void;
