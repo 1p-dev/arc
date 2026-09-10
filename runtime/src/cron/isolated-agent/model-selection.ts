@@ -21,6 +21,8 @@ import type { CronJob } from "../types.js";
 type CronSessionModelOverrides = {
   modelOverride?: string;
   providerOverride?: string;
+  /** The session's pinned effort level, read as the other half of its pin. */
+  thinkingLevel?: string;
 };
 
 export type ResolveCronModelSelectionParams = {
@@ -123,13 +125,17 @@ export async function resolveCronModelSelection(
     cfg: params.cfgWithAgentDefaults,
     // The run tier: what the operator named ON THE JOB, for this fire only.
     run: { model: payload?.model, effort: payloadEffortRaw },
-    // The pin the target session carries. No `effort` on purpose: cron has
-    // never read a session's pinned level -- neither here nor in the ladder it
-    // delegates to -- and starting to would change what a job naming nothing
-    // resolves to, which is a separate decision from this one.
+    // The pin the target session carries, BOTH halves. Until the operator
+    // ruled on it (2026-09-10) cron read the pinned model and ignored the
+    // pinned level, so a job naming no level of its own took the model from
+    // the pin and its effort from the instance defaults -- half a pin honoured
+    // and half discarded, with nothing saying so. The tier is the same one the
+    // model travels in, so a job that names its own level still outranks the
+    // pin from the run tier above.
     sessionPin: {
       model: params.sessionEntry.modelOverride,
       provider: params.sessionEntry.providerOverride,
+      effort: params.sessionEntry.thinkingLevel,
     },
     // `subagents.model`, read from the agent config the run already resolved
     // rather than looked up again by id.

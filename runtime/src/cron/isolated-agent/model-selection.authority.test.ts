@@ -169,6 +169,31 @@ describe("a payload model wins for the run it starts", () => {
     expect(result.ok && result.effort).toBe("xhigh");
   });
 
+  it("takes the session's pinned LEVEL when the payload names none", async () => {
+    // [BEHAVIOUR, operator ruling 2026-09-10] Cron read the pinned model and
+    // ignored the pinned level, so a job naming no level took the model from
+    // the pin and its effort from the instance defaults -- half a pin honoured
+    // and half discarded, silently. Both halves travel together now.
+    const result = await expectSelected(
+      { sessionEntry: { ...PINNED_SESSION, thinkingLevel: "high" }, payload: agentTurn({}) },
+      ALSO_PERMITTED,
+    );
+    expect(result.ok && result.effort).toBe("high");
+  });
+
+  it("still lets the payload's own level outrank the session's pinned one", async () => {
+    // The run tier sits above the pin for effort exactly as it does for the
+    // model, so a job that names a level is never downgraded by the chat.
+    const result = await expectSelected(
+      {
+        sessionEntry: { ...PINNED_SESSION, thinkingLevel: "low" },
+        payload: agentTurn({ model: PERMITTED, thinking: "xhigh" }),
+      },
+      PERMITTED,
+    );
+    expect(result.ok && result.effort).toBe("xhigh");
+  });
+
   it("reads the generous spellings the rest of the platform takes", async () => {
     const result = await expectSelected({ payload: agentTurn({ thinking: "extra-high" }) }, PERMITTED);
     expect(result.ok && result.effort).toBe("xhigh");
