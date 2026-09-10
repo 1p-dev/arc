@@ -46,6 +46,7 @@ import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { modelRefusalFromResolverError } from "../session-model-authority.js";
 import { isSubscriptionServed } from "./model-billing.js";
 import {
   automaticRoutingStatus,
@@ -1072,22 +1073,48 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
   const previousProvider =
     (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ?? null;
 
-  const { payload, catalog } = await withLoopbackGateway(async (client) => {
-    // Same connection for both calls; the catalogue is only needed to report
-    // the target's context window after the runtime has validated the switch.
-    const patched = await client.request<SessionsPatchPayload>("sessions.patch", {
-      key: sessionKey,
-      // The operator cannot otherwise tell this apart from their own picker
-      // change: every path announces the same sentence. Say it was us
-      // (agency-agent/agency-agent#331).
-      initiatedBy: "agent",
-      ...(rawModel ? { model: resetModelToDefault ? null : rawModel } : {}),
-      ...(rawThinking ? { thinkingLevel: resetThinkingToDefault ? null : rawThinking } : {}),
-      ...(rawThinking && !resetThinkingToDefault ? { rejectUnsupportedThinkingLevel: true } : {}),
+  // A refusal the gateway RETURNS is handled below; one it THROWS used to fall
+  // to the blanket catch at the end of `execute` and come back as
+  // `models_failed`, which is a fault -- so the most obvious way an agent meets
+  // this release's strictness, asking to switch to a model the catalogue does
+  // not carry, still raised the failure banner and the save-a-memory nudge
+  // (mai probe int-12, 2026-09-10). Both halves answer with the same refusal
+  // now. `resolveAllowedModelRef`'s wording is turned into the one sentence
+  // every model-choice surface says, by the owner of that sentence.
+  let loopback: { payload: SessionsPatchPayload; catalog: CatalogModel[] };
+  try {
+    loopback = await withLoopbackGateway(async (client) => {
+      // Same connection for both calls; the catalogue is only needed to report
+      // the target's context window after the runtime has validated the switch.
+      const patched = await client.request<SessionsPatchPayload>("sessions.patch", {
+        key: sessionKey,
+        // The operator cannot otherwise tell this apart from their own picker
+        // change: every path announces the same sentence. Say it was us
+        // (agency-agent/agency-agent#331).
+        initiatedBy: "agent",
+        ...(rawModel ? { model: resetModelToDefault ? null : rawModel } : {}),
+        ...(rawThinking ? { thinkingLevel: resetThinkingToDefault ? null : rawThinking } : {}),
+        ...(rawThinking && !resetThinkingToDefault ? { rejectUnsupportedThinkingLevel: true } : {}),
+      });
+      const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
+      return { payload: patched, catalog: Array.isArray(list?.models) ? list.models : [] };
     });
-    const list = await client.request<{ models?: CatalogModel[] }>("models.list", {});
-    return { payload: patched, catalog: Array.isArray(list?.models) ? list.models : [] };
-  });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/^(invalid model|model not allowed)/.test(message)) {
+      throw error;
+    }
+    const refusal = modelRefusalFromResolverError(message, rawModel);
+    return {
+      status: "error",
+      error: "switch_refused",
+      message: refusal.message,
+      switched: null,
+      previous: previousModel ? { provider: previousProvider, model: previousModel } : null,
+      candidate: refusal.candidate,
+    };
+  }
+  const { payload, catalog } = loopback;
 
   // The runtime refused the model part (#488 -- the provider is switched off,
   // or the thread does not fit): the session KEEPS its previous model, so say

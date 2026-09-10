@@ -102,6 +102,22 @@ describe("models — the instance-wide actions are the main agent's", () => {
     expect(refusal(result)).toMatchObject({ error: "main_agent_only" });
   });
 
+  it("answers a THROWN model refusal as a refusal, not as a failure", async () => {
+    // [BEHAVIOUR, mai probe int-12] The gateway RETURNS some refusals and
+    // THROWS others. The thrown ones used to fall to the blanket catch at the
+    // end of `execute` and come back as `models_failed`, which the vocabulary
+    // rules a FAULT -- so the most obvious way an agent meets this release's
+    // strictness, naming a model the catalogue does not carry, still raised the
+    // failure banner and the save-a-memory nudge. Both halves answer alike now.
+    loopbackRequest.mockImplementationOnce(async () => {
+      throw new Error("model not allowed: easy-dev-fake/echo-imaginary");
+    });
+    const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-imaginary" });
+    expect(result.error).toBe("switch_refused");
+    expect(String(result.message)).toContain("echo-imaginary");
+    expect(String(result.message)).toContain("nothing was substituted");
+  });
+
   it("still lets a worker switch its OWN session, which is the point of the move", async () => {
     const result = await run(WORKER, { action: "switch", model: "easy-dev-fake/echo-128k" });
     expect(result.status).toBe("ok");
