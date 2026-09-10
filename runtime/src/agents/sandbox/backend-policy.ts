@@ -92,7 +92,9 @@ export function describeUnusableSandboxBackend(params: {
   }
   const backend = resolveSandboxBackendId(sandbox);
   const named = trimmed(sandbox?.backend).length > 0;
-  const origin = named ? `names sandbox backend "${backend}"` : `has no sandbox backend, so it resolves to "${backend}"`;
+  const origin = named
+    ? `names sandbox backend "${backend}"`
+    : `has no sandbox backend, so it resolves to "${backend}"`;
 
   if (params.isBackendRegistered && !params.isBackendRegistered(backend)) {
     return (

@@ -16,9 +16,9 @@ import * as path from "path";
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
 import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
-import type { EasyConfig } from "../../config/config.js";
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
+import type { EasyConfig } from "../../config/config.js";
 import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
@@ -32,7 +32,7 @@ import {
 } from "../../update-gate/index.js";
 import { resolveDefaultAgentId } from "../agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import { getSandboxBackendFactory } from "../sandbox/backend.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
   describeDefaultAgentSandboxRefusal,
   describeUnusableSandboxBackend,
@@ -40,7 +40,7 @@ import {
   resolveSandboxBackendId,
   type SandboxBackendSettingsInput,
 } from "../sandbox/backend-policy.js";
-import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
+import { getSandboxBackendFactory } from "../sandbox/backend.js";
 import {
   diffConfig,
   diffUnretainedRequest,
@@ -732,7 +732,6 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
   return changed;
 }
 
-
 /**
  * Resolve-and-refuse for a sandbox this tool is about to write (#715).
  *
@@ -768,8 +767,7 @@ function resolveSandboxWriteForAgent(
   // entry's own `default` flag, else the first entry); `agents.default` is a
   // legacy field kept in the test the way `agent_delete` keeps it, so a config
   // that still carries one is not judged by a different rule than it runs by.
-  const isDefaultAgent =
-    resolveDefaultAgentId(config as EasyConfig) === agentId || config?.agents?.default === agentId;
+  const isDefaultAgent = resolveDefaultAgentId(config as EasyConfig) === agentId || config?.agents?.default === agentId;
   if (isDefaultAgent) {
     return {
       ok: false,

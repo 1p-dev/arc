@@ -181,7 +181,7 @@ describe("run-level fallback failure event", () => {
     expect(isBenchableFailureReason("invalid_config")).toBe(false);
     // 5. The REAL message reaches the card, in place of the headline that sent
     //    the tenant hunting a provider outage that never happened.
-    expect(failure.presentation.message).toContain("the \"docker\" command was not found in PATH");
+    expect(failure.presentation.message).toContain('the "docker" command was not found in PATH');
     expect(failure.presentation.message).not.toContain("returned an error we could not read");
     expect(failure.presentation.message).not.toContain("account is paused");
     expect(failure.presentation.title).toBe("This instance is misconfigured");

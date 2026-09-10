@@ -16,7 +16,10 @@ describe("sandbox backend config validation", () => {
   it("warns, and does NOT fail the config, for an enabled sandbox with no usable backend", () => {
     const result = validateConfigObjectWithPlugins({
       agents: {
-        list: [{ id: "main", default: true }, { id: "support", sandbox: { mode: "all" } }],
+        list: [
+          { id: "main", default: true },
+          { id: "support", sandbox: { mode: "all" } },
+        ],
       },
     });
 

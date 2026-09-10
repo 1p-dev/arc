@@ -64,14 +64,20 @@ describe("listSandboxConfigProblems", () => {
     // main is reported too, under the stronger default-agent rule (#717).
     expect(problems.map((problem) => problem.agentId).toSorted()).toEqual(["main", "sales", "support"]);
     expect(problems.every((problem) => problem.path === "agents.defaults.sandbox")).toBe(true);
-    expect(problems.filter((problem) => problem.message.includes("ssh.target")).map((p) => p.agentId).toSorted()).toEqual(
-      ["sales", "support"],
-    );
+    expect(
+      problems
+        .filter((problem) => problem.message.includes("ssh.target"))
+        .map((p) => p.agentId)
+        .toSorted(),
+    ).toEqual(["sales", "support"]);
   });
 
   it("does not refuse a sandbox whose backend is named explicitly", () => {
     const explicit = cfg({
-      agents: { default: "main", list: [{ id: "main" }, { id: "support", sandbox: { mode: "all", backend: "docker" } }] },
+      agents: {
+        default: "main",
+        list: [{ id: "main" }, { id: "support", sandbox: { mode: "all", backend: "docker" } }],
+      },
     });
     expect(listSandboxConfigProblems(explicit)).toEqual([]);
   });

@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
 import { applyProvidersOverlay } from "../agents/providers/overlay.js";
+import { findIntroducedSandboxProblems } from "../agents/sandbox/config-problems.js";
 import { isSamePath } from "../canon/paths.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
@@ -69,7 +70,6 @@ import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
 import { RedactedSecretRefWriteError, restoreRedactedSecretRefs } from "./secret-ref-guard.js";
 import type { EasyConfig, ConfigFileSnapshot, ConfigValidationIssue, LegacyConfigIssue } from "./types.js";
-import { findIntroducedSandboxProblems } from "../agents/sandbox/config-problems.js";
 import { validateConfigObjectRawWithPlugins, validateConfigObjectWithPlugins } from "./validation.js";
 import { shouldWarnOnTouchedVersion } from "./version.js";
 import {

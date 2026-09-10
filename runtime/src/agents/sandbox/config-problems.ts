@@ -17,8 +17,8 @@
  * would crash-loop the tenant on the state it is trying to warn about.
  */
 
-import { resolveDefaultAgentId } from "../agent-scope.js";
 import type { EasyConfig } from "../../config/config.js";
+import { resolveDefaultAgentId } from "../agent-scope.js";
 import {
   describeDefaultAgentSandboxRefusal,
   describeUnusableSandboxBackend,
@@ -138,7 +138,9 @@ export function findIntroducedSandboxProblems(params: {
   previous: EasyConfig | undefined;
   next: EasyConfig | undefined;
 }): SandboxConfigProblem[] {
-  const before = new Set(listSandboxConfigProblems(params.previous).map((problem) => `${problem.agentId}::${problem.message}`));
+  const before = new Set(
+    listSandboxConfigProblems(params.previous).map((problem) => `${problem.agentId}::${problem.message}`),
+  );
   return listSandboxConfigProblems(params.next).filter(
     (problem) => !before.has(`${problem.agentId}::${problem.message}`),
   );
