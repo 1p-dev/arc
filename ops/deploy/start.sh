@@ -473,10 +473,15 @@ COMPILE_CACHE_MARKER="$VAULT_STATE_DIR/.compile-cache-cleanup-v2.done"
 if [ ! -f "$COMPILE_CACHE_MARKER" ]; then
     if [ -L "$COMPILE_CACHE_DIR" ] || { [ -e "$COMPILE_CACHE_DIR" ] && [ ! -d "$COMPILE_CACHE_DIR" ]; }; then
         # Not a directory we created; leave it, and do not warn on every boot.
-        log "Compile cache path $COMPILE_CACHE_DIR is not a plain directory; leaving it alone."
+        compile_cache_outcome="left alone, not a plain directory"
         compile_cache_settled=1
     else
-        [ -d "$COMPILE_CACHE_DIR" ] && rm -rf "$COMPILE_CACHE_DIR"
+        if [ -d "$COMPILE_CACHE_DIR" ]; then
+            rm -rf "$COMPILE_CACHE_DIR"
+            compile_cache_outcome="removed"
+        else
+            compile_cache_outcome="nothing to remove"
+        fi
         if [ -e "$COMPILE_CACHE_DIR" ]; then
             log "WARNING: could not remove $COMPILE_CACHE_DIR; marker NOT written, will retry next boot."
             compile_cache_settled=0
@@ -488,6 +493,10 @@ if [ ! -f "$COMPILE_CACHE_MARKER" ]; then
         printf 'settled %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$COMPILE_CACHE_MARKER" \
             && chown node:node "$COMPILE_CACHE_MARKER"
         rm -f "$VAULT_STATE_DIR/.compile-cache-cleanup-v1.done"
+        # One line per outcome, once, so a fleet roll can be verified from logs
+        # alone. No size in it on purpose: measuring would walk the tree a second
+        # time, and rm has already walked it once.
+        log "Compile cache on the state volume: $compile_cache_outcome ($COMPILE_CACHE_DIR); marker written."
     fi
 fi
 # Persistent, user-controlled tool installs live below the resolved state dir, so
