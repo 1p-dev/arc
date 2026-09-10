@@ -922,6 +922,65 @@ describe("config transaction locking", () => {
     });
   });
 
+  it("reclaims a lock a dead pod left behind once its heartbeat has been silent long enough", async () => {
+    await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
+      const canonicalPath = await fs.realpath(configPath);
+      const lockPath = resolveFileLockPath(canonicalPath);
+      // The PID is alive on THIS host; a remote hostname must make that irrelevant.
+      const deadPod = {
+        version: 2,
+        generation: crypto.randomUUID(),
+        hostname: `${os.hostname()}-replaced-pod`,
+        pid: process.pid,
+        processStartTime: null,
+        createdAt: Date.now() - 10 * 60_000,
+      };
+      await fs.writeFile(lockPath, JSON.stringify(deadPod), { encoding: "utf-8", flag: "wx" });
+      const silentSince = new Date(Date.now() - 10 * 60_000);
+      await fs.utimes(lockPath, silentSince, silentSince);
+
+      const lock = await acquireFileLock(configPath, {
+        retries: { retries: 3, factor: 1, minTimeout: 1, maxTimeout: 1 },
+        stale: 2_000,
+      });
+      const owner = JSON.parse(await fs.readFile(lockPath, "utf-8")) as { hostname: string; pid: number };
+      expect(owner.hostname).toBe(os.hostname());
+      expect(owner.pid).toBe(process.pid);
+      await lock.release();
+      await expect(fs.stat(lockPath)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+  });
+
+  it("leaves a remote owner's lock alone while its heartbeat is merely late", async () => {
+    await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
+      const canonicalPath = await fs.realpath(configPath);
+      const lockPath = resolveFileLockPath(canonicalPath);
+      const remotePod = {
+        version: 2,
+        generation: crypto.randomUUID(),
+        hostname: `${os.hostname()}-other-pod`,
+        pid: process.pid,
+        processStartTime: null,
+        createdAt: Date.now() - 60_000,
+      };
+      await fs.writeFile(lockPath, JSON.stringify(remotePod), { encoding: "utf-8", flag: "wx" });
+      // Older than the stale window, younger than the remote silence allowance.
+      const lateHeartbeat = new Date(Date.now() - 3 * 2_000);
+      await fs.utimes(lockPath, lateHeartbeat, lateHeartbeat);
+
+      await expect(
+        acquireFileLock(configPath, {
+          retries: { retries: 3, factor: 1, minTimeout: 1, maxTimeout: 1 },
+          reentrant: false,
+          stale: 2_000,
+        }),
+      ).rejects.toMatchObject({ code: "ELOCKED" });
+      const owner = JSON.parse(await fs.readFile(lockPath, "utf-8")) as { hostname: string };
+      expect(owner.hostname).toBe(remotePod.hostname);
+      await fs.rm(lockPath, { force: true });
+    });
+  });
+
   it.skipIf(process.platform === "win32")(
     "does not let two processes that observed one stale generation overlap",
     async () => {
@@ -1275,7 +1334,7 @@ describe("config transaction locking", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "leaves a stale barrier-only record untouched when its owner cannot be proven dead",
+    "leaves a stale barrier-only record untouched while its remote owner is merely late",
     async () => {
       await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
         const canonicalPath = await fs.realpath(configPath);
@@ -1297,7 +1356,8 @@ describe("config transaction locking", () => {
         await fs.unlink(lockPath);
         const barrierRaw = await fs.readFile(barrierPath, "utf-8");
         const barrierIdentity = await fileIdentity(barrierPath);
-        const futureNow = Date.now() + 300_000;
+        // Past the stale window, inside the remote silence allowance (4x).
+        const futureNow = Date.now() + 3_000;
         vi.spyOn(Date, "now").mockReturnValue(futureNow);
 
         await expect(
@@ -1310,6 +1370,42 @@ describe("config transaction locking", () => {
         await expect(fs.stat(lockPath)).rejects.toThrow();
         expect(await fs.readFile(barrierPath, "utf-8")).toBe(barrierRaw);
         expect(await fileIdentity(barrierPath)).toEqual(barrierIdentity);
+      });
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "resolves a barrier-only record a dead pod left behind once its silence is long enough",
+    async () => {
+      await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
+        const canonicalPath = await fs.realpath(configPath);
+        const lockPath = resolveFileLockPath(canonicalPath);
+        const barrierPath = `${lockPath}.reclaim`;
+        const deadPod = {
+          version: 2,
+          generation: crypto.randomUUID(),
+          hostname: "replaced-pod.invalid",
+          pid: 2_147_483_647,
+          processStartTime: null,
+          createdAt: 0,
+        };
+        await fs.writeFile(lockPath, JSON.stringify(deadPod), {
+          encoding: "utf-8",
+          flag: "wx",
+        });
+        await fs.link(lockPath, barrierPath);
+        await fs.unlink(lockPath);
+        const silentSince = new Date(Date.now() - 300_000);
+        await fs.utimes(barrierPath, silentSince, silentSince);
+
+        const lock = await acquireFileLock(configPath, {
+          retries: { retries: 3, factor: 1, minTimeout: 1, maxTimeout: 1 },
+          stale: 1_000,
+        });
+        const owner = JSON.parse(await fs.readFile(lockPath, "utf-8")) as { hostname: string };
+        expect(owner.hostname).toBe(os.hostname());
+        await expect(fs.stat(barrierPath)).rejects.toThrow();
+        await lock.release();
       });
     },
   );

@@ -220,9 +220,25 @@ function sameLockRecord(left: LockRecord, right: LockRecord): boolean {
   return left.raw === right.raw && left.dev === right.dev && left.ino === right.ino;
 }
 
-function isOwnerProvablyDead(owner: LockOwnerMetadata): boolean {
+/**
+ * How long a remote owner may stay silent before it counts as dead, as a
+ * multiple of the stale window. The owner refreshes its record every
+ * stale/2, so this is eight missed heartbeats.
+ */
+const REMOTE_OWNER_SILENCE_MULTIPLE = 4;
+
+function isOwnerProvablyDead(record: LockRecord, staleMs: number): boolean {
+  const owner = record.owner;
   if (owner.hostname !== os.hostname()) {
-    return false;
+    // Another host cannot be probed for its PID. On Kubernetes every pod has
+    // its own hostname and the replacement pod shares the volume, so a lock a
+    // dead pod left behind would otherwise stay busy until someone deleted it
+    // by hand (ai.host.example.com, 2026-09-10: nine hours of refused config writes).
+    // Silence is the proof instead: a live owner heartbeats every stale/2,
+    // and one that wakes after its record was replaced fails closed through
+    // assertOwned, so a reclaim can only fail that writer's turn, never
+    // corrupt the file.
+    return record.mtimeMs < Date.now() - staleMs * REMOTE_OWNER_SILENCE_MULTIPLE;
   }
   try {
     process.kill(owner.pid, 0);
@@ -290,7 +306,7 @@ async function resolveReclaimBarrier(lockPath: string, staleMs: number): Promise
     if (!sameLockRecord(mainRead.record, barrierRead.record)) {
       return false; // impossible mixed generation: preserve both and fail closed
     }
-    if (!isOwnerProvablyDead(barrierRead.record.owner)) {
+    if (!isOwnerProvablyDead(barrierRead.record, staleMs)) {
       return false;
     }
     try {
@@ -314,7 +330,7 @@ async function resolveReclaimBarrier(lockPath: string, staleMs: number): Promise
   // main and unlinking the barrier. Barrier alone already excludes every
   // successor; touching it would race that releaser and could resurrect an
   // unheartbeated main record. Only a provably dead owner is recoverable.
-  if (!isOwnerProvablyDead(barrierRead.record.owner)) {
+  if (!isOwnerProvablyDead(barrierRead.record, staleMs)) {
     return false;
   }
 
@@ -344,7 +360,7 @@ async function resolveReclaimBarrier(lockPath: string, staleMs: number): Promise
     }
     return false;
   }
-  if (!isOwnerProvablyDead(restoredMain.record.owner)) {
+  if (!isOwnerProvablyDead(restoredMain.record, staleMs)) {
     // Ownership changed between observation and claim. Remove only the main
     // link this turn created and preserve the barrier.
     await unlinkIfPresent(lockPath);
@@ -368,7 +384,7 @@ async function tryReclaimStaleLock(lockPath: string, staleMs: number): Promise<b
   if (
     observed.kind !== "valid" ||
     !isRecordStale(observed.record, staleMs) ||
-    !isOwnerProvablyDead(observed.record.owner)
+    !isOwnerProvablyDead(observed.record, staleMs)
   ) {
     return observed.kind === "missing";
   }
@@ -389,7 +405,7 @@ async function tryReclaimStaleLock(lockPath: string, staleMs: number): Promise<b
     claimed.kind !== "valid" ||
     !sameLockRecord(currentMain.record, claimed.record) ||
     !sameLockRecord(claimed.record, observed.record) ||
-    !isOwnerProvablyDead(claimed.record.owner)
+    !isOwnerProvablyDead(claimed.record, staleMs)
   ) {
     // This turn created only the barrier link; never delete unverified main.
     await unlinkIfPresent(barrierPath);
