@@ -458,6 +458,38 @@ else
         log "WARNING: ownership sweep reported errors (see above); markers NOT written, will retry next boot."
     fi
 fi
+
+# The V8 compile cache used to live on the state volume (the Dockerfile set
+# NODE_COMPILE_CACHE there until d55a67a69). Reading it back cost about nine
+# seconds of every boot, so the var is gone and this removes what it left, once.
+# It runs HERE, as root, because the directory holds root-owned entries: anything
+# that ran `node` as root while the var was set wrote them. The first attempt ran
+# in docker-setup.mjs as node, hit EACCES on those entries and stamped its marker
+# anyway, so it never retried. The rule below is the ownership block's: a marker
+# is written only once the directory is confirmed gone, so a failed removal
+# retries on the next boot instead of hiding for good.
+COMPILE_CACHE_DIR="$VAULT_STATE_DIR/.node-compile-cache"
+COMPILE_CACHE_MARKER="$VAULT_STATE_DIR/.compile-cache-cleanup-v2.done"
+if [ ! -f "$COMPILE_CACHE_MARKER" ]; then
+    if [ -L "$COMPILE_CACHE_DIR" ] || { [ -e "$COMPILE_CACHE_DIR" ] && [ ! -d "$COMPILE_CACHE_DIR" ]; }; then
+        # Not a directory we created; leave it, and do not warn on every boot.
+        log "Compile cache path $COMPILE_CACHE_DIR is not a plain directory; leaving it alone."
+        compile_cache_settled=1
+    else
+        [ -d "$COMPILE_CACHE_DIR" ] && rm -rf "$COMPILE_CACHE_DIR"
+        if [ -e "$COMPILE_CACHE_DIR" ]; then
+            log "WARNING: could not remove $COMPILE_CACHE_DIR; marker NOT written, will retry next boot."
+            compile_cache_settled=0
+        else
+            compile_cache_settled=1
+        fi
+    fi
+    if [ "$compile_cache_settled" = 1 ]; then
+        printf 'settled %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$COMPILE_CACHE_MARKER" \
+            && chown node:node "$COMPILE_CACHE_MARKER"
+        rm -f "$VAULT_STATE_DIR/.compile-cache-cleanup-v1.done"
+    fi
+fi
 # Persistent, user-controlled tool installs live below the resolved state dir, so
 # anything the user or their agent installs (npm -g, pip, cargo, go, or a downloaded
 # binary) survives restarts and image rolls. The old /data/tools was the overlay and

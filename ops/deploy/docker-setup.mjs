@@ -604,93 +604,6 @@ export function mergeStateTreesOnce(options = {}) {
 // so re-running it is a no-op for everything v1 already recovered.
 const HISTORICAL_PATH_RECOVERY_MARKER = path.join(STATE_DIR, ".historical-path-recovery-v2.done");
 
-// The V8 compile cache used to live on the state volume (Dockerfile set
-// NODE_COMPILE_CACHE=$EASY_STATE_DIR/.node-compile-cache; bare metal set the
-// same var in its systemd unit). Reading it back over a network-backed disk
-// cost about nine seconds of every boot while saving no measurable compile
-// work, and it had grown to 30k files and 541MB on one tenant. The var is gone,
-// so Node keeps the cache container-local and this directory is now dead
-// weight: nothing reads it, and it is regenerable by definition.
-//
-// Deleting a whole tree at boot is exactly the kind of work that has bitten
-// this file before, so the guards are deliberate rather than defensive:
-//
-//   - the path is DERIVED from the resolved state dir, never from
-//     NODE_COMPILE_CACHE, which an operator may have pointed anywhere;
-//   - the basename must be exactly ".node-compile-cache", so a mis-resolved
-//     STATE_DIR cannot turn this into a delete of something else;
-//   - lstat must report a real directory, so a symlink cannot walk the delete
-//     out of the state dir;
-//   - the marker is written after the attempt, so a directory we cannot remove
-//     costs one boot rather than every boot.
-export function removeStateDirCompileCacheOnce(options = {}) {
-  const stateDir = options.stateDir ?? STATE_DIR;
-  const markerPath = options.markerPath ?? path.join(stateDir, ".compile-cache-cleanup-v1.done");
-  if (fs.existsSync(markerPath)) return;
-
-  const target = path.join(stateDir, ".node-compile-cache");
-  let removed = false;
-  let detail = "absent";
-
-  try {
-    if (path.basename(target) !== ".node-compile-cache") {
-      detail = "refused: unexpected basename";
-    } else {
-      let entry = null;
-      try {
-        entry = fs.lstatSync(target);
-      } catch {
-        entry = null; // absent; fall through and stamp the marker
-      }
-      if (entry?.isSymbolicLink()) {
-        detail = "refused: symlink";
-      } else if (entry?.isDirectory()) {
-        const files = countTreeEntries(target);
-        fs.rmSync(target, { recursive: true, force: true });
-        removed = true;
-        detail = `removed ${files} entr${files === 1 ? "y" : "ies"}`;
-      } else if (entry) {
-        detail = "refused: not a directory";
-      }
-    }
-  } catch (error) {
-    detail = `failed: ${error?.code ?? "unknown"}`;
-  }
-
-  try {
-    fs.writeFileSync(markerPath, new Date().toISOString());
-  } catch {
-    // A marker we cannot write means one more attempt next boot, which is
-    // harmless: the removal is idempotent and the tree is already gone.
-  }
-
-  if (removed || detail.startsWith("refused") || detail.startsWith("failed")) {
-    console.log(`[compile-cache] state-volume cache: ${detail}`);
-  }
-}
-
-// Counts entries without following symlinks, purely so the log line can say how
-// much was reclaimed. Any failure returns what it has -- this must never be the
-// reason a cleanup does not run.
-function countTreeEntries(root) {
-  let count = 0;
-  const stack = [root];
-  while (stack.length > 0) {
-    const dir = stack.pop();
-    let entries = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      count += 1;
-      if (entry.isDirectory()) stack.push(path.join(dir, entry.name));
-    }
-  }
-  return count;
-}
-
 function isVaultNativeInstallation() {
   try {
     const marker = JSON.parse(
@@ -1006,9 +919,6 @@ async function main() {
   // Recover the plugin DB from the legacy $HOME/.openclaw/jobs tree into the
   // state dir (once). Must run before the gateway/plugin opens the DB.
   await migrateOrchestrationDbOnce();
-  // Drop the compile cache the state volume used to carry. Regenerable, and the
-  // Dockerfile no longer points Node at it.
-  removeStateDirCompileCacheOnce();
 
   if (isFirstRun) {
     console.log("Running pre-flight setup...");
