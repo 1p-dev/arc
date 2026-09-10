@@ -53,7 +53,11 @@ async function withGatewayChatHarness(
     testState.sessionStorePath = undefined;
     ws.close();
     await server.close();
-    await Promise.all(tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    // A session writer can still be flushing while the walk removes its
+    // directory (ENOTEMPTY on the hosted 0.3.218 battery); let rm retry.
+    await Promise.all(
+      tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
+    );
   }
 }
 
