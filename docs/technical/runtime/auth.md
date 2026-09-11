@@ -80,6 +80,8 @@ Three properties matter before touching this store.
 
 **Identity means possession of a private key, and nothing else.** Devices are never deduplicated by display name, platform or IP address, and staleness comes only from the per-device last-used timestamp, because a label can belong to a legitimate automation client. The Devices page offers an `Inactive 30d` bulk action that names its target count and excludes the current browser and the reserved record.
 
+Beside the display name, platform and device family a connect frame carries, a client may claim `client.hardware`: the machine itself in one phrase, `MacBook Air (Mac15,12), Apple M3, 16 GB`, stored on the pairing so an agent can read what a computer actually is even while it is offline. It is descriptive only, neither covered by the v3 signature nor pinned across reconnects, and `normalizeDeviceHardware` trims it to one line and caps it at 64 characters or drops it, so a bad phrase costs a companion the phrase rather than its connection.
+
 Approving an interactive pairing request is not on the Devices page: it is a command-line action (`easy devices approve`, `easy devices rotate`, `easy devices revoke`) or an RPC call. Companion nodes have a second registry under `nodes/`, reached through the `node.pair.*` methods. No agent tool touches any of this, which is why the shipped skill for the page describes its coverage as informational.
 
 ## API keys and the LLM endpoint
