@@ -107,6 +107,17 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
     NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
 
 COPY runtime/ ./
+# The canonical BOOTSTRAP.md lives in ops/deploy/templates; the runtime build's
+# sync-bootstrap-template step copies it into src/agents/bootstrap-templates
+# (gitignored there) and copy-bootstrap-templates stages it into
+# dist/bootstrap-templates, where agents.create seeds every new agent
+# workspace from. This stage only had runtime/, so the sync step warned and
+# skipped, dist shipped without BOOTSTRAP.md, and every agent created on the
+# image since at least 0.3.219 lost its seed ("BOOTSTRAP template
+# unavailable; skipping bootstrap seed"). docker-setup seeds only the main
+# workspace, from /app/deploy/templates. The sync script resolves the source
+# as <package root>/../ops/deploy/templates/BOOTSTRAP.md, which is this path.
+COPY ops/deploy/templates/BOOTSTRAP.md /ops/deploy/templates/BOOTSTRAP.md
 
 # (The sandbox provisioning CLI needs no COPY of its own any more. Its home is
 # runtime/scripts, beside runtime-principal.sh, so `COPY runtime/ ./` above
