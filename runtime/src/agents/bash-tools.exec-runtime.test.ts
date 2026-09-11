@@ -113,9 +113,13 @@ describe("registerExecCompletionCallback", () => {
 
     expect(registerExecCompletionCallback({ session, completion, deliver: deliverSystemSessionInputMock })).toBe(true);
     await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
-    const input = (
-      deliverSystemSessionInputMock.mock.calls[0]?.[0] as { input: { text: string; data: Record<string, unknown> } }
-    ).input;
+    // waitFor above proved the mock was called once, so the first call is there:
+    // read it without optional chaining, which the linter reads as a cast that
+    // could throw on undefined.
+    const firstCall = deliverSystemSessionInputMock.mock.calls[0] as [
+      { input: { text: string; data: Record<string, unknown> } },
+    ];
+    const input = firstCall[0].input;
     expect(input.text).toBe(
       "Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)",
     );
