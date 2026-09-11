@@ -39,7 +39,14 @@ export const ConnectParamsSchema = Type.Object(
         mode: GatewayClientModeSchema,
         instanceId: Type.Optional(NonEmptyString),
       },
-      { additionalProperties: false },
+      // Open, deliberately. The companion evolves faster than the instances it
+      // connects to: Easy Rider alpha.12 added `hardware`, and every instance
+      // on 0.3.225 or earlier answered "invalid connect params", which the
+      // Rider read as a bad device token and signed itself out (mai,
+      // 2026-09-11 19:10 CEST). A field this gateway does not know is not a
+      // reason to refuse the client that sent it; the fields it does know keep
+      // their shapes. The frame's other objects stay closed.
+      { additionalProperties: true },
     ),
     caps: Type.Optional(Type.Array(NonEmptyString, { default: [] })),
     commands: Type.Optional(Type.Array(NonEmptyString)),
