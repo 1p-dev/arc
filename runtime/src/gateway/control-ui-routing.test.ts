@@ -190,6 +190,20 @@ describe("isCompactPresentationRequest", () => {
       search: "?presentation=sidebar",
       expected: false,
     },
+    // The viewer window's page carries the viewer flag, and only there.
+    { name: "the viewer route", pathname: "/rider/view", search: "?presentation=viewer&kind=image", expected: true },
+    {
+      name: "the viewer flag on the panel route",
+      pathname: "/rider/main",
+      search: "?presentation=viewer",
+      expected: false,
+    },
+    {
+      name: "the sidebar flag on the viewer route",
+      pathname: "/rider/view",
+      search: "?presentation=sidebar",
+      expected: true,
+    },
   ])("$name", ({ pathname, search, expected }) => {
     expect(isCompactPresentationRequest({ basePath: "", pathname, search })).toBe(expected);
   });
