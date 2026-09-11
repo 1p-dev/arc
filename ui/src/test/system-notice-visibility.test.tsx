@@ -103,16 +103,6 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "This conversation moved to Project Atlas.",
     },
     {
-      name: "surface attachment",
-      data: { source: "surface", event: "attached" },
-      text: "Surface attached: easy-rider browser extension.",
-    },
-    {
-      name: "surface detachment",
-      data: { source: "surface", event: "detached" },
-      text: "Surface detached: easy-rider browser extension.",
-    },
-    {
       name: "voice error",
       data: { source: "voice", event: "error" },
       text: "Voice call error.",
@@ -172,6 +162,39 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     },
   ])("does not render the $name without an explicit widget", ({ system }) => {
     const { container } = render(<SystemNoticeCard system={system} text="Internal context" />);
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  // The operator is not told which window a chat is open in (ruling,
+  // 2026-09-11). Every surface the runtime's presence registry announces is
+  // covered by the one predicate, so a surface added later is silent by
+  // default. The entry itself is untouched: the model still reads it.
+  it.each([
+    {
+      name: "a native Rider window attaching",
+      data: { source: "surface", surface: "rider-desktop", event: "attached", instanceId: "w1" },
+      text: "Surface attached: rider-desktop (native chat window on STUDIO-01).",
+    },
+    {
+      name: "the Rider extension detaching",
+      data: { source: "surface", surface: "rider-browser", event: "detached", instanceId: "b1" },
+      text: "Surface detached: rider-browser (Easy Rider extension, attached to example.com). Its formatting rules no longer apply.",
+    },
+    {
+      name: "the Site Assist panel attaching",
+      data: { source: "surface", surface: "site-assist", event: "attached", instanceId: "p1" },
+      text: "Surface attached: site-assist panel.",
+    },
+    {
+      name: "a surface this UI has never heard of",
+      data: { source: "surface", surface: "hologram", event: "attached", instanceId: "h1" },
+      text: "Surface attached: hologram.",
+    },
+  ])("says nothing to the operator about $name", ({ data, text }) => {
+    const { container } = render(
+      <SystemNoticeCard system={{ type: "system-notice", severity: "info", data }} text={text} />,
+    );
 
     expect(container).toBeEmptyDOMElement();
   });

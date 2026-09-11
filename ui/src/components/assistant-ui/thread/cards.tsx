@@ -1279,7 +1279,20 @@ const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
   "call-ended",
 ]);
 
-const VISIBLE_SURFACE_NOTICE_EVENTS = new Set(["attached", "detached"]);
+/** A surface-presence announcement -- "Surface attached: rider-desktop (native
+ *  chat window on ...)", and its detach twin -- written by the runtime's
+ *  surface-presence registry (runtime/src/sessions/surface-presence.ts) for
+ *  every surface it tracks: webchat, the Site Assist panel, the Easy Rider
+ *  window and extension, any channel.
+ *
+ *  The operator never sees these (ruling, 2026-09-11): which window a chat is
+ *  open in is not news to the person sitting in front of it. Only the
+ *  rendering goes. The entry stays in the transcript and still reaches the
+ *  model through the wire adapter, because the agent does need to know which
+ *  surface it is talking through. */
+function isSurfacePresenceNotice(system: SystemNoticeMeta): boolean {
+  return system.type === "system-notice" && system.data?.source === "surface";
+}
 
 /** Whether this entry has an intentional SystemNoticeStrip treatment.
  * Catch-all system notices are matched by their emitter metadata so a
@@ -1296,9 +1309,6 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   const event = typeof system.data?.event === "string" ? system.data.event : undefined;
   if (source === "project-assignment") {
     return true;
-  }
-  if (source === "surface") {
-    return event !== undefined && VISIBLE_SURFACE_NOTICE_EVENTS.has(event);
   }
   if (source === "voice") {
     return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
@@ -2026,6 +2036,9 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
   // entry here; the runtime model-context adapter omits that same duplicate.
   if (system.data?.source === "voice" && system.data?.event === "interrupted") {
+    return null;
+  }
+  if (isSurfacePresenceNotice(system)) {
     return null;
   }
   if (system.type === "inline-user-turn-rejected") {
