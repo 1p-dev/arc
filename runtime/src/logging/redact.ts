@@ -42,6 +42,9 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   // Easy's own prefixes. `ek_` is the telephony line key whose leak opened #682.
   String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
+  // `crk_` is the companion renewal key: a standing authority to mint gateway
+  // bootstrap tokens, and the one credential a signed-in Easy Rider keeps.
+  String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`,
   String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
   // Resend, whose keys the exec approval cards asked for by name.
   String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`,

@@ -16,6 +16,7 @@ import {
 } from "../../infra/device-pairing.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
+import { peekProcessEasyAuthService } from "../easy-auth-process.js";
 import {
   ErrorCodes,
   errorShape,
@@ -60,6 +61,21 @@ function redactPairedDevice(
     tokens: summarizeDeviceTokens(tokens),
     reserved: false,
   };
+}
+
+/**
+ * Drop the renewal authority a device holds, and say how many keys went.
+ *
+ * A companion that signed in through the browser keeps a persisted renewal key
+ * (`infra/companion-keys.ts`) so its chat windows can mint a bootstrap token
+ * long after the ten-minute one from sign-in expired. Every path that takes a
+ * device away has to take that key with it, or a removed computer keeps the
+ * authority to hand itself a fresh connection. The peek never constructs an
+ * auth service: when this process has not started one there is no store to
+ * clear either.
+ */
+async function revokeCompanionKeysForRemovedDevice(deviceId: string): Promise<number> {
+  return (await peekProcessEasyAuthService()?.revokeCompanionKeysForDevice(deviceId)) ?? 0;
 }
 
 function logDeviceTokenRotationDenied(params: {
@@ -197,7 +213,11 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
       return;
     }
-    context.logGateway.info(`device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"}`);
+    const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
+    context.logGateway.info(
+      `device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"} ` +
+        `companionKeys=${companionKeysRemoved}`,
+    );
     // [patch:g1] Cut off the revoked device's live socket immediately, so it
     // cannot keep using an already-open connection until it reconnects.
     // A non-revoking removal is a clean-up rather than an eviction, so it gets
@@ -306,7 +326,10 @@ export const deviceHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId/role"));
       return;
     }
-    context.logGateway.info(`device token revoked device=${deviceId} role=${entry.role}`);
+    const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
+    context.logGateway.info(
+      `device token revoked device=${deviceId} role=${entry.role} companionKeys=${companionKeysRemoved}`,
+    );
     // [patch:g1] Cut off the revoked device's live socket immediately.
     context.closeDeviceConnections(deviceId, 1008, "device token revoked");
     respond(true, { deviceId, role: entry.role, revokedAtMs: entry.revokedAtMs ?? Date.now() }, undefined);

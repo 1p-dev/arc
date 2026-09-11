@@ -1,0 +1,221 @@
+import { createHash, randomBytes } from "node:crypto";
+import path from "node:path";
+import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
+
+/**
+ * Renewal keys for a signed-in desktop companion (Easy Rider).
+ *
+ * A companion signs in once, through the browser, and the exchange that ends
+ * that sign-in hands back two single-use bootstrap tokens: one it spends on its
+ * own gateway connect, one it seeds the first chat window with. Both expire ten
+ * minutes after they are minted, and the session tokens in the auth service are
+ * in memory only, so a chat window opened later -- or a web view whose storage
+ * was cleared, or a gateway that restarted -- had nothing left that could mint
+ * a replacement and fell back to the login form.
+ *
+ * The renewal key is the standing authority that closes that hole. It is
+ * persisted beside the bootstrap tokens rather than held in memory, bound to
+ * the device pairing the sign-in created, and lives until the person signs out
+ * of the companion or the device is removed. Possession of it buys one thing:
+ * a fresh bootstrap token for the user it belongs to.
+ *
+ * Only the SHA-256 digest of a key is ever written to disk, the way scoped API
+ * keys are stored (`gateway/api-keys-store.ts`), so the file is worth nothing
+ * to whoever reads it.
+ */
+
+export const COMPANION_KEY_PREFIX = "crk_";
+export const COMPANION_KEY_BYTES = 32;
+
+export type CompanionKeyRecord = {
+  userId: string;
+  deviceId: string;
+  createdAtMs: number;
+  lastUsedAtMs: number;
+};
+
+/** Digest of the key -> what it names. The key itself is never a value here. */
+type CompanionKeyStateFile = Record<string, CompanionKeyRecord>;
+
+const withLock = createAsyncLock();
+
+function resolveCompanionKeysPath(baseDir?: string): string {
+  return path.join(resolvePairingPaths(baseDir, "devices").dir, "companion-keys.json");
+}
+
+/** base64url of the SHA-256 digest: the only form of a key that reaches disk. */
+function hashCompanionKey(key: string): string {
+  return createHash("sha256").update(key, "utf8").digest("base64url");
+}
+
+function normalizeKey(key: string | null | undefined): string | null {
+  if (typeof key !== "string") {
+    return null;
+  }
+  const trimmed = key.trim();
+  return trimmed.startsWith(COMPANION_KEY_PREFIX) && trimmed.length > COMPANION_KEY_PREFIX.length ? trimmed : null;
+}
+
+function normalizeDeviceId(deviceId: string | null | undefined): string | null {
+  if (typeof deviceId !== "string") {
+    return null;
+  }
+  const trimmed = deviceId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeRecord(entry: unknown): CompanionKeyRecord | null {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return null;
+  }
+  const record = entry as Partial<CompanionKeyRecord>;
+  if (typeof record.userId !== "string" || record.userId.length === 0) {
+    return null;
+  }
+  const deviceId = normalizeDeviceId(record.deviceId);
+  if (!deviceId) {
+    return null;
+  }
+  const createdAtMs = typeof record.createdAtMs === "number" ? record.createdAtMs : 0;
+  return {
+    userId: record.userId,
+    deviceId,
+    createdAtMs,
+    lastUsedAtMs: typeof record.lastUsedAtMs === "number" ? record.lastUsedAtMs : createdAtMs,
+  };
+}
+
+async function loadState(baseDir?: string): Promise<CompanionKeyStateFile> {
+  const raw = (await readJsonFile<CompanionKeyStateFile>(resolveCompanionKeysPath(baseDir))) ?? {};
+  const state: CompanionKeyStateFile = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return state;
+  }
+  for (const [digest, entry] of Object.entries(raw)) {
+    const record = normalizeRecord(entry);
+    if (record) {
+      state[digest] = record;
+    }
+  }
+  return state;
+}
+
+async function persistState(state: CompanionKeyStateFile, baseDir?: string): Promise<void> {
+  await writeJsonAtomic(resolveCompanionKeysPath(baseDir), state);
+}
+
+/**
+ * Mint the renewal key for one companion, replacing whatever that device held.
+ *
+ * One live key per device, and the replacement drops every record naming the
+ * device rather than only the one naming this user: a computer that signs in
+ * again, as the same person or another one, must not leave the previous
+ * sign-in holding renewal authority over it.
+ */
+export async function issueCompanionKey(params: {
+  userId: string;
+  deviceId: string;
+  baseDir?: string;
+  now?: () => number;
+}): Promise<string> {
+  const now = params.now ?? Date.now;
+  const deviceId = normalizeDeviceId(params.deviceId);
+  if (!deviceId) {
+    throw new Error("Cannot issue a companion key without a device id");
+  }
+  if (typeof params.userId !== "string" || params.userId.trim().length === 0) {
+    throw new Error("Cannot issue a companion key without a user id");
+  }
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    for (const [digest, record] of Object.entries(state)) {
+      if (record.deviceId === deviceId) {
+        delete state[digest];
+      }
+    }
+    const key = `${COMPANION_KEY_PREFIX}${randomBytes(COMPANION_KEY_BYTES).toString("base64url")}`; // secret-scan-ok: generated renewal key
+    const issuedAtMs = now();
+    state[hashCompanionKey(key)] = {
+      userId: params.userId.trim(),
+      deviceId,
+      createdAtMs: issuedAtMs,
+      lastUsedAtMs: issuedAtMs,
+    };
+    await persistState(state, params.baseDir);
+    return key;
+  });
+}
+
+/**
+ * Who a renewal key belongs to, or null.
+ *
+ * A hit stamps `lastUsedAtMs`, so an operator looking at the store can tell a
+ * companion that is still in use from one that was reinstalled months ago.
+ */
+export async function lookupCompanionKey(
+  key: string,
+  baseDir?: string,
+  now: () => number = Date.now,
+): Promise<{ userId: string; deviceId: string } | null> {
+  const normalized = normalizeKey(key);
+  if (!normalized) {
+    return null;
+  }
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const digest = hashCompanionKey(normalized);
+    const record = state[digest];
+    if (!record) {
+      return null;
+    }
+    state[digest] = { ...record, lastUsedAtMs: now() };
+    await persistState(state, baseDir);
+    return { userId: record.userId, deviceId: record.deviceId };
+  });
+}
+
+/** Drop one key. True when it existed; a key nobody holds is not an error. */
+export async function revokeCompanionKey(key: string, baseDir?: string): Promise<boolean> {
+  const normalized = normalizeKey(key);
+  if (!normalized) {
+    return false;
+  }
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const digest = hashCompanionKey(normalized);
+    if (!state[digest]) {
+      return false;
+    }
+    delete state[digest];
+    await persistState(state, baseDir);
+    return true;
+  });
+}
+
+/**
+ * Drop every key a device holds, and say how many went.
+ *
+ * This is the call every removal path owes the store: a device that has been
+ * unpaired, revoked or forgotten must not keep the authority to mint itself a
+ * new connection.
+ */
+export async function revokeCompanionKeysForDevice(deviceId: string, baseDir?: string): Promise<number> {
+  const normalized = normalizeDeviceId(deviceId);
+  if (!normalized) {
+    return 0;
+  }
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    let removed = 0;
+    for (const [digest, record] of Object.entries(state)) {
+      if (record.deviceId === normalized) {
+        delete state[digest];
+        removed += 1;
+      }
+    }
+    if (removed > 0) {
+      await persistState(state, baseDir);
+    }
+    return removed;
+  });
+}

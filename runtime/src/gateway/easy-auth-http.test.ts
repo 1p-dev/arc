@@ -681,6 +681,9 @@ describe("device sign-in endpoints", () => {
       bootstrapToken: "node-bootstrap",
       bootstrapRole: "node",
       operatorBootstrapToken: "operator-bootstrap",
+      // The renewal key: what keeps this sign-in alive once both single-use
+      // bootstrap tokens above have been spent or expired.
+      companionKey: expect.stringMatching(/^crk_[A-Za-z0-9_-]{43}$/),
     });
     expect(storedCodes()).toEqual({});
   });
@@ -800,6 +803,166 @@ describe("device sign-in endpoints", () => {
       expect(refused.status, JSON.stringify(body)).toBe(400);
       expect(parseJson(refused)).toEqual({ error: "Invalid request" });
     }
+  });
+
+  /**
+   * The companion renewal key: the standing authority a signed-in companion
+   * keeps once both single-use bootstrap tokens from the exchange are gone.
+   */
+  async function signInCompanion(handler: EasyAuthHttpHandler, deviceId = "rider-device-1"): Promise<string> {
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId },
+    });
+    return (parseJson(exchanged) as { companionKey: string }).companionKey;
+  }
+
+  async function companionBootstrap(
+    handler: EasyAuthHttpHandler,
+    key: string | null,
+    body: Record<string, unknown> = {},
+  ): Promise<TestResponse> {
+    return await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/bootstrap",
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      body,
+    });
+  }
+
+  it("renews a bootstrap token for a signed-in companion, in either role", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    // Well past the ten minutes a bootstrap token lives: the key is what the
+    // companion still has, and it is all it needs.
+    clock += 60 * 60 * 1000;
+    const operator = await companionBootstrap(handler, key);
+    expect(operator.status).toBe(200);
+    expect(parseJson(operator)).toEqual({
+      bootstrapToken: "operator-bootstrap",
+      bootstrapRole: "operator",
+      gatewayUrl: "wss://gateway.example.test",
+      user: { id: "seed-user", username: "admin", role: "admin" },
+    });
+
+    const node = await companionBootstrap(handler, key, { role: "node" });
+    expect(node.status).toBe(200);
+    expect(parseJson(node)).toMatchObject({ bootstrapToken: "node-bootstrap", bootstrapRole: "node" });
+
+    // The key is not spent by use: that is the whole point of it.
+    expect((await companionBootstrap(handler, key)).status).toBe(200);
+  });
+
+  it("refuses a bad role before the key, and an unknown key after it", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+
+    const badRole = await companionBootstrap(handler, "crk_not-a-real-key", { role: "admin" });
+    expect(badRole.status).toBe(400);
+    expect(parseJson(badRole)).toEqual({ error: "Invalid request" });
+
+    const unknown = await companionBootstrap(handler, "crk_not-a-real-key");
+    expect(unknown.status).toBe(401);
+    expect(unknown.body).toBe("");
+
+    const anonymous = await companionBootstrap(handler, null);
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("ends the standing authority when the companion signs out", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    const anonymous = await dispatch(handler, { method: "POST", path: "/api/auth/companion/logout" });
+    expect(anonymous.status).toBe(401);
+
+    const loggedOut = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/logout",
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(loggedOut.status).toBe(200);
+    expect(parseJson(loggedOut)).toEqual({ revoked: true });
+
+    expect((await companionBootstrap(handler, key)).status).toBe(401);
+    const again = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/companion/logout",
+      headers: { authorization: `Bearer ${key}` },
+    });
+    expect(parseJson(again)).toEqual({ revoked: false });
+  });
+
+  it("replaces the key when the same computer signs in again", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const first = await signInCompanion(handler);
+    const second = await signInCompanion(handler);
+
+    expect(second).not.toBe(first);
+    expect((await companionBootstrap(handler, first)).status).toBe(401);
+    expect((await companionBootstrap(handler, second)).status).toBe(200);
+  });
+
+  it("takes the key away with the device on an admin revoke", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const key = await signInCompanion(handler);
+
+    const revoked = await dispatch(handler, {
+      method: "POST",
+      path: "/api/devices/rider-device-1/revoke",
+      headers: { authorization: `Bearer ${await signIn(handler)}` },
+    });
+    expect(revoked.status).toBe(200);
+    expect(parseJson(revoked)).toEqual({ revoked: true });
+
+    expect((await companionBootstrap(handler, key)).status).toBe(401);
+  });
+
+  it("mints no key for a companion that names no device", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const { code } = parseJson(await requestCode(handler, await signIn(handler))) as { code: string };
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER },
+    });
+    expect(exchanged.status).toBe(200);
+    // There would be nothing to revoke it with, so there is no key at all.
+    expect(parseJson(exchanged)).not.toHaveProperty("companionKey");
+  });
+
+  it("outlives the process that issued it, and 503s when no bootstrap can be minted", async () => {
+    const key = await signInCompanion(createEasyAuthHttpHandler({ service: await createDeviceCodeService() }));
+
+    // A restarted gateway keeps no session tokens at all. The key is on disk,
+    // bound to the pairing, so the companion is still signed in.
+    const restarted = createEasyAuthHttpHandler({ service: await createDeviceCodeService() });
+    expect((await companionBootstrap(restarted, key)).status).toBe(200);
+
+    const broken = createEasyAuthHttpHandler({
+      service: await createEasyAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        gatewayUrl: "wss://gateway.example.test",
+        deviceBootstrapBaseDir: baseDir,
+        now: () => clock,
+        bootstrapIssuer: async () => {
+          throw new Error("bootstrap store unavailable");
+        },
+      }),
+    });
+    const unavailable = await companionBootstrap(broken, key);
+    expect(unavailable.status).toBe(503);
+    expect(parseJson(unavailable)).toEqual({ error: "Bootstrap unavailable" });
   });
 
   it("spends the code rather than half-pairing when a bootstrap cannot be minted", async () => {

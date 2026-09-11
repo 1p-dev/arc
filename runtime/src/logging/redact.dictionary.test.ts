@@ -95,6 +95,12 @@ const REDACTED: Row[] = [
     expected: "uat_sh…oken",
   },
   {
+    name: "crk_ companion renewal key",
+    input: "crk_shakedown0006renew",
+    secret: "crk_shakedown0006renew",
+    expected: "crk_sh…enew",
+  },
+  {
     name: "fold_ api key",
     input: "fold_shakedown0006key1",
     secret: "fold_shakedown0006key1",

@@ -1,5 +1,11 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
+import {
+  issueCompanionKey,
+  lookupCompanionKey,
+  revokeCompanionKey,
+  revokeCompanionKeysForDevice,
+} from "../infra/companion-keys.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import {
   issueDeviceCode,
@@ -155,6 +161,23 @@ export interface EasyAuthService {
 
   issueDeviceCode(request: EasyAuthDeviceCodeRequest): Promise<string | null>;
   redeemDeviceCode(params: { code: string; codeVerifier: string }): Promise<DeviceCodeRedeemResult>;
+
+  /**
+   * The standing renewal authority a signed-in companion keeps.
+   *
+   * Session tokens above this line are in memory and die with the process, and
+   * a bootstrap token is spent within ten minutes of being minted. Neither can
+   * answer "this connection signed in, so it stays signed in": that answer has
+   * to survive a restart and be bound to the device pairing, which is what the
+   * persisted companion key store is. Null when the user is unknown.
+   */
+  issueCompanionKey(params: { userId: string; deviceId: string }): Promise<string | null>;
+  /** The user a renewal key belongs to, or null when it is unknown or revoked. */
+  redeemCompanionKey(key: string): Promise<EasyAuthUser | null>;
+  /** Sign-out from the companion: the key stops being an authority. */
+  revokeCompanionKey(key: string): Promise<boolean>;
+  /** Every removal path for a device owes the store this call. */
+  revokeCompanionKeysForDevice(deviceId: string): Promise<number>;
 }
 
 const SEED_USERNAME_ENV_NAMES = [
@@ -573,6 +596,62 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     } catch {
       // A store that cannot be read or written must not hand out tokens.
       return { ok: false, reason: "code_invalid" };
+    }
+  }
+
+  /**
+   * The companion key store shares this service's bootstrap base directory, so
+   * a renewal key, the bootstrap tokens it mints and the device codes that
+   * started the sign-in all live in the same `devices/` folder and are wiped
+   * together when an instance is reset.
+   */
+  async issueCompanionKey(params: { userId: string; deviceId: string }): Promise<string | null> {
+    const user = this.users.get(params.userId);
+    const deviceId = normalizeDeviceId(params.deviceId);
+    if (!user || !deviceId) {
+      return null;
+    }
+    try {
+      return await issueCompanionKey({
+        userId: user.id,
+        deviceId,
+        baseDir: this.deviceBootstrapBaseDir,
+        now: this.now,
+      });
+    } catch {
+      // A store that cannot be written hands back no authority at all.
+      return null;
+    }
+  }
+
+  async redeemCompanionKey(key: string): Promise<EasyAuthUser | null> {
+    try {
+      const found = await lookupCompanionKey(key, this.deviceBootstrapBaseDir, this.now);
+      if (!found) {
+        return null;
+      }
+      // A key outlives the user record it names, so the roster decides: a
+      // deleted user's companion must not keep renewing itself.
+      const user = this.users.get(found.userId);
+      return user ? publicUser(user) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async revokeCompanionKey(key: string): Promise<boolean> {
+    try {
+      return await revokeCompanionKey(key, this.deviceBootstrapBaseDir);
+    } catch {
+      return false;
+    }
+  }
+
+  async revokeCompanionKeysForDevice(deviceId: string): Promise<number> {
+    try {
+      return await revokeCompanionKeysForDevice(deviceId, this.deviceBootstrapBaseDir);
+    } catch {
+      return 0;
     }
   }
 

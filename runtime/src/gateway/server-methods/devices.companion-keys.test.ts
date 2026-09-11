@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EasyAuthService } from "../easy-auth-service.js";
+
+const mocks = vi.hoisted(() => ({
+  approveDevicePairing: vi.fn(),
+  getPairedDevice: vi.fn(),
+  listDevicePairing: vi.fn(),
+  loadOrCreateDeviceIdentity: vi.fn(),
+  rejectDevicePairing: vi.fn(),
+  removePairedDevice: vi.fn(),
+  revokeDeviceToken: vi.fn(),
+  rotateDeviceToken: vi.fn(),
+  summarizeDeviceTokens: vi.fn(() => ({})),
+  peekProcessEasyAuthService: vi.fn<() => EasyAuthService | undefined>(),
+  revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
+}));
+
+vi.mock("../../infra/canonical-gateway-device.js", () => ({
+  EASY_INTERNAL_NETWORK_DEVICE_NAME: "Easy Internal Network",
+  resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
+}));
+
+vi.mock("../../infra/device-pairing.js", () => ({
+  approveDevicePairing: mocks.approveDevicePairing,
+  getPairedDevice: mocks.getPairedDevice,
+  listDevicePairing: mocks.listDevicePairing,
+  rejectDevicePairing: mocks.rejectDevicePairing,
+  removePairedDevice: mocks.removePairedDevice,
+  revokeDeviceToken: mocks.revokeDeviceToken, // secret-scan-ok -- function mock, not a credential
+  rotateDeviceToken: mocks.rotateDeviceToken, // secret-scan-ok -- function mock, not a credential
+  summarizeDeviceTokens: mocks.summarizeDeviceTokens, // secret-scan-ok -- function mock
+}));
+
+vi.mock("../easy-auth-process.js", () => ({
+  peekProcessEasyAuthService: mocks.peekProcessEasyAuthService,
+  getProcessEasyAuthService: vi.fn(),
+  setProcessEasyAuthServiceForTest: vi.fn(),
+}));
+
+import { deviceHandlers } from "./devices.js";
+
+const RESERVED_DEVICE_ID = "reserved-gateway-device";
+const DEVICE_ID = "rider-device-1";
+
+function createContext() {
+  return {
+    broadcast: vi.fn(),
+    closeDeviceConnections: vi.fn(),
+    logGateway: { info: vi.fn(), warn: vi.fn() },
+  };
+}
+
+async function callDeviceHandler(method: keyof typeof deviceHandlers, params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const context = createContext();
+  await deviceHandlers[method]({
+    params,
+    respond: respond as never,
+    context: context as never,
+    client: null,
+    req: { id: "req-1", type: "req", method },
+    isWebchatConnect: () => false,
+  });
+  return { context, respond };
+}
+
+function lastInfoLine(context: ReturnType<typeof createContext>): string {
+  const calls = context.logGateway.info.mock.calls;
+  return String(calls[calls.length - 1]?.[0] ?? "");
+}
+
+/**
+ * A removed device must not keep the standing authority to mint itself a new
+ * connection. The renewal key is persisted and outlives both the session and
+ * the process, so nothing else in these handlers would take it away.
+ */
+describe("device removal and companion renewal keys", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
+    mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
+    mocks.peekProcessEasyAuthService.mockReturnValue({
+      revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+    } as unknown as EasyAuthService);
+    mocks.removePairedDevice.mockResolvedValue({ deviceId: DEVICE_ID });
+    mocks.revokeDeviceToken.mockResolvedValue({ role: "node", revokedAtMs: 1_700_000_000_000 });
+  });
+
+  it("revokes the renewal key when a pairing is removed", async () => {
+    const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID });
+
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(lastInfoLine(context)).toContain("companionKeys=1");
+  });
+
+  it("revokes the renewal key even when the removal is not a revocation", async () => {
+    // Unpairing is a clean-up rather than an eviction, and the key still goes:
+    // a computer that has been forgotten cannot renew its way back in.
+    const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID, revoke: false });
+
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(lastInfoLine(context)).toContain("revoked=no");
+    expect(lastInfoLine(context)).toContain("companionKeys=1");
+  });
+
+  it("revokes the renewal key when a device token is revoked", async () => {
+    const { context } = await callDeviceHandler("device.token.revoke", { deviceId: DEVICE_ID, role: "node" });
+
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(lastInfoLine(context)).toContain("companionKeys=1");
+  });
+
+  it("leaves the store alone for an unknown device", async () => {
+    mocks.removePairedDevice.mockResolvedValue(null);
+    mocks.revokeDeviceToken.mockResolvedValue(null);
+
+    await callDeviceHandler("device.pair.remove", { deviceId: "never-paired" });
+    await callDeviceHandler("device.token.revoke", { deviceId: "never-paired", role: "node" });
+
+    expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
+  });
+
+  it("still removes the pairing when this process has no auth service", async () => {
+    // The peek never constructs one, so a gateway that never started an auth
+    // service has no companion key store to clear either.
+    mocks.peekProcessEasyAuthService.mockReturnValue(undefined);
+
+    const { context, respond } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID });
+
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, revoked: true }, undefined);
+    expect(lastInfoLine(context)).toContain("companionKeys=0");
+  });
+});

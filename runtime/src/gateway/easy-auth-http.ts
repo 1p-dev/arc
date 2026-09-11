@@ -54,6 +54,8 @@ type EasyAuthRoute =
   | { kind: "me" }
   | { kind: "device-code" }
   | { kind: "device-exchange" }
+  | { kind: "companion-bootstrap" }
+  | { kind: "companion-logout" }
   | { kind: "gateway-status" }
   | { kind: "device-revoke"; id: string }
   | { kind: "users" }
@@ -76,6 +78,8 @@ const PUBLIC_METHODS: Record<Exclude<EasyAuthRoute["kind"], `internal-${string}`
   me: "GET",
   "device-code": "POST",
   "device-exchange": "POST",
+  "companion-bootstrap": "POST",
+  "companion-logout": "POST",
   "gateway-status": "GET",
   "device-revoke": "POST",
   users: "GET, POST",
@@ -161,6 +165,10 @@ function matchRoute(pathname: string): EasyAuthRoute | null {
       return { kind: "device-code" };
     case "/api/auth/device-exchange":
       return { kind: "device-exchange" };
+    case "/api/auth/companion/bootstrap":
+      return { kind: "companion-bootstrap" };
+    case "/api/auth/companion/logout":
+      return { kind: "companion-logout" };
     case "/api/auth/gateway-status":
       return { kind: "gateway-status" };
     case "/api/users":
@@ -637,7 +645,21 @@ async function handleAuthRoute(params: {
       sendJson(res, 503, { error: "Bootstrap unavailable" });
       return;
     }
-    const deviceIdSuffix = typeof deviceId === "string" && deviceId.length > 0 ? ` id ${deviceId}` : "";
+    const companionDeviceId = typeof deviceId === "string" && deviceId.trim().length > 0 ? deviceId.trim() : null;
+    // The renewal key is what makes this sign-in outlive its bootstrap tokens,
+    // and it is bound to the pairing, so a companion that named no device gets
+    // none: there would be nothing to revoke it with.
+    const companionKey = companionDeviceId
+      ? await service.issueCompanionKey({ userId: user.id, deviceId: companionDeviceId })
+      : null;
+    if (companionDeviceId && !companionKey) {
+      // The bootstrap tokens are already minted and the code is spent, so the
+      // companion still pairs; it simply has to sign in again next time.
+      logWarn(`easy-auth: companion renewal key could not be issued for device ${companionDeviceId}`);
+    } else if (companionKey) {
+      logInfo(`easy-auth: companion renewal key issued for user ${user.id}, device ${companionDeviceId}`);
+    }
+    const deviceIdSuffix = companionDeviceId ? ` id ${companionDeviceId}` : "";
     logInfo(
       `easy-auth: device code redeemed for user ${user.username} (${user.id}), ` +
         `device "${redeemed.record.deviceName}"${deviceIdSuffix}`,
@@ -648,7 +670,62 @@ async function handleAuthRoute(params: {
       bootstrapToken, // secret-scan-ok: generated single-use bootstrap token
       bootstrapRole: "node",
       operatorBootstrapToken, // secret-scan-ok: generated single-use bootstrap token
+      ...(companionKey ? { companionKey } : {}), // secret-scan-ok: generated renewal key
     });
+    return;
+  }
+
+  if (route.kind === "companion-bootstrap") {
+    // A signed-in companion renewing itself. The bearer is its renewal key, not
+    // a session token: sessions live in memory and die with the gateway, which
+    // is the whole reason this route exists.
+    const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
+    const bootstrapRole = resolveBootstrapRole(body);
+    if (bootstrapRole === INVALID_BOOTSTRAP_ROLE) {
+      // Checked before the key, exactly as refresh does: a malformed request is
+      // a malformed request whoever sent it.
+      sendJson(res, 400, { error: "Invalid request" });
+      return;
+    }
+    const companionKey = getBearerToken(req); // secret-scan-ok: runtime request credential
+    const user = companionKey ? await service.redeemCompanionKey(companionKey) : null;
+    if (!user) {
+      // One answer for no key, an unknown key, a revoked key and a key whose
+      // user is gone: the caller learns only that it has to sign in again.
+      logWarn("easy-auth: companion bootstrap refused (unknown or revoked renewal key)");
+      sendEmpty(res, 401);
+      return;
+    }
+    const bootstrapToken = await service.issueBootstrapToken(bootstrapRole);
+    if (!bootstrapToken) {
+      logWarn(`easy-auth: companion bootstrap could not be minted for user ${user.id}`);
+      sendJson(res, 503, { error: "Bootstrap unavailable" });
+      return;
+    }
+    logInfo(`easy-auth: companion bootstrap issued for user ${user.username} (${user.id}), role ${bootstrapRole}`);
+    sendJson(res, 200, {
+      bootstrapToken, // secret-scan-ok: generated single-use bootstrap token
+      bootstrapRole,
+      gatewayUrl: service.gatewayUrl,
+      user: basicUser(user),
+    });
+    return;
+  }
+
+  if (route.kind === "companion-logout") {
+    // Signing out of the companion. This is the one call that ends the standing
+    // authority; everything else about the device is the pairing store's.
+    const companionKey = getBearerToken(req); // secret-scan-ok: runtime request credential
+    if (!companionKey) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const revoked = await service.revokeCompanionKey(companionKey);
+    logInfo(`easy-auth: companion renewal key ${revoked ? "revoked on sign-out" : "not found on sign-out"}`);
+    sendJson(res, 200, { revoked });
     return;
   }
 
@@ -689,6 +766,10 @@ async function handleAuthRoute(params: {
       return;
     }
     service.revokeDevice(route.id);
+    // A revoked device keeps no renewal authority: its session is gone above,
+    // and the standing key that could mint a new one goes with it.
+    const removedKeys = await service.revokeCompanionKeysForDevice(route.id);
+    logInfo(`easy-auth: device ${route.id} revoked, companion renewal keys removed: ${removedKeys}`);
     sendJson(res, 200, { revoked: true });
   }
 }
