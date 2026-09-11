@@ -287,10 +287,18 @@ describe(GATE_CONNECT, () => {
       expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: hardware "${hardware.slice(0, 20)}"`).toEqual([]);
       expect(ok, `${GATE_CONNECT}: hardware "${hardware.slice(0, 20)}"`).toBe(true);
     }
-    // And the field beside it stays closed, so the schema is still the gate.
+    // The client object is the one place the frame is open (0b910d6b4): a field
+    // a NEWER companion sends, `hardware` itself on an instance built before it,
+    // must not sign that companion out. So a field beside it is admitted and
+    // ignored; the frame itself stays closed, which the riderMode refusal above
+    // proves, and version and mode are still validated inside the object.
     expect(
       validateConnectParams({ ...base, client: { ...base.client, hardwareDetails: "Apple M3" } }),
-      `${GATE_CONNECT}: the frame is closed to everything else`,
+      `${GATE_CONNECT}: a field inside client that this instance does not know is admitted`,
+    ).toBe(true);
+    expect(
+      validateConnectParams({ ...base, client: { ...base.client, mode: "no-such-mode" } }),
+      `${GATE_CONNECT}: the client object still validates what it knows`,
     ).toBe(false);
   });
 
