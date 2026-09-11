@@ -321,11 +321,24 @@ export function registerExecCompletionCallback(opts: {
   const deliver = opts.deliver ?? deliverSystemSessionInput;
   void opts.completion
     .then(async (outcome) => {
-      const exitLabel = outcome.exitSignal ? `signal ${outcome.exitSignal}` : `code ${outcome.exitCode ?? 0}`;
+      // A run that timed out has no exit code, and printing it as "code 0" told
+      // the model the command had succeeded and the platform had lost its
+      // output (2026-09-11, a two-minute disk scan on a companion: "Exec failed
+      // (young-me, code 0)" was read as a platform defect and the task was
+      // abandoned). The label says what actually ended the run, and a failure
+      // carries the reason the host gave.
+      const exitLabel = outcome.exitSignal
+        ? `signal ${outcome.exitSignal}`
+        : outcome.status === "failed" && outcome.timedOut
+          ? `timed out after ${Math.max(1, Math.round(outcome.durationMs / 1000))}s`
+          : outcome.exitCode === null
+            ? "no exit code"
+            : `code ${outcome.exitCode}`;
+      const reason = outcome.status === "failed" && outcome.reason?.trim() ? `: ${outcome.reason.trim()}` : "";
       const output = compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS));
       const summary = output
-        ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
-        : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel})`;
+        ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
+        : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`;
       await deliver({
         sessionKey,
         idempotencyKey: `exec-completion:${session.id}`,
@@ -343,6 +356,8 @@ export function registerExecCompletionCallback(opts: {
             execSessionId: session.id,
             exitCode: outcome.exitCode,
             exitSignal: outcome.exitSignal,
+            timedOut: outcome.timedOut,
+            ...(outcome.status === "failed" ? { reason: outcome.reason } : {}),
             result: {
               status: outcome.status,
               exitCode: outcome.exitCode,

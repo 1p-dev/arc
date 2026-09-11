@@ -97,6 +97,33 @@ describe("registerExecCompletionCallback", () => {
     });
   });
 
+  it('says a timed-out run timed out, with the host\'s reason, never "code 0"', async () => {
+    const session = createBackgroundSession({ id: "young-meadow" });
+    const completion = Promise.resolve({
+      status: "failed" as const,
+      exitCode: null,
+      exitSignal: null,
+      durationMs: 121_000,
+      aggregated: "",
+      timedOut: true,
+      failureKind: "runtime-error" as const,
+      reason:
+        "the command did not finish in time; the shell session was killed, so the next command starts a fresh one.",
+    });
+
+    expect(registerExecCompletionCallback({ session, completion, deliver: deliverSystemSessionInputMock })).toBe(true);
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+    const input = deliverSystemSessionInputMock.mock.calls[0]?.[0]?.input as {
+      text: string;
+      data: Record<string, unknown>;
+    };
+    expect(input.text).toBe(
+      "Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)",
+    );
+    expect(input.text).not.toContain("code 0");
+    expect(input.data).toMatchObject({ event: "failed", exitCode: null, timedOut: true });
+  });
+
   it("delivers an empty successful result once a callback is registered", async () => {
     const session = createBackgroundSession({ id: "empty-success" });
     const completion = Promise.resolve({
