@@ -1,4 +1,4 @@
-import FlowingRope, { STRAND_COUNT } from "@/components/FlowingRope";
+import FlowingRope, { FULL_WAVE_AMPLITUDE, STRAND_COUNT } from "@/components/FlowingRope";
 
 /**
  * The colour ribbons that run while the agent is working.
@@ -18,11 +18,23 @@ export const RIBBON_STRAND_CENTRE_ABOVE_BAND_BOTTOM_PX = 70;
 
 /**
  * Mobile: how far the strands' centre line sits above the chat input's top edge.
- * THE one number to tune the sliver. At 6px the lower half of every wave hides
- * behind the input and the crests poke about 46px out of the top of it; raise it
- * to show more ribbon, drop it (even below zero) to show less.
+ * With the phone's reduced swing (MOBILE_RIBBON_AMPLITUDE) the strands move
+ * about 8px either side of it, and each line is about 11px thick either side of
+ * its own path, so the paint reaches roughly 19px from the centre. At 0 the
+ * lower half hides behind the input and a sliver of about 19px peeks over the
+ * top at a crest, falling to nothing at a trough.
+ *
+ * Raise it to show more ribbon, drop it below zero to show less.
  */
-export const MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX = 6;
+export const MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX = 0;
+
+/**
+ * Mobile: the strands' vertical swing, as a multiple of the desktop wave.
+ * The desktop's +-41px waves made the phone's ribbons stand clear of the input
+ * rather than peek over it -- the crests rose some 46px. At 0.2 they ripple
+ * about +-8px instead. The one number for how lively the sliver is.
+ */
+export const MOBILE_RIBBON_AMPLITUDE = 0.2;
 
 /** How far the band's bottom edge sits below the composer's top edge (64px). */
 export const MOBILE_RIBBON_BAND_DROP_PX =
@@ -65,7 +77,11 @@ export function ThreadRibbonBand({ active, placement }: { active: boolean; place
         height: `${RIBBON_BAND_HEIGHT_PX}px`,
       }}
     >
-      <FlowingRope active={active} strands={aboveComposer ? MOBILE_RIBBON_STRANDS : STRAND_COUNT} />
+      <FlowingRope
+        active={active}
+        strands={aboveComposer ? MOBILE_RIBBON_STRANDS : STRAND_COUNT}
+        amplitude={aboveComposer ? MOBILE_RIBBON_AMPLITUDE : FULL_WAVE_AMPLITUDE}
+      />
     </div>
   );
 }
