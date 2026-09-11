@@ -53,6 +53,12 @@ import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 import { appendSiteMarker } from "@/site-assist/site-marker";
 import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
+import { RiderPreviewOverlay } from "@/components/rider/RiderPreviewOverlay";
+import {
+  riderPreviewDestination,
+  riderWorkspaceFileUrl,
+  type RiderPreviewSource,
+} from "@/lib/rider-preview";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
 // toggle plays exactly once — the operator opens the panel once and
@@ -121,6 +127,11 @@ interface ChatArtifactWorkspaceProps {
   topRight?: ReactNode;
   /** Remove the right panel and its keyboard shortcut from this chat surface. */
   hideRightPanel?: boolean;
+  /** Show file previews in an overlay over the chat instead of in the right
+   *  panel. The Easy Rider side panel sets this: 460 px has no room for a pane
+   *  beside the chat, so a preview covers the panel and a kind no viewer can
+   *  show leaves for the default browser (SIDEBAR.md, "Previews"). */
+  previewsInOverlay?: boolean;
   /** Keep transcript scrolling but hide its persistent scrollbar. */
   hideTranscriptScrollbar?: boolean;
   /** Hide Speak Back controls in the composer and voice recorder. */
@@ -342,6 +353,7 @@ function ChatArtifactWorkspaceView({
   hideChatHeaderControls,
   topRight,
   hideRightPanel,
+  previewsInOverlay,
   hideTranscriptScrollbar,
   hideSpeakBack,
   hideVoiceMessage,
@@ -386,6 +398,7 @@ function ChatArtifactWorkspaceView({
   hideChatHeaderControls?: boolean;
   topRight?: ReactNode;
   hideRightPanel?: boolean;
+  previewsInOverlay?: boolean;
   hideTranscriptScrollbar?: boolean;
   hideSpeakBack?: boolean;
   hideVoiceMessage?: boolean;
@@ -1086,11 +1099,74 @@ function ChatArtifactWorkspaceView({
     if (isMobile) setMobileTab("canvas");
   }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, onPageNavigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, signalWorkspaceActivity, state]);
 
+  // ---- Easy Rider side panel previews (SIDEBAR.md, "Previews") -----------
+  // A 460 px panel has no room for the chat's right-hand pane, so in the side
+  // panel a preview covers the panel instead of sitting beside the chat. A
+  // workspace file keeps travelling the ordinary preview route and is drawn
+  // from the right-panel state below; a picture the chat already holds a URL
+  // for -- an inline image in a message, a generated image, an attachment with
+  // no workspace reference -- has nothing to resolve and gets its own slot.
+  const [imagePreview, setImagePreview] = useState<RiderPreviewSource | null>(null);
+
+  const handleImagePreviewOpen = useCallback((target: { url: string; fileName?: string }) => {
+    setImagePreview({ kind: "image", url: target.url, fileName: target.fileName });
+  }, []);
+
+  // The window the shell opens carries no token, so the file is signed before
+  // it leaves. Signing is a round trip through crypto.subtle rather than the
+  // network, and the panel's web view hands `window.open` to the companion
+  // rather than to a popup blocker.
+  const openWorkspaceFileInBrowser = useCallback((workspaceId: string, path: string) => {
+    const url = riderWorkspaceFileUrl(gw?.httpBaseUrl ?? "", workspaceId, path);
+    if (!url || !gw) return;
+    void gw.signedUrl(url).then((signed) => {
+      window.open(signed, "_blank");
+    });
+  }, [gw]);
+
+  const overlayPreviewSource = useMemo<RiderPreviewSource | null>(() => {
+    if (!previewsInOverlay) return null;
+    if (imagePreview) return imagePreview;
+    if (state.mode === "active" && state.tool === "preview" && previewTarget) {
+      return { kind: "workspace", workspaceId: previewTarget.workspaceId, path: previewTarget.path };
+    }
+    return null;
+  }, [previewsInOverlay, imagePreview, state, previewTarget]);
+
+  // One close closes the overlay whichever slot filled it. `close()` also
+  // unwinds the history entries an open preview pushed, so Escape here leaves
+  // the back stack where the pane's own close button would.
+  const closeOverlayPreview = useCallback(() => {
+    setImagePreview(null);
+    close();
+  }, [close]);
+
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
   // instead -- this lets the agent emit a "reopen preview" link that survives
   // a page refresh.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
+    // The Easy Rider side panel has no pane beside the chat, so a file opens
+    // over the panel instead -- through the ordinary preview route, so the
+    // agent's own `workspace_preview`, a `workspace://...?preview=` link and an
+    // attachment card all arrive by one path and only the surface that draws it
+    // differs. A kind none of the site's viewers can show has no preview to
+    // give, so it leaves for the default browser as it always did
+    // (SIDEBAR.md, "Previews").
+    if (previewsInOverlay && target.workspaceId && target.path) {
+      const source: RiderPreviewSource = {
+        kind: "workspace",
+        workspaceId: target.workspaceId,
+        path: target.path,
+      };
+      if (riderPreviewDestination(source) === "overlay") {
+        openPreview({ workspaceId: target.workspaceId, path: target.path });
+      } else {
+        openWorkspaceFileInBrowser(target.workspaceId, target.path);
+      }
+      return;
+    }
+
     if (target.preview && target.workspaceId && target.path) {
       if (isFlowFilePath(target.path)) {
         openFlowdown({ workspaceId: target.workspaceId, path: target.path });
@@ -1105,7 +1181,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
+  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInOverlay, openWorkspaceFileInBrowser]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -1116,6 +1192,14 @@ function ChatArtifactWorkspaceView({
   // file changes in that workspace.
   const handlePreviewUrlOpen = useCallback(
     (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string; cacheBust?: boolean }) => {
+      // A hosted page is not a file the panel's overlay can render, and the
+      // companion's own rule already sends every other destination to the
+      // default browser -- so the panel hands it straight over rather than
+      // mounting it in a pane nobody can see.
+      if (previewsInOverlay) {
+        window.open(target.url, "_blank");
+        return;
+      }
       openUrlPreview(
         target.url,
         target.mode ?? "wide",
@@ -1126,7 +1210,7 @@ function ChatArtifactWorkspaceView({
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
     },
-    [openUrlPreview, isMobile],
+    [openUrlPreview, isMobile, previewsInOverlay],
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
@@ -1690,6 +1774,7 @@ function ChatArtifactWorkspaceView({
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onPreviewUrlOpen={handlePreviewUrlOpen}
+                    onImagePreviewOpen={previewsInOverlay ? handleImagePreviewOpen : undefined}
                     onNewChat={onNewChat}
                     onVoiceCall={onVoiceCall}
                     voiceMode={voiceMode}
@@ -1736,6 +1821,7 @@ function ChatArtifactWorkspaceView({
                       onArtifactOpen={openArtifact}
                       onPreviewUrlOpen={handlePreviewUrlOpen}
                       onWorkspaceOpen={handleWorkspaceOpen}
+                      onImagePreviewOpen={previewsInOverlay ? handleImagePreviewOpen : undefined}
                       onNewChat={onNewChat}
                       onVoiceCall={onVoiceCall}
                       voiceMode={voiceMode}
@@ -1826,6 +1912,9 @@ function ChatArtifactWorkspaceView({
             </div>
           )}
         </div>
+        {previewsInOverlay && (
+          <RiderPreviewOverlay source={overlayPreviewSource} onClose={closeOverlayPreview} />
+        )}
       </div>
     </AgentRuntimeProvider>
   );
@@ -1861,6 +1950,7 @@ export default function ChatArtifactWorkspace({
   hideChatHeaderControls,
   topRight,
   hideRightPanel,
+  previewsInOverlay,
   hideTranscriptScrollbar,
   hideSpeakBack,
   hideVoiceMessage,
@@ -1991,6 +2081,7 @@ export default function ChatArtifactWorkspace({
         hideChatHeaderControls={hideChatHeaderControls}
         topRight={topRight}
         hideRightPanel={hideRightPanel}
+        previewsInOverlay={previewsInOverlay}
         hideTranscriptScrollbar={hideTranscriptScrollbar}
         hideSpeakBack={hideSpeakBack}
         hideVoiceMessage={hideVoiceMessage}

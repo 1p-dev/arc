@@ -238,10 +238,27 @@ export const UserImagePart = ({
   path?: string;
   shape?: FileCardShape;
 }) => {
-  const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const { onWorkspaceOpen, onImagePreviewOpen } = useContext(MessageCallbacksContext);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const canOpenWorkspace = Boolean(onWorkspaceOpen && workspaceId && path);
+  // A picture with no workspace reference behind it -- a pasted attachment, a
+  // seeded render -- still has its own URL, so the Easy Rider side panel opens
+  // it in the panel's overlay rather than leaving it inert. Nothing changes in
+  // the ordinary web app, which sets no image opener.
+  const openImagePreview =
+    !canOpenWorkspace && onImagePreviewOpen && image
+      ? () => onImagePreviewOpen({ url: image, fileName: filename })
+      : null;
+  const openTitle = canOpenWorkspace
+    ? (filename ? `Open ${filename} in workspace viewer` : "Open in workspace viewer")
+    : (filename ? `Open ${filename}` : "Open image");
+  const openAriaLabel = canOpenWorkspace
+    ? (filename ? `Open ${filename} in workspace viewer` : "Open image in workspace viewer")
+    : (filename ? `Open ${filename}` : "Open image");
+  const openImage = canOpenWorkspace
+    ? () => onWorkspaceOpen?.({ workspaceId: workspaceId!, path })
+    : openImagePreview;
   const shellClassName =
     shape === "standalone"
       ? "rounded-xl border border-border/70"
@@ -275,13 +292,13 @@ export const UserImagePart = ({
 
   return (
     <div className={cn("inline-block max-w-full align-top overflow-hidden bg-background/60", shellClassName)}>
-      {canOpenWorkspace ? (
+      {openImage ? (
         <button
           type="button"
-          onClick={() => onWorkspaceOpen?.({ workspaceId: workspaceId!, path })}
+          onClick={openImage}
           className="relative block max-w-full cursor-pointer transition-colors hover:bg-background"
-          title={filename ? `Open ${filename} in workspace viewer` : "Open in workspace viewer"}
-          aria-label={filename ? `Open ${filename} in workspace viewer` : "Open image in workspace viewer"}
+          title={openTitle}
+          aria-label={openAriaLabel}
         >
           {imageNode}
           {(filename || mimeType) && (

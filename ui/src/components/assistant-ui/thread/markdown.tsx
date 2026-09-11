@@ -21,6 +21,7 @@ import {
   playAudioWithOutputPrime,
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
+import { MessageCallbacksContext } from "./contexts";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
@@ -711,6 +712,11 @@ function MarkdownAudio({
 function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
   const gateway = useGateway();
   const [errored, setErrored] = useState(false);
+  // Only the Easy Rider side panel sets this: there a picture opens in the
+  // panel's own overlay rather than staying an inert `<img>` or leaving for
+  // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
+  // undefined and the image below renders exactly as it always has.
+  const { onImagePreviewOpen } = useContext(MessageCallbacksContext);
 
   const resolvedSrc = useMemo(() => {
     if (!src) return "";
@@ -740,7 +746,21 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
     );
   }
 
-  return <img src={resolvedSrc} alt={alt} title={title} onError={() => setErrored(true)} />;
+  const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setErrored(true)} />;
+  if (!onImagePreviewOpen) return image;
+
+  const label = alt ? `Open ${alt}` : "Open image";
+  return (
+    <button
+      type="button"
+      onClick={() => onImagePreviewOpen({ url: resolvedSrc, fileName: alt || undefined })}
+      title={title || label}
+      aria-label={label}
+      className="not-prose block cursor-zoom-in appearance-none border-0 bg-transparent p-0 text-left"
+    >
+      {image}
+    </button>
+  );
 }
 
 interface MarkdownTextProps {

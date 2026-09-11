@@ -243,6 +243,10 @@ interface ThreadProps {
   /** Called when the user clicks a `preview-url://...` markdown link --
    *  opens the given external URL in the wide/standard preview pane. */
   onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
+  /** Called when the user clicks a picture the chat already has a URL for.
+   *  Set by the Easy Rider side panel, which shows it in its own overlay;
+   *  undefined everywhere else, where the picture is not clickable. */
+  onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;
   onNewChat?: () => void;
   /** True when the assistant is streaming an artifact block (content stripped from chat). */
   artifactStreaming?: boolean;
@@ -584,6 +588,7 @@ const Thread = ({
   onArtifactOpen,
   onWorkspaceOpen,
   onPreviewUrlOpen,
+  onImagePreviewOpen,
   onNewChat,
   artifactStreaming,
   centerOnEmpty,
@@ -651,12 +656,13 @@ const Thread = ({
       onArtifactOpen,
       onWorkspaceOpen,
       onPreviewUrlOpen,
+      onImagePreviewOpen,
       onForkAtMessage: readOnly ? undefined : onForkAtMessage,
       onDeleteMessage: readOnly ? undefined : onDeleteMessage,
       onRewindToMessage: readOnly ? undefined : onRewindToMessage,
       onReplayMessage: readOnly ? undefined : onReplayMessage,
     }),
-    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
+    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
