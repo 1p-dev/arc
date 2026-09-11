@@ -318,8 +318,12 @@ describe("auth health OAuth delegation", () => {
       __testing.proactiveRefresh("anthropic:failure", oauthCredential(), stateDir, log),
     ).resolves.toBe(false);
 
+    // Since 0.3.220 the line also says how long the still-live credential
+    // serves (operator ruling 2026-09-11); the provider's own message stays out.
     expect(log.error).toHaveBeenCalledWith(
-      "[auth-health] OAuth refresh failed profile=anthropic:failure provider=anthropic status=exchange_failed code=provider_unavailable",
+      expect.stringMatching(
+        /^\[auth-health\] OAuth refresh failed profile=anthropic:failure provider=anthropic status=exchange_failed code=provider_unavailable(; the credential still works until \S+, reconnect before then)?$/u,
+      ),
     );
     expect(JSON.stringify(log.error.mock.calls)).not.toContain("OAuth refresh was rejected");
   });

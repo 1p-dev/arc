@@ -37,6 +37,9 @@ describe("job attention status", () => {
     const deliver = vi.fn().mockResolvedValue({ deliveryId: "delivery-1", status: "queued" });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    // Since 0.3.221 a run cannot complete a job in which no task was ever
+    // done (task #73).
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
 
     const result = await createRunCompleteTool(deliver).execute("tool", {
       jobId: job.id,
@@ -201,6 +204,9 @@ describe("job attention status", () => {
     });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    // Since 0.3.221 a run cannot complete a job in which no task was ever
+    // done (task #73).
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
 
     const result = await createRunCompleteTool().execute("tool", {
       jobId: job.id,
@@ -262,6 +268,9 @@ describe("job attention status", () => {
     });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    // Since 0.3.221 a run cannot complete a job in which no task was ever
+    // done (task #73).
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
 
     const result = await createRunCompleteTool().execute("tool", {
       jobId: job.id,
@@ -290,6 +299,9 @@ describe("job attention status", () => {
     });
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active")]);
+    // Since 0.3.221 a run cannot complete a job in which no task was ever
+    // done (task #73); a genuinely clean close has one.
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
 
     await createRunCompleteTool().execute("tool", {
       jobId: job.id,
@@ -315,6 +327,9 @@ describe("job attention status", () => {
     };
     await saveJob(job);
     await saveRuns(job.id, [fixtureRun(job.id, "active"), failedRun]);
+    // The dirty close needs work that was attempted (task #73): the failed
+    // run's task failed with it.
+    await saveTasks(job.id, [fixtureTask(job.id, "failed")]);
 
     await createRunCompleteTool().execute("tool", {
       jobId: job.id,
