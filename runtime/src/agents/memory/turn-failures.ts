@@ -165,6 +165,39 @@ function coerceErrorKind(value: unknown): string | undefined {
  */
 const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
 
+/**
+ * A command the platform itself stopped. The gateway's shutdown drain, a run
+ * abort and a timeout all kill the exec child, and exec reports that as
+ * "Command aborted by signal SIGTERM" after whatever output the command had
+ * produced (producer: bash-tools.exec-runtime.ts, formatExecFailureReason).
+ * Nothing about the command failed and there is nothing to distil. Without
+ * this, the 0.3.221 roll stamped the save-the-lesson banner onto a helper's
+ * exec that the container replacement had cut short, and the helper was
+ * invited to write a memory about the platform restarting.
+ */
+const EXEC_SIGNAL_ABORT_REGEX = /\bCommand aborted (?:by signal SIG[A-Z0-9]+\b|before exit code was captured)/;
+
+function isPlatformStoppedCommand(value: unknown): boolean {
+  if (value == null) {
+    return false;
+  }
+  let raw: string;
+  if (typeof value === "string") {
+    raw = value;
+  } else if (value instanceof Error) {
+    raw = value.message;
+  } else {
+    try {
+      raw = JSON.stringify(value);
+    } catch {
+      raw = textFromUnknown(value);
+    }
+  }
+  // Read the whole text, not the 240-character summary: the command's output
+  // comes first and the reason sits after it.
+  return EXEC_SIGNAL_ABORT_REGEX.test(raw);
+}
+
 /** Expected policy guards provide the correction inline; saving them creates noise. */
 const NON_LEARNABLE_VALIDATION_REGEX =
   /\b(?:local_media_path_not_allowed|workspace_media_reference_invalid|workspace_media_access_denied|invalid_workspace_path)\b/;
@@ -398,6 +431,7 @@ export function detectToolFailure(input: {
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) ||
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
+        isPlatformStoppedCommand(r) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
         isNonLearnableTransientTransport(summary),
     };
@@ -410,6 +444,7 @@ export function detectToolFailure(input: {
       summary,
       exploratory:
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
+        isPlatformStoppedCommand(input.error) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
         isNonLearnableTransientTransport(summary),
     };
@@ -452,6 +487,7 @@ export function detectToolFailure(input: {
         errorKind === "missing" ||
         errorKind === "transient" ||
         isPlatformRefusal({ code, envelope }) ||
+        isPlatformStoppedCommand(envelope.error?.message ?? envelope.message ?? envelope.error) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary);
       return {
         summary,
@@ -476,6 +512,7 @@ export function detectToolFailure(input: {
         summary,
         exploratory:
           isPlatformRefusal({ code, envelope: r }) ||
+          isPlatformStoppedCommand(r.error?.message ?? r.message ?? r.error ?? r) ||
           NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
           isNonLearnableTransientTransport(summary),
       };
@@ -502,6 +539,7 @@ export function detectToolFailure(input: {
       summary: summariseError(text),
       exploratory:
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) ||
+        isPlatformStoppedCommand(text) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(text) ||
         isNonLearnableTransientTransport(text),
     };
@@ -515,6 +553,10 @@ export function detectToolFailure(input: {
   // non-run, not a success -- classify it exploratory so the success-after-
   // failure hint cannot fire on it.
   if (text && ABORT_SYNTHETIC_MESSAGE_REGEX.test(text)) {
+    return { summary: summariseError(text), exploratory: true };
+  }
+  // The same for a command the platform stopped (see EXEC_SIGNAL_ABORT_REGEX).
+  if (text && isPlatformStoppedCommand(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
   if (text && NON_LEARNABLE_VALIDATION_REGEX.test(text)) {
