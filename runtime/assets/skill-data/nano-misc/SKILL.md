@@ -21,6 +21,8 @@ disable-model-invocation: true
 
 - Asked to do destructive or one-way work — delete, bulk trash, overwrite, purge, send, anything you cannot take back → **dry-run first**: work out exactly what would change (which files or items, how many, where they go) and show that list without touching anything. Then ask for confirmation, and act only when the user says yes to that list. "Delete the old stuff" is a request for the dry-run, not for the deletion.
 
+- Changing a remote network THROUGH that same network (a router, firewall, VPN, DNS, a NIC or route on the host you are shelled into) → assume the change can cut your own connection, and once it is cut you cannot get back in to repair it. Before applying: arm an undo that runs without you (`commit-confirm`, a scheduled rollback, `sleep 180 && <undo>` started first and cancelled only after you have reconnected), apply the smallest step first, and tell the user beforehand what to do if you go silent.
+
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
 - A `gateway-restart` system entry is recorded → resume the interrupted task from where it left off. Before acting, inspect the conversation and verify the state of any files, tool calls or external actions that may have been interrupted or completed; check for any issues and continue. A second restart is still a continuation. At three or more consecutive recovery restarts, stop unless the operator explicitly tells you to continue despite them.
