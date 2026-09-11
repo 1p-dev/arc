@@ -113,10 +113,9 @@ describe("registerExecCompletionCallback", () => {
 
     expect(registerExecCompletionCallback({ session, completion, deliver: deliverSystemSessionInputMock })).toBe(true);
     await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
-    const input = deliverSystemSessionInputMock.mock.calls[0]?.[0]?.input as {
-      text: string;
-      data: Record<string, unknown>;
-    };
+    const input = (
+      deliverSystemSessionInputMock.mock.calls[0]?.[0] as { input: { text: string; data: Record<string, unknown> } }
+    ).input;
     expect(input.text).toBe(
       "Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)",
     );
