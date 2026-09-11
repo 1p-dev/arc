@@ -130,6 +130,9 @@ vi.mock("node:fs/promises", async () => {
 
 const { ConfigWriteConflictError } = await import("../../config/config.js");
 const { __testing: agentsTesting, agentsHandlers } = await import("./agents.js");
+// The bounded re-derive loop (0.3.222) would otherwise keep every always-
+// rejecting mock below busy for fifteen seconds; 0 keeps the #572 shape.
+agentsTesting.setCreateConflictDeadlineMsForTests(0);
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                            */
@@ -341,6 +344,33 @@ describe("agents.create", () => {
     expect(mocks.writeConfigFile).toHaveBeenCalledTimes(2);
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
     expect(mocks.fsRm).not.toHaveBeenCalled();
+  });
+
+  it("re-derives for a bounded time until the write lands", async () => {
+    // [BEHAVIOUR, 0.3.221 delta read, operator ruling 2026-09-11] Six creates
+    // from one client: one landed, four were refused UNAVAILABLE within a
+    // second of it, because the single #572 re-derive lost to the next winner.
+    // A writer waits a bounded time; the bound is the config lock's own.
+    agentsTesting.setCreateConflictDeadlineMsForTests(2000);
+    try {
+      mocks.writeConfigFile.mockReset();
+      mocks.writeConfigFile.mockResolvedValue(undefined);
+      for (let i = 0; i < 4; i += 1) {
+        mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
+      }
+
+      const { respond, promise } = makeCall("agents.create", {
+        name: "Test Agent",
+        workspace: "/home/user/agents/test",
+      });
+      await promise;
+
+      expect(mocks.writeConfigFile).toHaveBeenCalledTimes(5);
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
+      expect(mocks.fsRm).not.toHaveBeenCalled();
+    } finally {
+      agentsTesting.setCreateConflictDeadlineMsForTests(0);
+    }
   });
 
   it("says what actually happened when the retry also loses", async () => {

@@ -85,7 +85,11 @@ vi.mock("../../browser/trash.js", () => ({
 import { agentFilePath } from "../../config/agent-files.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
-import { agentsHandlers } from "./agents.js";
+import { __testing as agentsTesting, agentsHandlers } from "./agents.js";
+
+// The bounded re-derive loop (0.3.222) would keep the "genuinely overtaken"
+// case below re-reading for fifteen seconds; 0 keeps the #572 shape.
+agentsTesting.setCreateConflictDeadlineMsForTests(0);
 
 function callHandler(method: "agents.create" | "agents.delete" | "agents.update", params: Record<string, unknown>) {
   const respond = vi.fn();

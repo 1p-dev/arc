@@ -45,6 +45,7 @@ import {
   validateAgentsUpdateParams,
 } from "../protocol/index.js";
 import { listAgentsForGateway } from "../session-utils.js";
+import { DEFAULT_LOCK_TIMEOUT_MS } from "../../config/write-transaction.js";
 import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -68,6 +69,20 @@ const AGENTS_CREATE_WRITER_LABEL = "gateway/agents.create";
 const AGENTS_DELETE_WRITER_LABEL = "gateway/agents.delete";
 const AGENTS_UPDATE_WRITER_LABEL = "gateway/agents.update";
 
+// How long `agents.create` keeps re-deriving against the config that won
+// before it reports contention. #572 retried once, on the reasoning that a
+// loop on a box being written continuously would spin, and that two losses
+// running is contention the caller should hear about. The operator's ruling
+// of 2026-09-11 asks a config writer to wait a bounded time instead of
+// refusing, and six creates from one client (the 0.3.221 delta read) lost
+// five of them to the single retry with nothing else writing. The bound is
+// the config lock's own; the first re-derive stays unconditional.
+let createConflictDeadlineMs = DEFAULT_LOCK_TIMEOUT_MS;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function writeAgentConfigOrRespond(
   config: Parameters<typeof writeConfigFile>[0],
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
@@ -84,6 +99,10 @@ async function writeAgentConfigOrRespond(
    * replaying them would refuse a second time on a baseline the retry has
    * already re-read past. Re-deriving the config and reusing the stale baseline
    * is a retry that can only ever fail.
+   *
+   * The re-derive runs again while `createConflictDeadlineMs` has time left,
+   * with a short jittered pause between attempts so a burst of creates lands
+   * one after another instead of all losing to the same winner.
    */
   retry?: {
     rebuild: () => Promise<{
@@ -92,22 +111,30 @@ async function writeAgentConfigOrRespond(
     } | null>;
   },
 ): Promise<boolean> {
-  try {
-    await writeConfigFile(config, options);
-    return true;
-  } catch (error) {
-    if (retry && isConfigWriteConflictError(error)) {
+  const startedAt = Date.now();
+  let attempt = 0;
+  let current = { config, options };
+  for (;;) {
+    try {
+      await writeConfigFile(current.config, current.options);
+      return true;
+    } catch (error) {
+      if (!retry || !isConfigWriteConflictError(error)) {
+        return handleAgentConfigWriteFailure(error, respond);
+      }
+      attempt += 1;
+      if (attempt > 1 && Date.now() - startedAt >= createConflictDeadlineMs) {
+        return handleAgentConfigWriteFailure(error, respond);
+      }
       const rebuilt = await retry.rebuild();
-      if (rebuilt) {
-        try {
-          await writeConfigFile(rebuilt.config, rebuilt.options);
-          return true;
-        } catch (retryError) {
-          return handleAgentConfigWriteFailure(retryError, respond);
-        }
+      if (!rebuilt) {
+        return handleAgentConfigWriteFailure(error, respond);
+      }
+      current = rebuilt;
+      if (attempt > 1) {
+        await sleep(50 + Math.floor(Math.random() * 100));
       }
     }
-    return handleAgentConfigWriteFailure(error, respond);
   }
 }
 
@@ -168,6 +195,10 @@ const agentsHandlerDeps = {
 };
 
 export const __testing = {
+  /** 0 keeps the #572 shape (one re-derive, then the refusal); see createConflictDeadlineMs. */
+  setCreateConflictDeadlineMsForTests(ms: number | null) {
+    createConflictDeadlineMs = ms ?? DEFAULT_LOCK_TIMEOUT_MS;
+  },
   setDepsForTests(
     overrides: Partial<{
       isWorkspaceSetupCompleted: typeof isWorkspaceSetupCompleted;
@@ -672,11 +703,8 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // Writing the same computed config a second time would overwrite whatever
     // won the first race, which is the loss the guard exists to prevent -- two
     // transaction tests caught exactly that. So reload, confirm the name is
-    // still free, rebuild against the config that won, and write once more.
-    //
-    // Once, not a loop: on a box being written continuously a loop would spin,
-    // and two losses running is real contention the caller should be told about
-    // rather than have hidden.
+    // still free, rebuild against the config that won, and write once more --
+    // and again while the bounded wait has time left (createConflictDeadlineMs).
     let written = false;
     try {
       written = await writeAgentConfigOrRespond(
