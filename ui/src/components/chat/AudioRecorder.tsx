@@ -9,6 +9,7 @@ import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
 import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
+import { formatVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
 import {
   EASY_BRAND_WAVE_COLOUR_PROPERTIES,
   EASY_BRAND_WAVE_GRADIENT_STOPS,
@@ -37,6 +38,9 @@ interface AudioRecorderProps {
   onAutoSubmitSensitivityChange: (sensitivity: AutoSubmitSensitivity) => void;
   inputDeviceId: string;
   onInputDeviceChange: (deviceId: string) => void;
+  /** Desktop shortcut that starts and stops a voice note; shown on the send control and editable in the options. */
+  voiceShortcut?: VoiceShortcut | null;
+  onVoiceShortcutChange?: (shortcut: VoiceShortcut | null) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -200,6 +204,8 @@ export function AudioRecorder({
   onAutoSubmitSensitivityChange,
   inputDeviceId,
   onInputDeviceChange,
+  voiceShortcut = null,
+  onVoiceShortcutChange,
 }: AudioRecorderProps) {
   const hoverDelayMs = useFreshHoverDelay(300);
   const playbackRef = useRef<HTMLAudioElement>(null);
@@ -448,6 +454,8 @@ export function AudioRecorder({
             onAutoSubmitSensitivityChange={onAutoSubmitSensitivityChange}
             inputDeviceId={inputDeviceId}
             onInputDeviceChange={onInputDeviceChange}
+            voiceShortcut={voiceShortcut}
+            onVoiceShortcutChange={onVoiceShortcutChange}
           />
 
           <Tooltip>
@@ -469,6 +477,7 @@ export function AudioRecorder({
               <ComposerActionTooltipPanel
                 icon={<ArrowUp className="h-4 w-4" />}
                 title="Send now"
+                badge={voiceShortcut ? formatVoiceShortcut(voiceShortcut) : undefined}
                 description={isRecovered
                   ? "Send this recovered voice note."
                   : "Stop recording and submit this voice note immediately."}

@@ -4,17 +4,20 @@ import { Gauge, Loader2, Mic, Repeat2, Settings2, Speech } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { MicrophoneSelect } from "@/components/voice/MicrophoneSelect";
+import { VoiceShortcutCard } from "@/components/chat/VoiceShortcutCard";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAudioInputDevices } from "@/hooks/useAudioInputDevices";
+import { useVoiceShortcutSupported } from "@/hooks/useVoiceShortcut";
 import {
   AUTO_SUBMIT_SENSITIVITY_OPTIONS,
   type AutoSubmitSensitivity,
 } from "@/lib/audio-auto-submit";
 import { cn } from "@/lib/utils";
+import type { VoiceShortcut } from "@/lib/voice-shortcut";
 import { selectorPanelMotion } from "./selectorSource";
 
 interface VoiceRecordingOptionsProps {
@@ -30,6 +33,9 @@ interface VoiceRecordingOptionsProps {
   onAutoSubmitSensitivityChange: (sensitivity: AutoSubmitSensitivity) => void;
   inputDeviceId: string;
   onInputDeviceChange: (deviceId: string) => void;
+  /** Desktop keyboard shortcut for a voice note. The card only renders where a setter is given. */
+  voiceShortcut?: VoiceShortcut | null;
+  onVoiceShortcutChange?: (shortcut: VoiceShortcut | null) => void;
 }
 
 interface VoiceOptionRowProps {
@@ -107,9 +113,16 @@ export function VoiceRecordingOptions({
   onAutoSubmitSensitivityChange,
   inputDeviceId,
   onInputDeviceChange,
+  voiceShortcut = null,
+  onVoiceShortcutChange,
 }: VoiceRecordingOptionsProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  // The shortcut card sits beside the options rather than under them, so the
+  // popover grows wider on desktop and not taller. A phone has no keyboard to
+  // bind, so there the card is not rendered at all.
+  const shortcutSupported = useVoiceShortcutSupported();
+  const showShortcut = shortcutSupported && typeof onVoiceShortcutChange === "function";
   const selectedOption = AUTO_SUBMIT_SENSITIVITY_OPTIONS.find(
     (option) => option.id === autoSubmitSensitivity,
   ) ?? AUTO_SUBMIT_SENSITIVITY_OPTIONS[1];
@@ -149,8 +162,14 @@ export function VoiceRecordingOptions({
         align="end"
         arrow
         collisionPadding={8}
-        className={cn("w-80 max-w-[calc(100vw-1rem)] p-3", selectorPanelMotion)}
+        className={cn(
+          "w-80 max-w-[calc(100vw-1rem)] p-3",
+          showShortcut && "md:w-[30rem]",
+          selectorPanelMotion,
+        )}
       >
+        <div className={cn(showShortcut && "md:grid md:grid-cols-[1fr_auto] md:gap-3")}>
+        <div className="min-w-0">
         <div className="flex items-start gap-2.5 px-1">
           <Settings2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
           <div className="min-w-0">
@@ -258,6 +277,15 @@ export function VoiceRecordingOptions({
             />
           </section>
         ) : null}
+        </div>
+        {showShortcut ? (
+          <VoiceShortcutCard
+            value={voiceShortcut}
+            onChange={onVoiceShortcutChange!}
+            className="mt-3 w-full md:mt-0 md:w-44"
+          />
+        ) : null}
+        </div>
       </PopoverContent>
     </Popover>
   );

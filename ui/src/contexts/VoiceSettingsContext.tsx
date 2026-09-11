@@ -5,6 +5,7 @@ import {
   isAutoSubmitSensitivity,
   type AutoSubmitSensitivity,
 } from "@/lib/audio-auto-submit";
+import { isVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
 
 export interface VoiceSettings {
   agentId: string;
@@ -34,6 +35,8 @@ export interface VoiceSettings {
   continueListeningEnabled: boolean;
   /** Preferred microphone for chat voice messages. Empty uses the browser default. */
   recordingInputDeviceId: string;
+  /** Desktop keyboard shortcut that starts and stops a voice note. Null is off. */
+  voiceShortcut: VoiceShortcut | null;
 }
 
 const STORAGE_KEY = "aa:voice-settings";
@@ -64,6 +67,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
   recordingInputDeviceId: "",
+  voiceShortcut: null,
 };
 
 // Pipecat's OpenAI Realtime STT only accepts gpt-4o-transcribe,
@@ -144,6 +148,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (typeof patched.recordingInputDeviceId !== "string") {
     patched.recordingInputDeviceId = defaultVoiceSettings.recordingInputDeviceId;
+  }
+
+  if (!isVoiceShortcut(patched.voiceShortcut)) {
+    patched.voiceShortcut = null;
   }
 
   return patched;

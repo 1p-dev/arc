@@ -40,6 +40,8 @@ import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-bou
 import { ContextUsageGaugeIcon, ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useVoiceShortcut } from "@/hooks/useVoiceShortcut";
+import { formatVoiceShortcut, voiceShortcutActionForPhase, type VoiceShortcut } from "@/lib/voice-shortcut";
 import { useApiKeyExposureWarning } from "@/hooks/useApiKeyExposureWarning";
 import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
@@ -1250,6 +1252,28 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, updateVoiceSettings]);
 
+  const handleVoiceShortcutChange = useCallback((shortcut: VoiceShortcut | null) => {
+    updateVoiceSettings({ voiceShortcut: shortcut });
+  }, [updateVoiceSettings]);
+  const voiceShortcut = hideVoiceMessage ? null : voiceSettings.voiceShortcut;
+  const voiceShortcutLabel = voiceShortcut ? formatVoiceShortcut(voiceShortcut) : undefined;
+  // One press does what the mouse would: the mic button when nothing is
+  // recording, the send control while something is. The phase ref is read at
+  // press time so a stale closure never starts over a recording in flight.
+  const isComposerEditable = useCallback(
+    (element: Element) => composerRef.current?.contains(element) === true,
+    [],
+  );
+  useVoiceShortcut({
+    shortcut: voiceShortcut,
+    isAllowedEditable: isComposerEditable,
+    onTrigger: () => {
+      const action = voiceShortcutActionForPhase(recorderPhaseRef.current);
+      if (action === "start") handleStartRecording();
+      else if (action === "stop") finishRecordingRef.current();
+    },
+  });
+
   /**
    * The mobile new-chat landing's three big touch targets -- Photo (attach a
    * picture), Voice message (record one) and Call (voice mode). Each fires the
@@ -1537,6 +1561,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
                   inputDeviceId={voiceSettings.recordingInputDeviceId}
                   onInputDeviceChange={handleRecordingInputDeviceChange}
+                  voiceShortcut={voiceShortcut}
+                  onVoiceShortcutChange={handleVoiceShortcutChange}
                 />
               </FreshHoverIntentBoundary>
             ) : (
@@ -1608,6 +1634,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     <ComposerActionTooltip
                       icon={<Mic className="h-4 w-4" />}
                       title="Voice Message"
+                      badge={voiceShortcutLabel}
                       description="Send a voice message to your agent."
                     >
                       <button
