@@ -162,6 +162,34 @@ describe("isCompactPresentationRequest", () => {
       search: "?presentation=compact",
       expected: false,
     },
+    // The side panel's own page carries the sidebar flag, and only there.
+    { name: "the panel on an agent", pathname: "/rider/main", search: "?presentation=sidebar", expected: true },
+    {
+      name: "the panel on a chat",
+      pathname: "/rider/main/1f2e",
+      search: "?presentation=sidebar&surface=rider-desktop&os=macOS",
+      expected: true,
+    },
+    { name: "the bare panel route", pathname: "/rider", search: "?presentation=sidebar", expected: true },
+    { name: "the panel route without the flag", pathname: "/rider/main", search: "", expected: false },
+    {
+      name: "the sidebar flag on a chat route",
+      pathname: "/chat/main",
+      search: "?presentation=sidebar",
+      expected: false,
+    },
+    {
+      name: "the compact flag on the panel route",
+      pathname: "/rider/main",
+      search: "?presentation=compact",
+      expected: false,
+    },
+    {
+      name: "a path that merely starts with rider",
+      pathname: "/riderless",
+      search: "?presentation=sidebar",
+      expected: false,
+    },
   ])("$name", ({ pathname, search, expected }) => {
     expect(isCompactPresentationRequest({ basePath: "", pathname, search })).toBe(expected);
   });
