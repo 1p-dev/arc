@@ -28,14 +28,21 @@ import { cn } from "@/lib/utils";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useChatModel } from "@/contexts/ChatModelContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
+import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 
+/**
+ * After a send, put the on-screen keyboard away -- and only then. With a real
+ * keyboard the operator wants to type the next message straight away, and
+ * losing focus also brought the bottom tab bar back up on a narrow layout.
+ */
 function blurComposerFocus() {
+  if (!hasVirtualKeyboard()) return;
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
   }
-  // On mobile, the assistant-ui library may refocus the textarea after
-  // composer reset. Deferred blur ensures the keyboard dismisses.
-  if (window.matchMedia("(max-width: 768px)").matches) {
+  // The assistant-ui library may refocus the textarea after the composer
+  // resets; a deferred blur makes sure the keyboard actually goes.
+  {
     requestAnimationFrame(() => {
       if (document.activeElement instanceof HTMLElement && document.activeElement.tagName === "TEXTAREA") {
         document.activeElement.blur();

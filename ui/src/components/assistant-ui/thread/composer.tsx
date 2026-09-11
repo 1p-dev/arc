@@ -82,6 +82,7 @@ import {
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
+import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 
 /**
  * Drop the composer's attachments while keeping anything typed.
@@ -971,12 +972,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [isRunning, composerIsEmpty, handleSend]);
 
-  // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
-  // These fire blur with no relatedTarget. Ignore blur when focus moves to
-  // another element inside the composer (attachment button, model selector, etc.).
+  // On-screen keyboard: submit when the keyboard is dismissed (iOS checkmark /
+  // swipe-down). These fire blur with no relatedTarget. Ignore blur when focus
+  // moves to another element inside the composer (attachment button, model
+  // selector, etc.). Gated on the keyboard, not the width: on a narrow desktop
+  // window a blur is just a click elsewhere, and sending the draft then would
+  // fire off a half-typed message.
   const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLTextAreaElement>) => {
     if (composerIsEmpty) return;
-    if (!window.matchMedia("(max-width: 768px)").matches) return;
+    if (!hasVirtualKeyboard()) return;
     if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
     handleSend();
   }, [composerIsEmpty, handleSend]);
