@@ -57,9 +57,11 @@ export function classifyControlUiRequest(params: {
  * (`/chat`, `/chat/<agentId>`, `/chat/<sessionPath>`), which the companion's
  * chat windows and the extension load with the shell hidden, and
  * `?presentation=sidebar` on the panel's own page (`/rider`, `/rider/<agentId>`,
- * `/rider/<agentId>/<sessionId>`), which the companion's side panel loads
- * (planning/easy-rider/SIDEBAR.md). Each flag belongs to its own base: the
- * sidebar flag on `/chat`, or the compact flag on `/rider`, is nobody's.
+ * `/rider/<agentId>/<sessionId>`), which the companion's side panel loads, and
+ * `?presentation=viewer` on `/rider/view`, one file in a native viewer window
+ * (planning/easy-rider/SIDEBAR.md, "Previews"). Each flag belongs to its own
+ * base: the sidebar flag on `/chat`, or the compact flag on `/rider`, is
+ * nobody's.
  *
  * The web UI owns the same rule in `ui/src/lib/presentation.ts` and decides
  * what the page renders; this copy exists because the gateway must answer the
@@ -70,7 +72,14 @@ export function isCompactPresentationRequest(params: { basePath: string; pathnam
   const { basePath, pathname, search } = params;
   const uiPath = basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
   const presentation = new URLSearchParams(search).get("presentation");
-  const base = presentation === "compact" ? "/chat" : presentation === "sidebar" ? "/rider" : null;
+  const base =
+    presentation === "compact"
+      ? "/chat"
+      : presentation === "sidebar"
+        ? "/rider"
+        : presentation === "viewer"
+          ? "/rider/view"
+          : null;
   if (base === null) {
     return false;
   }
