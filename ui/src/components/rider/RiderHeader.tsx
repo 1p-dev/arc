@@ -2,6 +2,7 @@ import { ArrowUpRight, MoreHorizontal, Pin, Type } from "lucide-react";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 import { riderAgentChips, type RiderFont } from "@/lib/rider-panel";
@@ -21,6 +22,13 @@ function agentName(agent: AgentEntry): string {
  *
  * Names are truncated to a fixed width with the full name as a tooltip, so a
  * long agent name cannot push the row's controls off a 380 px panel.
+ *
+ * The bar is also the window's title bar (SIDEBAR.md, "Moving it to another
+ * display"): a page cannot start a window drag, so the web view is told which
+ * part of the page to treat as one. `data-rider-drag` marks the bar and
+ * `data-rider-no-drag` each control in it; index.css turns those into
+ * `app-region` and the move cursor. Marked only where a shell owns the window,
+ * because in an ordinary browser tab there is nothing to move.
  */
 export function RiderHeader({
   agents,
@@ -48,8 +56,15 @@ export function RiderHeader({
   onTogglePin?: () => void;
 }) {
   const chips = riderAgentChips(agents, usage, currentAgentId);
+  // Read from context rather than taken as a prop: the window this bar belongs
+  // to is a fact about the document, not about the header's caller.
+  const { sidebar: shellOwnsTheWindow } = usePresentation();
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-2 overflow-hidden border-b border-border bg-background px-3">
+    <header
+      data-rider-drag={shellOwnsTheWindow ? "" : undefined}
+      className="flex h-[52px] shrink-0 items-center gap-2 overflow-hidden border-b border-border bg-background px-3"
+    >
+      {/* The mark is a drag handle, not a control: no `no-drag` on it. */}
       <img src={EASY_MARK_DATA_URI} alt="Easy" className="h-5 w-5 shrink-0" />
       <div className="flex min-w-0 items-center gap-1.5">
         {chips.map((agent) => {
@@ -59,6 +74,7 @@ export function RiderHeader({
               <TooltipTrigger asChild>
                 <button
                   type="button"
+                  data-rider-no-drag
                   aria-current={current ? "true" : undefined}
                   onClick={() => onSelectAgent(agent.id)}
                   className={cn(
@@ -92,6 +108,7 @@ export function RiderHeader({
         trigger={
           <button
             type="button"
+            data-rider-no-drag
             title="All agents"
             aria-label="All agents"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -103,6 +120,7 @@ export function RiderHeader({
       <div className="flex-1" />
       <button
         type="button"
+        data-rider-no-drag
         onClick={onToggleFont}
         title={font === "os" ? "Use the Easy font" : "Use this computer's font"}
         aria-label={font === "os" ? "Use the Easy font" : "Use this computer's font"}
@@ -114,6 +132,7 @@ export function RiderHeader({
       {onTogglePin && (
         <button
           type="button"
+          data-rider-no-drag
           onClick={onTogglePin}
           title={pinned ? "Let the panel close" : "Keep the panel open"}
           aria-label={pinned ? "Let the panel close" : "Keep the panel open"}
@@ -128,6 +147,7 @@ export function RiderHeader({
       )}
       <button
         type="button"
+        data-rider-no-drag
         onClick={onOpenInBrowser}
         title="Open in browser"
         aria-label="Open in browser"

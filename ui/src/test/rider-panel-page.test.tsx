@@ -285,3 +285,67 @@ describe("the side panel's pin", () => {
     expect(queryByLabelText("Let the panel close")).toBeNull();
   });
 });
+
+// The panel's chat reads at the desktop's own size, not the web app's 16 px
+// (SIDEBAR.md, "Fonts"). The scale itself is CSS scoped to
+// `[data-presentation="sidebar"] [data-rider-chat]` (ui/src/index.css); what
+// the page owns, and what this covers, is where that scope is marked -- on the
+// conversation, never on the header, the chat list or the footer, which are
+// already at the right size.
+describe("the side panel's type scale", () => {
+  it("scopes the chat's own size to the conversation", () => {
+    const { container } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
+    const panel = container.querySelector("[data-presentation='sidebar']");
+    expect(panel).toBeTruthy();
+    const scoped = container.querySelector("[data-rider-chat]");
+    expect(scoped).toBeTruthy();
+    // The conversation, and only it: the chrome around it sits outside.
+    expect(scoped?.querySelector("[data-testid='compact-chat']")).toBeTruthy();
+    expect(scoped?.querySelector("[data-testid='rider-chat-list']")).toBeNull();
+  });
+
+  it("leaves the chat list alone", () => {
+    const { container, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(getByTestId("rider-chat-list")).toBeTruthy();
+    expect(container.querySelector("[data-rider-chat]")).toBeNull();
+  });
+
+  it("holds for the panel's page in an ordinary browser too", () => {
+    // `/rider` with no presentation flag is the same page with no shell around
+    // it, so it keeps the same scale rather than reverting to the web app's.
+    const { container } = renderPanel("/rider/mai/r1");
+    expect(container.querySelector("[data-presentation='sidebar']")).toBeTruthy();
+    expect(container.querySelector("[data-rider-chat]")).toBeTruthy();
+  });
+});
+
+// The page cannot start a window drag, so the header says which part of the
+// page the shell should treat as the title bar (SIDEBAR.md, "Moving it to
+// another display"). The `app-region` and the move cursor are CSS
+// (ui/src/index.css); what the page owns is the marking.
+describe("the side panel's header as the window's title bar", () => {
+  it("marks the bar draggable and every control in it not", () => {
+    const { container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const bar = container.querySelector("header[data-rider-drag]");
+    expect(bar).toBeTruthy();
+
+    // The mark is the grab handle, so it stays in the drag region unmarked.
+    const mark = bar?.querySelector("img[alt='Easy']");
+    expect(mark).toBeTruthy();
+    expect(mark?.hasAttribute("data-rider-no-drag")).toBe(false);
+
+    // Everything clickable: the three chips, "...", the font toggle, the pin
+    // and Open in browser.
+    const controls = [...(bar?.querySelectorAll("button") ?? [])];
+    expect(controls.length).toBe(7);
+    for (const control of controls) {
+      expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
+    }
+  });
+
+  it("leaves an ordinary browser visit alone, where there is no window to move", () => {
+    const { container } = renderPanel("/rider/mai");
+    expect(container.querySelector("[data-rider-drag]")).toBeNull();
+    expect(container.querySelector("header")).toBeTruthy();
+  });
+});

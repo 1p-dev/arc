@@ -280,6 +280,13 @@ export default function RiderPanel() {
         <main
           data-sidebar-page-surface
           data-assist-surface="Chat"
+          // The panel's type scale is scoped to the conversation and nothing
+          // else (index.css, "The Easy Rider side panel's type scale"): the
+          // header, the chat list and the footer are already at the desktop's
+          // own size, and only the chat below came in at the web app's 16 px.
+          // Marked here rather than on a wrapper of its own so the chat's
+          // layout is untouched -- the list and the chat never show together.
+          data-rider-chat={showChat ? "" : undefined}
           className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >

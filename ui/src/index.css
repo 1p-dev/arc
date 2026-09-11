@@ -1560,3 +1560,138 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   .progress-line--dissolve { animation: none; }
   .progress-line--dissolve { opacity: 0; }
 }
+
+/* ---------------------------------------------------------------------------
+ * The Easy Rider side panel's type scale
+ * (planning/easy-rider/SIDEBAR.md, "Fonts")
+ *
+ * The panel is a desktop surface, 460 px wide in a native window wearing the
+ * operating system's own face, so its text reads at the size that system sets
+ * for its own windows -- 13 px on both, San Francisco's NSFont.systemFontSize
+ * and what Segoe UI gives Windows' standard text -- rather than at the web
+ * app's 16 px body (operator, 2026-09-11: "the font size you used on the chat
+ * history is good, the text chat session is however too big").
+ *
+ * ONE number decides it: `--rider-text-body`. Every other size here is derived
+ * from it, so a per-OS or per-person adjustment later -- a text-size control
+ * beside the font toggle in the panel's header -- sets that one property on the
+ * panel's root and the whole conversation follows it down or up.
+ *
+ * Scope: the conversation, and nothing else. `[data-rider-chat]` marks the
+ * panel's surface while a chat is open (pages/RiderPanel.tsx), so the header,
+ * the chat list and the footer -- already drawn at 13 / 12 / 11 px in their own
+ * components, and already right -- are untouched, and the ordinary web app and
+ * the viewer window never see any of it.
+ *
+ * These rules retune Tailwind's size utilities inside that scope rather than
+ * editing the classes in the chat thread, because the thread is the site's own
+ * chat, shared with the web app and the compact window, and has to stay that
+ * way. The mapping is one-to-one with the roles it already uses: in the thread
+ * `text-base` is only ever a message body or the composer's input, `text-sm` a
+ * secondary label, `text-xs` a caption or a piece of metadata.
+ * ------------------------------------------------------------------------- */
+[data-presentation="sidebar"] {
+  /* The panel's body text. This is the number. */
+  --rider-text-body: 13px;
+  /* Secondary labels, and code, which a monospace face draws a size larger. */
+  --rider-text-small: calc(var(--rider-text-body) - 1px);  /* 12px */
+  --rider-text-code: calc(var(--rider-text-body) - 1px);   /* 12px */
+  /* Captions and metadata: author names, timestamps, tool-card labels. */
+  --rider-text-meta: calc(var(--rider-text-body) - 2px);   /* 11px */
+  /* Comfortable at 13 px in a 460 px column, and unitless so it tracks the
+     size instead of pinning a pixel height to it. */
+  --rider-leading-body: 1.55;
+}
+
+/* Message bodies and the composer's input. */
+[data-presentation="sidebar"] [data-rider-chat] .text-base {
+  font-size: var(--rider-text-body);
+  line-height: var(--rider-leading-body);
+}
+
+/* The spoken-line quote on a telephone call (thread/smart-text.tsx) is the one
+   body-sized literal in the thread. It reads as message text, so it follows
+   message text. */
+[data-presentation="sidebar"] [data-rider-chat] .text-\[15px\] {
+  font-size: var(--rider-text-body);
+}
+
+/* Secondary labels: file chips, link cards, the quiet line under a card title. */
+[data-presentation="sidebar"] [data-rider-chat] .text-sm {
+  font-size: var(--rider-text-small);
+}
+
+/* Captions and metadata: the name above a message, timestamps, badge labels,
+   the status lines around the composer. */
+[data-presentation="sidebar"] [data-rider-chat] .text-xs {
+  font-size: var(--rider-text-meta);
+}
+
+/* The markdown body. The typography plugin sizes everything inside a prose
+   container in `em`, so paragraphs, lists, quotes and tables follow the
+   container down without a rule of their own. */
+[data-presentation="sidebar"] [data-rider-chat] .prose {
+  font-size: var(--rider-text-body);
+  line-height: var(--rider-leading-body);
+}
+
+/* The exceptions are the sizes the thread pins in `rem` on that container --
+   `prose-h1:text-xl`, `prose-h2:text-lg`, `prose-h3:text-base`,
+   `prose-code:text-sm` -- which a smaller body has to restate as ratios. The
+   `:where(...):not(...)` shape is the typography plugin's own, so these keep
+   its `not-prose` escape hatch and its zero specificity for the element part. */
+[data-presentation="sidebar"] [data-rider-chat] .prose :where(h1, h2, h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  /* Those `text-*` classes pair a fixed pixel line-height with their size, so
+     a heading left alone here keeps the 16 px scale's leading on 13 px text
+     and reads as a gap rather than a heading. */
+  line-height: 1.3;
+}
+[data-presentation="sidebar"] [data-rider-chat] .prose :where(h1):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.25em;
+}
+[data-presentation="sidebar"] [data-rider-chat] .prose :where(h2):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1.125em;
+}
+[data-presentation="sidebar"] [data-rider-chat] .prose :where(h3, h4, h5, h6):not(:where(.not-prose, .not-prose *)) {
+  font-size: 1em;
+}
+
+/* Code, inline and block, in the one size: a monospace face at the body size
+   reads larger than the text around it, so it sits a step down. */
+[data-presentation="sidebar"] [data-rider-chat] .prose :where(code, pre):not(:where(.not-prose, .not-prose *)) {
+  font-size: var(--rider-text-code);
+}
+
+/* ---------------------------------------------------------------------------
+ * The side panel's header is the window's title bar
+ * (planning/easy-rider/SIDEBAR.md, "Moving it to another display")
+ *
+ * A page cannot start a window drag, so the web view has to be told which part
+ * of the page IS the title bar: `app-region: drag` on the header, `no-drag` on
+ * everything in it that can be clicked. WebView2 reads the `-webkit-` spelling,
+ * and the unprefixed property is written beside it for the day it stops.
+ *
+ * Only where a shell owns the window: `data-rider-drag` is marked in the
+ * sidebar presentation alone (components/rider/RiderHeader.tsx), because in an
+ * ordinary browser tab there is no window to move and the move cursor would be
+ * a lie.
+ *
+ * The Easy mark is deliberately inside the drag region and not marked
+ * `no-drag`: it is the bar's grab handle, not a control.
+ * ------------------------------------------------------------------------- */
+[data-presentation="sidebar"] [data-rider-drag] {
+  -webkit-app-region: drag;
+  app-region: drag;
+  /* Says what the bar is before it is dragged: the mark, the gaps between the
+     chips and the spacer before the controls all read as a handle. */
+  cursor: move;
+}
+
+/* The controls stay controls: they click, and they say so. Marked on each
+   control rather than on the rows around them, so the space between two chips
+   drags the window. */
+[data-presentation="sidebar"] [data-rider-drag] [data-rider-no-drag] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  cursor: pointer;
+}
