@@ -1218,6 +1218,26 @@ export async function executeJobCore(
     abortSignal,
   });
 
+  if (res.ownerAssumed) {
+    // The run assumed the operator for a job that named no owner. Stamp the
+    // STORED job (the runner holds a JSON copy, see ops.ts) so every later run
+    // reads the owner instead of assuming it, and persist now rather than
+    // waiting for the next tick's write.
+    const stored = state.store?.jobs.find((entry) => entry.id === job.id);
+    for (const target of [stored, job]) {
+      if (target && !target.createdBy) {
+        target.createdBy = res.ownerAssumed;
+      }
+    }
+    if (stored) {
+      stored.updatedAtMs = state.deps.nowMs();
+      await persist(state);
+      state.deps.log.info(
+        `[cron:${job.id}] owner stamped: createdBy=${res.ownerAssumed.provider}/${res.ownerAssumed.senderId}`,
+      );
+    }
+  }
+
   if (abortSignal?.aborted) {
     return resolveAbortError();
   }

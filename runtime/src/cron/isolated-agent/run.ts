@@ -103,6 +103,12 @@ export type RunCronAgentTurnResult = {
   /** Last non-empty agent text output (not truncated). */
   outputText?: string;
   /**
+   * The job named no owner and the operator was assumed for this run: the
+   * createdBy stamp the cron service writes onto its stored job, so every
+   * later run reads the owner instead of assuming it (ruling 2026-09-11).
+   */
+  ownerAssumed?: { provider: string; senderId: string };
+  /**
    * `true` when the isolated runner already handled the run's user-visible
    * delivery outcome. Cron-owned callers use this for cron delivery or
    * explicit suppression; shared callers may also use it for a matching
@@ -337,6 +343,7 @@ export async function runCronIsolatedAgentTurn(params: {
     result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
   ): RunCronAgentTurnResult => ({
     ...result,
+    ...(cronElevation.ownerAssumed ? { ownerAssumed: cronElevation.ownerAssumed } : {}),
     sessionId: runSessionId,
     sessionKey: runSessionKey,
   });
@@ -413,14 +420,13 @@ export async function runCronIsolatedAgentTurn(params: {
     agentElevatedDefault: agentCfg?.elevatedDefault,
   });
   logInfo(`[cron:${params.job.id}] elevation ${cronElevation.decision}`);
-  if (cronElevation.ownerAssumed && !params.job.createdBy) {
-    // The job carried no owner: the operator was assumed for this run, and the
-    // job now says so, so every later run reads the same owner instead of
-    // assuming it again. The job is the service's own object; the timer
-    // persists it after the run.
-    params.job.createdBy = cronElevation.ownerAssumed;
+  if (cronElevation.ownerAssumed) {
+    // The job carried no owner: the operator was assumed for this run. The
+    // stamp travels back in the result (`ownerAssumed`) and the cron service
+    // writes it onto ITS copy of the job and persists -- the job this runner
+    // holds is a JSON copy (service/ops.ts), so a write here would be lost.
     logInfo(
-      `[cron:${params.job.id}] owner stamped: createdBy=${cronElevation.ownerAssumed.provider}/${cronElevation.ownerAssumed.senderId}`,
+      `[cron:${params.job.id}] owner assumed: the service stamps createdBy=${cronElevation.ownerAssumed.provider}/${cronElevation.ownerAssumed.senderId}`,
     );
   }
 

@@ -99,6 +99,8 @@ export type CronServiceDeps = {
       summary?: string;
       /** Last non-empty agent text output (not truncated). */
       outputText?: string;
+      /** The run assumed the operator for a job with no owner: stamp this createdBy onto the stored job. */
+      ownerAssumed?: { provider: string; senderId: string };
       /**
        * `true` when the isolated run already delivered its output to the target
        * channel (including matching messaging-tool sends). See:

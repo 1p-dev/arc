@@ -200,13 +200,15 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     nextCase();
     const legacy = makeParams({ sessionKey: "agent:main:subagent:worker-1" });
     expect((legacy.job as { createdBy?: unknown }).createdBy).toBeUndefined();
-    await runCronIsolatedAgentTurn(legacy);
+    const legacyResult = await runCronIsolatedAgentTurn(legacy);
     expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
     expect(lastElevationLog()).toContain(
       "elevation full (owner webchat, operator; no allowFrom.webchat written, operator assumed)",
     );
     expect(lastElevationLog()).toContain("[job named no owner: operator assumed, stamped]");
-    expect((legacy.job as { createdBy?: unknown }).createdBy).toEqual({ provider: "webchat", senderId: "operator" });
+    // The stamp rides the result: the runner's job is the service's JSON copy
+    // (service/ops.ts), so the service writes it onto the stored job.
+    expect(legacyResult.ownerAssumed).toEqual({ provider: "webchat", senderId: "operator" });
 
     // The stamped job on its next run: the owner is read, not assumed.
     nextCase();
