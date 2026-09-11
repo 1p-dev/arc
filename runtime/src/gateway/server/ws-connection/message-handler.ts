@@ -39,7 +39,7 @@ import {
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
-import { normalizeDeviceHardware } from "../../device-metadata-normalization.js";
+import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
@@ -373,6 +373,11 @@ export function attachGatewayWsMessageHandler(params: {
         // the standing Rider line) takes what this left. A phrase that survives
         // nothing is simply absent; the connect itself never fails on it.
         connectParams.client.hardware = normalizeDeviceHardware(connectParams.client.hardware);
+        // The machine id is cleaned in the same breath and for the same reason:
+        // one place decides what shape it has, and everything downstream
+        // compares what this left. A claim that is not the hash shape is simply
+        // absent, and the connect never fails on it.
+        connectParams.client.machineId = normalizeDeviceMachineId(connectParams.client.machineId);
         const clientLabel = connectParams.client.displayName ?? connectParams.client.id;
         const clientMeta = {
           client: connectParams.client.id,
@@ -432,6 +437,7 @@ export function attachGatewayWsMessageHandler(params: {
             deviceFamily: undefined,
             modelIdentifier: undefined,
             hardware: undefined,
+            machineId: undefined,
             instanceId: undefined,
           };
           connectParams.device = undefined;
@@ -793,13 +799,18 @@ export function attachGatewayWsMessageHandler(params: {
             );
           };
           // The runtime's own identity is shared by several internal callers, so
-          // it reports no host metadata at all -- hardware included.
+          // it reports no host metadata at all -- hardware and machine id
+          // included. Several callers on several machines share that one
+          // record, so a machine id on it would be a claim about whichever of
+          // them connected last.
           const claimedHardware = isInternalNetworkDevice ? undefined : connectParams.client.hardware;
+          const claimedMachineId = isInternalNetworkDevice ? undefined : connectParams.client.machineId;
           const clientPairingMetadata = {
             displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
             deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
             hardware: claimedHardware,
+            machineId: claimedMachineId,
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,
@@ -808,11 +819,16 @@ export function attachGatewayWsMessageHandler(params: {
           };
           const clientAccessMetadata = {
             displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
-            ...(isInternalNetworkDevice ? { platform: undefined, deviceFamily: undefined, hardware: undefined } : {}),
+            ...(isInternalNetworkDevice
+              ? { platform: undefined, deviceFamily: undefined, hardware: undefined, machineId: undefined }
+              : {}),
             // Only when the client said so: this patch is spread onto the stored
             // record, so an absent key must leave yesterday's phrase alone
-            // rather than blanking it.
+            // rather than blanking it. The machine id follows the same rule: an
+            // older companion that reports none must not erase what the record
+            // already knows about the computer it is.
             ...(claimedHardware ? { hardware: claimedHardware } : {}),
+            ...(claimedMachineId ? { machineId: claimedMachineId } : {}),
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,

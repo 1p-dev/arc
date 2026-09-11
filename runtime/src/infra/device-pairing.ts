@@ -21,6 +21,27 @@ export type DevicePairingPendingRequest = {
   deviceFamily?: string;
   /** The machine in one phrase, as the connect frame claimed it. See `PairedDevice.hardware`. */
   hardware?: string;
+  /** Which physical machine asked, hashed. See `PairedDevice.machineId`. */
+  machineId?: string;
+  /**
+   * Already-paired devices that look like the SAME physical machine as this
+   * request: their `deviceId`s, for every paired record carrying this request's
+   * `machineId` under a different key.
+   *
+   * The duplicate this answers is routine. A clean reinstall or a credential
+   * wipe gives a companion a fresh keypair, and the same PC joins the list a
+   * second time: two rows called `host.example.com` with nothing on screen to say
+   * they are one computer (mai, 2026-09-11). This says it.
+   *
+   * Computed by the store when the request is created or refreshed, never sent
+   * by the device -- a claim of the form "I am also that device" would be worth
+   * exactly what the claimer is worth. Absent when nothing matches.
+   *
+   * ADVISORY. Approving such a request today pairs a second device and leaves
+   * the first alone; replacing the old pairing is the next step, and is not
+   * built yet. Nothing here retires, gates or auto-approves anything.
+   */
+  sameMachineAs?: string[];
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -80,6 +101,23 @@ export type PairedDevice = {
    * A reconnect that reports none leaves the stored phrase alone.
    */
   hardware?: string;
+  /**
+   * Which physical machine this device runs on, hashed: 64 lowercase hex
+   * characters, SHA-256 of a fixed prefix and the platform's own machine
+   * identifier. The companion computes it; the runtime never sees the raw
+   * identifier and cannot recover it from this.
+   *
+   * Stored because the keypair does not survive what the machine does. A clean
+   * reinstall or a credential wipe mints a fresh identity, so one PC appears
+   * twice in the paired list and only the operator's memory connects the rows
+   * (mai, 2026-09-11). This is the field that connects them.
+   *
+   * Descriptive and advisory, exactly like `hardware`: not signed into the
+   * device-auth payload, not pinned across reconnects, and nothing routes,
+   * gates, authorizes or auto-approves on it. A reconnect that reports none
+   * leaves the stored value alone.
+   */
+  machineId?: string;
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -229,9 +267,80 @@ function resolveRequestedScopes(input: { scopes?: string[] }): string[] {
   return normalizeDeviceAuthScopes(input.scopes);
 }
 
+/**
+ * What a connecting device may claim about itself.
+ *
+ * `sameMachineAs` is omitted on purpose: it is the store's own reading of the
+ * paired list, not something a caller gets to assert.
+ */
+export type DevicePairingRequestInput = Omit<
+  DevicePairingPendingRequest,
+  "requestId" | "ts" | "isRepair" | "sameMachineAs"
+>;
+
+/**
+ * Which already-paired devices are this same physical machine?
+ *
+ * A match is a paired record with the same `machineId` under a DIFFERENT
+ * identity -- another public key, another device id. Same key or same device id
+ * is this device re-pairing itself, which is a repair and not a duplicate, and
+ * saying "same machine as yourself" would be noise on every reconnect.
+ *
+ * Pure and read-only. The caller decides what to do with the answer, and today
+ * the only thing anybody does with it is show it to the operator.
+ */
+export function findPairedDevicesByMachineId(params: {
+  paired: Iterable<PairedDevice>;
+  machineId?: string;
+  excludePublicKey?: string;
+  excludeDeviceId?: string;
+}): PairedDevice[] {
+  if (!params.machineId) {
+    return [];
+  }
+  const excludeDeviceId = params.excludeDeviceId ? normalizeDeviceId(params.excludeDeviceId) : undefined;
+  const matches: PairedDevice[] = [];
+  for (const device of params.paired) {
+    if (device.machineId !== params.machineId) {
+      continue;
+    }
+    if (params.excludePublicKey && device.publicKey === params.excludePublicKey) {
+      continue;
+    }
+    if (excludeDeviceId && normalizeDeviceId(device.deviceId) === excludeDeviceId) {
+      continue;
+    }
+    matches.push(device);
+  }
+  return matches;
+}
+
+/**
+ * The advisory a pending request carries: the device ids of the same machine.
+ *
+ * Recomputed every time a request is written, because the paired list moves
+ * under a request that sits there for its five minutes. Empty stays absent
+ * rather than becoming `[]`, so the ordinary request is unchanged on disk and
+ * a reader can test the field itself.
+ */
+function withSameMachineAdvisory(
+  state: DevicePairingStateFile,
+  request: DevicePairingPendingRequest,
+): DevicePairingPendingRequest {
+  const matches = findPairedDevicesByMachineId({
+    paired: Object.values(state.pairedByDeviceId),
+    machineId: request.machineId,
+    excludePublicKey: request.publicKey,
+    excludeDeviceId: request.deviceId,
+  });
+  // Assigned either way: a refreshed request whose match has since been removed
+  // has to lose the advisory, not keep yesterday's.
+  return { ...request, sameMachineAs: matches.length > 0 ? matches.map((device) => device.deviceId) : undefined };
+}
+
 function samePendingApprovalSnapshot(
   existing: DevicePairingPendingRequest,
-  incoming: Omit<DevicePairingPendingRequest, "requestId" | "ts" | "isRepair">,
+  incoming: DevicePairingRequestInput,
 ): boolean {
   if (existing.publicKey !== incoming.publicKey) {
     return false;
@@ -250,7 +359,7 @@ function samePendingApprovalSnapshot(
 
 function refreshPendingDevicePairingRequest(
   existing: DevicePairingPendingRequest,
-  incoming: Omit<DevicePairingPendingRequest, "requestId" | "ts" | "isRepair">,
+  incoming: DevicePairingRequestInput,
   isRepair: boolean,
 ): DevicePairingPendingRequest {
   return {
@@ -260,6 +369,7 @@ function refreshPendingDevicePairingRequest(
     platform: incoming.platform ?? existing.platform,
     deviceFamily: incoming.deviceFamily ?? existing.deviceFamily,
     hardware: incoming.hardware ?? existing.hardware,
+    machineId: incoming.machineId ?? existing.machineId,
     clientId: incoming.clientId ?? existing.clientId,
     clientMode: incoming.clientMode ?? existing.clientMode,
     remoteIp: incoming.remoteIp ?? existing.remoteIp,
@@ -281,7 +391,7 @@ function buildPendingDevicePairingRequest(params: {
   requestId?: string;
   deviceId: string;
   isRepair: boolean;
-  req: Omit<DevicePairingPendingRequest, "requestId" | "ts" | "isRepair">;
+  req: DevicePairingRequestInput;
 }): DevicePairingPendingRequest {
   const role = normalizeRole(params.req.role) ?? undefined;
   return {
@@ -292,6 +402,7 @@ function buildPendingDevicePairingRequest(params: {
     platform: params.req.platform,
     deviceFamily: params.req.deviceFamily,
     hardware: params.req.hardware,
+    machineId: params.req.machineId,
     clientId: params.req.clientId,
     clientMode: params.req.clientMode,
     role,
@@ -458,6 +569,7 @@ export async function reconcileReservedDevicePairing(params: {
       platform: undefined,
       deviceFamily: undefined,
       hardware: undefined,
+      machineId: undefined,
       clientId,
       clientMode,
       role,
@@ -514,7 +626,7 @@ export async function getPendingDevicePairing(
 }
 
 export async function requestDevicePairing(
-  req: Omit<DevicePairingPendingRequest, "requestId" | "ts" | "isRepair">,
+  req: DevicePairingRequestInput,
   baseDir?: string,
 ): Promise<{
   status: "pending";
@@ -534,7 +646,10 @@ export async function requestDevicePairing(
     const latestPending = pendingForDevice[0];
     if (latestPending && pendingForDevice.length === 1) {
       if (samePendingApprovalSnapshot(latestPending, req)) {
-        const refreshed = refreshPendingDevicePairingRequest(latestPending, req, isRepair);
+        const refreshed = withSameMachineAdvisory(
+          state,
+          refreshPendingDevicePairingRequest(latestPending, req, isRepair),
+        );
         state.pendingById[latestPending.requestId] = refreshed;
         await persistState(state, baseDir);
         return { status: "pending" as const, request: refreshed, created: false };
@@ -550,32 +665,38 @@ export async function requestDevicePairing(
       for (const pending of pendingForDevice) {
         delete state.pendingById[pending.requestId];
       }
-      const superseded = buildPendingDevicePairingRequest({
-        deviceId,
-        isRepair,
-        req: {
-          ...req,
-          role: normalizeRole(req.role) ?? latestPending?.role,
-          roles: mergedRoles,
-          scopes: mergedScopes,
-          // Preserve interactive visibility when superseding pending requests:
-          // if any previous pending request was interactive, keep this one interactive.
-          silent: resolveSupersededPendingSilent({
-            existing: pendingForDevice,
-            incomingSilent: req.silent,
-          }),
-        },
-      });
+      const superseded = withSameMachineAdvisory(
+        state,
+        buildPendingDevicePairingRequest({
+          deviceId,
+          isRepair,
+          req: {
+            ...req,
+            role: normalizeRole(req.role) ?? latestPending?.role,
+            roles: mergedRoles,
+            scopes: mergedScopes,
+            // Preserve interactive visibility when superseding pending requests:
+            // if any previous pending request was interactive, keep this one interactive.
+            silent: resolveSupersededPendingSilent({
+              existing: pendingForDevice,
+              incomingSilent: req.silent,
+            }),
+          },
+        }),
+      );
       state.pendingById[superseded.requestId] = superseded;
       await persistState(state, baseDir);
       return { status: "pending" as const, request: superseded, created: true };
     }
 
-    const request = buildPendingDevicePairingRequest({
-      deviceId,
-      isRepair,
-      req,
-    });
+    const request = withSameMachineAdvisory(
+      state,
+      buildPendingDevicePairingRequest({
+        deviceId,
+        isRepair,
+        req,
+      }),
+    );
     state.pendingById[request.requestId] = request;
     await persistState(state, baseDir);
     return { status: "pending" as const, request, created: true };
@@ -653,6 +774,7 @@ export async function approveDevicePairing(
       // A repair pairing that says nothing about the machine keeps what the
       // record already knew: the phrase describes a computer, not a session.
       hardware: pending.hardware ?? existing?.hardware,
+      machineId: pending.machineId ?? existing?.machineId,
       clientId: pending.clientId,
       clientMode: pending.clientMode,
       role: pending.role,

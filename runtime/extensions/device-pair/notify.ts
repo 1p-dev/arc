@@ -29,7 +29,19 @@ export type PendingPairingRequest = {
   roles?: string[];
   scopes?: string[];
   remoteIp?: string;
+  /**
+   * Already-paired devices that are the same physical machine as this request
+   * (their device ids), as the pairing store worked it out. Advisory: it says a
+   * computer you already have is asking again, usually after a reinstall.
+   */
+  sameMachineAs?: string[];
   ts?: number;
+};
+
+/** Just enough of a paired record to put a name to a device id. */
+export type PairedDeviceLabel = {
+  deviceId: string;
+  displayName?: string;
 };
 
 function formatStringList(values?: readonly string[]): string {
@@ -52,7 +64,26 @@ function formatScopeList(request: PendingPairingRequest): string {
   return formatStringList(request.scopes);
 }
 
-export function formatPendingRequests(pending: PendingPairingRequest[]): string {
+/**
+ * Name the devices a request shares its machine with, for the one-line notice.
+ *
+ * The paired list is what has the names; the advisory carries device ids only,
+ * because a pending request is not the place to copy another record's label.
+ * An id with no row left to name it shows as its first eight characters, which
+ * is how every other short device reference here reads.
+ */
+function formatSameMachineDevices(deviceIds: readonly string[], paired: readonly PairedDeviceLabel[]): string {
+  return deviceIds
+    .map(
+      (deviceId) => paired.find((device) => device.deviceId === deviceId)?.displayName?.trim() || deviceId.slice(0, 8),
+    )
+    .join(", ");
+}
+
+export function formatPendingRequests(
+  pending: PendingPairingRequest[],
+  paired: readonly PairedDeviceLabel[] = [],
+): string {
   if (pending.length === 0) {
     return "No pending device pairing requests.";
   }
@@ -61,6 +92,11 @@ export function formatPendingRequests(pending: PendingPairingRequest[]): string 
     const label = req.displayName?.trim() || req.deviceId;
     const platform = req.platform?.trim();
     const ip = req.remoteIp?.trim();
+    // The reinstall case, said plainly: a computer that is already paired is
+    // asking again under a new key, because its keypair did not survive the
+    // reinstall. Approving still ADDS a pairing -- the old one stays until
+    // somebody removes it.
+    const sameMachine = req.sameMachineAs?.length ? formatSameMachineDevices(req.sameMachineAs, paired) : "";
     const parts = [
       `- ${req.requestId}`,
       label ? `name=${label}` : null,
@@ -68,6 +104,7 @@ export function formatPendingRequests(pending: PendingPairingRequest[]): string 
       `role=${formatRoleList(req)}`,
       `scopes=${formatScopeList(req)}`,
       ip ? `ip=${ip}` : null,
+      sameMachine ? `same machine as ${sameMachine}, new install` : null,
     ].filter(Boolean);
     lines.push(parts.join(" · "));
   }

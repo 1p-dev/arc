@@ -70,6 +70,7 @@ describe("reserved gateway device", () => {
           platform: "linux",
           deviceFamily: "server",
           hardware: "should never be reported",
+          machineId: "1".repeat(64),
           tokens: {},
           createdAtMs: 1,
           approvedAtMs: 1,
@@ -77,6 +78,7 @@ describe("reserved gateway device", () => {
         {
           deviceId: "browser-device",
           hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+          machineId: "2".repeat(64),
           tokens: {},
           createdAtMs: 1,
           approvedAtMs: 1,
@@ -109,9 +111,15 @@ describe("reserved gateway device", () => {
     // The reserved identity is several internal callers sharing one record, so
     // it reports no host metadata at all -- the machine phrase included.
     expect(payload.paired[0]).not.toHaveProperty("hardware");
+    // Several internal callers on several machines share this one record, so a
+    // machine id on it would be a claim about whichever connected last.
+    expect(payload.paired[0]).not.toHaveProperty("machineId");
     // An ordinary device does report it: this listing is how the agent learns
     // what a paired computer actually is (operator ruling 2026-09-11).
     expect(payload.paired[1]?.hardware).toBe("MacBook Air (Mac15,12), Apple M3, 16 GB");
+    // And the hashed machine, which is how a second row for one computer is
+    // recognised at all (operator ruling 2026-09-11).
+    expect(payload.paired[1]?.machineId).toBe("2".repeat(64));
   });
 
   it("refuses to remove the reserved gateway identity", async () => {

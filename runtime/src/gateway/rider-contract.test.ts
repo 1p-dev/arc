@@ -34,7 +34,11 @@ import {
   riderCapsAdmitShell,
 } from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
-import { DEVICE_HARDWARE_MAX_CHARS, normalizeDeviceHardware } from "./device-metadata-normalization.js";
+import {
+  DEVICE_HARDWARE_MAX_CHARS,
+  normalizeDeviceHardware,
+  normalizeDeviceMachineId,
+} from "./device-metadata-normalization.js";
 import { isDualRoleMethod, isNodeRoleMethod } from "./method-scopes.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -312,6 +316,61 @@ describe(GATE_CONNECT, () => {
     expect(normalizeDeviceHardware("M".repeat(400))).toHaveLength(DEVICE_HARDWARE_MAX_CHARS);
     for (const nothing of ["", "   ", "\n\t", 42, null, undefined, { hardware: "Apple M3" }]) {
       expect(normalizeDeviceHardware(nothing), `dropped: ${JSON.stringify(nothing)}`).toBeUndefined();
+    }
+  });
+
+  it("takes the hashed machine a companion says it is on, and refuses nothing for it", () => {
+    // The reinstall duplicate (mai, 2026-09-11): a fresh keypair on the same PC
+    // makes a second row, and `client.machineId` is what connects the two. A
+    // plain string in the schema for the same reason as `hardware` -- a
+    // companion that computes the hash wrongly loses the hint, never its
+    // connection -- so even nonsense has to pass the frame gate here.
+    const base = connectParamsFromRiderCore();
+    for (const machineId of ["b".repeat(64), "", "not-a-hash", "B".repeat(64)]) {
+      const ok = validateConnectParams({ ...base, client: { ...base.client, machineId } });
+      expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: machineId "${machineId.slice(0, 12)}"`).toEqual([]);
+      expect(ok, `${GATE_CONNECT}: machineId "${machineId.slice(0, 12)}"`).toBe(true);
+    }
+    // A frame may carry both machine fields at once: the Rider sends the phrase
+    // a person reads and the hash the runtime compares, and they are unrelated.
+    expect(
+      validateConnectParams({
+        ...base,
+        client: {
+          ...base.client,
+          hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
+          machineId: "c".repeat(64),
+        },
+      }),
+      `${GATE_CONNECT}: hardware and machineId together`,
+    ).toBe(true);
+  });
+
+  it("keeps only a 64-character lowercase hex machine id, and drops everything else", () => {
+    // The shape IS the validation. The value is only ever compared against
+    // other machine ids, so a string built any other way could never match one
+    // honestly -- it would only match itself, and turn "same machine" into
+    // "same string". Case and surrounding space are the companion's spelling,
+    // not a different machine, so they are normalized rather than refused.
+    const digest = "a3f1".repeat(16);
+    expect(digest).toHaveLength(64);
+    expect(normalizeDeviceMachineId(digest)).toBe(digest);
+    expect(normalizeDeviceMachineId(`  ${digest.toUpperCase()}  `), "case and space are spelling").toBe(digest);
+    for (const nothing of [
+      "",
+      "   ",
+      digest.slice(0, 63),
+      `${digest}0`,
+      `${digest.slice(0, 63)}g`,
+      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".replace("a08", "a0-"),
+      "550e8400-e29b-41d4-a716-446655440000",
+      42,
+      null,
+      undefined,
+      { machineId: digest },
+      [digest],
+    ]) {
+      expect(normalizeDeviceMachineId(nothing), `dropped: ${JSON.stringify(nothing)}`).toBeUndefined();
     }
   });
 

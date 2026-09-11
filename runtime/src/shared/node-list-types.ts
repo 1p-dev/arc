@@ -14,6 +14,13 @@ export type NodeListNode = {
    * so an offline computer still says what it is.
    */
   hardware?: string;
+  /**
+   * Which physical machine this is, hashed (64 lowercase hex characters).
+   * The live session's claim where there is one, else what the pairing stored.
+   * Descriptive and advisory: it says two rows are one computer, and nothing
+   * routes, gates or authorizes on it.
+   */
+  machineId?: string;
   pathEnv?: string;
   caps?: string[];
   commands?: string[];

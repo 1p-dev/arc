@@ -35,6 +35,7 @@ type PairedDeviceRow = {
   platform?: unknown;
   deviceFamily?: unknown;
   hardware?: unknown;
+  machineId?: unknown;
   clientId?: unknown;
   role?: unknown;
   roles?: unknown;
@@ -140,6 +141,19 @@ export type RiderDeviceSummary = {
    * node host.
    */
   hardware?: string;
+  /**
+   * Which physical machine this is, hashed (64 lowercase hex characters).
+   *
+   * Two rows carrying the same value are ONE computer that paired twice --
+   * usually a clean reinstall, which mints a fresh keypair and so a fresh row
+   * (mai, 2026-09-11). That is all it is for. It is a hash of a hardware
+   * identifier the runtime never sees, it names nothing, and nothing routes,
+   * gates or authorizes on it.
+   *
+   * Absent for a computer that never reported it -- an older companion, a
+   * browser, or a headless node host.
+   */
+  machineId?: string;
   kind: "easy-rider" | "node-host";
   connected: boolean;
   /**
@@ -191,6 +205,7 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
       name: asString(live?.displayName) ?? asString(row.displayName),
       platform: asString(live?.platform) ?? asString(row.platform),
       hardware: asString(live?.hardware) ?? asString(row.hardware),
+      machineId: asString(live?.machineId) ?? asString(row.machineId),
       kind: access ? "easy-rider" : "node-host",
       connected,
       mode: access,

@@ -53,6 +53,7 @@ function redactPairedDevice(
       platform: _platform,
       deviceFamily: _deviceFamily,
       hardware: _hardware,
+      machineId: _machineId,
       ...stableRest
     } = rest;
     return {

@@ -36,6 +36,14 @@ export const ConnectParamsSchema = Type.Object(
         // is admitted here and dropped by `normalizeDeviceHardware`
         // (`gateway/device-metadata-normalization.ts`) instead.
         hardware: Type.Optional(Type.String()),
+        // A hash of the machine's own hardware identifier, 64 lowercase hex
+        // characters, so one physical computer that reinstalls and generates a
+        // fresh keypair can still be recognized as itself. A plain string for
+        // the same reason as `hardware`: the shape is checked by
+        // `normalizeDeviceMachineId` (`gateway/device-metadata-normalization.ts`),
+        // which drops anything else, so a companion that computes it wrongly
+        // loses the hint and not its connection.
+        machineId: Type.Optional(Type.String()),
         mode: GatewayClientModeSchema,
         instanceId: Type.Optional(NonEmptyString),
       },

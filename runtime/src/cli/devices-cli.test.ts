@@ -300,6 +300,32 @@ describe("devices cli list", () => {
     expect(output).toContain("Scopes");
     expect(output).toContain("operator.admin, operator.read");
   });
+
+  it("flags a request that is a computer already paired under another key", async () => {
+    // The reinstall case (mai, 2026-09-11): the same PC asking again with a
+    // fresh keypair. The flag is the operator's cue to go and remove the row it
+    // duplicates -- approving this adds a second pairing, it replaces nothing.
+    callGateway.mockResolvedValueOnce({
+      pending: [
+        {
+          requestId: "req-2",
+          deviceId: "device-new",
+          displayName: "host.example.com",
+          role: "node",
+          scopes: [],
+          isRepair: false,
+          sameMachineAs: ["device-old"],
+          ts: 1,
+        },
+      ],
+      paired: [],
+    });
+
+    await runDevicesCommand(["list"]);
+
+    const output = runtime.log.mock.calls.map((entry) => readRuntimeCallText(entry)).join("\n");
+    expect(output).toContain("same-machine");
+  });
 });
 
 afterEach(() => {

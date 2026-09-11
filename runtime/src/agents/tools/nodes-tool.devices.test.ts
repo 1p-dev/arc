@@ -146,6 +146,29 @@ describe("nodes devices", () => {
     expect(silent.devices[0]?.hardware).toBeUndefined();
   });
 
+  it("carries the hashed machine, so two rows can be read as one computer", () => {
+    // A reinstall mints a fresh keypair and so a fresh row; the hash is the only
+    // thing the two share (mai, 2026-09-11). The live session wins over the
+    // stored value for the same reason the phrase does -- the machine may have
+    // been rebuilt since it paired -- and an offline row still answers.
+    const machineId = "9".repeat(64);
+    const live = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ machineId: "8".repeat(64) })] },
+      nodes: [liveNode({ machineId })],
+    });
+    expect(live.devices[0]).toMatchObject({ connected: true, machineId });
+
+    const offline = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ machineId })] },
+      nodes: [offlineNode()],
+    });
+    expect(offline.devices[0]).toMatchObject({ connected: false, machineId });
+
+    // A computer that never said leaves the key out rather than guessing.
+    const silent = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
+    expect(silent.devices[0]?.machineId).toBeUndefined();
+  });
+
   it("dates an offline computer from the session that has just ended", () => {
     // A row that still carries `connectedAtMs` was connected more recently than
     // the token was last used, so that stamp is the honest last-seen.

@@ -14,6 +14,8 @@ export type NodeSession = {
   modelIdentifier?: string;
   /** The machine in one phrase, already normalized by the connect handler. */
   hardware?: string;
+  /** Which physical machine, hashed; already shape-checked by the connect handler. */
+  machineId?: string;
   remoteIp?: string;
   caps: string[];
   commands: string[];
@@ -69,6 +71,7 @@ export class NodeRegistry {
       deviceFamily: connect.client.deviceFamily,
       modelIdentifier: connect.client.modelIdentifier,
       hardware: connect.client.hardware,
+      machineId: connect.client.machineId,
       remoteIp: opts.remoteIp,
       caps,
       commands,

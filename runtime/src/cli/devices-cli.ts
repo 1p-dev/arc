@@ -43,6 +43,8 @@ type PendingDevice = {
   scopes?: string[];
   remoteIp?: string;
   isRepair?: boolean;
+  /** Paired devices that are the same physical machine, as device ids. */
+  sameMachineAs?: string[];
   ts?: number;
 };
 
@@ -178,6 +180,18 @@ function parseDevicePairingList(value: unknown): DevicePairingList {
   };
 }
 
+/**
+ * The short flags a pending row carries.
+ *
+ * `same-machine` is the reinstall: a computer that is already paired asking
+ * again under a fresh keypair, which is what a clean install or a credential
+ * wipe produces. Approving still adds a SECOND pairing -- the flag is there so
+ * the operator knows to go and remove the first one.
+ */
+function formatPendingFlags(req: PendingDevice): string {
+  return [req.isRepair ? "repair" : null, req.sameMachineAs?.length ? "same-machine" : null].filter(Boolean).join(", ");
+}
+
 function selectLatestPendingRequest(pending: PendingDevice[] | undefined) {
   if (!pending?.length) {
     return null;
@@ -269,7 +283,7 @@ export function registerDevicesCli(program: Command) {
                 Scopes: formatPendingScopes(req),
                 IP: req.remoteIp ?? "",
                 Age: typeof req.ts === "number" ? formatTimeAgo(Date.now() - req.ts) : "",
-                Flags: req.isRepair ? "repair" : "",
+                Flags: formatPendingFlags(req),
               })),
             }).trimEnd(),
           );

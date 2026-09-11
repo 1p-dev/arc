@@ -38,4 +38,29 @@ describe("device-pair notify pending formatting", () => {
     expect(text).toContain("role=node, operator");
     expect(text).toContain("scopes=none");
   });
+
+  it("says when a request is a computer that is already paired, by name", () => {
+    // A clean reinstall mints a fresh keypair, so the same PC asks again as a
+    // stranger (mai, 2026-09-11). The pending request knows only device ids;
+    // the paired list is what puts a name to one.
+    const pending: PendingPairingRequest[] = [
+      {
+        requestId: "req-3",
+        deviceId: "device-new",
+        displayName: "host.example.com",
+        role: "node",
+        sameMachineAs: ["device-old", "device-older"],
+      },
+    ];
+
+    const text = formatPendingRequests(pending, [
+      { deviceId: "device-old", displayName: "host.example.com" },
+      { deviceId: "device-unrelated", displayName: "Mac Studio" },
+    ]);
+    expect(text).toContain("same machine as host.example.com, device-o, new install");
+
+    // Nothing to say when nothing matches, and no listing of paired devices is
+    // needed to say nothing.
+    expect(formatPendingRequests([{ requestId: "req-4", deviceId: "device-1" }])).not.toContain("same machine");
+  });
 });

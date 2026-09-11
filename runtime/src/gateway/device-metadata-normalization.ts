@@ -72,3 +72,34 @@ export function normalizeDeviceHardware(value: unknown): string | undefined {
   const capped = collapsed.slice(0, DEVICE_HARDWARE_MAX_CHARS).trim();
   return capped || undefined;
 }
+
+/** The one shape a machine id may have: a SHA-256 digest, lowercase hex. */
+const DEVICE_MACHINE_ID_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * Normalize a claimed machine id to the hash shape, or drop it.
+ *
+ * A companion sends `client.machineId`: SHA-256 of a fixed prefix and the
+ * platform's own machine identifier, so the runtime learns which physical
+ * computer it is talking to without ever seeing the identifier itself. Its
+ * purpose is the duplicate a clean reinstall creates -- a fresh keypair on the
+ * same PC, a second `host.example.com` in the paired list (mai, 2026-09-11).
+ *
+ * Only the exact shape survives: trimmed, lowercased, 64 hex characters.
+ * Anything else -- a raw serial number, a truncated digest, a UUID -- is
+ * dropped rather than stored, because a value that is not a hash of that
+ * construction cannot be compared against the ones that are, and storing it
+ * would quietly turn "same machine" into "same-looking string". Like
+ * `normalizeDeviceHardware` it never throws and never refuses: a companion that
+ * computes it wrongly loses the hint, not its connection.
+ *
+ * Advisory only. Nothing routes, gates, authorizes or auto-approves on what
+ * this returns.
+ */
+export function normalizeDeviceMachineId(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase();
+  return DEVICE_MACHINE_ID_PATTERN.test(normalized) ? normalized : undefined;
+}

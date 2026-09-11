@@ -10,6 +10,7 @@ import {
   isDeviceRevoked,
   listDevicePairing,
   removePairedDevice,
+  findPairedDevicesByMachineId,
   requestDevicePairing,
   revokeDeviceToken,
   rotateDeviceToken,
@@ -325,6 +326,142 @@ describe("device pairing tokens", () => {
     );
     await approveDevicePairing(swapped.request.requestId, baseDir);
     expect((await getPairedDevice("device-1", baseDir))?.hardware).toBe("Mac Studio (Mac14,13), Apple M2 Max, 64 GB");
+  });
+
+  test("stores the hashed machine, keeps it when a later connect is quiet, and takes a new one", async () => {
+    // The machine id is descriptive like the hardware phrase: it survives a
+    // repair pairing that says nothing about the machine, because it describes
+    // a computer rather than a session. A device that reports a NEW one is
+    // believed -- the record is not write-once.
+    const machineId = "a".repeat(64);
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const first = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [], machineId },
+      baseDir,
+    );
+    expect(first.request.machineId).toBe(machineId);
+    expect(first.request.sameMachineAs, "nothing is paired yet, so nothing to be the same as").toBeUndefined();
+    await approveDevicePairing(first.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.machineId).toBe(machineId);
+
+    const quiet = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(quiet.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.machineId).toBe(machineId);
+
+    const moved = "b".repeat(64);
+    const swapped = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [], machineId: moved },
+      baseDir,
+    );
+    await approveDevicePairing(swapped.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.machineId).toBe(moved);
+  });
+
+  test("flags a pairing request from a machine that is already paired under another key", async () => {
+    // The whole point, and the case that produced it: a clean reinstall on the
+    // operator's PC mints a fresh keypair, so the same computer asks to pair a
+    // second time and the list grows a second host.example.com (mai, 2026-09-11).
+    // The advisory names the row it duplicates. It does NOT retire it: approving
+    // this request pairs a second device, and replacing the old one is part 2.
+    const machineId = "c".repeat(64);
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const original = await requestDevicePairing(
+      {
+        deviceId: "device-old",
+        publicKey: "public-key-old",
+        displayName: "host.example.com",
+        role: "node",
+        scopes: [],
+        machineId,
+      },
+      baseDir,
+    );
+    await approveDevicePairing(original.request.requestId, baseDir);
+
+    const reinstalled = await requestDevicePairing(
+      {
+        deviceId: "device-new",
+        publicKey: "public-key-new",
+        displayName: "host.example.com",
+        role: "node",
+        scopes: [],
+        machineId,
+      },
+      baseDir,
+    );
+    expect(reinstalled.request.sameMachineAs).toEqual(["device-old"]);
+
+    // The control, and the reason the advisory excludes the key that asked: the
+    // ordinary repair pairing, same computer AND same identity, says nothing.
+    const repair = await requestDevicePairing(
+      { deviceId: "device-old", publicKey: "public-key-old", role: "node", scopes: [], machineId },
+      baseDir,
+    );
+    expect(repair.request.sameMachineAs).toBeUndefined();
+
+    // And a companion that reports no machine id at all is never flagged, however
+    // many machines are paired: absent is not a value that matches another absent.
+    const silent = await requestDevicePairing(
+      { deviceId: "device-quiet", publicKey: "public-key-quiet", role: "node", scopes: [] },
+      baseDir,
+    );
+    expect(silent.request.sameMachineAs).toBeUndefined();
+
+    // A different machine is a different machine, hash for hash.
+    const elsewhere = await requestDevicePairing(
+      { deviceId: "device-other", publicKey: "public-key-other", role: "node", scopes: [], machineId: "d".repeat(64) },
+      baseDir,
+    );
+    expect(elsewhere.request.sameMachineAs).toBeUndefined();
+
+    // The advisory is the store's reading of the paired list, recomputed on
+    // every write: once the row it named is gone, so is the flag.
+    await removePairedDevice("device-old", baseDir);
+    const refreshed = await requestDevicePairing(
+      {
+        deviceId: "device-new",
+        publicKey: "public-key-new",
+        displayName: "host.example.com",
+        role: "node",
+        scopes: [],
+        machineId,
+      },
+      baseDir,
+    );
+    expect(refreshed.request.requestId, "the same pending request, refreshed").toBe(reinstalled.request.requestId);
+    expect(refreshed.request.sameMachineAs).toBeUndefined();
+  });
+
+  test("reads the paired list for a machine without touching the ones that asked", () => {
+    const machineId = "e".repeat(64);
+    const paired = [
+      { deviceId: "device-old", publicKey: "key-old", machineId, createdAtMs: 1, approvedAtMs: 1 },
+      { deviceId: "device-same-key", publicKey: "key-new", machineId, createdAtMs: 1, approvedAtMs: 1 },
+      {
+        deviceId: "device-elsewhere",
+        publicKey: "key-far",
+        machineId: "f".repeat(64),
+        createdAtMs: 1,
+        approvedAtMs: 1,
+      },
+      { deviceId: "device-quiet", publicKey: "key-quiet", createdAtMs: 1, approvedAtMs: 1 },
+    ] satisfies PairedDevice[];
+
+    expect(
+      findPairedDevicesByMachineId({ paired, machineId, excludePublicKey: "key-new" }).map((d) => d.deviceId),
+    ).toEqual(["device-old"]);
+    expect(
+      findPairedDevicesByMachineId({ paired, machineId, excludeDeviceId: "  device-old  " }).map((d) => d.deviceId),
+      "device ids are matched the way the store normalizes them",
+    ).toEqual(["device-same-key"]);
+    expect(findPairedDevicesByMachineId({ paired, machineId }).map((d) => d.deviceId)).toEqual([
+      "device-old",
+      "device-same-key",
+    ]);
+    expect(findPairedDevicesByMachineId({ paired, machineId: undefined }), "no claim, no matches").toEqual([]);
   });
 
   test("preserves existing token scopes when approving a repair without requested scopes", async () => {

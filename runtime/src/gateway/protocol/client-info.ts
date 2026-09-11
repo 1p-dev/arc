@@ -99,6 +99,27 @@ export type GatewayClientInfo = {
    * which is what caps it and keeps it to one line.
    */
   hardware?: string;
+  /**
+   * Which physical machine this client runs on, hashed: 64 lowercase hex
+   * characters, a SHA-256 of a fixed prefix and the platform's own machine
+   * identifier. The runtime never sees the raw value, and cannot recover it.
+   *
+   * A clean reinstall or a credential wipe gives a companion a fresh keypair,
+   * so the same computer joins the paired list a second time and the operator
+   * is left comparing two rows called `host.example.com` (mai, 2026-09-11). This is
+   * the one field that survives that, because it is a property of the hardware
+   * rather than of the install.
+   *
+   * Descriptive and advisory, like `hardware` and unlike `platform`: it is not
+   * covered by the v3 device-auth signature, not pinned across reconnects, and
+   * nothing routes, gates, authorizes or auto-approves on it. All it does is
+   * let a pairing request say "this looks like a machine you already have".
+   *
+   * It arrives through `normalizeDeviceMachineId`
+   * (`gateway/device-metadata-normalization.ts`), which is what holds it to the
+   * hash shape.
+   */
+  machineId?: string;
   mode: GatewayClientMode;
   instanceId?: string;
 };

@@ -569,7 +569,7 @@ export default definePluginEntry({
 
         if (action === "status" || action === "pending") {
           const list = await listDevicePairing();
-          return { text: formatPendingRequests(list.pending) };
+          return { text: formatPendingRequests(list.pending, list.paired) };
         }
 
         if (action === "notify") {
@@ -609,7 +609,7 @@ export default definePluginEntry({
           } else {
             return {
               text:
-                `${formatPendingRequests(list.pending)}\n\n` +
+                `${formatPendingRequests(list.pending, list.paired)}\n\n` +
                 "Multiple pending requests found. Approve one explicitly:\n" +
                 "/pair approve <requestId>\n" +
                 "Or approve the most recent:\n" +
