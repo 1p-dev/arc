@@ -138,7 +138,11 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
     trash_chat_tree_partially_missing:
       "Part of the linked chat tree is already missing while other transcripts remain. Nothing was changed; run chat recovery before retrying.",
     trash_chat_tree_incomplete:
-      "The linked chat tree changed or a child chat was omitted. Nothing was moved; refresh and try again.",
+      "The linked chat tree changed or a child chat was omitted. Nothing was moved. " +
+      "Name every chat in the tree in items[] ({key, sessionId} each; parentKey and parentRelation are optional) and try again.",
+    trash_chat_tree_parent_conflict:
+      "A chat in items[] asserts a parent that is not the one the linked tree holds. Nothing was moved. " +
+      "Omit parentKey and parentRelation on that item, or pass the parent the tree holds.",
     trash_chat_tree_probe_unavailable: "The gateway cannot verify the complete linked chat tree. Nothing was moved.",
     trash_chat_tree_probe_failed:
       "The gateway could not recheck the complete linked chat tree safely. Nothing was moved.",
@@ -172,7 +176,15 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
     trash_chat_tree_runtime_missing:
       "The gateway does not know that chat, so its linked tree cannot be read. Nothing was moved.",
   };
-  return { error: code, message: messages[code] ?? (raw || fallback) };
+  const message = messages[code] ?? (raw || fallback);
+  // The tree codes carry the keys that settle the retry (missing=, extra=,
+  // expected=); a caller that only sees the prose has to guess them.
+  const detail = raw.startsWith(`${code}:`) ? raw.slice(code.length + 1) : "";
+  const withDetail =
+    messages[code] && detail && (code === "trash_chat_tree_incomplete" || code === "trash_chat_tree_parent_conflict")
+      ? `${message} (${detail})`
+      : message;
+  return { error: code, message: withDetail };
 }
 
 export const trashHandlers: GatewayRequestHandlers = {

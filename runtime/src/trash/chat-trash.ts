@@ -205,6 +205,45 @@ function authoritativeTrashSubtree(
   return subtree;
 }
 
+/**
+ * Fill in the parent of every child the caller named by key alone from the
+ * authoritative tree, so the trash rows keep the tree link (restore and purge
+ * walk it) and the completeness check has nothing to dispute. A caller that
+ * asserts a parent is still held to it. Before this, a chat that had spawned a
+ * helper could not be trashed from the API at all: the parent alone was
+ * `incomplete`, and the parent plus its children in the documented
+ * `{key, sessionId}` shape was `parent_conflict` (0.3.221 delta read, three
+ * chat trees left on the tenant). A probe that fails here is left for the
+ * assertion below to report.
+ */
+function adoptAuthoritativeParents(
+  rootKey: string,
+  items: TrashChatTreeItem[],
+  loadGroup: AuthoritativeChatTrashGroupLoader | undefined,
+): void {
+  const unparented = items.filter((item) => item.key !== rootKey && !item.parentKey && !item.parentRelation);
+  if (!loadGroup || unparented.length === 0) {
+    return;
+  }
+  let authoritative: Map<string, AuthoritativeChatTrashGroupMember>;
+  try {
+    const group = loadGroup(rootKey);
+    if (!group) {
+      return;
+    }
+    authoritative = authoritativeTrashSubtree(rootKey, group);
+  } catch {
+    return;
+  }
+  for (const item of unparented) {
+    const member = authoritative.get(item.key);
+    if (member?.parentKey && member.parentRelation) {
+      item.parentKey = member.parentKey;
+      item.parentRelation = member.parentRelation;
+    }
+  }
+}
+
 function assertAuthoritativeTrashTree(
   rootKey: string,
   items: TrashChatTreeItem[],
@@ -247,11 +286,14 @@ function assertAuthoritativeTrashTree(
     if (item.agentId && item.agentId !== member.agentId) {
       throw new Error(`trash_chat_tree_agent_conflict:${key}`);
     }
+    // Items that named no parent adopted the tree's own before this check
+    // (adoptAuthoritativeParents), so what is compared here is what the
+    // caller asserted.
     const submittedParent = item.parentKey && item.parentRelation ? `${item.parentRelation}:${item.parentKey}` : "";
     const authoritativeParent =
       member.parentKey && member.parentRelation ? `${member.parentRelation}:${member.parentKey}` : "";
     if (submittedParent !== authoritativeParent) {
-      throw new Error(`trash_chat_tree_parent_conflict:${key}`);
+      throw new Error(`trash_chat_tree_parent_conflict:${key}:expected=${authoritativeParent || "none"}`);
     }
   }
 }
@@ -662,6 +704,7 @@ export function trashChatMoveTreeResult(
   if (!rootIndexed && !rootExisting && !rootSeed?.sessionId) {
     return { items: [], alreadyAbsentKeys: [], alreadyAbsentItems: [] };
   }
+  adoptAuthoritativeParents(rootKey, items, loadAuthoritativeGroup);
 
   const deletedAt = rootExisting?.deletedAt ?? now();
   const inheritedProjectId =
