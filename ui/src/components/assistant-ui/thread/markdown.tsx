@@ -5,6 +5,7 @@ import { Children, isValidElement, memo, useContext, useEffect, useMemo, useStat
 import type { Element as HastElement } from "hast";
 import { Check, Copy, FileText, Folder, ImageOff, MapPin, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router-dom";
+import { usePresentation } from "@/contexts/PresentationContext";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -816,6 +817,13 @@ const MarkdownTextInner = ({
   onPreviewUrlOpen,
 }: MarkdownTextProps) => {
   const cleanText = allowHtml ? hideIncompleteHtml(text) : text;
+  // The Easy Rider side panel's web view has exactly one allowed destination,
+  // its own page, so every link the agent produces opens in the default
+  // browser -- same-site ones included (planning/easy-rider/SIDEBAR.md,
+  // "Navigation policy"). The shell cancels the new-window request and hands
+  // it to the browser; marking the link here is the page half of that rule, so
+  // the two layers agree instead of one silently overriding the other.
+  const { sidebar: linksLeaveTheWebView } = usePresentation();
   const hasChatLocationMarkers =
     cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
   return (
@@ -924,7 +932,7 @@ const MarkdownTextInner = ({
           // webchat lives inside the Easy UI, so internal links must stay
           // in-app — never `target="_blank"` and never a full page reload.
           // `//foo` is a protocol-relative external URL; explicitly excluded.
-          if (href.startsWith("/") && !href.startsWith("//")) {
+          if (href.startsWith("/") && !href.startsWith("//") && !linksLeaveTheWebView) {
             return (
               <Link {...props} to={href} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
                 {children}
@@ -933,7 +941,7 @@ const MarkdownTextInner = ({
           }
 
           return (
-            <a {...props} href={href} target="_blank" rel="noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
+            <a {...props} href={href} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
               {children}
             </a>
           );

@@ -65,6 +65,7 @@ import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
 import { usePresentation } from "@/contexts/PresentationContext";
+import { isRiderPresentation } from "@/lib/presentation";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import {
@@ -441,7 +442,7 @@ export function AgentRuntimeProvider({
   // surface (site-assist, forge) keeps it, since it is a viewer inside the
   // window rather than the window itself.
   const presentation = usePresentation();
-  const riderSurface = presentation.compact ? presentation.surface : null;
+  const riderSurface = isRiderPresentation(presentation) ? presentation.surface : null;
   const surface = riderSurface && presenceSurface === "webchat" ? riderSurface : presenceSurface;
   useSurfacePresence(effectiveKey, surface, surface === riderSurface ? presentation.env : null);
 

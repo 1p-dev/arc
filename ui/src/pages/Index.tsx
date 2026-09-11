@@ -43,6 +43,7 @@ import { parseChatRoute } from "@/lib/chat-routes";
 // compact presentation's parameters forward -- otherwise a reload or a copied
 // link comes back as the full app shell in a Rider chat window.
 import { withPresentationSearch } from "@/lib/presentation";
+import { usePresentation } from "@/contexts/PresentationContext";
 import {
   newChatPathForSelection,
   sidebarAgentSelectionAfterChatOpen,
@@ -637,6 +638,11 @@ export default function Dashboard() {
     entryNavigationTarget = { kind: "gone", reason: "legacy_message_index" };
   }
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
+  // The side panel draws its own header, chat list and pickers around this
+  // page, so the parts of it that would duplicate or escape that chrome are
+  // rendering decisions keyed on the presentation, never a fork of the chat
+  // (planning/easy-rider/SIDEBAR.md).
+  const presentation = usePresentation();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
   const { usage } = useAgentUsage();
@@ -915,8 +921,11 @@ export default function Dashboard() {
   const handleResetChat = useCallback(() => {
     clearFreeze();
     resetChat();
-    navigate("/", { replace: true });
-  }, [clearFreeze, resetChat, navigate]);
+    // Through the helper like every other move this page makes: a Rider window
+    // keeps its flag, and the side panel rebases the blank chat onto its own
+    // route rather than navigating the web view off the panel.
+    navigate(withPresentationSearch("/", location.search), { replace: true });
+  }, [clearFreeze, resetChat, navigate, location.search]);
 
   // When the first message is sent (text or audio), update the URL immediately
   // so the system knows we're on a chat page. Pre-set sessionConsumedRef so the
@@ -1196,6 +1205,9 @@ export default function Dashboard() {
               : undefined
           }
           composerDraftId={composerDraftId}
+          // The preview pane does not fit a 460 px panel, so the side panel
+          // never shows one inline (SIDEBAR.md, "Previews").
+          hideRightPanel={presentation.sidebar}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={readOnlyTranscript ? undefined : panelWorkspaceId}
           entryNavigationTarget={entryNavigationTarget}
@@ -1393,7 +1405,9 @@ export default function Dashboard() {
                   <ExamplePromptBox agentId={effectiveAgentId} />
                 </div>
               </div>
-            ) : selected ? (
+            ) : selected && !presentation.sidebar ? (
+              // The panel's own list IS this agent's chat history, and /search
+              // is not one of the destinations its web view may reach.
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">
                 <button
                   onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}

@@ -1,4 +1,4 @@
-import { parseChatRoute } from "./chat-routes";
+import { isRiderPath, parseChatRoute, riderPathForChatPath } from "./chat-routes";
 
 /**
  * The compact presentation: one chat with all its widgets and none of the app
@@ -11,6 +11,13 @@ import { parseChatRoute } from "./chat-routes";
  * native window and the extension's side panel (planning/easy-rider:
  * INTEGRATION.md "Native agent shortcuts and chat windows", EXTENSION.md).
  *
+ * The side panel (`?presentation=sidebar`) is the second value. It is a page
+ * of its own -- `/rider`, made for the companion's desktop web view -- because
+ * the panel draws a header, a chat list and the pickers AROUND the chat rather
+ * than replacing the shell with it (planning/easy-rider/SIDEBAR.md). It carries
+ * the same surface and environment identifiers, and the gateway frames it the
+ * same way.
+ *
  * The gateway reads the same rule in runtime/src/gateway/control-ui-routing.ts
  * to decide the `frame-ancestors` for the document response, before any of this
  * runs. The two are one contract split by the wire; keep them in step.
@@ -22,6 +29,14 @@ import { parseChatRoute } from "./chat-routes";
  */
 export const PRESENTATION_PARAM = "presentation";
 export const COMPACT_PRESENTATION = "compact";
+/**
+ * The desktop side panel (planning/easy-rider/SIDEBAR.md). Same identifiers as
+ * the compact window and the same framing rule, but its own page: `/rider`,
+ * built for the companion's web view and reached nowhere else in the site's
+ * navigation. The panel draws the header, the chat list and the pickers around
+ * the ordinary chat, which renders below it exactly as a compact window does.
+ */
+export const SIDEBAR_PRESENTATION = "sidebar";
 export const SURFACE_PARAM = "surface";
 
 /** Presence surfaces a compact window may claim. Anything else is ignored, so
@@ -50,14 +65,27 @@ export const PRESENTATION_ENV_VALUE_MAX = 64;
 export type Presentation = {
   /** Hide the app shell: no sidebar, no top bar, no navigation. */
   compact: boolean;
+  /** The Easy Rider side panel: its own page, with the chat inside it. */
+  sidebar: boolean;
   /** The presence surface this window reports, when it named a known one. */
   surface: PresentationSurface | null;
   /** The host environment, or null when the URL described none. */
   env: PresentationEnv | null;
 };
 
-/** The ordinary app: no compact window, no surface, no environment. */
-export const NO_PRESENTATION: Presentation = { compact: false, surface: null, env: null };
+/** The ordinary app: no Rider window, no surface, no environment. */
+export const NO_PRESENTATION: Presentation = {
+  compact: false,
+  sidebar: false,
+  surface: null,
+  env: null,
+};
+
+/** True in either Rider presentation -- both report the window's own presence
+ *  surface and both keep every destination but their own out of the web view. */
+export function isRiderPresentation(presentation: Presentation): boolean {
+  return presentation.compact || presentation.sidebar;
+}
 
 function readEnv(params: URLSearchParams): PresentationEnv | null {
   const env: PresentationEnv = {};
@@ -74,26 +102,42 @@ function readEnv(params: URLSearchParams): PresentationEnv | null {
 }
 
 /**
- * Read the presentation out of one location. Compact applies to chat routes
- * only: the flag on any other page is ignored rather than stripping the shell
- * off, say, Admin.
+ * Read the presentation out of one location. Each value applies to its own
+ * route only -- compact to the chat routes, sidebar to `/rider` -- so the flag
+ * on any other page is ignored rather than stripping the shell off, say, Admin.
  */
 export function parsePresentation(pathname: string, search: string): Presentation {
   const params = new URLSearchParams(search);
-  if (params.get(PRESENTATION_PARAM) !== COMPACT_PRESENTATION) return NO_PRESENTATION;
-  // An explicit chat path only. `/` is a chat route too (the blank main chat),
-  // but a compact window is always opened at a `/chat/...` URL built by
-  // chat-routes.ts, and the gateway matches exactly that prefix when it decides
-  // the response's frame-ancestors. Agreeing on the narrower rule keeps the two
-  // sides identical.
-  if (pathname === "/" || parseChatRoute(pathname).kind === "outside") return NO_PRESENTATION;
+  const value = params.get(PRESENTATION_PARAM);
+  if (value !== COMPACT_PRESENTATION && value !== SIDEBAR_PRESENTATION) return NO_PRESENTATION;
+
+  // Each presentation owns the route it was built for, and the gateway matches
+  // the same prefix when it decides the response's frame-ancestors. Agreeing on
+  // the narrow rule on both sides keeps the two identical.
+  //
+  // Compact: an explicit chat path only. `/` is a chat route too (the blank
+  // main chat), but a compact window is always opened at a `/chat/...` URL
+  // built by chat-routes.ts.
+  //
+  // Sidebar: the panel's own page, and nothing else. The flag on any other page
+  // is ignored rather than wrapping, say, Admin in a chat panel.
+  const onOwnRoute =
+    value === SIDEBAR_PRESENTATION
+      ? isRiderPath(pathname)
+      : pathname !== "/" && !isRiderPath(pathname) && parseChatRoute(pathname).kind !== "outside";
+  if (!onOwnRoute) return NO_PRESENTATION;
 
   const surfaceParam = params.get(SURFACE_PARAM)?.trim() ?? "";
   const surface = (PRESENTATION_SURFACES as readonly string[]).includes(surfaceParam)
     ? (surfaceParam as PresentationSurface)
     : null;
 
-  return { compact: true, surface, env: readEnv(params) };
+  return {
+    compact: value === COMPACT_PRESENTATION,
+    sidebar: value === SIDEBAR_PRESENTATION,
+    surface,
+    env: readEnv(params),
+  };
 }
 
 /** Every parameter the presentation owns, and the only ones an in-app
@@ -105,7 +149,8 @@ const PRESENTATION_PARAMS: readonly string[] = [
 ];
 
 /**
- * Carry the presentation onto the next chat URL this window navigates to.
+ * Carry the presentation onto the next chat URL this window navigates to, and
+ * keep that URL on the presentation's own route.
  *
  * The chat rewrites its own URL as you use it -- `/chat/main` canonicalises to
  * `/chat`, the first message moves to `/chat/agent/<id>/aa/<uuid>` -- and each
@@ -123,8 +168,16 @@ const PRESENTATION_PARAMS: readonly string[] = [
  */
 export function withPresentationSearch(target: string, search: string): string {
   const carried = new URLSearchParams(search);
-  if (carried.get(PRESENTATION_PARAM) !== COMPACT_PRESENTATION) return target;
-  const [path, query = ""] = target.split("?");
+  const value = carried.get(PRESENTATION_PARAM);
+  if (value !== COMPACT_PRESENTATION && value !== SIDEBAR_PRESENTATION) return target;
+  const [rawPath, query = ""] = target.split("?");
+  // The side panel has exactly one allowed destination, its own page
+  // (SIDEBAR.md, "Navigation policy"), so a chat URL the page builds for
+  // itself is rebased onto `/rider` rather than followed off the panel. A
+  // target that is not a chat route at all is left alone; nothing in the chat
+  // page builds one.
+  const path =
+    value === SIDEBAR_PRESENTATION ? (riderPathForChatPath(rawPath) ?? rawPath) : rawPath;
   const params = new URLSearchParams(query);
   for (const key of PRESENTATION_PARAMS) {
     const value = carried.get(key);

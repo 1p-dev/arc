@@ -94,8 +94,55 @@ describe("parsePresentation", () => {
   it("reports nothing at all when the flag is absent", () => {
     expect(parsePresentation("/chat/main", "?surface=rider-desktop&os=Windows")).toEqual({
       compact: false,
+      sidebar: false,
       surface: null,
       env: null,
+    });
+  });
+});
+
+// The side panel is the second presentation: the same identifiers and the same
+// framing rule, on a page of its own (planning/easy-rider/SIDEBAR.md).
+describe("parsePresentation, the side panel", () => {
+  it("reads the flag on the panel's own routes", () => {
+    for (const pathname of ["/rider", "/rider/mai", "/rider/mai/new", "/rider/mai/8f0c"]) {
+      expect(parsePresentation(pathname, "?presentation=sidebar").sidebar).toBe(true);
+    }
+  });
+
+  it("is not the compact presentation, and compact is not it", () => {
+    expect(parsePresentation("/rider/mai", "?presentation=sidebar").compact).toBe(false);
+    expect(parsePresentation("/chat/main", "?presentation=compact").sidebar).toBe(false);
+  });
+
+  it("applies to the panel's page and to nothing else", () => {
+    // The panel draws a header, a chat list and the pickers AROUND the chat;
+    // the flag on a chat route or on Admin would mean nothing there.
+    for (const pathname of ["/chat/main", "/chat", "/", "/admin/gateway", "/riders/mai"]) {
+      expect(parsePresentation(pathname, "?presentation=sidebar").sidebar).toBe(false);
+    }
+    // And the compact flag does not strip the shell off the panel's page.
+    expect(parsePresentation("/rider/mai", "?presentation=compact").compact).toBe(false);
+  });
+
+  it("carries the same surface and environment identifiers", () => {
+    expect(
+      parsePresentation(
+        "/rider/mai/8f0c",
+        "?presentation=sidebar&surface=rider-desktop&os=Windows&osVersion=11" +
+          "&device=host.example.com&app=Easy%20Rider%20desktop&appVersion=1.2.0&token=secret",
+      ),
+    ).toEqual({
+      compact: false,
+      sidebar: true,
+      surface: "rider-desktop",
+      env: {
+        os: "Windows",
+        osVersion: "11",
+        device: "host.example.com",
+        app: "Easy Rider desktop",
+        appVersion: "1.2.0",
+      },
     });
   });
 });
@@ -139,6 +186,30 @@ describe("withPresentationSearch", () => {
         "?presentation=compact&surface=rider-desktop&forge=gallery&flowEdit=a.yaml&at=42",
       ),
     ).toBe("/chat?presentation=compact&surface=rider-desktop");
+  });
+
+  it("brings the side panel's own URL rewrites back onto the panel", () => {
+    // The panel's web view has exactly one allowed destination, its own page,
+    // so a chat URL the page builds for itself is rebased rather than
+    // followed off the panel (SIDEBAR.md, "Navigation policy").
+    const panelSearch = "?presentation=sidebar&surface=rider-desktop&os=Windows";
+    expect(withPresentationSearch("/chat/agent/mai/aa/8f0c", panelSearch)).toBe(
+      "/rider/mai/8f0c?presentation=sidebar&surface=rider-desktop&os=Windows",
+    );
+    expect(withPresentationSearch("/chat/dina", panelSearch)).toBe(
+      "/rider/dina/new?presentation=sidebar&surface=rider-desktop&os=Windows",
+    );
+    expect(withPresentationSearch("/", panelSearch)).toBe(
+      "/rider/main/new?presentation=sidebar&surface=rider-desktop&os=Windows",
+    );
+    // A panel URL the page built itself is left exactly as it is.
+    expect(withPresentationSearch("/rider/mai", panelSearch)).toBe(
+      "/rider/mai?presentation=sidebar&surface=rider-desktop&os=Windows",
+    );
+    // And a compact window is unaffected: its base is the chat routes.
+    expect(withPresentationSearch("/chat/dina", "?presentation=compact")).toBe(
+      "/chat/dina?presentation=compact",
+    );
   });
 
   it("leaves an ordinary in-app navigation exactly as it was", () => {

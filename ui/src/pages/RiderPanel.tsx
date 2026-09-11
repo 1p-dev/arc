@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+
+import Chat from "@/pages/Index";
+import { RiderHeader } from "@/components/rider/RiderHeader";
+import { RiderAgentBar, RiderChatBar } from "@/components/rider/RiderSubBars";
+import { RiderChatList } from "@/components/rider/RiderChatList";
+import { RiderFooter } from "@/components/rider/RiderFooter";
+import { sessionTitle } from "@/components/session-helpers";
+import { displayTitle, type SidebarSession } from "@/components/sidebar/recent-chats/session-rows";
+import { useChatPinning } from "@/components/sidebar/recent-chats/useChatPinning";
+import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
+import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { usePresentation } from "@/contexts/PresentationContext";
+import { useAgentUsage } from "@/hooks/useAgentUsage";
+import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
+import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
+import {
+  browserUrlForRiderRoute,
+  parseRiderRoute,
+  riderAgentPath,
+  riderNewChatPath,
+  riderPathForSessionKey,
+  type RiderRoute,
+} from "@/lib/chat-routes";
+import { withPresentationSearch } from "@/lib/presentation";
+import {
+  readRiderPanelState,
+  riderAgentChips,
+  riderFontStack,
+  splitRiderChats,
+  writeRiderPanelState,
+  type RiderFont,
+} from "@/lib/rider-panel";
+import { useAgentsMonitor } from "@/monitors/hooks";
+import type { TaggedSessionRow } from "@/monitors/hooks";
+
+const PANEL_ROOT: RiderRoute = { kind: "root" };
+
+/**
+ * The Easy Rider desktop side panel (planning/easy-rider/SIDEBAR.md).
+ *
+ * A page of its own -- `/rider`, `/rider/<agentId>`,
+ * `/rider/<agentId>/<sessionId>` -- made for the companion's web view and
+ * reached nowhere else in the site's navigation. Everything in it is the
+ * site's: the agent picker, the project picker, the session index behind the
+ * chat list and its pins, the agent usage store behind the header chips, and
+ * the ordinary chat page below the sub-bar. The panel adds the chrome the
+ * operator asked for and no gateway call of its own.
+ *
+ * The chat is NOT forked. `/rider/<agentId>/<sessionId>` reads back through
+ * `parseChatRoute` as the chat route it is, so the chat page below resolves the
+ * same session it would at `/chat/agent/<id>/aa/<uuid>`, and every URL it
+ * rewrites for itself is rebased onto `/rider` by `withPresentationSearch` --
+ * the panel's web view is allowed exactly one destination, its own page
+ * (SIDEBAR.md, "Navigation policy"). That rebasing keys on the presentation
+ * flag the companion sends, so a bare `/rider` visit in an ordinary browser
+ * browses the panel but leaves it for `/chat/...` once a chat starts.
+ */
+export default function RiderPanel() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const presentation = usePresentation();
+  const surfaceKey = presentation.surface;
+  const route = parseRiderRoute(location.pathname) ?? PANEL_ROOT;
+  const routeAgentId = route.kind === "root" ? null : route.agentId;
+  const openSessionKey = route.kind === "session" ? route.sessionKey : null;
+
+  // ---------------------------------------------------------------------
+  // Agents, ranked by the site's own recency algorithm
+  // ---------------------------------------------------------------------
+  const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
+  const allAgents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
+  const { agents: projectAgents, ready: projectAgentsReady } = useProjectScopedAgentsState(allAgents);
+  const agents = useMemo(() => filterChatCapableAgents(projectAgents), [projectAgents]);
+  const agentsReady = !agentsLoading && projectAgentsReady;
+  const { usage } = useAgentUsage();
+  const currentAgent = agents.find((agent) => agent.id === routeAgentId);
+
+  // ---------------------------------------------------------------------
+  // The face this panel wears
+  // ---------------------------------------------------------------------
+  const [font, setFont] = useState<RiderFont>(() => readRiderPanelState(surfaceKey).font);
+  const toggleFont = useCallback(() => {
+    setFont((previous) => {
+      const next: RiderFont = previous === "os" ? "inter" : "os";
+      writeRiderPanelState(surfaceKey, { font: next });
+      return next;
+    });
+  }, [surfaceKey]);
+  const fontFamily = riderFontStack(presentation.env?.os, font);
+
+  // ---------------------------------------------------------------------
+  // This agent's chats: the sidebar's own session-index hooks and its pins
+  // ---------------------------------------------------------------------
+  const { lastProjectId, allProjects, ready: projectScopeReady } = useProject();
+  const scopeReady = projectScopeReady && agentsReady && routeAgentId !== null;
+  const {
+    sessions,
+    pinned: serverPinnedSessions,
+    loading,
+    refetch,
+  } = useSidebarSessions(
+    agentsReady ? agents : [],
+    routeAgentId,
+    lastProjectId,
+    allProjects,
+    // No folder organisation in the panel: one agent, Pinned above Recent.
+    false,
+    false,
+    false,
+    scopeReady,
+    0,
+    [],
+    true,
+  );
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
+  const availableSessionsRef = useRef(new Map<string, TaggedSessionRow>());
+  const { effectivePinnedKeys, pinChats, unpinChats } = useChatPinning({
+    serverPinnedSessions,
+    sessions,
+    // The panel has no drag-ordered pins; recency is the order here.
+    pinnedOrder: [],
+    availableSessionsRef,
+    refetch,
+    setBusyKeys,
+  });
+  // Both queries in one list: the dedicated pinned query is not limited to the
+  // recent window, so a long-ago pin still shows. splitRiderChats drops the
+  // rows the two have in common.
+  const rows = useMemo<SidebarSession[]>(
+    () => [...serverPinnedSessions, ...sessions],
+    [serverPinnedSessions, sessions],
+  );
+  const availableSessionsByKey = useMemo(() => {
+    const map = new Map<string, TaggedSessionRow>();
+    for (const row of rows) if (!map.has(row.key)) map.set(row.key, row);
+    return map;
+  }, [rows]);
+  // By ref, as the sidebar does: pinning only reads it inside a click handler.
+  availableSessionsRef.current = availableSessionsByKey;
+  const sections = useMemo(
+    () => splitRiderChats(rows, effectivePinnedKeys),
+    [rows, effectivePinnedKeys],
+  );
+
+  // ---------------------------------------------------------------------
+  // Navigation, all of it inside the panel
+  // ---------------------------------------------------------------------
+  const go = useCallback(
+    (target: string, replace = false) => {
+      navigate(withPresentationSearch(target, location.search), { replace });
+    },
+    [navigate, location.search],
+  );
+
+  // `/rider` opens on what was last open, per surface. Until the agents have
+  // loaded there is nothing to check a remembered id against, so the redirect
+  // waits rather than guessing and bouncing.
+  useEffect(() => {
+    if (route.kind !== "root" || !agentsReady) return;
+    const remembered = readRiderPanelState(surfaceKey);
+    // Nothing remembered (or the agent has gone): the site's own recency
+    // ranking picks, which is the same order the header's chips are in.
+    const agentId = agents.find((agent) => agent.id === remembered.agentId)?.id
+      ?? riderAgentChips(agents, usage, null, 1)[0]?.id;
+    if (!agentId) return;
+    const rememberedChat = remembered.sessionKey?.startsWith(`agent:${agentId}:`)
+      ? riderPathForSessionKey(remembered.sessionKey)
+      : null;
+    go(rememberedChat ?? riderAgentPath(agentId), true);
+  }, [route.kind, agentsReady, agents, usage, surfaceKey, go]);
+
+  // Remember what is open so the next opening lands back on it.
+  useEffect(() => {
+    if (route.kind === "root") return;
+    writeRiderPanelState(surfaceKey, {
+      agentId: routeAgentId,
+      sessionKey: openSessionKey,
+    });
+  }, [route.kind, routeAgentId, openSessionKey, surfaceKey]);
+
+  const openInBrowser = useCallback(() => {
+    window.open(browserUrlForRiderRoute(window.location.origin, route), "_blank");
+  }, [route]);
+
+  const openChat = useCallback(
+    (sessionKey: string) => {
+      const path = riderPathForSessionKey(sessionKey);
+      // A chat the panel cannot address goes to the browser, which is where
+      // every destination but this page goes anyway.
+      if (!path) {
+        window.open(`${window.location.origin}/chat/${sessionKey.replaceAll(":", "/")}`, "_blank");
+        return;
+      }
+      go(path);
+    },
+    [go],
+  );
+
+  const togglePin = useCallback(
+    (sessionKey: string, pinned: boolean) => {
+      void (pinned ? unpinChats([sessionKey]) : pinChats([sessionKey]));
+    },
+    [pinChats, unpinChats],
+  );
+
+  const openRow = openSessionKey ? availableSessionsByKey.get(openSessionKey) : undefined;
+  // `root` shows the list too, empty, for the one render before the redirect.
+  const showChat = route.kind === "session" || route.kind === "newChat";
+  const openTitle = openRow ? displayTitle(sessionTitle(openRow)) : "New chat";
+
+  return (
+    <SidebarCollapseProvider>
+      <div
+        data-presentation="sidebar"
+        className="flex flex-col overflow-hidden border-l border-border bg-background text-foreground"
+        style={{
+          height: "100dvh",
+          fontFamily,
+          ["--mobile-fab-bottom" as string]: "1.5rem",
+        }}
+      >
+        <RiderHeader
+          agents={agents}
+          usage={usage}
+          currentAgentId={routeAgentId}
+          onSelectAgent={(agentId) => go(riderAgentPath(agentId))}
+          onOpenInBrowser={openInBrowser}
+          font={font}
+          onToggleFont={toggleFont}
+        />
+        {!showChat ? <RiderAgentBar agent={currentAgent} /> : (
+          <RiderChatBar
+            title={openTitle}
+            pinned={openSessionKey ? effectivePinnedKeys.has(openSessionKey) : false}
+            pinBusy={!openSessionKey || busyKeys.has(openSessionKey)}
+            onBack={() => go(riderAgentPath(routeAgentId ?? "main"))}
+            onTogglePin={() => {
+              if (openSessionKey) togglePin(openSessionKey, effectivePinnedKeys.has(openSessionKey));
+            }}
+          />
+        )}
+        <main
+          data-sidebar-page-surface
+          data-assist-surface="Chat"
+          className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          {!showChat ? (
+            <RiderChatList
+              pinned={sections.pinned}
+              recent={sections.recent}
+              pinnedKeys={effectivePinnedKeys}
+              busyKeys={busyKeys}
+              activeKey={openSessionKey}
+              loading={loading}
+              onOpen={openChat}
+              onTogglePin={togglePin}
+            />
+          ) : (
+            <Chat />
+          )}
+        </main>
+        {!showChat ? (
+          <RiderFooter onNewChat={() => go(riderNewChatPath(routeAgentId))} />
+        ) : null}
+      </div>
+    </SidebarCollapseProvider>
+  );
+}

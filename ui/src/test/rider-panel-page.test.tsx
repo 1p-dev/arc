@@ -1,0 +1,247 @@
+/** @vitest-environment jsdom */
+
+// The Easy Rider side panel in its agent-selected state: the header bar, the
+// agent sub-bar, that agent's chats with Pinned above Recent, and the footer
+// (planning/easy-rider/SIDEBAR.md, "The page (site lane)").
+//
+// Everything the panel shows comes from the site's own hooks, so the hooks are
+// what this stubs: the agents monitor, the agent usage store, the project
+// scope, and the sidebar's session-index and pinning hooks. What is under test
+// is the panel's composition and its routing, not a second copy of any of them.
+
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { PresentationProvider } from "@/contexts/PresentationContext";
+
+const HOUR = 3_600_000;
+const now = Date.now();
+
+const agents = [
+  { id: "main", name: "Easy", isDefault: true, sessions: { count: 0 } },
+  { id: "mai", name: "Mai", isDefault: false, sessions: { count: 0 }, profile: { strengths: "Main assistant" } },
+  { id: "dina", name: "Dina", isDefault: false, sessions: { count: 0 } },
+  { id: "nora", name: "Nora", isDefault: false, sessions: { count: 0 } },
+];
+
+function row(key: string, label: string, updatedAt: number) {
+  return {
+    key,
+    label,
+    updatedAt,
+    kind: "direct",
+    agentId: "mai",
+    projectId: "p1",
+    isPinned: false,
+    unread: false,
+    unreadAgentCount: 0,
+    pinLabel: null,
+  };
+}
+
+const recentRows = [
+  row("agent:mai:aa:r1", "Promo pages: what stays live", now - 18 * 60_000),
+  row("agent:mai:aa:r2", "SEO pass: sitemap and noindex", now - 3 * HOUR),
+];
+const pinnedRows = [row("agent:mai:aa:p1", "Landing page copy review", now - 2 * 60_000)];
+
+const pinChats = vi.fn(() => Promise.resolve());
+const unpinChats = vi.fn(() => Promise.resolve());
+
+vi.mock("@/pages/Index", () => ({
+  default: () => <div data-testid="compact-chat">the chat</div>,
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentsMonitor: () => ({ data: { agents, defaultId: "main", mainKey: "agent:main:aa:x" }, loading: false }),
+}));
+
+vi.mock("@/hooks/useProjectLinks", () => ({
+  useProjectScopedAgentsState: (all: unknown[]) => ({ agents: all, ready: true }),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    projects: [],
+    allProjects: true,
+    selectedProject: null,
+    scopeProjectId: undefined,
+    lastProjectId: "p1",
+    ready: true,
+    setSelectedProjectId: vi.fn(),
+    setAllProjects: vi.fn(),
+    pinnedProjectIds: new Set<string>(),
+  }),
+}));
+
+vi.mock("@/hooks/useAgentUsage", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAgentUsage")>("@/hooks/useAgentUsage");
+  return {
+    ...actual,
+    useAgentUsage: () => ({
+      usage: {
+        nora: { count: 2, lastUsedAt: now - HOUR },
+        dina: { count: 1, lastUsedAt: now - 10 * HOUR },
+      },
+      ready: true,
+      record: vi.fn(),
+    }),
+  };
+});
+
+vi.mock("@/components/sidebar/recent-chats/useSidebarSessions", () => ({
+  useSidebarSessions: () => ({
+    sessions: recentRows,
+    pinned: pinnedRows,
+    loading: false,
+    loadingMore: false,
+    initialLoading: false,
+    hasMore: false,
+    folderStats: {},
+    prefetchedFolderPages: {},
+    loadMore: vi.fn(),
+    markReadLocal: vi.fn(),
+    patchTitleLocal: vi.fn(),
+    removeLocal: vi.fn(),
+    refetch: vi.fn(),
+  }),
+}));
+
+vi.mock("@/components/sidebar/recent-chats/useChatPinning", () => ({
+  useChatPinning: () => ({
+    pinnedKeys: new Set(["agent:mai:aa:p1"]),
+    effectivePinnedKeys: new Set(["agent:mai:aa:p1"]),
+    pinnedSessions: pinnedRows,
+    pinChats,
+    unpinChats,
+  }),
+}));
+
+const { default: RiderPanel } = await import("@/pages/RiderPanel");
+
+const PANEL_QUERY = "?presentation=sidebar&surface=rider-desktop&os=Windows&osVersion=11";
+
+function Url() {
+  const location = useLocation();
+  return <pre data-testid="url">{`${location.pathname}${location.search}`}</pre>;
+}
+
+function renderPanel(entry: string) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <TooltipProvider>
+        <PresentationProvider>
+          <Url />
+          <Routes>
+            <Route path="/rider/*" element={<RiderPanel />} />
+          </Routes>
+        </PresentationProvider>
+      </TooltipProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  pinChats.mockClear();
+  unpinChats.mockClear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("the side panel, agent selected", () => {
+  it("puts the chosen agent first among the chips and marks it as the current one", () => {
+    const { getByRole } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const chip = getByRole("button", { name: /^Mai$/ });
+    expect(chip.getAttribute("aria-current")).toBe("true");
+    // The other two come from the site's recency ranking, most recent first.
+    expect(getByRole("button", { name: /^Easy$/ })).toBeTruthy();
+    expect(getByRole("button", { name: /^Nora$/ })).toBeTruthy();
+  });
+
+  it("shows the agent sub-bar, then Pinned above Recent with relative times", () => {
+    const { getByText, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(getByText("Main assistant")).toBeTruthy();
+    const list = getByTestId("rider-chat-list");
+    const text = list.textContent ?? "";
+    expect(text.indexOf("Pinned")).toBeLessThan(text.indexOf("Recent"));
+    expect(text.indexOf("Landing page copy review")).toBeLessThan(
+      text.indexOf("Promo pages: what stays live"),
+    );
+    expect(getByText("2m")).toBeTruthy();
+    expect(getByText("18m")).toBeTruthy();
+    expect(getByText("3h")).toBeTruthy();
+  });
+
+  it("has the project selector and New chat in the footer, and no chat open", () => {
+    const { getByRole, queryByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(getByRole("button", { name: "Project: All projects" })).toBeTruthy();
+    expect(getByRole("button", { name: /New chat/ })).toBeTruthy();
+    expect(queryByTestId("compact-chat")).toBeNull();
+  });
+
+  it("opens a chat on the panel's own route, keeping the presentation", () => {
+    const { getByText, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(getByText("Promo pages: what stays live"));
+    expect(getByTestId("url").textContent).toBe(`/rider/mai/r1${PANEL_QUERY}`);
+    // And the chat below the sub-bar is the site's compact chat, not a fork.
+    expect(getByTestId("compact-chat")).toBeTruthy();
+  });
+
+  it("starts a new chat with the selected agent, on the panel", () => {
+    const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: /New chat/ }));
+    expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+  });
+
+  it("switches agent through the chips without leaving the panel", () => {
+    const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: /^Nora$/ }));
+    expect(getByTestId("url").textContent).toBe(`/rider/nora${PANEL_QUERY}`);
+  });
+
+  it("pins and unpins through the site's own pinning", () => {
+    const { getAllByRole } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const unpin = getAllByRole("button", { name: "Unpin this chat" })[0];
+    fireEvent.click(unpin);
+    expect(unpinChats).toHaveBeenCalledWith(["agent:mai:aa:p1"]);
+    fireEvent.click(getAllByRole("button", { name: "Pin this chat" })[0]);
+    expect(pinChats).toHaveBeenCalledWith(["agent:mai:aa:r1"]);
+  });
+
+  it("opens the ordinary URL of the current chat in a new window", () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    const { getByRole } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: "Open in browser" }));
+    // No presentation flag: the companion hands this to the default browser.
+    expect(open).toHaveBeenCalledWith(
+      `${window.location.origin}/chat/agent/mai/aa/r1`,
+      "_blank",
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("remembers the agent and the chat per surface, so reopening lands back on it", () => {
+    const { unmount } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
+    expect(JSON.parse(localStorage.getItem("aa:riderPanel:rider-desktop") ?? "{}")).toMatchObject({
+      agentId: "mai",
+      sessionKey: "agent:mai:aa:r1",
+    });
+    unmount();
+    const { getByTestId } = renderPanel(`/rider${PANEL_QUERY}`);
+    expect(getByTestId("url").textContent).toBe(`/rider/mai/r1${PANEL_QUERY}`);
+  });
+
+  it("wears the host's face by default and goes back to the site's on the toggle", () => {
+    const { getByRole, container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const panel = container.querySelector("[data-presentation='sidebar']") as HTMLElement;
+    expect(panel.style.fontFamily).toContain("Segoe UI");
+    fireEvent.click(getByRole("button", { name: "Use the Easy font" }));
+    expect(panel.style.fontFamily).toContain("Inter");
+    expect(JSON.parse(localStorage.getItem("aa:riderPanel:rider-desktop") ?? "{}").font).toBe("inter");
+  });
+});

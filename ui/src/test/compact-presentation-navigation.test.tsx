@@ -110,6 +110,7 @@ afterEach(() => {
 
 const RIDER_PRESENTATION = {
   compact: true,
+  sidebar: false,
   surface: "rider-desktop",
   env: { os: "Windows", osVersion: "11", device: "host.example.com" },
 };
@@ -193,6 +194,7 @@ describe("a compact window's own URL rewrites", () => {
     const { getByTestId, getByText } = renderWindow("/chat", sessionKey);
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual({
       compact: false,
+      sidebar: false,
       surface: null,
       env: null,
     });
@@ -228,7 +230,9 @@ describe("Index.tsx's own chat-route rewrites", () => {
     // The canonicalising move, in either spelling.
     expect(source).not.toMatch(/navigate\(\s*["'`]\/chat["'`]\s*,/);
     // The canonicalising move, the invalid-agent fallback, the first message's
-    // move to the session path, the flow-edit key and the agent deep link.
-    expect(source.match(/withPresentationSearch\(/g) ?? []).toHaveLength(5);
+    // move to the session path, the flow-edit key, the agent deep link, and the
+    // reset to a blank chat -- which the side panel rebases onto its own route
+    // rather than letting it navigate the web view off the panel.
+    expect(source.match(/withPresentationSearch\(/g) ?? []).toHaveLength(6);
   });
 });

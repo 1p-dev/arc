@@ -1,0 +1,222 @@
+/**
+ * The pure parts of the Easy Rider side panel (planning/easy-rider/SIDEBAR.md):
+ * what it remembers between openings, which face it sets, which agents get a
+ * chip, and how one agent's chats are split and dated.
+ *
+ * Nothing here touches React or the gateway. The page next door owns the
+ * fetching and does it through the site's own hooks -- the session index for
+ * the lists and the pins, the agent usage store for the chips, the project
+ * context for the scope -- so the panel adds no gateway calls of its own.
+ */
+import { rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
+
+// ---------------------------------------------------------------------------
+// What the panel remembers
+// ---------------------------------------------------------------------------
+
+/**
+ * Per SURFACE, not per browser profile: one person can have the desktop panel
+ * and the extension's open at once, and each should reopen on what it had.
+ * The web view is the companion's own, so localStorage here is the panel's.
+ */
+const RIDER_PANEL_STATE_KEY = "aa:riderPanel";
+
+/** The face the panel sets: the host operating system's, or the site's Inter. */
+export type RiderFont = "os" | "inter";
+
+export type RiderPanelState = {
+  /** The agent the panel was last on, so reopening shows it again. */
+  agentId: string | null;
+  /** The chat it was last on, or null when it was showing the chat list. */
+  sessionKey: string | null;
+  font: RiderFont;
+};
+
+export const DEFAULT_RIDER_PANEL_STATE: RiderPanelState = {
+  agentId: null,
+  sessionKey: null,
+  font: "os",
+};
+
+/** A missing `surface` still gets a slot of its own rather than sharing one
+ *  with a named surface, so a panel opened without identifiers cannot
+ *  overwrite the companion's remembered chat. */
+export function riderStorageKey(surface: string | null | undefined): string {
+  return `${RIDER_PANEL_STATE_KEY}:${surface ?? "unknown"}`;
+}
+
+function coerceState(raw: unknown): RiderPanelState {
+  if (!raw || typeof raw !== "object") return DEFAULT_RIDER_PANEL_STATE;
+  const value = raw as Record<string, unknown>;
+  return {
+    agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
+    sessionKey: typeof value.sessionKey === "string" && value.sessionKey ? value.sessionKey : null,
+    font: value.font === "inter" ? "inter" : "os",
+  };
+}
+
+export function readRiderPanelState(surface: string | null | undefined): RiderPanelState {
+  try {
+    return coerceState(JSON.parse(localStorage.getItem(riderStorageKey(surface)) ?? "null"));
+  } catch {
+    // Storage can be unavailable in private or restricted browser contexts.
+    return DEFAULT_RIDER_PANEL_STATE;
+  }
+}
+
+export function writeRiderPanelState(
+  surface: string | null | undefined,
+  patch: Partial<RiderPanelState>,
+): RiderPanelState {
+  const next = { ...readRiderPanelState(surface), ...patch };
+  try {
+    localStorage.setItem(riderStorageKey(surface), JSON.stringify(next));
+  } catch {
+    // As above: remembering is a convenience, never a precondition.
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// The face
+// ---------------------------------------------------------------------------
+
+/**
+ * The site's own stack, as tailwind.config.ts declares it. Repeated here as a
+ * string because the panel sets `font-family` inline on its root rather than
+ * through a class: the choice is per web view and changes without a rebuild.
+ */
+export const RIDER_SITE_FONT_STACK =
+  'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+const MAC_FONT_STACK =
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif';
+
+const WINDOWS_FONT_STACK =
+  '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
+
+/**
+ * The operating system's own face by default, read from `os` in the URL --
+ * San Francisco on the Mac, Segoe UI on Windows (SIDEBAR.md, "Fonts follow the
+ * operating system by default"). Nothing native is involved: the companion
+ * reports which machine it is on and the page picks the stack.
+ *
+ * An operating system we do not recognise, or no `os` at all, falls back to the
+ * site's own face rather than guessing.
+ */
+export function riderFontStack(os: string | null | undefined, font: RiderFont): string {
+  if (font === "inter") return RIDER_SITE_FONT_STACK;
+  const value = (os ?? "").toLowerCase();
+  if (/mac|darwin|os\s*x|ios/.test(value)) return MAC_FONT_STACK;
+  if (/win/.test(value)) return WINDOWS_FONT_STACK;
+  return RIDER_SITE_FONT_STACK;
+}
+
+// ---------------------------------------------------------------------------
+// The header's agent chips
+// ---------------------------------------------------------------------------
+
+export const RIDER_AGENT_CHIP_COUNT = 3;
+
+/**
+ * The three chips in the header: the site's own recency ranking
+ * (`rankAgentsByUsage`, most recent first), with the agent currently open
+ * pulled to the front.
+ *
+ * Pulling it forward is what makes "picking an agent from the search puts it
+ * first among the chips" true immediately, before the usage store has recorded
+ * anything -- usage is recorded when a chat actually STARTS, so a freshly
+ * chosen agent has no score yet and would otherwise drop straight back out of
+ * the row the moment it was chosen.
+ */
+export function riderAgentChips<T extends { id: string; name?: string; isDefault?: boolean }>(
+  agents: T[],
+  usage: AgentUsageMap,
+  currentAgentId: string | null | undefined,
+  limit: number = RIDER_AGENT_CHIP_COUNT,
+): T[] {
+  const ranked = rankAgentsByUsage(agents, usage);
+  const current = currentAgentId ? ranked.find((agent) => agent.id === currentAgentId) : undefined;
+  if (!current) return ranked.slice(0, limit);
+  return [current, ...ranked.filter((agent) => agent.id !== current.id)].slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// The chat list
+// ---------------------------------------------------------------------------
+
+export type RiderChatRow = { key: string; updatedAt?: number | null };
+
+export type RiderChatSections<Row extends RiderChatRow> = {
+  pinned: Row[];
+  recent: Row[];
+};
+
+/**
+ * "Pinned" above "Recent", each most recently changed first (SIDEBAR.md,
+ * "Agent selected, no chat open"). Pins are the site's pins -- the same rows
+ * the sidebar's chat list shows -- so a chat pinned here is pinned there.
+ *
+ * Rows arrive from two queries (the recent window and the dedicated pinned
+ * query) and can overlap, so the first row for a key wins and the duplicate is
+ * dropped. A row with no timestamp sorts last rather than to the top, which is
+ * what `undefined` would do through a plain subtraction.
+ */
+export function splitRiderChats<Row extends RiderChatRow>(
+  rows: readonly Row[],
+  pinnedKeys: ReadonlySet<string>,
+): RiderChatSections<Row> {
+  const seen = new Set<string>();
+  const pinned: Row[] = [];
+  const recent: Row[] = [];
+  for (const row of rows) {
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
+    (pinnedKeys.has(row.key) ? pinned : recent).push(row);
+  }
+  const byRecency = (a: Row, b: Row) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+  return { pinned: pinned.sort(byRecency), recent: recent.sort(byRecency) };
+}
+
+const DAY_MS = 86_400_000;
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+function startOfDay(ms: number): number {
+  const date = new Date(ms);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/**
+ * The relative time at the right of a chat row: "2m", "1h", "Yesterday",
+ * "Mon", "3 Sep" (SIDEBAR.md). Minutes and hours while the chat is still
+ * today, then the day it was, then the date.
+ *
+ * Day boundaries are calendar days, not multiples of 24 hours: a chat from
+ * 11pm last night reads "Yesterday" at 1am, which is what the operator means
+ * by it.
+ *
+ * The day and month names are a fixed table rather than `toLocaleDateString`,
+ * because the column is 62 px wide and the exact words were designed into it:
+ * `en-GB` abbreviates September to "Sept", and another web view's locale would
+ * put the month before the day or spell it in its own language.
+ */
+export function riderRelativeTime(updatedAt: number | null | undefined, now = Date.now()): string {
+  if (!updatedAt) return "";
+  const diff = now - updatedAt;
+  if (diff < 60_000) return "now";
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const days = Math.round((startOfDay(now) - startOfDay(updatedAt)) / DAY_MS);
+  if (days <= 0) return `${Math.floor(minutes / 60)}h`;
+  if (days === 1) return "Yesterday";
+  const date = new Date(updatedAt);
+  if (days < 7) return WEEKDAYS[date.getDay()];
+  const year = date.getFullYear();
+  const stamp = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return year === new Date(now).getFullYear() ? stamp : `${stamp} ${year}`;
+}

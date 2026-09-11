@@ -96,6 +96,7 @@ const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"));
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
+const RiderPanel = lazyWithRetry(() => import("./pages/RiderPanel"));
 const queryClient = new QueryClient();
 
 /**
@@ -120,9 +121,10 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
-        {/* Reads ?presentation=compact off the chat routes, so the layout can
-            drop the app shell for a native Easy Rider window or the extension
-            side panel, and the chat can report which surface it is. */}
+        {/* Reads ?presentation off the chat routes and off /rider, so the
+            layout can drop the app shell for a native Easy Rider window or the
+            extension side panel, the desktop panel can wear the host's face,
+            and the chat can report which surface it is. */}
         <PresentationProvider>
         <ProjectProvider>
         <PageSubtitleProvider>
@@ -288,6 +290,11 @@ const App = () => (
                       gate above, so an unauthenticated visit gets the login
                       form at this same URL and the query survives it. */}
                   <Route path="/connect-device" element={<ConnectDevice />} />
+                  {/* Easy Rider's desktop side panel. Outside <Layout> because
+                      it IS its own shell -- header, chat list, pickers and the
+                      ordinary chat inside them -- and reached nowhere else in
+                      the site's navigation (planning/easy-rider/SIDEBAR.md). */}
+                  <Route path="/rider/*" element={<RiderPanel />} />
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>

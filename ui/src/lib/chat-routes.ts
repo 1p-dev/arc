@@ -1,3 +1,5 @@
+import { newChatPathForSelection } from "./sidebar-agent-scope";
+
 export type ChatRoute =
   | { kind: "outside" }
   | { kind: "newChat"; agentId: string | null }
@@ -18,6 +20,21 @@ function decodePathSegment(segment: string): string {
  */
 export function parseChatRoute(pathname: string): ChatRoute {
   if (pathname === "/") return { kind: "newChat", agentId: null };
+
+  // The side panel is a second base for the same chats, so one parser answers
+  // for both and the chat page needs no idea which one it is on.
+  //
+  // Only the panel's CHAT routes are chat routes. `/rider` and
+  // `/rider/<agentId>` are the panel's own chat LIST, with no chat open: the
+  // chat page is not rendered there, and calling them blank-chat routes would
+  // hand them the site's rule that a blank chat drops out of All projects --
+  // which is the panel's default scope.
+  const rider = parseRiderRoute(pathname);
+  if (rider) {
+    if (rider.kind === "session") return { kind: "session", sessionKey: rider.sessionKey };
+    if (rider.kind === "newChat") return { kind: "newChat", agentId: rider.agentId };
+    return { kind: "outside" };
+  }
 
   const [rawSection, ...rawChatSegments] = pathname
     .split("/")
@@ -62,4 +79,121 @@ export function sessionKeyFromChatPath(pathname: string): string | null {
  */
 export function chatPathForSessionKey(sessionKey: string): string {
   return `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
+}
+
+// ---------------------------------------------------------------------------
+// The desktop side panel's own base
+// ---------------------------------------------------------------------------
+
+/**
+ * `/rider` -- the Easy Rider side panel, a page of its own made for the
+ * desktop web view and reached nowhere else in the site's navigation
+ * (planning/easy-rider/SIDEBAR.md, "The page (site lane)").
+ *
+ * It is a second base for the SAME chats: `/rider/<agentId>` is that agent's
+ * chat list, `/rider/<agentId>/<sessionId>` is one conversation, and both read
+ * back through `parseChatRoute` as the chat routes they are, so the chat page
+ * renders them with no fork and no second route parser.
+ */
+export const RIDER_ROUTE = "/rider";
+
+/**
+ * The segment that marks a blank chat on the panel. It needs one because
+ * `/rider/<agentId>` is already taken by the agent's chat LIST. A session id is
+ * a uuid, so a real chat can never collide with it.
+ */
+export const RIDER_NEW_CHAT_SEGMENT = "new";
+
+/** The agent a bare new-chat URL composes for (`/chat` and `/`, as Index reads
+ *  them). Named here so the panel's inverse mapping cannot drift from it. */
+const DEFAULT_CHAT_AGENT_ID = "main";
+
+export type RiderRoute =
+  /** `/rider` -- open on whatever was last open. */
+  | { kind: "root" }
+  /** `/rider/<agentId>` -- that agent's chats, no chat open. */
+  | { kind: "agent"; agentId: string }
+  /** `/rider/<agentId>/new` -- a blank chat with that agent. */
+  | { kind: "newChat"; agentId: string }
+  /** `/rider/<agentId>/<sessionId>` -- one conversation. */
+  | { kind: "session"; agentId: string; sessionKey: string };
+
+function riderSegments(pathname: string): string[] | null {
+  const [rawSection, ...rest] = pathname.split("/").filter(Boolean);
+  if (decodePathSegment(rawSection ?? "").toLowerCase() !== "rider") return null;
+  return rest.map(decodePathSegment);
+}
+
+export function isRiderPath(pathname: string): boolean {
+  return riderSegments(pathname) !== null;
+}
+
+/**
+ * What a `/rider` URL means, or null when the path is not the panel's.
+ *
+ * `<sessionId>` is the uuid half of the ordinary `agent:<id>:aa:<uuid>` key,
+ * because that is the shape of every chat the panel lists and the short URL is
+ * what the operator ruled. A key of any other shape spells its remaining
+ * segments out in full, so the mapping round-trips both ways.
+ */
+export function parseRiderRoute(pathname: string): RiderRoute | null {
+  const segments = riderSegments(pathname);
+  if (!segments) return null;
+  const [agentId, ...rest] = segments;
+  if (!agentId) return { kind: "root" };
+  if (rest.length === 0) return { kind: "agent", agentId };
+  if (rest.length === 1 && rest[0] === RIDER_NEW_CHAT_SEGMENT) return { kind: "newChat", agentId };
+  const tail = rest.length === 1 ? ["aa", rest[0]] : rest;
+  return { kind: "session", agentId, sessionKey: ["agent", agentId, ...tail].join(":") };
+}
+
+export function riderAgentPath(agentId: string): string {
+  return `${RIDER_ROUTE}/${encodeURIComponent(agentId)}`;
+}
+
+export function riderNewChatPath(agentId: string | null): string {
+  return `${riderAgentPath(agentId ?? DEFAULT_CHAT_AGENT_ID)}/${RIDER_NEW_CHAT_SEGMENT}`;
+}
+
+/**
+ * The panel URL for a session key, or null when the key cannot be spelled as
+ * one unambiguously -- a two-part key such as `agent:main:main` would read back
+ * as `agent:main:aa:main`. The panel opens those in the browser instead, which
+ * is where every other destination goes anyway.
+ */
+export function riderPathForSessionKey(sessionKey: string): string | null {
+  const [marker, agentId, ...tail] = sessionKey.split(":");
+  if (marker !== "agent" || !agentId || tail.length < 2) return null;
+  const short = tail.length === 2 && tail[0] === "aa" && tail[1] !== RIDER_NEW_CHAT_SEGMENT;
+  const rest = short ? [tail[1]] : tail;
+  return `${riderAgentPath(agentId)}/${rest.map(encodeURIComponent).join("/")}`;
+}
+
+/**
+ * The same chat, on the panel's base. This is what keeps the panel's web view
+ * on its one allowed destination (SIDEBAR.md, "Navigation policy"): the chat
+ * page rewrites its own URL as you use it, and every one of those rewrites
+ * goes through `withPresentationSearch`, which rebases it here.
+ *
+ * A path already under `/rider` is left exactly as it is -- the agent's list
+ * route would otherwise be rewritten into its new-chat route.
+ */
+export function riderPathForChatPath(pathname: string): string | null {
+  if (isRiderPath(pathname)) return pathname;
+  const route = parseChatRoute(pathname);
+  if (route.kind === "outside") return null;
+  if (route.kind === "session") return riderPathForSessionKey(route.sessionKey);
+  return riderNewChatPath(route.agentId);
+}
+
+/** The ordinary site path for what the panel has open -- no presentation flag,
+ *  which is what "Open in browser" hands the companion. */
+export function chatPathForRiderRoute(route: RiderRoute): string {
+  if (route.kind === "session") return chatPathForSessionKey(route.sessionKey);
+  return newChatPathForSelection(route.kind === "root" ? null : route.agentId);
+}
+
+/** The absolute URL "Open in browser" opens, against this document's origin. */
+export function browserUrlForRiderRoute(origin: string, route: RiderRoute): string {
+  return `${origin.replace(/\/+$/, "")}${chatPathForRiderRoute(route)}`;
 }

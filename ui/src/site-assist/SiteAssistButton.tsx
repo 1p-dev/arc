@@ -11,10 +11,12 @@ import { isAdminPath } from "@/lib/admin-routes";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
- *  (the main chat) and resumed-session routes. Everything else shows it --
- *  a page that wants no assist can opt out via `hidden` on its definition. */
+ *  (the main chat), resumed-session routes, and the Easy Rider side panel,
+ *  which is a chat with its own header and footer in a 460 px web view.
+ *  Everything else shows it -- a page that wants no assist can opt out via
+ *  `hidden` on its definition. */
 export function hasInlineChat(pathname: string): boolean {
-  return pathname === "/" || pathname.startsWith("/chat/");
+  return pathname === "/" || pathname.startsWith("/chat/") || pathname.startsWith("/rider");
 }
 
 export default function SiteAssistButton() {
