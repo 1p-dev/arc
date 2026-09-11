@@ -337,16 +337,21 @@ describe("the default tenant configuration, on the exec routes it actually has",
       expect(approvalCards()).toBe(1);
     });
 
-    it("refuses by name in an unattended run rather than raising a card nobody answers", async () => {
+    it("runs in an unattended run owned by the operator, and raises no card", async () => {
+      // [BEHAVIOUR, operator ruling 2026-09-11] Until 0.3.224 this case was
+      // refused by name ("this run has nobody to ask"): the dashboard owner
+      // resolved at `on`, which a scheduled run cannot use, so naming the
+      // gateway host put the operator's own scheduled command in front of an
+      // empty allowlist with nobody to answer (mai's Good News Briefing). Old
+      // things fail open: the operator's sender-less identity on an unattended
+      // run resolves at `full`, so the command runs, as it always did through
+      // the implicit route, and still no card is raised.
       const outcome = await runCommand(
         toolFor({ elevated: scheduledRunElevation(), attended: false }),
         PLAIN_COMMAND,
         "gateway",
       );
-      expect(outcome.outcome).toBe("refused");
-      expect(outcome.text).toContain("this run has nobody to ask");
-      expect(outcome.text).toContain("allowlist (tools.exec.security=allowlist, tools.exec.ask=on-miss");
-      // The whole point of the refusal: no record is registered for it.
+      expect(outcome.outcome).toBe("ran");
       expect(approvalCards()).toBe(0);
     });
   });
