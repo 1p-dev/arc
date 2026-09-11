@@ -151,13 +151,13 @@ describe("runCronIsolatedAgentTurn elevation", () => {
   });
 
   it("carries the owner's level verbatim -- an inherited level is availability, not a request", async () => {
-    // The collapse of 0.3.206: a scheduled run carries the owner's level as-is,
-    // and what it MEANS is the exec table's business, not this file's. The
-    // 0.3.205 tenant exactly: `allowFrom.webchat: ["*"]`, no `elevatedDefault`,
-    // so the level falls through to `on`. The run carries `on`; the exec table
-    // elevates nothing below `full` that the command did not ask for, so a plain
-    // command runs unelevated and no card is raised. There is no longer a place
-    // that turns an inherited `on` into an approval nobody can answer.
+    // The 0.3.205 tenant exactly: `allowFrom.webchat: ["*"]`, no
+    // `elevatedDefault`, a job made in the dashboard. Until 2026-09-11 the
+    // level fell through to `on`, which a scheduled run cannot use (the exec
+    // table elevates nothing below `full` that the command did not ask for),
+    // so the operator's own scheduled shell commands were gated on their
+    // allowlist with nobody to ask. Operator ruling 2026-09-11: a job with no named owner is the operator's. The operator's sender-less identity on an unattended run
+    // falls through to `full`; a person on a channel keeps their own level.
     await runCronIsolatedAgentTurn(
       makeParams({
         sessionKey: "agent:main:dashboard:07cdf482-1874-414d-b894-9d999809077f",
@@ -165,8 +165,8 @@ describe("runCronIsolatedAgentTurn elevation", () => {
         elevatedDefault: null,
       }),
     );
-    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "on" });
-    expect(lastElevationLog()).toContain("elevation on (owner webchat, dashboard)");
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(lastElevationLog()).toContain("elevation full (owner webchat, dashboard)");
 
     // `ask` is the same instruction in the other spelling, and reads the same.
     nextCase();
@@ -184,20 +184,52 @@ describe("runCronIsolatedAgentTurn elevation", () => {
     expect(lastElevationLog()).toContain("elevation off (owner telegram, sessionKey)");
   });
 
-  it("resolves nothing when the job opts out, and nothing when the owner cannot be read", async () => {
+  it("resolves nothing when the job opts out, and runs a job with no owner as the operator's", async () => {
     // The opt-out. Same config, same owner, one payload field.
     await runCronIsolatedAgentTurn(makeParams({ elevated: "off" }));
     expect(lastBashElevated()).toBeUndefined();
     expect(lastElevationLog()).toContain('elevation unresolved (job elevated="off")');
 
-    // A subagent key names no person and no channel at all, so there is nobody
-    // to ask the allow-list about. This is every scheduled run's behaviour
-    // before the change, and it stays the behaviour whenever the owner is not
-    // identifiable.
+    // A subagent key names no person and no channel, and the job carries no
+    // createdBy: every job created before 0.3.205 looks like this. Until
+    // 2026-09-11 it resolved nothing, and since 0.3.205 that meant every
+    // allowlist miss was refused with "nobody to ask" (an older job). Operator ruling: a job with no named owner is the operator's. The
+    // operator is assumed, the job is stamped so the next run reads the owner
+    // instead of assuming it, and on this instance -- no allowFrom.webchat
+    // written at all -- the operator falls open at `full`.
     nextCase();
-    await runCronIsolatedAgentTurn(makeParams({ sessionKey: "agent:main:subagent:worker-1" }));
+    const legacy = makeParams({ sessionKey: "agent:main:subagent:worker-1" });
+    expect((legacy.job as { createdBy?: unknown }).createdBy).toBeUndefined();
+    await runCronIsolatedAgentTurn(legacy);
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(lastElevationLog()).toContain(
+      "elevation full (owner webchat, operator; no allowFrom.webchat written, operator assumed)",
+    );
+    expect(lastElevationLog()).toContain("[job named no owner: operator assumed, stamped]");
+    expect((legacy.job as { createdBy?: unknown }).createdBy).toEqual({ provider: "webchat", senderId: "operator" });
+
+    // The stamped job on its next run: the owner is read, not assumed.
+    nextCase();
+    await runCronIsolatedAgentTurn(
+      makeParams({
+        sessionKey: "agent:main:subagent:worker-1",
+        createdBy: { provider: "webchat", senderId: "operator" },
+      }),
+    );
+    expect(lastBashElevated()).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(lastElevationLog()).toContain(
+      "elevation full (owner webchat, operator; no allowFrom.webchat written, operator assumed)",
+    );
+    expect(lastElevationLog()).not.toContain("job named no owner");
+
+    // A hardened instance that named its dashboard client is not opened: the
+    // assumed operator is sender-less and the written list has no wildcard.
+    nextCase();
+    await runCronIsolatedAgentTurn(
+      makeParams({ sessionKey: "agent:main:subagent:worker-1", allowFrom: { webchat: ["client:abc"] } }),
+    );
     expect(lastBashElevated()).toBeUndefined();
-    expect(lastElevationLog()).toContain("elevation unresolved (no owner identity on the job)");
+    expect(lastElevationLog()).toContain("elevation unresolved (dashboard job: no sender and no webchat wildcard)");
 
     // A dashboard job names the webchat channel but no sender. Without a
     // wildcard the allow-list has nobody to match, so it stays unresolved

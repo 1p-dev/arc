@@ -98,9 +98,11 @@ describe("resolveExecElevation -- the flip", () => {
     expect(refusal).not.toContain("does not resolve elevation -- a scheduled run");
     expect(refusal).toContain("A scheduled run and a spawned subagent do resolve elevation");
     expect(refusal).toContain('elevated: "off"');
-    expect(refusal).toContain("the job names no owner");
+    // Since the 2026-09-11 ruling a job that names no owner runs as the
+    // operator's, so "no owner" is no longer a cause; the text says so.
+    expect(refusal).toContain("a job that names no owner runs as the operator's");
     // The tenant's actual shape: a dashboard-created task with no wildcard.
-    expect(refusal).toContain("tools.elevated.allowFrom.webchat carries no wildcard");
+    expect(refusal).toContain("tools.elevated.allowFrom.webchat is written without a wildcard");
     expect(refusal).toContain("the parent run carried none");
     // NOT a cause any more, and listing it would send an operator looking for
     // an owner who resolved fine: since the table decides what a level means,

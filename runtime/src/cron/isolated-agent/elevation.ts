@@ -32,6 +32,8 @@ import type { ExecElevatedDefaults } from "../../agents/bash-tools.exec-types.js
  */
 import {
   isSenderlessDashboardOwner,
+  operatorCreatedBy,
+  operatorOwner,
   resolveOwnerExecElevation,
   resolveSessionOwnerIdentity,
 } from "../../agents/exec-elevation-owner.js";
@@ -45,6 +47,12 @@ export type CronRunElevation = {
   defaults?: ExecElevatedDefaults;
   /** One phrase for the run's start log line. */
   decision: string;
+  /**
+   * Set when the job named no owner and the operator was assumed for this
+   * run: the stamp the runner writes onto the job so every later run reads
+   * the same owner instead of assuming it again (operator ruling 2026-09-11).
+   */
+  ownerAssumed?: { provider: string; senderId: string };
 };
 
 export function resolveCronRunElevation(params: {
@@ -60,19 +68,28 @@ export function resolveCronRunElevation(params: {
   if (jobMode === "off") {
     return { decision: 'unresolved (job elevated="off")' };
   }
-  const owner = resolveSessionOwnerIdentity({ sessionKey: params.job.sessionKey, createdBy: params.job.createdBy });
-  if (!owner) {
-    return { decision: "unresolved (no owner identity on the job)" };
-  }
+  const readOwner = resolveSessionOwnerIdentity({ sessionKey: params.job.sessionKey, createdBy: params.job.createdBy });
+  // A job that names no owner (a subagent or room key, no createdBy: every job
+  // created before 0.3.205, and any created through a route that stamps none)
+  // is the operator's. It used to resolve nothing, which since 0.3.205 meant
+  // every allowlist miss was refused with "nobody to ask" (mai, 2026-09-11).
+  const owner = readOwner ?? operatorOwner();
+  const ownerAssumed = readOwner ? undefined : operatorCreatedBy();
   const resolved = resolveOwnerExecElevation({
     cfg: params.cfg,
     agentId: params.agentId,
     owner,
     sessionElevatedLevel: params.sessionElevatedLevel,
     agentElevatedDefault: params.agentElevatedDefault,
+    // A scheduled run is unattended: "on" would ask an approval nobody can
+    // answer, so the operator's own sender-less identity runs at "full" when
+    // nothing named a level (a person on a channel keeps their own level).
+    fallbackLevel: isSenderlessDashboardOwner(owner) ? "full" : undefined,
   });
   if (resolved.defaults?.allowed) {
-    return resolved;
+    return ownerAssumed
+      ? { ...resolved, ownerAssumed, decision: `${resolved.decision} [job named no owner: operator assumed, stamped]` }
+      : resolved;
   }
   // A dashboard identity has no sender, so a refusal here is not a refusal of
   // anybody: there was no person to put in front of the allow-list. Report it as

@@ -66,6 +66,20 @@ describe("resolveSessionOwnerIdentity -- the owner is read from the session", ()
     expect(resolveSessionOwnerIdentity({ sessionKey: "" })).toBeUndefined();
     expect(resolveSessionOwnerIdentity({})).toBeUndefined();
   });
+
+  it("reads a stamped operator owner, and a flow run's session, as the operator", () => {
+    // [BEHAVIOUR, operator ruling 2026-09-11] The stamp a job carries once the
+    // operator was assumed for it, and the sessions a flow run works in: the
+    // operator's automation, sender-less like a dashboard chat.
+    expect(resolveSessionOwnerIdentity({ createdBy: { provider: "webchat", senderId: "operator" } })).toEqual({
+      provider: "webchat",
+      ctx: {},
+      source: "operator",
+    });
+    for (const sessionKey of ["flow-run:8f3c", "flow-healing:8f3c", "flow-build:attempt-1"]) {
+      expect(resolveSessionOwnerIdentity({ sessionKey })).toMatchObject({ provider: "webchat", source: "operator" });
+    }
+  });
 });
 
 describe("resolveOwnerExecElevation -- one pure function of config, agent and owner", () => {
@@ -162,5 +176,57 @@ describe("resolveAgentElevatedDefault", () => {
 
     const none = { agents: { list: [{ id: "main", default: true }] } } as unknown as EasyConfig;
     expect(resolveAgentElevatedDefault(none, "main")).toBeUndefined();
+  });
+});
+
+describe("resolveOwnerExecElevation -- the operator falls open where nobody was ever named", () => {
+  // [BEHAVIOUR, operator ruling 2026-09-11] mai's shape: `tools.elevated` never
+  // written, so no allow-list for any channel. A job the platform runs on the
+  // operator's behalf resolved nothing there, and since 0.3.205 every
+  // allowlist miss was refused with "nobody to ask".
+  const UNWRITTEN_CONFIG = {
+    agents: { list: [{ id: "main", default: true }] },
+  } as unknown as EasyConfig;
+  const NAMED_CLIENT_CONFIG = {
+    agents: { list: [{ id: "main", default: true }] },
+    tools: { elevated: { enabled: true, allowFrom: { webchat: ["client:abc"] } } },
+  } as unknown as EasyConfig;
+  const operator = resolveSessionOwnerIdentity({ createdBy: { provider: "webchat", senderId: "operator" } });
+  const dashboard = resolveSessionOwnerIdentity({ sessionKey: "agent:main:dashboard:abc" });
+
+  it("admits the assumed operator at full, and a dashboard chat at on, saying why", () => {
+    const assumed = resolveOwnerExecElevation({ cfg: UNWRITTEN_CONFIG, agentId: "main", owner: operator });
+    expect(assumed.defaults).toEqual({ enabled: true, allowed: true, defaultLevel: "full" });
+    expect(assumed.decision).toBe("full (owner webchat, operator; no allowFrom.webchat written, operator assumed)");
+
+    // An attended dashboard chat keeps asking: availability, not a request.
+    const chat = resolveOwnerExecElevation({ cfg: UNWRITTEN_CONFIG, agentId: "main", owner: dashboard });
+    expect(chat.defaults).toEqual({ enabled: true, allowed: true, defaultLevel: "on" });
+    expect(chat.decision).toBe("on (owner webchat, dashboard; no allowFrom.webchat written, operator assumed)");
+  });
+
+  it("still refuses where an allow-list is written without a wildcard, and never opens a person", () => {
+    const hardened = resolveOwnerExecElevation({ cfg: NAMED_CLIENT_CONFIG, agentId: "main", owner: operator });
+    expect(hardened.defaults).toEqual({ enabled: true, allowed: false, defaultLevel: "off" });
+    expect(hardened.decision).toContain("off (owner webchat refused: allowFrom)");
+
+    // A person on a channel with no list written for that channel is refused
+    // as before: the fail-open is for the operator's own identity only.
+    const person = resolveOwnerExecElevation({
+      cfg: UNWRITTEN_CONFIG,
+      agentId: "main",
+      owner: resolveSessionOwnerIdentity({ sessionKey: "agent:main:telegram:direct:12345" }),
+    });
+    expect(person.defaults).toEqual({ enabled: true, allowed: false, defaultLevel: "off" });
+  });
+
+  it("does not open past a switched-off gate", () => {
+    const off = resolveOwnerExecElevation({
+      cfg: { ...UNWRITTEN_CONFIG, tools: { elevated: { enabled: false } } } as unknown as EasyConfig,
+      agentId: "main",
+      owner: operator,
+    });
+    expect(off.defaults?.allowed).toBe(false);
+    expect(off.decision).toContain("refused: enabled");
   });
 });

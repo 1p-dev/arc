@@ -413,6 +413,16 @@ export async function runCronIsolatedAgentTurn(params: {
     agentElevatedDefault: agentCfg?.elevatedDefault,
   });
   logInfo(`[cron:${params.job.id}] elevation ${cronElevation.decision}`);
+  if (cronElevation.ownerAssumed && !params.job.createdBy) {
+    // The job carried no owner: the operator was assumed for this run, and the
+    // job now says so, so every later run reads the same owner instead of
+    // assuming it again. The job is the service's own object; the timer
+    // persists it after the run.
+    params.job.createdBy = cronElevation.ownerAssumed;
+    logInfo(
+      `[cron:${params.job.id}] owner stamped: createdBy=${cronElevation.ownerAssumed.provider}/${cronElevation.ownerAssumed.senderId}`,
+    );
+  }
 
   const { formattedTime, timeLine } = resolveCronStyleNow(params.cfg, now);
   const base =

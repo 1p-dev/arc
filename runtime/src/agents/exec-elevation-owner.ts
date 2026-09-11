@@ -42,10 +42,11 @@ import { normalizeElevatedLevel, type ElevatedLevel } from "../auto-reply/thinki
 import type { EasyConfig } from "../config/config.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import { resolveAgentConfig } from "./agent-scope.js";
 import type { ExecElevatedDefaults } from "./bash-tools.exec-types.js";
 
 /** How an owner was read, for the run's start log line. */
-export type ExecElevationOwnerSource = "createdBy" | "sessionKey" | "dashboard" | "sender";
+export type ExecElevationOwnerSource = "createdBy" | "sessionKey" | "dashboard" | "sender" | "operator";
 
 /**
  * The session's owner, in the terms the elevated allow-list matcher reads: a
@@ -85,6 +86,53 @@ const DIRECT_PEER_MARKERS = new Set(["direct", "dm"]);
  * a webchat identity with no sender.
  */
 const SENDERLESS_WEBCHAT_SESSION_HEADS = new Set(["main", "dashboard"]);
+
+/**
+ * The operator, assumed.
+ *
+ * Work the platform starts on the operator's behalf has nobody else it could
+ * belong to: a scheduled job that carries no owner identity (created before
+ * 0.3.205 stamped one, or through a route that stamped none) and a flow run
+ * (the operator wrote the schedule or accepted the flow). Before this, such
+ * work resolved nothing, and since 0.3.205 every command of it that missed the
+ * allowlist was refused with "nobody to ask" (seen 2026-09-11). Operator ruling the same day: the operator is the owner of older jobs, and the job records it from then on.
+ *
+ * The identity is sender-less like a dashboard chat, so a written
+ * `tools.elevated.allowFrom.webchat` list still governs it (a wildcard admits
+ * it, a named-client list refuses it). Only an instance that never wrote one
+ * falls open: see `elevationAllowFromWritten`.
+ */
+export const OPERATOR_SENDER_ID = "operator";
+const FLOW_SESSION_PREFIXES = ["flow-run:", "flow-healing:", "flow-build:"] as const;
+
+export function operatorOwner(): ExecElevationOwner {
+  return { provider: INTERNAL_MESSAGE_CHANNEL, ctx: {}, source: "operator" };
+}
+
+/** The stamp a job carries once the operator has been assumed for it. */
+export function operatorCreatedBy(): { provider: string; senderId: string } {
+  return { provider: INTERNAL_MESSAGE_CHANNEL, senderId: OPERATOR_SENDER_ID };
+}
+
+/** A flow run's session (`flow-run:`, `flow-healing:`, `flow-build:`): the operator's automation. */
+export function isFlowOwnedSessionKey(sessionKey: string | undefined | null): boolean {
+  const raw = (sessionKey ?? "").trim().toLowerCase();
+  return FLOW_SESSION_PREFIXES.some((prefix) => raw.startsWith(prefix));
+}
+
+/**
+ * Whether anyone ever wrote an elevation allow-list for this provider, globally
+ * or on the agent. An instance with none has never been asked the question,
+ * which is not the same as having answered "nobody".
+ */
+export function elevationAllowFromWritten(cfg: EasyConfig, agentId: string, provider: string): boolean {
+  const key = provider.trim().toLowerCase();
+  const globalList = (cfg.tools?.elevated?.allowFrom as Record<string, unknown> | undefined)?.[key];
+  const agentList = (
+    resolveAgentConfig(cfg, agentId)?.tools?.elevated?.allowFrom as Record<string, unknown> | undefined
+  )?.[key];
+  return Array.isArray(globalList) || Array.isArray(agentList);
+}
 
 /** Threaded sessions append `:thread:<id>`; the owner is the parent peer. */
 function stripThreadSuffix(sessionKey: string): string {
@@ -179,20 +227,24 @@ export function resolveSessionOwnerIdentity(params: {
 }): ExecElevationOwner | undefined {
   const provider = params.createdBy?.provider?.trim().toLowerCase();
   const senderId = params.createdBy?.senderId?.trim();
+  if (provider === INTERNAL_MESSAGE_CHANNEL && senderId === OPERATOR_SENDER_ID) {
+    return operatorOwner();
+  }
   if (provider && senderId) {
     const accountId = params.createdBy?.accountId?.trim();
     return { provider, ctx: ownerMsgContext({ senderId, accountId }), source: "createdBy" };
   }
   const parts = resolveOwnerPartsFromSessionKey(params.sessionKey);
   if (!parts) {
-    return undefined;
+    return isFlowOwnedSessionKey(params.sessionKey) ? operatorOwner() : undefined;
   }
   return { provider: parts.provider, ctx: ownerMsgContext(parts), source: parts.source };
 }
 
 /** True when this owner is a webchat identity with no sender (a dashboard). */
+/** A dashboard chat's owner or the assumed operator: webchat with no sender behind it. */
 export function isSenderlessDashboardOwner(owner: ExecElevationOwner): boolean {
-  return owner.source === "dashboard";
+  return owner.source === "dashboard" || owner.source === "operator";
 }
 
 /**
@@ -235,6 +287,13 @@ export function resolveOwnerExecElevation(params: {
   agentElevatedDefault?: ElevatedLevel;
   /** A level the caller already resolved (the auto-reply directive ladder). */
   directiveLevel?: ElevatedLevel;
+  /**
+   * The level at the bottom of the ladder when nothing named one. "on" for a
+   * person (availability that still asks); "full" for the assumed operator,
+   * whose work is unattended and only runs at all when nothing asks. An
+   * unattended caller with a dashboard owner (cron) passes "full" too.
+   */
+  fallbackLevel?: ElevatedLevel;
 }): OwnerExecElevation {
   const { owner } = params;
   if (!owner) {
@@ -246,19 +305,30 @@ export function resolveOwnerExecElevation(params: {
     ctx: owner.ctx,
     provider: owner.provider,
   });
-  const level: ElevatedLevel = resolved.allowed
+  // Fail open for the operator's own sender-less identity on an instance that
+  // never wrote an allow-list for the channel: the gates are on, nobody was
+  // ever named, and the operator is the one person the instance has.
+  const assumedOpen =
+    !resolved.allowed &&
+    resolved.enabled &&
+    isSenderlessDashboardOwner(owner) &&
+    !elevationAllowFromWritten(params.cfg, params.agentId, owner.provider);
+  const allowed = resolved.allowed || assumedOpen;
+  const fallbackLevel: ElevatedLevel = params.fallbackLevel ?? (owner.source === "operator" ? "full" : "on");
+  const level: ElevatedLevel = allowed
     ? (params.directiveLevel ??
       normalizeElevatedLevel(params.sessionElevatedLevel) ??
       params.agentElevatedDefault ??
-      "on")
+      fallbackLevel)
     : "off";
   const defaults: ExecElevatedDefaults = {
     enabled: resolved.enabled,
-    allowed: resolved.allowed,
+    allowed,
     defaultLevel: level,
   };
-  if (resolved.allowed) {
-    return { defaults, decision: `${level} (owner ${owner.provider}, ${owner.source})` };
+  if (allowed) {
+    const note = assumedOpen ? `; no allowFrom.${owner.provider} written, operator assumed` : "";
+    return { defaults, decision: `${level} (owner ${owner.provider}, ${owner.source}${note})` };
   }
   const gates = resolved.failures.map((failure) => failure.gate).join(", ") || "allowFrom";
   return { defaults, decision: `off (owner ${owner.provider} refused: ${gates})` };
