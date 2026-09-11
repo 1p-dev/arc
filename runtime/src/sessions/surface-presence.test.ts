@@ -536,3 +536,93 @@ describe("the environment line", () => {
     );
   });
 });
+
+describe("the machine line in the attach entry", () => {
+  // The durable half of the operator ruling of 2026-09-11. What is attached
+  // RIGHT NOW is per-turn context on the model-bound tail, rebuilt every turn
+  // and gone when the window goes. WHICH machine arrived is a fact of the
+  // conversation, so the attach entry states it once and the transcript keeps
+  // it -- at the cost of one entry rather than a cache miss per transition.
+  const ENV_LINE =
+    "[Easy Rider desktop 0.2.0-alpha.12 on Windows 10.0.22621, " +
+    "host.example.com (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)]";
+
+  it("carries the window's environment line, after the surface fragment", () => {
+    const k = key();
+    attachSurface(k, {
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      meta: "host.example.com",
+      extraLines: [ENV_LINE],
+    });
+    expect(appendSystemEntry.mock.calls[0][0].text).toBe(
+      `Surface attached: rider-desktop (native chat window on host.example.com) ${ENV_LINE}.`,
+    );
+  });
+
+  it("writes the entry exactly as before when the window reported no environment", () => {
+    // The control for the case above: the suffix is the only difference.
+    const k = key();
+    attachSurface(k, { surface: "rider-desktop", instanceId: "win-1", meta: "host.example.com" });
+    expect(appendSystemEntry.mock.calls[0][0].text).toBe(
+      "Surface attached: rider-desktop (native chat window on host.example.com).",
+    );
+  });
+
+  it("keeps the skill instruction intact, after the machine line", () => {
+    recordSurfaceChange({
+      sessionKey: "agent:main:aa:1",
+      surface: "rider-browser",
+      event: "attached",
+      instanceId: "ext-1",
+      skill: "channel-rider-browser",
+      envLine: "[Easy Rider extension 0.4 in Chrome 140 on Windows 11]",
+    });
+    expect(appendSystemEntry.mock.calls[0][0].text).toBe(
+      "Surface attached: rider-browser (Easy Rider extension, operator's live browser session) " +
+        "[Easy Rider extension 0.4 in Chrome 140 on Windows 11]." +
+        ' [e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "channel-rider-browser") before your next reply,' +
+        " then follow its rules while this surface is attached. [/e:INSTRUCTIONS]",
+    );
+  });
+
+  it("says it once: a window that re-reports itself writes nothing", () => {
+    // The idempotent upsert still governs, so a 60-second heartbeat or a
+    // reconnect cannot repeat the machine line into the transcript.
+    const k = key();
+    const window = { surface: "rider-desktop", instanceId: "win-1", meta: "host.example.com", extraLines: [ENV_LINE] };
+    attachSurface(k, window);
+    attachSurface(k, window);
+    expect(appendSystemEntry).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntry.mock.calls[0][0].idempotencyKey).toBe("surface-attached:rider-desktop:win-1");
+    expect(appendSystemEntry.mock.calls[0][0].rollupKey).toBe("surface:rider-desktop");
+  });
+
+  it("writes nothing for a registry-only surface that reported an environment", () => {
+    // site-assist and forge stay out of the transcript whatever they report:
+    // an entry per remount is what flooded a real session with 200+ hidden
+    // messages, and an environment line is no reason to revisit that.
+    const k = key();
+    attachSurface(k, {
+      surface: "site-assist",
+      instanceId: "panel-1",
+      extraLines: ["[Chrome 140 on Windows 11]"],
+    });
+    expect(appendSystemEntry).not.toHaveBeenCalled();
+  });
+
+  it("leaves the detach entry as it was", () => {
+    const k = key();
+    attachSurface(k, {
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      meta: "host.example.com",
+      extraLines: [ENV_LINE],
+    });
+    appendSystemEntry.mockClear();
+    detachSurface(k, "rider-desktop", "win-1");
+    expect(appendSystemEntry.mock.calls[0][0].text).toBe(
+      "Surface detached: rider-desktop (native chat window on host.example.com). Its formatting rules no longer apply.",
+    );
+  });
+});

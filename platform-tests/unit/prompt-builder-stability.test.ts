@@ -823,12 +823,15 @@ describe("job context stays out of the cached system prompt", () => {
     expect(after.appendFinalSystemContext).toEqual(before.appendFinalSystemContext);
   });
 
-  it("adds nothing for an agent with no job", async () => {
+  it("adds no job counters for an agent with no job", async () => {
     const result: any = await installPromptHandler()(
       { messages: [{ role: "user", content: "hello" }] },
       { agentId: "general", sessionKey: "agent:general:main", workspaceDir: "/workspaces/general" },
     );
 
-    expect(result.appendTrailingModelContext).toBeUndefined();
+    expect(result.appendTrailingModelContext ?? "").not.toContain("[Job ");
+    // The tail is not empty, though: the surface block shares it since the
+    // ruling of 2026-09-11.
+    expect(result.appendTrailingModelContext).toBe("[Active surfaces: webchat]");
   });
 });

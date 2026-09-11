@@ -173,23 +173,25 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // Channel-specific guidance is auto-force-loaded as a `channel-<name>`
     // skill inside the skillPreload block below (see SKILL.md files at
     // runtime/assets/skills/channel-{webchat,voice,telegram,...}). The standing
-    // `[Active surfaces: ...]` line keeps the model aware of every surface
+    // `[Active surfaces: ...]` block keeps the model aware of every surface
     // attached to this session -- birth channel plus dynamic viewers (voice
-    // call, web UI viewer, site-assist panel). It changes only on
-    // attach/detach transitions, so the prompt prefix stays stable between
-    // them. See planning/chat-surface/surface-presence.md.
+    // call, web UI viewer, site-assist panel, Easy Rider window) and the
+    // machine line each attached window reports. It rides the model-bound tail,
+    // not the system prompt: see volatileModelContext below, and
+    // planning/chat-surface/surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
+
+    // Speak-back on or off for this chat, and live voice taking precedence over
+    // it. Session state the operator flips mid-conversation, so it travels with
+    // the surfaces rather than in the cached prefix.
     const conversationModeContext = buildConversationModeContext(agentId, sessionKey);
 
     // One standing line per reachable Easy Rider computer, so the model knows
     // which machines it may act on and in what mode before it plans, rather
-    // than learning it from a refusal. Registry facts only, static between
-    // attach/detach/mode transitions, so it costs the cache prefix nothing.
+    // than learning it from a refusal. Registry facts, but the registry moves:
+    // a computer connecting, disconnecting or changing access mode rewrites
+    // this, so it rides the tail with the surfaces.
     // See planning/easy-rider/PLAN.md section 6 and infra/rider-node-prompt.ts.
-    // NB: it rides every return path below that carries surfaceContext -- the
-    // legacy `parts` array is a different array from `sections`, and a section
-    // added to only one of them silently drops for the agents on the other
-    // (engram/events/2026/05/29.md, "the four return paths").
     const riderNodeContext = buildRiderNodeContext();
 
     // Easy identity and platform knowledge are in the
@@ -447,6 +449,39 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // is known so the section disappears entirely.
     const componentVersionsSection = buildComponentVersionsSection();
 
+    // --- The model-bound tail --------------------------------------------
+    // Volatile facts go at the END, never in the system prompt. Both providers
+    // cache tools -> system -> messages, so one changed byte in the system
+    // block throws away every message token behind it: on a ninety-thousand-
+    // token session that is the whole conversation, re-read at full price,
+    // because a window opened. All four of these move within one session --
+    // the surfaces on every attach, detach, mode change and five-minute sweep
+    // of a dead window's record; the Easy Rider lines on connect, disconnect
+    // and access-mode change; the conversation mode when speak-back is toggled
+    // or a live call takes precedence over it; the loop-break warning between
+    // attempts of a single turn. They ride `appendTrailingModelContext`, which
+    // lands after the final cache breakpoint as a hidden per-turn entry, so the
+    // model still reads what is attached RIGHT NOW on every turn while a
+    // transition costs only its own tokens (operator ruling 2026-09-11 -- the
+    // same treatment job context got in #631). The durable half of that ruling
+    // is the transcript: an entry-worthy attach states its machine once, in
+    // sessions/surface-presence.ts.
+    // See agents/pi-embedded-runner/trailing-model-context.ts.
+    //
+    // NB: this must ride EVERY return path below, exactly as the sections it
+    // replaced did. The legacy `parts` array is a different array from
+    // `sections`, and content added to only one of them silently drops for
+    // every agent served by the other (engram/events/2026/05/29.md, "the four
+    // return paths"). Job context is joined in per path because only
+    // orchestration agents compute one.
+    const volatileModelContext = [surfaceContext, riderNodeContext, conversationModeContext]
+      .filter(Boolean)
+      .join("\n\n");
+    const buildTrailingModelContext = (jobContextText?: string): string | undefined =>
+      // The loop-break warning goes last: it is an interrupt, and the closest
+      // thing to the model's next token is where an interrupt belongs.
+      [volatileModelContext, jobContextText, notFoundWarning].filter(Boolean).join("\n\n") || undefined;
+
     const buildSharedSystemPrompt = (): string => {
       // The runtime turns appendFinalSystemContext into a separate provider
       // system block. Keep only the guaranteed cache prefix here so Anthropic
@@ -463,15 +498,16 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         .join("\n\n");
     };
 
-    // NB: job context is deliberately NOT a member here. Its value changes every
-    // time a task or run transitions, and anything in the system block that moves
-    // between turns invalidates the whole message cache behind it (Anthropic
-    // caches tools -> system -> messages). It rides `appendTrailingModelContext`
-    // instead -- the model-bound message tail, after the cache breakpoint. #631.
+    // NB: job context, the surfaces, the Easy Rider lines, the conversation
+    // mode and the loop-break warning are deliberately NOT members here. Each
+    // changes between the turns of one session, and anything in the system
+    // block that moves invalidates the whole message cache behind it (both
+    // providers cache tools -> system -> messages). They ride
+    // `appendTrailingModelContext` instead -- the model-bound message tail,
+    // after the cache breakpoint. #631, and the ruling of 2026-09-11.
     const buildFinalSystemContext = (extraStaticContext?: string): string | undefined => {
       const sections = [
         sandboxed ? "" : roleSpecificSkillsPrompt,
-        notFoundWarning, // urgent loop-break
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
         largeUploadSection, // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
@@ -482,9 +518,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
         bootstrapBlock, // ROLE.md, USER.md, memory dumps
         systemPathSections.agentSpecific,
-        surfaceContext,
-        riderNodeContext,
-        conversationModeContext,
         updatesDirective,
         preloadDirective,
         extraStaticContext,
@@ -520,11 +553,15 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // plus their KNOWLEDGE when sandboxed.
     if (!isOrchestrationAgent(agentId)) {
       logPromptSubStages();
+      // No job context on this path -- the volatile block is the whole tail.
+      const trailingModelContext = buildTrailingModelContext();
+      const trailing = trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {};
       if (useCustomBuilder) {
         return {
           systemPrompt: buildSharedSystemPrompt(),
           // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
           appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
+          ...trailing,
         };
       }
       const combined = [
@@ -539,9 +576,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         largeUploadSection,
         updateGateDirective,
         customPrepend,
-        surfaceContext,
-        riderNodeContext,
-        conversationModeContext,
         updatesDirective,
         toolsPrompt,
         instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
@@ -556,8 +590,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         ? {
             appendSystemContext: combined || undefined,
             appendFinalSystemContext: legacyFinalSystemContext,
+            ...trailing,
           }
-        : {};
+        : trailing;
     }
 
     // Inner function collects the job-context result (preserves all early returns).
@@ -572,12 +607,12 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     logPromptSubStages();
 
     if (useCustomBuilder) {
-      const jobContextText = jobContext?.appendSystemContext?.trim();
+      const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
       return {
         systemPrompt: buildSharedSystemPrompt(),
         // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
         appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-        ...(jobContextText ? { appendTrailingModelContext: jobContextText } : {}),
+        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
       };
     }
 
@@ -591,9 +626,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       componentVersionsSection,
       sandboxed ? "" : roleSpecificSkillsPrompt,
       customPrepend,
-      surfaceContext,
-      riderNodeContext,
-      conversationModeContext,
       updatesDirective,
       instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
       systemPathSections.agentSpecific,
@@ -601,8 +633,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       sandboxKnowledge,
       customAppend,
     ].filter(Boolean);
-    const legacyJobContextText = jobContext?.appendSystemContext?.trim();
-    const legacyTrailing = legacyJobContextText ? { appendTrailingModelContext: legacyJobContextText } : {};
+    const legacyTrailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
+    const legacyTrailing = legacyTrailingModelContext ? { appendTrailingModelContext: legacyTrailingModelContext } : {};
     if (parts.length > 0) {
       return {
         appendSystemContext: parts.join("\n\n"),

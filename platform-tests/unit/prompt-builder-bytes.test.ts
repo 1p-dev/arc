@@ -852,7 +852,6 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.appendFinalSystemContext).toBe(
       [
         ROLE_SKILLS,
-        LOOP_WARNING,
         PENDING_ASKS,
         UPLOADED_FILES,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
@@ -863,16 +862,47 @@ describe("custom mode: every section, in order, byte for byte", () => {
         state.instructionsText,
         BOOTSTRAP_BLOCK,
         agentWorkspaceSection(ASSISTANT_WS),
-        "[Active surfaces: webchat, site-assist]",
-        state.conversationMode,
         runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }),
         "Append text.",
         AGENT_SKILLS,
         PRIMARY_MEMORY,
       ].join("\n\n"),
     );
-    expect(result.appendTrailingModelContext).toBeUndefined();
+    // The volatile members ride the model-bound tail, after the cache
+    // breakpoint: the surfaces (with the machine line of any attached window),
+    // the conversation mode, and the loop-break warning last, because it is an
+    // interrupt. Operator ruling 2026-09-11 -- in the system block each of
+    // these threw away the whole conversation's cache when it moved.
+    expect(result.appendTrailingModelContext).toBe(
+      ["[Active surfaces: webchat, site-assist]", state.conversationMode, LOOP_WARNING].join("\n\n"),
+    );
     expect(result.appendSystemContext).toBeUndefined();
+  });
+
+  it("keeps NONE of the volatile members in either cached half", async () => {
+    // The whole point of the move: one changed byte in the system prompt
+    // invalidates every message token behind it, and these four change on an
+    // attach, a detach, a mode flip, a sweep, or a failed tool call.
+    fullFixture();
+    setRiderPromptNodeSource({
+      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["rider.mode:full-access"] }],
+    });
+    try {
+      const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+      const cached = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
+      for (const volatileText of [
+        "[Active surfaces",
+        "[Easy Rider on",
+        "[Active conversation mode",
+        "## Tool loop detected",
+      ]) {
+        expect(cached, volatileText).not.toContain(volatileText);
+        expect(result.appendTrailingModelContext, volatileText).toContain(volatileText);
+      }
+    } finally {
+      setRiderPromptNodeSource(null);
+    }
   });
 
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {
@@ -947,11 +977,15 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const first = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     const second = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(first.appendFinalSystemContext).toContain("## Tool loop detected");
-    expect(second.appendFinalSystemContext).not.toContain("## Tool loop detected");
-    expect(second.appendFinalSystemContext).toBe(
-      first.appendFinalSystemContext!.replace(`\n\n${LOOP_WARNING}`, ""),
+    expect(first.appendTrailingModelContext).toContain("## Tool loop detected");
+    expect(second.appendTrailingModelContext).not.toContain("## Tool loop detected");
+    expect(second.appendTrailingModelContext).toBe(
+      first.appendTrailingModelContext!.replace(`\n\n${LOOP_WARNING}`, ""),
     );
+    // It arms and disarms between the attempts of one turn, so the cached
+    // halves must be byte-identical across the pair.
+    expect(second.systemPrompt).toBe(first.systemPrompt);
+    expect(second.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
   });
 
   it("renders the flow-editor directive's no-target variant when the flag is set without state", async () => {
@@ -1079,9 +1113,11 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
         "",
       ].join("\n"),
     );
-    // It sits between the conversation-mode context and the runtime footer.
+    // It sits between the agent workspace section and the runtime footer (the
+    // surface and conversation-mode blocks that used to precede it moved to
+    // the model-bound tail).
     expect(first.appendFinalSystemContext).toContain(
-      `${state.conversationMode}\n\n## Preloaded Skills (MANDATORY)`,
+      `${agentWorkspaceSection(ASSISTANT_WS)}\n\n## Preloaded Skills (MANDATORY)`,
     );
     expect(first.appendFinalSystemContext).toContain(
       "- `/oc-home/skills/bar/SKILL.md`\n\n\n## Runtime\n",
@@ -1193,13 +1229,16 @@ describe("a sandboxed agent", () => {
         "Prepend text.",
         "## AGENTS.md\n\njail rules\n\n## ROLE.md\n\n# ROLE.md\n\nYou are Jailbot.",
         agentWorkspaceSection("/workspaces/jailbot"),
-        "[Active surfaces: webchat]",
-        state.conversationMode,
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
         runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
         "Append text.",
         "# Jail Skill",
       ].join("\n\n"),
+    );
+    // A jailed agent gets the same tail as everyone else -- it is still on a
+    // surface, and what it is talking through is not a host secret.
+    expect(result.appendTrailingModelContext).toBe(
+      ["[Active surfaces: webchat]", state.conversationMode].join("\n\n"),
     );
     expect(state.instructionCalls).toEqual([]);
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["channel-webchat"]);
@@ -1351,8 +1390,6 @@ describe("the legacy (non-custom) builder", () => {
         UPLOADED_FILES,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "Prepend text.",
-        "[Active surfaces: webchat, site-assist]",
-        state.conversationMode,
         TOOLS_PROMPT,
         state.instructionsText,
         agentWorkspaceSection(ASSISTANT_WS),
@@ -1360,6 +1397,11 @@ describe("the legacy (non-custom) builder", () => {
       ].join("\n\n"),
     );
     expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join("\n\n"));
+    // The legacy `parts` array is a different array from `sections`; the tail
+    // has to ride it too, or it silently drops for every agent served here.
+    expect(result.appendTrailingModelContext).toBe(
+      ["[Active surfaces: webchat, site-assist]", state.conversationMode, LOOP_WARNING].join("\n\n"),
+    );
   });
 });
 
@@ -1385,6 +1427,11 @@ describe("job context for orchestration agents", () => {
     state.uploads = [];
     state.asks = {};
     state.notFoundWarning = null;
+    // The job context shares the tail with the surface block and the
+    // conversation mode; silence those so the assertions below stay byte-exact
+    // on the job half. Their coexistence is pinned in its own case at the end.
+    state.surfaceContext = undefined;
+    state.conversationMode = undefined;
     state.promptConfig = () => promptConfig({ plugin: { jobContext: true, skillPreload: false } });
     state.jobs = [structuredClone(JOB)];
     state.runs = { "job-1": [{ id: "run-1", status: "active", coordinatorSessionKey: "" }] };
@@ -1467,6 +1514,38 @@ describe("job context for orchestration agents", () => {
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
     expect(result.appendTrailingModelContext).toContain('[Job "Rollout" status:');
     expect(result.appendSystemContext).not.toContain('[Job "Rollout"');
+  });
+
+  it("shares the tail with the surfaces and the Easy Rider lines, in one block", async () => {
+    // Where am I, then what am I doing: the surface and machine facts first,
+    // the job state after them. Both are per-turn, both are after the cache
+    // breakpoint, and neither is in the system prompt.
+    jobFixture();
+    state.surfaceContext = "[Active surfaces: webchat]";
+    state.conversationMode = "[Active conversation mode: Speak back]";
+    setRiderPromptNodeSource({
+      listConnected: () => [{ nodeId: "n-1", displayName: "Frank's PC", caps: ["rider.mode:full-access"] }],
+    });
+    try {
+      const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+
+      expect(result.appendTrailingModelContext).toBe(
+        [
+          "[Active surfaces: webchat]",
+          "[Easy Rider on Frank's PC: Full access]",
+          "[Active conversation mode: Speak back]",
+          [
+            '[Job "Rollout" status: 1 pending, 1 in progress, 1 done, 1 failed | Job ID: job-1] [sandbox: gateway | network: denied]',
+            "[Runs: 0 planned, 0 pending, 1 active, 0 done]",
+            "[Plan last updated: 2026-08-30T00:00:00Z. Check plan.md in workspace.]",
+          ].join("\n"),
+        ].join("\n\n"),
+      );
+      expect(result.systemPrompt).not.toContain("[Active surfaces");
+      expect(result.appendFinalSystemContext).not.toContain("[Active surfaces");
+    } finally {
+      setRiderPromptNodeSource(null);
+    }
   });
 });
 
@@ -1715,11 +1794,12 @@ describe("the platform's name in the assembled prompt", () => {
 describe("the Easy Rider standing line", () => {
   // PLAN.md section 6: the agent should know which computers this session may
   // act on, and in what mode, before it plans -- not from a refusal. The line
-  // is registry fact and static between attach, detach and mode changes, so it
-  // costs the cached prefix nothing.
+  // is registry fact, but the registry moves on every connect, disconnect and
+  // mode change, so since the ruling of 2026-09-11 it rides the model-bound
+  // tail with the surfaces rather than the cached prefix.
   //
   // It has to ride every return path that carries the surface context. The
-  // builder has four returns over three section arrays, and a section added to
+  // builder has four returns over three section arrays, and content added to
   // one array silently vanishes for every agent served by the others, which is
   // exactly the class of defect recorded in engram/events/2026/05/29.md.
 
@@ -1749,12 +1829,14 @@ describe("the Easy Rider standing line", () => {
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendFinalSystemContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
-    expect(result.appendFinalSystemContext).not.toContain("runner-host");
+    expect(result.appendTrailingModelContext).toContain(`${MAC_LINE}\n${PC_LINE}`);
+    expect(result.appendTrailingModelContext).not.toContain("runner-host");
     // Directly after the surfaces, where the rest of the "where am I" context is.
-    expect(result.appendFinalSystemContext).toContain(
+    expect(result.appendTrailingModelContext).toContain(
       `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
     );
+    // And out of both cached halves.
+    expect(`${result.systemPrompt}\n\n${result.appendFinalSystemContext}`).not.toContain("Easy Rider on");
   });
 
   it("names the Mac's shell in its line, the way it names the PC's", async () => {
@@ -1773,7 +1855,7 @@ describe("the Easy Rider standing line", () => {
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendFinalSystemContext).toContain("[Easy Rider on Frank's MacBook: Full access, zsh]");
+    expect(result.appendTrailingModelContext).toContain("[Easy Rider on Frank's MacBook: Full access, zsh]");
   });
 
   it("adds nothing at all when no computer is attached", async () => {
@@ -1781,30 +1863,46 @@ describe("the Easy Rider standing line", () => {
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
+    expect(result.appendTrailingModelContext).not.toContain("Easy Rider");
     expect(result.appendFinalSystemContext).not.toContain("Easy Rider");
   });
 
-  it("rides the legacy builder's section array too", async () => {
+  it("rides the legacy builder's return too", async () => {
     fullFixture();
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
     setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
-    expect(result.appendSystemContext).toContain(
+    expect(result.appendTrailingModelContext).toContain(
       `[Active surfaces: webchat, site-assist]\n\n${MAC_LINE}\n${PC_LINE}`,
     );
+    expect(result.appendSystemContext).not.toContain("Easy Rider on");
   });
 
-  it("rides the orchestration agent's array as well, which is a different array", async () => {
+  it("rides the orchestration agent's return as well, which is a different array", async () => {
     fullFixture();
     state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" }, plugin: { jobContext: true, skillPreload: false } });
     setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
 
     const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", "agent:coordinator:aa:c1"));
 
-    const rendered = [result.appendSystemContext, result.appendFinalSystemContext].filter(Boolean).join("\n\n");
-    expect(rendered).toContain(MAC_LINE);
-    expect(rendered).toContain(PC_LINE);
+    expect(result.appendTrailingModelContext).toContain(MAC_LINE);
+    expect(result.appendTrailingModelContext).toContain(PC_LINE);
+    const cached = [result.appendSystemContext, result.appendFinalSystemContext].filter(Boolean).join("\n\n");
+    expect(cached).not.toContain("Easy Rider on");
+  });
+
+  it("reaches the first turn, where a session born with a window attached needs it", async () => {
+    // The first-turn instruction rides the same block (buildSurfaceContext),
+    // and a fresh session has no transcript for a transition entry to land in,
+    // so the tail is the only thing carrying it.
+    fullFixture();
+    setRiderPromptNodeSource({ listConnected: () => RIDER_NODES });
+
+    const result = await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.appendTrailingModelContext).toContain("[Active surfaces: webchat, site-assist]");
+    expect(result.appendTrailingModelContext).toContain(PC_LINE);
   });
 });

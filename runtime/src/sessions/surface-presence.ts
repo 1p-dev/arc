@@ -12,21 +12,30 @@ import type { SystemEntryType } from "./system-entry.js";
  * the LLM aware of the full set with two complementary parts
  * (planning/chat-surface/surface-presence.md):
  *
- * 1. A standing `[Active surfaces: ...]` line rendered into every prompt
- *    build (buildSurfaceContext). Regenerated each turn from the registry, so
- *    it can never scroll out of context or be compacted away. The baseline
- *    surface is COMPUTED from the session key, not stored -- a telegram
- *    session reads "telegram" from turn 1 with zero event plumbing, and no
- *    failure in the dynamic layer can leave the model blind.
+ * 1. A standing `[Active surfaces: ...]` block rebuilt on every turn
+ *    (buildSurfaceContext) and delivered on the model-bound message TAIL, not
+ *    in the system prompt. Regenerated each turn from the registry, so it can
+ *    never scroll out of context or be compacted away. The baseline surface is
+ *    COMPUTED from the session key, not stored -- a telegram session reads
+ *    "telegram" from turn 1 with zero event plumbing, and no failure in the
+ *    dynamic layer can leave the model blind.
  * 2. Transition entries on the system-entry rail (recordSurfaceChange) for
  *    changes that alter the formatting contract mid-conversation. Voice's
- *    call-started/ended entries ride this writer (voice/sessions.ts).
+ *    call-started/ended entries ride this writer (voice/sessions.ts). An
+ *    attach entry carries the window's environment line, so the machine a
+ *    person is sitting at is stated once, durably, in the transcript.
  *
- * Cache discipline (established by voice): the skill body for a surface is
- * never injected into the base prompt mid-session -- that would mutate the
- * prompt prefix and bust the provider cache. Dynamic surfaces instruct the
- * model to `skills_load` their skill in-stream; the standing line changes
- * only on attach/detach transitions.
+ * Cache discipline (established by voice, extended by the operator ruling of
+ * 2026-09-11): the skill body for a surface is never injected into the base
+ * prompt mid-session -- that would mutate the prompt prefix and bust the
+ * provider cache. Dynamic surfaces instruct the model to `skills_load` their
+ * skill in-stream. The standing block is not in the prefix either: it changes
+ * on every attach, detach, mode change and five-minute sweep of a dead
+ * window's record, and both providers cache tools -> system -> messages, so in
+ * the system block each of those transitions threw away every message token
+ * behind it. The prompt builder carries it on `appendTrailingModelContext`
+ * instead (agents/prompt/builder-hook.ts,
+ * agents/pi-embedded-runner/trailing-model-context.ts).
  *
  * The registry is anchored on globalThis because the plugin modules that still
  * call in are evaluated more than once (hook context vs runtime context) --
@@ -60,7 +69,12 @@ export type SurfaceAttachment = {
    * trimmed by whoever accepts it; static for the attachment's life.
    */
   meta?: string;
-  /** Extra standing-context lines owned by the surface (voice speech stack). */
+  /**
+   * Extra standing-context lines owned by the surface (voice speech stack).
+   * For an RPC-attached surface the FIRST line is the environment line the
+   * client reported (`formatSurfaceEnvLine`), which is what an entry-worthy
+   * attach copies into its transcript entry.
+   */
   extraLines?: string[];
   /**
    * Skill-load instruction for the first turn of a session born with this
@@ -353,6 +367,10 @@ export function attachSurface(sessionKey: string, input: AttachInput): SurfaceAt
       instanceId: record.instanceId,
       skill: descriptor.skill,
       meta: record.meta,
+      // The machine this window runs on is a durable fact about the
+      // conversation, so it is stated once here rather than repeated in the
+      // per-turn block (operator ruling 2026-09-11).
+      envLine: record.extraLines?.[0],
     });
   }
   return record;
@@ -465,6 +483,15 @@ export function hasDynamicSurface(sessionKey: string, surface: string): boolean 
  * the skill body then arrives in-stream as a tool result, keeping the prompt
  * prefix byte-stable. Voice owns its transition entries separately.
  *
+ * The attach text carries the window's environment line when it reported one:
+ * `Surface attached: rider-desktop (native chat window on host.example.com)
+ * [Easy Rider desktop 0.2.0-alpha.12 on Windows 10.0.22621, host.example.com
+ * (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)].` That is the durable half
+ * of the 2026-09-11 ruling: which machine arrived is a fact of the
+ * conversation, said once in the transcript, where it costs one entry and is
+ * still there after the window closes. The volatile half -- what is attached
+ * right now -- is the per-turn block on the model-bound tail.
+ *
  * No-ops harmlessly on sessions whose transcript does not exist yet; there
  * the first-turn line from buildSurfaceContext carries the same information.
  */
@@ -476,6 +503,8 @@ export function recordSurfaceChange(opts: {
   text?: string;
   skill?: string;
   meta?: string;
+  /** The attachment's environment line, appended to the default attach text. */
+  envLine?: string;
   type?: SystemEntryType;
   rollupKey?: string;
   modelContextLimit?: number;
@@ -488,7 +517,7 @@ export function recordSurfaceChange(opts: {
   const text =
     opts.text ??
     (opts.event === "attached"
-      ? `Surface attached: ${label}.` +
+      ? `Surface attached: ${label}${opts.envLine ? ` ${opts.envLine}` : ""}.` +
         (skill
           ? ` [e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "${skill}") before your next reply, then follow its rules while this surface is attached. [/e:INSTRUCTIONS]`
           : "")
@@ -512,10 +541,17 @@ export function recordSurfaceChange(opts: {
 }
 
 /**
- * The standing context block for the prompt build. Always present when the
- * session has any surface (baseline or dynamic); absent for subagent /
- * cron / script sessions. Changes only on attach/detach transitions, so the
- * prompt prefix stays stable between them.
+ * The standing context block for the turn. Always present when the session has
+ * any surface (baseline or dynamic); absent for subagent / cron / script
+ * sessions.
+ *
+ * The prompt builder carries this on `appendTrailingModelContext`, at the end
+ * of the model-bound message array and after the final cache breakpoint, NEVER
+ * in the system prompt. It is rebuilt from the registry every turn and moves
+ * whenever a viewer attaches, detaches, changes mode or is swept five minutes
+ * after its last refresh; in the system block each of those cost a full cache
+ * miss on the whole conversation behind it (operator ruling 2026-09-11). At the
+ * tail it costs only its own tokens.
  */
 export function buildSurfaceContext(sessionKey: string, isFirstTurn: boolean): string | undefined {
   const surfaces = getActiveSurfaces(sessionKey);

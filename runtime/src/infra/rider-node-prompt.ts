@@ -21,11 +21,14 @@ import {
  * (`planning/easy-rider/PLAN.md` section 6, operator ruling 2026-09-06).
  *
  * Every fact here is a node-registry fact and static for the life of the
- * connection, so the rendered prefix changes only when a computer attaches,
- * detaches or changes mode. Nothing dynamic belongs in it: a per-turn value
- * would rewrite the cached prefix of every live session on every turn. The
- * mode a computer reports is never a boundary either -- the local gate on the
- * computer is, and it refuses in its own words whatever this line says.
+ * connection, so the rendered text changes only when a computer attaches,
+ * detaches or changes mode. That is still often enough to keep it out of the
+ * cached system prompt: the prompt builder carries it on the model-bound
+ * message tail with the surface block, where a change costs its own tokens
+ * rather than the whole conversation behind it (agents/prompt/builder-hook.ts,
+ * operator ruling 2026-09-11). The mode a computer reports is never a boundary
+ * either -- the local gate on the computer is, and it refuses in its own words
+ * whatever this line says.
  *
  * The mode arrives as a `rider.mode:<mode>` capability because the connect
  * frame is closed to extra fields (see `rider-mode.ts`). The shell name, when
@@ -41,9 +44,9 @@ import {
 /**
  * How many granted folders reach the line before the rest are counted.
  *
- * This is prompt prefix, paid for on every turn of every session that can see
- * the computer, and somebody may grant a dozen folders. The count is the honest
- * short form: the model learns there are more and asks the computer.
+ * This is sent on every turn of every session that can see the computer, and
+ * somebody may grant a dozen folders. The count is the honest short form: the
+ * model learns there are more and asks the computer.
  */
 const MAX_FILE_GRANTS_SHOWN = 8;
 
