@@ -104,6 +104,20 @@ export const RIDER_ROUTE = "/rider";
  */
 export const RIDER_NEW_CHAT_SEGMENT = "new";
 
+/**
+ * `/rider/view` -- one file, on its own, for the native viewer window
+ * (SIDEBAR.md, "Previews"). The panel opens it with `window.open`, and the
+ * companion's new-window rule sends this one path to a native window holding a
+ * web view of just that item instead of to the default browser. Everything the
+ * viewer needs travels in the query, which the shell never reads.
+ *
+ * It sits one segment deep, where `/rider/<agentId>` lives, so an agent whose
+ * id is literally `view` is not addressable in the panel -- the same shape of
+ * collision `new` already has, and neither is a real agent id.
+ */
+export const RIDER_VIEW_SEGMENT = "view";
+export const RIDER_VIEW_ROUTE = `${RIDER_ROUTE}/${RIDER_VIEW_SEGMENT}`;
+
 /** The agent a bare new-chat URL composes for (`/chat` and `/`, as Index reads
  *  them). Named here so the panel's inverse mapping cannot drift from it. */
 const DEFAULT_CHAT_AGENT_ID = "main";
@@ -128,6 +142,12 @@ export function isRiderPath(pathname: string): boolean {
   return riderSegments(pathname) !== null;
 }
 
+/** True for the viewer window's own route and nothing else. */
+export function isRiderViewPath(pathname: string): boolean {
+  const segments = riderSegments(pathname);
+  return segments !== null && segments.length === 1 && segments[0] === RIDER_VIEW_SEGMENT;
+}
+
 /**
  * What a `/rider` URL means, or null when the path is not the panel's.
  *
@@ -139,6 +159,10 @@ export function isRiderPath(pathname: string): boolean {
 export function parseRiderRoute(pathname: string): RiderRoute | null {
   const segments = riderSegments(pathname);
   if (!segments) return null;
+  // The viewer window's route is under `/rider` but is not the panel: reading
+  // it as an agent called "view" would have the panel open a chat list for
+  // nobody.
+  if (isRiderViewPath(pathname)) return null;
   const [agentId, ...rest] = segments;
   if (!agentId) return { kind: "root" };
   if (rest.length === 0) return { kind: "agent", agentId };

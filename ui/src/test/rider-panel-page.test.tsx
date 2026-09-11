@@ -150,6 +150,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("the side panel, agent selected", () => {
@@ -243,5 +244,44 @@ describe("the side panel, agent selected", () => {
     fireEvent.click(getByRole("button", { name: "Use the Easy font" }));
     expect(panel.style.fontFamily).toContain("Inter");
     expect(JSON.parse(localStorage.getItem("aa:riderPanel:rider-desktop") ?? "{}").font).toBe("inter");
+  });
+});
+
+// The panel hides itself when the person clicks away, and the pin says "stay".
+// The window is the shell's, so the page mirrors the state into its own URL
+// fragment -- the one channel both shells already watch (SIDEBAR.md).
+describe("the side panel's pin", () => {
+  it("writes `#pinned` into the page URL and takes it back out", () => {
+    const { getByLabelText } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const pin = getByLabelText("Keep the panel open");
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+    expect(window.location.hash).toBe("");
+
+    fireEvent.click(pin);
+    expect(window.location.hash).toBe("#pinned");
+    const pinned = getByLabelText("Let the panel close");
+    expect(pinned.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(pinned);
+    expect(window.location.hash).toBe("");
+    expect(getByLabelText("Keep the panel open")).toBeTruthy();
+  });
+
+  it("is remembered per surface, so reopening the panel comes back pinned", () => {
+    const first = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(first.getByLabelText("Keep the panel open"));
+    cleanup();
+    window.history.replaceState(null, "", "/");
+
+    const again = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(again.getByLabelText("Let the panel close").getAttribute("aria-pressed")).toBe("true");
+    expect(window.location.hash).toBe("#pinned");
+  });
+
+  it("is not offered outside the side panel presentation", () => {
+    // A bare `/rider` visit in an ordinary browser has no shell to honour it.
+    const { queryByLabelText } = renderPanel("/rider/mai");
+    expect(queryByLabelText("Keep the panel open")).toBeNull();
+    expect(queryByLabelText("Let the panel close")).toBeNull();
   });
 });

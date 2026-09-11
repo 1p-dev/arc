@@ -2,15 +2,14 @@
  * What the Easy Rider side panel does when someone opens a file in it
  * (planning/easy-rider/SIDEBAR.md, "Previews").
  *
- * The panel's web view is allowed exactly one destination, its own page, so
- * every preview used to leave for the default browser. The operator asked for
- * the ordinary ones to stay in the panel: an image, a PDF, a document the site
- * can already render, shown in an overlay over the panel rather than handed
- * away. This module owns the rule -- which kinds the overlay can show, which
- * still leave -- and the workspace-file URL the overlay's "Open in browser"
- * button hands to `window.open`.
+ * A preview is its own window: the panel opens `/rider/view?...` and the
+ * companion turns that one path into a native window around the site's own
+ * file viewer, so resize, maximise, full screen and close come from the
+ * operating system. This module owns the rule -- which kinds that viewer can
+ * show, which still leave for the default browser -- and the workspace-file
+ * URL both the viewer window and its "Open in browser" button are built from.
  *
- * Nothing here touches React or the gateway. The overlay next door owns the
+ * Nothing here touches React or the gateway. `useRiderPreviewFile` owns the
  * fetching and does it through the site's own transports: the signed
  * workspace-file URL for anything that streams, the workspace download RPC for
  * anything the viewers read as bytes. It is the same pair `FilePreviewPane`
@@ -19,14 +18,18 @@
 import { inferMimeType, isPowerPointMime, isTextMime } from "@/lib/file-mime";
 
 /**
- * What the overlay was asked to show.
+ * What one viewer window was asked to show.
  *
  * `workspace` is a file the chat can name (an attachment, a generated file,
- * anything the preview pane would have opened): the overlay resolves it the
- * way the preview pane does. `image` is a picture the chat already has a URL
- * for -- an inline image in a message, a generated image, an attachment with
- * no workspace reference -- which needs no resolution at all, and is an image
- * by construction because only an `<img>` produces one.
+ * anything the preview pane would have opened): the viewer resolves it the way
+ * the preview pane does. `image` is a picture the chat already has a URL for --
+ * an inline image in a message, a generated image, an attachment with no
+ * workspace reference -- which needs no resolution at all, and is an image by
+ * construction because only an `<img>` produces one.
+ *
+ * Both shapes travel on the viewer window's own URL as identifiers
+ * (ui/src/lib/rider-viewer.ts), never as a signed URL, so the panel can open
+ * the window synchronously from the click and let the window sign for itself.
  */
 export type RiderPreviewSource =
   | { kind: "workspace"; workspaceId: string; path: string; mimeType?: string }
@@ -53,7 +56,7 @@ const DOCUMENT_MIMES: ReadonlySet<string> = new Set([
   "application/vnd.ms-excel",
 ]);
 
-/** Kinds whose viewer renders from a URL alone, with no bytes pulled through
+/** Kinds the viewer renders from a URL alone, with no bytes pulled through
  *  the gateway: the `<img>`, `<video>`, `<audio>` and PDF `<iframe>` branches
  *  of FileViewer. The rest need the file downloaded first. */
 const STREAMS_FROM_URL: ReadonlySet<RiderPreviewKind> = new Set<RiderPreviewKind>([
@@ -99,7 +102,7 @@ export function riderPreviewNeedsPdfConversion(fileName: string, mimeType?: stri
 }
 
 /**
- * The name shown at the top of the overlay.
+ * The name the viewer window titles itself with.
  *
  * A URL is not always a path with a name on the end: a generated image arrives
  * as `/__jobs__/media-file?path=media/generated/cat.png`, whose last segment is
@@ -127,27 +130,28 @@ export function riderPreviewFileName(source: RiderPreviewSource): string {
 }
 
 /**
- * Where opening this file lands: the panel's own overlay, or the default
- * browser through `window.open(url, "_blank")`.
+ * Where opening this file lands: a native viewer window, or the default browser.
+ * Both go through `window.open`; only the URL differs, and the companion tells
+ * them apart by the path (SIDEBAR.md, "Previews").
  *
- * An image the chat already has a URL for always stays in the panel -- it is a
- * picture and the overlay is a picture viewer. A workspace file stays when one
- * of the site's viewers can show it, and leaves when the only honest render is
- * "Binary file -- download to view": an archive, an installer, a font. That is
- * the "anything else keeps opening in the browser" half of the operator's
+ * An image the chat already has a URL for always gets a viewer window -- it is
+ * a picture and the viewer is a picture viewer. A workspace file gets one when
+ * one of the site's viewers can show it, and leaves when the only honest render
+ * is "Binary file -- download to view": an archive, an installer, a font. That
+ * is the "anything else keeps opening in the browser" half of the operator's
  * ruling, and it keeps the panel from claiming a file it cannot show.
  */
-export function riderPreviewDestination(source: RiderPreviewSource): "overlay" | "browser" {
-  if (source.kind === "image") return "overlay";
+export function riderPreviewDestination(source: RiderPreviewSource): "viewer" | "browser" {
+  if (source.kind === "image") return "viewer";
   const name = riderPreviewFileName(source);
-  return riderPreviewKind(name, source.mimeType) === "unsupported" ? "browser" : "overlay";
+  return riderPreviewKind(name, source.mimeType) === "unsupported" ? "browser" : "viewer";
 }
 
 /**
- * The workspace-file URL the overlay streams from, downloads through, and hands
+ * The workspace-file URL the viewer streams from, downloads through, and hands
  * to the browser. Same route and same parameter names the preview pane and the
  * fullscreen file modal build; the caller signs it (`gateway.signedUrl`) before
- * it is used anywhere, because the browser window it opens in carries no token.
+ * it is used anywhere, because the window it opens in carries no token.
  *
  * Returns null when the gateway has no HTTP base yet, so a caller cannot open a
  * half-built URL while the connection is still coming up.

@@ -1,7 +1,8 @@
-// The pure rule behind the side panel's preview overlay: which files the panel
-// shows over itself and which still leave for the default browser, the name it
-// puts at the top, and the workspace-file URL the "Open in browser" button
-// hands to window.open (planning/easy-rider/SIDEBAR.md, "Previews").
+// The pure rule behind the side panel's previews: which files get a viewer
+// window of their own and which still leave for the default browser, the name
+// that window titles itself with, and the workspace-file URL both the viewer
+// and its "Open in browser" button are built from (planning/easy-rider/
+// SIDEBAR.md, "Previews").
 
 import { describe, expect, it } from "vitest";
 import {
@@ -70,18 +71,18 @@ describe("riderPreviewKind", () => {
 });
 
 describe("riderPreviewDestination", () => {
-  it("keeps an image, a PDF and a deck in the panel", () => {
-    expect(riderPreviewDestination(workspaceFile("media/cat.png"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("docs/contract.pdf"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("docs/deck.pptx"))).toBe("overlay");
+  it("gives an image, a PDF and a deck a viewer window", () => {
+    expect(riderPreviewDestination(workspaceFile("media/cat.png"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("docs/contract.pdf"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("docs/deck.pptx"))).toBe("viewer");
   });
 
-  it("keeps the kinds the preview pane already renders", () => {
-    expect(riderPreviewDestination(workspaceFile("notes/README.md"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("site/index.html"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("data/rows.csv"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("docs/report.docx"))).toBe("overlay");
-    expect(riderPreviewDestination(workspaceFile("clips/demo.mp4"))).toBe("overlay");
+  it("gives a window to every kind the preview pane already renders", () => {
+    expect(riderPreviewDestination(workspaceFile("notes/README.md"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("site/index.html"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("data/rows.csv"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("docs/report.docx"))).toBe("viewer");
+    expect(riderPreviewDestination(workspaceFile("clips/demo.mp4"))).toBe("viewer");
   });
 
   it("sends anything no viewer can show to the browser", () => {
@@ -90,15 +91,15 @@ describe("riderPreviewDestination", () => {
     expect(riderPreviewDestination(workspaceFile("blob"))).toBe("browser");
   });
 
-  it("always keeps a picture the chat already has a URL for", () => {
+  it("always gives a window to a picture the chat already has a URL for", () => {
     // An `<img>` in a message is an image by construction, whatever its URL
     // looks like -- a generated one is served by a route with no extension on
     // the end at all.
     expect(
       riderPreviewDestination({ kind: "image", url: "/__jobs__/media-file?path=media/generated/a" }),
-    ).toBe("overlay");
+    ).toBe("viewer");
     expect(riderPreviewDestination({ kind: "image", url: "https://example.com/cat.png" })).toBe(
-      "overlay",
+      "viewer",
     );
   });
 });
@@ -117,7 +118,7 @@ describe("riderPreviewFileName", () => {
 
   it("reads the query of a URL whose last path segment is the route, not the file", () => {
     // A generated image arrives as `/__jobs__/media-file?path=...`; calling it
-    // "media-file" would put the route's name at the top of the overlay.
+    // "media-file" would put the route's name in the window's title bar.
     expect(
       riderPreviewFileName({ kind: "image", url: `${BASE}/__jobs__/media-file?path=media/generated/cat.png` }),
     ).toBe("cat.png");

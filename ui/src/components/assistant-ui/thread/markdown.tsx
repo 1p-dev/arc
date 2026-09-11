@@ -844,6 +844,13 @@ const MarkdownTextInner = ({
   // it to the browser; marking the link here is the page half of that rule, so
   // the two layers agree instead of one silently overriding the other.
   const { sidebar: linksLeaveTheWebView } = usePresentation();
+  // A generated document's card normally opens the artifact canvas. The side
+  // panel has no canvas -- 460 px has no room for one -- so there the card
+  // offers "View" and opens a native viewer window on the finished document
+  // instead (SIDEBAR.md, "Previews"). Read from context rather than taken as a
+  // prop: this component is memoised on its text alone, and a context read
+  // still re-renders when the surface supplies one.
+  const { onArtifactView } = useContext(MessageCallbacksContext);
   const hasChatLocationMarkers =
     cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
   return (
@@ -890,11 +897,12 @@ const MarkdownTextInner = ({
             const rawLabel = textFromNode(children);
             const labelTitle = rawLabel.replace(/^artifact:\s*/i, "") || "Artifact";
             const title = parsed.title || labelTitle;
-            const description = parsed.description || "Open in canvas";
+            const description =
+              parsed.description || (onArtifactView ? "Open in a window" : "Open in canvas");
             return (
               <button
                 type="button"
-                onClick={() => onArtifactOpen?.(artifactId)}
+                onClick={() => (onArtifactView ? onArtifactView(artifactId) : onArtifactOpen?.(artifactId))}
                 className="not-prose my-2 block w-full rounded-lg border border-border bg-muted/50 px-3 py-2 no-underline transition-colors hover:bg-accent text-left cursor-pointer"
               >
                 <span className="flex items-start gap-2">
@@ -903,7 +911,9 @@ const MarkdownTextInner = ({
                     <span className="block truncate text-sm font-medium text-foreground">{title}</span>
                     <span className="block text-xs text-muted-foreground">{description}</span>
                   </span>
-                  <span className="pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Open</span>
+                  <span className="pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+                    {onArtifactView ? "View" : "Open"}
+                  </span>
                 </span>
               </button>
             );

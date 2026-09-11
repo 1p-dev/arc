@@ -1206,11 +1206,12 @@ export default function Dashboard() {
           }
           composerDraftId={composerDraftId}
           // The preview pane does not fit a 460 px panel, so the side panel
-          // never shows one beside the chat. A file the chat opens covers the
-          // panel instead, and a kind no viewer can show still leaves for the
+          // never shows one beside the chat. A file the chat opens gets a
+          // window of its own -- which the companion makes a native viewer
+          // window -- and a kind no viewer can show still leaves for the
           // default browser (SIDEBAR.md, "Previews").
           hideRightPanel={presentation.sidebar}
-          previewsInOverlay={presentation.sidebar}
+          previewsInWindow={presentation.sidebar}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={readOnlyTranscript ? undefined : panelWorkspaceId}
           entryNavigationTarget={entryNavigationTarget}

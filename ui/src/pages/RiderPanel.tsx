@@ -29,6 +29,7 @@ import {
   readRiderPanelState,
   riderAgentChips,
   riderFontStack,
+  riderHashWithPinned,
   splitRiderChats,
   writeRiderPanelState,
   type RiderFont,
@@ -90,6 +91,38 @@ export default function RiderPanel() {
     });
   }, [surfaceKey]);
   const fontFamily = riderFontStack(presentation.env?.os, font);
+
+  // ---------------------------------------------------------------------
+  // Keeping the panel open, where the shell can see it
+  // ---------------------------------------------------------------------
+  // The panel hides itself when the person clicks away, which is right until
+  // they are reading it beside something they are working in. The pin says
+  // "stay", and the shell is what has to honour it -- so the page mirrors the
+  // state into its own URL fragment, `#pinned` present or absent, and the
+  // shells read it off the address they already watch. No bridge, no message
+  // channel, and the same mechanism on both platforms.
+  const [panelPinned, setPanelPinned] = useState(() => readRiderPanelState(surfaceKey).pinned);
+  const togglePanelPin = useCallback(() => {
+    setPanelPinned((previous) => {
+      const next = !previous;
+      writeRiderPanelState(surfaceKey, { pinned: next });
+      return next;
+    });
+  }, [surfaceKey]);
+
+  // Stamped on every change AND on every navigation: `navigate` writes a URL
+  // with no fragment on it, so moving between the chat list and a chat would
+  // otherwise silently unpin the panel. `replaceState` rather than a router
+  // navigation, because this is the window's state, not a place to go back to.
+  useEffect(() => {
+    const hash = riderHashWithPinned(window.location.hash, panelPinned);
+    if (hash === window.location.hash) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}${hash}`,
+    );
+  }, [panelPinned, location.pathname, location.search, location.hash]);
 
   // ---------------------------------------------------------------------
   // This agent's chats: the sidebar's own session-index hooks and its pins
@@ -230,6 +263,8 @@ export default function RiderPanel() {
           onOpenInBrowser={openInBrowser}
           font={font}
           onToggleFont={toggleFont}
+          pinned={presentation.sidebar ? panelPinned : undefined}
+          onTogglePin={presentation.sidebar ? togglePanelPin : undefined}
         />
         {!showChat ? <RiderAgentBar agent={currentAgent} /> : (
           <RiderChatBar

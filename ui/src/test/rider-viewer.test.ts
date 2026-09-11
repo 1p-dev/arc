@@ -1,0 +1,144 @@
+// The URL of a native viewer window (planning/easy-rider/SIDEBAR.md,
+// "Previews"). The panel builds it synchronously from a click and the window
+// reads it back on the other side, so the two directions have to hold in: what
+// the panel writes, the window resolves, and a query that names nothing
+// showable is nothing rather than a guess.
+
+import { describe, expect, it } from "vitest";
+import { buildRiderViewerUrl, parseRiderViewerQuery } from "@/lib/rider-viewer";
+
+const PANEL_SEARCH =
+  "?presentation=sidebar&surface=rider-desktop&os=macOS&osVersion=15.2&app=EasyRider&appVersion=1.2.3";
+
+function query(url: string): URLSearchParams {
+  return new URLSearchParams(url.split("?")[1] ?? "");
+}
+
+function roundTrip(url: string) {
+  return parseRiderViewerQuery(`?${url.split("?")[1] ?? ""}`);
+}
+
+describe("buildRiderViewerUrl", () => {
+  it("puts a workspace file on the one path the companion watches for", () => {
+    const url = buildRiderViewerUrl({
+      kind: "workspace",
+      workspaceId: "ws-1",
+      path: "docs/2026/contract.pdf",
+    })!;
+    expect(url.split("?")[0]).toBe("/rider/view");
+    const params = query(url);
+    expect(params.get("kind")).toBe("workspace");
+    expect(params.get("workspaceId")).toBe("ws-1");
+    expect(params.get("path")).toBe("docs/2026/contract.pdf");
+    // The name is on the URL so the native window can title itself before the
+    // page has asked the gateway for anything.
+    expect(params.get("name")).toBe("contract.pdf");
+    expect(params.get("presentation")).toBe("viewer");
+  });
+
+  it("carries a declared media type, for a file whose name says nothing", () => {
+    const url = buildRiderViewerUrl({
+      kind: "workspace",
+      workspaceId: "ws-1",
+      path: "blob",
+      mimeType: "application/pdf",
+    })!;
+    expect(query(url).get("mime")).toBe("application/pdf");
+  });
+
+  it("puts a picture the chat already has a URL for in `src`", () => {
+    const url = buildRiderViewerUrl({
+      kind: "image",
+      url: "/__jobs__/media-file?path=media/generated/cat.png",
+    })!;
+    const params = query(url);
+    expect(params.get("kind")).toBe("image");
+    expect(params.get("src")).toBe("/__jobs__/media-file?path=media/generated/cat.png");
+    expect(params.get("name")).toBe("cat.png");
+  });
+
+  it("never carries a signed URL -- only identifiers the window can sign itself", () => {
+    // This is the whole reason the panel can open the window synchronously
+    // from the click: signing would be an awaited round trip in between, which
+    // is what a popup blocker and the companion's new-window rule both refuse.
+    const url = buildRiderViewerUrl({ kind: "workspace", workspaceId: "ws-1", path: "a.pdf" })!;
+    expect(url).not.toMatch(/sig=|expires=|token=/);
+  });
+
+  it("replaces the panel's presentation and carries its surface and environment", () => {
+    const url = buildRiderViewerUrl(
+      { kind: "workspace", workspaceId: "ws-1", path: "a.md" },
+      PANEL_SEARCH,
+    )!;
+    const params = query(url);
+    // The window is a viewer, not a second panel.
+    expect(params.get("presentation")).toBe("viewer");
+    expect(params.getAll("presentation")).toHaveLength(1);
+    expect(params.get("surface")).toBe("rider-desktop");
+    expect(params.get("os")).toBe("macOS");
+    expect(params.get("appVersion")).toBe("1.2.3");
+  });
+
+  it("gives nothing back for a source that names nothing", () => {
+    expect(buildRiderViewerUrl({ kind: "workspace", workspaceId: "", path: "a.md" })).toBeNull();
+    expect(buildRiderViewerUrl({ kind: "workspace", workspaceId: "ws-1", path: "" })).toBeNull();
+    expect(buildRiderViewerUrl({ kind: "image", url: "" })).toBeNull();
+  });
+});
+
+describe("parseRiderViewerQuery", () => {
+  it("reads back exactly what the panel wrote, for a workspace file", () => {
+    const url = buildRiderViewerUrl({
+      kind: "workspace",
+      workspaceId: "ws 1",
+      path: "a b/c&d.pdf",
+      mimeType: "application/pdf",
+    })!;
+    expect(roundTrip(url)).toEqual({
+      source: {
+        kind: "workspace",
+        workspaceId: "ws 1",
+        path: "a b/c&d.pdf",
+        mimeType: "application/pdf",
+      },
+      name: "c&d.pdf",
+    });
+  });
+
+  it("reads back exactly what the panel wrote, for a picture", () => {
+    const url = buildRiderViewerUrl({
+      kind: "image",
+      url: "https://mai.host.example.com/__jobs__/media-file?path=media/generated/cat.png",
+      fileName: "Sales Q3",
+    })!;
+    expect(roundTrip(url)).toEqual({
+      source: {
+        kind: "image",
+        url: "https://mai.host.example.com/__jobs__/media-file?path=media/generated/cat.png",
+        fileName: "Sales Q3",
+      },
+      name: "Sales Q3",
+    });
+  });
+
+  it("names an unnamed workspace file from its own path", () => {
+    const item = parseRiderViewerQuery("?kind=workspace&workspaceId=ws-1&path=docs/report.docx");
+    expect(item?.name).toBe("report.docx");
+    expect(item?.source).toEqual({
+      kind: "workspace",
+      workspaceId: "ws-1",
+      path: "docs/report.docx",
+      mimeType: undefined,
+    });
+  });
+
+  it("is nothing when the query names nothing showable", () => {
+    // Better an empty window that says so than a viewer pointed at "".
+    expect(parseRiderViewerQuery("")).toBeNull();
+    expect(parseRiderViewerQuery("?presentation=viewer")).toBeNull();
+    expect(parseRiderViewerQuery("?kind=workspace&workspaceId=ws-1")).toBeNull();
+    expect(parseRiderViewerQuery("?kind=workspace&path=a.md")).toBeNull();
+    expect(parseRiderViewerQuery("?kind=image")).toBeNull();
+    expect(parseRiderViewerQuery("?kind=page&src=https://example.com")).toBeNull();
+  });
+});

@@ -247,6 +247,11 @@ interface ThreadProps {
    *  Set by the Easy Rider side panel, which shows it in its own overlay;
    *  undefined everywhere else, where the picture is not clickable. */
   onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;
+  /** Called when the user clicks "View" on a generated document's card. Set by
+   *  the Easy Rider side panel, which has no canvas and opens a native viewer
+   *  window on the document instead; undefined everywhere else, where the card
+   *  opens the canvas as it always has. */
+  onArtifactView?: (artifactId: string) => void;
   onNewChat?: () => void;
   /** True when the assistant is streaming an artifact block (content stripped from chat). */
   artifactStreaming?: boolean;
@@ -589,6 +594,7 @@ const Thread = ({
   onWorkspaceOpen,
   onPreviewUrlOpen,
   onImagePreviewOpen,
+  onArtifactView,
   onNewChat,
   artifactStreaming,
   centerOnEmpty,
@@ -657,12 +663,13 @@ const Thread = ({
       onWorkspaceOpen,
       onPreviewUrlOpen,
       onImagePreviewOpen,
+      onArtifactView,
       onForkAtMessage: readOnly ? undefined : onForkAtMessage,
       onDeleteMessage: readOnly ? undefined : onDeleteMessage,
       onRewindToMessage: readOnly ? undefined : onRewindToMessage,
       onReplayMessage: readOnly ? undefined : onReplayMessage,
     }),
-    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
+    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onArtifactView, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.

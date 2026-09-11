@@ -111,6 +111,7 @@ afterEach(() => {
 const RIDER_PRESENTATION = {
   compact: true,
   sidebar: false,
+  viewer: false,
   surface: "rider-desktop",
   env: { os: "Windows", osVersion: "11", device: "host.example.com" },
 };
@@ -195,6 +196,7 @@ describe("a compact window's own URL rewrites", () => {
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual({
       compact: false,
       sidebar: false,
+      viewer: false,
       surface: null,
       env: null,
     });

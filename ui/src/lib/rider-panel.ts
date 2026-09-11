@@ -30,12 +30,16 @@ export type RiderPanelState = {
   /** The chat it was last on, or null when it was showing the chat list. */
   sessionKey: string | null;
   font: RiderFont;
+  /** Keep the panel on screen: a click away or Esc no longer dismisses it.
+   *  The page holds the state; the shell reads it off the URL's hash. */
+  pinned: boolean;
 };
 
 export const DEFAULT_RIDER_PANEL_STATE: RiderPanelState = {
   agentId: null,
   sessionKey: null,
   font: "os",
+  pinned: false,
 };
 
 /** A missing `surface` still gets a slot of its own rather than sharing one
@@ -52,6 +56,7 @@ function coerceState(raw: unknown): RiderPanelState {
     agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
     sessionKey: typeof value.sessionKey === "string" && value.sessionKey ? value.sessionKey : null,
     font: value.font === "inter" ? "inter" : "os",
+    pinned: value.pinned === true,
   };
 }
 
@@ -75,6 +80,47 @@ export function writeRiderPanelState(
     // As above: remembering is a convenience, never a precondition.
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Keeping the panel open, where the shell can see it
+// ---------------------------------------------------------------------------
+
+/**
+ * The token the pin writes into the page URL's fragment: `#pinned` present when
+ * the panel is pinned, absent when it is not.
+ *
+ * The panel is a page in a web view and the window is the shell's, so the two
+ * need a way to agree on "do not dismiss this when the person clicks away". The
+ * URL is that way, and it needs no bridge: both shells already watch the web
+ * view's address, so a `history.replaceState` here is a message they receive
+ * without either side calling the other.
+ *
+ * A fragment is not a query, so there is no `URLSearchParams` spelling to
+ * round-trip through -- `pinned=` is a different string from `pinned`, and the
+ * shells match the exact token. It is treated as an `&`-separated token list
+ * instead, which leaves anything else in the fragment exactly as it was.
+ */
+export const RIDER_PINNED_HASH_TOKEN = "pinned";
+
+function hashTokens(hash: string): string[] {
+  return hash.replace(/^#/, "").split("&").filter((token) => token.length > 0);
+}
+
+/** True when this fragment says the panel is pinned. */
+export function riderHashPinned(hash: string): boolean {
+  return hashTokens(hash).includes(RIDER_PINNED_HASH_TOKEN);
+}
+
+/**
+ * The same fragment with the pin token added or removed, including its leading
+ * `#`, and the empty string when nothing is left -- a bare `#` in the address
+ * is a fragment of its own and would read as a change on every stamp.
+ */
+export function riderHashWithPinned(hash: string, pinned: boolean): string {
+  const tokens = hashTokens(hash).filter((token) => token !== RIDER_PINNED_HASH_TOKEN);
+  if (pinned) tokens.push(RIDER_PINNED_HASH_TOKEN);
+  return tokens.length > 0 ? `#${tokens.join("&")}` : "";
 }
 
 // ---------------------------------------------------------------------------

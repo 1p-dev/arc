@@ -50,6 +50,7 @@ describe("CompactLayout", () => {
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual({
       compact: true,
       sidebar: false,
+      viewer: false,
       surface: "rider-desktop",
       env: { os: "Windows", osVersion: "11", device: "host.example.com" },
     });

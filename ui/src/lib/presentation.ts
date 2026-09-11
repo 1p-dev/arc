@@ -1,4 +1,4 @@
-import { isRiderPath, parseChatRoute, riderPathForChatPath } from "./chat-routes";
+import { isRiderPath, isRiderViewPath, parseChatRoute, riderPathForChatPath } from "./chat-routes";
 
 /**
  * The compact presentation: one chat with all its widgets and none of the app
@@ -37,6 +37,16 @@ export const COMPACT_PRESENTATION = "compact";
  * the ordinary chat, which renders below it exactly as a compact window does.
  */
 export const SIDEBAR_PRESENTATION = "sidebar";
+/**
+ * One file on its own, for the native viewer window (SIDEBAR.md, "Previews").
+ * The panel opens `/rider/view?...&presentation=viewer` with `window.open`,
+ * and the companion turns that one path into a native window around the site's
+ * own file viewer -- resize, maximise, full screen and close then come from the
+ * operating system rather than from anything we draw. In a plain browser with
+ * no companion the same URL simply opens a tab, so the page needs no second
+ * path.
+ */
+export const VIEWER_PRESENTATION = "viewer";
 export const SURFACE_PARAM = "surface";
 
 /** Presence surfaces a compact window may claim. Anything else is ignored, so
@@ -67,6 +77,8 @@ export type Presentation = {
   compact: boolean;
   /** The Easy Rider side panel: its own page, with the chat inside it. */
   sidebar: boolean;
+  /** One file on its own, for a native viewer window: no shell, no chat. */
+  viewer: boolean;
   /** The presence surface this window reports, when it named a known one. */
   surface: PresentationSurface | null;
   /** The host environment, or null when the URL described none. */
@@ -77,14 +89,15 @@ export type Presentation = {
 export const NO_PRESENTATION: Presentation = {
   compact: false,
   sidebar: false,
+  viewer: false,
   surface: null,
   env: null,
 };
 
-/** True in either Rider presentation -- both report the window's own presence
- *  surface and both keep every destination but their own out of the web view. */
+/** True in any Rider presentation -- each is a window the companion opened, and
+ *  each keeps every destination but its own out of its web view. */
 export function isRiderPresentation(presentation: Presentation): boolean {
-  return presentation.compact || presentation.sidebar;
+  return presentation.compact || presentation.sidebar || presentation.viewer;
 }
 
 function readEnv(params: URLSearchParams): PresentationEnv | null {
@@ -109,7 +122,13 @@ function readEnv(params: URLSearchParams): PresentationEnv | null {
 export function parsePresentation(pathname: string, search: string): Presentation {
   const params = new URLSearchParams(search);
   const value = params.get(PRESENTATION_PARAM);
-  if (value !== COMPACT_PRESENTATION && value !== SIDEBAR_PRESENTATION) return NO_PRESENTATION;
+  if (
+    value !== COMPACT_PRESENTATION &&
+    value !== SIDEBAR_PRESENTATION &&
+    value !== VIEWER_PRESENTATION
+  ) {
+    return NO_PRESENTATION;
+  }
 
   // Each presentation owns the route it was built for, and the gateway matches
   // the same prefix when it decides the response's frame-ancestors. Agreeing on
@@ -121,10 +140,15 @@ export function parsePresentation(pathname: string, search: string): Presentatio
   //
   // Sidebar: the panel's own page, and nothing else. The flag on any other page
   // is ignored rather than wrapping, say, Admin in a chat panel.
+  //
+  // Viewer: `/rider/view` exactly, which is the one path the companion turns
+  // into a native viewer window rather than handing to the default browser.
   const onOwnRoute =
-    value === SIDEBAR_PRESENTATION
-      ? isRiderPath(pathname)
-      : pathname !== "/" && !isRiderPath(pathname) && parseChatRoute(pathname).kind !== "outside";
+    value === VIEWER_PRESENTATION
+      ? isRiderViewPath(pathname)
+      : value === SIDEBAR_PRESENTATION
+        ? isRiderPath(pathname)
+        : pathname !== "/" && !isRiderPath(pathname) && parseChatRoute(pathname).kind !== "outside";
   if (!onOwnRoute) return NO_PRESENTATION;
 
   const surfaceParam = params.get(SURFACE_PARAM)?.trim() ?? "";
@@ -135,6 +159,7 @@ export function parsePresentation(pathname: string, search: string): Presentatio
   return {
     compact: value === COMPACT_PRESENTATION,
     sidebar: value === SIDEBAR_PRESENTATION,
+    viewer: value === VIEWER_PRESENTATION,
     surface,
     env: readEnv(params),
   };
@@ -165,6 +190,9 @@ const PRESENTATION_PARAMS: readonly string[] = [
  * presentation parameters are carried, never the rest of the current query
  * (`forge`, `flowEdit`, `kickoff` and friends each have their own rules about
  * when they survive a navigation).
+ *
+ * The viewer presentation is deliberately not carried: that window shows one
+ * file and navigates nowhere, so it has no next URL to carry anything onto.
  */
 export function withPresentationSearch(target: string, search: string): string {
   const carried = new URLSearchParams(search);

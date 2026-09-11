@@ -97,6 +97,7 @@ const EngramCoordinator = lazyWithRetry(() => import("./pages/EngramCoordinator"
 const Vault = lazyWithRetry(() => import("./pages/Vault"));
 const Projects = lazyWithRetry(() => import("./pages/Projects"));
 const RiderPanel = lazyWithRetry(() => import("./pages/RiderPanel"));
+const RiderView = lazyWithRetry(() => import("./pages/RiderView"));
 const queryClient = new QueryClient();
 
 /**
@@ -294,6 +295,12 @@ const App = () => (
                       it IS its own shell -- header, chat list, pickers and the
                       ordinary chat inside them -- and reached nowhere else in
                       the site's navigation (planning/easy-rider/SIDEBAR.md). */}
+                  {/* One file on its own, for the native viewer window the
+                      companion opens instead of handing a preview to the
+                      default browser (SIDEBAR.md, "Previews"). It sits before
+                      the panel's own splat, which would otherwise read "view"
+                      as an agent id. */}
+                  <Route path="/rider/view" element={<RiderView />} />
                   <Route path="/rider/*" element={<RiderPanel />} />
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />

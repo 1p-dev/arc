@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  isRiderPresentation,
   parsePresentation,
   PRESENTATION_ENV_VALUE_MAX,
   withPresentationSearch,
@@ -95,6 +96,7 @@ describe("parsePresentation", () => {
     expect(parsePresentation("/chat/main", "?surface=rider-desktop&os=Windows")).toEqual({
       compact: false,
       sidebar: false,
+      viewer: false,
       surface: null,
       env: null,
     });
@@ -135,6 +137,7 @@ describe("parsePresentation, the side panel", () => {
     ).toEqual({
       compact: false,
       sidebar: true,
+      viewer: false,
       surface: "rider-desktop",
       env: {
         os: "Windows",
@@ -144,6 +147,55 @@ describe("parsePresentation, the side panel", () => {
         appVersion: "1.2.0",
       },
     });
+  });
+});
+
+// One file on its own, in a window the companion makes native. The flag is what
+// the shell matches on, alongside the path, to tell a viewer window from a
+// destination that should leave for the default browser
+// (planning/easy-rider/SIDEBAR.md, "Previews").
+describe("parsePresentation, the viewer window", () => {
+  it("reads the flag on the viewer's own route", () => {
+    const presentation = parsePresentation(
+      "/rider/view",
+      "?kind=workspace&workspaceId=ws-1&path=a.pdf&presentation=viewer",
+    );
+    expect(presentation.viewer).toBe(true);
+    expect(presentation.compact).toBe(false);
+    expect(presentation.sidebar).toBe(false);
+  });
+
+  it("applies to that one path and to nothing else", () => {
+    // Not the panel, not a chat, and not a deeper path that merely starts the
+    // same way: the companion turns exactly `/rider/view` into a native window.
+    for (const pathname of ["/rider", "/rider/mai", "/rider/view/x", "/chat/main", "/"]) {
+      expect(parsePresentation(pathname, "?presentation=viewer").viewer).toBe(false);
+    }
+    // And the panel's flag does not wrap a viewer window in a chat panel.
+    expect(parsePresentation("/rider/view", "?presentation=sidebar").sidebar).toBe(true);
+    expect(parsePresentation("/rider/view", "?presentation=sidebar").viewer).toBe(false);
+  });
+
+  it("carries the surface and environment, so the window wears the host's face", () => {
+    const presentation = parsePresentation(
+      "/rider/view",
+      "?presentation=viewer&surface=rider-desktop&os=macOS&appVersion=1.2.0",
+    );
+    expect(presentation.surface).toBe("rider-desktop");
+    expect(presentation.env).toEqual({ os: "macOS", appVersion: "1.2.0" });
+  });
+
+  it("is a Rider presentation, like the other two", () => {
+    // Every Rider window reports its own surface and keeps every destination
+    // but its own out of its web view.
+    expect(isRiderPresentation(parsePresentation("/rider/view", "?presentation=viewer"))).toBe(true);
+    expect(isRiderPresentation(parsePresentation("/rider", "?presentation=sidebar"))).toBe(true);
+    expect(isRiderPresentation(parsePresentation("/chat/main", "?presentation=compact"))).toBe(true);
+    expect(isRiderPresentation(parsePresentation("/chat/main", ""))).toBe(false);
+  });
+
+  it("is not carried onto a next URL -- the window navigates nowhere", () => {
+    expect(withPresentationSearch("/chat/main", "?presentation=viewer&os=macOS")).toBe("/chat/main");
   });
 });
 

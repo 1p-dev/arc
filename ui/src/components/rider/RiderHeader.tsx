@@ -1,4 +1,4 @@
-import { ArrowUpRight, MoreHorizontal, Type } from "lucide-react";
+import { ArrowUpRight, MoreHorizontal, Pin, Type } from "lucide-react";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -16,7 +16,8 @@ function agentName(agent: AgentEntry): string {
 /**
  * The panel's one header bar, 52 px (planning/easy-rider/SIDEBAR.md): the Easy
  * mark, the three most recently used agents as chips with the current one
- * filled navy, the site's agent picker behind a "...", then "Open in browser".
+ * filled navy, the site's agent picker behind a "...", then the pin and
+ * "Open in browser".
  *
  * Names are truncated to a fixed width with the full name as a tooltip, so a
  * long agent name cannot push the row's controls off a 380 px panel.
@@ -29,6 +30,8 @@ export function RiderHeader({
   onOpenInBrowser,
   font,
   onToggleFont,
+  pinned,
+  onTogglePin,
 }: {
   agents: AgentEntry[];
   usage: AgentUsageMap;
@@ -37,6 +40,12 @@ export function RiderHeader({
   onOpenInBrowser: () => void;
   font: RiderFont;
   onToggleFont: () => void;
+  /** Keep the panel on screen when the person clicks away. Supplied only in the
+   *  side-panel presentation, where a shell owns the window and reads the pin
+   *  off the page URL's fragment; omitted elsewhere, where nothing dismisses
+   *  the page and the control would mean nothing. */
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }) {
   const chips = riderAgentChips(agents, usage, currentAgentId);
   return (
@@ -102,6 +111,21 @@ export function RiderHeader({
       >
         <Type className="h-4 w-4" aria-hidden="true" />
       </button>
+      {onTogglePin && (
+        <button
+          type="button"
+          onClick={onTogglePin}
+          title={pinned ? "Let the panel close" : "Keep the panel open"}
+          aria-label={pinned ? "Let the panel close" : "Keep the panel open"}
+          aria-pressed={pinned ? "true" : "false"}
+          className={cn(
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent hover:text-foreground",
+            pinned ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <Pin className={cn("h-4 w-4", pinned && "fill-current")} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         onClick={onOpenInBrowser}
