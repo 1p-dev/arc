@@ -19,6 +19,8 @@ export type DevicePairingPendingRequest = {
   displayName?: string;
   platform?: string;
   deviceFamily?: string;
+  /** The machine in one phrase, as the connect frame claimed it. See `PairedDevice.hardware`. */
+  hardware?: string;
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -64,6 +66,20 @@ export type PairedDevice = {
   displayName?: string;
   platform?: string;
   deviceFamily?: string;
+  /**
+   * The machine itself, in one phrase: `MacBook Air (Mac15,12), Apple M3, 16 GB`.
+   *
+   * Stored so an OFFLINE computer can still say what it is. `displayName` is
+   * what somebody called it and `platform` is the operating system; neither
+   * answers "what machine is that", which is what an agent needs before it
+   * suggests running anything heavy on it (operator ruling 2026-09-11).
+   *
+   * Descriptive only. It is not signed into the device-auth payload and not
+   * pinned across reconnects like `platform` and `deviceFamily` are, so a RAM
+   * upgrade does not read as a metadata upgrade and force a repair pairing.
+   * A reconnect that reports none leaves the stored phrase alone.
+   */
+  hardware?: string;
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -243,6 +259,7 @@ function refreshPendingDevicePairingRequest(
     displayName: incoming.displayName ?? existing.displayName,
     platform: incoming.platform ?? existing.platform,
     deviceFamily: incoming.deviceFamily ?? existing.deviceFamily,
+    hardware: incoming.hardware ?? existing.hardware,
     clientId: incoming.clientId ?? existing.clientId,
     clientMode: incoming.clientMode ?? existing.clientMode,
     remoteIp: incoming.remoteIp ?? existing.remoteIp,
@@ -274,6 +291,7 @@ function buildPendingDevicePairingRequest(params: {
     displayName: params.req.displayName,
     platform: params.req.platform,
     deviceFamily: params.req.deviceFamily,
+    hardware: params.req.hardware,
     clientId: params.req.clientId,
     clientMode: params.req.clientMode,
     role,
@@ -439,6 +457,7 @@ export async function reconcileReservedDevicePairing(params: {
       // metadata is diagnostic, not part of the identity's approval boundary.
       platform: undefined,
       deviceFamily: undefined,
+      hardware: undefined,
       clientId,
       clientMode,
       role,
@@ -631,6 +650,9 @@ export async function approveDevicePairing(
       displayName: pending.displayName,
       platform: pending.platform,
       deviceFamily: pending.deviceFamily,
+      // A repair pairing that says nothing about the machine keeps what the
+      // record already knew: the phrase describes a computer, not a session.
+      hardware: pending.hardware ?? existing?.hardware,
       clientId: pending.clientId,
       clientMode: pending.clientMode,
       role: pending.role,

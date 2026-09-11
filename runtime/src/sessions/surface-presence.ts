@@ -143,11 +143,26 @@ export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "rider
  * line under the surface fragment (planning/easy-rider/PLAN.md section 6).
  * Allowlisted by name and capped by length: these are identifiers a client
  * knows about itself -- never credentials, never free text.
+ *
+ * `hardware` is the machine itself, in one phrase the host already knows how to
+ * say: `MacBook Air (Mac15,12), Apple M3, 16 GB`. The operator ruling of
+ * 2026-09-11 is that the agent should know what computer it is looking at
+ * ("like an M5 Mac") rather than infer it from the OS name, because what a
+ * machine can actually do -- run a local model, encode video, hold a large
+ * build -- is a fact about the hardware and nothing else here carries it. It
+ * sits beside `device`, which is the machine's NAME, and the pair renders
+ * together.
+ *
+ * The UI copy of this list is `PRESENTATION_ENV_KEYS` in
+ * `ui/src/lib/presentation.ts`: the window puts these names on its URL and the
+ * presence RPC sends them back here, so the two lists are one allowlist split
+ * by the wire and change together.
  */
 export const SURFACE_ENV_KEYS = [
   "os",
   "osVersion",
   "device",
+  "hardware",
   "app",
   "appVersion",
   "browser",
@@ -198,6 +213,13 @@ function withVersion(name: string | undefined, version: string | undefined): str
  * `[Easy Rider extension 0.4 in Chrome 140 on Windows 11]`. Static for the
  * attachment's life, so it costs one prefix rebuild per transition and no
  * per-turn churn.
+ *
+ * The machine closes the line, because it is the one part that is about the
+ * computer rather than about the software running on it: the name first and the
+ * hardware in brackets after it, as
+ * `[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air
+ * (Mac15,12), Apple M3, 16 GB)]`. Either half alone stands on its own, so a
+ * host that knows the hardware but not the name still says what it is.
  */
 export function formatSurfaceEnvLine(env: SurfaceEnv): string | undefined {
   const app = withVersion(env.app, env.appVersion);
@@ -214,9 +236,11 @@ export function formatSurfaceEnvLine(env: SurfaceEnv): string | undefined {
   if (os) {
     parts.push(parts.length ? `on ${os}` : os);
   }
+  const machine = env.device && env.hardware ? `${env.device} (${env.hardware})` : (env.device ?? env.hardware);
+
   let line = parts.join(" ");
-  if (env.device) {
-    line = line ? `${line}, ${env.device}` : env.device;
+  if (machine) {
+    line = line ? `${line}, ${machine}` : machine;
   }
   return line ? `[${line}]` : undefined;
 }

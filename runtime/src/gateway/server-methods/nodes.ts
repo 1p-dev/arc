@@ -653,6 +653,9 @@ export const nodeHandlers: GatewayRequestHandlers = {
               uiVersion: undefined,
               deviceFamily: undefined,
               modelIdentifier: undefined,
+              // The pairing knows the machine even while it is offline, which
+              // is the whole point of storing the phrase.
+              hardware: entry.hardware,
               remoteIp: entry.remoteIp,
               caps: [],
               commands: [],
@@ -681,6 +684,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
           uiVersion: live?.uiVersion ?? paired?.uiVersion,
           deviceFamily: live?.deviceFamily ?? paired?.deviceFamily,
           modelIdentifier: live?.modelIdentifier ?? paired?.modelIdentifier,
+          hardware: live?.hardware ?? paired?.hardware,
           remoteIp: live?.remoteIp ?? paired?.remoteIp,
           caps,
           commands,
@@ -756,6 +760,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
           uiVersion: live?.uiVersion,
           deviceFamily: live?.deviceFamily,
           modelIdentifier: live?.modelIdentifier,
+          hardware: live?.hardware ?? paired?.hardware,
           remoteIp: live?.remoteIp ?? paired?.remoteIp,
           caps,
           commands,

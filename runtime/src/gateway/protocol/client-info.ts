@@ -77,6 +77,28 @@ export type GatewayClientInfo = {
   platform: string;
   deviceFamily?: string;
   modelIdentifier?: string;
+  /**
+   * The machine this client runs on, in one phrase somebody would recognize:
+   * `MacBook Air (Mac15,12), Apple M3, 16 GB`, `Dell XPS 15 9530, Intel Core
+   * i7-13700H, 32 GB`.
+   *
+   * The operator ruling of 2026-09-11 is that a companion should tell the
+   * instance what machine it is, "like an M5 Mac", so the agent knows without
+   * asking: what a computer can actually do -- hold a build, encode video, run
+   * a local model -- is a fact about the hardware, and `platform` and
+   * `modelIdentifier` between them do not say it. The companion composes the
+   * phrase, because only the machine knows itself; the runtime never parses it.
+   *
+   * Descriptive, and deliberately nothing more. Unlike `platform` and
+   * `deviceFamily` it is not covered by the v3 device-auth signature and not
+   * pinned across reconnects, so adding memory is not a metadata upgrade that
+   * forces a repair pairing. Nothing routes, gates or authorizes on it.
+   *
+   * It reaches the agent's prompt, so it arrives through
+   * `normalizeDeviceHardware` (`gateway/device-metadata-normalization.ts`),
+   * which is what caps it and keeps it to one line.
+   */
+  hardware?: string;
   mode: GatewayClientMode;
   instanceId?: string;
 };

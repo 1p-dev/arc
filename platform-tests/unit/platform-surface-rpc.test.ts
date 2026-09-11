@@ -325,6 +325,32 @@ describe("surface.presence environment", () => {
     detachSurface(sessionKey, "rider-desktop", "win-1");
   });
 
+  it("carries the machine end to end: the name, then the hardware", async () => {
+    // Operator ruling 2026-09-11: the agent should know what computer it is,
+    // "like an M5 Mac". The Rider window puts `hardware` on its URL, the UI
+    // sends it here, and this is the line the prompt is built from.
+    const sessionKey = nextKey();
+    await presence({
+      sessionKey,
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      event: "attach",
+      env: {
+        app: "Easy Rider desktop",
+        appVersion: "1.2.0",
+        os: "macOS",
+        osVersion: "15.6",
+        device: "Frank's MacBook Air",
+        hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+      },
+    });
+    expect(buildSurfaceContext(sessionKey, false)).toBe(
+      "[Active surfaces: rider-desktop (native chat window on Frank's MacBook Air)]\n" +
+        "[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)]",
+    );
+    detachSurface(sessionKey, "rider-desktop", "win-1");
+  });
+
   it("drops unknown keys and caps each value it keeps", async () => {
     const sessionKey = nextKey();
     await presence({

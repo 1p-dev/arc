@@ -1,3 +1,4 @@
+import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalization.js";
 import { RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
 import {
   readRiderFileGrantsFromCaps,
@@ -50,6 +51,12 @@ const MAX_FILE_GRANTS_SHOWN = 8;
 export type RiderPromptNode = {
   nodeId: string;
   displayName?: string;
+  /**
+   * The machine in one phrase, as the companion claimed it in its connect frame
+   * and the handler normalized it (`gateway/device-metadata-normalization.ts`).
+   * Static for the connection like everything else in this line.
+   */
+  hardware?: string;
   caps?: string[];
 };
 
@@ -181,6 +188,25 @@ export function riderComputerName(node: RiderPromptNode): string {
   return oneLine(node.displayName, 60) || node.nodeId;
 }
 
+/**
+ * `Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)`: the computer
+ * as the model should picture it, name first and machine after.
+ *
+ * The name alone says which computer, and the hardware says what it can take on
+ * -- whether a build, a video encode or a local model is a sensible thing to
+ * suggest there at all (operator ruling 2026-09-11). The shape deliberately
+ * matches the one `formatSurfaceEnvLine` renders for an attached Rider window
+ * (`sessions/surface-presence.ts`), so a model that meets the same computer on
+ * both surfaces reads it the same way. Capped and flattened here as well as at
+ * the connect frame, because this is prompt prefix and a second guard costs
+ * nothing.
+ */
+function riderComputerWithHardware(node: RiderPromptNode): string {
+  const computer = riderComputerName(node);
+  const hardware = oneLine(node.hardware, DEVICE_HARDWARE_MAX_CHARS);
+  return hardware ? `${computer} (${hardware})` : computer;
+}
+
 /** The name of one connected computer, falling back to its node id. */
 export function riderComputerNameForNodeId(nodeId: string): string {
   const node = nodeSource?.listConnected().find((candidate) => candidate.nodeId === nodeId);
@@ -188,8 +214,9 @@ export function riderComputerNameForNodeId(nodeId: string): string {
 }
 
 /**
- * `[Easy Rider on <computer>: <access>, <shell>]`, or "" when the node reports
- * no mode.
+ * `[Easy Rider on <computer> (<hardware>): <access>, <shell>]`, or "" when the
+ * node reports no mode. The hardware half is dropped when the companion did not
+ * say what machine it is.
  *
  * The granted folders belong inside the access clause rather than after it,
  * since they are what the ticked Files tool covers. Off and Full access carry
@@ -202,7 +229,7 @@ export function buildRiderNodeFragment(node: RiderPromptNode): string {
   if (!access) {
     return "";
   }
-  const computer = riderComputerName(node);
+  const computer = riderComputerWithHardware(node);
   const clauses = [access];
   const shell = readRiderShellFromCaps(node.caps);
   if (shell) {

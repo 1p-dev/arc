@@ -427,7 +427,31 @@ describe("the environment line", () => {
     expect(formatSurfaceEnvLine({})).toBeUndefined();
   });
 
-  it("keeps only the seven allowlisted keys", () => {
+  it("closes the line with the machine: its name, then its hardware", () => {
+    // The operator ruling of 2026-09-11: the agent should read what computer it
+    // is looking at, not infer it from the OS name.
+    expect(
+      formatSurfaceEnvLine({
+        app: "Easy Rider desktop",
+        appVersion: "1.2.0",
+        os: "macOS",
+        osVersion: "15.6",
+        device: "Frank's MacBook Air",
+        hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+      }),
+    ).toBe("[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)]");
+  });
+
+  it("renders hardware on its own when the host reported no computer name", () => {
+    expect(formatSurfaceEnvLine({ hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB" })).toBe(
+      "[Dell XPS 15 9530, Intel Core i7-13700H, 32 GB]",
+    );
+    expect(formatSurfaceEnvLine({ os: "Windows", osVersion: "11", hardware: "Dell XPS 15 9530" })).toBe(
+      "[Windows 11, Dell XPS 15 9530]",
+    );
+  });
+
+  it("keeps only the eight allowlisted keys", () => {
     expect(
       sanitizeSurfaceEnv({
         os: "Windows",
@@ -436,6 +460,13 @@ describe("the environment line", () => {
         cookie: "session=1",
       }),
     ).toEqual({ os: "Windows" });
+  });
+
+  it("caps hardware like every other value, so one long string cannot grow the line", () => {
+    const long = `${"Extremely Verbose Machine Name ".repeat(8)}, 16 GB`;
+    const env = sanitizeSurfaceEnv({ device: "Frank's Mac", hardware: long });
+    expect(env?.hardware).toBe(long.slice(0, SURFACE_ENV_VALUE_MAX));
+    expect(env?.hardware).toHaveLength(SURFACE_ENV_VALUE_MAX);
   });
 
   it("trims values and caps each one", () => {
@@ -464,6 +495,30 @@ describe("the environment line", () => {
     expect(buildSurfaceContext(k, false)).toBe(
       "[Active surfaces: rider-desktop (native chat window on host.example.com)]\n" +
         "[Easy Rider desktop 1.2.0 on Windows 11]",
+    );
+  });
+
+  it("puts the machine into the standing block the prompt reads", () => {
+    // The whole point of the key: this block is what the model is handed on
+    // every turn, so the hardware has to be IN it and not merely accepted.
+    const k = bareKey();
+    const env = sanitizeSurfaceEnv({
+      app: "Easy Rider desktop",
+      appVersion: "1.2.0",
+      os: "macOS",
+      osVersion: "15.6",
+      device: "Frank's MacBook Air",
+      hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+    });
+    attachSurface(k, {
+      surface: "rider-desktop",
+      instanceId: "win-1",
+      meta: env?.device,
+      extraLines: [formatSurfaceEnvLine(env!)!],
+    });
+    expect(buildSurfaceContext(k, false)).toBe(
+      "[Active surfaces: rider-desktop (native chat window on Frank's MacBook Air)]\n" +
+        "[Easy Rider desktop 1.2.0 on macOS 15.6, Frank's MacBook Air (MacBook Air (Mac15,12), Apple M3, 16 GB)]",
     );
   });
 });

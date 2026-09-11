@@ -283,6 +283,50 @@ describe("device pairing tokens", () => {
     expect(paired?.tokens?.operator?.scopes).toEqual(["operator.read"]);
   });
 
+  test("stores the machine a device claimed, and keeps it when a later connect is quiet about it", async () => {
+    // Operator ruling 2026-09-11: the companion says what machine it is, and the
+    // record holds it so an OFFLINE computer can still answer the question.
+    // Descriptive, so it survives a repair pairing that says nothing about the
+    // hardware -- unlike platform, it is neither signed nor pinned.
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const first = await requestDevicePairing(
+      {
+        deviceId: "device-1",
+        publicKey: "public-key-1",
+        role: "node",
+        scopes: [],
+        platform: "macos 15.6",
+        hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+      },
+      baseDir,
+    );
+    expect(first.request.hardware).toBe("MacBook Air (Mac15,12), Apple M3, 16 GB");
+    await approveDevicePairing(first.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.hardware).toBe("MacBook Air (Mac15,12), Apple M3, 16 GB");
+
+    const repair = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(repair.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.hardware).toBe("MacBook Air (Mac15,12), Apple M3, 16 GB");
+
+    // The control: a device that says a NEW machine is believed, so the record
+    // is not merely write-once.
+    const swapped = await requestDevicePairing(
+      {
+        deviceId: "device-1",
+        publicKey: "public-key-1",
+        role: "node",
+        scopes: [],
+        hardware: "Mac Studio (Mac14,13), Apple M2 Max, 64 GB",
+      },
+      baseDir,
+    );
+    await approveDevicePairing(swapped.request.requestId, baseDir);
+    expect((await getPairedDevice("device-1", baseDir))?.hardware).toBe("Mac Studio (Mac14,13), Apple M2 Max, 64 GB");
+  });
+
   test("preserves existing token scopes when approving a repair without requested scopes", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
     await setupPairedOperatorDevice(baseDir, ["operator.admin"]);

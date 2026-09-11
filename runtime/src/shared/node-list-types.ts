@@ -8,6 +8,12 @@ export type NodeListNode = {
   remoteIp?: string;
   deviceFamily?: string;
   modelIdentifier?: string;
+  /**
+   * The machine in one phrase: `MacBook Air (Mac15,12), Apple M3, 16 GB`.
+   * The live session's claim where there is one, else what the pairing stored,
+   * so an offline computer still says what it is.
+   */
+  hardware?: string;
   pathEnv?: string;
   caps?: string[];
   commands?: string[];

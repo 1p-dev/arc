@@ -48,7 +48,13 @@ function redactPairedDevice(
   const { tokens, approvedScopes: _approvedScopes, ...rest } = device;
   const reserved = isReservedGatewayDevice(device.deviceId, reservedDeviceId);
   if (reserved) {
-    const { displayName: _displayName, platform: _platform, deviceFamily: _deviceFamily, ...stableRest } = rest;
+    const {
+      displayName: _displayName,
+      platform: _platform,
+      deviceFamily: _deviceFamily,
+      hardware: _hardware,
+      ...stableRest
+    } = rest;
     return {
       ...stableRest,
       displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,

@@ -158,7 +158,7 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name and platform, whether it is connected right now with the access it is on, or when it was last seen.
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 

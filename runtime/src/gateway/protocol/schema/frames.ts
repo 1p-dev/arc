@@ -29,6 +29,13 @@ export const ConnectParamsSchema = Type.Object(
         platform: NonEmptyString,
         deviceFamily: Type.Optional(NonEmptyString),
         modelIdentifier: Type.Optional(NonEmptyString),
+        // The machine in one phrase, `MacBook Air (Mac15,12), Apple M3, 16 GB`
+        // (operator ruling 2026-09-11). A plain string rather than
+        // `NonEmptyString`, deliberately: a blank or over-long phrase must cost
+        // a companion the phrase and not its whole connect frame, so the value
+        // is admitted here and dropped by `normalizeDeviceHardware`
+        // (`gateway/device-metadata-normalization.ts`) instead.
+        hardware: Type.Optional(Type.String()),
         mode: GatewayClientModeSchema,
         instanceId: Type.Optional(NonEmptyString),
       },

@@ -34,6 +34,7 @@ type PairedDeviceRow = {
   displayName?: unknown;
   platform?: unknown;
   deviceFamily?: unknown;
+  hardware?: unknown;
   clientId?: unknown;
   role?: unknown;
   roles?: unknown;
@@ -126,6 +127,19 @@ export type RiderDeviceSummary = {
   device: string;
   name?: string;
   platform?: string;
+  /**
+   * The machine itself: `MacBook Air (Mac15,12), Apple M3, 16 GB`.
+   *
+   * The name says which computer and the platform says which operating system;
+   * neither says what the machine can take on, which is what decides whether
+   * suggesting a build, an encode or a local model there is sensible at all
+   * (operator ruling 2026-09-11). Present for an offline computer too: the
+   * pairing stored the phrase, so the listing can answer without the computer.
+   *
+   * Absent for one that never reported it -- an older companion, or a headless
+   * node host.
+   */
+  hardware?: string;
   kind: "easy-rider" | "node-host";
   connected: boolean;
   /**
@@ -176,6 +190,7 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
       device,
       name: asString(live?.displayName) ?? asString(row.displayName),
       platform: asString(live?.platform) ?? asString(row.platform),
+      hardware: asString(live?.hardware) ?? asString(row.hardware),
       kind: access ? "easy-rider" : "node-host",
       connected,
       mode: access,

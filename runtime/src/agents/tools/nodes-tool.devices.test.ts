@@ -118,6 +118,34 @@ describe("nodes devices", () => {
     ]);
   });
 
+  it("says what machine each computer is, live or offline", () => {
+    // Operator ruling 2026-09-11. The live session's claim wins, because the
+    // machine may have been rebuilt since it paired; the stored phrase answers
+    // for a computer that is not there to ask, which is the case the pairing
+    // record exists for.
+    const live = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ hardware: "MacBook Air (Mac15,12), Apple M3, 8 GB" })] },
+      nodes: [liveNode({ hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB" })],
+    });
+    expect(live.devices[0]).toMatchObject({
+      connected: true,
+      hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+    });
+
+    const offline = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB" })] },
+      nodes: [offlineNode()],
+    });
+    expect(offline.devices[0]).toMatchObject({
+      connected: false,
+      hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
+    });
+
+    // A computer that never said leaves the key out rather than guessing.
+    const silent = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [liveNode()] });
+    expect(silent.devices[0]?.hardware).toBeUndefined();
+  });
+
   it("dates an offline computer from the session that has just ended", () => {
     // A row that still carries `connectedAtMs` was connected more recently than
     // the token was last used, so that stamp is the honest last-seen.

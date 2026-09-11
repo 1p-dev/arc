@@ -34,6 +34,7 @@ import {
   riderCapsAdmitShell,
 } from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
+import { DEVICE_HARDWARE_MAX_CHARS, normalizeDeviceHardware } from "./device-metadata-normalization.js";
 import { isDualRoleMethod, isNodeRoleMethod } from "./method-scopes.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
@@ -270,6 +271,40 @@ describe(GATE_CONNECT, () => {
       validateConnectParams(connectParamsFromRiderCore({ riderMode: "full-access" })),
       `${GATE_CONNECT}: the frame is closed, so the mode must travel in caps`,
     ).toBe(false);
+  });
+
+  it("takes the machine a companion says it is, whatever it says", () => {
+    // Operator ruling 2026-09-11: the companion tells the instance what machine
+    // it is, "like an M5 Mac", and the agent reads it. `client.hardware` is the
+    // field, and it is a plain string in the schema on purpose -- a blank or an
+    // absurd phrase costs a companion the phrase, never its connection, because
+    // an unreachable computer is a far worse outcome than a missing sentence.
+    // The Rider core adds `hardware` to its own `ClientInfo` next; the schema
+    // has to be there first or that frame is refused outright.
+    const base = connectParamsFromRiderCore();
+    for (const hardware of ["MacBook Air (Mac15,12), Apple M3, 16 GB", "", "M".repeat(400)]) {
+      const ok = validateConnectParams({ ...base, client: { ...base.client, hardware } });
+      expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: hardware "${hardware.slice(0, 20)}"`).toEqual([]);
+      expect(ok, `${GATE_CONNECT}: hardware "${hardware.slice(0, 20)}"`).toBe(true);
+    }
+    // And the field beside it stays closed, so the schema is still the gate.
+    expect(
+      validateConnectParams({ ...base, client: { ...base.client, hardwareDetails: "Apple M3" } }),
+      `${GATE_CONNECT}: the frame is closed to everything else`,
+    ).toBe(false);
+  });
+
+  it("normalizes the claimed machine to one capped line, or drops it", () => {
+    // This is the whole validation: the phrase goes into the agent's prompt
+    // verbatim, so nothing else stands between a companion and the prefix.
+    expect(normalizeDeviceHardware(" MacBook Air (Mac15,12),\n Apple M3, 16 GB ")).toBe(
+      "MacBook Air (Mac15,12), Apple M3, 16 GB",
+    );
+    expect(normalizeDeviceHardware("Dell XPS\u200b 15\t9530"), "zero-width and tabs go").toBe("Dell XPS 15 9530");
+    expect(normalizeDeviceHardware("M".repeat(400))).toHaveLength(DEVICE_HARDWARE_MAX_CHARS);
+    for (const nothing of ["", "   ", "\n\t", 42, null, undefined, { hardware: "Apple M3" }]) {
+      expect(normalizeDeviceHardware(nothing), `dropped: ${JSON.stringify(nothing)}`).toBeUndefined();
+    }
   });
 
   it("accepts a Change things frame with its ticks and its folder grants", () => {

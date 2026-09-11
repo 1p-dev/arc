@@ -12,6 +12,8 @@ export type NodeSession = {
   uiVersion?: string;
   deviceFamily?: string;
   modelIdentifier?: string;
+  /** The machine in one phrase, already normalized by the connect handler. */
+  hardware?: string;
   remoteIp?: string;
   caps: string[];
   commands: string[];
@@ -66,6 +68,7 @@ export class NodeRegistry {
       uiVersion: (connect as { uiVersion?: string }).uiVersion,
       deviceFamily: connect.client.deviceFamily,
       modelIdentifier: connect.client.modelIdentifier,
+      hardware: connect.client.hardware,
       remoteIp: opts.remoteIp,
       caps,
       commands,

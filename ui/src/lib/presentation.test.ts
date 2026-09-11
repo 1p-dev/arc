@@ -55,11 +55,12 @@ describe("parsePresentation", () => {
     expect(parsePresentation("/chat/main", "?presentation=compact").surface).toBeNull();
   });
 
-  it("reads the seven environment identifiers and nothing else", () => {
+  it("reads the eight environment identifiers and nothing else", () => {
     const { env } = parsePresentation(
       "/chat/main",
       "?presentation=compact&surface=rider-desktop" +
         "&os=Windows&osVersion=11&device=host.example.com" +
+        "&hardware=Dell%20XPS%2015%209530%2C%20Intel%20Core%20i7-13700H%2C%2032%20GB" +
         "&app=Easy%20Rider%20desktop&appVersion=1.2.0" +
         "&browser=Chrome&browserVersion=140" +
         "&token=secret&userAgent=Mozilla",
@@ -68,11 +69,19 @@ describe("parsePresentation", () => {
       os: "Windows",
       osVersion: "11",
       device: "host.example.com",
+      hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
       app: "Easy Rider desktop",
       appVersion: "1.2.0",
       browser: "Chrome",
       browserVersion: "140",
     });
+  });
+
+  it("caps the hardware phrase, so a silly URL never travels", () => {
+    // The runtime caps again on receipt; this one stops it at the window.
+    const long = "M".repeat(PRESENTATION_ENV_VALUE_MAX + 40);
+    const { env } = parsePresentation("/chat/main", `?presentation=compact&hardware=${long}`);
+    expect(env).toEqual({ hardware: "M".repeat(PRESENTATION_ENV_VALUE_MAX) });
   });
 
   it("trims each value and caps its length", () => {
@@ -206,6 +215,12 @@ describe("parsePresentation, the viewer window", () => {
 describe("withPresentationSearch", () => {
   const riderSearch =
     "?presentation=compact&surface=rider-desktop&os=Windows&osVersion=11&device=host.example.com";
+
+  it("carries the hardware too, so a reload keeps the machine on the URL", () => {
+    expect(
+      withPresentationSearch("/chat", "?presentation=compact&device=Frank%27s%20Mac&hardware=Apple%20M3%2C%2016%20GB"),
+    ).toBe("/chat?presentation=compact&device=Frank%27s+Mac&hardware=Apple+M3%2C+16+GB");
+  });
 
   it("carries the flag, the surface and the environment onto the next chat URL", () => {
     expect(withPresentationSearch("/chat", riderSearch)).toBe(

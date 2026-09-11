@@ -39,6 +39,7 @@ import {
   mintCanvasCapabilityToken,
 } from "../../canvas-capability.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
+import { normalizeDeviceHardware } from "../../device-metadata-normalization.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
@@ -367,6 +368,11 @@ export function attachGatewayWsMessageHandler(params: {
 
         const frame = parsed;
         const connectParams = frame.params as ConnectParams;
+        // The machine phrase reaches the agent's prompt, so it is cleaned once,
+        // here, and every later reader (the pairing record, the node registry,
+        // the standing Rider line) takes what this left. A phrase that survives
+        // nothing is simply absent; the connect itself never fails on it.
+        connectParams.client.hardware = normalizeDeviceHardware(connectParams.client.hardware);
         const clientLabel = connectParams.client.displayName ?? connectParams.client.id;
         const clientMeta = {
           client: connectParams.client.id,
@@ -425,6 +431,7 @@ export function attachGatewayWsMessageHandler(params: {
             displayName: undefined,
             deviceFamily: undefined,
             modelIdentifier: undefined,
+            hardware: undefined,
             instanceId: undefined,
           };
           connectParams.device = undefined;
@@ -785,10 +792,14 @@ export function attachGatewayWsMessageHandler(params: {
               `security audit: device access upgrade requested reason=${reason} device=${device.id} ip=${reportedClientIp ?? "unknown-ip"} auth=${authMethod} roleFrom=${formatAuditList(currentRoles)} roleTo=${role} scopesFrom=${formatAuditList(currentScopes)} scopesTo=${formatAuditList(scopes)} client=${connectParams.client.id} conn=${connId}`,
             );
           };
+          // The runtime's own identity is shared by several internal callers, so
+          // it reports no host metadata at all -- hardware included.
+          const claimedHardware = isInternalNetworkDevice ? undefined : connectParams.client.hardware;
           const clientPairingMetadata = {
             displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
             platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
             deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
+            hardware: claimedHardware,
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,
@@ -797,7 +808,11 @@ export function attachGatewayWsMessageHandler(params: {
           };
           const clientAccessMetadata = {
             displayName: isInternalNetworkDevice ? EASY_INTERNAL_NETWORK_DEVICE_NAME : connectParams.client.displayName,
-            ...(isInternalNetworkDevice ? { platform: undefined, deviceFamily: undefined } : {}),
+            ...(isInternalNetworkDevice ? { platform: undefined, deviceFamily: undefined, hardware: undefined } : {}),
+            // Only when the client said so: this patch is spread onto the stored
+            // record, so an absent key must leave yesterday's phrase alone
+            // rather than blanking it.
+            ...(claimedHardware ? { hardware: claimedHardware } : {}),
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,

@@ -54,12 +54,22 @@ export const SURFACE_PARAM = "surface";
 export const PRESENTATION_SURFACES = ["rider-desktop", "rider-browser"] as const;
 export type PresentationSurface = (typeof PRESENTATION_SURFACES)[number];
 
-/** The environment identifiers the host may report, matching the runtime's
- *  allowlist (runtime/src/sessions/surface-presence.ts). */
+/**
+ * The environment identifiers the host may report, matching the runtime's
+ * allowlist (`SURFACE_ENV_KEYS` in runtime/src/sessions/surface-presence.ts).
+ * One list split by the wire: the window puts these names on its URL, the
+ * presence RPC sends them on, and the runtime drops anything it does not know.
+ *
+ * `hardware` is the machine in one phrase, `MacBook Air (Mac15,12), Apple M3,
+ * 16 GB`, next to `device`, which is its name. The companion computes it and
+ * the agent reads it, so it knows what computer it is looking at rather than
+ * guessing from the OS (operator ruling, 2026-09-11).
+ */
 export const PRESENTATION_ENV_KEYS = [
   "os",
   "osVersion",
   "device",
+  "hardware",
   "app",
   "appVersion",
   "browser",
