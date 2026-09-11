@@ -1756,6 +1756,31 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     undefined,
     { ...DEEPSEEK_V4_EFFORT },
   ),
+  // Verified live on Ollama Cloud 2026-09-11: /api/tags lists it and /api/show
+  // reports family deepseek_v41, 763B parameters, served context 1,048,576 and
+  // capabilities completion/thinking/tools/VISION. Vision is new against V4
+  // Flash (text only), so the input is TI here. maxTokens matches its siblings
+  // rather than DeepSeek's own 384K API cap, because /api/show does not report
+  // the served output limit and the smaller number is the safe error. The
+  // effort ladder reuses V4's three modes on the strength of the `thinking`
+  // capability alone; DeepSeek has not documented a change for 4.1.
+  ollamaRow(
+    "deepseek-v4.1-flash",
+    "DeepSeek V4.1 Flash",
+    1_048_576,
+    32_768,
+    true,
+    TI,
+    {
+      releasedAt: "2026-09-10",
+      tokenUsage: "low",
+      tagline: "Multimodal DeepSeek Flash with 1M context",
+      description:
+        "DeepSeek-V4.1-Flash (10 Sep 2026): the next Flash generation, a 552B-parameter sparse MoE on DeepSeek's Causal Encoder-Decoder architecture (8B active on input, 16B on output) with native visual understanding, the first DeepSeek Flash to take image input. 1M-token context, thinking and tool use. On DeepSeek's own API it is the `deepseek-flash` alias.",
+    },
+    undefined,
+    { ...DEEPSEEK_V4_EFFORT },
+  ),
   ollamaRow(
     "minimax-m3",
     "MiniMax M3",
