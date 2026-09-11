@@ -25,6 +25,7 @@ import {
   writeConfigFile,
 } from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
+import { DEFAULT_LOCK_TIMEOUT_MS } from "../../config/write-transaction.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
@@ -45,7 +46,6 @@ import {
   validateAgentsUpdateParams,
 } from "../protocol/index.js";
 import { listAgentsForGateway } from "../session-utils.js";
-import { DEFAULT_LOCK_TIMEOUT_MS } from "../../config/write-transaction.js";
 import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 

@@ -18,13 +18,15 @@ import { listRuns, updateRun } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
 import { RunCompleteInput } from "../registry/tool-schemas.js";
 
-
 /**
  * Why a finished run leaves its job open. The generic "other runs or review
  * work remain" sent the 0.3.221 delta read to `job.get` looking for a reason
  * that was not there, while the runs still to finish were known right here.
  */
-function describeOpenJob(runs: readonly { id: string; status: string; instruction?: string }[], finishedRunId: string): string {
+function describeOpenJob(
+  runs: readonly { id: string; status: string; instruction?: string }[],
+  finishedRunId: string,
+): string {
   const open = runs.filter((r) => r.id !== finishedRunId && !["done", "failed", "cancelled"].includes(r.status));
   if (open.length === 0) {
     return (

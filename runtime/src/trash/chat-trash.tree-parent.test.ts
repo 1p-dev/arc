@@ -89,7 +89,8 @@ function presentProof(params: {
     sessionKey: params.sessionKey,
     agentId: params.agentId,
     currentSessionId: params.currentSessionId,
-    parent: params.parentKey && params.parentRelation ? { key: params.parentKey, relation: params.parentRelation } : null,
+    parent:
+      params.parentKey && params.parentRelation ? { key: params.parentKey, relation: params.parentRelation } : null,
     generationIds: [params.currentSessionId],
     generations: [
       {
