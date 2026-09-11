@@ -86,6 +86,20 @@ describe("attachSurface", () => {
     expect(getActiveSurfaces(k)).toHaveLength(1);
   });
 
+  it("lets the most recently refreshed window of a surface describe it", async () => {
+    // Two windows of one surface: the first attached under an older page that
+    // said nothing about the machine, the second under a newer page that does.
+    // The newer window is the one the person is looking at, so its line is the
+    // one the agent reads, and it is not masked until the old record is swept.
+    const k = bareKey();
+    attachSurface(k, { surface: "rider-desktop", instanceId: "old-window", extraLines: ["[old page]"] });
+    await new Promise((r) => setTimeout(r, 2));
+    attachSurface(k, { surface: "rider-desktop", instanceId: "new-window", extraLines: ["[new page]"] });
+    expect(getActiveSurfaces(k).map((s) => s.extraLines)).toEqual([["[new page]"]]);
+    expect(buildSurfaceContext(k, false)).toContain("[new page]");
+    expect(buildSurfaceContext(k, false)).not.toContain("[old page]");
+  });
+
   it("writes one transition entry for an entry-worthy surface, and only when new", () => {
     const k = key();
     attachSurface(k, { surface: "rider-browser", instanceId: "ext-1" });

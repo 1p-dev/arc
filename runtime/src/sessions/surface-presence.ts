@@ -421,8 +421,19 @@ export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
   if (map) {
     for (const record of map.values()) {
       const current = bySurface.get(record.surface);
-      // Dynamic beats baseline; among dynamic instances the earliest wins.
-      if (!current || current.instanceId.startsWith("baseline:")) {
+      // Dynamic beats baseline; among dynamic instances the most recently
+      // refreshed wins. It used to be the earliest, and that is how a window
+      // that had just been closed kept describing the machine for up to five
+      // minutes: a companion restarted onto a newer page, the new window said
+      // what the machine was, and the standing line still came from the dead
+      // window's record until the sweep took it (2026-09-11, the operator's
+      // PC after the alpha.12 restart). A window that refreshed a moment ago
+      // is the one the person is looking at.
+      if (
+        !current ||
+        current.instanceId.startsWith("baseline:") ||
+        Date.parse(record.refreshedAt) > Date.parse(current.refreshedAt)
+      ) {
         bySurface.set(record.surface, record);
       }
     }
