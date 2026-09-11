@@ -18,6 +18,29 @@ import { listRuns, updateRun } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
 import { RunCompleteInput } from "../registry/tool-schemas.js";
 
+
+/**
+ * Why a finished run leaves its job open. The generic "other runs or review
+ * work remain" sent the 0.3.221 delta read to `job.get` looking for a reason
+ * that was not there, while the runs still to finish were known right here.
+ */
+function describeOpenJob(runs: readonly { id: string; status: string; instruction?: string }[], finishedRunId: string): string {
+  const open = runs.filter((r) => r.id !== finishedRunId && !["done", "failed", "cancelled"].includes(r.status));
+  if (open.length === 0) {
+    return (
+      "The job remains open because review work remains: a task is still open, or a failed task is " +
+      "waiting for its retry or drop."
+    );
+  }
+  const named = open
+    .map((r) => {
+      const what = (r.instruction ?? "").replace(/\s+/g, " ").trim();
+      return `run ${r.id} (${r.status}${what ? `: ${what.slice(0, 60)}${what.length > 60 ? "..." : ""}` : ""})`;
+    })
+    .join(", ");
+  return `The job remains open: ${named} still ${open.length === 1 ? "has" : "have"} to finish. It completes when every run and task is terminal.`;
+}
+
 export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
   return {
     name: "run_complete",
@@ -373,7 +396,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
                   `${
                     job.status === "completed"
                       ? "The job auto-completed with this final run. Do not call job_close."
-                      : "The job remains open because other runs or review work remain."
+                      : describeOpenJob(runs, run.id)
                   } Now present deliverables to the operator. For EVERY output file, show both: ` +
                   "(a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and " +
                   "(b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. " +

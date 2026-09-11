@@ -130,6 +130,21 @@ describe("run_complete", () => {
       .run(id, JOB, runId, status, now);
   }
 
+  it("names the run that keeps the job open", async () => {
+    // [BEHAVIOUR, 0.3.221 delta read] "other runs or review work remain" sent
+    // the reader to job.get for a reason that was not there.
+    const first = await startedRun();
+    const second = body(
+      await createRunCreateTool().execute("id", { jobId: JOB, instruction: "review the compile output" }),
+    );
+    const secondRunId = String(second.runId);
+    await createRunStartTool().execute("id", { jobId: JOB, runId: secondRunId });
+    seedTask(first, "done");
+    const result = body(await createRunCompleteTool().execute("id", { jobId: JOB, runId: first, summary: "done" }));
+    expect(result).toMatchObject({ completed: true, jobCompleted: false });
+    expect(String(result.hint)).toContain(`run ${secondRunId} (active: review the compile output)`);
+  });
+
   it("parks the job for review when a task in the run failed, instead of completing it", async () => {
     // [BEHAVIOUR, task #74] The compile re-drive's only task failed and the
     // job still read completed with runsFailed 0.
