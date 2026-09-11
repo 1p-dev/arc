@@ -225,6 +225,23 @@ export function AudioRecorder({
   }, [controls, isCancelling, onCancel]);
 
   const isPaused = state.phase === "paused";
+  // The options panel is modal, so a recording in progress pauses behind it
+  // and picks up again when it closes. A pause the user made themselves is
+  // left alone in both directions.
+  const optionsPausedRecordingRef = useRef(false);
+  const handleOptionsOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      if (state.phase === "recording") {
+        optionsPausedRecordingRef.current = true;
+        void controls.pause();
+      }
+      return;
+    }
+    if (optionsPausedRecordingRef.current) {
+      optionsPausedRecordingRef.current = false;
+      controls.resume();
+    }
+  }, [controls, state.phase]);
   const isRecovered = state.phase === "recovered";
   const isSending = state.phase === "sending";
   const isWaiting = state.phase === "waiting";
@@ -456,6 +473,7 @@ export function AudioRecorder({
             onInputDeviceChange={onInputDeviceChange}
             voiceShortcut={voiceShortcut}
             onVoiceShortcutChange={onVoiceShortcutChange}
+            onOpenChange={handleOptionsOpenChange}
           />
 
           <Tooltip>

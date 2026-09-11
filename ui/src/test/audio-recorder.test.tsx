@@ -113,7 +113,13 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
     expect(screen.getByTestId("recorder-elapsed")).toHaveClass("mr-2", "opacity-100");
 
+    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    expect(recorderControls.pause).toHaveBeenCalledOnce();
+
     fireEvent.click(options);
+    // The options panel is modal: opening it over a live recording pauses the
+    // recorder too (the phase here is pinned to "recording", so it counts).
+    expect(recorderControls.pause).toHaveBeenCalledTimes(2);
     const speakBack = screen.getByRole("checkbox", { name: "Speak back" });
     const continueListening = screen.getByRole("checkbox", { name: "Continue listening" });
     const auto = screen.getByRole("checkbox", { name: "Auto send" });
@@ -124,12 +130,10 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.queryByRole("group", { name: "Pause before sending" }))
       .not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
     fireEvent.click(speakBack);
     fireEvent.click(continueListening);
     fireEvent.click(auto);
     fireEvent.click(send);
-    expect(recorderControls.pause).toHaveBeenCalledOnce();
     expect(onSpeakBackChange).toHaveBeenCalledWith(false);
     expect(onContinueListeningChange).toHaveBeenCalledWith(false);
     expect(onAutoSubmitChange).toHaveBeenCalledWith(true);
@@ -170,7 +174,8 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByText("Listen again after every agent reply.")).toBeInTheDocument();
     expect(screen.getByText("Send the recording after you pause.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Pause before sending" })).toBeInTheDocument();
-    expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
+    // The panel is a centred modal now, not an arrowed popover.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "Balanced" })).toHaveAttribute(
       "aria-pressed",
@@ -207,7 +212,8 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.queryByText(/spoken replies|read replies aloud/i)).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Continue listening" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Auto send" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send recording" })).toBeInTheDocument();
+    // The recorder row sits behind the modal, so it is hidden from the tree.
+    expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeInTheDocument();
   });
 
   it("shows the microphone selector at the bottom when multiple inputs are available", async () => {
@@ -377,10 +383,11 @@ describe("AudioRecorder mode controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
     expect(screen.getByRole("checkbox", { name: "Auto send" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Continue listening" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
+    // The recorder row sits behind the modal, so it is hidden from the tree.
+    expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pause recording", hidden: true })).toBeDisabled();
     expect(screen.getByTestId("recorder-activity-indicator")).toBeInTheDocument();
-    const cancel = screen.getByRole("button", { name: "Cancel recording" });
+    const cancel = screen.getByRole("button", { name: "Cancel recording", hidden: true });
     expect(within(cancel).getByTestId("cancel-recording-icon")).toBeInTheDocument();
 
     fireEvent.focus(cancel);
@@ -640,10 +647,11 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Waiting for agent");
     fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
     expect(screen.getByRole("checkbox", { name: "Continue listening" })).toBeChecked();
-    expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+    // The recorder row sits behind the modal, so it is hidden from the tree.
+    expect(screen.getByRole("button", { name: "Pause recording", hidden: true })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Exit Continue Listening" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit Continue Listening", hidden: true }));
     expect(recorderControls.cancel).toHaveBeenCalledOnce();
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
   });
@@ -677,7 +685,7 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByRole("button", { name: "Exit Continue Listening" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Voice options" }));
     expect(screen.getByRole("checkbox", { name: "Continue listening" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeDisabled();
   });
 });
 
