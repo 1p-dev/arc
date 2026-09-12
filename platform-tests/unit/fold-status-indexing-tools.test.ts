@@ -25,10 +25,21 @@ function isError(result: unknown): boolean {
   return (result as { isError?: boolean }).isError === true;
 }
 
+const inventoryItem = {
+  runtime_id: "r-1",
+  project: { id: "p-1", slug: "primary", name: "Primary" },
+  available: true,
+  reason: null,
+  stale_ref: null,
+  mutation_allowed: true,
+  memory_count: 3,
+  associations: { projects: [], memories: [], workspaces: [], sources: [] },
+};
+
 const service = () => ({
-  list: vi.fn(async () => [{ runtime_id: "r-1", label: "Primary" }]),
-  health: vi.fn(async () => [{ runtime_id: "r-1", status: "healthy" }]),
-  usage: vi.fn(async () => [{ runtime_id: "r-1", tokens: 10 }]),
+  list: vi.fn(async () => ({ items: [inventoryItem], total: 1, configured: true })),
+  health: vi.fn(async () => ({ items: [{ runtime_id: "r-1", ok: true }], totals: { requested: 1, succeeded: 1, unavailable: 0 } })),
+  usage: vi.fn(async () => ({ items: [{ runtime_id: "r-1", ok: true }], aggregate: { from: null, until: null, totals: {}, daily: [], included: 1, unavailable: 0 } })),
   pause: vi.fn(async () => ({ ok: true })),
   resume: vi.fn(async () => ({ ok: true })),
   reindex: vi.fn(async () => ({ ok: true })),
@@ -55,14 +66,19 @@ describe("fold_status", () => {
     expect(payload(out)).toMatchObject({ error: "invalid_range" });
   });
 
-  it("reads health for all indexes, and usage only when asked", async () => {
+  it("reads health only for a single index, and usage only when asked", async () => {
     const svc = service();
     await createFoldStatusTool(svc as never).execute("1", { scope: "all" });
-    expect(svc.health).toHaveBeenCalledWith(undefined);
+    // scope all is a listing off the inventory and the sweep cache. Health is
+    // three Fold calls per project, so it must not ride an 87-index listing.
+    expect(svc.health).not.toHaveBeenCalled();
     // Usage is a separate, costlier call: it must not ride along by default.
     expect(svc.usage).not.toHaveBeenCalled();
 
-    await createFoldStatusTool(svc as never).execute("2", { scope: "all", include_usage: true });
+    await createFoldStatusTool(svc as never).execute("2", { scope: "one", runtime_id: "r-1" });
+    expect(svc.health).toHaveBeenCalledWith(["r-1"]);
+
+    await createFoldStatusTool(svc as never).execute("3", { scope: "all", include_usage: true });
     expect(svc.usage).toHaveBeenCalled();
   });
 
@@ -180,7 +196,10 @@ describe("fold_status unindexed block", () => {
       list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "train-the-brain" } }] })),
       health: vi.fn(async () => ({ items: [] })),
     };
-    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+    // The unindexed detail is scope one's; scope all is a listing.
+    const out = payload(
+      await createFoldStatusTool(svc as never).execute("1", { scope: "one", runtime_id: "r-1" }),
+    ) as Payload & {
       unindexed?: Array<Record<string, unknown>>;
     };
 
@@ -247,7 +266,10 @@ describe("fold_status unindexed block", () => {
       list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "corpus" } }] })),
       health: vi.fn(async () => ({ items: [] })),
     };
-    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+    // The unindexed detail is scope one's; scope all is a listing.
+    const out = payload(
+      await createFoldStatusTool(svc as never).execute("1", { scope: "one", runtime_id: "r-1" }),
+    ) as Payload & {
       unindexed?: Array<Record<string, unknown>>;
     };
 
@@ -281,7 +303,9 @@ describe("fold_status unindexed block", () => {
       list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "corpus" } }] })),
       health: vi.fn(async () => ({ items: [] })),
     };
-    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+    const out = payload(
+      await createFoldStatusTool(svc as never).execute("1", { scope: "one", runtime_id: "r-1" }),
+    ) as Payload & {
       unindexed?: Array<Record<string, any>>;
     };
 
@@ -299,7 +323,7 @@ describe("fold_status unindexed block", () => {
       list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "clean" } }] })),
       health: vi.fn(async () => ({ items: [] })),
     };
-    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" }));
+    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "one", runtime_id: "r-1" }));
     expect("unindexed" in out).toBe(false);
   });
 });

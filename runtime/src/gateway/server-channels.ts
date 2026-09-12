@@ -662,12 +662,31 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     const channelAccounts: ChannelRuntimeSnapshot["channelAccounts"] = {};
     for (const plugin of listChannelPlugins()) {
       const store = getStore(plugin.id);
-      const accountIds = plugin.config.listAccountIds(cfg);
-      const defaultAccountId = resolveChannelDefaultAccountId({
-        plugin,
-        cfg,
-        accountIds,
-      });
+      // Reading the config is the plugin's code on the operator's file, and
+      // either call can throw on a config this runtime did not write. Per
+      // account that was already guarded below; the two calls that decide
+      // WHICH accounts there are were not, and a throw here escaped the whole
+      // snapshot -- which is the Channels page's only status source and the
+      // health monitor's only view. On mai (task #91) one wrong-typed field in
+      // `channels.nostr` emptied both for every channel.
+      let accountIds: string[];
+      let defaultAccountId: string;
+      try {
+        accountIds = plugin.config.listAccountIds(cfg);
+        defaultAccountId = resolveChannelDefaultAccountId({
+          plugin,
+          cfg,
+          accountIds,
+        });
+      } catch (err) {
+        const failed = cloneDefaultRuntime(plugin.id, DEFAULT_ACCOUNT_ID);
+        failed.enabled = isRawAccountEnabled(cfg, plugin.id, DEFAULT_ACCOUNT_ID);
+        failed.configured = false;
+        failed.lastError = `account resolution failed: ${formatErrorMessage(err)}`;
+        channels[plugin.id] = failed;
+        channelAccounts[plugin.id] = {};
+        continue;
+      }
       const accounts: Record<string, ChannelAccountSnapshot> = {};
       for (const id of accountIds) {
         const current = store.runtimes.get(id) ?? cloneDefaultRuntime(plugin.id, id);

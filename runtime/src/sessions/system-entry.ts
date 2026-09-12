@@ -72,7 +72,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)
   "disk-safeguard", // final-capacity disk latch stopped agent-owned work
-  "connection-status", // an adapter/account connection changed state
+  // An adapter/account connection changed state. Listed in
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES because the OAuth and provider
+  // callbacks that use it do expect the agent to carry on. Note that not every
+  // emitter of this type starts a turn: the email channel's "not receiving"
+  // notice is a passive append, for the same reason `fold-unindexed` is --
+  // "fix the account's settings and save it" is an instruction only a person
+  // can act on, and a turn for it was tool-free and useless on mai.
+  "connection-status",
   "connection-setup", // a trusted connection setup workflow requested action in its chat
   "session-input-failed", // durable automatic input was dropped after bounded retries
   "job-completion", // a delegated job finished and its originating chat should resume
@@ -115,11 +122,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "onboarding-kickoff", // start or recover the fixed first-run onboarding chat
   "storage-cleanup-requested", // the operator asked, from Resources, for a guided storage cleanup
   // Fold could not index some of a source's files and the count went UP since
-  // the last notice. One line, once per source per rise, and deliberately NOT
-  // in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES: the turn exists to tell the
-  // operator, who then asks for the fix in their own words and gets an ordinary
-  // turn with ordinary tools. A background sweep is not a reason to hand a
-  // chat an unattended tool surface.
+  // the last notice. One line, once per source per rise, and PASSIVE: it is
+  // appended to the operator's main chat and starts no turn, the same shape as
+  // `rider-mode-changed`. It used to be delivered as a turn, and on mai
+  // (2026-09-12) that turn was tool-free nine times running -- the agent could
+  // only reply that it could do nothing, and every notice was followed by
+  // `steer batch failed ... reason=no_active_run`. The reader is the OPERATOR,
+  // who asks for the fix in their own words and gets an ordinary turn with
+  // ordinary tools, with this line already in its context.
   "fold-unindexed",
 ] as const;
 

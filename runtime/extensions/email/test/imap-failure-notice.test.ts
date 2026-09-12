@@ -1,12 +1,19 @@
-// The rule and the words of the one chat notice. The delivery itself is
+// The rule, the words, and the SHAPE of the one chat notice. When it fires is
 // covered where it is wired, in host-wiring.test.ts.
 
-import { describe, expect, it } from "vitest";
-import {
-  IMAP_COOLDOWN_NOTICE_MS,
-  imapFailureNoticeText,
-  shouldNoticeImapFailure,
-} from "../src/inbound/imap-failure-notice.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const appendSystemEntryInSessionLane = vi.fn(
+  async (_params: Record<string, unknown>): Promise<{ ok: boolean; messageId?: string; error?: string }> => ({
+    ok: true,
+    messageId: "msg-1",
+  }),
+);
+
+vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntryInSessionLane }));
+
+const { IMAP_COOLDOWN_NOTICE_MS, deliverImapFailureNotice, imapFailureNoticeText, shouldNoticeImapFailure } =
+  await import("../src/inbound/imap-failure-notice.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -86,5 +93,73 @@ describe("imapFailureNoticeText", () => {
     expect(wait(30 * 60_000)).toContain("30 minutes");
     expect(wait(6 * 60 * 60_000)).toContain("6 hours");
     expect(wait(48 * 60 * 60_000)).toContain("2 days");
+  });
+});
+
+/**
+ * The delivery is a PASSIVE transcript append, never a model turn.
+ *
+ * It used to ride the durable session-input queue, the same delivery the Fold
+ * notice used, and on mai (2026-09-12) that meant a tool-free turn in the
+ * operator's main chat followed by `[diagnostic] steer batch failed ...
+ * reason=no_active_run`. "Fix the account's settings and save it" is an
+ * instruction to a person; the agent reads the line on its next ordinary turn.
+ */
+describe("deliverImapFailureNotice", () => {
+  const notice = {
+    accountId: "operator-slug",
+    address: "frank@example.com",
+    agentId: "main",
+    parked: true,
+    cause: "connect sign-in refused: AUTHENTICATIONFAILED",
+    nextRetryAt: null,
+    episodeKey: "1700000000000",
+    text: "Email for frank@example.com is not receiving: IMAP connect sign-in refused: AUTHENTICATIONFAILED.",
+  };
+
+  beforeEach(() => {
+    appendSystemEntryInSessionLane.mockClear();
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: true, messageId: "msg-1" });
+  });
+
+  it("appends a passive line into the operator's main chat", async () => {
+    await deliverImapFailureNotice(notice);
+
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    const params = appendSystemEntryInSessionLane.mock.calls[0][0] as Record<string, unknown>;
+    expect(params.sessionKey).toBe("agent:main:main");
+    expect(params.type).toBe("connection-status");
+    expect(params.severity).toBe("error");
+    expect(params.text).toBe(notice.text);
+  });
+
+  it("keeps the episode idempotency key and the per-account rollup key", async () => {
+    await deliverImapFailureNotice(notice);
+    const params = appendSystemEntryInSessionLane.mock.calls[0][0] as Record<string, unknown>;
+    expect(params.idempotencyKey).toBe("email-imap:operator-slug:1700000000000");
+    expect(params.rollupKey).toBe("email-imap:operator-slug");
+    expect(params.modelContextLimit).toBe(1);
+    expect(params.data).toMatchObject({
+      source: "email-imap-monitor",
+      account_id: "operator-slug",
+      address: "frank@example.com",
+      status: "parked",
+    });
+  });
+
+  it("says cooldown, and names the next attempt, when retries have not stopped", async () => {
+    await deliverImapFailureNotice({ ...notice, parked: false, nextRetryAt: 1_700_000_000_000 });
+    const params = appendSystemEntryInSessionLane.mock.calls[0][0] as {
+      severity?: string;
+      data?: Record<string, unknown>;
+    };
+    expect(params.severity).toBe("warn");
+    expect(params.data?.status).toBe("cooldown");
+    expect(params.data?.next_retry_at).toBe(new Date(1_700_000_000_000).toISOString());
+  });
+
+  it("throws when the append is refused, so the caller forgets the episode and tries again", async () => {
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: false, error: "transcript file not found" });
+    await expect(deliverImapFailureNotice(notice)).rejects.toThrow("transcript file not found");
   });
 });

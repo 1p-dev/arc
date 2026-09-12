@@ -145,11 +145,25 @@ export type FoldRuntimeMutationResult = {
 
 type FoldRuntimeInternal = FoldRuntimeItem & {
   endpointKey: string;
+  /** The digest of the credential the winning client carries. Never the token. */
+  credentialKey: string;
   client: FoldClient | null;
 };
 
 type Candidate = {
   endpointKey: string;
+  /**
+   * Which credential this candidate was seen through -- a digest of the token,
+   * never the token (`FoldClient.credentialFingerprint`).
+   *
+   * One endpoint reached with two credentials is two different views of it. On
+   * mai (2026-09-12) three sources were carried on a second Fold token, and
+   * under the gateway's default token every one of them 404s. Keyed by endpoint
+   * and project alone, those two views collided and the FIRST client won, so
+   * the source was probed with a credential that cannot see it: it fell back to
+   * counts, lost its file list, and the sweep line read 84 of 87.
+   */
+  credentialKey: string;
   projectRef: string;
   project: FoldProject | null;
   client: FoldClient | null;
@@ -418,8 +432,27 @@ function syntheticSource(id: string, endpoint: string | null, tokenVar?: string 
   };
 }
 
-function candidateKey(endpointKey: string, projectRef: string): string {
-  return `${endpointKey}\u0000${projectRef}`;
+/** The identity of the credential a client carries, or "none" when there is no client. */
+function credentialKeyOf(client: FoldClient | null | undefined): string {
+  return client ? client.credentialFingerprint() : "none";
+}
+
+/**
+ * The collection key: one endpoint, one project, ONE CREDENTIAL.
+ *
+ * The credential belongs here because whether a project resolves is a property
+ * of the token as much as of the endpoint. Two views of the same project under
+ * two credentials are resolved separately and merged afterwards, in `canonical`
+ * below, which keys on endpoint and project only -- so the inventory still has
+ * exactly one row and one stable `runtime_id` per endpoint/project pair.
+ */
+function candidateKey(endpointKey: string, projectRef: string, credentialKey = "none"): string {
+  return `${endpointKey}\u0000${projectRef}\u0000${credentialKey}`;
+}
+
+/** The canonical key: the identity of an inventory ROW, which no credential enters. */
+function canonicalKey(endpointKey: string, projectId: string): string {
+  return `${endpointKey}\u0000${projectId}`;
 }
 
 function publicAssociations(associations: Candidate["associations"]): FoldRuntimeAssociations {
@@ -491,6 +524,10 @@ export class FoldRuntimeService {
     const candidates = new Map<string, Candidate>();
     const sources = listSources();
     const sourcesByProject = new Map<string, ContextSource[]>();
+    // Which credential each saved source resolved to, so the Easy-project pass
+    // below can find that source's candidate without resolving its client a
+    // second time (a vault read per source on a large install).
+    const credentialKeyBySource = new Map<string, string>();
 
     const addCandidate = (input: {
       endpointKey: string;
@@ -500,7 +537,8 @@ export class FoldRuntimeService {
       available?: boolean;
       fallbackSlug?: string | null;
     }): Candidate => {
-      const key = candidateKey(input.endpointKey, input.projectRef);
+      const credential = credentialKeyOf(input.client);
+      const key = candidateKey(input.endpointKey, input.projectRef, credential);
       const existing = candidates.get(key);
       if (existing) {
         if (!existing.project && input.project) {
@@ -520,6 +558,7 @@ export class FoldRuntimeService {
       }
       const value: Candidate = {
         endpointKey: input.endpointKey,
+        credentialKey: credential,
         projectRef: input.projectRef,
         project: input.project ?? null,
         client: input.client ?? null,
@@ -541,6 +580,7 @@ export class FoldRuntimeService {
       }
       const endpointKey = sourceEndpoint(source);
       const client = await getClientForSource(source).catch(() => null);
+      credentialKeyBySource.set(source.id, credentialKeyOf(client));
       const candidate = addCandidate({
         endpointKey,
         projectRef,
@@ -671,7 +711,10 @@ export class FoldRuntimeService {
         if (!projectRef) {
           continue;
         }
-        const candidate = candidates.get(candidateKey(sourceEndpoint(source), projectRef));
+        // The source's own credential is the one its candidate was filed under.
+        const candidate = candidates.get(
+          candidateKey(sourceEndpoint(source), projectRef, credentialKeyBySource.get(source.id) ?? "none"),
+        );
         candidate?.associations.projects.set(easyProject.id, {
           id: easyProject.id,
           name: easyProject.name,
@@ -692,10 +735,19 @@ export class FoldRuntimeService {
       candidate.staleRef = resolved.staleRef;
     });
 
+    // One row per endpoint and project, whatever credentials reached it -- the
+    // runtime_id is derived from that pair, so a second row here would be a
+    // duplicate of the same index under the same id.
+    //
+    // Which copy's CLIENT survives is the whole point of the merge. It used to
+    // be the first one filed, which on mai meant three sources were carried
+    // into the sweep with a credential that answers 404 for them. It is now the
+    // copy that actually resolved the project: an available candidate's client
+    // always displaces an unavailable one's.
     const canonical = new Map<string, Candidate>();
     for (const candidate of candidates.values()) {
       const projectId = candidate.project?.id ?? candidate.projectRef;
-      const key = candidateKey(candidate.endpointKey, projectId);
+      const key = canonicalKey(candidate.endpointKey, projectId);
       const existing = canonical.get(key);
       if (!existing) {
         canonical.set(key, {
@@ -707,13 +759,15 @@ export class FoldRuntimeService {
       if (!existing.project && candidate.project) {
         existing.project = candidate.project;
       }
-      if (!existing.client && candidate.client) {
-        existing.client = candidate.client;
-      }
       if (!existing.fallbackSlug && candidate.fallbackSlug) {
         existing.fallbackSlug = candidate.fallbackSlug;
       }
       const wasAvailable = existing.available;
+      const takeCandidateClient = (!wasAvailable && candidate.available) || (!existing.client && candidate.client);
+      if (takeCandidateClient && candidate.client) {
+        existing.client = candidate.client;
+        existing.credentialKey = candidate.credentialKey;
+      }
       existing.available ||= candidate.available;
       // A row that resolves through any of its copies is available; keep the
       // reason only from the copy that actually explains its state.
@@ -734,6 +788,7 @@ export class FoldRuntimeService {
         return {
           runtime_id: runtimeId,
           endpointKey: candidate.endpointKey,
+          credentialKey: candidate.credentialKey,
           client: candidate.client,
           project: {
             id,
@@ -769,7 +824,9 @@ export class FoldRuntimeService {
   }> {
     const items = await this.buildInventory(options.refresh === true);
     return {
-      items: items.map(({ endpointKey: _endpointKey, client: _client, ...item }) => item),
+      items: items.map(
+        ({ endpointKey: _endpointKey, credentialKey: _credentialKey, client: _client, ...item }) => item,
+      ),
       total: items.length,
       configured: items.length > 0 || getFoldBaseUrl() !== null,
     };
@@ -784,9 +841,21 @@ export class FoldRuntimeService {
    * it. The sweep needs the endpoint key as well as the client because whether a
    * server carries fold#44's report is a property of the ENDPOINT, so it is
    * probed once per endpoint per pass rather than once per project.
+   *
+   * It needs the CREDENTIAL key for the other half of that: Fold answers 404
+   * both for a route it does not serve and for a project this token cannot see,
+   * so a probe made with the wrong credential reads as "this server has no
+   * report" and condemns every project behind that endpoint to the fallback.
+   * Grouping the probe by endpoint AND credential keeps one probe per view.
    */
   async sweepTargets(): Promise<
-    Array<{ runtime_id: string; project: FoldRuntimeItem["project"]; client: FoldClient; endpointKey: string }>
+    Array<{
+      runtime_id: string;
+      project: FoldRuntimeItem["project"];
+      client: FoldClient;
+      endpointKey: string;
+      credentialKey: string;
+    }>
   > {
     const items = await this.buildInventory(false);
     return items
@@ -796,6 +865,7 @@ export class FoldRuntimeService {
         project: item.project,
         client: item.client,
         endpointKey: item.endpointKey,
+        credentialKey: item.credentialKey,
       }));
   }
 

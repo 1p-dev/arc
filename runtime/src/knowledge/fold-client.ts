@@ -5,6 +5,7 @@
  * This client wraps the REST API exposed by a Fold instance.
  */
 
+import { createHash } from "node:crypto";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_CODE, FoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
@@ -819,6 +820,24 @@ export class FoldClient {
   constructor(baseUrl: string, token: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.token = token;
+  }
+
+  /**
+   * Which credential this client carries, as a digest -- never the token.
+   *
+   * One endpoint can be reached with more than one credential, and they see
+   * different projects: on mai (2026-09-12) three sources were carried on a
+   * second Fold token and every one of them answered 404 to the gateway's
+   * default one. Whoever deduplicates clients has to be able to say "these two
+   * are the same credential" without ever holding the secret, which is what
+   * this is for. An empty token is its own identity: an unauthenticated client
+   * is not the same client as an authenticated one.
+   */
+  credentialFingerprint(): string {
+    if (!this.token) {
+      return "anonymous";
+    }
+    return createHash("sha256").update(this.token).digest("hex").slice(0, 16);
   }
 
   private async request<T>(

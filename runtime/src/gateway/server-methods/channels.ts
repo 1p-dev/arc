@@ -17,6 +17,7 @@ import { listChatChannels } from "../../channels/registry.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { getActivePluginRegistry } from "../../plugins/runtime.js";
 import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -465,7 +466,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
       accountsMap[entry.id] = [];
       defaultAccountIdMap[entry.id] = DEFAULT_ACCOUNT_ID;
     }
-    for (const plugin of plugins) {
+    const buildChannelStatusBlock = async (plugin: ChannelPlugin): Promise<void> => {
       const { accounts, defaultAccountId, defaultAccount, resolvedAccounts } = await buildChannelAccounts(plugin.id);
       // Lazy + guarded: some plugins (email) THROW from resolveAccount for an
       // unconfigured account id rather than returning undefined, and the
@@ -500,7 +501,34 @@ export const channelsHandlers: GatewayRequestHandlers = {
       channelsMap[plugin.id] = summary;
       accountsMap[plugin.id] = accounts;
       defaultAccountIdMap[plugin.id] = defaultAccountId;
+    };
+
+    for (const plugin of plugins) {
+      // One channel's block, built inside its own boundary.
+      //
+      // Everything below -- listAccountIds, resolveAccount, isConfigured, the
+      // probe, the summary -- is PLUGIN code reading the operator's config, and
+      // a config this runtime did not write can make any of it throw. On mai
+      // (task #91) a single wrong-typed field in `channels.nostr` threw
+      // `TypeError: a.trim is not a function` out of the nostr resolver, and
+      // because this loop had no boundary the whole `channels.status` payload
+      // failed -- taking email, WhatsApp and every other channel's block with
+      // it, on the Channels page's ONLY status source. So a channel that throws
+      // reports its own error in its own block and the rest still answer.
+      try {
+        await buildChannelStatusBlock(plugin);
+      } catch (error) {
+        channelsMap[plugin.id] = {
+          ...(channelsMap[plugin.id] as Record<string, unknown> | undefined),
+          configured: false,
+          available: false,
+          lastError: formatErrorMessage(error),
+        };
+        accountsMap[plugin.id] ??= [];
+        defaultAccountIdMap[plugin.id] ??= DEFAULT_ACCOUNT_ID;
+      }
     }
+
     for (const [channelId, record] of failedChannelPlugins) {
       channelsMap[channelId] = {
         ...(channelsMap[channelId] as Record<string, unknown> | undefined),

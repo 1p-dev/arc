@@ -156,6 +156,59 @@ describe("gateway server channels", () => {
     }
   });
 
+  /**
+   * One channel's resolver throwing must not take the page down.
+   *
+   * mai, task #91, still live on the 0.3.229 candidate: a wrong-typed field in
+   * `channels.nostr` threw `TypeError: a.trim is not a function` out of the
+   * nostr resolver, and `channels.status` -- the Channels page's ONLY status
+   * source -- failed whole. Every other channel's block went with it, which is
+   * why the email channel's state in the same delta read had to come from the
+   * journal and the filesystem instead.
+   */
+  test("channels.status answers for every other channel when one channel's resolver throws", async () => {
+    const brokenPlugin: ChannelPlugin = {
+      ...createStubChannelPlugin({ id: "nostr" as ChannelPlugin["id"], label: "Nostr" }),
+      config: {
+        ...createStubChannelPlugin({ id: "nostr" as ChannelPlugin["id"], label: "Nostr" }).config,
+        listAccountIds: () => {
+          throw new TypeError("a.trim is not a function");
+        },
+      },
+    };
+    const registryWithBrokenChannel = createRegistry([
+      {
+        pluginId: "whatsapp",
+        source: "test",
+        plugin: createStubChannelPlugin({ id: "whatsapp", label: "WhatsApp" }),
+      },
+      { pluginId: "nostr", source: "test", plugin: brokenPlugin },
+      { pluginId: "telegram", source: "test", plugin: telegramPlugin },
+    ]);
+    setRegistry(registryWithBrokenChannel);
+
+    try {
+      const res = await rpcReq<{
+        channels?: Record<string, { configured?: boolean; available?: boolean; lastError?: string }>;
+        channelAccounts?: Record<string, unknown[]>;
+      }>(ws, "channels.status", { probe: false, timeoutMs: 2000 });
+
+      expect(res.ok).toBe(true);
+      // The bad channel reports its own error, in its own block.
+      expect(res.payload?.channels?.nostr).toMatchObject({
+        configured: false,
+        available: false,
+        lastError: expect.stringContaining("a.trim is not a function"),
+      });
+      expect(res.payload?.channelAccounts?.nostr).toEqual([]);
+      // And every other channel still answers.
+      expect(res.payload?.channels?.whatsapp).toBeTruthy();
+      expect(res.payload?.channels?.telegram?.configured).toBe(false);
+    } finally {
+      setRegistry(defaultRegistry);
+    }
+  });
+
   test("channels.status exposes failed channel plugins with an actionable error", async () => {
     const failedRegistry = createRegistry([]);
     failedRegistry.plugins.push({

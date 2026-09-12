@@ -158,4 +158,58 @@ describe("nostrPlugin", () => {
       });
     });
   });
+
+  /**
+   * task #91: a wrong-typed field in `channels.nostr` threw
+   * `TypeError: a.trim is not a function` from the normalisers below, and with
+   * no boundary above them it took `channels.status` down for every channel.
+   */
+  describe("a config field of the wrong type", () => {
+    it("normalises an allow entry that is not text without throwing", () => {
+      const normalize = requireNostrPairingNormalizer();
+
+      expect(() => normalize(42 as never)).not.toThrow();
+      expect(normalize(42 as never)).toBe("42");
+      expect(normalize({ pubkey: "npub1" } as never)).toBe("");
+      expect(normalize(null as never)).toBe("");
+    });
+
+    it("normalises a dm-policy allow entry that is not text without throwing", () => {
+      const resolveDmPolicy = requireNostrResolveDmPolicy();
+      const cfg = createConfiguredNostrCfg({ dmPolicy: "allowlist", allowFrom: [7] });
+      const account = nostrPlugin.config.resolveAccount(cfg, "default");
+
+      const result = resolveDmPolicy({ cfg, account });
+      expect(result?.normalizeEntry?.(7 as never)).toBe("7");
+      expect(result?.normalizeEntry?.({} as never)).toBe("");
+    });
+
+    it("reports the offending key on the account snapshot rather than throwing", () => {
+      const cfg = { channels: { nostr: { privateKey: TEST_HEX_PRIVATE_KEY, name: 7 } } } as never;
+      const account = nostrPlugin.config.resolveAccount(cfg, "default");
+      const snapshot = nostrPlugin.status?.buildAccountSnapshot?.({
+        account,
+        cfg,
+        accountId: "default",
+        runtime: { accountId: "default" },
+      } as never) as Record<string, unknown> | undefined;
+
+      expect(String(snapshot?.configError)).toContain("channels.nostr.name");
+    });
+
+    it("refuses to start with the key that is wrong, not with 'not configured'", async () => {
+      const cfg = { channels: { nostr: { privateKey: ["nsec1..."] } } } as never;
+      const account = nostrPlugin.config.resolveAccount(cfg, "default");
+
+      await expect(
+        nostrPlugin.gateway?.startAccount?.({
+          account,
+          cfg,
+          accountId: "default",
+          abortSignal: new AbortController().signal,
+          setStatus: () => {},
+        } as never),
+      ).rejects.toThrow("channels.nostr.privateKey");
+    });
+  });
 });
