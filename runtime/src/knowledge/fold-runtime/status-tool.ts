@@ -310,7 +310,7 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
             // dump this listing exists to stop.
             ...(usage ? { usage: usage.aggregate } : {}),
             detail:
-              "One line per index: runtime_id | name | availability | verdict | files needing a person | files Fold is retrying. " +
+              'One line per index: runtime_id | name | availability | verdict, then "N actionable" (files needing a person) and "N retrying" (files Fold is retrying) only when either count is above zero; "not checked yet" until the first sweep. ' +
               "Call fold_status with scope one and a runtime_id for that index's health, jobs and unindexed file list.",
           });
         }

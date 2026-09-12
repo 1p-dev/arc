@@ -313,6 +313,9 @@ export function buildResourceStatusPayload(
             label: m.label,
             path: m.path,
             totalMiB: mib(m.totalBytes),
+            // Dropped by aaa4a3691's reshaping and missed until the 0.3.229
+            // shakedown (A3): the health lane reads used + free against total.
+            usedMiB: mib(Math.max(0, m.totalBytes - m.freeBytes)),
             freeMiB: mib(m.freeBytes),
             percentUsed: Math.round(m.fraction * 100),
           })),
