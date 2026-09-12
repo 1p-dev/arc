@@ -24,6 +24,7 @@
  *   `fold_status` tool, the UI -- reads the cache, page loads included.
  */
 
+import { createHash } from "node:crypto";
 import type { EasyConfig } from "../config/types.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -31,6 +32,7 @@ import type { FoldClient, FoldJobInfo } from "./fold-client.js";
 import { isFoldConfigured, resolveFoldHealthSweepMinutes } from "./fold-endpoint-url.js";
 import { getFoldRuntimeService, mapFoldRuntimeWithConcurrency } from "./fold-runtime/service.js";
 import {
+  FOLD_UNINDEXED_NOTICE_SOURCE_CAP,
   foldUnindexedNoticeText,
   readFoldUnindexedNoticeState,
   shouldNoticeFoldUnindexed,
@@ -177,10 +179,14 @@ async function readReportBlock(params: {
   });
 }
 
-export type FoldUnindexedNoticeDelivery = (params: { entry: FoldUnindexedEntry; text: string }) => Promise<void> | void;
+export type FoldUnindexedNoticeDelivery = (params: {
+  /** Every source that rose in this pass, biggest first. Never empty. */
+  entries: readonly FoldUnindexedEntry[];
+  text: string;
+}) => Promise<void> | void;
 
 /**
- * Deliver one notice into the operator's main chat.
+ * Deliver the pass's ONE notice into the operator's main chat.
  *
  * Through `deliverSystemSessionInput`, the one sanctioned cross-session wake:
  * it queues the typed turn on the session's durable queue, so it is correct
@@ -190,7 +196,7 @@ export type FoldUnindexedNoticeDelivery = (params: { entry: FoldUnindexedEntry; 
  * forbids. The imports are dynamic so the sweep's module graph does not carry
  * the config loader and the session-input runtime for every reader of it.
  */
-const defaultNoticeDelivery: FoldUnindexedNoticeDelivery = async ({ entry, text }) => {
+const defaultNoticeDelivery: FoldUnindexedNoticeDelivery = async ({ entries, text }) => {
   const [{ deliverSystemSessionInput }, { buildAgentMainSessionKey }, { resolveDefaultAgentId }, { loadConfig }] =
     await Promise.all([
       import("../agents/session-input/system-delivery.js"),
@@ -207,21 +213,29 @@ const defaultNoticeDelivery: FoldUnindexedNoticeDelivery = async ({ entry, text 
   const sessionKey = buildAgentMainSessionKey({ agentId: resolveDefaultAgentId(cfg) });
   await deliverSystemSessionInput({
     sessionKey,
-    // Keyed on the count, so the same rise redelivered after a restart is
-    // discarded by the queue rather than said twice.
-    idempotencyKey: `fold-unindexed:${entry.runtimeId}:${entry.block.actionable}`,
+    // Keyed on the exact set of sources and counts, so the same pass redelivered
+    // after a restart is discarded by the queue rather than said twice.
+    idempotencyKey: `fold-unindexed:${createHash("sha256")
+      .update(entries.map((entry) => `${entry.runtimeId}:${entry.block.actionable}`).join("|"))
+      .digest("hex")
+      .slice(0, 16)}`,
     input: {
       kind: "system",
       type: "fold-unindexed",
       text,
       severity: "warn",
-      rollupKey: `fold-unindexed:${entry.runtimeId}`,
+      // One rollup key for the whole surface, not one per source: a later pass
+      // supersedes the earlier notice rather than stacking beside it.
+      rollupKey: "fold-unindexed",
       modelContextLimit: 1,
       data: {
         source: "fold-unindexed-sweep",
-        runtime_id: entry.runtimeId,
-        project: entry.project.slug ?? entry.project.id,
-        unindexed: entry.block.actionable,
+        sources: entries.map((entry) => ({
+          runtime_id: entry.runtimeId,
+          project: entry.project.slug ?? entry.project.id,
+          name: entry.project.name,
+          unindexed: entry.block.actionable,
+        })),
       },
     },
   });
@@ -373,11 +387,19 @@ export async function runFoldUnindexedSweep(deps: FoldUnindexedSweepDeps = {}): 
     `[fold-unindexed] ${entries.length} source(s), ${withReport} with fold#44 report, ` +
     `${entries.filter((entry) => entry.block.actionable > 0).length} with unindexed files, ` +
     `${unreadable} unreadable, ${calls} fold call(s)` +
-    (noticed.length > 0 ? `, ${noticed.length} notice(s)` : "");
+    (noticed.length > 0 ? `, one notice covering ${noticed.length} source(s)` : "");
   return { ran: true, sources: entries.length, withReport, unreadable, noticed, calls, line };
 }
 
-/** Fire at most one notice per source, for a rise only. */
+/**
+ * Decide which sources rose, then say it ONCE.
+ *
+ * The rise rule and the persisted counts are per source and unchanged: a source
+ * notices when its actionable count is higher than the number the operator was
+ * last told, and a count that fell is recorded silently so the next rise is
+ * measured from where they actually are. What changed is the delivery -- all of
+ * a pass's risers ride one turn.
+ */
 async function deliverFoldUnindexedNotices(
   entries: readonly FoldUnindexedEntry[],
   deps: FoldUnindexedSweepDeps,
@@ -389,34 +411,51 @@ async function deliverFoldUnindexedNotices(
   const read = deps.readNotices ?? readFoldUnindexedNoticeState;
   const write = deps.writeNotices ?? writeFoldUnindexedNoticeState;
   const state = read();
-  const noticed: string[] = [];
+  const risers: FoldUnindexedEntry[] = [];
   let changed = false;
   for (const entry of entries) {
     const previous = state.sources[entry.runtimeId]?.count ?? null;
     const current = entry.block.actionable;
-    if (!shouldNoticeFoldUnindexed({ previous, current })) {
-      // A count that FELL is still recorded, so the next rise is measured from
-      // where the operator actually is rather than from the old high-water mark.
-      if (previous !== null && current !== previous) {
-        state.sources[entry.runtimeId] = { count: current, noticedAt: entry.block.checkedAt };
-        changed = true;
-      }
+    if (shouldNoticeFoldUnindexed({ previous, current })) {
+      risers.push(entry);
       continue;
     }
-    try {
-      await deliver({ entry, text: foldUnindexedNoticeText(entry.block.summary) });
+    // A count that FELL is still recorded, so the next rise is measured from
+    // where the operator actually is rather than from the old high-water mark.
+    if (previous !== null && current !== previous) {
       state.sources[entry.runtimeId] = { count: current, noticedAt: entry.block.checkedAt };
       changed = true;
-      noticed.push(entry.runtimeId);
-    } catch (error) {
-      // An undelivered notice is NOT recorded, so the next pass tries again.
-      log.warn(`notice delivery failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  if (changed) {
-    write(state);
+  if (risers.length === 0) {
+    if (changed) {
+      write(state);
+    }
+    return [];
   }
-  return noticed;
+
+  risers.sort((left, right) => right.block.actionable - left.block.actionable);
+  const named = risers.slice(0, FOLD_UNINDEXED_NOTICE_SOURCE_CAP);
+  const text = foldUnindexedNoticeText(
+    named.map((entry) => entry.block.summary),
+    risers.length - named.length,
+  );
+  try {
+    await deliver({ entries: risers, text });
+  } catch (error) {
+    // An undelivered notice records NOTHING, so the next pass tries the whole
+    // set again rather than losing the sources it had already accounted for.
+    log.warn(`notice delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+    if (changed) {
+      write(state);
+    }
+    return [];
+  }
+  for (const entry of risers) {
+    state.sources[entry.runtimeId] = { count: entry.block.actionable, noticedAt: entry.block.checkedAt };
+  }
+  write(state);
+  return risers.map((entry) => entry.runtimeId);
 }
 
 // ---------------------------------------------------------------------------

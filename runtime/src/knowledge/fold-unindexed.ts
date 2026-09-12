@@ -42,6 +42,19 @@ export function isBenignFoldUnindexedReason(reason: string): boolean {
   return (FOLD_BENIGN_UNINDEXED_REASONS as readonly string[]).includes(reason);
 }
 
+/**
+ * Fold's verdict words that mean "nothing is wrong with this index".
+ *
+ * `/projects/:id/status` answers healthy, degraded or unhealthy, and the
+ * project health route answers `ready` among the longer status vocabulary. Both
+ * reach this module as a bare string, so both clean words live here.
+ */
+const HEALTHY_FOLD_VERDICTS = ["healthy", "ready"] as const;
+
+export function isHealthyFoldVerdict(verdict: string): boolean {
+  return (HEALTHY_FOLD_VERDICTS as readonly string[]).includes(verdict.trim().toLowerCase());
+}
+
 /** Where a block's numbers came from. Consumers say so rather than implying the file list exists. */
 export type FoldUnindexedSource = "health_report" | "stats_status";
 
@@ -71,6 +84,12 @@ export type FoldUnindexedBlock = {
   hasMore: boolean;
   /** Fold's own verdict where it has one; otherwise this runtime's reading. */
   verdict: string | null;
+  /**
+   * The first issue Fold named for this project, when its verdict is not
+   * healthy: "Project root path does not exist: /data/...", "Vector collection
+   * not found in Qdrant", "N failed jobs in last 24h". Fold's words, not ours.
+   */
+  healthIssue: string | null;
   source: FoldUnindexedSource;
   /** One sentence, owned here so the UI, the tool and the notice cannot drift. */
   summary: string;
@@ -125,6 +144,18 @@ const REASON_PHRASES: Record<string, string> = {
   excluded_by_pattern: "excluded by a pattern",
 };
 
+/**
+ * Thousands separated, locale PINNED.
+ *
+ * A bare `toLocaleString()` reads the container's locale, so the same sentence
+ * would come out "1,171" on one tenant and "1.171" on another, and this string
+ * is delivered into a chat and asserted in tests. The repository writes British
+ * English, so the sentence does too, wherever the pod happens to be.
+ */
+function count(value: number): string {
+  return value.toLocaleString("en-GB");
+}
+
 function reasonPhrase(reason: string): string {
   return REASON_PHRASES[reason] ?? reason.replaceAll("_", " ");
 }
@@ -144,25 +175,37 @@ export function describeFoldUnindexed(params: {
   byReason: Record<string, number>;
   source: FoldUnindexedSource;
   unaccounted: number | null;
+  /** Fold's own verdict word and first issue, when it has them. */
+  health?: { verdict: string | null; issue: string | null };
 }): string {
   if (params.actionable <= 0) {
+    // A zero count on an index Fold calls unhealthy is not completeness: on mai
+    // those sources are ones whose root is not mounted into the Fold container
+    // or whose vector collection is missing, and no amount of indexing fixes
+    // either. Saying "everything is indexed" beside a verdict of "unhealthy" is
+    // the surface contradicting itself, so it says what Fold says instead.
+    const verdict = params.health?.verdict?.trim();
+    if (verdict && !isHealthyFoldVerdict(verdict)) {
+      const issue = params.health?.issue?.trim();
+      return `Fold reports this index ${verdict}${issue ? `: ${issue}` : ""}.`;
+    }
     return `Everything Fold can index in ${params.projectName} is indexed.`;
   }
   const parts = Object.entries(params.byReason)
     .filter(([reason, count]) => count > 0 && !isBenignFoldUnindexedReason(reason))
     .toSorted((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-    .map(([reason, count]) => `${count} ${reasonPhrase(reason)}`);
+    .map(([reason, value]) => `${count(value)} ${reasonPhrase(reason)}`);
   const unaccounted = nonNegative(params.unaccounted);
   if (unaccounted > 0) {
     parts.push(
       params.source === "stats_status"
-        ? `${unaccounted} Fold saw but did not index or report`
-        : `${unaccounted} unaccounted for`,
+        ? `${count(unaccounted)} Fold saw but did not index or report`
+        : `${count(unaccounted)} unaccounted for`,
     );
   }
   const noun = params.actionable === 1 ? "file" : "files";
   const detail = parts.length > 0 ? `: ${parts.join(", ")}` : "";
-  return `${params.actionable} ${noun} not indexed in ${params.projectName}${detail}.`;
+  return `${count(params.actionable)} ${noun} not indexed in ${params.projectName}${detail}.`;
 }
 
 /**
@@ -193,6 +236,9 @@ export function buildFoldUnindexedBlockFromReport(params: {
   const actionable = byReasonComplete
     ? sumReasons(byReason, (reason) => !isBenignFoldUnindexedReason(reason)) + nonNegative(unaccounted)
     : (filesTotal ?? listed) + nonNegative(unaccounted);
+  // Fold's own word wins when it has one. Only where it does not does this
+  // runtime supply a verdict, and then only from what it counted.
+  const verdict = report.verdict ?? (actionable > 0 ? "degraded" : "healthy");
   return {
     seen: report.files_seen,
     indexed: report.files_indexed,
@@ -205,7 +251,8 @@ export function buildFoldUnindexedBlockFromReport(params: {
     files: report.unindexed,
     filesTotal,
     hasMore: report.page.has_more,
-    verdict: report.verdict ?? (actionable > 0 ? "degraded" : "healthy"),
+    verdict,
+    healthIssue: null,
     source: "health_report",
     summary: describeFoldUnindexed({
       projectName: params.projectName,
@@ -213,6 +260,7 @@ export function buildFoldUnindexedBlockFromReport(params: {
       byReason,
       source: "health_report",
       unaccounted,
+      health: { verdict, issue: null },
     }),
     checkedAt: params.checkedAt ?? new Date().toISOString(),
   };
@@ -252,6 +300,11 @@ export function buildFoldUnindexedBlockFromStats(params: {
     sumReasons(byReason, (reason) => !isBenignFoldUnindexedReason(reason)) +
     nonNegative(unaccounted);
   const health = params.status?.health?.status?.trim() || null;
+  const healthIssue = params.status?.health?.issues?.find((issue) => issue?.trim())?.trim() ?? null;
+  // An index Fold calls unhealthy stays unhealthy whatever this runtime counted:
+  // a root that is not mounted or a missing vector collection is not a "degraded"
+  // that more indexing would clear.
+  const verdict = health && !isHealthyFoldVerdict(health) ? health : actionable > 0 ? "degraded" : health;
   return {
     seen,
     indexed,
@@ -267,7 +320,8 @@ export function buildFoldUnindexedBlockFromStats(params: {
     files: [],
     filesTotal: null,
     hasMore: false,
-    verdict: actionable > 0 ? "degraded" : health,
+    verdict,
+    healthIssue,
     source: "stats_status",
     summary: describeFoldUnindexed({
       projectName: params.projectName,
@@ -275,6 +329,7 @@ export function buildFoldUnindexedBlockFromStats(params: {
       byReason,
       source: "stats_status",
       unaccounted,
+      health: { verdict: health, issue: healthIssue },
     }),
     checkedAt: params.checkedAt ?? new Date().toISOString(),
   };

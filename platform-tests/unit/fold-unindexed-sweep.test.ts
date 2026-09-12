@@ -263,13 +263,13 @@ describe("the unindexed sweep", () => {
 
 describe("the chat notice", () => {
   function noticeHarness() {
-    const delivered: Array<{ runtimeId: string; text: string }> = [];
+    const delivered: Array<{ runtimeIds: string[]; text: string }> = [];
     let persisted = { version: 1, sources: {} as Record<string, { count: number; noticedAt: string }> };
     return {
       delivered,
       deps: {
-        deliver: ({ entry, text }: { entry: { runtimeId: string }; text: string }) => {
-          delivered.push({ runtimeId: entry.runtimeId, text });
+        deliver: ({ entries, text }: { entries: ReadonlyArray<{ runtimeId: string }>; text: string }) => {
+          delivered.push({ runtimeIds: entries.map((entry) => entry.runtimeId), text });
         },
         readNotices: () => structuredClone(persisted),
         writeNotices: (next: typeof persisted) => {
@@ -383,6 +383,136 @@ describe("what the RPCs read", () => {
     expect(source.actionable).toBe(18);
     expect(source.skipped).toBe(5);
     expect(source.byReason).toEqual({ tiny_file: 2, binary_file: 3 });
+  });
+});
+
+describe("one notice per pass, not one per source", () => {
+  /**
+   * The first pass on mai delivered SIX separate turns into the operator's main
+   * chat inside the same second -- 1,171 files on one index, 27 on another,
+   * then four with a single file each. One fact, six wakes. A pass says one
+   * thing now, and these pin the shape of it.
+   */
+  function multiSourceHarness() {
+    const delivered: Array<{ runtimeIds: string[]; text: string }> = [];
+    let persisted = { version: 1, sources: {} as Record<string, { count: number; noticedAt: string }> };
+    return {
+      delivered,
+      deps: {
+        deliver: ({ entries, text }: { entries: ReadonlyArray<{ runtimeId: string }>; text: string }) => {
+          delivered.push({ runtimeIds: entries.map((entry) => entry.runtimeId), text });
+        },
+        readNotices: () => structuredClone(persisted),
+        writeNotices: (next: typeof persisted) => {
+          persisted = structuredClone(next);
+        },
+      },
+      state: () => persisted,
+    };
+  }
+
+  /** A source with exactly `gap` unaccounted files, as today's Fold reports it. */
+  function gapTarget(name: string, gap: number, calls: Calls) {
+    return target(name, clientWithoutReport(calls, { seen: 1_000 + gap, indexed: 1_000, skipped: 0 }));
+  }
+
+  it("delivers ONE notice for six risen sources, biggest first, capped at five", async () => {
+    const calls: Calls = [];
+    const harness = multiSourceHarness();
+    sweepTargets.mockResolvedValue([
+      gapTarget("Suki", 1, calls),
+      gapTarget("Easy", 1_171, calls),
+      gapTarget("Wanda", 1, calls),
+      gapTarget("Node-RED Automator", 7, calls),
+      gapTarget("agent-test-1", 27, calls),
+      gapTarget("Yuna", 1, calls),
+    ]);
+
+    const result = await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered).toHaveLength(1);
+    expect(result.noticed).toHaveLength(6);
+    const lines = harness.delivered[0].text.split("\n");
+    expect(lines[0]).toBe("Fold could not index files in 6 search indexes.");
+    // Biggest first, and each source named by the name Easy knows it by.
+    expect(lines[1]).toContain("1,171 files not indexed in Easy");
+    expect(lines[2]).toContain("27 files not indexed in agent-test-1");
+    expect(lines[3]).toContain("7 files not indexed in Node-RED Automator");
+    // A header, five named sources, the remainder counted, the invitation.
+    expect(lines).toHaveLength(8);
+    expect(lines[6]).toBe("+1 more source.");
+    // The invitation appears exactly ONCE, at the end.
+    expect(lines[7]).toBe('Say "prepare them" and I will split, exclude or retry them.');
+    expect(harness.delivered[0].text.match(/prepare them/gu)).toHaveLength(1);
+  });
+
+  it("keeps the single-source notice as one plain sentence, with no header", async () => {
+    const calls: Calls = [];
+    const harness = multiSourceHarness();
+    sweepTargets.mockResolvedValue([gapTarget("Easy", 1_171, calls)]);
+
+    await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered[0].text).toBe(
+      '1,171 files not indexed in Easy: 1,171 Fold saw but did not index or report. ' +
+        'Say "prepare them" and I will split, exclude or retry them.',
+    );
+  });
+
+  it("records every source the one notice covered, so the next pass is silent", async () => {
+    const calls: Calls = [];
+    const harness = multiSourceHarness();
+    sweepTargets.mockResolvedValue([gapTarget("Easy", 1_171, calls), gapTarget("Suki", 1, calls)]);
+
+    await runFoldUnindexedSweep(harness.deps);
+    await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered).toHaveLength(1);
+    expect(harness.state().sources["rt-Easy"].count).toBe(1_171);
+    expect(harness.state().sources["rt-Suki"].count).toBe(1);
+  });
+
+  it("names only the sources that ROSE, leaving a steady one out of the notice", async () => {
+    const calls: Calls = [];
+    const harness = multiSourceHarness();
+    sweepTargets.mockResolvedValue([gapTarget("Easy", 5, calls), gapTarget("Suki", 1, calls)]);
+    await runFoldUnindexedSweep(harness.deps);
+    expect(harness.delivered).toHaveLength(1);
+
+    // Easy climbs, Suki holds.
+    sweepTargets.mockResolvedValue([gapTarget("Easy", 9, calls), gapTarget("Suki", 1, calls)]);
+    await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered).toHaveLength(2);
+    expect(harness.delivered[1].runtimeIds).toEqual(["rt-Easy"]);
+    expect(harness.delivered[1].text).not.toContain("Suki");
+  });
+
+  it("records nothing when the one delivery fails, so the whole set is retried", async () => {
+    const calls: Calls = [];
+    let fail = true;
+    let persisted = { version: 1, sources: {} as Record<string, { count: number; noticedAt: string }> };
+    const delivered: string[][] = [];
+    const deps = {
+      deliver: ({ entries }: { entries: ReadonlyArray<{ runtimeId: string }> }) => {
+        if (fail) {
+          throw new Error("session queue unavailable");
+        }
+        delivered.push(entries.map((entry) => entry.runtimeId));
+      },
+      readNotices: () => structuredClone(persisted),
+      writeNotices: (next: typeof persisted) => {
+        persisted = structuredClone(next);
+      },
+    };
+    sweepTargets.mockResolvedValue([gapTarget("Easy", 5, calls), gapTarget("Suki", 1, calls)]);
+
+    await runFoldUnindexedSweep(deps);
+    expect(persisted.sources).toEqual({});
+
+    fail = false;
+    await runFoldUnindexedSweep(deps);
+    expect(delivered).toEqual([["rt-Easy", "rt-Suki"]]);
   });
 });
 

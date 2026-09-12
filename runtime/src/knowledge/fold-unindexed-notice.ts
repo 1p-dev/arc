@@ -86,11 +86,37 @@ export function shouldNoticeFoldUnindexed(params: { previous: number | null; cur
   return params.previous === null ? true : params.current > params.previous;
 }
 
+/** Sources named in one notice before it says how many more there are. */
+export const FOLD_UNINDEXED_NOTICE_SOURCE_CAP = 5;
+
 /**
- * The line itself. The second sentence is the whole point of the notice: it
- * tells the operator the words that start the fix, which the agent then does
- * with the `fold-prepare-large-files` skill.
+ * ONE notice for the whole pass, however many sources rose in it.
+ *
+ * The first pass on mai delivered six separate turns into the operator's main
+ * chat inside the same second (1,171 files on one index, 27 on another, then
+ * four with one file each). Six wakes for one fact is not six times the signal;
+ * it is a chat nobody reads. So a pass says one thing: the sources that rose,
+ * biggest first, one sentence each, and the invitation once at the end.
+ *
+ * That last sentence is the whole point of the notice -- it tells the operator
+ * the words that start the fix, which the agent then does with the
+ * `fold-prepare-large-files` skill -- so it appears exactly once, never per
+ * source.
  */
-export function foldUnindexedNoticeText(summary: string): string {
-  return `${summary} Say "prepare them" and I will split, exclude or retry them.`;
+export function foldUnindexedNoticeText(summaries: readonly string[], moreSources = 0): string {
+  const invitation = 'Say "prepare them" and I will split, exclude or retry them.';
+  if (summaries.length === 0) {
+    return invitation;
+  }
+  if (summaries.length === 1 && moreSources === 0) {
+    return `${summaries[0]} ${invitation}`;
+  }
+  const total = summaries.length + moreSources;
+  const lines = [
+    `Fold could not index files in ${total} search indexes.`,
+    ...summaries,
+    ...(moreSources > 0 ? [`+${moreSources} more source${moreSources === 1 ? "" : "s"}.`] : []),
+    invitation,
+  ];
+  return lines.join("\n");
 }
