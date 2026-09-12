@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   foldSkipReasonLabel,
+  foldUnindexedFileLabel,
   useFoldApi,
   type FoldUnindexedBlock,
   type FoldUnindexedFile,
@@ -28,6 +29,23 @@ function formatBytes(bytes: number | null): string | null {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+const BENIGN = new Set(["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern"]);
+function isBenign(reason: string): boolean {
+  return BENIGN.has(reason);
+}
+
+/**
+ * The files this strip names: neither benign nor already in hand.
+ *
+ * `transient` is Fold saying it retries the file on its own next pass, so it
+ * belongs on the retrying line and not in a list headed by a Retry button. The
+ * runtime already leaves those out of `actionable`; this keeps the list it
+ * renders agreeing with the number above it.
+ */
+function actionableFoldFiles(block: FoldUnindexedBlock): FoldUnindexedFile[] {
+  return block.files.filter((file) => !isBenign(file.reason) && !file.transient);
+}
+
 /**
  * The prefilled message. It names the source and the files, because the agent
  * that picks it up needs both and the operator should not have to type either.
@@ -37,9 +55,9 @@ export function foldPrepareFilesPrompt(params: {
   block: FoldUnindexedBlock;
 }): string {
   const { projectName, block } = params;
-  const named = block.files.filter((file) => !isBenign(file.reason)).slice(0, 20);
+  const named = actionableFoldFiles(block).slice(0, 20);
   const lines = named.map(
-    (file) => `- ${file.path}${formatBytes(file.size) ? ` (${formatBytes(file.size)})` : ""} — ${foldSkipReasonLabel(file.reason)}`,
+    (file) => `- ${file.path}${formatBytes(file.size) ? ` (${formatBytes(file.size)})` : ""} — ${foldUnindexedFileLabel(file)}`,
   );
   const list =
     lines.length > 0
@@ -56,11 +74,6 @@ export function foldPrepareFilesPrompt(params: {
     list +
     listless
   );
-}
-
-const BENIGN = new Set(["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern"]);
-function isBenign(reason: string): boolean {
-  return BENIGN.has(reason);
 }
 
 /**
@@ -95,11 +108,12 @@ export function FoldUnindexedStrip({
   const [shown, setShown] = useState(PAGE_SIZE);
   const [retrying, setRetrying] = useState(false);
 
-  const actionableFiles = useMemo<FoldUnindexedFile[]>(
-    () => (block ? block.files.filter((file) => !isBenign(file.reason)) : []),
-    [block],
-  );
+  const actionableFiles = useMemo<FoldUnindexedFile[]>(() => (block ? actionableFoldFiles(block) : []), [block]);
 
+  // Quiet when nothing needs a person. Files Fold is retrying by itself do NOT
+  // raise the strip: an amber warning that stands while the system is already
+  // handling the thing is how a warning surface stops being read. They appear
+  // on their own line once the strip is up for a real reason.
   if (!block || block.actionable <= 0) {
     return null;
   }
@@ -146,6 +160,11 @@ export function FoldUnindexedStrip({
             {block.source === "stats_status" ? (
               <p className="text-xs text-muted-foreground">
                 This search index cannot list the files yet, so these are counts only.
+              </p>
+            ) : null}
+            {block.retryingSummary ? (
+              <p className="text-xs text-muted-foreground" data-testid="fold-unindexed-retrying">
+                {block.retryingSummary}
               </p>
             ) : null}
             {block.retryQueued ? (
@@ -219,7 +238,7 @@ export function FoldUnindexedStrip({
                       {formatBytes(file.size) ? (
                         <span className="tabular-nums text-muted-foreground">{formatBytes(file.size)}</span>
                       ) : null}
-                      <span className="text-muted-foreground">{foldSkipReasonLabel(file.reason)}</span>
+                      <span className="text-muted-foreground">{foldUnindexedFileLabel(file)}</span>
                     </li>
                   ))}
                 </ul>

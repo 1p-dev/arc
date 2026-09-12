@@ -57,6 +57,17 @@ export type FoldProjectStats = {
  * null for a remote (github/gitlab) project, and servers before the route
  * existed answer 404, which callers report as "not available on this Fold"
  * rather than filling in from a memory count.
+ *
+ * Two of that larger body's fields are GONE from 0.5.58 and are deliberately
+ * absent here: `recent_jobs[].error` and `heal.error`. Fold's issue #47 took
+ * raw failure text off this route, the project detail and the health report,
+ * because a provider error can carry the operator's account identifiers,
+ * billing state and occasionally a key fragment, and every project member can
+ * read them. Tenants pull `fold:latest` on their next restart, so anything
+ * built on that text breaks on a roll rather than on a release. Read failure
+ * from a job's status and counts, the files behind it from the index health
+ * report, and the cause -- when one is genuinely needed -- from the job
+ * endpoints, which keep the full text under their own access rules.
  */
 export type FoldProjectStatus = {
   project?: {
@@ -97,24 +108,56 @@ export type FoldProjectStatus = {
 /**
  * ONE file Fold saw and did not put in the index, from the #44 health report.
  *
- * `reason` is left open: Fold owns the vocabulary and adds to it (#43 extends
- * the skip marker past the three reasons 0.5.5x writes), so an unknown string
- * is displayed rather than dropped.
+ * `reason` is left open: Fold owns the vocabulary and adds to it (fold#43
+ * extends the marker set, and 0.5.57 already writes `index_failed`), so an
+ * unknown string is displayed rather than dropped. `transient` and `origin` are
+ * the two fields that decide how a surface must WORD this file, which is why
+ * they are read here rather than inferred from the reason downstream.
  */
 export type FoldUnindexedFile = {
   path: string;
   /** Bytes, when the server recorded them. Null for a reason that is not about size. */
   size: number | null;
   reason: FoldUnindexedReason;
+  /** Which stage failed, for a failed file. Null for a deliberate skip. */
+  failure_stage: FoldFailureStage | null;
+  /**
+   * Fold retries this file on its own next pass.
+   *
+   * True only for an indexer-origin `index_failed` marker, which stores no
+   * content hash: the next pass picks the file up again without anyone asking.
+   * Such a file is NOT actionable -- showing it beside an oversize export
+   * teaches an operator to act on something that is already being handled.
+   * Settled skips and every client-reported row read false.
+   */
+  transient: boolean;
+  /**
+   * `indexer` when Fold saw the file and left it out; `client` when THIS
+   * runtime reported a file it chose not to send (the upload model).
+   *
+   * The distinction is the difference between "Fold skipped it" and "we never
+   * sent it", and only one of those is Fold's to fix.
+   */
+  origin: FoldUnindexedOrigin;
   last_attempt: string | null;
   job_id: string | null;
 };
 
+/**
+ * The reason vocabulary, as of Fold 0.5.57 plus fold#43's final contract.
+ *
+ * Marker reasons (what the indexer writes): tiny_file, binary_file, no_chunks,
+ * file_too_large, index_failed. Client-reported reasons add summary_failed,
+ * embedding_failed and excluded_by_pattern. Both sets land in the same report,
+ * so both live in one list here; `FOLD_REPORTABLE_SKIP_REASONS` below is the
+ * narrower set `POST /projects/:id/files/skipped` accepts.
+ */
 export const FOLD_UNINDEXED_REASONS = [
   "file_too_large",
   "binary_file",
   "tiny_file",
   "no_chunks",
+  "index_failed",
   "summary_failed",
   "embedding_failed",
   "excluded_by_pattern",
@@ -126,37 +169,109 @@ export function isKnownFoldUnindexedReason(value: string): value is FoldKnownUni
   return (FOLD_UNINDEXED_REASONS as readonly string[]).includes(value);
 }
 
-/** One of the two jobs the #44 report names (the last index, the last reindex). */
+/** Where a failure happened, from an `index_failed` marker's `failure_stage`. */
+export const FOLD_FAILURE_STAGES = ["summary", "embedding", "vector_store", "storage", "other"] as const;
+export type FoldKnownFailureStage = (typeof FOLD_FAILURE_STAGES)[number];
+export type FoldFailureStage = FoldKnownFailureStage | (string & {});
+
+/** `indexer` for a skip marker, `client` for a reported skip. Open: Fold owns the word. */
+export type FoldUnindexedOrigin = "indexer" | "client" | (string & {});
+
+/**
+ * The reasons `POST /projects/:id/files/skipped` accepts.
+ *
+ * Fold's `REPORTABLE_SKIP_REASONS`: the marker set plus the three a client can
+ * report and the indexer never writes. Sending anything else is a 400, so the
+ * client checks before it posts rather than after.
+ */
+export const FOLD_REPORTABLE_SKIP_REASONS = [
+  "tiny_file",
+  "binary_file",
+  "no_chunks",
+  "file_too_large",
+  "index_failed",
+  "summary_failed",
+  "embedding_failed",
+  "excluded_by_pattern",
+] as const;
+export type FoldReportableSkipReason = (typeof FOLD_REPORTABLE_SKIP_REASONS)[number];
+
+export function isFoldReportableSkipReason(value: string): value is FoldReportableSkipReason {
+  return (FOLD_REPORTABLE_SKIP_REASONS as readonly string[]).includes(value);
+}
+
+/** One file this runtime saw and chose not to send, for the skip report. */
+export type FoldReportedSkip = {
+  /** Relative to the project root. Backslashes are normalised before sending. */
+  path: string;
+  size?: number | null;
+  reason: FoldReportableSkipReason;
+};
+
+/** Fold's own cap on one skip report. Larger lists are sent as several requests. */
+export const FOLD_REPORTED_SKIPS_PER_REQUEST = 1000;
+
+/**
+ * One job in the #44 report: the last index, the last reindex, or one heal.
+ *
+ * There is NO error text here and there never will be. Fold's issue #47 took
+ * raw job errors off the project status, detail and health responses (0.5.58)
+ * because a provider error body can carry an operator's account identifiers,
+ * billing state and occasionally a key fragment, and this route is readable by
+ * every project member. Failure is read from `status` and `failed`; a cause,
+ * when one is genuinely needed, comes from the job endpoints, which keep the
+ * full text under their own access rules.
+ */
 export type FoldIndexHealthJob = {
   id: string | null;
-  at: string | null;
+  /** Fold's own word: pending, running, retry, paused, completed, failed, cancelled. */
+  status: string | null;
   processed: number | null;
   failed: number | null;
+  total: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  /** The most specific time the row carries, for a surface that wants one date. */
+  at: string | null;
 };
 
 /**
  * The `GET /projects/:id/health` index-health report of 1p-dev/fold#44:
  * what Fold saw, what it indexed, and the files it did not, each with a reason.
  *
- * Read defensively and kept separate from `FoldProjectHealthResponse`, which is
- * the SAME route's long-standing body (status, activity, pause, queue, errors).
- * #44 extends that body rather than replacing it, so a server without #44
- * answers 200 with no report in it -- which is why absence is a shape question
- * here and not only a 404. `heal` is passed through as read: its shape is
- * fold#42's and this runtime only displays it.
+ * Shipped in Fold 0.5.57 NESTED under an `index` key of the same route's
+ * long-standing body (status, activity, pause, queue, errors, indexing). It is
+ * read defensively and kept separate from `FoldProjectHealthResponse`, which is
+ * that older body: #44 extends it rather than replacing it, so a server without
+ * #44 answers 200 with no report in it -- which is why absence is a shape
+ * question here and not only a 404.
+ *
+ * `unindexed_by_reason` and `failed_by_stage` are OPEN string->count maps and
+ * are never narrowed to an enum: fold#43 adds keys, 0.5.57 already added
+ * `file_too_large` and `index_failed`, and a reader that drops what it does not
+ * recognise reports a smaller problem than the one the operator has.
  */
 export type FoldIndexHealthReport = {
+  /** Fold's own word: `degraded` while any file failed, was oversize, or the last job failed. */
+  verdict: string | null;
   files_seen: number | null;
   files_indexed: number | null;
   files_skipped: number | null;
   files_failed: number | null;
+  /** Every unindexed file by reason, skips and failures together, across ALL pages. */
+  unindexed_by_reason: Record<string, number>;
+  /** Failed files by stage, `unknown` for a record with no stage. Sums to `files_failed`. */
+  failed_by_stage: Record<string, number>;
   /** This page of the unindexed list. Empty is a real answer: nothing is unindexed. */
   unindexed: FoldUnindexedFile[];
-  page: { page: number; limit: number; total: number | null; has_more: boolean };
-  last_jobs: { index: FoldIndexHealthJob | null; reindex: FoldIndexHealthJob | null };
-  heal: unknown;
-  /** Fold's own word: `degraded` while any file is failed or oversize. */
-  verdict: string | null;
+  page: { offset: number; limit: number; total: number | null; has_more: boolean };
+  last_index_job: FoldIndexHealthJob | null;
+  last_reindex_job: FoldIndexHealthJob | null;
+  /** The last ten heal jobs (fold#42), newest first. Empty when none ever ran. */
+  heal_history: FoldIndexHealthJob[];
+  /** Which layout the body used. Diagnostic only; every consumer reads the fields above. */
+  shape: "nested" | "flat";
 };
 
 /**
@@ -180,17 +295,48 @@ function healthString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+/** An open string->count map, read as one. Anything that is not a number is dropped, not zeroed. */
+function healthCountMap(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const map: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const count = healthNumber(raw);
+    if (key.trim() && count !== null) {
+      map[key.trim()] = count;
+    }
+  }
+  return map;
+}
+
 function readFoldIndexHealthJob(value: unknown): FoldIndexHealthJob | null {
   if (!value || typeof value !== "object") {
     return null;
   }
   const row = value as Record<string, unknown>;
+  const createdAt = healthString(row.created_at);
+  const startedAt = healthString(row.started_at);
+  const completedAt = healthString(row.completed_at ?? row.finished_at);
   return {
     id: healthString(row.id ?? row.job_id),
-    at: healthString(row.at ?? row.finished_at ?? row.completed_at ?? row.created_at),
+    status: healthString(row.status),
     processed: healthNumber(row.processed ?? row.processed_items),
     failed: healthNumber(row.failed ?? row.failed_items),
+    total: healthNumber(row.total ?? row.total_items),
+    created_at: createdAt,
+    started_at: startedAt,
+    completed_at: completedAt,
+    // Newest fact first: a finished job is described by when it finished.
+    at: completedAt ?? startedAt ?? createdAt ?? healthString(row.at),
   };
+}
+
+function readFoldIndexHealthJobs(value: unknown): FoldIndexHealthJob[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(readFoldIndexHealthJob).filter((job): job is FoldIndexHealthJob => job !== null);
 }
 
 function readFoldUnindexedFile(value: unknown): FoldUnindexedFile | null {
@@ -206,9 +352,46 @@ function readFoldUnindexedFile(value: unknown): FoldUnindexedFile | null {
     path,
     size: healthNumber(row.size ?? row.size_bytes),
     reason: healthString(row.reason) ?? "unknown",
+    failure_stage: healthString(row.failure_stage),
+    // Absent reads as false: a server that does not say whether it will retry
+    // has not promised to, and calling a file "retrying" on that basis would
+    // hide it from the operator forever.
+    transient: row.transient === true,
+    // Absent reads as the indexer's own: every row a pre-report server could
+    // ever produce is one Fold wrote, and "we never sent it" is a claim this
+    // runtime must not make on a server's behalf.
+    origin: healthString(row.origin) ?? "indexer",
     last_attempt: healthString(row.last_attempt),
     job_id: healthString(row.job_id),
   };
+}
+
+/**
+ * The two body layouts this reader accepts, and nothing else.
+ *
+ * SHIPPED (Fold 0.5.57, verified on mai): everything under `index`, the file
+ * list paged inside `index.unindexed_files` as `{files, total, offset, limit}`.
+ * FLAT: the same fields at the top level with the list as `unindexed` and its
+ * across-pages count as `unindexed_total`. The flat layout is what this
+ * runtime shipped against before 0.5.57 existed; it is kept because a server
+ * that serves it that way must still be read, and it costs one branch.
+ */
+function pickFoldIndexHealthBlock(
+  body: Record<string, unknown>,
+): { block: Record<string, unknown>; shape: "nested" | "flat" } | null {
+  const nested = body.index;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const block = nested as Record<string, unknown>;
+    // The marker is a counter or the file page, not the key: `index` is a
+    // plausible name for something else entirely on a server we have not met.
+    if (healthNumber(block.files_seen) !== null || block.unindexed_files !== undefined) {
+      return { block, shape: "nested" };
+    }
+  }
+  if (healthNumber(body.files_seen) !== null || Array.isArray(body.unindexed)) {
+    return { block: body, shape: "flat" };
+  }
+  return null;
 }
 
 /**
@@ -216,62 +399,65 @@ function readFoldUnindexedFile(value: unknown): FoldUnindexedFile | null {
  * server does not carry one.
  *
  * Exported because it is the whole of the version detection: the fleet runs
- * four Fold versions and the report has to be recognised without a version
- * number, which is a pure function over one body and is tested as one. The
- * marker is `unindexed` being an array or `files_seen` being a number --
- * neither exists on the pre-#44 body, whose keys are status, activity, pause,
- * queue, indexing, errors, token_usage and checked_at.
+ * several Fold versions and the report has to be recognised without a version
+ * number, which is a pure function over one body and is tested as one.
+ * "Supported" means the index block with its counters is present -- never a
+ * version string, never the 404 alone.
  *
- * If a later Fold nests the report under a key of its own rather than adding
- * these fields to the body, this is the one function to change: every consumer
- * reads `FoldIndexHealthReport`, not the wire shape.
+ * The pre-#44 body's keys are project, status, activity, description, pause,
+ * queue, indexing, errors and checked_at, so neither marker can fire on it.
  */
 export function readFoldIndexHealthReport(
   body: Record<string, unknown> | null | undefined,
-  request?: { page?: number; limit?: number },
+  request?: { offset?: number; limit?: number },
 ): FoldIndexHealthReport | null {
   if (!body || typeof body !== "object") {
     return null;
   }
-  const rawList = body.unindexed;
-  const hasList = Array.isArray(rawList);
-  const filesSeen = healthNumber(body.files_seen);
-  if (!hasList && filesSeen === null) {
+  const picked = pickFoldIndexHealthBlock(body);
+  if (!picked) {
     return null;
   }
-  const unindexed = hasList
-    ? (rawList as unknown[]).map(readFoldUnindexedFile).filter((file): file is FoldUnindexedFile => file !== null)
+  const { block, shape } = picked;
+  const rawPage = block.unindexed_files;
+  const pageObject =
+    rawPage && typeof rawPage === "object" && !Array.isArray(rawPage) ? (rawPage as Record<string, unknown>) : null;
+  const rawList = pageObject ? pageObject.files : (block.unindexed ?? rawPage);
+  const unindexed = Array.isArray(rawList)
+    ? rawList.map(readFoldUnindexedFile).filter((file): file is FoldUnindexedFile => file !== null)
     : [];
-  const jobs = (body.last_jobs ?? {}) as Record<string, unknown>;
-  const page = healthNumber(body.page) ?? request?.page ?? 0;
-  const limit = healthNumber(body.limit) ?? request?.limit ?? unindexed.length;
+  const offset = healthNumber(pageObject?.offset ?? block.files_offset) ?? request?.offset ?? 0;
+  const limit = healthNumber(pageObject?.limit ?? block.files_limit) ?? request?.limit ?? unindexed.length;
   // `total` is the count of unindexed files ACROSS pages. Absent, the page in
   // hand is all this reader can honestly claim to know, so it stays null and
   // `has_more` falls back to "this page was full".
-  const total = healthNumber(body.unindexed_total ?? body.total);
+  const total = healthNumber(pageObject?.total ?? block.unindexed_total ?? block.total);
   return {
-    files_seen: filesSeen,
-    files_indexed: healthNumber(body.files_indexed),
-    files_skipped: healthNumber(body.files_skipped),
-    files_failed: healthNumber(body.files_failed),
+    verdict: healthString(block.verdict),
+    files_seen: healthNumber(block.files_seen),
+    files_indexed: healthNumber(block.files_indexed),
+    files_skipped: healthNumber(block.files_skipped),
+    files_failed: healthNumber(block.files_failed),
+    unindexed_by_reason: healthCountMap(block.unindexed_by_reason),
+    failed_by_stage: healthCountMap(block.failed_by_stage),
     unindexed,
     page: {
-      page,
+      offset,
       limit,
       total,
       has_more:
-        typeof body.has_more === "boolean"
-          ? body.has_more
+        typeof block.has_more === "boolean"
+          ? block.has_more
           : total !== null
-            ? page * limit + unindexed.length < total
+            ? offset + unindexed.length < total
             : limit > 0 && unindexed.length >= limit,
     },
-    last_jobs: {
-      index: readFoldIndexHealthJob(jobs.index),
-      reindex: readFoldIndexHealthJob(jobs.reindex),
-    },
-    heal: body.heal ?? null,
-    verdict: healthString(body.verdict),
+    last_index_job: readFoldIndexHealthJob(block.last_index_job ?? (block.last_jobs as Record<string, unknown>)?.index),
+    last_reindex_job: readFoldIndexHealthJob(
+      block.last_reindex_job ?? (block.last_jobs as Record<string, unknown>)?.reindex,
+    ),
+    heal_history: readFoldIndexHealthJobs(block.heal_history),
+    shape,
   };
 }
 
@@ -394,6 +580,18 @@ export type FoldJobInfo = {
   total_items?: number | null;
   /** Files this pass could not index. Permanent until the files change. */
   failed_items?: number | null;
+  /**
+   * Raw failure text, and NOT read by this runtime.
+   *
+   * Declared so the field is not mistaken for one nobody knows about, and left
+   * unread on purpose: Fold's issue #47 (0.5.58) strips it from the project
+   * status, detail and health bodies because a provider error can carry the
+   * operator's account identifiers, billing state and occasionally a key
+   * fragment. The job endpoints keep it under their own access rules, so a
+   * caller that genuinely needs a cause reads it HERE, explicitly, rather than
+   * having it folded into a sentence some other surface renders. Do not wire it
+   * back into `readFoldJob`.
+   */
   error?: string | null;
   blocked_reason?: string | null;
   metadata?: Record<string, unknown>;
@@ -816,12 +1014,16 @@ export class FoldClient {
    * saw, the files it indexed, and the ones it did not, each with a reason.
    *
    * Served on the SAME route as `getProjectHealth` above, because #44 extends
-   * that body rather than adding a route. Which is why "does this server have
-   * it" is answered from the SHAPE and not only from a 404: every Fold in the
-   * fleet today answers this route 200 with no report in it, and reading a
-   * missing report as an empty one would say "nothing is unindexed" about a
-   * server that was never asked. Both cases come back as `supported: false` so
-   * the caller falls back to stats + status.
+   * that body rather than adding a route -- 0.5.57 ships it nested under an
+   * `index` key. Which is why "does this server have it" is answered from the
+   * SHAPE and not only from a 404: a Fold before 0.5.57 answers this route 200
+   * with no report in it, and reading a missing report as an empty one would
+   * say "nothing is unindexed" about a server that was never asked. Both cases
+   * come back as `supported: false` so the caller falls back to stats + status.
+   *
+   * `offset` and `limit` page the FILE LIST only, through `files_offset` and
+   * `files_limit` (default 50, max 200 server-side). Older servers ignore both
+   * and answer the same body they always did.
    *
    * Anything else -- auth, a 500, an outage -- throws, as everywhere else in
    * this client: "this Fold cannot answer right now" is not "this Fold has
@@ -829,7 +1031,7 @@ export class FoldClient {
    */
   async getProjectIndexHealth(
     idOrSlug: string,
-    opts?: { page?: number; limit?: number; signal?: AbortSignal },
+    opts?: { offset?: number; limit?: number; signal?: AbortSignal },
   ): Promise<FoldIndexHealthReading> {
     let body: Record<string, unknown>;
     try {
@@ -837,7 +1039,7 @@ export class FoldClient {
         "GET",
         `/projects/${encodeURIComponent(idOrSlug)}/health`,
         undefined,
-        { page: opts?.page, limit: opts?.limit },
+        { files_offset: opts?.offset, files_limit: opts?.limit },
         opts?.signal,
       );
     } catch (error) {
@@ -848,6 +1050,57 @@ export class FoldClient {
     }
     const report = readFoldIndexHealthReport(body, opts);
     return report ? { supported: true, report } : { supported: false, reason: "report_missing" };
+  }
+
+  /**
+   * Tell Fold about files this runtime saw and did NOT send (fold#44).
+   *
+   * The other half of the report: where Easy uploads content instead of
+   * pointing Fold at a directory, only Easy knows what it left out, and an
+   * unreported skip is invisible on both sides. Reported rows join the
+   * indexer's own markers in the health report with `origin: "client"`, and are
+   * idempotent per path, so the honest use is to resend the WHOLE skip list
+   * every sweep rather than track deltas.
+   *
+   * Sent in batches because Fold caps one request at a thousand entries; the
+   * answer is the total recorded across them. An unknown reason is rejected
+   * here rather than by a 400 halfway through a batch, and a path is
+   * normalised to the forward-slash spelling the server stores.
+   */
+  async reportSkippedFiles(idOrSlug: string, files: readonly FoldReportedSkip[]): Promise<{ recorded: number }> {
+    const entries = files.map((file) => {
+      const path = file.path?.replaceAll("\\", "/").trim();
+      if (!path) {
+        throw new Error("reportSkippedFiles: every entry needs a path");
+      }
+      const reason: string = file.reason;
+      if (!isFoldReportableSkipReason(reason)) {
+        throw new Error(
+          `reportSkippedFiles: unknown skip reason "${reason}". Known reasons: ${FOLD_REPORTABLE_SKIP_REASONS.join(", ")}`,
+        );
+      }
+      return {
+        path,
+        ...(typeof file.size === "number" && Number.isFinite(file.size) && file.size >= 0 ? { size: file.size } : {}),
+        reason,
+      };
+    });
+    // Nothing to report is not an error and must not become a 400: a sweep that
+    // found no skips calls this with an empty list and expects zero.
+    if (entries.length === 0) {
+      return { recorded: 0 };
+    }
+    let recorded = 0;
+    for (let index = 0; index < entries.length; index += FOLD_REPORTED_SKIPS_PER_REQUEST) {
+      const batch = entries.slice(index, index + FOLD_REPORTED_SKIPS_PER_REQUEST);
+      const response = await this.request<{ recorded?: number }>(
+        "POST",
+        `/projects/${encodeURIComponent(idOrSlug)}/files/skipped`,
+        { files: batch },
+      );
+      recorded += healthNumber(response?.recorded) ?? 0;
+    }
+    return { recorded };
   }
 
   async getProjectTokenUsage(

@@ -10,6 +10,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FOLD_MAI_HEALTH_BODY, FOLD_HEALTH_BODY_WITHOUT_REPORT } from "../helpers/fold-index-health-fixture.js";
+
 const sweepTargets = vi.fn();
 
 vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async () => {
@@ -32,6 +34,7 @@ const {
   listFoldUnindexedEntries,
   readFoldUnindexedEntry,
   findFoldUnindexedEntryByProject,
+  foldRetryPathsForSource,
   foldUnindexedRpcPayload,
   resetFoldUnindexedCacheForTests,
 } = await import("../../runtime/src/knowledge/fold-unindexed.js");
@@ -46,6 +49,22 @@ const {
 
 type Calls = string[];
 
+/**
+ * The rows `listJobs` hands back.
+ *
+ * Typed rather than inferred: every fake below starts with an empty list, which
+ * infers `never[]` and makes a later `client.listJobs = ...` with real rows a
+ * type error in a file whose tests all pass.
+ */
+type JobRow = {
+  id: string;
+  job_type: string;
+  status: string;
+  project_id: string;
+  failed_items: number;
+};
+type JobPage = { jobs: JobRow[]; total: number };
+
 function clientWithReport(calls: Calls) {
   return {
     getProjectIndexHealth: async (id: string) => {
@@ -53,21 +72,28 @@ function clientWithReport(calls: Calls) {
       return {
         supported: true as const,
         report: {
+          verdict: "degraded",
           files_seen: 740,
           files_indexed: 722,
           files_skipped: 18,
           files_failed: 0,
+          unindexed_by_reason: { file_too_large: 18 },
+          failed_by_stage: {},
           unindexed: Array.from({ length: 18 }, (_, index) => ({
             path: `exports/chat-${index}.json`,
             size: 40_000_000,
             reason: "file_too_large",
+            failure_stage: null,
+            transient: false,
+            origin: "indexer",
             last_attempt: null,
             job_id: null,
           })),
-          page: { page: 0, limit: 200, total: 18, has_more: false },
-          last_jobs: { index: null, reindex: null },
-          heal: null,
-          verdict: "degraded",
+          page: { offset: 0, limit: 200, total: 18, has_more: false },
+          last_index_job: null,
+          last_reindex_job: null,
+          heal_history: [],
+          shape: "nested" as const,
         },
       };
     },
@@ -79,7 +105,7 @@ function clientWithReport(calls: Calls) {
       calls.push(`status ${id}`);
       throw new Error("should not be called when the report exists");
     },
-    listJobs: async () => {
+    listJobs: async (): Promise<JobPage> => {
       calls.push("jobs");
       return { jobs: [], total: 0 };
     },
@@ -113,7 +139,7 @@ function clientWithoutReport(calls: Calls, gap = { seen: 745, indexed: 722, skip
         filesystem: { indexable_files_estimate: gap.seen, indexed_files_count: gap.indexed },
       };
     },
-    listJobs: async () => {
+    listJobs: async (): Promise<JobPage> => {
       calls.push("jobs");
       return { jobs: [], total: 0 };
     },
@@ -155,6 +181,74 @@ describe("the unindexed sweep", () => {
     // One job list for the pass, then one health read each. Never per-project jobs.
     expect(calls).toEqual(["jobs", "health a", "health b"]);
     expect(readFoldUnindexedEntry("rt-a")?.block.actionable).toBe(18);
+  });
+
+  it("recognises the report on the body Fold 0.5.57 actually serves, through the real client", async () => {
+    // The bug this lane exists to fix, end to end. mai ran 0.5.57 with the
+    // report nested under `index` while this runtime read the top level, so a
+    // sweep over a server that HAD the report logged "0 with fold#44 report"
+    // and every surface fell back to counts. The fake clients above cannot
+    // catch that: only the real client over the real body can.
+    const { FoldClient } = await import("../../runtime/src/knowledge/fold-client.js");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      asked.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => (String(url).includes("/health") ? FOLD_MAI_HEALTH_BODY : { jobs: [], total: 0 }),
+        text: async () => "",
+      } as unknown as Response;
+    });
+    const client = new FoldClient("https://fold.example.test", "t");
+    sweepTargets.mockResolvedValue([target("example-project", client)]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.withReport).toBe(1);
+    expect(result.line).toContain("1 with fold#44 report");
+    expect(asked.some((url) => url.includes("files_limit=200"))).toBe(true);
+    const block = readFoldUnindexedEntry("rt-example-project")?.block;
+    expect(block?.source).toBe("health_report");
+    expect(block?.seen).toBe(1045);
+    expect(block?.indexed).toBe(1023);
+    expect(block?.byReason).toEqual({ tiny_file: 22 });
+    // mai's own numbers: 22 tiny files, none of which anyone should act on,
+    // beside a verdict Fold reached from a failed job.
+    expect(block?.actionable).toBe(0);
+    expect(block?.verdict).toBe("degraded");
+    expect(block?.summary).toBe("Fold reports this index degraded.");
+    vi.unstubAllGlobals();
+  });
+
+  it("falls back on the same route when the body carries no report", async () => {
+    const { FoldClient } = await import("../../runtime/src/knowledge/fold-client.js");
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      const path = String(url);
+      const body = path.includes("/health")
+        ? FOLD_HEALTH_BODY_WITHOUT_REPORT
+        : path.includes("/stats")
+          ? { project_id: "p", project_slug: "p", total_memories: 1, memories_by_type: {}, memories_by_source: {}, total_links: 0, total_vectors: 1, files_skipped: 0 }
+          : path.includes("/status")
+            ? { health: { status: "healthy" }, filesystem: { indexable_files_estimate: 10, indexed_files_count: 10 } }
+            : { jobs: [], total: 0 };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => body,
+        text: async () => "",
+      } as unknown as Response;
+    });
+    const client = new FoldClient("https://fold.example.test", "t");
+    sweepTargets.mockResolvedValue([target("old", client)]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.withReport).toBe(0);
+    expect(readFoldUnindexedEntry("rt-old")?.block.source).toBe("stats_status");
+    vi.unstubAllGlobals();
   });
 
   it("asks the endpoint about fold#44 once a pass, then goes straight to stats and status", async () => {
@@ -513,6 +607,41 @@ describe("one notice per pass, not one per source", () => {
     fail = false;
     await runFoldUnindexedSweep(deps);
     expect(delivered).toEqual([["rt-Easy", "rt-Suki"]]);
+  });
+});
+
+describe("what a retry sends when the caller names nothing", () => {
+  /**
+   * The list is the point. Before this, a retry with no paths reindexed the
+   * whole project and Fold walked a corpus to rediscover files the sweep had
+   * already written down. An agent calling the RPC by runtime id now gets the
+   * same targeted job the strip's Retry button sends.
+   */
+  async function sweepOneSource() {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls))]);
+    await runFoldUnindexedSweep(noNotices);
+  }
+
+  it("uses the cached list, failures and retries first", async () => {
+    await sweepOneSource();
+
+    const paths = foldRetryPathsForSource("rt-a");
+    expect(paths).toHaveLength(18);
+    expect(paths[0]).toBe("exports/chat-0.json");
+  });
+
+  it("obeys a caller who names paths, without consulting the cache", async () => {
+    await sweepOneSource();
+
+    expect(foldRetryPathsForSource("rt-a", ["one.md"])).toEqual(["one.md"]);
+    // Even an empty list: "these files" with none named is the caller saying
+    // the project, not an invitation to substitute our own idea of the set.
+    expect(foldRetryPathsForSource("rt-a", [])).toEqual([]);
+  });
+
+  it("names nothing for a source no pass has covered, so the caller reindexes the project", () => {
+    expect(foldRetryPathsForSource("rt-never-swept")).toEqual([]);
   });
 });
 

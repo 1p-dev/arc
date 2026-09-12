@@ -13,29 +13,50 @@ import { describe, expect, it } from "vitest";
 import {
   buildFoldUnindexedBlockFromReport,
   buildFoldUnindexedBlockFromStats,
+  describeFoldRetrying,
   describeFoldUnindexed,
+  foldRetryCandidatePaths,
   isBenignFoldUnindexedReason,
   isHealthyFoldVerdict,
 } from "../../runtime/src/knowledge/fold-unindexed.js";
-import type { FoldIndexHealthReport } from "../../runtime/src/knowledge/fold-client.js";
+import { readFoldIndexHealthReport } from "../../runtime/src/knowledge/fold-client.js";
+import { foldMixedIndexBlock, foldNestedHealthBody } from "../helpers/fold-index-health-fixture.js";
+import type { FoldIndexHealthReport, FoldUnindexedFile } from "../../runtime/src/knowledge/fold-client.js";
 
 function report(overrides: Partial<FoldIndexHealthReport> = {}): FoldIndexHealthReport {
   return {
+    verdict: null,
     files_seen: 742,
     files_indexed: 722,
     files_skipped: 18,
     files_failed: 2,
+    unindexed_by_reason: {},
+    failed_by_stage: {},
     unindexed: [],
-    page: { page: 0, limit: 200, total: 20, has_more: false },
-    last_jobs: { index: null, reindex: null },
-    heal: null,
-    verdict: null,
+    page: { offset: 0, limit: 200, total: 20, has_more: false },
+    last_index_job: null,
+    last_reindex_job: null,
+    heal_history: [],
+    shape: "nested",
     ...overrides,
   };
 }
 
-function oversize(path: string) {
-  return { path, size: 40_000_000, reason: "file_too_large", last_attempt: null, job_id: null };
+function file(overrides: Partial<FoldUnindexedFile> & { path: string }): FoldUnindexedFile {
+  return {
+    size: null,
+    reason: "file_too_large",
+    failure_stage: null,
+    transient: false,
+    origin: "indexer",
+    last_attempt: null,
+    job_id: null,
+    ...overrides,
+  };
+}
+
+function oversize(path: string): FoldUnindexedFile {
+  return file({ path, size: 40_000_000, reason: "file_too_large" });
 }
 
 describe("fold unindexed block, from the #44 report", () => {
@@ -45,12 +66,13 @@ describe("fold unindexed block, from the #44 report", () => {
       report: report({
         unindexed: [
           ...Array.from({ length: 18 }, (_, index) => oversize(`exports/chat-${index}.json`)),
-          { path: "notes/a.md", size: 3, reason: "tiny_file", last_attempt: null, job_id: null },
-          { path: "notes/b.md", size: 4, reason: "tiny_file", last_attempt: null, job_id: null },
+          file({ path: "notes/a.md", size: 3, reason: "tiny_file" }),
+          file({ path: "notes/b.md", size: 4, reason: "tiny_file" }),
         ],
+        unindexed_by_reason: { file_too_large: 18, tiny_file: 2 },
         files_skipped: 20,
         files_failed: 0,
-        page: { page: 0, limit: 200, total: 20, has_more: false },
+        page: { offset: 0, limit: 200, total: 20, has_more: false },
       }),
       checkedAt: "2026-09-12T09:00:00Z",
     });
@@ -72,10 +94,12 @@ describe("fold unindexed block, from the #44 report", () => {
         files_skipped: 0,
         files_failed: 2,
         unindexed: [
-          { path: "a.md", size: 10, reason: "summary_failed", last_attempt: null, job_id: null },
-          { path: "b.md", size: 10, reason: "embedding_failed", last_attempt: null, job_id: null },
+          file({ path: "a.md", size: 10, reason: "summary_failed", failure_stage: "summary" }),
+          file({ path: "b.md", size: 10, reason: "embedding_failed", failure_stage: "embedding" }),
         ],
-        page: { page: 0, limit: 200, total: 2, has_more: false },
+        unindexed_by_reason: { summary_failed: 1, embedding_failed: 1 },
+        failed_by_stage: { summary: 1, embedding: 1 },
+        page: { offset: 0, limit: 200, total: 2, has_more: false },
       }),
     });
 
@@ -93,7 +117,7 @@ describe("fold unindexed block, from the #44 report", () => {
         files_skipped: 500,
         files_failed: 0,
         unindexed: files,
-        page: { page: 0, limit: 200, total: 500, has_more: true },
+        page: { offset: 0, limit: 200, total: 500, has_more: true },
       }),
     });
 
@@ -111,13 +135,144 @@ describe("fold unindexed block, from the #44 report", () => {
         files_skipped: 0,
         files_failed: 0,
         unindexed: [],
-        page: { page: 0, limit: 200, total: 0, has_more: false },
+        page: { offset: 0, limit: 200, total: 0, has_more: false },
       }),
     });
 
     expect(block.actionable).toBe(0);
     expect(block.verdict).toBe("healthy");
     expect(block.summary).toBe("Everything Fold can index in clean is indexed.");
+  });
+});
+
+describe("transient versus settled", () => {
+  /**
+   * The split fold#43 and #44 made possible, and the reason it matters: an
+   * `index_failed` marker stores no content hash, so Fold picks the file up
+   * again next pass on its own. Counting it as actionable would put a standing
+   * amber warning on an instance for something already in hand, which is how a
+   * warning surface stops being read.
+   */
+  function mixed() {
+    const parsed = readFoldIndexHealthReport(foldNestedHealthBody(foldMixedIndexBlock()));
+    if (!parsed) {
+      throw new Error("the mixed fixture must parse");
+    }
+    return buildFoldUnindexedBlockFromReport({
+      projectName: "train-the-brain",
+      report: parsed,
+      checkedAt: "2026-09-12T09:00:00Z",
+    });
+  }
+
+  it("counts a transient file as retrying and never as actionable", () => {
+    const block = mixed();
+    // 17 oversize + 1 client summary_failed. The tiny file is benign and the
+    // index_failed marker is Fold's own retry.
+    expect(block.retrying).toBe(1);
+    expect(block.actionable).toBe(18);
+    expect(block.summary).toBe(
+      "18 files not indexed in train-the-brain: 17 over the size limit, 1 that failed to summarise.",
+    );
+  });
+
+  it("gives retrying its own line, never folded into the headline", () => {
+    const block = mixed();
+    expect(block.retryingSummary).toBe("Fold is retrying 1 file in train-the-brain; nothing to do.");
+    expect(block.summary).not.toContain("retrying");
+  });
+
+  it("carries the failure stages and the count of rows this instance never sent", () => {
+    const block = mixed();
+    expect(block.byStage).toEqual({ summary: 2 });
+    expect(block.notSent).toBe(1);
+  });
+
+  it("takes the reason breakdown from the server's map, complete even when the list is paged", () => {
+    const block = buildFoldUnindexedBlockFromReport({
+      projectName: "corpus",
+      report: report({
+        files_seen: 1_000,
+        files_indexed: 500,
+        files_skipped: 500,
+        files_failed: 0,
+        unindexed_by_reason: { file_too_large: 480, tiny_file: 20 },
+        unindexed: Array.from({ length: 200 }, (_, index) => oversize(`big-${index}.json`)),
+        page: { offset: 0, limit: 200, total: 500, has_more: true },
+      }),
+    });
+
+    expect(block.byReasonComplete).toBe(true);
+    expect(block.byReason).toEqual({ file_too_large: 480, tiny_file: 20 });
+    expect(block.actionable).toBe(480);
+  });
+
+  it("subtracts only the transient failures it can see, so the count errs upwards", () => {
+    const block = buildFoldUnindexedBlockFromReport({
+      projectName: "corpus",
+      report: report({
+        files_seen: 1_000,
+        files_indexed: 900,
+        files_skipped: 0,
+        files_failed: 100,
+        unindexed_by_reason: { index_failed: 100 },
+        failed_by_stage: { summary: 100 },
+        // One page of a hundred failures; two of them are visibly transient.
+        unindexed: [
+          file({ path: "a.md", reason: "index_failed", failure_stage: "summary", transient: true }),
+          file({ path: "b.md", reason: "index_failed", failure_stage: "summary", transient: true }),
+          file({ path: "c.md", reason: "index_failed", failure_stage: "summary", transient: false }),
+        ],
+        page: { offset: 0, limit: 3, total: 100, has_more: true },
+      }),
+    });
+
+    expect(block.retrying).toBe(2);
+    // 100 failures minus the two retries in hand. Overstated rather than
+    // understated: an operator shown more than they must act on can ignore the
+    // extra, one shown less never learns the file exists.
+    expect(block.actionable).toBe(98);
+  });
+
+  it("says nothing is retrying on a server that cannot say", () => {
+    const block = buildFoldUnindexedBlockFromStats({
+      projectName: "corpus",
+      stats: null,
+      status: { filesystem: { indexable_files_estimate: 100, indexed_files_count: 98 } },
+      lastJob: { failed_items: 2 },
+    });
+
+    expect(block.retrying).toBe(0);
+    expect(block.retryingSummary).toBeNull();
+  });
+});
+
+describe("the paths a retry sends", () => {
+  it("puts failures and retries first and drops the benign skips entirely", () => {
+    const parsed = readFoldIndexHealthReport(foldNestedHealthBody(foldMixedIndexBlock()));
+    expect(foldRetryCandidatePaths(parsed?.unindexed ?? [])).toEqual([
+      // The transient index_failed and the client-reported summary_failed.
+      "docs/pricing.md",
+      "uploads/large-file.pdf",
+      // Then the oversize export: it will be skipped again, but an operator who
+      // has just split it deserves to have it looked at.
+      "exports/chatgpt-2026-03.json",
+    ]);
+  });
+
+  it("keeps one entry per path and leaves the order stable within a rank", () => {
+    expect(
+      foldRetryCandidatePaths([
+        oversize("b.json"),
+        oversize("a.json"),
+        oversize("b.json"),
+        file({ path: "z.md", reason: "summary_failed" }),
+      ]),
+    ).toEqual(["z.md", "b.json", "a.json"]);
+  });
+
+  it("names nothing when every file is benign, so the caller reindexes the project instead", () => {
+    expect(foldRetryCandidatePaths([file({ path: "a.md", reason: "tiny_file" })])).toEqual([]);
   });
 });
 
@@ -291,7 +446,7 @@ describe("an index Fold calls unhealthy", () => {
         files_skipped: 0,
         files_failed: 0,
         unindexed: [],
-        page: { page: 0, limit: 200, total: 0, has_more: false },
+        page: { offset: 0, limit: 200, total: 0, has_more: false },
         verdict: "unhealthy",
       }),
     });
@@ -324,6 +479,18 @@ describe("the sentence", () => {
         unaccounted: 0,
       }),
     ).toBe("20 files not indexed in corpus: 18 over the size limit, 2 that failed to summarise.");
+  });
+});
+
+describe("the retrying line", () => {
+  it("pluralises, and says nothing at all when nothing is retrying", () => {
+    expect(describeFoldRetrying({ projectName: "corpus", retrying: 1 })).toBe(
+      "Fold is retrying 1 file in corpus; nothing to do.",
+    );
+    expect(describeFoldRetrying({ projectName: "corpus", retrying: 4 })).toBe(
+      "Fold is retrying 4 files in corpus; nothing to do.",
+    );
+    expect(describeFoldRetrying({ projectName: "corpus", retrying: 0 })).toBeNull();
   });
 });
 

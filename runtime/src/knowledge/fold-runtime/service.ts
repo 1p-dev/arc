@@ -28,7 +28,7 @@ import {
   type FoldProjectTokenUsageTotals,
 } from "../fold-client.js";
 import { clampFoldProgress, pickFoldIndexingJob, readFoldJob, type FoldJobReading } from "../fold-job-status.js";
-import { markFoldUnindexedRetryQueued } from "../fold-unindexed.js";
+import { foldRetryPathsForSource, markFoldUnindexedRetryQueued } from "../fold-unindexed.js";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
@@ -1058,6 +1058,14 @@ export class FoldRuntimeService {
    * same way. The project is fetched here because the retry needs its root path
    * and provider to decide whether a file list can be sent at all -- one extra
    * read on an operator-pressed action, never on a sweep.
+   *
+   * With no `paths`, the sweep's cached list is used rather than falling
+   * straight through to a whole-project reindex. That is the point of having
+   * the list: Fold indexes exactly the files that are missing instead of
+   * walking a corpus to rediscover them, and the caller that knows least about
+   * which files those are -- an agent calling the RPC by runtime id -- gets the
+   * same targeted job the strip's Retry button sends. A source no pass has
+   * covered, or a server with no list, still falls back to the project.
    */
   async retryUnindexed(options: {
     runtime_id: string;
@@ -1070,9 +1078,10 @@ export class FoldRuntimeService {
     if (!target.mutation_allowed || this.readOnlyRuntimeIds.has(target.runtime_id)) {
       throw new FoldRuntimeServiceError("read_only", "This search index is available with read-only access.");
     }
+    const paths = foldRetryPathsForSource(target.runtime_id, options.paths);
     try {
       const project = await target.client.getProject(target.project.id);
-      const result = await retryFoldUnindexed(target.client, project, { paths: options.paths });
+      const result = await retryFoldUnindexed(target.client, project, { paths });
       markFoldUnindexedRetryQueued(target.runtime_id, { jobId: result.job_id, files: result.paths.length });
       return { runtime_id: target.runtime_id, ...result };
     } catch (error) {

@@ -47,6 +47,20 @@ vi.spyOn(foldApi, "useFoldApi").mockReturnValue({
 } as unknown as ReturnType<typeof foldApi.useFoldApi>);
 
 type Block = Parameters<typeof FoldUnindexedStrip>[0]["block"];
+type BlockFile = NonNullable<Block>["files"][number];
+
+function file(overrides: Partial<BlockFile> & { path: string }): BlockFile {
+  return {
+    size: 40_000_000,
+    reason: "file_too_large",
+    failure_stage: null,
+    transient: false,
+    origin: "indexer",
+    last_attempt: null,
+    job_id: null,
+    ...overrides,
+  };
+}
 
 function block(overrides: Partial<NonNullable<Block>> = {}): NonNullable<Block> {
   return {
@@ -56,20 +70,18 @@ function block(overrides: Partial<NonNullable<Block>> = {}): NonNullable<Block> 
     failed: 0,
     byReason: { file_too_large: 18 },
     byReasonComplete: true,
+    byStage: {},
     unaccounted: 0,
     actionable: 18,
-    files: Array.from({ length: 18 }, (_, index) => ({
-      path: `exports/chat-${index}.json`,
-      size: 40_000_000,
-      reason: "file_too_large",
-      last_attempt: null,
-      job_id: null,
-    })),
+    retrying: 0,
+    notSent: 0,
+    files: Array.from({ length: 18 }, (_, index) => file({ path: `exports/chat-${index}.json` })),
     filesTotal: 18,
     hasMore: false,
     verdict: "degraded",
     source: "health_report",
     summary: "18 files not indexed in train-the-brain: 18 over the size limit.",
+    retryingSummary: null,
     checkedAt: "2026-09-12T09:00:00Z",
     ...overrides,
   };
@@ -154,10 +166,7 @@ describe("the unindexed warning strip", () => {
     render(
       <FoldUnindexedStrip
         block={block({
-          files: [
-            { path: "a.json", size: 40_000_000, reason: "file_too_large", last_attempt: null, job_id: null },
-            { path: "tiny.md", size: 3, reason: "tiny_file", last_attempt: null, job_id: null },
-          ],
+          files: [file({ path: "a.json" }), file({ path: "tiny.md", size: 3, reason: "tiny_file" })],
         })}
         projectName="train-the-brain"
         runtimeId="rt-1"
@@ -169,6 +178,82 @@ describe("the unindexed warning strip", () => {
     await waitFor(() => {
       expect(state.retryUnindexed).toHaveBeenCalledWith({ runtime_id: "rt-1", paths: ["a.json"] });
     });
+  });
+
+  it("gives the files Fold is retrying their own line, and keeps them out of the list and the Retry", async () => {
+    render(
+      <FoldUnindexedStrip
+        block={block({
+          actionable: 1,
+          retrying: 2,
+          byReason: { file_too_large: 1, index_failed: 2 },
+          files: [
+            file({ path: "a.json" }),
+            file({ path: "x.md", size: 900, reason: "index_failed", failure_stage: "summary", transient: true }),
+            file({ path: "y.md", size: 800, reason: "index_failed", failure_stage: "summary", transient: true }),
+          ],
+          filesTotal: 3,
+          summary: "1 file not indexed in train-the-brain: 1 over the size limit.",
+          retryingSummary: "Fold is retrying 2 files in train-the-brain; nothing to do.",
+        })}
+        projectName="train-the-brain"
+        runtimeId="rt-1"
+      />,
+    );
+
+    expect(screen.getByTestId("fold-unindexed-retrying").textContent).toBe(
+      "Fold is retrying 2 files in train-the-brain; nothing to do.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Show the files \(1\)/u }));
+    expect(screen.getByText("a.json")).toBeTruthy();
+    expect(screen.queryByText("x.md")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry/u }));
+    await waitFor(() => {
+      expect(state.retryUnindexed).toHaveBeenCalledWith({ runtime_id: "rt-1", paths: ["a.json"] });
+    });
+  });
+
+  it("stays quiet when the only thing outstanding is a file Fold is already retrying", () => {
+    const { container } = render(
+      <FoldUnindexedStrip
+        block={block({
+          actionable: 0,
+          retrying: 2,
+          byReason: { index_failed: 2 },
+          files: [file({ path: "x.md", reason: "index_failed", transient: true })],
+          summary: "Everything Fold can index in notes is indexed.",
+          retryingSummary: "Fold is retrying 2 files in notes; nothing to do.",
+        })}
+        projectName="notes"
+        runtimeId="rt-1"
+      />,
+    );
+
+    // Amber for something the system is already handling is how a warning
+    // surface stops being read. The count still reaches the agent through
+    // fold_status and the RPC payload.
+    expect(container.querySelector('[data-testid="fold-unindexed-strip"]')).toBeNull();
+  });
+
+  it("says a file this instance never sent was not sent, rather than that Fold skipped it", () => {
+    render(
+      <FoldUnindexedStrip
+        block={block({
+          actionable: 1,
+          notSent: 1,
+          byReason: { summary_failed: 1 },
+          files: [file({ path: "uploads/large-file.pdf", reason: "summary_failed", origin: "client" })],
+          filesTotal: 1,
+          summary: "1 file not indexed in train-the-brain: 1 that failed to summarise.",
+        })}
+        projectName="train-the-brain"
+        runtimeId="rt-1"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Show the files \(1\)/u }));
+    expect(screen.getByText("not sent (failed to summarise)")).toBeTruthy();
   });
 
   it("hides Retry when there is no index to act on", () => {
@@ -198,6 +283,35 @@ describe("the prefilled message for the agent", () => {
     expect(prompt).toContain("Show me the cost before sending anything large.");
   });
 
+  it("tells the agent which files this instance never sent", () => {
+    const prompt = foldPrepareFilesPrompt({
+      projectName: "train-the-brain",
+      block: block({
+        actionable: 1,
+        byReason: { summary_failed: 1 },
+        files: [file({ path: "uploads/large-file.pdf", size: 12_000_000, reason: "summary_failed", origin: "client" })],
+        filesTotal: 1,
+      }),
+    });
+
+    expect(prompt).toContain("uploads/large-file.pdf (11 MB) — not sent (failed to summarise)");
+  });
+
+  it("leaves out the files Fold is already retrying", () => {
+    const prompt = foldPrepareFilesPrompt({
+      projectName: "train-the-brain",
+      block: block({
+        actionable: 1,
+        retrying: 1,
+        files: [file({ path: "a.json" }), file({ path: "x.md", reason: "index_failed", transient: true })],
+        filesTotal: 2,
+      }),
+    });
+
+    expect(prompt).toContain("a.json");
+    expect(prompt).not.toContain("x.md");
+  });
+
   it("tells the agent to go looking when this Fold cannot list the files", () => {
     const prompt = foldPrepareFilesPrompt({
       projectName: "train-the-brain",
@@ -208,13 +322,7 @@ describe("the prefilled message for the agent", () => {
   });
 
   it("caps the list instead of pasting hundreds of paths into a chat", () => {
-    const many = Array.from({ length: 60 }, (_, index) => ({
-      path: `big-${index}.json`,
-      size: 40_000_000,
-      reason: "file_too_large",
-      last_attempt: null,
-      job_id: null,
-    }));
+    const many = Array.from({ length: 60 }, (_, index) => file({ path: `big-${index}.json` }));
     const prompt = foldPrepareFilesPrompt({
       projectName: "corpus",
       block: block({ files: many, actionable: 60, filesTotal: 60, byReason: { file_too_large: 60 } }),

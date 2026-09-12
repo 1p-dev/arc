@@ -41,9 +41,9 @@ Two facts change what you do next:
 
 Every chunk is one summariser call against the tenant's own model. Fold chunks prose and data into sections of roughly 4,000 to 16,000 characters, and falls back to 400 lines a chunk where it cannot find structure. So:
 
-> "This is about N chunks, so about N summariser calls on your own model."
+> "This is at least N chunks, so at least N summariser calls on your own model."
 
-Work N out from the file's size before you offer the option, and give the operator the number rather than the word "large". A tenant paid 13 million tokens on one project in a single unannounced pass on 2026-09-09; a number in advance is what stops that being a surprise.
+Work N out from the file's size before you offer the option, and give the operator the number rather than the word "large". A number worked out from bytes is a FLOOR and Fold documents it as one: structure, retries and a fallback to 400-line chunks all push the real count up, never down. Say "at least", every time. A tenant paid 13 million tokens on one project in a single unannounced pass on 2026-09-09; a floor in advance is what stops that being a surprise, and a floor quoted as a total is how a surprise gets blessed.
 
 ## After you have changed the files
 

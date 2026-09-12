@@ -26,6 +26,10 @@
  * re-walks checkpointed items reports more processed items than it has, which
  * a progress bar renders as 137%.
  */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -102,8 +106,23 @@ describe("readFoldJob", () => {
     expect(reading.failed).toBe(false);
     expect(reading.failedItems).toBe(3);
     expect(reading.description).toBe(
-      "Fold finished this pass, but 3 file(s) could not be indexed; those failures stay until the files change. Job logs carry the per-file detail.",
+      "Fold finished this pass, but 3 file(s) could not be indexed; those failures stay until the files change. The index health report lists them with a reason for each.",
     );
+  });
+
+  it("treats completed-with-failures as a normal outcome and not as a stuck job", () => {
+    // From Fold 0.5.58 a reindex whose only failures are files already recorded
+    // as failing completes carrying their count instead of failing and being
+    // retried three times. That is the SIGNAL for persistent per-file failures,
+    // so nothing here may read it as an incident.
+    const reading = readFoldJob(job({ status: "completed", failed_items: 2, processed_items: 70, total_items: 70 }));
+
+    expect(reading.phase).toBe("done");
+    expect(reading.failed).toBe(false);
+    expect(reading.waiting).toBe(false);
+    expect(reading.progressPercent).toBe(100);
+    expect(reading.description).toContain("The index health report lists them");
+    expect(reading.description).not.toMatch(/gave up|stuck|retry/iu);
   });
 
   it("reports a clean completed job as done with nothing to report", () => {
@@ -115,15 +134,30 @@ describe("readFoldJob", () => {
     expect(reading.description).toBe("Fold finished this pass.");
   });
 
-  it("reports a failed job as failed, with the error Fold gave", () => {
-    const reading = readFoldJob(job({ status: "failed", failed_items: 2, error: "root path is not readable" }));
+  it("reports a failed job from its status and counts, never from the error text", () => {
+    // Fold's issue #47 (0.5.58) strips raw failure text from the project
+    // status, detail and health bodies, because a provider error can carry the
+    // operator's account identifiers, billing state and occasionally a key
+    // fragment. Tenants pull `fold:latest` on their next restart, so a sentence
+    // built from that text goes blank on a roll; it is also the text that must
+    // not reach a surface every project member can read.
+    const reading = readFoldJob(
+      job({ status: "failed", failed_items: 2, error: "gemini: dunning decision is deny for project projects/42" }),
+    );
 
     expect(reading.phase).toBe("failed");
     expect(reading.failed).toBe(true);
     expect(reading.waiting).toBe(false);
-    expect(reading.error).toBe("root path is not readable");
+    expect(reading).not.toHaveProperty("error");
     expect(reading.description).toBe(
-      "Fold gave up on this indexing job after exhausting its retries: root path is not readable.",
+      "Fold gave up on this indexing job after exhausting its retries. 2 file(s) failed. The job logs carry the cause.",
+    );
+    expect(reading.description).not.toContain("dunning");
+  });
+
+  it("describes a failed job with no failed files without inventing a count", () => {
+    expect(readFoldJob(job({ status: "failed" })).description).toBe(
+      "Fold gave up on this indexing job after exhausting its retries. The job logs carry the cause.",
     );
   });
 
@@ -245,5 +279,54 @@ describe("foldRuntimeHealthShape", () => {
     // The clamp still applies: it is a property of the health body, not of
     // whether the jobs call happened to succeed.
     expect(shaped.health.indexing.progress_percent).toBe(100);
+  });
+});
+
+/**
+ * Fold 0.5.58 takes raw failure text off the routes this runtime reads:
+ * `recent_jobs[].error` on the project status and the `error` field on the heal
+ * shape (its issue #47). Tenants pull `fold:latest` on their next restart, so a
+ * surface built on that text does not break on a release anybody schedules --
+ * it breaks on a roll. It is also text that must not reach a surface every
+ * project member can read: a provider error can carry the operator's account
+ * identifiers, billing state and occasionally a key fragment.
+ *
+ * A source guard rather than a behaviour test, because the failure it prevents
+ * is somebody helpfully wiring the field back in, and by then the sentence
+ * reads fine in every test that does not have a 0.5.58 server behind it.
+ */
+describe("no Fold job error text on the health path", () => {
+  const knowledge = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../runtime/src/knowledge");
+
+  function sources(): Array<{ file: string; text: string }> {
+    const walk = (dir: string): string[] =>
+      fs
+        .readdirSync(dir, { withFileTypes: true })
+        .flatMap((entry) =>
+          entry.isDirectory()
+            ? walk(path.join(dir, entry.name))
+            : entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")
+              ? [path.join(dir, entry.name)]
+              : [],
+        );
+    return walk(knowledge).map((file) => ({ file: path.relative(knowledge, file), text: fs.readFileSync(file, "utf8") }));
+  }
+
+  it("reads `recent_jobs` nowhere in the knowledge layer", () => {
+    for (const { file, text } of sources()) {
+      // Comments are allowed to name the field; code is not.
+      const code = text.replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, "");
+      expect(code, `${file} reads recent_jobs, which fold 0.5.58 strips of its error text`).not.toContain(
+        "recent_jobs",
+      );
+    }
+  });
+
+  it("builds no job sentence from a job's error field", () => {
+    const reader = sources().find((entry) => entry.file === "fold-job-status.ts");
+    expect(reader).toBeDefined();
+    const code = (reader?.text ?? "").replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, "");
+    expect(code).not.toContain("job.error");
+    expect(code).not.toContain("reading.error");
   });
 });

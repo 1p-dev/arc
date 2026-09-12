@@ -21,6 +21,7 @@
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type {
+  FoldIndexHealthJob,
   FoldIndexHealthReport,
   FoldJobInfo,
   FoldProjectStats,
@@ -40,6 +41,23 @@ export const FOLD_BENIGN_UNINDEXED_REASONS = ["tiny_file", "no_chunks", "binary_
 
 export function isBenignFoldUnindexedReason(reason: string): boolean {
   return (FOLD_BENIGN_UNINDEXED_REASONS as readonly string[]).includes(reason);
+}
+
+/**
+ * Reasons a file did not reach the index BECAUSE something went wrong, rather
+ * than because Fold decided not to index it.
+ *
+ * These are the rows the report's `files_failed` counts, and the only ones a
+ * retry can do anything about. The sibling of the benign list above, and here
+ * for the same reason: a reason can be neither, because `file_too_large` is a
+ * deliberate skip that still needs a person. The vocabulary itself belongs to
+ * the client (`FOLD_UNINDEXED_REASONS`); what a reason MEANS to this runtime
+ * belongs here, which also keeps the value import out of this module's graph.
+ */
+export const FOLD_FAILURE_UNINDEXED_REASONS = ["index_failed", "summary_failed", "embedding_failed"] as const;
+
+export function isFoldFailureUnindexedReason(reason: string): boolean {
+  return (FOLD_FAILURE_UNINDEXED_REASONS as readonly string[]).includes(reason);
 }
 
 /**
@@ -64,19 +82,41 @@ export type FoldUnindexedBlock = {
   indexed: number | null;
   /** Files Fold deliberately did not index. */
   skipped: number | null;
-  /** Files Fold tried and could not index. Permanent until the file changes. */
+  /** Files Fold tried and could not index, transient retries included. */
   failed: number | null;
   byReason: Record<string, number>;
   /** True when `byReason` covers every unindexed file rather than one page. */
   byReasonComplete: boolean;
+  /** Failed files by stage (summary, embedding, vector_store, storage, other, unknown). */
+  byStage: Record<string, number>;
   /**
    * Files Fold sees, has no memory row for, and did not record as a skip or a
-   * failure -- the oversize files today's Fold does not report at all. Null when
-   * the server does not carry both sides of the subtraction.
+   * failure -- the oversize files a Fold before 0.5.57 does not report at all.
+   * Null when the server does not carry both sides of the subtraction.
    */
   unaccounted: number | null;
-  /** The number the strip, the tool and the notice lead with. */
+  /**
+   * The number the strip, the tool and the notice lead with: settled skips and
+   * settled failures somebody has to DO something about.
+   *
+   * Benign skips are out (too small, binary, no chunks, excluded by a pattern)
+   * and so is anything Fold is retrying by itself -- see `retrying`. What is
+   * left is an oversize export, a file that failed and stayed failed, a reason
+   * this build has never heard of, and the gap a server cannot explain.
+   */
   actionable: number;
+  /**
+   * Files Fold retries on its own next pass (`transient`), counted separately
+   * and never added to `actionable`.
+   *
+   * Its own line, because it is the difference between "do something" and
+   * "wait". Counted from the page in hand, so on a list too long for one page
+   * it is a floor, which pushes `actionable` up rather than down: the operator
+   * is shown more than they must act on, never less.
+   */
+  retrying: number;
+  /** Unindexed rows this runtime reported as not-sent (`origin: "client"`), from the page in hand. */
+  notSent: number;
   /** First page of the unindexed list. Empty on a server without fold#44. */
   files: FoldUnindexedFile[];
   /** Unindexed files across all pages, when the server says. */
@@ -93,6 +133,12 @@ export type FoldUnindexedBlock = {
   source: FoldUnindexedSource;
   /** One sentence, owned here so the UI, the tool and the notice cannot drift. */
   summary: string;
+  /** The retrying line, when anything is retrying. Null otherwise, and never folded into `summary`. */
+  retryingSummary: string | null;
+  /** The last index and reindex attempts, and the heal history, when the report carries them. */
+  lastIndexJob: FoldIndexHealthJob | null;
+  lastReindexJob: FoldIndexHealthJob | null;
+  healHistory: FoldIndexHealthJob[];
   checkedAt: string;
   /**
    * A retry this instance queued since the last sweep.
@@ -139,6 +185,7 @@ const REASON_PHRASES: Record<string, string> = {
   binary_file: "binary",
   tiny_file: "too small to index",
   no_chunks: "with no indexable sections",
+  index_failed: "that failed to index",
   summary_failed: "that failed to summarise",
   embedding_failed: "that failed to embed",
   excluded_by_pattern: "excluded by a pattern",
@@ -168,6 +215,10 @@ function reasonPhrase(reason: string): string {
  * module and would otherwise own a second copy of the wording; it renders this
  * string and keeps only its per-file reason labels, which
  * `fold-unindexed-reason-parity.test.ts` pins against the vocabulary.
+ *
+ * Files Fold is retrying by itself are NOT in this sentence. They have their
+ * own, from `describeFoldRetrying`, because the two ask different things of
+ * whoever reads them.
  */
 export function describeFoldUnindexed(params: {
   projectName: string;
@@ -175,6 +226,8 @@ export function describeFoldUnindexed(params: {
   byReason: Record<string, number>;
   source: FoldUnindexedSource;
   unaccounted: number | null;
+  /** Reason counts already spoken for by `retrying`, so the breakdown does not double-count them. */
+  retryingByReason?: Record<string, number>;
   /** Fold's own verdict word and first issue, when it has them. */
   health?: { verdict: string | null; issue: string | null };
 }): string {
@@ -191,8 +244,10 @@ export function describeFoldUnindexed(params: {
     }
     return `Everything Fold can index in ${params.projectName} is indexed.`;
   }
+  const retrying = params.retryingByReason ?? {};
   const parts = Object.entries(params.byReason)
-    .filter(([reason, count]) => count > 0 && !isBenignFoldUnindexedReason(reason))
+    .map(([reason, value]) => [reason, value - (retrying[reason] ?? 0)] as const)
+    .filter(([reason, value]) => value > 0 && !isBenignFoldUnindexedReason(reason))
     .toSorted((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
     .map(([reason, value]) => `${count(value)} ${reasonPhrase(reason)}`);
   const unaccounted = nonNegative(params.unaccounted);
@@ -209,12 +264,44 @@ export function describeFoldUnindexed(params: {
 }
 
 /**
- * Build the block from Fold's #44 report.
+ * The retrying line. "Fold is retrying 3 files in train-the-brain; nothing to do."
+ *
+ * Separate from the sentence above and never merged into it. A transient file
+ * is a file Fold picks up again on its own next pass, so the only honest thing
+ * to tell an operator about it is that it is in hand -- and the moment that
+ * appears in the same sentence as an oversize export, both stop being read.
+ */
+export function describeFoldRetrying(params: { projectName: string; retrying: number }): string | null {
+  if (params.retrying <= 0) {
+    return null;
+  }
+  const noun = params.retrying === 1 ? "file" : "files";
+  return `Fold is retrying ${count(params.retrying)} ${noun} in ${params.projectName}; nothing to do.`;
+}
+
+/**
+ * Build the block from Fold's #44 report (Fold 0.5.57 and later).
+ *
+ * Three things the report gives that a page of files cannot, and all three are
+ * used here rather than recomputed:
+ *
+ * - `unindexed_by_reason` is the breakdown across ALL pages, so the reason
+ *   counts are complete even when the file list is one page of many. Only when
+ *   a server sends no map at all does this fall back to counting the page.
+ * - `files_failed` is every failed file, transient retries included. The
+ *   transient ones are counted off the page in hand and subtracted, so what is
+ *   left is the failures that STAYED failed. On a list too long for one page
+ *   that subtraction is short, which overstates `actionable` rather than
+ *   understating it -- the safe direction for a warning surface.
+ * - `verdict` is Fold's own word and wins outright. Our counts still drive the
+ *   sentence; they never overrule the verdict.
  *
  * The report's list is the complete account of what is missing, so a failed
- * file is already in it under `summary_failed` or `embedding_failed` and adding
+ * file is already in `unindexed_by_reason` under its failure reason and adding
  * `files_failed` on top would count it twice. `unaccounted` covers the other
- * direction: files the report itself cannot explain.
+ * direction: files the report itself cannot explain. On 0.5.57 it is always
+ * zero, because `files_seen` is defined as indexed plus skipped plus failed;
+ * it is kept for a server that counts differently.
  */
 export function buildFoldUnindexedBlockFromReport(params: {
   projectName: string;
@@ -223,19 +310,35 @@ export function buildFoldUnindexedBlockFromReport(params: {
 }): FoldUnindexedBlock {
   const { report } = params;
   const filesTotal = report.page.total ?? (report.page.has_more ? null : report.unindexed.length);
-  const byReason = countFoldUnindexedReasons(report.unindexed);
-  const byReasonComplete = !report.page.has_more;
+  const serverByReason = Object.keys(report.unindexed_by_reason).length > 0;
+  const byReason = serverByReason ? { ...report.unindexed_by_reason } : countFoldUnindexedReasons(report.unindexed);
+  const byReasonComplete = serverByReason || !report.page.has_more;
+
+  const transientFiles = report.unindexed.filter((file) => file.transient);
+  const retrying = transientFiles.length;
+  const retryingByReason = countFoldUnindexedReasons(transientFiles);
+  const notSent = report.unindexed.filter((file) => file.origin === "client").length;
+
+  // Failures come from the counter, not from the reason map, because the map
+  // mixes skips and failures under one set of keys and only the counter knows
+  // which rows Fold classed as failures.
+  const settledFailed = Math.max(0, nonNegative(report.files_failed) - retrying);
+  const actionableSkips = sumReasons(
+    byReason,
+    (reason) => !isBenignFoldUnindexedReason(reason) && !isFoldFailureUnindexedReason(reason),
+  );
   const listed = filesTotal ?? nonNegative(report.files_skipped) + nonNegative(report.files_failed);
   const unaccounted =
     report.files_seen !== null && report.files_indexed !== null
       ? Math.max(0, report.files_seen - report.files_indexed - listed)
       : null;
-  // With a list too long to classify from one page, the whole list counts: a
-  // project with more unindexed files than fit in a page has earned the strip
-  // whatever the reasons turn out to be.
+  // With neither a reason map nor a list that fits in one page, the whole list
+  // counts: a project with more unindexed files than fit in a page has earned
+  // the strip whatever the reasons turn out to be. 0.5.57 always sends the map,
+  // so this is the branch a partial server takes, and it errs upwards.
   const actionable = byReasonComplete
-    ? sumReasons(byReason, (reason) => !isBenignFoldUnindexedReason(reason)) + nonNegative(unaccounted)
-    : (filesTotal ?? listed) + nonNegative(unaccounted);
+    ? actionableSkips + settledFailed + nonNegative(unaccounted)
+    : Math.max(0, (filesTotal ?? listed) - retrying) + nonNegative(unaccounted);
   // Fold's own word wins when it has one. Only where it does not does this
   // runtime supply a verdict, and then only from what it counted.
   const verdict = report.verdict ?? (actionable > 0 ? "degraded" : "healthy");
@@ -246,8 +349,11 @@ export function buildFoldUnindexedBlockFromReport(params: {
     failed: report.files_failed,
     byReason,
     byReasonComplete,
+    byStage: { ...report.failed_by_stage },
     unaccounted,
     actionable,
+    retrying,
+    notSent,
     files: report.unindexed,
     filesTotal,
     hasMore: report.page.has_more,
@@ -260,8 +366,13 @@ export function buildFoldUnindexedBlockFromReport(params: {
       byReason,
       source: "health_report",
       unaccounted,
+      retryingByReason,
       health: { verdict, issue: null },
     }),
+    retryingSummary: describeFoldRetrying({ projectName: params.projectName, retrying }),
+    lastIndexJob: report.last_index_job,
+    lastReindexJob: report.last_reindex_job,
+    healHistory: report.heal_history,
     checkedAt: params.checkedAt ?? new Date().toISOString(),
   };
 }
@@ -271,13 +382,16 @@ export function buildFoldUnindexedBlockFromReport(params: {
  * `skipped_by_reason` from stats, the filesystem counts and health from status,
  * and `failed_items` from the last job.
  *
- * `unaccounted` is what makes this useful rather than merely honest. Today's
+ * `unaccounted` is what makes this useful rather than merely honest. Such a
  * Fold does not record an oversize skip at all, so the ONLY trace of those 18
  * files is that its own glob estimate counts them and its index does not.
  * Subtracting the skips and failures it did report leaves them. The known
  * inaccuracy runs the safe way: servers before 0.5.54 counted agent and git
  * rows into `indexed_files_count`, which inflates it and UNDERSTATES this
  * number, so a positive answer is real and a zero may be a silence.
+ *
+ * Nothing here is ever "retrying": a server with no report says nothing about
+ * whether it will pick a file up again, and inventing that would hide files.
  */
 export function buildFoldUnindexedBlockFromStats(params: {
   projectName: string;
@@ -314,8 +428,11 @@ export function buildFoldUnindexedBlockFromStats(params: {
     // Complete for what it covers: these are Fold's own per-reason totals, not
     // a page. They simply do not yet include the reasons #43 adds.
     byReasonComplete: true,
+    byStage: {},
     unaccounted,
     actionable,
+    retrying: 0,
+    notSent: 0,
     // No list on this server -- the counts and the warning, without the files.
     files: [],
     filesTotal: null,
@@ -331,8 +448,36 @@ export function buildFoldUnindexedBlockFromStats(params: {
       unaccounted,
       health: { verdict: health, issue: healthIssue },
     }),
+    retryingSummary: null,
+    lastIndexJob: null,
+    lastReindexJob: null,
+    healHistory: [],
     checkedAt: params.checkedAt ?? new Date().toISOString(),
   };
+}
+
+/**
+ * The paths a retry should send, and the order to send them in.
+ *
+ * Failures and the files Fold is retrying go FIRST, because they are the only
+ * ones a retry can actually fix and the list is capped before it reaches Fold.
+ * Benign skips are dropped outright: re-sending a three-byte file to be skipped
+ * again spends a job slot on a guaranteed no-op. An oversize export stays in
+ * the list behind the failures -- it will be skipped again, but the operator
+ * pressing Retry after splitting one deserves to have it looked at.
+ */
+export function foldRetryCandidatePaths(files: readonly FoldUnindexedFile[]): string[] {
+  const ranked = files
+    .filter((file) => !isBenignFoldUnindexedReason(file.reason))
+    .map((file, index) => ({
+      path: file.path,
+      // Stable within a rank: Fold lists by path and re-ordering inside a rank
+      // would make two identical retries send two different job payloads.
+      rank: file.transient || isFoldFailureUnindexedReason(file.reason) || file.failure_stage !== null ? 0 : 1,
+      index,
+    }))
+    .toSorted((left, right) => left.rank - right.rank || left.index - right.index);
+  return [...new Set(ranked.map((entry) => entry.path))];
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +597,25 @@ export function markFoldUnindexedRetryQueued(
       retryQueued: { jobId: retry.jobId, at: retry.at ?? new Date().toISOString(), files: retry.files },
     },
   });
+}
+
+/**
+ * The paths one retry should send for a source, given what the caller asked for.
+ *
+ * Named, because the decision is the whole point of having the list. A caller
+ * that supplies paths is obeyed exactly -- the operator pressing Retry under an
+ * expanded file list means those files. A caller that supplies none used to
+ * fall straight through to a whole-project reindex, which walked a corpus to
+ * rediscover files this runtime already had written down; now the cached list
+ * answers, and only a source no pass has covered, or a server that cannot list,
+ * still falls back.
+ */
+export function foldRetryPathsForSource(runtimeId: string, requested?: readonly string[]): string[] {
+  if (requested) {
+    return [...requested];
+  }
+  const entry = readFoldUnindexedEntry(runtimeId);
+  return entry ? foldRetryCandidatePaths(entry.block.files) : [];
 }
 
 export function resetFoldUnindexedCacheForTests(): void {
