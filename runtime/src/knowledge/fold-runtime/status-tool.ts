@@ -4,11 +4,88 @@ import {
   FoldRuntimeServiceError,
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
+  type FoldRuntimeItem,
   type FoldRuntimeService,
 } from "./service.js";
 
 /** Files listed in the tool reply before it says "+N more". */
 const FOLD_STATUS_TOOL_FILE_CAP = 20;
+
+/**
+ * The ceiling on a `scope: "all"` reply, in characters.
+ *
+ * Measured on mai (2026-09-12): ONE `fold_status {scope:"all"}` call on an
+ * 88-source instance returned ~138,000 tokens, and because a tool result joins
+ * the cached prefix it cost $5.37 of cache write in a single $5.92 turn. The
+ * dump was the whole inventory (associations included), a full health payload
+ * per project and the per-file unindexed detail for each. None of that is what
+ * "which of my indexes are in trouble" needs.
+ *
+ * So `all` is a LISTING -- one line per index -- and `one` is the detail. This
+ * cap is the backstop for an instance with thousands of sources: the listing is
+ * truncated and the reply says how many it did not name.
+ */
+export const FOLD_STATUS_ALL_REPLY_CHAR_CAP = 12_000;
+
+/**
+ * The budget the lines themselves may take.
+ *
+ * The envelope (totals, the note, the JSON scaffolding) is the difference, and
+ * the per-line allowance below adds the quotes, comma, newline and two-space
+ * indent `JSON.stringify(value, null, 2)` puts around each one.
+ */
+const FOLD_STATUS_ALL_LISTING_CHAR_BUDGET = 11_000;
+const FOLD_STATUS_ALL_LINE_OVERHEAD = 12;
+
+/** `available`, `available (stale_binding)`, `unavailable (project_missing)`. */
+function availabilityWord(item: FoldRuntimeItem): string {
+  const state = item.available ? "available" : "unavailable";
+  return item.reason ? `${state} (${item.reason})` : state;
+}
+
+/**
+ * One index on one line: what it is, whether it answers, and whether anything
+ * about it needs doing.
+ *
+ * Pipe-separated rather than an object per row because the row is read, not
+ * parsed: the runtime_id is the only field an agent feeds back into a tool, and
+ * a JSON object per index costs about half again as much for the same words.
+ */
+export function foldStatusListingLine(item: FoldRuntimeItem, block: FoldUnindexedEntry["block"] | null): string {
+  const parts = [item.runtime_id, item.project.name, availabilityWord(item)];
+  if (!block) {
+    // Not "healthy": the sweep has not read this index yet, and the two are
+    // different answers.
+    parts.push("not checked yet");
+    return parts.join(" | ");
+  }
+  parts.push(block.verdict ?? "no verdict");
+  if (block.actionable > 0) {
+    parts.push(`${block.actionable} actionable`);
+  }
+  if (block.retrying > 0) {
+    parts.push(`${block.retrying} retrying`);
+  }
+  return parts.join(" | ");
+}
+
+/** The lines that fit, and how many were left out. */
+export function capFoldStatusListing(
+  lines: readonly string[],
+  budget = FOLD_STATUS_ALL_LISTING_CHAR_BUDGET,
+): { listed: string[]; more: number } {
+  const listed: string[] = [];
+  let used = 0;
+  for (const line of lines) {
+    const cost = line.length + FOLD_STATUS_ALL_LINE_OVERHEAD;
+    if (used + cost > budget) {
+      break;
+    }
+    listed.push(line);
+    used += cost;
+  }
+  return { listed, more: lines.length - listed.length };
+}
 
 /** One line per reason, only for reasons that appear. An unknown reason prints as itself. */
 const FOLD_UNINDEXED_REASON_LEGEND: Record<string, string> = {
@@ -150,13 +227,17 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
     name: "fold_status",
     label: "Fold Status",
     description:
-      "Check one Fold search index or every accessible index Easy knows about. Returns indexed counts, health, pause state, queued changes, the current indexing run's actual token total, and the files Fold could not index with the reason for each, splitting the ones Fold is retrying by itself from the ones that need a person. Set include_usage for separate 24-hour, 7-day or explicit half-open range usage. Unknown Fold states are preserved safely; endpoints, credentials, providers and raw errors are never returned.",
+      "Check one Fold search index or every accessible index Easy knows about. scope all is a LISTING: one line per index (runtime_id, name, whether it answers, its verdict, and how many files need a person or are being retried) plus the totals, capped, with no health payload and no file lists. scope one is the DETAIL for a single runtime_id: indexed counts, health, pause state, queued changes, the current indexing run's actual token total, and the files Fold could not index with the reason for each, splitting the ones Fold is retrying by itself from the ones that need a person. Call all first, then one for the index you care about. Set include_usage for separate 24-hour, 7-day or explicit half-open range usage. Unknown Fold states are preserved safely; endpoints, credentials, providers and raw errors are never returned.",
     parameters: {
       type: "object",
       additionalProperties: false,
       required: ["scope"],
       properties: {
-        scope: { type: "string", enum: ["one", "all"] },
+        scope: {
+          type: "string",
+          enum: ["one", "all"],
+          description: "all: one line per index plus totals. one: the full detail for a single runtime_id.",
+        },
         runtime_id: {
           type: "string",
           description: "Opaque runtime_id from fold_status(scope=all). Required for scope one.",
@@ -183,25 +264,60 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
         if (scope === "one" && !runtimeId) {
           throw new FoldRuntimeServiceError("runtime_id_required", "runtime_id is required for scope one.");
         }
-        const range = raw.range;
-        if (range !== undefined && range !== "24h" && range !== "7d") {
+        const rawRange = raw.range;
+        if (rawRange !== undefined && rawRange !== "24h" && rawRange !== "7d") {
           throw new FoldRuntimeServiceError("invalid_range", "range must be 24h or 7d.");
         }
+        const range: "24h" | "7d" | undefined = rawRange;
         const service = await resolveService(serviceProvider);
         const inventory = await service.list();
         const ids = scope === "one" ? [runtimeId] : undefined;
+        const usageQuery = {
+          runtime_ids: ids,
+          ...(range ? { range } : {}),
+          ...(typeof raw.from === "string" ? { from: raw.from } : {}),
+          ...(typeof raw.until === "string" ? { until: raw.until } : {}),
+        };
+
+        if (scope === "all") {
+          // No health fan-out here. Health is three Fold calls per project, and
+          // its payload is most of what made one call on mai's 88 sources a
+          // 138,000-token tool result. The listing answers from the inventory
+          // and the sweep's cache and reads nothing from Fold.
+          const rows = inventory.items.map((item) => ({
+            item,
+            block: readFoldUnindexedEntry(item.runtime_id)?.block ?? null,
+          }));
+          const { listed, more } = capFoldStatusListing(rows.map((row) => foldStatusListingLine(row.item, row.block)));
+          const checked = rows.filter((row) => row.block !== null);
+          const usage = raw.include_usage === true ? await service.usage(usageQuery) : undefined;
+          return result({
+            ok: true,
+            scope,
+            configured: inventory.configured,
+            indexes: listed,
+            ...(more > 0 ? { more_sources: more } : {}),
+            totals: {
+              sources: inventory.total,
+              available: inventory.items.filter((item) => item.available).length,
+              unavailable: inventory.items.filter((item) => !item.available).length,
+              not_checked: rows.length - checked.length,
+              with_actionable_files: checked.filter((row) => (row.block?.actionable ?? 0) > 0).length,
+              actionable_files: checked.reduce((total, row) => total + (row.block?.actionable ?? 0), 0),
+              retrying_files: checked.reduce((total, row) => total + (row.block?.retrying ?? 0), 0),
+            },
+            // The aggregate only: 87 per-index usage rows would rebuild the
+            // dump this listing exists to stop.
+            ...(usage ? { usage: usage.aggregate } : {}),
+            detail:
+              "One line per index: runtime_id | name | availability | verdict | files needing a person | files Fold is retrying. " +
+              "Call fold_status with scope one and a runtime_id for that index's health, jobs and unindexed file list.",
+          });
+        }
+
         const health = await service.health(ids);
-        const usage =
-          raw.include_usage === true
-            ? await service.usage({
-                runtime_ids: ids,
-                ...(range ? { range } : {}),
-                ...(typeof raw.from === "string" ? { from: raw.from } : {}),
-                ...(typeof raw.until === "string" ? { until: raw.until } : {}),
-              })
-            : undefined;
-        const indexes =
-          scope === "one" ? inventory.items.filter((item) => item.runtime_id === runtimeId) : inventory.items;
+        const usage = raw.include_usage === true ? await service.usage(usageQuery) : undefined;
+        const indexes = inventory.items.filter((item) => item.runtime_id === runtimeId);
         // Straight from the sweep's cache. The tool never triggers a Fold read
         // for this, so an agent calling it in a loop cannot flood the sidecar.
         const unindexed = indexes
