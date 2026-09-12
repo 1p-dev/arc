@@ -314,10 +314,22 @@ describe("subagent registry persistence", () => {
     // SQLite-backed; the raw sessions.json this suite seeds is consumed by the
     // migration on first product touch. Assert through the same API the
     // product wrote through, not the leftover file.
+    //
+    // The completion path awaits the store write, but this test only sees the
+    // registry from outside: the 25 ms flush above is a fixed guess at how long
+    // the mocked gateway call, the first-touch migration and the SQLite write
+    // take together, and on a loaded runner it came up short (0.3.229 battery,
+    // run 34699335126: endedAt still undefined). So wait for the write itself,
+    // bounded, rather than for a number of milliseconds.
     const { getSessionEntry } = await import("../config/sessions/store.js");
-    const persisted = getSessionEntry(storePath, "agent:main:subagent:timing") as
-      | Record<string, number | string>
-      | undefined;
+    const readPersisted = () =>
+      getSessionEntry(storePath, "agent:main:subagent:timing") as Record<string, number | string> | undefined;
+    const deadline = Date.now() + 5_000;
+    let persisted = readPersisted();
+    while (persisted?.endedAt === undefined && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      persisted = readPersisted();
+    }
     expect(persisted?.endedAt).toBe(endedAt);
     expect(persisted?.runtimeMs).toBe(500);
     expect(persisted?.status).toBe("done");
