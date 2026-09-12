@@ -30,6 +30,12 @@ import { dispatchAcceptedEmail } from "./dispatch.js";
 import { DedupeCache } from "./inbound/dedupe.js";
 import { RateLimiter } from "./inbound/filtering.js";
 import {
+  deliverImapFailureNotice,
+  imapFailureNoticeText,
+  shouldNoticeImapFailure,
+  type ImapFailureNoticeDelivery,
+} from "./inbound/imap-failure-notice.js";
+import {
   ImapMonitor,
   type ImapClientFactory,
   type ImapMonitorOptions,
@@ -67,6 +73,8 @@ export type EmailChannelRuntimeOptions = {
   onMonitorError?: (err: Error, accountId: string) => void;
   /** Override circuit-breaker timing in focused tests. */
   imapMonitorOptions?: ImapMonitorOptions;
+  /** Where the one chat notice goes. Overridden in tests; null switches it off. */
+  notifyImapFailure?: ImapFailureNoticeDelivery | null;
 };
 
 type AccountRuntime = {
@@ -131,6 +139,9 @@ export class EmailChannelRuntime {
   private accountStatus = new Map<string, EmailAccountRuntimeStatus>();
   private accountGenerations = new Map<string, number>();
   private stoppedAccountIds = new Set<string>();
+  // The failure episode each account was last announced for, so one episode
+  // costs the operator one turn even though it produces many state changes.
+  private noticedEpisodes = new Map<string, string>();
   private started = false;
 
   constructor(private readonly opts: EmailChannelRuntimeOptions) {}
@@ -231,6 +242,7 @@ export class EmailChannelRuntime {
     }
     await rt.transport.close().catch(() => undefined);
     this.accounts.delete(accountId);
+    this.noticedEpisodes.delete(accountId);
     this.stoppedAccountIds.add(accountId);
     this.updateAccountStatus(accountId, {
       running: false,
@@ -516,6 +528,57 @@ export class EmailChannelRuntime {
       nextRetryAt: state.nextRetryAt,
       failureKind: state.failureKind,
     });
+    void this.maybeNoticeImapFailure(accountId, state);
+  }
+
+  /**
+   * Say it once, in chat, when an account stops receiving for long enough to
+   * matter. An episode that recovers closes the door behind it, so the next
+   * one is announced again.
+   */
+  private async maybeNoticeImapFailure(accountId: string, state: ImapMonitorState): Promise<void> {
+    if (state.phase === "stable") {
+      this.noticedEpisodes.delete(accountId);
+      return;
+    }
+    const deliver =
+      this.opts.notifyImapFailure === null ? null : (this.opts.notifyImapFailure ?? deliverImapFailureNotice);
+    if (!deliver) return;
+    const nowMs = Date.now();
+    if (
+      !shouldNoticeImapFailure({ phase: state.phase, restored: state.restored, nextRetryAt: state.nextRetryAt, nowMs })
+    ) {
+      return;
+    }
+    // No episode identity means the state predates the field; key on the
+    // account so this boot says it at most once rather than once per retry.
+    const episodeKey =
+      state.episodeStartedAt === null || state.episodeStartedAt === undefined
+        ? "unkeyed"
+        : String(state.episodeStartedAt);
+    if (this.noticedEpisodes.get(accountId) === episodeKey) return;
+    this.noticedEpisodes.set(accountId, episodeKey);
+    const account = this.accounts.get(accountId)?.account;
+    const address = account?.address ?? accountId;
+    const parked = state.phase === "failed";
+    const cause = state.cause ?? "connection failed";
+    try {
+      await deliver({
+        accountId,
+        address,
+        agentId: this.opts.agentIdFor(accountId, { kind: "dm", id: address }),
+        parked,
+        cause,
+        nextRetryAt: state.nextRetryAt,
+        episodeKey,
+        text: imapFailureNoticeText({ address, parked, cause, nextRetryAt: state.nextRetryAt, nowMs }),
+      });
+    } catch (err) {
+      // A notice that could not be delivered must never touch the connection
+      // loop. Forget the episode so the next qualifying transition tries again.
+      this.noticedEpisodes.delete(accountId);
+      this.opts.onMonitorError?.(err instanceof Error ? err : new Error(String(err)), accountId);
+    }
   }
 
   private isCurrentGeneration(accountId: string, generation: number): boolean {
@@ -572,6 +635,11 @@ async function readFailureStateFile(path: string): Promise<PersistedImapFailureS
       isFutureRetryTimestamp(parsed.nextRetryAt) &&
       parsed.failedAt === null;
     const failedState = parsed.retryPhase === null && parsed.nextRetryAt === null && isSafeTimestamp(parsed.failedAt);
+    // Optional, and absent in every file written before this field existed: an
+    // unreadable value is dropped rather than failing the whole read, because
+    // losing the episode's identity costs one repeated notice while failing
+    // the read closed costs the account its inbox.
+    const episodeStartedAt = isSafeTimestamp(parsed.episodeStartedAt) ? parsed.episodeStartedAt : null;
     if (
       parsed.version !== 1 ||
       typeof parsed.fingerprint !== "string" ||
@@ -597,6 +665,7 @@ async function readFailureStateFile(path: string): Promise<PersistedImapFailureS
       retryPhase: parsed.retryPhase ?? null,
       nextRetryAt: parsed.nextRetryAt ?? null,
       failedAt: parsed.failedAt ?? null,
+      episodeStartedAt,
     };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;

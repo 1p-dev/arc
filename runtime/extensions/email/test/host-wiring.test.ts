@@ -488,6 +488,9 @@ describe("EmailChannelRuntime — end-to-end", () => {
             jitterRatio: 0,
             stableAfterMs: 5 * 60_000,
             watchCycleFloorMs: 15_000,
+            watchCycleGraceMs: 5_000,
+            watchCycleGraceJitterMs: 0,
+            resumeWithinMs: 60_000,
           },
         },
       });
@@ -504,6 +507,150 @@ describe("EmailChannelRuntime — end-to-end", () => {
         }),
       );
       await rt.stop();
+    });
+  });
+
+  it("raises one chat notice for a long cooldown, and nothing more for that episode", async () => {
+    // mai, 2026-09-11: the account died at 05:31 and nothing reached the
+    // operator's chat, on that day or on any of the nine restarts after it.
+    await withEnv("pw", async () => {
+      const notices: Array<{ text: string; parked: boolean; episodeKey: string }> = [];
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-notice-")),
+        imapClientFactory: () => {
+          const fake = new FakeImap();
+          fake.connect = async () => {
+            throw Object.assign(new Error("Command failed"), { serverResponseCode: "OTHER" });
+          };
+          return fake;
+        },
+        notifyImapFailure: async (notice) => {
+          notices.push({ text: notice.text, parked: notice.parked, episodeKey: notice.episodeKey });
+        },
+        imapMonitorOptions: {
+          retryPolicy: {
+            transientDelaysMs: [5],
+            // Two hours on the first failure, so the first cooldown is already
+            // over the notice threshold.
+            unknownDelaysMs: [2 * 60 * 60_000, 3 * 60 * 60_000],
+            cooldownThresholdMs: 30 * 60_000,
+            jitterRatio: 0,
+            stableAfterMs: 5 * 60_000,
+            watchCycleFloorMs: 15_000,
+            watchCycleGraceMs: 0,
+            watchCycleGraceJitterMs: 0,
+            resumeWithinMs: 0,
+          },
+        },
+      });
+
+      await rt.startAccount("support");
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(notices[0].parked).toBe(false);
+      expect(notices[0].text).toContain("support@example.com");
+      expect(notices[0].text).toContain("IMAP connect refused by the server: OTHER");
+      expect(notices[0].text).toContain("2 hours");
+
+      // The same episode produces many state changes; it still costs the
+      // operator exactly one turn.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(notices).toHaveLength(1);
+      await rt.stop();
+    });
+  });
+
+  it("raises a notice when the account parks, and another for the next episode", async () => {
+    await withEnv("pw", async () => {
+      const notices: Array<{ text: string; parked: boolean }> = [];
+      const rt = new EmailChannelRuntime({
+        channelConfig: baseConfig(),
+        agentIdFor: () => "main",
+        alerts: new InMemoryAlertEmitter(),
+        transportFor: () => fakeTransport(),
+        threadStoreFor: () => new InMemoryThreadStore(),
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-notice-park-")),
+        imapClientFactory: () => {
+          const fake = new FakeImap();
+          fake.connect = async () => {
+            throw Object.assign(new Error("Command failed"), {
+              serverResponseCode: "AUTHENTICATIONFAILED",
+              authenticationFailed: true,
+            });
+          };
+          return fake;
+        },
+        notifyImapFailure: async (notice) => {
+          notices.push({ text: notice.text, parked: notice.parked });
+        },
+      });
+
+      await rt.startAccount("support");
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(notices[0].parked).toBe(true);
+      expect(notices[0].text).toContain("IMAP connect sign-in refused: AUTHENTICATIONFAILED");
+      expect(notices[0].text).toContain("Automatic retries have stopped.");
+
+      // An explicit restart is a new episode: the operator is told again.
+      await rt.startAccount("support");
+      await vi.waitFor(() => expect(notices).toHaveLength(2));
+      await rt.stop();
+    });
+  });
+
+  it("says nothing in chat about a failure restored from disk at boot", async () => {
+    await withEnv("pw", async () => {
+      const notices: string[] = [];
+      const stateDir = mkdtempSync(join(tmpdir(), "email-ch-host-notice-restored-"));
+      const build = () =>
+        new EmailChannelRuntime({
+          channelConfig: baseConfig(),
+          agentIdFor: () => "main",
+          alerts: new InMemoryAlertEmitter(),
+          transportFor: () => fakeTransport(),
+          threadStoreFor: () => new InMemoryThreadStore(),
+          stateDir,
+          imapClientFactory: () => {
+            const fake = new FakeImap();
+            fake.connect = async () => {
+              throw Object.assign(new Error("Command failed"), { serverResponseCode: "OTHER" });
+            };
+            return fake;
+          },
+          notifyImapFailure: async (notice) => {
+            notices.push(notice.text);
+          },
+          imapMonitorOptions: {
+            retryPolicy: {
+              transientDelaysMs: [5],
+              unknownDelaysMs: [6 * 60 * 60_000],
+              cooldownThresholdMs: 30 * 60_000,
+              jitterRatio: 0,
+              stableAfterMs: 5 * 60_000,
+              watchCycleFloorMs: 15_000,
+              watchCycleGraceMs: 0,
+              watchCycleGraceJitterMs: 0,
+              resumeWithinMs: 0,
+            },
+          },
+        });
+
+      const first = build();
+      await first.startAccount("support");
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      // A gateway shutdown leaves the state file on disk; only an operator's
+      // explicit restart of the same runtime clears it.
+      await first.stop();
+
+      const second = build();
+      await second.startAccount("support");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(notices).toHaveLength(1);
+      await second.stop();
     });
   });
 
