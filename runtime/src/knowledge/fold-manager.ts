@@ -1231,12 +1231,10 @@ export async function foldGetProject(workspaceId: string): Promise<FoldProject |
 // Stats
 // ---------------------------------------------------------------------------
 
-export async function foldGetStats(workspaceId: string): Promise<FoldProjectStats> {
-  const client = await getFoldClient();
-  if (!client) {
-    throw new Error("fold_not_configured");
-  }
-
+/** The Fold project a workspace is attached to. Throws `workspace_not_found` or
+ *  `fold_not_attached`, the same named errors the stats read has always thrown,
+ *  so both entry points fail identically. */
+export function foldWorkspaceProjectId(workspaceId: string): string {
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
@@ -1247,8 +1245,15 @@ export async function foldGetStats(workspaceId: string): Promise<FoldProjectStat
   if (!row.foldProjectId) {
     throw new Error("fold_not_attached");
   }
+  return row.foldProjectId;
+}
 
-  return client.getProjectStats(row.foldProjectId);
+export async function foldGetStats(workspaceId: string): Promise<FoldProjectStats> {
+  const client = await getFoldClient();
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
+  return client.getProjectStats(foldWorkspaceProjectId(workspaceId));
 }
 
 // ---------------------------------------------------------------------------

@@ -146,6 +146,7 @@ const ADVERTISED = [
   "fold.runtime.pause",
   "fold.runtime.reindex",
   "fold.runtime.resume",
+  "fold.runtime.retry_unindexed",
   "fold.runtime.usage",
   "fold.search",
   "fold.stats",

@@ -1,0 +1,489 @@
+/**
+ * The sweep: its call budget, its short circuits, its cache, and the one chat
+ * notice.
+ *
+ * The budget is a rule, not an aspiration (operator, 2026-09-12): one timer for
+ * the gateway, one health read per source on a Fold that carries fold#44, stats
+ * plus status where it does not, one job list for the whole pass, and nothing
+ * at all when the instance has no Fold sources. These cases count the calls.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const sweepTargets = vi.fn();
+
+vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async () => {
+  const actual = await vi.importActual<typeof import("../../runtime/src/knowledge/fold-runtime/service.js")>(
+    "../../runtime/src/knowledge/fold-runtime/service.js",
+  );
+  return { ...actual, getFoldRuntimeService: () => ({ sweepTargets }) };
+});
+
+vi.mock("../../runtime/src/knowledge/fold-endpoint-url.js", async () => {
+  const actual = await vi.importActual<typeof import("../../runtime/src/knowledge/fold-endpoint-url.js")>(
+    "../../runtime/src/knowledge/fold-endpoint-url.js",
+  );
+  return { ...actual, isFoldConfigured: () => foldConfigured };
+});
+
+let foldConfigured = true;
+
+const {
+  listFoldUnindexedEntries,
+  readFoldUnindexedEntry,
+  findFoldUnindexedEntryByProject,
+  foldUnindexedRpcPayload,
+  resetFoldUnindexedCacheForTests,
+} = await import("../../runtime/src/knowledge/fold-unindexed.js");
+const {
+  runFoldUnindexedSweep,
+  indexFoldJobsByProject,
+  jitterFoldUnindexedInterval,
+  maybeRunFoldUnindexedSweep,
+  resetFoldUnindexedSchedulerForTests,
+  resolveFoldUnindexedSweepIntervalMs,
+} = await import("../../runtime/src/knowledge/fold-unindexed-sweep.js");
+
+type Calls = string[];
+
+function clientWithReport(calls: Calls) {
+  return {
+    getProjectIndexHealth: async (id: string) => {
+      calls.push(`health ${id}`);
+      return {
+        supported: true as const,
+        report: {
+          files_seen: 740,
+          files_indexed: 722,
+          files_skipped: 18,
+          files_failed: 0,
+          unindexed: Array.from({ length: 18 }, (_, index) => ({
+            path: `exports/chat-${index}.json`,
+            size: 40_000_000,
+            reason: "file_too_large",
+            last_attempt: null,
+            job_id: null,
+          })),
+          page: { page: 0, limit: 200, total: 18, has_more: false },
+          last_jobs: { index: null, reindex: null },
+          heal: null,
+          verdict: "degraded",
+        },
+      };
+    },
+    getProjectStats: async (id: string) => {
+      calls.push(`stats ${id}`);
+      throw new Error("should not be called when the report exists");
+    },
+    getProjectStatus: async (id: string) => {
+      calls.push(`status ${id}`);
+      throw new Error("should not be called when the report exists");
+    },
+    listJobs: async () => {
+      calls.push("jobs");
+      return { jobs: [], total: 0 };
+    },
+  };
+}
+
+function clientWithoutReport(calls: Calls, gap = { seen: 745, indexed: 722, skipped: 5 }) {
+  return {
+    getProjectIndexHealth: async (id: string) => {
+      calls.push(`health ${id}`);
+      return { supported: false as const, reason: "report_missing" as const };
+    },
+    getProjectStats: async (id: string) => {
+      calls.push(`stats ${id}`);
+      return {
+        project_id: id,
+        project_slug: id,
+        total_memories: 10,
+        memories_by_type: {},
+        memories_by_source: {},
+        total_links: 0,
+        total_vectors: 10,
+        files_skipped: gap.skipped,
+        skipped_by_reason: { tiny_file: 2, binary_file: 3 },
+      };
+    },
+    getProjectStatus: async (id: string) => {
+      calls.push(`status ${id}`);
+      return {
+        health: { status: "healthy" },
+        filesystem: { indexable_files_estimate: gap.seen, indexed_files_count: gap.indexed },
+      };
+    },
+    listJobs: async () => {
+      calls.push("jobs");
+      return { jobs: [], total: 0 };
+    },
+  };
+}
+
+function target(id: string, client: unknown, endpointKey = "https://fold.example.test") {
+  return {
+    runtime_id: `rt-${id}`,
+    project: { id, slug: id, name: id },
+    client,
+    endpointKey,
+  };
+}
+
+const noNotices = { deliver: null } as const;
+
+beforeEach(() => {
+  foldConfigured = true;
+  resetFoldUnindexedCacheForTests();
+  sweepTargets.mockReset();
+});
+
+afterEach(() => {
+  resetFoldUnindexedCacheForTests();
+});
+
+describe("the unindexed sweep", () => {
+  it("makes one health read per source on a Fold that carries fold#44", async () => {
+    const calls: Calls = [];
+    const client = clientWithReport(calls);
+    sweepTargets.mockResolvedValue([target("a", client), target("b", client)]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.ran).toBe(true);
+    expect(result.sources).toBe(2);
+    expect(result.withReport).toBe(2);
+    // One job list for the pass, then one health read each. Never per-project jobs.
+    expect(calls).toEqual(["jobs", "health a", "health b"]);
+    expect(readFoldUnindexedEntry("rt-a")?.block.actionable).toBe(18);
+  });
+
+  it("asks the endpoint about fold#44 once a pass, then goes straight to stats and status", async () => {
+    const calls: Calls = [];
+    const client = clientWithoutReport(calls);
+    sweepTargets.mockResolvedValue([target("a", client), target("b", client), target("c", client)]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.withReport).toBe(0);
+    // ONE probe, not three: whether a server has the report is a property of
+    // the endpoint, and re-asking per project would triple the pass.
+    expect(calls.filter((call) => call.startsWith("health"))).toEqual(["health a"]);
+    expect(calls.filter((call) => call.startsWith("stats"))).toHaveLength(3);
+    expect(calls.filter((call) => call.startsWith("status"))).toHaveLength(3);
+    expect(result.calls).toBe(8); // 1 jobs + 1 probe + 3 stats + 3 status
+  });
+
+  it("probes each endpoint separately, because one may be upgraded and another not", async () => {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([
+      target("a", clientWithoutReport(calls), "https://old.example.test"),
+      target("b", clientWithReport(calls), "https://new.example.test"),
+    ]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.withReport).toBe(1);
+    expect(calls.filter((call) => call.startsWith("health"))).toEqual(["health a", "health b"]);
+  });
+
+  it("makes no Fold call at all when the instance has no Fold sources", async () => {
+    sweepTargets.mockResolvedValue([]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result).toMatchObject({ ran: true, reason: "no_sources", sources: 0, calls: 0 });
+    expect(listFoldUnindexedEntries()).toEqual([]);
+  });
+
+  it("makes no call and touches nothing when Fold is not configured", async () => {
+    foldConfigured = false;
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result).toMatchObject({ ran: false, reason: "not_configured", calls: 0 });
+    expect(sweepTargets).not.toHaveBeenCalled();
+  });
+
+  it("empties the cache when the last source goes, so no strip outlives its source", async () => {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValueOnce([target("a", clientWithReport(calls))]);
+    await runFoldUnindexedSweep(noNotices);
+    expect(listFoldUnindexedEntries()).toHaveLength(1);
+
+    sweepTargets.mockResolvedValueOnce([]);
+    await runFoldUnindexedSweep(noNotices);
+
+    expect(listFoldUnindexedEntries()).toEqual([]);
+    expect(readFoldUnindexedEntry("rt-a")).toBeNull();
+  });
+
+  it("keeps a source whose read failed out of the cache rather than caching a zero", async () => {
+    const calls: Calls = [];
+    const broken = {
+      getProjectIndexHealth: async () => {
+        throw new Error("connection refused");
+      },
+      getProjectStats: async () => {
+        throw new Error("connection refused");
+      },
+      getProjectStatus: async () => {
+        throw new Error("connection refused");
+      },
+      listJobs: async () => ({ jobs: [], total: 0 }),
+    };
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls)), target("b", broken)]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    expect(result.unreadable).toBe(1);
+    expect(result.sources).toBe(1);
+    expect(readFoldUnindexedEntry("rt-b")).toBeNull();
+  });
+
+  it("carries the last job's per-file failures from the single job read", async () => {
+    const calls: Calls = [];
+    const client = clientWithoutReport(calls, { seen: 100, indexed: 98, skipped: 0 });
+    client.listJobs = async () => {
+      calls.push("jobs");
+      return {
+        jobs: [
+          { id: "j1", job_type: "index_repo", status: "completed", project_id: "a", failed_items: 2 },
+          { id: "j0", job_type: "search", status: "completed", project_id: "a", failed_items: 99 },
+        ],
+        total: 2,
+      };
+    };
+    sweepTargets.mockResolvedValue([target("a", client)]);
+
+    await runFoldUnindexedSweep(noNotices);
+
+    expect(readFoldUnindexedEntry("rt-a")?.block.failed).toBe(2);
+  });
+});
+
+describe("the chat notice", () => {
+  function noticeHarness() {
+    const delivered: Array<{ runtimeId: string; text: string }> = [];
+    let persisted = { version: 1, sources: {} as Record<string, { count: number; noticedAt: string }> };
+    return {
+      delivered,
+      deps: {
+        deliver: ({ entry, text }: { entry: { runtimeId: string }; text: string }) => {
+          delivered.push({ runtimeId: entry.runtimeId, text });
+        },
+        readNotices: () => structuredClone(persisted),
+        writeNotices: (next: typeof persisted) => {
+          persisted = structuredClone(next);
+        },
+      },
+      state: () => persisted,
+    };
+  }
+
+  it("fires once on a rise and stays silent while the count holds", async () => {
+    const calls: Calls = [];
+    const harness = noticeHarness();
+    sweepTargets.mockResolvedValue([target("train-the-brain", clientWithReport(calls))]);
+
+    await runFoldUnindexedSweep(harness.deps);
+    await runFoldUnindexedSweep(harness.deps);
+    await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered).toHaveLength(1);
+    expect(harness.delivered[0].text).toBe(
+      '18 files not indexed in train-the-brain: 18 over the size limit. Say "prepare them" and I will split, exclude or retry them.',
+    );
+    expect(harness.state().sources["rt-train-the-brain"].count).toBe(18);
+  });
+
+  it("says nothing when the count falls, and measures the next rise from the new floor", async () => {
+    const harness = noticeHarness();
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithoutReport(calls, { seen: 120, indexed: 100, skipped: 0 }))]);
+    await runFoldUnindexedSweep(harness.deps);
+    expect(harness.delivered).toHaveLength(1); // 20
+
+    sweepTargets.mockResolvedValue([target("a", clientWithoutReport(calls, { seen: 105, indexed: 100, skipped: 0 }))]);
+    await runFoldUnindexedSweep(harness.deps);
+    expect(harness.delivered).toHaveLength(1); // fell to 5: silence
+    expect(harness.state().sources["rt-a"].count).toBe(5);
+
+    sweepTargets.mockResolvedValue([target("a", clientWithoutReport(calls, { seen: 111, indexed: 100, skipped: 0 }))]);
+    await runFoldUnindexedSweep(harness.deps);
+    expect(harness.delivered).toHaveLength(2); // rose to 11: one more line
+  });
+
+  it("never fires for a source with nothing actionable", async () => {
+    const harness = noticeHarness();
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithoutReport(calls, { seen: 45, indexed: 40, skipped: 5 }))]);
+
+    await runFoldUnindexedSweep(harness.deps);
+
+    expect(harness.delivered).toEqual([]);
+  });
+
+  it("does not record a notice it could not deliver, so the next pass tries again", async () => {
+    const calls: Calls = [];
+    let fail = true;
+    const delivered: string[] = [];
+    let persisted = { version: 1, sources: {} as Record<string, { count: number; noticedAt: string }> };
+    const deps = {
+      deliver: () => {
+        if (fail) {
+          throw new Error("session queue unavailable");
+        }
+        delivered.push("ok");
+      },
+      readNotices: () => structuredClone(persisted),
+      writeNotices: (next: typeof persisted) => {
+        persisted = structuredClone(next);
+      },
+    };
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls))]);
+
+    await runFoldUnindexedSweep(deps);
+    expect(delivered).toEqual([]);
+    expect(persisted.sources["rt-a"]).toBeUndefined();
+
+    fail = false;
+    await runFoldUnindexedSweep(deps);
+    expect(delivered).toEqual(["ok"]);
+  });
+});
+
+describe("what the RPCs read", () => {
+  it("serves the cache with no Fold call, and says so when no pass has run", async () => {
+    expect(foldUnindexedRpcPayload()).toEqual({
+      sources: [],
+      actionableTotal: 0,
+      checkedAt: null,
+      sweepFailed: false,
+    });
+
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls)), target("b", clientWithReport(calls))]);
+    await runFoldUnindexedSweep(noNotices);
+
+    const payload = foldUnindexedRpcPayload();
+    expect(payload.sources).toHaveLength(2);
+    expect(payload.actionableTotal).toBe(36);
+    expect(payload.checkedAt).not.toBeNull();
+    expect(payload.sources[0]).toMatchObject({ runtime_id: expect.stringMatching(/^rt-/u), source: "health_report" });
+  });
+
+  it("carries the counts but no file list on a Fold without fold#44", async () => {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithoutReport(calls))]);
+    await runFoldUnindexedSweep(noNotices);
+
+    const [source] = foldUnindexedRpcPayload().sources;
+    expect(source.source).toBe("stats_status");
+    expect(source.files).toEqual([]);
+    expect(source.actionable).toBe(18);
+    expect(source.skipped).toBe(5);
+    expect(source.byReason).toEqual({ tiny_file: 2, binary_file: 3 });
+  });
+});
+
+describe("finding a source by the id a caller happens to hold", () => {
+  it("resolves a Fold project id or slug, which is what the memory-system and workspace RPCs carry", async () => {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("train-the-brain", clientWithReport(calls))]);
+    await runFoldUnindexedSweep(noNotices);
+
+    // The cache is keyed by runtime id (endpoint + project), but a caller
+    // arrives holding `fold_project_id` or a workspace's `foldProjectId`.
+    expect(findFoldUnindexedEntryByProject("train-the-brain")?.runtimeId).toBe("rt-train-the-brain");
+    expect(readFoldUnindexedEntry("rt-train-the-brain")?.project.id).toBe("train-the-brain");
+    expect(findFoldUnindexedEntryByProject("someone-elses-project")).toBeNull();
+    expect(findFoldUnindexedEntryByProject(null)).toBeNull();
+    expect(findFoldUnindexedEntryByProject("  ")).toBeNull();
+  });
+});
+
+describe("sweep helpers", () => {
+  it("takes each project's newest indexing job and ignores its search jobs", () => {
+    const byProject = indexFoldJobsByProject([
+      { id: "j3", job_type: "search", status: "completed", project_id: "a", failed_items: 7 },
+      { id: "j2", job_type: "index_repo", status: "completed", project_id: "a", failed_items: 2 },
+      { id: "j1", job_type: "index_repo", status: "completed", project_id: "a", failed_items: 5 },
+      { id: "j0", job_type: "reindex_repo", status: "completed", project_id: "b", failed_items: 1 },
+    ]);
+
+    expect(byProject.get("a")?.id).toBe("j2");
+    expect(byProject.get("b")?.id).toBe("j0");
+  });
+
+  it("keeps the jitter inside a fifth of the interval and never under the floor", () => {
+    expect(jitterFoldUnindexedInterval(900_000, () => 0)).toBe(720_000);
+    expect(jitterFoldUnindexedInterval(900_000, () => 1)).toBe(1_080_000);
+    expect(jitterFoldUnindexedInterval(900_000, () => 0.5)).toBe(900_000);
+    expect(jitterFoldUnindexedInterval(60_000, () => 0)).toBe(60_000);
+  });
+});
+
+describe("the scheduler's skip rules", () => {
+  beforeEach(() => {
+    resetFoldUnindexedSchedulerForTests();
+    delete process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES;
+  });
+
+  afterEach(() => {
+    resetFoldUnindexedSchedulerForTests();
+    delete process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES;
+  });
+
+  it("defaults to fifteen minutes and lets an operator lengthen or disable it", () => {
+    expect(resolveFoldUnindexedSweepIntervalMs()).toBe(900_000);
+    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "60";
+    expect(resolveFoldUnindexedSweepIntervalMs()).toBe(3_600_000);
+    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0";
+    expect(resolveFoldUnindexedSweepIntervalMs()).toBeNull();
+    // A typo must not become a hot loop.
+    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0.01";
+    expect(resolveFoldUnindexedSweepIntervalMs()).toBe(60_000);
+  });
+
+  it("runs nothing at all when the operator has turned the sweep off", async () => {
+    process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES = "0";
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls))]);
+
+    expect(await maybeRunFoldUnindexedSweep(noNotices)).toMatchObject({ ran: false, reason: "disabled" });
+    expect(sweepTargets).not.toHaveBeenCalled();
+  });
+
+  it("skips a pass while one is already in flight", async () => {
+    const calls: Calls = [];
+    let release: () => void = () => {};
+    sweepTargets.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return [target("a", clientWithReport(calls))];
+    });
+
+    const first = maybeRunFoldUnindexedSweep(noNotices);
+    const second = await maybeRunFoldUnindexedSweep(noNotices);
+    expect(second).toMatchObject({ ran: false, reason: "in_flight" });
+
+    release();
+    expect((await first).ran).toBe(true);
+  });
+
+  it("stays quiet for a whole interval after a pass that threw", async () => {
+    let now = 1_000_000;
+    const deps = { ...noNotices, now: () => now };
+    sweepTargets.mockRejectedValueOnce(new Error("fold is down"));
+    await expect(maybeRunFoldUnindexedSweep(deps)).rejects.toThrow(/fold is down/u);
+
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([target("a", clientWithReport(calls))]);
+    now += 600_000; // ten minutes: still inside the fifteen-minute interval
+    expect(await maybeRunFoldUnindexedSweep(deps)).toMatchObject({ ran: false, reason: "recent_failure" });
+
+    now += 400_000; // past it
+    expect((await maybeRunFoldUnindexedSweep(deps)).ran).toBe(true);
+  });
+});

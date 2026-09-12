@@ -39,6 +39,8 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { useFoldUnindexed, type FoldUnindexedBlock } from "@/gateway/foldApi";
+import { FoldUnindexedStrip } from "@/components/fold/FoldUnindexedStrip";
 import { type FoldSource, useFoldSourceActions, useFoldSources } from "@/gateway/foldSourcesApi";
 import { useGateway } from "@/gateway/hooks";
 import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
@@ -142,6 +144,9 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
   const debouncedSearchQuery = useDebouncedValue(searchQuery);
   const query = useFoldSources(project.id, debouncedSearchQuery, PAGE_SIZE);
   const actions = useFoldSourceActions(project.id);
+  // One cached read for the panel, shared by every row. Not polled: the sweep
+  // refreshes every fifteen minutes, so a faster reader returns the same numbers.
+  const unindexed = useFoldUnindexed();
   const sources = useMemo(() => flattenSources(query.data?.pages), [query.data]);
   const total = query.data?.pages[0]?.total ?? 0;
   const [editor, setEditor] = useState<EditorState>(null);
@@ -303,6 +308,8 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
             <FoldSourceRow
               key={source.id}
               source={source}
+              unindexed={unindexed.byProjectId.get(source.foldProjectId) ?? null}
+              onRetried={unindexed.refresh}
               onEdit={() => setEditor({ mode: "edit", source })}
               onDelete={() => setDeleteTarget(source)}
             />
@@ -431,19 +438,24 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
 
 function FoldSourceRow({
   source,
+  unindexed,
+  onRetried,
   onEdit,
   onDelete,
 }: {
   source: FoldSource;
+  /** The sweep's cached reading for this source's Fold project, when it has one. */
+  unindexed?: FoldUnindexedBlock | null;
+  onRetried?: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   const updated = updatedLabel(source.updatedAt);
 
   return (
+    <div className="py-3 pl-3 pr-6 sm:pl-4" role="listitem">
     <div
-      className="flex flex-col gap-3 py-3 pl-3 pr-6 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between sm:pl-4"
-      role="listitem"
+      className="flex flex-col gap-3 sm:min-h-16 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -500,6 +512,14 @@ function FoldSourceRow({
           <Trash2 className="h-4 w-4" />
         </Button>
       </div>
+    </div>
+    <FoldUnindexedStrip
+      block={unindexed}
+      projectName={source.displayName}
+      runtimeId={unindexed?.runtime_id ?? null}
+      onRetried={onRetried}
+      className="mt-3"
+    />
     </div>
   );
 }

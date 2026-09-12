@@ -25,8 +25,14 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * while the other answers false for the same process, and the two never
  * reconcile because neither ever re-reads.
  */
+type FoldConfigBlock = {
+  url: string | null;
+  /** `fold.healthSweepMinutes`: how often the unindexed sweep runs. Null when unset. */
+  healthSweepMinutes: number | null;
+};
+
 type FoldEndpointUrlState = {
-  configCache: { url: string | null } | undefined;
+  configCache: FoldConfigBlock | undefined;
 };
 
 const state = resolveGlobalSingleton<FoldEndpointUrlState>(
@@ -34,7 +40,7 @@ const state = resolveGlobalSingleton<FoldEndpointUrlState>(
   () => ({ configCache: undefined }),
 );
 
-function readFoldConfigFromEasy(): { url: string | null } {
+function readFoldConfigFromEasy(): FoldConfigBlock {
   if (state.configCache !== undefined) {
     return state.configCache;
   }
@@ -43,11 +49,15 @@ function readFoldConfigFromEasy(): { url: string | null } {
     // metal put it in different places. Read once and cached below, so an
     // operator's edit needs a restart.
     const raw = readFileSync(resolveEasyConfigPath(), "utf-8");
-    const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
+    const parsed = JSON.parse(raw) as { fold?: { url?: unknown; healthSweepMinutes?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
-    state.configCache = { url };
+    const minutes = parsed?.fold?.healthSweepMinutes;
+    state.configCache = {
+      url,
+      healthSweepMinutes: typeof minutes === "number" && Number.isFinite(minutes) ? minutes : null,
+    };
   } catch {
-    state.configCache = { url: null };
+    state.configCache = { url: null, healthSweepMinutes: null };
   }
   return state.configCache;
 }
@@ -71,6 +81,26 @@ export function isFoldConfigured(): boolean {
 export function getFoldBaseUrl(): string | null {
   const url = resolveFoldUrl();
   return url ? url.replace(/\/+$/, "") : null;
+}
+
+/** How often the unindexed sweep runs, in minutes. `EASY_FOLD_HEALTH_SWEEP_MINUTES`
+ *  first, then `fold.healthSweepMinutes` in the config file, then null for the
+ *  caller's default. Zero or negative means the operator turned it off, and is
+ *  returned as 0 rather than folded into "unset" -- the difference between
+ *  "disable this" and "say nothing" is the whole reason the knob exists. */
+export function resolveFoldHealthSweepMinutes(): number | null {
+  const raw = process.env.EASY_FOLD_HEALTH_SWEEP_MINUTES?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return parsed <= 0 ? 0 : parsed;
+    }
+  }
+  const configured = readFoldConfigFromEasy().healthSweepMinutes;
+  if (configured === null) {
+    return null;
+  }
+  return configured <= 0 ? 0 : configured;
 }
 
 /** Drop the once-read config. Cleared by `resetFoldClientStateForTests`, which

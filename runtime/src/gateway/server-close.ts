@@ -32,6 +32,7 @@ export function createGatewayCloseHandler(params: {
    *  covers embedders that bypass the run loop. */
   noteCleanShutdown: () => void;
   updateCheckStop?: (() => void) | null;
+  foldUnindexedSweepStop?: (() => void) | null;
   sessionInputStop?: (() => void) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
@@ -173,6 +174,11 @@ export function createGatewayCloseHandler(params: {
       }
       try {
         params.updateCheckStop?.();
+      } catch {
+        /* ignore */
+      }
+      try {
+        params.foldUnindexedSweepStop?.();
       } catch {
         /* ignore */
       }

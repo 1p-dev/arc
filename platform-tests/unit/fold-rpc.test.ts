@@ -32,6 +32,7 @@ const holders = vi.hoisted(() => ({
     foldSearch: vi.fn(),
     foldListMemories: vi.fn(),
     foldListProjects: vi.fn(),
+    foldWorkspaceProjectId: vi.fn(() => "project-1"),
   },
 }));
 
@@ -43,6 +44,9 @@ vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOrig
   ...(await importOriginal<object>()),
   getFoldRuntimeService: () => holders.runtime,
 }));
+
+/** No sweep has run in this file's process, which is what an empty cache looks like. */
+const EMPTY_UNINDEXED = { sources: [], actionableTotal: 0, checkedAt: null, sweepFailed: false };
 
 type Call = { ok: boolean; payload: any };
 
@@ -72,11 +76,12 @@ beforeEach(() => {
     pause: vi.fn(),
     resume: vi.fn(),
     reindex: vi.fn(),
+    retryUnindexed: vi.fn(),
   };
 });
 
 describe("fold.* core handlers", () => {
-  it("advertises the fifteen names in registration order", () => {
+  it("advertises the sixteen names in registration order", () => {
     expect(Object.keys(foldHandlers)).toEqual([
       "fold.status",
       "fold.projects",
@@ -93,13 +98,19 @@ describe("fold.* core handlers", () => {
       "fold.runtime.pause",
       "fold.runtime.resume",
       "fold.runtime.reindex",
+      "fold.runtime.retry_unindexed",
     ]);
   });
 
   it("short-circuits fold.status when unconfigured, without a health probe", async () => {
     holders.manager.foldStatus.mockReturnValue({ configured: false });
     const call = await drive("fold.status", {});
-    expect(call).toEqual({ ok: true, payload: { configured: false } });
+    // The unindexed block rides along even here: it is the sweep's cache, so it
+    // costs no Fold call and an unconfigured instance simply has nothing in it.
+    expect(call).toEqual({
+      ok: true,
+      payload: { configured: false, unindexed: EMPTY_UNINDEXED },
+    });
     expect(holders.manager.foldHealth).not.toHaveBeenCalled();
   });
 
@@ -109,7 +120,13 @@ describe("fold.* core handlers", () => {
     const call = await drive("fold.status", {});
     expect(call).toEqual({
       ok: true,
-      payload: { configured: true, baseUrl: "http://fold", healthy: true, version: "1.2.3" },
+      payload: {
+        configured: true,
+        baseUrl: "http://fold",
+        healthy: true,
+        version: "1.2.3",
+        unindexed: EMPTY_UNINDEXED,
+      },
     });
   });
 
@@ -304,6 +321,52 @@ describe("fold.* core handlers", () => {
     expect(broadcast).toHaveBeenCalledWith("fold.runtime.updated", {
       action: "reindex",
       runtime_id: "rt-9",
+    });
+  });
+
+  it("passes the named files through fold.runtime.retry_unindexed and validates them", async () => {
+    const missing = await drive("fold.runtime.retry_unindexed", {});
+    expect(missing.ok).toBe(false);
+    expect(missing.payload).toMatchObject({ error: "runtime_id_required" });
+
+    const notAList = await drive("fold.runtime.retry_unindexed", { runtime_id: "rt-1", paths: "a.md" });
+    expect(notAList.payload).toMatchObject({ error: "invalid_paths" });
+
+    const blank = await drive("fold.runtime.retry_unindexed", { runtime_id: "rt-1", paths: ["a.md", "  "] });
+    expect(blank.payload).toMatchObject({ error: "invalid_paths" });
+
+    const broadcast = vi.fn();
+    holders.runtime.retryUnindexed.mockResolvedValue({ mode: "files", job_id: "job-1" });
+    const ok = await drive(
+      "fold.runtime.retry_unindexed",
+      { runtime_id: " rt-9 ", paths: [" exports/a.json "] },
+      { broadcast },
+    );
+    expect(ok).toEqual({ ok: true, payload: { mode: "files", job_id: "job-1" } });
+    expect(holders.runtime.retryUnindexed).toHaveBeenCalledWith({
+      runtime_id: "rt-9",
+      paths: ["exports/a.json"],
+    });
+    expect(broadcast).toHaveBeenCalledWith("fold.runtime.updated", {
+      action: "retry_unindexed",
+      runtime_id: "rt-9",
+    });
+  });
+
+  it("omits paths entirely when none were given, so the service reindexes the project", async () => {
+    holders.runtime.retryUnindexed.mockResolvedValue({ mode: "project", job_id: "job-2" });
+    await drive("fold.runtime.retry_unindexed", { runtime_id: "rt-9" });
+    expect(holders.runtime.retryUnindexed).toHaveBeenCalledWith({ runtime_id: "rt-9", paths: undefined });
+  });
+
+  it("adds the unindexed block to fold.stats without touching any existing field", async () => {
+    holders.manager.foldGetStats.mockResolvedValue({ total_memories: 42, files_skipped: 5 });
+    const call = await drive("fold.stats", { workspaceId: "ws-1" });
+    expect(call).toEqual({
+      ok: true,
+      // Null, not absent: no sweep has covered this workspace's project in this
+      // process, which is not the same as "nothing is unindexed".
+      payload: { total_memories: 42, files_skipped: 5, unindexed: null },
     });
   });
 

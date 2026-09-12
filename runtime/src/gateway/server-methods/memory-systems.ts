@@ -13,6 +13,7 @@ import {
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
 } from "../../knowledge/fold-runtime/service.js";
+import { findFoldUnindexedEntryByProject, readFoldUnindexedEntry } from "../../knowledge/fold-unindexed.js";
 import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
 import {
   countInboxFiles,
@@ -618,7 +619,19 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
           error: memoryFoldRpcError(runtimeError),
         };
       }
-      respond(true, { status, runtime_id, runtime_health });
+      // The unindexed block is read from the sweep's cache, never fetched: this
+      // handler already makes live Fold calls for the binding verdict and the
+      // runtime health, and a page poll must not add a third round trip per
+      // source (operator, 2026-09-12).
+      const unindexedEntry =
+        (runtime_id ? readFoldUnindexedEntry(runtime_id) : null) ??
+        findFoldUnindexedEntryByProject(status.fold_project_id ?? status.fold_project);
+      respond(true, {
+        status,
+        runtime_id,
+        runtime_health,
+        unindexed: unindexedEntry ? { runtime_id: unindexedEntry.runtimeId, ...unindexedEntry.block } : null,
+      });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get fold status" });
     }

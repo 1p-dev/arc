@@ -70,6 +70,7 @@ import {
 import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
+import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
@@ -2042,6 +2043,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           broadcast(GATEWAY_EVENT_UPDATE_AVAILABLE, payload, { dropIfSlow: true });
         },
       });
+  // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
+  // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
+  // to lengthen or disable it. Off the turn path, one pass at a time, and the
+  // only thing in the runtime allowed to call Fold for this -- every consumer
+  // reads its cache. A tenant with no Fold sources never makes a call.
+  const stopFoldUnindexedSweep = minimalTestGateway ? null : startFoldUnindexedSweep();
   // Tailscale exposure is a connectivity convenience like discovery: degrade
   // with a warning rather than abort the boot (#416).
   let tailscaleCleanup: (() => Promise<void>) | null = null;
@@ -2263,6 +2270,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     engramCoordinatorStop: minimalTestGateway ? undefined : stopEngramCoordinator,
     noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
     updateCheckStop: stopGatewayUpdateCheck,
+    foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
       sessionInputService?.stop();
       clearGatewaySessionInputRuntime();

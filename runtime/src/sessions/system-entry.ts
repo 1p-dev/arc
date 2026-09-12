@@ -114,6 +114,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "prepared-agent-result", // completed hidden worker result resumes the originating chat
   "onboarding-kickoff", // start or recover the fixed first-run onboarding chat
   "storage-cleanup-requested", // the operator asked, from Resources, for a guided storage cleanup
+  // Fold could not index some of a source's files and the count went UP since
+  // the last notice. One line, once per source per rise, and deliberately NOT
+  // in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES: the turn exists to tell the
+  // operator, who then asks for the fix in their own words and gets an ordinary
+  // turn with ordinary tools. A background sweep is not a reason to hand a
+  // chat an unattended tool surface.
+  "fold-unindexed",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

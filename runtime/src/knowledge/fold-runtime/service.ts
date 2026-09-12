@@ -28,9 +28,11 @@ import {
   type FoldProjectTokenUsageTotals,
 } from "../fold-client.js";
 import { clampFoldProgress, pickFoldIndexingJob, readFoldJob, type FoldJobReading } from "../fold-job-status.js";
+import { markFoldUnindexedRetryQueued } from "../fold-unindexed.js";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
+import { retryFoldUnindexed, type FoldRetryUnindexedResult } from "./retry-unindexed.js";
 
 const INVENTORY_CACHE_MS = 5_000;
 const FAN_OUT_CONCURRENCY = 4;
@@ -773,6 +775,30 @@ export class FoldRuntimeService {
     };
   }
 
+  /**
+   * The reachable rows with the client and endpoint behind each, for the
+   * background unindexed sweep.
+   *
+   * Deliberately NOT part of `FoldRuntimeItem`: a client is a credential-bearing
+   * object and an RPC payload must never carry one, which is why `list()` strips
+   * it. The sweep needs the endpoint key as well as the client because whether a
+   * server carries fold#44's report is a property of the ENDPOINT, so it is
+   * probed once per endpoint per pass rather than once per project.
+   */
+  async sweepTargets(): Promise<
+    Array<{ runtime_id: string; project: FoldRuntimeItem["project"]; client: FoldClient; endpointKey: string }>
+  > {
+    const items = await this.buildInventory(false);
+    return items
+      .filter((item): item is FoldRuntimeInternal & { client: FoldClient } => item.available && item.client !== null)
+      .map((item) => ({
+        runtime_id: item.runtime_id,
+        project: item.project,
+        client: item.client,
+        endpointKey: item.endpointKey,
+      }));
+  }
+
   private async select(runtimeIds?: readonly string[], all = runtimeIds === undefined): Promise<FoldRuntimeInternal[]> {
     const items = await this.buildInventory(false);
     if (all) {
@@ -1016,6 +1042,38 @@ export class FoldRuntimeService {
         confirmFullReindex: options.confirm_full_reindex === true,
       });
       this.invalidate();
+      return { runtime_id: target.runtime_id, ...result };
+    } catch (error) {
+      if (error instanceof FoldApiError && error.status === 403) {
+        this.readOnlyRuntimeIds.add(target.runtime_id);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Retry the files Fold could not index on one search index.
+   *
+   * Owner-scoped like `reindex` above, and read-only endpoints are refused the
+   * same way. The project is fetched here because the retry needs its root path
+   * and provider to decide whether a file list can be sent at all -- one extra
+   * read on an operator-pressed action, never on a sweep.
+   */
+  async retryUnindexed(options: {
+    runtime_id: string;
+    paths?: readonly string[];
+  }): Promise<FoldRetryUnindexedResult & { runtime_id: string }> {
+    const [target] = await this.select([options.runtime_id], false);
+    if (!target.available || !target.client) {
+      throw new FoldRuntimeServiceError("runtime_unavailable", "This search index is unavailable.");
+    }
+    if (!target.mutation_allowed || this.readOnlyRuntimeIds.has(target.runtime_id)) {
+      throw new FoldRuntimeServiceError("read_only", "This search index is available with read-only access.");
+    }
+    try {
+      const project = await target.client.getProject(target.project.id);
+      const result = await retryFoldUnindexed(target.client, project, { paths: options.paths });
+      markFoldUnindexedRetryQueued(target.runtime_id, { jobId: result.job_id, files: result.paths.length });
       return { runtime_id: target.runtime_id, ...result };
     } catch (error) {
       if (error instanceof FoldApiError && error.status === 403) {

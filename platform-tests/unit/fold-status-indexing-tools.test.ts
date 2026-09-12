@@ -124,3 +124,103 @@ describe("fold_indexing", () => {
     expect(svc.pause).toHaveBeenCalled();
   });
 });
+
+describe("fold_status unindexed block", () => {
+  it("hands the agent the counts, a capped file list and a legend for the reasons present", async () => {
+    const { writeFoldUnindexedEntries, buildFoldUnindexedBlockFromReport, resetFoldUnindexedCacheForTests } =
+      await import("../../runtime/src/knowledge/fold-unindexed.js");
+    resetFoldUnindexedCacheForTests();
+    const files = Array.from({ length: 25 }, (_, index) => ({
+      path: `exports/chat-${index}.json`,
+      size: 40_000_000,
+      reason: "file_too_large",
+      last_attempt: null,
+      job_id: null,
+    }));
+    writeFoldUnindexedEntries([
+      {
+        runtimeId: "r-1",
+        project: { id: "p-1", slug: "train-the-brain", name: "train-the-brain" },
+        block: buildFoldUnindexedBlockFromReport({
+          projectName: "train-the-brain",
+          report: {
+            files_seen: 747,
+            files_indexed: 722,
+            files_skipped: 25,
+            files_failed: 0,
+            unindexed: files,
+            page: { page: 0, limit: 200, total: 25, has_more: false },
+            last_jobs: { index: null, reindex: null },
+            heal: null,
+            verdict: "degraded",
+          },
+        }),
+      },
+    ]);
+
+    const svc = {
+      ...service(),
+      list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "train-the-brain" } }] })),
+      health: vi.fn(async () => ({ items: [] })),
+    };
+    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+      unindexed?: Array<Record<string, unknown>>;
+    };
+
+    const block = out.unindexed?.[0] as Record<string, any>;
+    expect(block.actionable).toBe(25);
+    expect(block.summary).toBe("25 files not indexed in train-the-brain: 25 over the size limit.");
+    // Capped at twenty with the remainder counted, so a corpus with hundreds of
+    // unindexed files cannot fill a reply nobody can read.
+    expect(block.files).toHaveLength(20);
+    expect(block.more).toBe(5);
+    // A legend only for reasons that actually appear.
+    expect(Object.keys(block.reason_legend)).toEqual(["file_too_large"]);
+    expect(block.detail).toBe("Fold reported the file list.");
+    resetFoldUnindexedCacheForTests();
+  });
+
+  it("says the server cannot list the files rather than showing an empty list", async () => {
+    const { writeFoldUnindexedEntries, buildFoldUnindexedBlockFromStats, resetFoldUnindexedCacheForTests } =
+      await import("../../runtime/src/knowledge/fold-unindexed.js");
+    resetFoldUnindexedCacheForTests();
+    writeFoldUnindexedEntries([
+      {
+        runtimeId: "r-1",
+        project: { id: "p-1", slug: "corpus", name: "corpus" },
+        block: buildFoldUnindexedBlockFromStats({
+          projectName: "corpus",
+          stats: null,
+          status: { filesystem: { indexable_files_estimate: 745, indexed_files_count: 722 } },
+          lastJob: null,
+        }),
+      },
+    ]);
+
+    const svc = {
+      ...service(),
+      list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "corpus" } }] })),
+      health: vi.fn(async () => ({ items: [] })),
+    };
+    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+      unindexed?: Array<Record<string, any>>;
+    };
+
+    expect(out.unindexed?.[0].actionable).toBe(23);
+    expect(out.unindexed?.[0].files).toEqual([]);
+    expect(out.unindexed?.[0].detail).toMatch(/does not report a file list yet/u);
+    resetFoldUnindexedCacheForTests();
+  });
+
+  it("says nothing about an index with nothing actionable", async () => {
+    const { resetFoldUnindexedCacheForTests } = await import("../../runtime/src/knowledge/fold-unindexed.js");
+    resetFoldUnindexedCacheForTests();
+    const svc = {
+      ...service(),
+      list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "clean" } }] })),
+      health: vi.fn(async () => ({ items: [] })),
+    };
+    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" }));
+    expect("unindexed" in out).toBe(false);
+  });
+});

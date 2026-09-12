@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway } from "@/gateway/hooks";
@@ -8,6 +8,13 @@ export type FoldStatus = {
   url?: string;
   healthy?: boolean;
   version?: string;
+  /** The sweep's cached reading for every Fold source. `checkedAt` null means no pass has run yet. */
+  unindexed?: {
+    sources: FoldUnindexedBlock[];
+    actionableTotal: number;
+    checkedAt: string | null;
+    sweepFailed: boolean;
+  };
 };
 
 export type FoldProject = {
@@ -271,6 +278,55 @@ export type MemorySystemFoldHealth =
   | "endpoint_mismatch"
   | "unknown";
 
+/** One file Fold saw and did not index. Only present on a Fold that carries the health report. */
+export type FoldUnindexedFile = {
+  path: string;
+  size: number | null;
+  reason: string;
+  last_attempt: string | null;
+  job_id: string | null;
+};
+
+/**
+ * What the runtime's periodic sweep last learned about one search index.
+ *
+ * Always read from the runtime's cache: opening a page never makes the runtime
+ * call Fold for this. `checked_at` says when the numbers are from; an absent
+ * block means no pass has covered this source yet, which is not the same as
+ * "nothing is unindexed".
+ */
+export type FoldUnindexedBlock = {
+  runtime_id?: string;
+  project?: { id: string; slug: string | null; name: string };
+  seen: number | null;
+  indexed: number | null;
+  skipped: number | null;
+  failed: number | null;
+  byReason: Record<string, number>;
+  byReasonComplete: boolean;
+  unaccounted: number | null;
+  /** Files someone can act on. Benign skips (too small, binary, excluded) are not counted. */
+  actionable: number;
+  files: FoldUnindexedFile[];
+  filesTotal: number | null;
+  hasMore: boolean;
+  verdict: string | null;
+  /** `stats_status` means this Fold cannot list the files yet, only count them. */
+  source: "health_report" | "stats_status";
+  summary: string;
+  checkedAt: string;
+  retryQueued?: { jobId: string | null; at: string; files: number } | null;
+};
+
+export type FoldRetryUnindexedResult = {
+  runtime_id: string;
+  mode: "files" | "project";
+  job_id: string | null;
+  message: string;
+  paths: string[];
+  rejected: string[];
+};
+
 export type MemorySystemFoldStatus = {
   slug: string;
   configured: boolean;
@@ -290,6 +346,8 @@ export type MemorySystemFoldStatus = {
   /** Fold >= 0.5.50; absent or null on older gateways/servers. */
   files_skipped?: number | null;
   skipped_by_reason?: Record<string, number> | null;
+  /** The sweep's cached reading for this Space's index. Null until a pass covers it. */
+  unindexed?: FoldUnindexedBlock | null;
   error?: string;
 };
 
@@ -462,10 +520,29 @@ function normaliseRuntimeItem(value: Record<string, unknown>): FoldRuntimeItem |
   };
 }
 
-const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
+/**
+ * Why a file is not in the index, in words.
+ *
+ * The vocabulary itself belongs to Fold and is mirrored in the runtime at
+ * `runtime/src/knowledge/fold-client.ts` (`FOLD_UNINDEXED_REASONS`). This copy
+ * exists because the UI cannot import runtime source, and
+ * `platform-tests/unit/fold-unindexed-reason-parity.test.ts` fails if the two
+ * drift. An unknown reason still renders -- Fold adds to this list and a label
+ * we do not have is not a reason to hide a file.
+ */
+export const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
   tiny_file: "too small to index",
   no_chunks: "no indexable sections",
+  file_too_large: "over the size limit",
+  binary_file: "binary",
+  summary_failed: "failed to summarise",
+  embedding_failed: "failed to embed",
+  excluded_by_pattern: "excluded by a pattern",
 };
+
+export function foldSkipReasonLabel(reason: string): string {
+  return FOLD_SKIP_REASON_LABELS[reason] ?? reason.replaceAll("_", " ");
+}
 
 /** Human-readable summary of fold's skipped_by_reason counts, for tooltips. */
 export function describeFoldSkipReasons(
@@ -474,7 +551,7 @@ export function describeFoldSkipReasons(
   if (!reasons) return undefined;
   const parts = Object.entries(reasons)
     .filter(([, count]) => typeof count === "number" && count > 0)
-    .map(([reason, count]) => `${count} ${FOLD_SKIP_REASON_LABELS[reason] ?? reason.replaceAll("_", " ")}`);
+    .map(([reason, count]) => `${count} ${foldSkipReasonLabel(reason)}`);
   return parts.length ? parts.join(", ") : undefined;
 }
 
@@ -642,6 +719,28 @@ export function createFoldApi(gateway: GatewayClient) {
   return {
     getStatus: () => requestPayload<FoldStatus>(gateway, "fold.status"),
 
+    /**
+     * What the runtime's sweep last learned about every Fold source on this
+     * instance, keyed by Fold project id.
+     *
+     * The block itself is read from the runtime's cache: this call adds no Fold
+     * request beyond the one `fold.status` already made. Do not poll it -- the
+     * sweep runs every fifteen minutes, so a faster read returns the same
+     * numbers.
+     */
+    getUnindexed: async (): Promise<{
+      byProjectId: Map<string, FoldUnindexedBlock>;
+      checkedAt: string | null;
+    }> => {
+      const payload = await requestPayload<FoldStatus>(gateway, "fold.status");
+      const byProjectId = new Map<string, FoldUnindexedBlock>();
+      for (const source of payload.unindexed?.sources ?? []) {
+        if (source.project?.id) byProjectId.set(source.project.id, source);
+        if (source.project?.slug) byProjectId.set(source.project.slug, source);
+      }
+      return { byProjectId, checkedAt: payload.unindexed?.checkedAt ?? null };
+    },
+
     listProjects: () =>
       requestPayload<{ projects: FoldProject[]; total: number }>(gateway, "fold.projects"),
 
@@ -743,11 +842,16 @@ export function createFoldApi(gateway: GatewayClient) {
       confirm_full_reindex?: boolean;
     }) => requestPayload<FoldReindexResponse>(gateway, "fold.runtime.reindex", params),
 
+    /** Ask Fold to have another go at the files it could not index. Omit `paths` to reindex the project. */
+    retryUnindexed: (params: { runtime_id: string; paths?: string[] }) =>
+      requestPayload<FoldRetryUnindexedResult>(gateway, "fold.runtime.retry_unindexed", params),
+
     getMemoryStatus: async (slug: string) => {
       const payload = await requestPayload<{
         status: MemorySystemFoldStatus;
         runtime_id?: string | null;
         runtime_health?: FoldRuntimeHealth | null;
+        unindexed?: FoldUnindexedBlock | null;
       }>(
         gateway,
         "memory_systems.fold_status",
@@ -770,6 +874,7 @@ export function createFoldApi(gateway: GatewayClient) {
         ...payload.status,
         runtime_id: runtimeId,
         runtime_health: runtimeHealth,
+        unindexed: payload.unindexed ?? payload.status.unindexed ?? null,
       };
     },
 
@@ -817,6 +922,42 @@ export type FoldApi = ReturnType<typeof createFoldApi>;
 export function useFoldApi(): FoldApi {
   const gateway = useGateway();
   return useMemo(() => createFoldApi(gateway), [gateway]);
+}
+
+/**
+ * The sweep's cached unindexed picture for every Fold source, read once.
+ *
+ * A page-level read, not a poll: the sweep refreshes every fifteen minutes and
+ * a faster reader would get the same numbers back at the cost of a round trip.
+ */
+export function useFoldUnindexed(enabled = true): {
+  byProjectId: Map<string, FoldUnindexedBlock>;
+  checkedAt: string | null;
+  refresh: () => void;
+} {
+  const api = useFoldApi();
+  const [state, setState] = useState<{ byProjectId: Map<string, FoldUnindexedBlock>; checkedAt: string | null }>({
+    byProjectId: new Map(),
+    checkedAt: null,
+  });
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    void api
+      .getUnindexed()
+      .then((next) => {
+        if (!cancelled) setState(next);
+      })
+      .catch(() => {
+        // A Fold that will not answer leaves the strips absent, which is the
+        // same as "nothing reported yet". It is not an error worth a toast.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, enabled, nonce]);
+  return { ...state, refresh: () => setNonce((value) => value + 1) };
 }
 
 export function emptyFoldUsage(): FoldRuntimeUsage {

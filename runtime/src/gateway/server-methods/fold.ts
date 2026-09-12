@@ -13,6 +13,7 @@ import {
   foldReindex,
   foldSearch,
   foldStatus,
+  foldWorkspaceProjectId,
 } from "../../knowledge/fold-manager.js";
 import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
 import {
@@ -20,6 +21,7 @@ import {
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
 } from "../../knowledge/fold-runtime/service.js";
+import { findFoldUnindexedEntryByProject, foldUnindexedRpcPayload } from "../../knowledge/fold-unindexed.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -73,11 +75,16 @@ export const foldHandlers: GatewayRequestHandlers = {
   "fold.status": async ({ respond }) => {
     try {
       const status = foldStatus();
+      // `unindexed` is the sweep's cache and NOTHING else: no Fold call is made
+      // to build it, on this or any other read path. A page that opens before
+      // the first pass sees `checkedAt: null`, which means "not checked yet",
+      // not "nothing is unindexed".
+      const unindexed = foldUnindexedRpcPayload();
       if (status.configured) {
         const health = await foldHealth().catch(() => null);
-        respond(true, { ...status, healthy: !!health, version: health?.version });
+        respond(true, { ...status, healthy: !!health, version: health?.version, unindexed });
       } else {
-        respond(true, status);
+        respond(true, { ...status, unindexed });
       }
     } catch (error) {
       respond(false, { error: "fold_status_failed", message: (error as Error).message });
@@ -134,7 +141,11 @@ export const foldHandlers: GatewayRequestHandlers = {
     const { workspaceId } = params as { workspaceId: string };
     try {
       const stats = await foldGetStats(workspaceId);
-      respond(true, stats);
+      // Additive: every existing field is untouched. The block is read from the
+      // sweep's cache, so this handler still makes exactly the one Fold call it
+      // always made.
+      const entry = findFoldUnindexedEntryByProject(foldWorkspaceProjectId(workspaceId));
+      respond(true, { ...stats, unindexed: entry ? { runtime_id: entry.runtimeId, ...entry.block } : null });
     } catch (error) {
       respond(false, { error: "fold_stats_failed", message: (error as Error).message });
     }
@@ -312,6 +323,39 @@ export const foldHandlers: GatewayRequestHandlers = {
       respond(true, result);
     } catch (error) {
       log.warn(`[fold.runtime.reindex] ${error instanceof Error ? error.message : String(error)}`);
+      respond(false, runtimeRpcError(error));
+    }
+  },
+
+  /**
+   * Retry the files Fold could not index (task #86).
+   *
+   * `paths` is optional and is the point of the verb: with it, Fold indexes
+   * exactly those files; without it, the project is reindexed incrementally.
+   * Never a force reindex -- that is `fold.runtime.reindex` with its own
+   * confirmation gate.
+   */
+  "fold.runtime.retry_unindexed": async ({ params, respond, context }) => {
+    try {
+      const runtimeId = typeof params?.runtime_id === "string" ? params.runtime_id.trim() : "";
+      if (!runtimeId) {
+        throw new FoldRuntimeServiceError("runtime_id_required", "runtime_id is required.");
+      }
+      const rawPaths = params?.paths;
+      if (rawPaths !== undefined && !Array.isArray(rawPaths)) {
+        throw new FoldRuntimeServiceError("invalid_paths", "paths must be an array of file paths.");
+      }
+      const paths = (rawPaths as unknown[] | undefined)?.map((value) => {
+        if (typeof value !== "string" || !value.trim()) {
+          throw new FoldRuntimeServiceError("invalid_paths", "Every path must be a non-empty string.");
+        }
+        return value.trim();
+      });
+      const result = await getFoldRuntimeService().retryUnindexed({ runtime_id: runtimeId, paths });
+      context?.broadcast?.("fold.runtime.updated", { action: "retry_unindexed", runtime_id: runtimeId });
+      respond(true, result);
+    } catch (error) {
+      log.warn(`[fold.runtime.retry_unindexed] ${error instanceof Error ? error.message : String(error)}`);
       respond(false, runtimeRpcError(error));
     }
   },

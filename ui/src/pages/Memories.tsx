@@ -58,6 +58,7 @@ import {
   formatFoldTokens,
   memoryRuntimeHealth,
 } from "@/components/fold/FoldRuntimeUi";
+import { FoldUnindexedStrip } from "@/components/fold/FoldUnindexedStrip";
 import {
   Select,
   SelectContent,
@@ -1510,6 +1511,13 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
           </>
         ) : null}
       </Card>
+
+      <FoldUnindexedStrip
+        block={status?.unindexed}
+        projectName={detail.title?.trim() || detail.slug}
+        runtimeId={status?.runtime_id ?? runtimeHealth?.runtime_id ?? null}
+        onRetried={() => void loadStatus()}
+      />
 
       <Card className="rounded-xl p-5">
         <h3 className="font-semibold">What&apos;s indexed</h3>

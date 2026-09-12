@@ -94,6 +94,187 @@ export type FoldProjectStatus = {
   };
 };
 
+/**
+ * ONE file Fold saw and did not put in the index, from the #44 health report.
+ *
+ * `reason` is left open: Fold owns the vocabulary and adds to it (#43 extends
+ * the skip marker past the three reasons 0.5.5x writes), so an unknown string
+ * is displayed rather than dropped.
+ */
+export type FoldUnindexedFile = {
+  path: string;
+  /** Bytes, when the server recorded them. Null for a reason that is not about size. */
+  size: number | null;
+  reason: FoldUnindexedReason;
+  last_attempt: string | null;
+  job_id: string | null;
+};
+
+export const FOLD_UNINDEXED_REASONS = [
+  "file_too_large",
+  "binary_file",
+  "tiny_file",
+  "no_chunks",
+  "summary_failed",
+  "embedding_failed",
+  "excluded_by_pattern",
+] as const;
+export type FoldKnownUnindexedReason = (typeof FOLD_UNINDEXED_REASONS)[number];
+export type FoldUnindexedReason = FoldKnownUnindexedReason | (string & {});
+
+export function isKnownFoldUnindexedReason(value: string): value is FoldKnownUnindexedReason {
+  return (FOLD_UNINDEXED_REASONS as readonly string[]).includes(value);
+}
+
+/** One of the two jobs the #44 report names (the last index, the last reindex). */
+export type FoldIndexHealthJob = {
+  id: string | null;
+  at: string | null;
+  processed: number | null;
+  failed: number | null;
+};
+
+/**
+ * The `GET /projects/:id/health` index-health report of 1p-dev/fold#44:
+ * what Fold saw, what it indexed, and the files it did not, each with a reason.
+ *
+ * Read defensively and kept separate from `FoldProjectHealthResponse`, which is
+ * the SAME route's long-standing body (status, activity, pause, queue, errors).
+ * #44 extends that body rather than replacing it, so a server without #44
+ * answers 200 with no report in it -- which is why absence is a shape question
+ * here and not only a 404. `heal` is passed through as read: its shape is
+ * fold#42's and this runtime only displays it.
+ */
+export type FoldIndexHealthReport = {
+  files_seen: number | null;
+  files_indexed: number | null;
+  files_skipped: number | null;
+  files_failed: number | null;
+  /** This page of the unindexed list. Empty is a real answer: nothing is unindexed. */
+  unindexed: FoldUnindexedFile[];
+  page: { page: number; limit: number; total: number | null; has_more: boolean };
+  last_jobs: { index: FoldIndexHealthJob | null; reindex: FoldIndexHealthJob | null };
+  heal: unknown;
+  /** Fold's own word: `degraded` while any file is failed or oversize. */
+  verdict: string | null;
+};
+
+/**
+ * What `getProjectIndexHealth` answers.
+ *
+ * `supported: false` is a normal answer, not an error: every Fold in the fleet
+ * on 2026-09-12 (0.5.50 to 0.5.55) is in that state, and the caller falls back
+ * to stats + status. `route_missing` is a 404 from a server without the health
+ * route at all; `report_missing` is a server that serves the route without the
+ * #44 report in it, which is today's.
+ */
+export type FoldIndexHealthReading =
+  | { supported: true; report: FoldIndexHealthReport }
+  | { supported: false; reason: "route_missing" | "report_missing" };
+
+function healthNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function healthString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function readFoldIndexHealthJob(value: unknown): FoldIndexHealthJob | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  return {
+    id: healthString(row.id ?? row.job_id),
+    at: healthString(row.at ?? row.finished_at ?? row.completed_at ?? row.created_at),
+    processed: healthNumber(row.processed ?? row.processed_items),
+    failed: healthNumber(row.failed ?? row.failed_items),
+  };
+}
+
+function readFoldUnindexedFile(value: unknown): FoldUnindexedFile | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  const path = healthString(row.path ?? row.file_path);
+  if (!path) {
+    return null;
+  }
+  return {
+    path,
+    size: healthNumber(row.size ?? row.size_bytes),
+    reason: healthString(row.reason) ?? "unknown",
+    last_attempt: healthString(row.last_attempt),
+    job_id: healthString(row.job_id),
+  };
+}
+
+/**
+ * Read the #44 report out of a `/projects/:id/health` body, or null when this
+ * server does not carry one.
+ *
+ * Exported because it is the whole of the version detection: the fleet runs
+ * four Fold versions and the report has to be recognised without a version
+ * number, which is a pure function over one body and is tested as one. The
+ * marker is `unindexed` being an array or `files_seen` being a number --
+ * neither exists on the pre-#44 body, whose keys are status, activity, pause,
+ * queue, indexing, errors, token_usage and checked_at.
+ *
+ * If a later Fold nests the report under a key of its own rather than adding
+ * these fields to the body, this is the one function to change: every consumer
+ * reads `FoldIndexHealthReport`, not the wire shape.
+ */
+export function readFoldIndexHealthReport(
+  body: Record<string, unknown> | null | undefined,
+  request?: { page?: number; limit?: number },
+): FoldIndexHealthReport | null {
+  if (!body || typeof body !== "object") {
+    return null;
+  }
+  const rawList = body.unindexed;
+  const hasList = Array.isArray(rawList);
+  const filesSeen = healthNumber(body.files_seen);
+  if (!hasList && filesSeen === null) {
+    return null;
+  }
+  const unindexed = hasList
+    ? (rawList as unknown[]).map(readFoldUnindexedFile).filter((file): file is FoldUnindexedFile => file !== null)
+    : [];
+  const jobs = (body.last_jobs ?? {}) as Record<string, unknown>;
+  const page = healthNumber(body.page) ?? request?.page ?? 0;
+  const limit = healthNumber(body.limit) ?? request?.limit ?? unindexed.length;
+  // `total` is the count of unindexed files ACROSS pages. Absent, the page in
+  // hand is all this reader can honestly claim to know, so it stays null and
+  // `has_more` falls back to "this page was full".
+  const total = healthNumber(body.unindexed_total ?? body.total);
+  return {
+    files_seen: filesSeen,
+    files_indexed: healthNumber(body.files_indexed),
+    files_skipped: healthNumber(body.files_skipped),
+    files_failed: healthNumber(body.files_failed),
+    unindexed,
+    page: {
+      page,
+      limit,
+      total,
+      has_more:
+        typeof body.has_more === "boolean"
+          ? body.has_more
+          : total !== null
+            ? page * limit + unindexed.length < total
+            : limit > 0 && unindexed.length >= limit,
+    },
+    last_jobs: {
+      index: readFoldIndexHealthJob(jobs.index),
+      reindex: readFoldIndexHealthJob(jobs.reindex),
+    },
+    heal: body.heal ?? null,
+    verdict: healthString(body.verdict),
+  };
+}
+
 /** GET /status (authenticated) -- the server-wide picture. Read defensively:
  *  the shape grows, and older servers answer 404. `status` reads "degraded"
  *  while embeddings are failing, and `embeddings` is where a provider quota
@@ -628,6 +809,45 @@ export class FoldClient {
     },
   ): Promise<FoldProjectHealthResponse> {
     return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/health`, undefined, usage);
+  }
+
+  /**
+   * The project's index-health report (1p-dev/fold#44): the files Fold
+   * saw, the files it indexed, and the ones it did not, each with a reason.
+   *
+   * Served on the SAME route as `getProjectHealth` above, because #44 extends
+   * that body rather than adding a route. Which is why "does this server have
+   * it" is answered from the SHAPE and not only from a 404: every Fold in the
+   * fleet today answers this route 200 with no report in it, and reading a
+   * missing report as an empty one would say "nothing is unindexed" about a
+   * server that was never asked. Both cases come back as `supported: false` so
+   * the caller falls back to stats + status.
+   *
+   * Anything else -- auth, a 500, an outage -- throws, as everywhere else in
+   * this client: "this Fold cannot answer right now" is not "this Fold has
+   * nothing to report".
+   */
+  async getProjectIndexHealth(
+    idOrSlug: string,
+    opts?: { page?: number; limit?: number; signal?: AbortSignal },
+  ): Promise<FoldIndexHealthReading> {
+    let body: Record<string, unknown>;
+    try {
+      body = await this.request<Record<string, unknown>>(
+        "GET",
+        `/projects/${encodeURIComponent(idOrSlug)}/health`,
+        undefined,
+        { page: opts?.page, limit: opts?.limit },
+        opts?.signal,
+      );
+    } catch (error) {
+      if (error instanceof FoldApiError && error.status === 404) {
+        return { supported: false, reason: "route_missing" };
+      }
+      throw error;
+    }
+    const report = readFoldIndexHealthReport(body, opts);
+    return report ? { supported: true, report } : { supported: false, reason: "report_missing" };
   }
 
   async getProjectTokenUsage(
