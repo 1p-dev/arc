@@ -59,7 +59,7 @@ export const FOLD_HARD_CEILING = 10;
 export const FOLD_RESULT_TARGET = 10;
 export const FOLD_WEAK_RESULT_LIMIT = 5;
 export const FOLD_STRONG_SCORE = 0.7;
-export const FOLD_SNIPPET_LENGTH = 440;
+export const FOLD_SNIPPET_LENGTH = 600;
 /**
  * How many grouped same-file sections to list under a hit. Each is just a
  * pointer (line range + score), not a full snippet, so it's cheap -- show all

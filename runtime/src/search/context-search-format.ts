@@ -20,6 +20,14 @@ export function foldProjectSlugFromProvider(provider: string): string | null {
   return /(?:^|\+)fold:([^+\s]+)/.exec(provider)?.[1] ?? null;
 }
 
+/** The one line a result set carries when any hit came from Fold. */
+export const FOLD_SUMMARY_LABEL =
+  "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.";
+
+function isFoldProvider(provider: string): boolean {
+  return provider.split("+").some((part) => part === "fold" || part.startsWith("fold:"));
+}
+
 export function formatResultProviderTag(
   result: UnifiedResult,
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
@@ -234,6 +242,16 @@ export function formatResults(opts: {
 
   if (opts.results.some((result) => result.provider.split("+").includes("skills"))) {
     lines.push("Skill matches are candidates. Load only those whose descriptions fit this task.");
+    lines.push("");
+  }
+
+  if (opts.results.some((result) => isFoldProvider(result.provider))) {
+    // Operator ruling 2026-09-12: a Fold hit is the index's summary of a span,
+    // not the span. Summaries drop the specifics (measured 7/20 versus 17/20
+    // fact questions against the source), so the one line every result set
+    // carries is the instruction to read before quoting one. Nothing is
+    // expanded here: the agent has the read tool and the line range.
+    lines.push(FOLD_SUMMARY_LABEL);
     lines.push("");
   }
 
