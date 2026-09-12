@@ -132,19 +132,39 @@ describe("retrying the files Fold could not index", () => {
 });
 
 describe("path normalisation", () => {
-  it("accepts a normal relative path and rejects everything fold would reject", () => {
-    const root = "/data/workspaces/bay/memory";
+  /**
+   * Containment runs through the canon's `relativeWithin`, the one API in this
+   * repository allowed to answer "is this inside that" -- so both spellings of
+   * a path take the SAME route and cannot disagree. A relative input is joined
+   * onto the root and validated identically, which is why `../` cannot escape
+   * by either spelling.
+   */
+  const root = "/data/workspaces/bay/memory";
+
+  it("accepts a normal relative path, in either spelling", () => {
     expect(toFoldRelativePath("docs/a.md", root)).toBe("docs/a.md");
     expect(toFoldRelativePath("  docs/a.md  ", root)).toBe("docs/a.md");
     expect(toFoldRelativePath("./docs/a.md", root)).toBe("docs/a.md");
     expect(toFoldRelativePath(`${root}/docs/a.md`, root)).toBe("docs/a.md");
-    expect(toFoldRelativePath(`${root}/`, root)).toBeNull();
+    // A doubled separator is a spelling, not an escape: it normalises rather
+    // than being refused, so Fold gets a clean path instead of a rejection.
+    expect(toFoldRelativePath("docs//a.md", root)).toBe("docs/a.md");
+  });
+
+  it("refuses anything that leaves the root, however it is spelled", () => {
     expect(toFoldRelativePath("../a.md", root)).toBeNull();
     expect(toFoldRelativePath("docs/../../a.md", root)).toBeNull();
-    expect(toFoldRelativePath("docs//a.md", root)).toBeNull();
     expect(toFoldRelativePath("/elsewhere/a.md", root)).toBeNull();
+    expect(toFoldRelativePath("/data/workspaces/bay/memory-other/a.md", root)).toBeNull();
+  });
+
+  it("refuses the root itself, an empty path, and any path with no root to check it against", () => {
+    expect(toFoldRelativePath(`${root}/`, root)).toBeNull();
+    expect(toFoldRelativePath(root, root)).toBeNull();
     expect(toFoldRelativePath("", root)).toBeNull();
-    // No root to compare against: an absolute path cannot be trusted.
+    // Nothing to validate against is not a reason to trust a path: sending an
+    // unvalidated one is how a retry queues work on somebody else's tree.
     expect(toFoldRelativePath("/data/a.md", null)).toBeNull();
+    expect(toFoldRelativePath("docs/a.md", null)).toBeNull();
   });
 });

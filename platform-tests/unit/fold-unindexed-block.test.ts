@@ -15,6 +15,7 @@ import {
   buildFoldUnindexedBlockFromStats,
   describeFoldUnindexed,
   isBenignFoldUnindexedReason,
+  isHealthyFoldVerdict,
 } from "../../runtime/src/knowledge/fold-unindexed.js";
 import type { FoldIndexHealthReport } from "../../runtime/src/knowledge/fold-client.js";
 
@@ -217,6 +218,89 @@ describe("fold unindexed block, from stats and status on today's Fold", () => {
   });
 });
 
+describe("an index Fold calls unhealthy", () => {
+  /**
+   * On mai several sources read verdict "unhealthy" with every count at zero,
+   * and the summary beside them said "Everything Fold can index in X is
+   * indexed" -- the surface contradicting itself on one line. Fold's unhealthy
+   * means its root is not mounted into the container or its vector collection
+   * is missing, and no amount of indexing fixes either, so completeness is
+   * exactly the claim that must not be made.
+   */
+  function unhealthy(issues: string[], status = "unhealthy") {
+    return buildFoldUnindexedBlockFromStats({
+      projectName: "coordinator",
+      stats: null,
+      status: { health: { status, issues }, filesystem: null },
+      lastJob: null,
+    });
+  }
+
+  it("says what Fold says, and never claims completeness", () => {
+    const block = unhealthy(["Project root path does not exist: /data/projects/coordinator"]);
+
+    expect(block.actionable).toBe(0);
+    expect(block.verdict).toBe("unhealthy");
+    expect(block.healthIssue).toBe("Project root path does not exist: /data/projects/coordinator");
+    expect(block.summary).toBe(
+      "Fold reports this index unhealthy: Project root path does not exist: /data/projects/coordinator.",
+    );
+    expect(block.summary).not.toContain("is indexed");
+  });
+
+  it("uses Fold's own word, so degraded does not read as unhealthy", () => {
+    expect(unhealthy(["1 jobs paused (waiting for resources)"], "degraded").summary).toBe(
+      "Fold reports this index degraded: 1 jobs paused (waiting for resources).",
+    );
+  });
+
+  it("still says something when Fold names no issue", () => {
+    expect(unhealthy([]).summary).toBe("Fold reports this index unhealthy.");
+  });
+
+  it("keeps the unhealthy verdict even when this runtime also counted unindexed files", () => {
+    const block = buildFoldUnindexedBlockFromStats({
+      projectName: "coordinator",
+      stats: null,
+      status: {
+        health: { status: "unhealthy", issues: ["Vector collection not found in Qdrant"] },
+        filesystem: { indexable_files_estimate: 100, indexed_files_count: 60 },
+      },
+      lastJob: null,
+    });
+
+    // Counted files win the SENTENCE -- they are the actionable thing -- but the
+    // verdict stays Fold's, because "degraded" would understate a missing
+    // collection that more indexing cannot fix.
+    expect(block.actionable).toBe(40);
+    expect(block.verdict).toBe("unhealthy");
+    expect(block.summary).toContain("40 files not indexed in coordinator");
+  });
+
+  it("claims completeness only when Fold actually says the index is well", () => {
+    expect(unhealthy([], "healthy").summary).toBe("Everything Fold can index in coordinator is indexed.");
+    expect(unhealthy([], "ready").summary).toBe("Everything Fold can index in coordinator is indexed.");
+  });
+
+  it("keeps saying so on a server that carries the fold#44 report", () => {
+    const block = buildFoldUnindexedBlockFromReport({
+      projectName: "coordinator",
+      report: report({
+        files_seen: 0,
+        files_indexed: 0,
+        files_skipped: 0,
+        files_failed: 0,
+        unindexed: [],
+        page: { page: 0, limit: 200, total: 0, has_more: false },
+        verdict: "unhealthy",
+      }),
+    });
+
+    expect(block.actionable).toBe(0);
+    expect(block.summary).toBe("Fold reports this index unhealthy.");
+  });
+});
+
 describe("the sentence", () => {
   it("names the biggest reason first and pluralises one file correctly", () => {
     expect(
@@ -240,6 +324,17 @@ describe("the sentence", () => {
         unaccounted: 0,
       }),
     ).toBe("20 files not indexed in corpus: 18 over the size limit, 2 that failed to summarise.");
+  });
+});
+
+describe("Fold's verdict words", () => {
+  it("treats healthy and ready as well, and everything else as not", () => {
+    expect(isHealthyFoldVerdict("healthy")).toBe(true);
+    expect(isHealthyFoldVerdict("ready")).toBe(true);
+    expect(isHealthyFoldVerdict("HEALTHY")).toBe(true);
+    expect(isHealthyFoldVerdict("degraded")).toBe(false);
+    expect(isHealthyFoldVerdict("unhealthy")).toBe(false);
+    expect(isHealthyFoldVerdict("indexing_error")).toBe(false);
   });
 });
 

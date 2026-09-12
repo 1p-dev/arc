@@ -21,6 +21,8 @@
  * did not index" is not a reason to pay for one.
  */
 
+import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import type { FoldClient, FoldProject } from "../fold-client.js";
 
 /** Beyond this, retry the project instead of naming files: the job payload stops being a list and becomes a scan. */
@@ -39,35 +41,38 @@ export type FoldRetryUnindexedResult = {
 
 /**
  * A path Fold will accept on notify-changes: relative to the project root, no
- * `.` or `..` segment, not empty.
+ * `.` or `..` segment, not empty. Null for anything else.
  *
- * Returns null for anything else. The absolute form is accepted and stripped
- * only when it actually sits under this project's root -- an absolute path
- * pointing somewhere else is a different project's file or a mistake, and
- * quietly re-rooting it would queue work against the wrong tree.
+ * The containment test goes through the canon's `relativeWithin`, which is the
+ * one API in this repository allowed to answer "is this path inside that root"
+ * -- a hand-rolled prefix test here would be helper fifty-one, the class that
+ * stopped a runtime booting on 2026-09-02 by reading `~/.openclaw/...` and
+ * `~/.easy/...` as different directories. Answering containment and the
+ * remainder in ONE call is also the rule that keeps the two from disagreeing.
+ *
+ * `realpath: false` because these paths are in FOLD's path space, not this
+ * runtime's: one workspace is `/data/workspaces/bay` to Fold and
+ * `/home/node/.openclaw/workspaces/bay` here. Statting Fold's spelling on our
+ * filesystem would ask a question about the wrong machine's disk and answer it
+ * wrongly, so the comparison stays lexical, which is all that is needed for a
+ * path that came from Fold and is going straight back to it.
+ *
+ * A relative input is joined onto the root and validated the same way, so one
+ * rule covers both spellings and `../` cannot escape by either route.
  */
 export function toFoldRelativePath(input: string, rootPath: string | null | undefined): string | null {
   const value = input?.trim();
-  if (!value) {
+  const root = rootPath?.trim();
+  // No root is not a reason to trust a path: there is nothing to validate it
+  // against, and sending an unvalidated path is how a retry queues work on
+  // somebody else's tree.
+  if (!value || !root) {
     return null;
   }
-  let candidate = value;
-  const root = rootPath?.trim().replace(/\/+$/u, "");
-  if (candidate.startsWith("/")) {
-    if (!root || !candidate.startsWith(`${root}/`)) {
-      return null;
-    }
-    candidate = candidate.slice(root.length + 1);
-  }
-  candidate = candidate.replace(/^\.\//u, "");
-  if (!candidate || candidate.startsWith("/")) {
-    return null;
-  }
-  const segments = candidate.split("/");
-  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
-    return null;
-  }
-  return candidate;
+  const absolute = path.isAbsolute(value) ? value : path.join(root, value);
+  const relative = relativeWithin(root, absolute, { realpath: false });
+  // "" means the candidate IS the root, which is a directory and not a file.
+  return relative === null || relative === "" ? null : relative;
 }
 
 export async function retryFoldUnindexed(

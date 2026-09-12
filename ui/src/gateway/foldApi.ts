@@ -311,6 +311,8 @@ export type FoldUnindexedBlock = {
   filesTotal: number | null;
   hasMore: boolean;
   verdict: string | null;
+  /** The first issue Fold named, when its verdict is not healthy. Fold's words. */
+  healthIssue?: string | null;
   /** `stats_status` means this Fold cannot list the files yet, only count them. */
   source: "health_report" | "stats_status";
   summary: string;
