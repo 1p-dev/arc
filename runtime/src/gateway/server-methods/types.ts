@@ -65,6 +65,15 @@ export type GatewayRequestContext = {
   // Used by device revoke/remove so a revoked browser is cut off immediately
   // instead of keeping its open socket until it reconnects.
   closeDeviceConnections: (deviceId: string, code: number, reason: string) => void;
+  /**
+   * The device ids with a live connection right now.
+   *
+   * The same connection table `closeDeviceConnections` walks, so the `connected`
+   * flag on a Devices row and the socket a remove would cut off can never
+   * disagree. Browsers are in it as well as computers: a node is one kind of
+   * client and the table holds them all.
+   */
+  listConnectedDeviceIds: () => ReadonlySet<string>;
   nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
   nodeSendToAllSubscribed: (event: string, payload: unknown) => void;
   nodeSubscribe: (nodeId: string, sessionKey: string) => void;

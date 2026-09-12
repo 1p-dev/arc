@@ -118,6 +118,21 @@ export type PairedDevice = {
    * leaves the stored value alone.
    */
   machineId?: string;
+  /**
+   * What the operator calls this computer, when they have said.
+   *
+   * `displayName` is the machine's own answer -- the hostname a companion
+   * reports, which is `host.example.com` on two different PCs and `MacBook Air` on
+   * half the Macs in the world. The label is the person's answer, and it wins
+   * everywhere a name is shown to a person or to the agent, so a row can be
+   * told apart from its twin without reading device ids (operator ruling
+   * 2026-09-12).
+   *
+   * One to `DEVICE_LABEL_MAX_CHARS` characters after trimming. Absent rather
+   * than empty: clearing the label restores the machine's own name rather than
+   * leaving a blank one.
+   */
+  label?: string;
   clientId?: string;
   clientMode?: string;
   role?: string;
@@ -128,7 +143,98 @@ export type PairedDevice = {
   tokens?: Record<string, DeviceAuthToken>;
   createdAtMs: number;
   approvedAtMs: number;
+  /**
+   * When this device last completed a connect handshake.
+   *
+   * Written on every successful connect, so an offline computer can still say
+   * when it was last here. `approvedAtMs` answers a different question -- when
+   * somebody said yes -- and a device paired in May and used yesterday reads as
+   * ancient through it.
+   */
+  lastConnectedAtMs?: number;
+  /**
+   * When this device's socket last closed, as this gateway watched it happen.
+   *
+   * Absent for a device that has not dropped since the gateway started, and for
+   * one that has never connected at all. A reconnecting computer's superseded
+   * socket closes after its new one opened, so this can briefly name a moment
+   * during which the device was in fact connected; `connected` is read live from
+   * the connection table and is the field that decides whether a device is here
+   * now.
+   */
+  lastDisconnectedAtMs?: number;
 };
+
+/**
+ * How long a paired device may go unseen before the list calls it stale.
+ *
+ * One number, exported, because three surfaces have to agree about it: the
+ * `stale` flag on `device.pair.list`, the sweep behind `device.pair.forgetStale`
+ * and whatever the Devices page tells the operator it is about to forget. A
+ * fortnight is the operator's figure (2026-09-12): long enough that a holiday
+ * does not retire a working computer, short enough that a reinstall's dead row
+ * does not sit there for a season.
+ */
+export const STALE_AFTER_DAYS = 14;
+
+const STALE_AFTER_MS = STALE_AFTER_DAYS * 24 * 60 * 60 * 1000;
+
+/** The longest operator-given device label, in characters after trimming. */
+export const DEVICE_LABEL_MAX_CHARS = 64;
+
+export type NormalizeDeviceLabelResult = { ok: true; label?: string } | { ok: false; reason: string };
+
+/**
+ * Read an operator-supplied label, or say why it is not one.
+ *
+ * Empty and whitespace mean "clear it", which is a valid instruction rather
+ * than a rejected one: the machine's own name comes back. Inner runs of
+ * whitespace collapse, because a label is a name on a row and a tab in it would
+ * render as a gap nobody typed.
+ */
+export function normalizeDeviceLabel(input: unknown): NormalizeDeviceLabelResult {
+  if (input === undefined || input === null) {
+    return { ok: true, label: undefined };
+  }
+  if (typeof input !== "string") {
+    return { ok: false, reason: "label must be a string" };
+  }
+  const collapsed = input.replace(/\s+/g, " ").trim();
+  if (!collapsed) {
+    return { ok: true, label: undefined };
+  }
+  if (collapsed.length > DEVICE_LABEL_MAX_CHARS) {
+    return { ok: false, reason: `label must be 1 to ${DEVICE_LABEL_MAX_CHARS} characters` };
+  }
+  return { ok: true, label: collapsed };
+}
+
+/**
+ * Has this computer been away long enough to be worth forgetting?
+ *
+ * Connected is never stale, whatever the stamps say. Otherwise the question is
+ * how long it has been: since it last connected, or -- for a device that has
+ * never managed a connection at all -- since it was paired, which is the
+ * abandoned half-finished pairing this is meant to catch. The boundary is
+ * inclusive of "exactly the window ago" being still fresh, so a device seen
+ * precisely `STALE_AFTER_DAYS` ago survives a sweep run at that instant.
+ */
+export function isPairedDeviceStale(params: {
+  device: Pick<PairedDevice, "lastConnectedAtMs" | "createdAtMs">;
+  connected: boolean;
+  now?: number;
+}): boolean {
+  if (params.connected) {
+    return false;
+  }
+  const now = params.now ?? Date.now();
+  const since =
+    typeof params.device.lastConnectedAtMs === "number" ? params.device.lastConnectedAtMs : params.device.createdAtMs;
+  if (typeof since !== "number" || !Number.isFinite(since)) {
+    return false;
+  }
+  return now - since > STALE_AFTER_MS;
+}
 
 export type DevicePairingList = {
   pending: DevicePairingPendingRequest[];
@@ -144,7 +250,17 @@ export type ReconcileReservedDevicePairingResult = {
 };
 
 export type ApproveDevicePairingResult =
-  | { status: "approved"; requestId: string; device: PairedDevice }
+  | {
+      status: "approved";
+      requestId: string;
+      device: PairedDevice;
+      /**
+       * The paired devices this approval retired: the same physical machine's
+       * dead keys, revoked and removed. Empty when the request named none, or
+       * when the caller asked for `replace: false`.
+       */
+      replaced: string[];
+    }
   | { status: "forbidden"; missingScope: string }
   | null;
 
@@ -703,18 +819,81 @@ export async function requestDevicePairing(
   });
 }
 
+/**
+ * What an approval may be told to do beyond approving.
+ *
+ * `replace` defaults to TRUE, and applies only to a request the store itself
+ * flagged as the same physical machine (`sameMachineAs`). The default is the
+ * operator's (2026-09-12): the duplicate rows on the Devices page all came from
+ * approving a reinstall next to the install it replaced, and the keys behind
+ * the old rows are gone with the disk they were minted on. Pass false to
+ * approve without touching them.
+ *
+ * This changes what an APPROVAL does and nothing else. A machine id never
+ * approves anything by itself: an operator still says yes to every request,
+ * exactly as before.
+ */
+export type ApproveDevicePairingOptions = {
+  callerScopes?: readonly string[];
+  replace?: boolean;
+};
+
+/**
+ * Retire the dead keys of the machine that just re-paired.
+ *
+ * Each target loses its row, its tokens (they live on the row), any pending
+ * request it still has open, and joins the revocation denylist -- `revoke: true`,
+ * because these are a computer's OLD keys after a reinstall: nothing can ever
+ * legitimately present them again, and a still-open browser holding one must
+ * not walk back in. That is the opposite of forgetting, which exists so a
+ * LIVING computer can pair again under the identity it still has.
+ *
+ * The reserved internal identity cannot appear here: it is stored with no
+ * machine id at all, so nothing ever matches it as the same machine.
+ */
+function replaceSameMachineDevices(params: {
+  state: DevicePairingStateFile;
+  device: PairedDevice;
+  targets: readonly string[];
+}): { replaced: string[]; carriedLabel?: string } {
+  const replaced: string[] = [];
+  let carriedLabel: string | undefined;
+  for (const candidate of params.targets) {
+    const targetId = normalizeDeviceId(candidate);
+    if (!targetId || targetId === normalizeDeviceId(params.device.deviceId)) {
+      continue;
+    }
+    const target = params.state.pairedByDeviceId[targetId];
+    if (!target) {
+      continue;
+    }
+    // The name the operator gave the computer belongs to the computer, not to
+    // the keypair that died with the reinstall.
+    carriedLabel ??= target.label;
+    delete params.state.pairedByDeviceId[targetId];
+    for (const [pendingId, pending] of Object.entries(params.state.pendingById)) {
+      if (normalizeDeviceId(pending.deviceId) === targetId) {
+        delete params.state.pendingById[pendingId];
+      }
+    }
+    params.state.revokedDeviceIds.add(targetId);
+    replaced.push(targetId);
+  }
+  return { replaced, carriedLabel };
+}
+
 export async function approveDevicePairing(
   requestId: string,
   baseDir?: string,
 ): Promise<ApprovedDevicePairingResult | null>;
 export async function approveDevicePairing(
   requestId: string,
-  options: { callerScopes?: readonly string[] },
+  options: ApproveDevicePairingOptions,
   baseDir?: string,
 ): Promise<ApproveDevicePairingResult>;
 export async function approveDevicePairing(
   requestId: string,
-  optionsOrBaseDir?: { callerScopes?: readonly string[] } | string,
+  optionsOrBaseDir?: ApproveDevicePairingOptions | string,
   maybeBaseDir?: string,
 ): Promise<ApproveDevicePairingResult> {
   const options = typeof optionsOrBaseDir === "string" || optionsOrBaseDir === undefined ? undefined : optionsOrBaseDir;
@@ -783,13 +962,21 @@ export async function approveDevicePairing(
       approvedScopes,
       remoteIp: pending.remoteIp,
       tokens,
+      label: existing?.label,
+      lastConnectedAtMs: existing?.lastConnectedAtMs,
+      lastDisconnectedAtMs: existing?.lastDisconnectedAtMs,
       createdAtMs: existing?.createdAtMs ?? now,
       approvedAtMs: now,
     };
     delete state.pendingById[requestId];
+    const { replaced, carriedLabel } =
+      options?.replace === false || !pending.sameMachineAs?.length
+        ? { replaced: [] as string[], carriedLabel: undefined }
+        : replaceSameMachineDevices({ state, device, targets: pending.sameMachineAs });
+    device.label ??= carriedLabel;
     state.pairedByDeviceId[device.deviceId] = device;
     await persistState(state, baseDir);
-    return { status: "approved", requestId, device };
+    return { status: "approved", requestId, device, replaced };
   });
 }
 
@@ -845,6 +1032,129 @@ export async function removePairedDevice(
     }
     await persistState(state, baseDir);
     return { deviceId: normalized };
+  });
+}
+
+/**
+ * Set or clear the operator's name for a paired device.
+ *
+ * Returns null for a device that is not paired, so the caller can say "unknown
+ * deviceId" in the same words every other device method uses. Passing no label
+ * clears it, which is how the machine's own name comes back.
+ */
+export async function setPairedDeviceLabel(
+  deviceId: string,
+  label: string | undefined,
+  baseDir?: string,
+): Promise<{ deviceId: string; label?: string } | null> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = normalized ? state.pairedByDeviceId[normalized] : undefined;
+    if (!existing) {
+      return null;
+    }
+    state.pairedByDeviceId[normalized] = { ...existing, label };
+    await persistState(state, baseDir);
+    return { deviceId: normalized, label };
+  });
+}
+
+/**
+ * Stamp a device as having just connected, and hand back what the record knows.
+ *
+ * Called once per completed handshake. The record comes back so the caller can
+ * read the operator's label off it without a second load -- the node registry
+ * wants it at exactly this moment, to name the computer in the standing prompt
+ * line. Silent for a device that is not paired: the reserved identity and the
+ * unpaired connections that never reach the store both take this path.
+ */
+export async function markDevicePairingConnected(
+  deviceId: string,
+  atMs?: number,
+  baseDir?: string,
+): Promise<PairedDevice | null> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = normalized ? state.pairedByDeviceId[normalized] : undefined;
+    if (!existing) {
+      return null;
+    }
+    const device: PairedDevice = { ...existing, lastConnectedAtMs: atMs ?? Date.now() };
+    state.pairedByDeviceId[normalized] = device;
+    await persistState(state, baseDir);
+    return device;
+  });
+}
+
+/**
+ * Stamp a device as having just disconnected.
+ *
+ * Written from the socket close, so it records what this gateway watched rather
+ * than what the device claims. A superseded socket from a reconnect closes late
+ * and stamps a moment the device was in fact connected through; nothing decides
+ * anything on this stamp alone, because `connected` is read live.
+ */
+export async function markDevicePairingDisconnected(
+  deviceId: string,
+  atMs?: number,
+  baseDir?: string,
+): Promise<PairedDevice | null> {
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    const existing = normalized ? state.pairedByDeviceId[normalized] : undefined;
+    if (!existing) {
+      return null;
+    }
+    const device: PairedDevice = { ...existing, lastDisconnectedAtMs: atMs ?? Date.now() };
+    state.pairedByDeviceId[normalized] = device;
+    await persistState(state, baseDir);
+    return device;
+  });
+}
+
+/**
+ * Forget every paired device nothing has seen for `STALE_AFTER_DAYS`.
+ *
+ * FORGET, never revoke: a stale row is usually a computer that is simply not in
+ * use, and burning its device identity would mean the machine that comes back
+ * next month is refused and mints a second row -- the very duplicate this round
+ * exists to remove (`removePairedDevice`).
+ *
+ * Two kinds of row are never touched whatever their stamps say. A connected one
+ * is in use by definition, and the caller supplies that set because the live
+ * connection table is the gateway's to read, not the store's. The reserved
+ * internal identity is the runtime's own, and removing it would unpair the
+ * instance from itself.
+ */
+export async function forgetStaleDevices(params: {
+  connectedDeviceIds: Iterable<string>;
+  protectedDeviceIds?: Iterable<string>;
+  now?: number;
+  baseDir?: string;
+}): Promise<{ forgotten: string[] }> {
+  const connected = new Set([...params.connectedDeviceIds].map((id) => normalizeDeviceId(id)));
+  const protectedIds = new Set([...(params.protectedDeviceIds ?? [])].map((id) => normalizeDeviceId(id)));
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    const now = params.now ?? Date.now();
+    const forgotten: string[] = [];
+    for (const [deviceId, device] of Object.entries(state.pairedByDeviceId)) {
+      if (connected.has(deviceId) || protectedIds.has(deviceId)) {
+        continue;
+      }
+      if (!isPairedDeviceStale({ device, connected: false, now })) {
+        continue;
+      }
+      delete state.pairedByDeviceId[deviceId];
+      forgotten.push(deviceId);
+    }
+    if (forgotten.length > 0) {
+      await persistState(state, params.baseDir);
+    }
+    return { forgotten };
   });
 }
 

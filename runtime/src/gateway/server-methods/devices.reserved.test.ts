@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   loadOrCreateDeviceIdentity: vi.fn(),
   rejectDevicePairing: vi.fn(),
   removePairedDevice: vi.fn(),
+  setPairedDeviceLabel: vi.fn(),
+  forgetStaleDevices: vi.fn(),
   revokeDeviceToken: vi.fn(),
   rotateDeviceToken: vi.fn(),
   summarizeDeviceTokens: vi.fn(() => ({})),
@@ -17,25 +19,37 @@ vi.mock("../../infra/canonical-gateway-device.js", () => ({
   resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
 }));
 
-vi.mock("../../infra/device-pairing.js", () => ({
-  approveDevicePairing: mocks.approveDevicePairing,
-  getPairedDevice: mocks.getPairedDevice,
-  listDevicePairing: mocks.listDevicePairing,
-  rejectDevicePairing: mocks.rejectDevicePairing,
-  removePairedDevice: mocks.removePairedDevice,
-  revokeDeviceToken: mocks.revokeDeviceToken, // secret-scan-ok -- function mock, not a credential
-  rotateDeviceToken: mocks.rotateDeviceToken, // secret-scan-ok -- function mock, not a credential
-  summarizeDeviceTokens: mocks.summarizeDeviceTokens, // secret-scan-ok -- function mock
-}));
+vi.mock("../../infra/device-pairing.js", async () => {
+  // The pure helpers (staleness, label validation) are the real ones: they are
+  // rules the handler enforces, not collaborators worth doubling.
+  const actual = await vi.importActual<typeof import("../../infra/device-pairing.js")>("../../infra/device-pairing.js");
+  return {
+    approveDevicePairing: mocks.approveDevicePairing,
+    getPairedDevice: mocks.getPairedDevice,
+    listDevicePairing: mocks.listDevicePairing,
+    rejectDevicePairing: mocks.rejectDevicePairing,
+    removePairedDevice: mocks.removePairedDevice,
+    setPairedDeviceLabel: mocks.setPairedDeviceLabel,
+    forgetStaleDevices: mocks.forgetStaleDevices,
+    isPairedDeviceStale: actual.isPairedDeviceStale,
+    normalizeDeviceLabel: actual.normalizeDeviceLabel,
+    STALE_AFTER_DAYS: actual.STALE_AFTER_DAYS,
+    revokeDeviceToken: mocks.revokeDeviceToken, // secret-scan-ok -- function mock, not a credential
+    rotateDeviceToken: mocks.rotateDeviceToken, // secret-scan-ok -- function mock, not a credential
+    summarizeDeviceTokens: mocks.summarizeDeviceTokens, // secret-scan-ok -- function mock
+  };
+});
 
 import { deviceHandlers } from "./devices.js";
 
 const RESERVED_DEVICE_ID = "reserved-gateway-device";
 
-function createContext() {
+function createContext(connectedDeviceIds: string[] = []) {
   return {
     broadcast: vi.fn(),
     closeDeviceConnections: vi.fn(),
+    listConnectedDeviceIds: () => new Set(connectedDeviceIds),
+    nodeRegistry: { setNodeLabel: vi.fn() },
     logGateway: { info: vi.fn(), warn: vi.fn() },
   };
 }

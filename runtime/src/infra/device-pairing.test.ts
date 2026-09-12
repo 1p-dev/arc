@@ -5,15 +5,24 @@ import { describe, expect, test } from "vitest";
 import { issueDeviceBootstrapToken, verifyDeviceBootstrapToken } from "./device-bootstrap.js";
 import {
   approveDevicePairing,
+  DEVICE_LABEL_MAX_CHARS,
   ensureDeviceToken,
+  forgetStaleDevices,
   getPairedDevice,
+  getPendingDevicePairing,
   isDeviceRevoked,
+  isPairedDeviceStale,
   listDevicePairing,
+  markDevicePairingConnected,
+  markDevicePairingDisconnected,
+  normalizeDeviceLabel,
   removePairedDevice,
   findPairedDevicesByMachineId,
   requestDevicePairing,
   revokeDeviceToken,
   rotateDeviceToken,
+  setPairedDeviceLabel,
+  STALE_AFTER_DAYS,
   verifyDeviceToken,
   type PairedDevice,
   type RotateDeviceTokenResult,
@@ -792,5 +801,383 @@ describe("device revocation denylist", () => {
     const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
     await expect(isDeviceRevoked("never-seen", baseDir)).resolves.toBe(false);
     await expect(isDeviceRevoked("", baseDir)).resolves.toBe(false);
+  });
+});
+
+/**
+ * The Devices round of 2026-09-12: a paired record that knows when it was last
+ * seen, a name the operator chose, and an approval that retires the keys the
+ * same computer lost to a reinstall.
+ */
+describe("device last-seen stamps", () => {
+  test("records a connect and a disconnect on the paired record", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+
+    const fresh = await getPairedDevice("device-1", baseDir);
+    expect(fresh?.lastConnectedAtMs).toBeUndefined();
+    expect(fresh?.lastDisconnectedAtMs).toBeUndefined();
+
+    await markDevicePairingConnected("device-1", 1_000, baseDir);
+    await markDevicePairingDisconnected("device-1", 2_000, baseDir);
+
+    const seen = await getPairedDevice("device-1", baseDir);
+    expect(seen?.lastConnectedAtMs).toBe(1_000);
+    expect(seen?.lastDisconnectedAtMs).toBe(2_000);
+  });
+
+  test("says nothing about a device that is not paired", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await expect(markDevicePairingConnected("never-paired", 1_000, baseDir)).resolves.toBeNull();
+    await expect(markDevicePairingDisconnected("never-paired", 1_000, baseDir)).resolves.toBeNull();
+  });
+
+  test("a re-approval keeps the stamps and the label the record already had", async () => {
+    // A repair pairing is the same computer proving itself again, not a new
+    // one: losing its name and its history there would be a regression the
+    // operator sees as "it forgot my computer".
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+    await setPairedDeviceLabel("device-1", "Studio PC", baseDir);
+    await markDevicePairingConnected("device-1", 1_000, baseDir);
+
+    const again = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(again.request.requestId, baseDir);
+
+    const paired = await getPairedDevice("device-1", baseDir);
+    expect(paired?.label).toBe("Studio PC");
+    expect(paired?.lastConnectedAtMs).toBe(1_000);
+  });
+});
+
+describe("isPairedDeviceStale", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY_MS;
+
+  test("a connected device is never stale, however old its stamps", () => {
+    expect(
+      isPairedDeviceStale({
+        device: { createdAtMs: 0, lastConnectedAtMs: 0 },
+        connected: true,
+        now: NOW,
+      }),
+    ).toBe(false);
+  });
+
+  test("counts from the last connect, not from when it was paired", () => {
+    // A computer paired in May and used yesterday is not stale, and reading
+    // approvedAtMs instead of this stamp is exactly how it would read as one.
+    expect(
+      isPairedDeviceStale({
+        device: { createdAtMs: 0, lastConnectedAtMs: NOW - DAY_MS },
+        connected: false,
+        now: NOW,
+      }),
+    ).toBe(false);
+  });
+
+  test("is exact at the boundary", () => {
+    const device = { createdAtMs: 0, lastConnectedAtMs: NOW - STALE_AFTER_DAYS * DAY_MS };
+    expect(isPairedDeviceStale({ device, connected: false, now: NOW })).toBe(false);
+    expect(isPairedDeviceStale({ device, connected: false, now: NOW + 1 })).toBe(true);
+  });
+
+  test("falls back to the pairing date for a device that never connected", () => {
+    // The half-finished pairing: approved once and never used since.
+    expect(
+      isPairedDeviceStale({
+        device: { createdAtMs: NOW - (STALE_AFTER_DAYS + 1) * DAY_MS },
+        connected: false,
+        now: NOW,
+      }),
+    ).toBe(true);
+    expect(
+      isPairedDeviceStale({
+        device: { createdAtMs: NOW - DAY_MS },
+        connected: false,
+        now: NOW,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("device labels", () => {
+  test("normalizeDeviceLabel takes a name, collapses its whitespace and trims it", () => {
+    expect(normalizeDeviceLabel("  Studio   PC  ")).toEqual({ ok: true, label: "Studio PC" });
+  });
+
+  test("normalizeDeviceLabel reads empty and whitespace as a clear", () => {
+    expect(normalizeDeviceLabel("")).toEqual({ ok: true, label: undefined });
+    expect(normalizeDeviceLabel("   \t ")).toEqual({ ok: true, label: undefined });
+    expect(normalizeDeviceLabel(undefined)).toEqual({ ok: true, label: undefined });
+  });
+
+  test("normalizeDeviceLabel refuses more than DEVICE_LABEL_MAX_CHARS", () => {
+    expect(normalizeDeviceLabel("x".repeat(DEVICE_LABEL_MAX_CHARS))).toEqual({
+      ok: true,
+      label: "x".repeat(DEVICE_LABEL_MAX_CHARS),
+    });
+    const tooLong = normalizeDeviceLabel("x".repeat(DEVICE_LABEL_MAX_CHARS + 1));
+    expect(tooLong.ok).toBe(false);
+    expect(tooLong.ok === false ? tooLong.reason : "").toContain(String(DEVICE_LABEL_MAX_CHARS));
+  });
+
+  test("normalizeDeviceLabel refuses a label that is not a string", () => {
+    expect(normalizeDeviceLabel(42).ok).toBe(false);
+  });
+
+  test("setPairedDeviceLabel stores the name and clears it again", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+
+    await expect(setPairedDeviceLabel("device-1", "Studio PC", baseDir)).resolves.toEqual({
+      deviceId: "device-1",
+      label: "Studio PC",
+    });
+    await expect(getPairedDevice("device-1", baseDir)).resolves.toMatchObject({ label: "Studio PC" });
+
+    await setPairedDeviceLabel("device-1", undefined, baseDir);
+    const cleared = await getPairedDevice("device-1", baseDir);
+    expect(cleared?.label).toBeUndefined();
+    // The machine's own name is untouched by any of it.
+    expect(cleared?.deviceId).toBe("device-1");
+  });
+
+  test("setPairedDeviceLabel answers null for a device that is not paired", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await expect(setPairedDeviceLabel("never-paired", "Studio PC", baseDir)).resolves.toBeNull();
+  });
+});
+
+/**
+ * Approving the reinstall, which is the whole point of the machine id.
+ *
+ * Same computer, new keypair: the request carries `sameMachineAs`, and approving
+ * it is meant to leave ONE row rather than two.
+ */
+describe("approveDevicePairing replace", () => {
+  const MACHINE_ID = "a".repeat(64);
+
+  async function pairOriginalComputer(baseDir: string) {
+    const first = await requestDevicePairing(
+      {
+        deviceId: "old-device",
+        publicKey: "old-public-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(first.request.requestId, baseDir);
+  }
+
+  async function requestReinstall(baseDir: string) {
+    return await requestDevicePairing(
+      {
+        deviceId: "new-device",
+        publicKey: "new-public-key",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+  }
+
+  test("retires the old row, revokes it, and carries its label across", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    await setPairedDeviceLabel("old-device", "Studio PC", baseDir);
+
+    const reinstall = await requestReinstall(baseDir);
+    expect(reinstall.request.sameMachineAs).toEqual(["old-device"]);
+
+    const approved = await approveDevicePairing(reinstall.request.requestId, { callerScopes: [] }, baseDir);
+    expect(approved?.status).toBe("approved");
+    expect(approved?.status === "approved" ? approved.replaced : []).toEqual(["old-device"]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId)).toEqual(["new-device"]);
+    // The name belongs to the computer, not to the keypair the reinstall ate.
+    expect(list.paired[0]?.label).toBe("Studio PC");
+    // Revoked, not forgotten: the old key is dead and must never come back.
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(true);
+  });
+
+  test("leaves the old row alone when the caller says replace: false", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const reinstall = await requestReinstall(baseDir);
+
+    const approved = await approveDevicePairing(
+      reinstall.request.requestId,
+      { callerScopes: [], replace: false },
+      baseDir,
+    );
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual([]);
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId).toSorted()).toEqual(["new-device", "old-device"]);
+    await expect(isDeviceRevoked("old-device", baseDir)).resolves.toBe(false);
+  });
+
+  test("keeps the new device's own label rather than the retired one's", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    await setPairedDeviceLabel("old-device", "Old name", baseDir);
+    // The new identity has already been named, so there is nothing to carry.
+    const first = await requestReinstall(baseDir);
+    await approveDevicePairing(first.request.requestId, { callerScopes: [], replace: false }, baseDir);
+    await setPairedDeviceLabel("new-device", "New name", baseDir);
+    await removePairedDevice("new-device", baseDir, { revoke: false });
+    await pairOriginalComputer(baseDir);
+    await setPairedDeviceLabel("old-device", "Old name", baseDir);
+
+    const second = await requestDevicePairing(
+      {
+        deviceId: "new-device-2",
+        publicKey: "new-public-key-2",
+        displayName: "host.example.com",
+        machineId: MACHINE_ID,
+        role: "node",
+        scopes: [],
+      },
+      baseDir,
+    );
+    const approved = await approveDevicePairing(second.request.requestId, { callerScopes: [] }, baseDir);
+    expect(approved?.status === "approved" ? approved.replaced : []).toEqual(["old-device"]);
+    await expect(getPairedDevice("new-device-2", baseDir)).resolves.toMatchObject({ label: "Old name" });
+  });
+
+  test("replaces nothing when the request names no other machine", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    const request = await requestDevicePairing(
+      { deviceId: "lone-device", publicKey: "lone-public-key", role: "node", scopes: [] },
+      baseDir,
+    );
+    const approved = await approveDevicePairing(request.request.requestId, { callerScopes: [] }, baseDir);
+    expect(approved?.status === "approved" ? approved.replaced : ["unexpected"]).toEqual([]);
+  });
+
+  test("clears the retired device's own pending requests", async () => {
+    // Its dead key may still be knocking; nothing should be left to approve.
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairOriginalComputer(baseDir);
+    const oldKnocking = await requestDevicePairing(
+      {
+        deviceId: "old-device",
+        publicKey: "old-public-key",
+        machineId: MACHINE_ID,
+        role: "operator",
+        scopes: ["operator.admin"],
+      },
+      baseDir,
+    );
+    const reinstall = await requestReinstall(baseDir);
+    await approveDevicePairing(reinstall.request.requestId, { callerScopes: ["operator.admin"] }, baseDir);
+
+    await expect(getPendingDevicePairing(oldKnocking.request.requestId, baseDir)).resolves.toBeNull();
+  });
+});
+
+describe("forgetStaleDevices", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  async function pairComputer(baseDir: string, deviceId: string) {
+    const request = await requestDevicePairing(
+      { deviceId, publicKey: `${deviceId}-key`, role: "node", scopes: [] },
+      baseDir,
+    );
+    await approveDevicePairing(request.request.requestId, baseDir);
+  }
+
+  test("forgets the stale rows and nothing else, and never revokes them", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairComputer(baseDir, "stale-device");
+    await pairComputer(baseDir, "recent-device");
+    const now = Date.now();
+    await markDevicePairingConnected("stale-device", now - (STALE_AFTER_DAYS + 1) * DAY_MS, baseDir);
+    await markDevicePairingConnected("recent-device", now - DAY_MS, baseDir);
+
+    await expect(forgetStaleDevices({ connectedDeviceIds: [], now, baseDir })).resolves.toEqual({
+      forgotten: ["stale-device"],
+    });
+
+    const list = await listDevicePairing(baseDir);
+    expect(list.paired.map((device) => device.deviceId)).toEqual(["recent-device"]);
+    // Forgotten, not revoked: this computer may come back tomorrow under the
+    // identity it still holds, and it must be allowed to.
+    await expect(isDeviceRevoked("stale-device", baseDir)).resolves.toBe(false);
+  });
+
+  test("never touches a computer that is connected right now", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairComputer(baseDir, "connected-device");
+    const now = Date.now();
+    await markDevicePairingConnected("connected-device", now - (STALE_AFTER_DAYS + 1) * DAY_MS, baseDir);
+
+    await expect(forgetStaleDevices({ connectedDeviceIds: ["connected-device"], now, baseDir })).resolves.toEqual({
+      forgotten: [],
+    });
+    await expect(getPairedDevice("connected-device", baseDir)).resolves.toMatchObject({
+      deviceId: "connected-device",
+    });
+  });
+
+  test("never touches a protected identity, however long it has been away", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await pairComputer(baseDir, "reserved-device");
+    const now = Date.now();
+    await markDevicePairingConnected("reserved-device", now - 365 * DAY_MS, baseDir);
+
+    await expect(
+      forgetStaleDevices({ connectedDeviceIds: [], protectedDeviceIds: ["reserved-device"], now, baseDir }),
+    ).resolves.toEqual({ forgotten: [] });
+    await expect(getPairedDevice("reserved-device", baseDir)).resolves.not.toBeNull();
+  });
+});
+
+/**
+ * Forget versus revoke, proved on the reconnect rather than on the flag.
+ *
+ * This is the whole reason the two verbs exist: a forgotten computer must be
+ * able to knock again under the identity it still holds, and a revoked one must
+ * not (operator finding 2026-09-06, contract item 6 of 2026-09-12).
+ */
+describe("a forgotten device that comes back", () => {
+  test("raises an ordinary pairing request under its existing identity", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+    await removePairedDevice("device-1", baseDir, { revoke: false });
+
+    await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(false);
+
+    const again = await requestDevicePairing(
+      { deviceId: "device-1", publicKey: "public-key-1", role: "node", scopes: [] },
+      baseDir,
+    );
+    expect(again.status).toBe("pending");
+    // A fresh pairing, not a repair: the record it would repair is gone.
+    expect(again.request.isRepair).toBe(false);
+    expect(again.request.deviceId).toBe("device-1");
+
+    const approved = await approveDevicePairing(again.request.requestId, baseDir);
+    expect(approved?.device.deviceId).toBe("device-1");
+  });
+
+  test("a revoked one is refused instead", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "easy-device-pairing-"));
+    await setupPairedNodeDevice(baseDir);
+    await removePairedDevice("device-1", baseDir, { revoke: true });
+
+    // The connect path reads this and answers DEVICE_REVOKED rather than
+    // opening a pairing request (gateway/server/ws-connection/message-handler.ts).
+    await expect(isDeviceRevoked("device-1", baseDir)).resolves.toBe(true);
   });
 });

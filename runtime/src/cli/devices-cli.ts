@@ -45,12 +45,16 @@ type PendingDevice = {
   isRepair?: boolean;
   /** Paired devices that are the same physical machine, as device ids. */
   sameMachineAs?: string[];
+  /** The same devices by the names they are shown under, resolved by the gateway. */
+  sameMachineAsNames?: string[];
   ts?: number;
 };
 
 type PairedDevice = {
   deviceId: string;
   displayName?: string;
+  /** The operator's own name for this computer; it wins over `displayName`. */
+  label?: string;
   roles?: string[];
   scopes?: string[];
   remoteIp?: string;
@@ -189,7 +193,10 @@ function parseDevicePairingList(value: unknown): DevicePairingList {
  * the operator knows to go and remove the first one.
  */
 function formatPendingFlags(req: PendingDevice): string {
-  return [req.isRepair ? "repair" : null, req.sameMachineAs?.length ? "same-machine" : null].filter(Boolean).join(", ");
+  const sameMachine = req.sameMachineAs?.length
+    ? `same-machine${req.sameMachineAsNames?.length ? ` (${req.sameMachineAsNames.join(", ")})` : ""}`
+    : null;
+  return [req.isRepair ? "repair" : null, sameMachine].filter(Boolean).join(", ");
 }
 
 function selectLatestPendingRequest(pending: PendingDevice[] | undefined) {
@@ -302,7 +309,7 @@ export function registerDevicesCli(program: Command) {
                 { key: "IP", header: "IP", minWidth: 12 },
               ],
               rows: list.paired.map((device) => ({
-                Device: device.displayName || device.deviceId,
+                Device: device.label || device.displayName || device.deviceId,
                 Roles: device.roles?.length ? device.roles.join(", ") : "",
                 Scopes: device.scopes?.length ? device.scopes.join(", ") : "",
                 Tokens: formatTokenSummary(device.tokens),

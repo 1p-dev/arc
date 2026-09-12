@@ -3,6 +3,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { GATEWAY_CLIENT_IDS, normalizeGatewayClientId } from "../../gateway/protocol/client-info.js";
 import { readRiderModeFromCaps } from "../../infra/rider-mode.js";
 import { describeRiderAccessFromCaps } from "../../infra/rider-node-prompt.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { jsonResult, readStringParam } from "./common.js";
@@ -32,6 +33,7 @@ const FORGET_APPROVAL_TIMEOUT_MS = 120_000;
 type PairedDeviceRow = {
   deviceId?: unknown;
   displayName?: unknown;
+  label?: unknown;
   platform?: unknown;
   deviceFamily?: unknown;
   hardware?: unknown;
@@ -126,6 +128,13 @@ function isoOrUndefined(ms: number | undefined): string | undefined {
 
 export type RiderDeviceSummary = {
   device: string;
+  /**
+   * What to call this computer: the operator's label where there is one, else
+   * the machine's own name (`shared/device-name.ts`). One name per computer
+   * across the listing, the standing prompt line and the Devices page, so an
+   * agent that reads one and a person who reads another are talking about the
+   * same row.
+   */
   name?: string;
   platform?: string;
   /**
@@ -202,7 +211,10 @@ export function buildRiderDeviceList(params: { paired: unknown; nodes: NodeListN
     const access = connected ? describeRiderAccessFromCaps(live?.caps) : undefined;
     devices.push({
       device,
-      name: asString(live?.displayName) ?? asString(row.displayName),
+      name: resolveShownDeviceName({
+        label: asString(live?.label) ?? asString(row.label),
+        displayName: asString(live?.displayName) ?? asString(row.displayName),
+      }),
       platform: asString(live?.platform) ?? asString(row.platform),
       hardware: asString(live?.hardware) ?? asString(row.hardware),
       machineId: asString(live?.machineId) ?? asString(row.machineId),
@@ -242,7 +254,7 @@ async function listRiderDevices(gatewayOpts: GatewayCallOptions) {
  * cannot be talked out of an approval the way a skill can.
  */
 async function confirmForget(params: { ctx: NodesDeviceActionContext; node: NodeListNode }): Promise<void> {
-  const name = params.node.displayName ?? params.node.nodeId;
+  const name = resolveShownDeviceName(params.node) ?? params.node.nodeId;
   const approvalId = crypto.randomUUID();
   const approvalResult = await callGatewayTool(
     "exec.approval.request",
@@ -286,16 +298,16 @@ async function forgetRiderDevice(ctx: NodesDeviceActionContext): Promise<AgentTo
   if (connected) {
     await confirmForget({ ctx, node });
   }
-  // revoke: false -- forgetting a pairing must not burn the computer's device
-  // identity, or signing in again tomorrow leaves a second row for the same
-  // machine (see removePairedDevice in infra/device-pairing.ts).
-  await callGatewayTool("device.pair.remove", ctx.gatewayOpts, {
+  // `forget`, not `remove`: forgetting a pairing must not burn the computer's
+  // device identity, or signing in again tomorrow leaves a second row for the
+  // same machine. The dedicated method cannot mean anything else, where remove
+  // means revoke unless a flag says otherwise (see infra/device-pairing.ts).
+  await callGatewayTool("device.pair.forget", ctx.gatewayOpts, {
     deviceId: node.nodeId,
-    revoke: false,
   });
   return jsonResult({
     forgot: node.nodeId,
-    name: node.displayName,
+    name: resolveShownDeviceName(node),
     wasConnected: connected,
     confirmed: connected,
     revoked: false,

@@ -125,6 +125,12 @@ import {
   DevicePairListParamsSchema,
   type DevicePairRemoveParams,
   DevicePairRemoveParamsSchema,
+  type DevicePairForgetParams,
+  DevicePairForgetParamsSchema,
+  type DevicePairForgetStaleParams,
+  DevicePairForgetStaleParamsSchema,
+  type DevicePairRenameParams,
+  DevicePairRenameParamsSchema,
   type DevicePairRejectParams,
   DevicePairRejectParamsSchema,
   type DeviceTokenRevokeParams,
@@ -508,6 +514,11 @@ export const validateDevicePairListParams = ajv.compile<DevicePairListParams>(De
 export const validateDevicePairApproveParams = ajv.compile<DevicePairApproveParams>(DevicePairApproveParamsSchema);
 export const validateDevicePairRejectParams = ajv.compile<DevicePairRejectParams>(DevicePairRejectParamsSchema);
 export const validateDevicePairRemoveParams = ajv.compile<DevicePairRemoveParams>(DevicePairRemoveParamsSchema);
+export const validateDevicePairForgetParams = ajv.compile<DevicePairForgetParams>(DevicePairForgetParamsSchema);
+export const validateDevicePairForgetStaleParams = ajv.compile<DevicePairForgetStaleParams>(
+  DevicePairForgetStaleParamsSchema,
+);
+export const validateDevicePairRenameParams = ajv.compile<DevicePairRenameParams>(DevicePairRenameParamsSchema);
 export const validateDeviceTokenRotateParams = ajv.compile<DeviceTokenRotateParams>(DeviceTokenRotateParamsSchema);
 export const validateDeviceTokenRevokeParams = ajv.compile<DeviceTokenRevokeParams>(DeviceTokenRevokeParamsSchema);
 export const validateExecApprovalsGetParams = ajv.compile<ExecApprovalsGetParams>(ExecApprovalsGetParamsSchema);
@@ -733,6 +744,9 @@ export type {
   DevicePairListParams,
   DevicePairApproveParams,
   DevicePairRejectParams,
+  DevicePairForgetParams,
+  DevicePairForgetStaleParams,
+  DevicePairRenameParams,
   ConfigGetParams,
   ConfigSetParams,
   ConfigApplyParams,

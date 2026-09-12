@@ -6,6 +6,14 @@ export type NodeSession = {
   connId: string;
   client: GatewayWsClient;
   displayName?: string;
+  /**
+   * What the operator called this computer, off its pairing record.
+   *
+   * Read once at register time and kept current by `device.pair.rename`, so the
+   * standing per-computer prompt line and every live listing can answer "what is
+   * this computer called" synchronously, without a store read per prompt build.
+   */
+  label?: string;
   platform?: string;
   version?: string;
   coreVersion?: string;
@@ -44,7 +52,7 @@ export class NodeRegistry {
   private nodesByConn = new Map<string, string>();
   private pendingInvokes = new Map<string, PendingInvoke>();
 
-  register(client: GatewayWsClient, opts: { remoteIp?: string | undefined }) {
+  register(client: GatewayWsClient, opts: { remoteIp?: string | undefined; label?: string | undefined }) {
     const connect = client.connect;
     const nodeId = connect.device?.id ?? connect.client.id;
     const caps = Array.isArray(connect.caps) ? connect.caps : [];
@@ -64,6 +72,7 @@ export class NodeRegistry {
       connId: client.connId,
       client,
       displayName: connect.client.displayName,
+      label: opts.label,
       platform: connect.client.platform,
       version: connect.client.version,
       coreVersion: (connect as { coreVersion?: string }).coreVersion,
@@ -129,6 +138,24 @@ export class NodeRegistry {
       this.pendingInvokes.delete(id);
     }
     return nodeId;
+  }
+
+  /**
+   * Put the operator's name on a live computer, or take it off.
+   *
+   * Called when a rename lands, so a computer that is connected right now is
+   * renamed in the standing prompt line and in `node.list` at once rather than
+   * at its next reconnect. Answers false for a computer that is not connected:
+   * the pairing record is the durable home of the label, and the next connect
+   * reads it from there.
+   */
+  setNodeLabel(nodeId: string, label: string | undefined): boolean {
+    const node = this.nodesById.get(nodeId);
+    if (!node) {
+      return false;
+    }
+    node.label = label;
+    return true;
   }
 
   listConnected(): NodeSession[] {

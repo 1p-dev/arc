@@ -1,6 +1,14 @@
 export type NodeListNode = {
   nodeId: string;
+  /** The machine's own name, as the companion reported it. */
   displayName?: string;
+  /**
+   * What the operator called this computer, when they have said (the paired
+   * record's `label`). It is the name to SHOW: read the pair through
+   * `resolveShownDeviceName` (`shared/device-name.ts`) rather than picking one
+   * here, so every surface names a computer the same way.
+   */
+  label?: string;
   platform?: string;
   version?: string;
   coreVersion?: string;

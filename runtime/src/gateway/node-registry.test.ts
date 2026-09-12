@@ -92,3 +92,34 @@ describe("NodeRegistry reconnect window", () => {
     expect(row.caps).toContain("rider.mode:full");
   });
 });
+
+describe("NodeRegistry device labels", () => {
+  it("takes the operator's name for the computer at register time", () => {
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com" }), { label: "Studio PC" });
+
+    expect(registry.get("host.example.com")?.label).toBe("Studio PC");
+    // The machine's own name is untouched: the two answer different questions.
+    expect(registry.get("host.example.com")?.displayName).toBe("host.example.com");
+  });
+
+  it("renames a computer that is connected right now", () => {
+    // A rename must reach the standing prompt line and the live listings at
+    // once, not at the computer's next reconnect.
+    const registry = new NodeRegistry();
+    registry.register(nodeClient({ connId: "conn-1", deviceId: "host.example.com" }), {});
+
+    expect(registry.setNodeLabel("host.example.com", "Studio PC")).toBe(true);
+    expect(registry.get("host.example.com")?.label).toBe("Studio PC");
+
+    expect(registry.setNodeLabel("host.example.com", undefined)).toBe(true);
+    expect(registry.get("host.example.com")?.label).toBeUndefined();
+  });
+
+  it("says so when the computer is not connected", () => {
+    // The pairing record is the durable home of the label; the next connect
+    // reads it from there.
+    const registry = new NodeRegistry();
+    expect(registry.setNodeLabel("never-connected", "Studio PC")).toBe(false);
+  });
+});

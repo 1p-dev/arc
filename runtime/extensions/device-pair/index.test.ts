@@ -455,6 +455,7 @@ describe("device-pair /pair approve", () => {
         createdAtMs: Date.now(),
         approvedAtMs: Date.now(),
       },
+      replaced: [],
     });
 
     const command = registerPairCommand();

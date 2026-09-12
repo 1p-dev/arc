@@ -1941,6 +1941,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }
       }
     },
+    listConnectedDeviceIds: () => {
+      const deviceIds = new Set<string>();
+      for (const gatewayClient of clients) {
+        const deviceId = gatewayClient.connect.device?.id;
+        if (deviceId) {
+          deviceIds.add(deviceId);
+        }
+      }
+      return deviceIds;
+    },
     nodeRegistry,
     agentRunSeq,
     chatAbortControllers,

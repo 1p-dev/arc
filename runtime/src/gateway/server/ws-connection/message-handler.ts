@@ -14,6 +14,7 @@ import {
   ensureDeviceToken,
   getPairedDevice,
   isDeviceRevoked,
+  markDevicePairingConnected,
   requestDevicePairing,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
@@ -1032,6 +1033,13 @@ export function attachGatewayWsMessageHandler(params: {
         }
 
         const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
+        // The handshake has been decided by here, so this stamps only devices
+        // that actually got in. It answers the question a Devices row cannot
+        // otherwise answer about an OFFLINE computer -- when was it last here --
+        // and hands back the record, whose label is the name every surface shows
+        // for this computer. Silent for an unpaired connection: there is no
+        // record to stamp.
+        const connectedDeviceRecord = device ? await markDevicePairingConnected(device.id) : null;
 
         if (role === "node") {
           const cfg = loadConfig();
@@ -1173,6 +1181,7 @@ export function attachGatewayWsMessageHandler(params: {
           const context = buildRequestContext();
           const nodeSession = context.nodeRegistry.register(nextClient, {
             remoteIp: reportedClientIp,
+            label: connectedDeviceRecord?.label,
           });
           // A chat that was driving this computer a minute ago is told it is
           // back, and in what mode, rather than waiting for its next prompt

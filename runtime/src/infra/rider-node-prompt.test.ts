@@ -393,3 +393,49 @@ describe("the standing line's lifecycle over a real registry", () => {
     expect(buildRiderNodeContext()).toBe("[Easy Rider on host.example.com: Change things]");
   });
 });
+
+describe("the name the model reads", () => {
+  it("calls a computer what its owner called it", () => {
+    // Two PCs both report host.example.com. The label is the only thing that tells
+    // the model which one it is planning on.
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "host.example.com",
+        label: "Studio PC",
+        caps: ["rider.mode:full-access"],
+      }),
+    ).toBe("[Easy Rider on Studio PC: Full access]");
+  });
+
+  it("falls back to the machine's own name when nobody has named it", () => {
+    expect(
+      buildRiderNodeFragment({ nodeId: "n-1", displayName: "host.example.com", caps: ["rider.mode:full-access"] }),
+    ).toBe("[Easy Rider on host.example.com: Full access]");
+  });
+
+  it("orders the standing lines by the name shown", () => {
+    setRiderPromptNodeSource({
+      listConnected: () => [
+        { nodeId: "n-1", displayName: "Alpha machine", label: "Zulu", caps: ["rider.mode:full-access"] },
+        { nodeId: "n-2", displayName: "Zed machine", label: "Alpha", caps: ["rider.mode:full-access"] },
+      ],
+    });
+    expect(buildRiderNodeContext().split("\n")).toEqual([
+      "[Easy Rider on Alpha: Full access]",
+      "[Easy Rider on Zulu: Full access]",
+    ]);
+  });
+
+  it("keeps the machine phrase beside the operator's name", () => {
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "host.example.com",
+        label: "Studio PC",
+        hardware: "MacBook Air (Mac15,12), Apple M3, 16 GB",
+        caps: ["rider.mode:full-access"],
+      }),
+    ).toBe("[Easy Rider on Studio PC (MacBook Air (Mac15,12), Apple M3, 16 GB): Full access]");
+  });
+});

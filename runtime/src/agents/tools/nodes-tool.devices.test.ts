@@ -82,6 +82,27 @@ describe("nodes devices", () => {
     ]);
   });
 
+  it("calls a computer what its owner called it", () => {
+    // The agent and the person have to be talking about the same row: the label
+    // wins over the machine's own name here exactly as it does on the Devices
+    // page and in the standing prompt line (operator ruling 2026-09-12).
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ label: "Studio PC" })] },
+      nodes: [liveNode({ label: "Studio PC" })],
+    });
+
+    expect(devices[0]).toMatchObject({ device: "rider-1", name: "Studio PC" });
+  });
+
+  it("reads the label off the pairing when the computer is offline", () => {
+    const { devices } = buildRiderDeviceList({
+      paired: { paired: [pairedRow({ label: "Spare PC" })] },
+      nodes: [offlineNode()],
+    });
+
+    expect(devices[0]).toMatchObject({ name: "Spare PC", connected: false });
+  });
+
   it("gives a disconnected pairing a last-seen stamp and no mode", () => {
     const { devices } = buildRiderDeviceList({ paired: { paired: [pairedRow()] }, nodes: [] });
 
@@ -356,7 +377,7 @@ describe("nodes forget", () => {
   it("removes a disconnected pairing straight away, without revoking it", async () => {
     respondTo({
       "node.list": { nodes: [{ nodeId: "rider-1", displayName: "Old laptop", connected: false, paired: true }] },
-      "device.pair.remove": { deviceId: "rider-1", revoked: false },
+      "device.pair.forget": { deviceId: "rider-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
@@ -364,9 +385,8 @@ describe("nodes forget", () => {
       params: { device: "Old laptop" },
     });
 
-    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.remove", GATEWAY_OPTS, {
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
       deviceId: "rider-1",
-      revoke: false,
     });
     expect(mocks.callGatewayTool).not.toHaveBeenCalledWith(
       "exec.approval.request",
@@ -385,7 +405,7 @@ describe("nodes forget", () => {
     respondTo({
       "node.list": { nodes: [liveNode()] },
       "exec.approval.request": { decision: "allow-once" },
-      "device.pair.remove": { deviceId: "rider-1", revoked: false },
+      "device.pair.forget": { deviceId: "rider-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
@@ -411,7 +431,7 @@ describe("nodes forget", () => {
     await expect(
       runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "rider-1" } }),
     ).rejects.toThrow(/kept Frank's PC paired/);
-    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.remove", expect.anything(), expect.anything());
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.forget", expect.anything(), expect.anything());
   });
 
   it("treats a timed-out confirmation as a refusal", async () => {
@@ -423,7 +443,7 @@ describe("nodes forget", () => {
     await expect(
       runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { device: "rider-1" } }),
     ).rejects.toThrow(/nobody confirmed/);
-    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.remove", expect.anything(), expect.anything());
+    expect(mocks.callGatewayTool).not.toHaveBeenCalledWith("device.pair.forget", expect.anything(), expect.anything());
   });
 
   it("needs no approval for a computer node.list knows but flags offline", async () => {
@@ -432,7 +452,7 @@ describe("nodes forget", () => {
     // even with a mode capability still hanging off the row.
     respondTo({
       "node.list": { nodes: [offlineNode({ caps: ["rider.mode:control"] })] },
-      "device.pair.remove": { deviceId: "rider-1", revoked: false },
+      "device.pair.forget": { deviceId: "rider-1", revoked: false },
     });
 
     const result = await runNodesDeviceAction("forget", {
@@ -451,14 +471,13 @@ describe("nodes forget", () => {
   it("accepts the computer under the tool's usual `node` parameter too", async () => {
     respondTo({
       "node.list": { nodes: [{ nodeId: "rider-1", displayName: "Old laptop", connected: false, paired: true }] },
-      "device.pair.remove": { deviceId: "rider-1", revoked: false },
+      "device.pair.forget": { deviceId: "rider-1", revoked: false },
     });
 
     await runNodesDeviceAction("forget", { gatewayOpts: GATEWAY_OPTS, params: { node: "Old laptop" } });
 
-    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.remove", GATEWAY_OPTS, {
+    expect(mocks.callGatewayTool).toHaveBeenCalledWith("device.pair.forget", GATEWAY_OPTS, {
       deviceId: "rider-1",
-      revoke: false,
     });
   });
 

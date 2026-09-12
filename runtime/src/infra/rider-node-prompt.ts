@@ -1,4 +1,5 @@
 import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalization.js";
+import { resolveShownDeviceName } from "../shared/device-name.js";
 import { RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
 import {
   readRiderFileGrantsFromCaps,
@@ -53,7 +54,14 @@ const MAX_FILE_GRANTS_SHOWN = 8;
 /** The only shape this module needs from a live node; the gateway registry satisfies it. */
 export type RiderPromptNode = {
   nodeId: string;
+  /** The machine's own name, as the companion reported it at connect. */
   displayName?: string;
+  /**
+   * What the operator called this computer, off its pairing record. It wins
+   * over `displayName`: the model should call a computer what its owner calls
+   * it, and the Devices list and this line must not disagree.
+   */
+  label?: string;
   /**
    * The machine in one phrase, as the companion claimed it in its connect frame
    * and the handler normalized it (`gateway/device-metadata-normalization.ts`).
@@ -185,10 +193,12 @@ export function describeRiderAccessFromCaps(caps: readonly string[] | undefined)
  *
  * Anything that names a computer to the model reads it from here, so a mode
  * change notice and the standing line cannot disagree about what a computer is
- * called.
+ * called. The operator's label wins over the machine's own name
+ * (`shared/device-name.ts`), which is what makes two `host.example.com`s tellable
+ * apart in a prompt as well as in the Devices list.
  */
 export function riderComputerName(node: RiderPromptNode): string {
-  return oneLine(node.displayName, 60) || node.nodeId;
+  return oneLine(resolveShownDeviceName(node), 60) || node.nodeId;
 }
 
 /**

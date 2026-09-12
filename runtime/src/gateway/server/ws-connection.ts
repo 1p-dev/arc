@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
+import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { upsertPresence } from "../../infra/system-presence.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import { truncateUtf16Safe } from "../../utils.js";
@@ -224,6 +225,23 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       if (client?.presenceKey) {
         upsertPresence(client.presenceKey, { reason: "disconnect" });
         broadcastPresenceSnapshot({ broadcast, incrementPresenceVersion, getHealthVersion });
+      }
+      // When this computer's connection ended, as the gateway watched it happen,
+      // so an offline Devices row can say how long it has been rather than only
+      // when it last arrived. A reconnecting computer's OLD socket closes after
+      // the new one opened, and stamping then would date a device that is
+      // sitting there connected: another live connection under the same device
+      // id means this close is a superseded socket and says nothing.
+      const closingDeviceId = client?.connect?.device?.id;
+      if (closingDeviceId) {
+        const stillConnected = [...clients].some(
+          (other) => other !== client && other.connect.device?.id === closingDeviceId,
+        );
+        if (!stillConnected) {
+          void markDevicePairingDisconnected(closingDeviceId).catch((err) => {
+            logWsControl.warn(`failed to record last disconnect for ${closingDeviceId}: ${formatError(err)}`);
+          });
+        }
       }
       const context = buildRequestContext();
       context.unsubscribeAllSessionEvents(connId);

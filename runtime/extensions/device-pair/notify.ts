@@ -42,6 +42,8 @@ export type PendingPairingRequest = {
 export type PairedDeviceLabel = {
   deviceId: string;
   displayName?: string;
+  /** What the operator called the computer; it wins over the machine's own name. */
+  label?: string;
 };
 
 function formatStringList(values?: readonly string[]): string {
@@ -74,9 +76,10 @@ function formatScopeList(request: PendingPairingRequest): string {
  */
 function formatSameMachineDevices(deviceIds: readonly string[], paired: readonly PairedDeviceLabel[]): string {
   return deviceIds
-    .map(
-      (deviceId) => paired.find((device) => device.deviceId === deviceId)?.displayName?.trim() || deviceId.slice(0, 8),
-    )
+    .map((deviceId) => {
+      const device = paired.find((candidate) => candidate.deviceId === deviceId);
+      return device?.label?.trim() || device?.displayName?.trim() || deviceId.slice(0, 8);
+    })
     .join(", ");
 }
 

@@ -3,8 +3,16 @@ import { NonEmptyString } from "./primitives.js";
 
 export const DevicePairListParamsSchema = Type.Object({}, { additionalProperties: false });
 
+/**
+ * `replace` decides what happens to the OLD rows of the same physical machine.
+ *
+ * It defaults to true and applies only when the store itself flagged the
+ * request with `sameMachineAs`: approving a reinstall then retires the keys the
+ * reinstall destroyed, instead of leaving a second row for one computer
+ * (operator ruling 2026-09-12). Pass false to approve and leave them alone.
+ */
 export const DevicePairApproveParamsSchema = Type.Object(
-  { requestId: NonEmptyString },
+  { requestId: NonEmptyString, replace: Type.Optional(Type.Boolean()) },
   { additionalProperties: false },
 );
 
@@ -18,6 +26,31 @@ export const DevicePairRejectParamsSchema = Type.Object({ requestId: NonEmptyStr
  */
 export const DevicePairRemoveParamsSchema = Type.Object(
   { deviceId: NonEmptyString, revoke: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+);
+
+/**
+ * `device.pair.forget` is `device.pair.remove` with `revoke: false` and no way
+ * to mean anything else.
+ *
+ * Remove carries the choice in a flag, which is right for one call and wrong
+ * for a surface: forgetting and revoking are opposite intentions -- one expects
+ * the computer back tomorrow, the other must never see it again -- and a button
+ * wired to the wrong default of a shared verb is how a living computer gets its
+ * identity burned. One verb per intention (operator ruling 2026-09-12).
+ */
+export const DevicePairForgetParamsSchema = Type.Object({ deviceId: NonEmptyString }, { additionalProperties: false });
+
+export const DevicePairForgetStaleParamsSchema = Type.Object({}, { additionalProperties: false });
+
+/**
+ * `label` is the operator's own name for a computer: 1 to 64 characters once
+ * trimmed. Empty or whitespace clears it, which is why this is a plain string
+ * rather than a non-empty one -- clearing is a valid instruction, not a
+ * malformed request.
+ */
+export const DevicePairRenameParamsSchema = Type.Object(
+  { deviceId: NonEmptyString, label: Type.String() },
   { additionalProperties: false },
 );
 

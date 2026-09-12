@@ -18,6 +18,7 @@ import {
   resolveApnsAuthConfigFromEnv,
   resolveApnsRelayConfigFromEnv,
 } from "../../infra/push-apns.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import { buildCanvasScopedHostUrl, CANVAS_CAPABILITY_TTL_MS, mintCanvasCapabilityToken } from "../canvas-capability.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
@@ -647,6 +648,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
             {
               nodeId: entry.deviceId,
               displayName: entry.displayName,
+              label: entry.label,
               platform: entry.platform,
               version: undefined,
               coreVersion: undefined,
@@ -679,6 +681,10 @@ export const nodeHandlers: GatewayRequestHandlers = {
         return {
           nodeId,
           displayName: live?.displayName ?? paired?.displayName,
+          // The operator's name for the computer lives on the pairing record,
+          // so an offline row carries it too; a live session holds a copy taken
+          // at connect and kept current by `device.pair.rename`.
+          label: live?.label ?? paired?.label,
           platform: live?.platform ?? paired?.platform,
           version: live?.version ?? paired?.version,
           coreVersion: live?.coreVersion ?? paired?.coreVersion,
@@ -707,8 +713,8 @@ export const nodeHandlers: GatewayRequestHandlers = {
         if (a.connected !== b.connected) {
           return a.connected ? -1 : 1;
         }
-        const an = (a.displayName ?? a.nodeId).toLowerCase();
-        const bn = (b.displayName ?? b.nodeId).toLowerCase();
+        const an = (resolveShownDeviceName(a) ?? a.nodeId).toLowerCase();
+        const bn = (resolveShownDeviceName(b) ?? b.nodeId).toLowerCase();
         if (an < bn) {
           return -1;
         }
@@ -756,6 +762,7 @@ export const nodeHandlers: GatewayRequestHandlers = {
           ts: Date.now(),
           nodeId: id,
           displayName: live?.displayName ?? paired?.displayName,
+          label: live?.label ?? paired?.label,
           platform: live?.platform ?? paired?.platform,
           version: live?.version,
           coreVersion: live?.coreVersion,
