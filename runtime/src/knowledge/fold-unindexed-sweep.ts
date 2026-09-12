@@ -131,6 +131,8 @@ type SweepTarget = {
   project: { id: string; slug: string | null; name: string };
   client: FoldClient;
   endpointKey: string;
+  /** A digest of the token behind `client`, never the token. */
+  credentialKey: string;
 };
 
 /**
@@ -305,6 +307,7 @@ export async function runFoldUnindexedSweep(deps: FoldUnindexedSweepDeps = {}): 
     project: target.project,
     client: target.client,
     endpointKey: target.endpointKey,
+    credentialKey: target.credentialKey ?? "none",
   }));
   if (targets.length === 0) {
     // Nothing to read. The cache is emptied rather than left stale: a source
@@ -337,11 +340,20 @@ export async function runFoldUnindexedSweep(deps: FoldUnindexedSweepDeps = {}): 
   // inside the fan-out would race: two workers starting together both ask
   // before either has an answer to share, which is how "one call per pass"
   // quietly becomes one per concurrent worker.
+  //
+  // The group is per endpoint AND per CREDENTIAL, because Fold answers 404 both
+  // for a route it does not serve and for a project this token cannot see, and
+  // `getProjectIndexHealth` reads both as `route_missing`. On mai (2026-09-12)
+  // that cost three sources their report: they are carried on a second Fold
+  // token, the probe was made with a credential that cannot see them, and the
+  // sweep line read `84 with fold#44 report` out of 87. One probe per view of
+  // an endpoint is still one probe per pass for an instance with one token.
   const byEndpoint = new Map<string, SweepTarget[]>();
   for (const target of targets) {
-    const group = byEndpoint.get(target.endpointKey) ?? [];
+    const key = `${target.endpointKey}\u0000${target.credentialKey}`;
+    const group = byEndpoint.get(key) ?? [];
     group.push(target);
-    byEndpoint.set(target.endpointKey, group);
+    byEndpoint.set(key, group);
   }
   const blocksByRuntimeId = new Map<string, FoldUnindexedBlock | null>();
   await mapFoldRuntimeWithConcurrency([...byEndpoint.values()], FOLD_UNINDEXED_SWEEP_CONCURRENCY, async (group) => {

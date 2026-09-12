@@ -146,12 +146,18 @@ function clientWithoutReport(calls: Calls, gap = { seen: 745, indexed: 722, skip
   };
 }
 
-function target(id: string, client: unknown, endpointKey = "https://fold.example.test") {
+function target(
+  id: string,
+  client: unknown,
+  endpointKey = "https://fold.example.test",
+  credentialKey = "cred-default",
+) {
   return {
     runtime_id: `rt-${id}`,
     project: { id, slug: id, name: id },
     client,
     endpointKey,
+    credentialKey,
   };
 }
 
@@ -278,6 +284,46 @@ describe("the unindexed sweep", () => {
 
     expect(result.withReport).toBe(1);
     expect(calls.filter((call) => call.startsWith("health"))).toEqual(["health a", "health b"]);
+  });
+
+  /**
+   * One endpoint, two credentials, and Fold answers 404 both for a route it
+   * does not serve and for a project the asking token cannot see. Sharing one
+   * probe across both views is how mai's three second-credential sources lost
+   * their file lists while the other 84 kept theirs.
+   */
+  it("probes each credential's view of an endpoint separately", async () => {
+    const calls: Calls = [];
+    sweepTargets.mockResolvedValue([
+      target("a", clientWithReport(calls), "https://fold.example.test", "cred-default"),
+      target("b", clientWithoutReport(calls), "https://fold.example.test", "cred-second"),
+      target("c", clientWithReport(calls), "https://fold.example.test", "cred-default"),
+    ]);
+
+    const result = await runFoldUnindexedSweep(noNotices);
+
+    // Two probes for two views, not one for the endpoint -- and `c` rides the
+    // answer its own credential's probe already gave.
+    expect(calls.filter((call) => call.startsWith("health")).toSorted()).toEqual([
+      "health a",
+      "health b",
+      "health c",
+    ]);
+    expect(result.withReport).toBe(2);
+    expect(readFoldUnindexedEntry("rt-c")?.block.source).toBe("health_report");
+    expect(readFoldUnindexedEntry("rt-b")?.block.source).toBe("stats_status");
+  });
+
+  it("still asks once per pass when every source shares one credential", async () => {
+    const calls: Calls = [];
+    const client = clientWithoutReport(calls);
+    sweepTargets.mockResolvedValue([target("a", client), target("b", client), target("c", client)]);
+
+    await runFoldUnindexedSweep(noNotices);
+
+    // The credential key is the same for all three, so the budget the operator
+    // set is unchanged: one probe, then stats and status per project.
+    expect(calls.filter((call) => call.startsWith("health"))).toEqual(["health a"]);
   });
 
   it("makes no Fold call at all when the instance has no Fold sources", async () => {
