@@ -283,6 +283,12 @@ export type FoldUnindexedFile = {
   path: string;
   size: number | null;
   reason: string;
+  /** Which stage failed, for a failed file. Null for a deliberate skip. */
+  failure_stage: string | null;
+  /** Fold picks this file up again by itself on the next pass. Not something to act on. */
+  transient: boolean;
+  /** `client` means this instance never sent the file; `indexer` means Fold saw it and left it out. */
+  origin: string;
   last_attempt: string | null;
   job_id: string | null;
 };
@@ -304,9 +310,18 @@ export type FoldUnindexedBlock = {
   failed: number | null;
   byReason: Record<string, number>;
   byReasonComplete: boolean;
+  /** Failed files by stage: summary, embedding, vector_store, storage, other, unknown. */
+  byStage?: Record<string, number>;
   unaccounted: number | null;
-  /** Files someone can act on. Benign skips (too small, binary, excluded) are not counted. */
+  /**
+   * Files someone can act on. Benign skips (too small, binary, excluded) are
+   * not counted, and neither is anything Fold is retrying by itself.
+   */
   actionable: number;
+  /** Files Fold retries on its own next pass. Shown, never counted as actionable. */
+  retrying?: number;
+  /** Rows this instance reported as not sent (`origin: "client"`). */
+  notSent?: number;
   files: FoldUnindexedFile[];
   filesTotal: number | null;
   hasMore: boolean;
@@ -316,6 +331,8 @@ export type FoldUnindexedBlock = {
   /** `stats_status` means this Fold cannot list the files yet, only count them. */
   source: "health_report" | "stats_status";
   summary: string;
+  /** The retrying line, owned by the runtime. Null or absent when nothing is retrying. */
+  retryingSummary?: string | null;
   checkedAt: string;
   retryQueued?: { jobId: string | null; at: string; files: number } | null;
 };
@@ -537,6 +554,7 @@ export const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
   no_chunks: "no indexable sections",
   file_too_large: "over the size limit",
   binary_file: "binary",
+  index_failed: "failed to index",
   summary_failed: "failed to summarise",
   embedding_failed: "failed to embed",
   excluded_by_pattern: "excluded by a pattern",
@@ -544,6 +562,17 @@ export const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
 
 export function foldSkipReasonLabel(reason: string): string {
   return FOLD_SKIP_REASON_LABELS[reason] ?? reason.replaceAll("_", " ");
+}
+
+/**
+ * How one unindexed file reads.
+ *
+ * A file this instance never sent is not a file Fold skipped, and saying
+ * otherwise sends an operator to look at Fold for something only Easy can fix.
+ */
+export function foldUnindexedFileLabel(file: Pick<FoldUnindexedFile, "reason" | "origin">): string {
+  const reason = foldSkipReasonLabel(file.reason);
+  return file.origin === "client" ? `not sent (${reason})` : reason;
 }
 
 /** Human-readable summary of fold's skipped_by_reason counts, for tooltips. */

@@ -63,7 +63,14 @@ export const FOLD_UNINDEXED_SWEEP_JITTER = 0.2;
  * couple of minutes in finds the strip already filled.
  */
 export const FOLD_UNINDEXED_SWEEP_BOOT_DELAY_MS = 120_000;
-/** Unindexed files fetched per source. One page is enough to classify all but a pathological project. */
+/**
+ * Unindexed files fetched per source, and Fold's own server-side maximum.
+ *
+ * One page is enough to classify all but a pathological project, and the report
+ * carries the complete per-reason breakdown separately, so a longer list would
+ * only sharpen the transient split. Asking for more is pointless: 0.5.57 clamps
+ * `files_limit` to 200.
+ */
 const FOLD_UNINDEXED_PAGE_LIMIT = 200;
 /** Recent jobs read once for the whole pass, to find each project's last failure count. */
 const FOLD_UNINDEXED_JOBS_LIMIT = 50;
@@ -166,7 +173,7 @@ async function readReportBlock(params: {
   const { target, countCall, checkedAt } = params;
   countCall();
   const reading = await target.client.getProjectIndexHealth(target.project.id, {
-    page: 0,
+    offset: 0,
     limit: FOLD_UNINDEXED_PAGE_LIMIT,
   });
   if (!reading.supported) {
@@ -383,9 +390,11 @@ export async function runFoldUnindexedSweep(deps: FoldUnindexedSweepDeps = {}): 
   writeFoldUnindexedEntries(entries, now());
 
   const noticed = await deliverFoldUnindexedNotices(entries, deps);
+  const retrying = entries.filter((entry) => entry.block.retrying > 0).length;
   const line =
     `[fold-unindexed] ${entries.length} source(s), ${withReport} with fold#44 report, ` +
     `${entries.filter((entry) => entry.block.actionable > 0).length} with unindexed files, ` +
+    (retrying > 0 ? `${retrying} with files fold is retrying, ` : "") +
     `${unreadable} unreadable, ${calls} fold call(s)` +
     (noticed.length > 0 ? `, one notice covering ${noticed.length} source(s)` : "");
   return { ran: true, sources: entries.length, withReport, unreadable, noticed, calls, line };

@@ -13,7 +13,11 @@
  * - `completed` with `failed_items > 0` is a finished pass that left files
  *   unindexed, permanently, until their bytes change. Before Fold 0.5.49 such
  *   a job reported "completed successfully" with no error, which is the
- *   silence this reading exists to replace.
+ *   silence this reading exists to replace. From 0.5.58 it is also the NORMAL
+ *   outcome of a reindex whose only failures are files already recorded as
+ *   failing: Fold stops retrying those three times and completes carrying
+ *   their count. So it is a signal, never a stuck job, and the files behind it
+ *   are read from the index health report, not from the job.
  * - `failed` is retries exhausted. That one is a failure.
  *
  * `blocked_reason` is a column on Fold's jobs table (its migration 005) but
@@ -27,6 +31,15 @@
  * issue #32) but tenant sidecars still run 0.5.50 and 0.5.52, where a resumed
  * job that re-walks checkpointed items reports more processed items than it
  * has and a progress bar renders 137%.
+ *
+ * This reading carries NO error text, deliberately. Fold's issue #47 (0.5.58)
+ * removes `error` from the project status, detail and health bodies, because a
+ * provider error can embed the operator's account identifiers, billing state
+ * and occasionally a key fragment, and those routes are readable by every
+ * project member. The job endpoints keep the full text under their own access
+ * rules, so a caller that genuinely needs a cause reads the job or its logs;
+ * every sentence here is built from the status and the counts, which is what
+ * the surfaces were really asking for anyway.
  */
 
 import type { FoldJobInfo } from "./fold-client.js";
@@ -54,8 +67,7 @@ export interface FoldJobReading {
   failedItems: number;
   /** 0 to 100 inclusive, or null when the job says nothing about progress. */
   progressPercent: number | null;
-  error: string | null;
-  /** One sentence, safe to show an operator or an agent. */
+  /** One sentence, safe to show an operator or an agent. Never carries provider error text. */
   description: string;
 }
 
@@ -122,15 +134,21 @@ function describe(reading: Omit<FoldJobReading, "description">): string {
       : "Fold is indexing.";
   }
   if (reading.phase === "failed") {
-    return reading.error
-      ? `Fold gave up on this indexing job after exhausting its retries: ${reading.error}.`
-      : "Fold gave up on this indexing job after exhausting its retries.";
+    const files = reading.failedItems > 0 ? ` ${reading.failedItems} file(s) failed.` : "";
+    return `Fold gave up on this indexing job after exhausting its retries.${files} The job logs carry the cause.`;
   }
   if (reading.phase === "cancelled") {
     return "This indexing job was cancelled.";
   }
+  // Completed with failures is a NORMAL outcome, not a stuck job. From Fold
+  // 0.5.58 a reindex whose only failures are files already recorded as failing
+  // completes carrying their count instead of failing and being retried three
+  // times, so this IS the signal for persistent per-file failures and the
+  // common shape of a working instance with two bad files in it. It is
+  // described, not escalated, and the per-file detail comes from the index
+  // health report's unindexed list rather than from this job.
   if (reading.failedItems > 0) {
-    return `Fold finished this pass, but ${reading.failedItems} file(s) could not be indexed; those failures stay until the files change. Job logs carry the per-file detail.`;
+    return `Fold finished this pass, but ${reading.failedItems} file(s) could not be indexed; those failures stay until the files change. The index health report lists them with a reason for each.`;
   }
   return "Fold finished this pass.";
 }
@@ -165,7 +183,6 @@ export function readFoldJob(job: FoldJobInfo): FoldJobReading {
     failedItems: numberOrNull(job.failed_items) ?? 0,
     progressPercent:
       phase === "done" ? (reported ?? 100) : (reported ?? foldProgressFromItems(processedItems, totalItems)),
-    error: typeof job.error === "string" && job.error.trim() ? job.error.trim() : null,
   };
   return { ...partial, description: describe(partial) };
 }

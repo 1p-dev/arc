@@ -145,8 +145,9 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-endpoint-url.state"), () => sentinel);
 
     expect(record, "a second graph built its own endpoint config cache").not.toBe(sentinel);
-    expect((record as { configCache?: { url: string | null } }).configCache).toEqual({
-      url: "https://first.example/fold",
-    });
+    // The URL is what identity is decided on; the sweep interval rides the same
+    // record because it comes from the same config read. Asserted by field so a
+    // later field added beside them does not fail a test about sharing.
+    expect((record as { configCache?: { url: string | null } }).configCache?.url).toBe("https://first.example/fold");
   });
 });

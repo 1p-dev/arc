@@ -134,6 +134,9 @@ describe("fold_status unindexed block", () => {
       path: `exports/chat-${index}.json`,
       size: 40_000_000,
       reason: "file_too_large",
+      failure_stage: null,
+      transient: false,
+      origin: "indexer",
       last_attempt: null,
       job_id: null,
     }));
@@ -144,15 +147,29 @@ describe("fold_status unindexed block", () => {
         block: buildFoldUnindexedBlockFromReport({
           projectName: "train-the-brain",
           report: {
+            verdict: "degraded",
             files_seen: 747,
             files_indexed: 722,
             files_skipped: 25,
             files_failed: 0,
+            unindexed_by_reason: { file_too_large: 25 },
+            failed_by_stage: {},
             unindexed: files,
-            page: { page: 0, limit: 200, total: 25, has_more: false },
-            last_jobs: { index: null, reindex: null },
-            heal: null,
-            verdict: "degraded",
+            page: { offset: 0, limit: 200, total: 25, has_more: false },
+            last_index_job: {
+              id: "job-1",
+              status: "completed",
+              processed: 722,
+              failed: 2,
+              total: 724,
+              created_at: "2026-09-09T12:20:00Z",
+              started_at: "2026-09-09T12:21:00Z",
+              completed_at: "2026-09-09T12:24:00Z",
+              at: "2026-09-09T12:24:00Z",
+            },
+            last_reindex_job: null,
+            heal_history: [],
+            shape: "nested",
           },
         }),
       },
@@ -177,6 +194,68 @@ describe("fold_status unindexed block", () => {
     // A legend only for reasons that actually appear.
     expect(Object.keys(block.reason_legend)).toEqual(["file_too_large"]);
     expect(block.detail).toBe("Fold reported the file list.");
+    // The last attempt in one line: its status and counts, never the provider
+    // error text fold 0.5.58 stops serving on this route.
+    expect(block.last_index_job).toBe("completed at 2026-09-09T12:24:00Z, 2 file(s) failed");
+    expect(block).not.toHaveProperty("last_reindex_job");
+    expect(block.retrying).toBe(0);
+    resetFoldUnindexedCacheForTests();
+  });
+
+  it("prints a reason this build has never heard of as itself, rather than dropping it", async () => {
+    const { writeFoldUnindexedEntries, buildFoldUnindexedBlockFromReport, resetFoldUnindexedCacheForTests } =
+      await import("../../runtime/src/knowledge/fold-unindexed.js");
+    resetFoldUnindexedCacheForTests();
+    writeFoldUnindexedEntries([
+      {
+        runtimeId: "r-1",
+        project: { id: "p-1", slug: "corpus", name: "corpus" },
+        block: buildFoldUnindexedBlockFromReport({
+          projectName: "corpus",
+          report: {
+            verdict: "degraded",
+            files_seen: 10,
+            files_indexed: 9,
+            files_skipped: 1,
+            files_failed: 0,
+            unindexed_by_reason: { quarantined_by_policy: 1 },
+            failed_by_stage: {},
+            unindexed: [
+              {
+                path: "vault/secret.md",
+                size: 100,
+                reason: "quarantined_by_policy",
+                failure_stage: null,
+                transient: false,
+                origin: "indexer",
+                last_attempt: null,
+                job_id: null,
+              },
+            ],
+            page: { offset: 0, limit: 200, total: 1, has_more: false },
+            last_index_job: null,
+            last_reindex_job: null,
+            heal_history: [],
+            shape: "nested",
+          },
+        }),
+      },
+    ]);
+
+    const svc = {
+      ...service(),
+      list: vi.fn(async () => ({ items: [{ runtime_id: "r-1", project: { id: "p-1", name: "corpus" } }] })),
+      health: vi.fn(async () => ({ items: [] })),
+    };
+    const out = payload(await createFoldStatusTool(svc as never).execute("1", { scope: "all" })) as Payload & {
+      unindexed?: Array<Record<string, unknown>>;
+    };
+
+    const block = out.unindexed?.[0] as Record<string, any>;
+    expect(block.actionable).toBe(1);
+    expect(block.by_reason).toEqual({ quarantined_by_policy: 1 });
+    expect(block.reason_legend.quarantined_by_policy).toContain("quarantined_by_policy");
+    expect(block.summary).toBe("1 file not indexed in corpus: 1 quarantined by policy.");
     resetFoldUnindexedCacheForTests();
   });
 
