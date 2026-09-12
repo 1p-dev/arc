@@ -16,7 +16,10 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const appendSystemEntryInSessionLane = vi.fn(async () => ({ ok: true, messageId: "msg-1" }));
+const appendSystemEntryInSessionLane = vi.fn(async (_params: Record<string, unknown>) => ({
+  ok: true,
+  messageId: "msg-1",
+}));
 const deliverSystemSessionInput = vi.fn(async () => ({ ok: true }));
 
 vi.mock("../../runtime/src/gateway/system-entry.js", async () => {
