@@ -5,7 +5,7 @@ import { parseAbsoluteTimeMs } from "./parse.js";
 import { migrateLegacyCronPayload } from "./payload-migration.js";
 import { inferLegacyName } from "./service/normalize.js";
 import { normalizeCronStaggerMs, resolveDefaultCronStaggerMs } from "./stagger.js";
-import type { CronJobCreate, CronJobPatch } from "./types.js";
+import type { CronJobCreate, CronJobPatch, CronSessionInputRoute } from "./types.js";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -160,6 +160,14 @@ function coercePayload(payload: UnknownRecord, isPatch: boolean) {
       next.maxRuns = Math.floor(next.maxRuns);
     } else {
       delete next.maxRuns;
+    }
+  }
+  if ("route" in next) {
+    const route = normalizeSessionInputRoute(next.route);
+    if (route) {
+      next.route = route;
+    } else {
+      delete next.route;
     }
   }
   if ("model" in next) {
@@ -571,4 +579,29 @@ export function normalizeCronJobPatch(raw: unknown, options?: NormalizeOptions):
     applyDefaults: false,
     ...options,
   }) as CronJobPatch | null;
+}
+
+/**
+ * The channel route a chat callback was set from (`payload.route`). Kept only
+ * when it names both a channel and a destination: a half route delivers
+ * nowhere, so it is dropped rather than half-kept.
+ */
+function normalizeSessionInputRoute(value: unknown): CronSessionInputRoute | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const channel = typeof raw.channel === "string" ? raw.channel.trim() : "";
+  const to = typeof raw.to === "string" ? raw.to.trim() : "";
+  if (!channel || !to) {
+    return undefined;
+  }
+  const accountId = typeof raw.accountId === "string" && raw.accountId.trim() ? raw.accountId.trim() : undefined;
+  const threadId =
+    typeof raw.threadId === "number" && Number.isFinite(raw.threadId)
+      ? raw.threadId
+      : typeof raw.threadId === "string" && raw.threadId.trim()
+        ? raw.threadId.trim()
+        : undefined;
+  return { channel, to, ...(accountId ? { accountId } : {}), ...(threadId !== undefined ? { threadId } : {}) };
 }

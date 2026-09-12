@@ -1105,6 +1105,7 @@ export async function executeJobCore(
       idempotencyKey: `timer:${job.id}:${occurrence}`,
       systemMessage: job.payload.systemMessage,
       uiMessage: job.payload.uiMessage,
+      ...(job.payload.route ? { route: job.payload.route } : {}),
       data: {
         source: "timer",
         timerId: job.id,

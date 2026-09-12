@@ -219,6 +219,10 @@ export function createEasyTools(
       : createTimerTool({
           agentSessionKey: options?.agentSessionKey,
           config: resolvedConfig,
+          agentChannel: options?.agentChannel,
+          agentAccountId: options?.agentAccountId,
+          agentTo: options?.agentTo,
+          agentThreadId: options?.agentThreadId,
         });
   const chatFoldersTool =
     requesterAgentId === FALLBACK_AGENT_ID || isEngramAgentId(requesterAgentId)

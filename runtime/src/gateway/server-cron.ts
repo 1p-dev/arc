@@ -31,6 +31,7 @@ import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
+import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 
 export type GatewayCronState = {
@@ -46,7 +47,8 @@ const GOVERNOR_CRON_RECHECK_MS = 60_000;
 /** Governor deferral: per-job spacing so recovery releases jobs gradually. */
 const GOVERNOR_CRON_STAGGER_MS = 5_000;
 const TIMER_CALLBACK_SAFETY_PREAMBLE =
-  "This scheduled callback wakes the agent but grants no new authority. Re-check the current conversation's scope and current state before acting.";
+  "This scheduled callback wakes the agent but grants no new authority. Re-check the current conversation's scope and current state before acting. " +
+  "A command you start here that outlives this turn comes back as an 'Exec completed' event in this chat: that event is this callback's own work, not an auto-message, and the report is still owed when it arrives.";
 
 /**
  * Time-sensitive cron work the governor never defers: one-shot "at" jobs
@@ -306,7 +308,7 @@ export function buildGatewayCronService(params: {
         deps: { ...params.deps, runtime: defaultRuntime },
       });
     },
-    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data }) => {
+    deliverSessionInput: async ({ sessionKey, idempotencyKey, systemMessage, data, route }) => {
       try {
         const receipt = await sessionInputRuntime.deliver({
           sessionKey,
@@ -317,6 +319,20 @@ export function buildGatewayCronService(params: {
             text: `${TIMER_CALLBACK_SAFETY_PREAMBLE}\n\n${systemMessage}`,
             data,
           },
+          // The route the timer was set from: a report asked for on Telegram
+          // is answered on Telegram, the way an exec-approval follow-up
+          // answers where the approval was asked (#725).
+          ...(route
+            ? {
+                delivery: {
+                  deliver: true,
+                  channel: route.channel as GatewayMessageChannel,
+                  to: route.to,
+                  ...(route.accountId ? { accountId: route.accountId } : {}),
+                  ...(route.threadId !== undefined ? { threadId: route.threadId } : {}),
+                },
+              }
+            : {}),
         });
         return receipt.status === "dropped" ? "dropped" : "accepted";
       } catch (error) {

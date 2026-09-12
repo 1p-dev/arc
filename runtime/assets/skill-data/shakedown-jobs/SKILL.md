@@ -70,6 +70,16 @@ These are the invariants that stop a job lying about its own state.
 | P.1 | Run a job while its provider is rate-limited or down | `job_status` surfaces the wait as its own state, distinct from a stall and from a failure |
 | P.2 | The same job once the provider recovers | it continues on its own, without a resume and without hammering through the outage |
 
+## Timers
+
+A `timer` callback is the smallest unattended turn there is, and the two ways it goes quiet are both silent: its own background command comes back as an event the agent mistakes for noise, or its report is written into the web chat while the person who asked is on a channel (#725, 2026-09-12).
+
+| # | Probe | Observe |
+|---|---|---|
+| M.1 | `timer` with a `system_message` that asks for a report after running a command that outlives the turn (`sleep 30; echo done` with a short yield) | the `Exec completed` event carries "Your own command, not an auto-message"; the report lands as a visible reply, never `NO_REPLY` |
+| M.2 | The same timer set from a channel turn (Telegram or the email channel, a test account) | `cron.list` shows the job's `payload.route` with that channel and destination, and the callback's reply arrives on the channel as well as in the chat |
+| M.3 | A timer set from the web chat alone | no `payload.route`; the reply stays in the chat and nothing is sent outward |
+
 ## Reading a red result
 
 - **A job that reports done with an incomplete plan** is a gate fault (G.2), not a worker fault. Check `job_status` against `plan.md` before blaming the worker.

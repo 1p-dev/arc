@@ -306,6 +306,10 @@ export function applyShellPath(env: Record<string, string>, shellPath?: string |
   }
 }
 
+/** Appended to every background completion so it is not mistaken for an auto-message. */
+export const EXEC_COMPLETION_OWN_WORK_NOTE =
+  "Your own command, not an auto-message: finish what it was started for and deliver anything that turn still owes (a scheduled callback's report, an answer someone is waiting for). NO_REPLY only when nothing is owed.";
+
 export function registerExecCompletionCallback(opts: {
   session: ProcessSession;
   completion: Promise<ExecProcessOutcome>;
@@ -336,9 +340,15 @@ export function registerExecCompletionCallback(opts: {
             : `code ${outcome.exitCode}`;
       const reason = outcome.status === "failed" && outcome.reason?.trim() ? `: ${outcome.reason.trim()}` : "";
       const output = compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS));
-      const summary = output
-        ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
-        : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`;
+      // Named for what it is. Read as an auto-message this event was answered
+      // NO_REPLY, and a scheduled callback's report died with it (#725): the
+      // command belonged to the agent's own turn, and whatever that turn owed
+      // is still owed when its command comes back.
+      const summary =
+        (output
+          ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
+          : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`) +
+        `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
       await deliver({
         sessionKey,
         idempotencyKey: `exec-completion:${session.id}`,

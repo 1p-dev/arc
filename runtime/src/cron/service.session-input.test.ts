@@ -45,6 +45,24 @@ function createState(deliverSessionInput: DeliverSessionInput) {
 }
 
 describe("cron session callbacks", () => {
+  it("hands the recorded channel route to the callback delivery", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+    const job = createJob(1);
+    job.payload = {
+      ...job.payload,
+      kind: "sessionInput",
+      route: { channel: "telegram", to: "telegram:123456", accountId: "default" },
+    } as CronJob["payload"];
+
+    await executeJobCore(state, job);
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: { channel: "telegram", to: "telegram:123456", accountId: "default" },
+      }),
+    );
+  });
+
   it("uses a stable occurrence key until the durable run count advances", async () => {
     const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
     const state = createState(deliver);

@@ -149,6 +149,17 @@ export const CronScheduleSchema = Type.Union([
   ),
 ]);
 
+/** The channel route a chat callback was set from; its reply goes there too (#725). */
+const CronSessionInputRouteSchema = Type.Object(
+  {
+    channel: NonEmptyString,
+    to: NonEmptyString,
+    accountId: Type.Optional(NonEmptyString),
+    threadId: Type.Optional(Type.Union([NonEmptyString, Type.Number()])),
+  },
+  { additionalProperties: false },
+);
+
 export const CronPayloadSchema = Type.Union([
   Type.Object(
     {
@@ -164,6 +175,7 @@ export const CronPayloadSchema = Type.Union([
       systemMessage: NonEmptyString,
       uiMessage: NonEmptyString,
       maxRuns: Type.Integer({ minimum: 1, maximum: 10 }),
+      route: Type.Optional(CronSessionInputRouteSchema),
     },
     { additionalProperties: false },
   ),
@@ -184,6 +196,7 @@ export const CronPayloadPatchSchema = Type.Union([
       systemMessage: Type.Optional(NonEmptyString),
       uiMessage: Type.Optional(NonEmptyString),
       maxRuns: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+      route: Type.Optional(CronSessionInputRouteSchema),
     },
     { additionalProperties: false },
   ),

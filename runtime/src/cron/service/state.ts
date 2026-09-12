@@ -10,6 +10,7 @@ import type {
   CronRunStatus,
   CronRunTelemetry,
   CronStoreFile,
+  CronSessionInputRoute,
 } from "../types.js";
 
 export type CronEvent = {
@@ -93,6 +94,8 @@ export type CronServiceDeps = {
     systemMessage: string;
     uiMessage: string;
     data: Record<string, unknown>;
+    /** The channel route the callback was set from; the reply goes there too. */
+    route?: CronSessionInputRoute;
   }) => Promise<"accepted" | "dropped">;
   runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
     {

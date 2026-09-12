@@ -92,12 +92,25 @@ export type CronFailureAlert = {
   accountId?: string;
 };
 
+/**
+ * The channel route a chat callback was set from. A person who asks for a
+ * report from Telegram gets the callback's reply on Telegram as well as in the
+ * chat; without the route the reply lands in the web chat alone (#725).
+ */
+export type CronSessionInputRoute = {
+  channel: string;
+  to: string;
+  accountId?: string;
+  threadId?: string | number;
+};
+
 export type CronSessionInputPayload = {
   kind: "sessionInput";
   systemMessage: string;
   uiMessage: string;
   /** Total number of callbacks this job may inject, including the first. */
   maxRuns: number;
+  route?: CronSessionInputRoute;
 };
 
 export type CronPayload = { kind: "systemEvent"; text: string } | CronAgentTurnPayload | CronSessionInputPayload;

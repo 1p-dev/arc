@@ -92,6 +92,58 @@ describe("timer tool", () => {
     );
   });
 
+  it("records the channel route it was set from, so the callback answers there too", async () => {
+    const callGatewayTool = vi.fn(async (method: string) =>
+      method === "cron.add" ? { id: "timer-2", state: { nextRunAtMs: NOW + 60_000 } } : {},
+    );
+    const tool = createTimerTool(
+      {
+        agentSessionKey: SESSION_KEY,
+        config: CONFIG,
+        agentChannel: "telegram",
+        agentAccountId: "default",
+        agentTo: "telegram:123456",
+        agentThreadId: 7,
+      },
+      { callGatewayTool: callGatewayTool as never, nowMs: () => NOW },
+    );
+
+    const result = await tool.execute("timer-call", {
+      system_message: "Report on the process.",
+      ui_message: "Checking the process",
+      delay_seconds: 60,
+    });
+
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.add",
+      { timeoutMs: 30_000 },
+      expect.objectContaining({
+        payload: {
+          kind: "sessionInput",
+          systemMessage: "Report on the process.",
+          uiMessage: "Checking the process",
+          maxRuns: 1,
+          route: { channel: "telegram", to: "telegram:123456", accountId: "default", threadId: 7 },
+        },
+      }),
+    );
+    expect(result.details).toEqual(expect.objectContaining({ recipient: "this chat and telegram" }));
+  });
+
+  it("records no route for a turn with no external channel", async () => {
+    const { tool, callGatewayTool } = createHarness();
+    await tool.execute("timer-call", {
+      system_message: "Report on the process.",
+      ui_message: "Checking the process",
+      delay_seconds: 60,
+    });
+    const calls = callGatewayTool.mock.calls as unknown as Array<
+      [string, unknown, { payload: Record<string, unknown> }]
+    >;
+    const request = calls.find(([method]) => method === "cron.add");
+    expect(request?.[2].payload).not.toHaveProperty("route");
+  });
+
   it("uses a bounded interval and auto-cleanup count for polling", async () => {
     const { tool, callGatewayTool } = createHarness();
 

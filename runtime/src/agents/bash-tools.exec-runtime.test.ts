@@ -3,6 +3,7 @@ import type { ProcessSession } from "./bash-process-registry.js";
 import {
   buildExecExitOutcome,
   emitExecSystemEvent,
+  EXEC_COMPLETION_OWN_WORK_NOTE,
   formatExecFailureReason,
   registerExecCompletionCallback,
 } from "./bash-tools.exec-runtime.js";
@@ -97,6 +98,23 @@ describe("registerExecCompletionCallback", () => {
     });
   });
 
+  it("names the completion as the agent's own command, so it is not read as an auto-message", async () => {
+    const session = createBackgroundSession({ id: "own-work" });
+    const completion = Promise.resolve({
+      status: "completed" as const,
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 25,
+      aggregated: "3 processes",
+      timedOut: false as const,
+    });
+    registerExecCompletionCallback({ session, completion, deliver: deliverSystemSessionInputMock });
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+    const [call] = deliverSystemSessionInputMock.mock.calls[0] as [{ input: { text: string } }];
+    expect(call.input.text).toContain("Exec completed (own-work, code 0) :: 3 processes");
+    expect(call.input.text).toContain(EXEC_COMPLETION_OWN_WORK_NOTE);
+  });
+
   it('says a timed-out run timed out, with the host\'s reason, never "code 0"', async () => {
     const session = createBackgroundSession({ id: "young-meadow" });
     const completion = Promise.resolve({
@@ -121,7 +139,7 @@ describe("registerExecCompletionCallback", () => {
     ];
     const input = firstCall[0].input;
     expect(input.text).toBe(
-      "Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)",
+      `Exec failed (young-me, timed out after 121s: the command did not finish in time; the shell session was killed, so the next command starts a fresh one.)\n${EXEC_COMPLETION_OWN_WORK_NOTE}`,
     );
     expect(input.text).not.toContain("code 0");
     expect(input.data).toMatchObject({ event: "failed", exitCode: null, timedOut: true });

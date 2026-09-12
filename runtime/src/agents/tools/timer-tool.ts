@@ -67,6 +67,11 @@ const TimerToolSchema = Type.Object(
 export type TimerToolOptions = {
   agentSessionKey?: string;
   config?: EasyConfig;
+  /** The channel the current turn arrived on (a person on Telegram, say); the callback replies there too. */
+  agentChannel?: string;
+  agentAccountId?: string;
+  agentTo?: string;
+  agentThreadId?: string | number;
 };
 
 type TimerToolDeps = {
@@ -142,7 +147,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
     label: "Timer",
     name: "timer",
     description:
-      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session.',
+      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session. A callback set from a channel (Telegram, say) answers on that channel as well as here. A command a callback starts that outlives its turn comes back as an "Exec completed" event: that is the callback\'s own work, not an auto-message, and the report is delivered then, never answered with NO_REPLY.',
     parameters: TimerToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -234,6 +239,22 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
               anchorMs: currentTime,
             };
 
+      // The route this turn arrived on. Recorded so the callback's reply
+      // reaches the person where they asked, not only the web chat (#725); a
+      // turn with no external channel records nothing.
+      const routeChannel = options?.agentChannel?.trim();
+      const routeTo = options?.agentTo?.trim();
+      const route =
+        routeChannel && routeTo
+          ? {
+              channel: routeChannel,
+              to: routeTo,
+              ...(options?.agentAccountId?.trim() ? { accountId: options.agentAccountId.trim() } : {}),
+              ...(options?.agentThreadId !== undefined && options.agentThreadId !== ""
+                ? { threadId: options.agentThreadId }
+                : {}),
+            }
+          : undefined;
       const created = await callGateway<{
         id?: string;
         state?: { nextRunAtMs?: number };
@@ -254,6 +275,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
             systemMessage,
             uiMessage,
             maxRuns: repeatCountValue,
+            ...(route ? { route } : {}),
           },
           delivery: { mode: "none" },
           failureAlert: false,
@@ -263,7 +285,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
       return jsonResult({
         status: "scheduled",
         timerId: created.id,
-        recipient: "this chat",
+        recipient: route ? `this chat and ${route.channel}` : "this chat",
         firstCallbackAt: new Date(created.state?.nextRunAtMs ?? firstRunAtMs).toISOString(),
         repeatCount: repeatCountValue,
         ...(repeatCountValue > 1 ? { intervalSeconds: delaySeconds } : {}),
