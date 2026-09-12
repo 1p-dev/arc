@@ -193,20 +193,36 @@ export type FoldUnindexedNoticeDelivery = (params: {
 }) => Promise<void> | void;
 
 /**
- * Deliver the pass's ONE notice into the operator's main chat.
+ * Write the pass's ONE notice into the operator's main chat as a PASSIVE line.
  *
- * Through `deliverSystemSessionInput`, the one sanctioned cross-session wake:
- * it queues the typed turn on the session's durable queue, so it is correct
- * whether that chat is idle or mid-run. `steerMode` is left at its default --
- * this is not a signal anybody is waiting on, and cutting into a run to report
- * a background sweep would be exactly the chatty interrupt the convention
- * forbids. The imports are dynamic so the sweep's module graph does not carry
- * the config loader and the session-input runtime for every reader of it.
+ * It used to arrive through `deliverSystemSessionInput`, which queues a typed
+ * TURN. Measured on mai (2026-09-12): every notice woke the main chat into a
+ * tool-free turn, the agent answered "No tools again this turn, so I still
+ * can't look at any of it ... nine consecutive turns", and the runtime logged
+ * `[diagnostic] steer batch failed ... reason=no_active_run` beside each one.
+ * The reader of this notice is the OPERATOR, not the model: a background sweep
+ * is not a reason to start a turn, and the offer it ends with ("Say 'prepare
+ * them'") is one only a person can take up.
+ *
+ * So it is an `appendSystemEntryInSessionLane`, the same passive append
+ * `rider-mode-changed` uses (dev-skills/system-entry-turns: "Use
+ * appendSystemEntry for passive transcript events"). The line is durable, the
+ * chat renders it, and the agent reads it in context on the operator's NEXT
+ * turn -- which has ordinary tools, so "prepare them" still works. The session
+ * lane is what keeps it behind any run already writing that transcript.
+ *
+ * The idempotency and rollup keys are unchanged, so a pass redelivered after a
+ * restart is still discarded and a later notice still supersedes the earlier
+ * one in model context. A refused append THROWS: the caller records nothing it
+ * could not deliver, and the next pass says the whole set again.
+ *
+ * The imports stay dynamic so the sweep's module graph does not carry the
+ * config loader and the gateway's session writer for every reader of it.
  */
-const defaultNoticeDelivery: FoldUnindexedNoticeDelivery = async ({ entries, text }) => {
-  const [{ deliverSystemSessionInput }, { buildAgentMainSessionKey }, { resolveDefaultAgentId }, { loadConfig }] =
+export const deliverFoldUnindexedNoticePassively: FoldUnindexedNoticeDelivery = async ({ entries, text }) => {
+  const [{ appendSystemEntryInSessionLane }, { buildAgentMainSessionKey }, { resolveDefaultAgentId }, { loadConfig }] =
     await Promise.all([
-      import("../agents/session-input/system-delivery.js"),
+      import("../gateway/system-entry.js"),
       import("../routing/session-key.js"),
       import("../agents/agent-scope.js"),
       import("../config/io.js"),
@@ -218,34 +234,34 @@ const defaultNoticeDelivery: FoldUnindexedNoticeDelivery = async ({ entries, tex
     cfg = {};
   }
   const sessionKey = buildAgentMainSessionKey({ agentId: resolveDefaultAgentId(cfg) });
-  await deliverSystemSessionInput({
+  const result = await appendSystemEntryInSessionLane({
     sessionKey,
-    // Keyed on the exact set of sources and counts, so the same pass redelivered
-    // after a restart is discarded by the queue rather than said twice.
+    type: "fold-unindexed",
+    text,
+    severity: "warn",
+    // One rollup key for the whole surface, not one per source: a later pass
+    // supersedes the earlier notice rather than stacking beside it.
+    rollupKey: "fold-unindexed",
+    modelContextLimit: 1,
+    // Keyed on the exact set of sources and counts, so the same pass rewritten
+    // after a restart is discarded by the transcript rather than said twice.
     idempotencyKey: `fold-unindexed:${createHash("sha256")
       .update(entries.map((entry) => `${entry.runtimeId}:${entry.block.actionable}`).join("|"))
       .digest("hex")
       .slice(0, 16)}`,
-    input: {
-      kind: "system",
-      type: "fold-unindexed",
-      text,
-      severity: "warn",
-      // One rollup key for the whole surface, not one per source: a later pass
-      // supersedes the earlier notice rather than stacking beside it.
-      rollupKey: "fold-unindexed",
-      modelContextLimit: 1,
-      data: {
-        source: "fold-unindexed-sweep",
-        sources: entries.map((entry) => ({
-          runtime_id: entry.runtimeId,
-          project: entry.project.slug ?? entry.project.id,
-          name: entry.project.name,
-          unindexed: entry.block.actionable,
-        })),
-      },
+    data: {
+      source: "fold-unindexed-sweep",
+      sources: entries.map((entry) => ({
+        runtime_id: entry.runtimeId,
+        project: entry.project.slug ?? entry.project.id,
+        name: entry.project.name,
+        unindexed: entry.block.actionable,
+      })),
     },
   });
+  if (!result.ok) {
+    throw new Error(result.error ?? "the fold notice could not be written to the operator's chat");
+  }
 };
 
 export type FoldUnindexedSweepDeps = {
@@ -407,13 +423,13 @@ export async function runFoldUnindexedSweep(deps: FoldUnindexedSweepDeps = {}): 
  * notices when its actionable count is higher than the number the operator was
  * last told, and a count that fell is recorded silently so the next rise is
  * measured from where they actually are. What changed is the delivery -- all of
- * a pass's risers ride one turn.
+ * a pass's risers ride one line.
  */
 async function deliverFoldUnindexedNotices(
   entries: readonly FoldUnindexedEntry[],
   deps: FoldUnindexedSweepDeps,
 ): Promise<string[]> {
-  const deliver = deps.deliver === null ? null : (deps.deliver ?? defaultNoticeDelivery);
+  const deliver = deps.deliver === null ? null : (deps.deliver ?? deliverFoldUnindexedNoticePassively);
   if (!deliver) {
     return [];
   }

@@ -20,7 +20,7 @@
  */
 
 import { buildAgentMainSessionKey } from "easy/plugin-sdk/routing";
-import { getEmailRuntime, hasEmailRuntime } from "../runtime.js";
+import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
 
 /** A cooldown at least this long is worth waking the operator for. */
 export const IMAP_COOLDOWN_NOTICE_MS = 60 * 60_000;
@@ -105,35 +105,48 @@ export function imapFailureNoticeText(params: {
 }
 
 /**
- * Deliver through the gateway's durable session-input queue, the same path the
- * Fold sweep uses for its one notice. The idempotency key is the episode's, so
- * a turn already delivered for this episode is discarded by the queue rather
- * than said twice.
+ * Write the notice into the operator's main chat as a PASSIVE line.
+ *
+ * It used to go through the durable session-input queue, which starts a typed
+ * TURN. Measured on mai (2026-09-12), on the same delivery the Fold sweep was
+ * using: every notice woke the main chat into a tool-free turn the agent could
+ * do nothing with, and the runtime logged `[diagnostic] steer batch failed ...
+ * reason=no_active_run` beside each one. The reader of a connection notice is
+ * the OPERATOR -- "fix the account's settings and save it" is an instruction to
+ * a person -- so it is context for the agent's next turn, never a reason to
+ * start one.
+ *
+ * `appendSystemEntryInSessionLane` is the passive append (dev-skills/
+ * system-entry-turns), queued behind whatever is already writing that
+ * transcript. The idempotency key is still the episode's, so a notice already
+ * written for this episode is discarded rather than said twice, and the rollup
+ * key still supersedes the earlier card for the same account.
+ *
+ * A refused append THROWS, which is what makes the caller forget the episode
+ * and try again on the next qualifying transition rather than record a notice
+ * nobody ever saw.
  */
 export const deliverImapFailureNotice: ImapFailureNoticeDelivery = async (notice) => {
-  if (!hasEmailRuntime()) {
-    return;
-  }
-  await getEmailRuntime().sessionInput.deliver({
+  const result = await appendSystemEntryInSessionLane({
     sessionKey: buildAgentMainSessionKey({ agentId: notice.agentId }),
+    type: "connection-status",
+    text: notice.text,
+    severity: notice.parked ? "error" : "warn",
+    // One rollup key per account: a later episode supersedes the earlier
+    // card rather than stacking beside it.
+    rollupKey: `email-imap:${notice.accountId}`,
+    modelContextLimit: 1,
     idempotencyKey: `email-imap:${notice.accountId}:${notice.episodeKey}`,
-    input: {
-      kind: "system",
-      type: "connection-status",
-      text: notice.text,
-      severity: notice.parked ? "error" : "warn",
-      // One rollup key per account: a later episode supersedes the earlier
-      // card rather than stacking beside it.
-      rollupKey: `email-imap:${notice.accountId}`,
-      modelContextLimit: 1,
-      data: {
-        source: "email-imap-monitor",
-        account_id: notice.accountId,
-        address: notice.address,
-        status: notice.parked ? "parked" : "cooldown",
-        cause: notice.cause,
-        ...(notice.nextRetryAt === null ? {} : { next_retry_at: new Date(notice.nextRetryAt).toISOString() }),
-      },
+    data: {
+      source: "email-imap-monitor",
+      account_id: notice.accountId,
+      address: notice.address,
+      status: notice.parked ? "parked" : "cooldown",
+      cause: notice.cause,
+      ...(notice.nextRetryAt === null ? {} : { next_retry_at: new Date(notice.nextRetryAt).toISOString() }),
     },
   });
+  if (!result.ok) {
+    throw new Error(result.error ?? "the email notice could not be written to the operator's chat");
+  }
 };
