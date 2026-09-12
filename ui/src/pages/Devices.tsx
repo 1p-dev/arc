@@ -5,26 +5,36 @@ import PageHeader from "@/components/PageHeader";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Loader2,
   MonitorSmartphone,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   ShieldOff,
+  Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
+import {
+  RowActionsContextMenu,
+  RowActionsDropdown,
+  type RowAction,
+} from "@/components/RowActionsMenu";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
 import {
-  INACTIVE_DEVICE_DAYS,
-  isInactiveDevice,
+  STALE_DEVICE_DAYS,
   isRevocableOtherDevice,
+  isStaleDevice,
   lastUsedMs,
+  staleNote,
 } from "@/pages/devices-utils";
 
 /** Per-role token summary as returned in device.pair.list (raw token redacted). */
@@ -40,21 +50,65 @@ interface DeviceTokenSummary {
 interface PairedDevice {
   deviceId: string;
   displayName?: string;
+  /** Operator-given name. When set it wins over the machine's own name. */
+  label?: string;
   platform?: string;
+  hardware?: string;
+  machineId?: string;
   roles?: string[];
   remoteIp?: string;
   createdAtMs?: number;
   approvedAtMs?: number;
+  lastConnectedAtMs?: number;
+  lastDisconnectedAtMs?: number;
+  connected?: boolean;
+  stale?: boolean;
+  /** Another paired device shows the same name, so this row needs telling apart. */
+  nameClash?: boolean;
   tokens?: Record<string, DeviceTokenSummary>;
   reserved?: boolean;
 }
 
+/** A device asking to pair, from the `pending` half of `device.pair.list`. */
+interface PendingDevice {
+  requestId: string;
+  deviceId?: string;
+  displayName?: string;
+  platform?: string;
+  hardware?: string;
+  machineId?: string;
+  /** Paired device ids on the same machine -- this is a reinstall, not a new computer. */
+  sameMachineAs?: string[];
+  sameMachineAsNames?: string[];
+  ts?: number;
+}
+
 const PAGE_SIZE = 15;
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+/** The page has no event feed, so it re-reads the list on this beat while open. */
+const REFRESH_INTERVAL_MS = 15_000;
 
-function deviceLabel(d: PairedDevice): string {
+const FORGET_EXPLANATION =
+  "This computer can pair again with the same identity; use this for housekeeping.";
+const REVOKE_EXPLANATION =
+  "Bans this device identity for good; use this if the computer is lost or not yours.";
+
+/** The name to show: the operator's own label wins over the machine's. */
+function deviceName(d: PairedDevice): string {
+  const label = d.label?.trim();
+  if (label) return label;
   if (d.reserved) return d.displayName || "Easy Internal Network";
   return d.displayName || d.platform || `Device ${d.deviceId.slice(0, 8)}`;
+}
+
+function pendingName(p: PendingDevice): string {
+  return p.displayName || p.platform || `Device ${(p.deviceId ?? p.requestId).slice(0, 8)}`;
+}
+
+function formatNames(names: string[]): string {
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 function relTime(ms?: number): string {
@@ -85,15 +139,16 @@ const DEVICES_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "Pairing and revoking devices is a security action the operator manages; no agent action is " +
-      "wired.",
+      "Approving, forgetting and revoking devices is a security action the operator manages; no " +
+      "agent action is wired.",
   },
   summary:
-    "The Devices page: the devices paired to this installation -- what is connected, and the controls to " +
-    "pair a new one or revoke access.",
+    "The Devices page: the devices paired to this installation -- what is connected, which ones are " +
+    "waiting to be approved, and the controls to rename, forget or revoke one.",
   context:
-    "Pairing and revoking devices is a security action the operator owns; no agent tool does it. " +
-    "Explain what a pairing is and what revoking does, and leave the action to the operator.",
+    "Approving a pairing, forgetting a device and revoking one are security actions the operator " +
+    "owns; no agent tool does them. Explain what a pairing is, that forgetting lets the same " +
+    "computer pair again while revoking bans it for good, and leave the action to the operator.",
   panel: {
     autoOpen: true,
     title: "Devices",
@@ -105,11 +160,16 @@ export default function Devices() {
   useAssistDefinition(DEVICES_ASSIST_DEF, "page");
   const gateway = useGateway();
   const [devices, setDevices] = useState<PairedDevice[]>([]);
+  const [pending, setPending] = useState<PendingDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [forgettingStale, setForgettingStale] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{
-    action: "inactive" | "all";
+    action: "all";
     done: number;
     total: number;
   } | null>(null);
@@ -122,24 +182,39 @@ export default function Devices() {
       .catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await gateway.request("device.pair.list");
-      if (!res.ok) throw new Error(res.error?.message ?? "Could not list devices");
-      const payload = (res.payload ?? {}) as { paired?: PairedDevice[] };
-      const paired = Array.isArray(payload.paired) ? payload.paired : [];
-      setDevices(paired);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [gateway]);
+  const load = useCallback(
+    async (options?: { quiet?: boolean }) => {
+      if (!options?.quiet) setLoading(true);
+      setError(null);
+      try {
+        const res = await gateway.request("device.pair.list");
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not list devices");
+        const payload = (res.payload ?? {}) as {
+          paired?: PairedDevice[];
+          pending?: PendingDevice[];
+        };
+        setDevices(Array.isArray(payload.paired) ? payload.paired : []);
+        setPending(Array.isArray(payload.pending) ? payload.pending : []);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!options?.quiet) setLoading(false);
+      }
+    },
+    [gateway],
+  );
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // A device asking to pair should appear without the operator reloading the
+  // page. There is no gateway event feed here, so re-read on a modest beat.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void load({ quiet: true });
+    }, REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, [load]);
 
   const currentDevice = useMemo(
@@ -157,10 +232,18 @@ export default function Devices() {
         .sort((a, b) => lastUsedMs(b) - lastUsedMs(a)),
     [devices, thisDeviceId],
   );
-  const inactiveDevices = useMemo(() => {
+  const staleDevices = useMemo(() => {
     const nowMs = Date.now();
-    return otherDevices.filter((device) => isInactiveDevice(device, nowMs));
+    return otherDevices.filter((device) => isStaleDevice(device, nowMs));
   }, [otherDevices]);
+
+  const forgetDevice = useCallback(
+    async (device: PairedDevice) => {
+      const res = await gateway.request("device.pair.forget", { deviceId: device.deviceId });
+      if (!res.ok) throw new Error(res.error?.message ?? "Could not forget device");
+    },
+    [gateway],
+  );
 
   const removeDevice = useCallback(
     async (device: PairedDevice) => {
@@ -193,11 +276,12 @@ export default function Devices() {
 
   const signOutSelf = useCallback(
     async (device: PairedDevice) => {
-      // Remove the pairing while still connected (invalidates this token), then
+      // Drop the pairing while still connected (invalidates this token), then
       // do a full local sign-out and land on the login screen -- NOT a reconnect,
-      // which would prompt for pairing.
+      // which would prompt for pairing. Signing yourself out is housekeeping, so
+      // it forgets rather than revokes: this browser can pair again.
       try {
-        await gateway.request("device.pair.remove", { deviceId: device.deviceId });
+        await gateway.request("device.pair.forget", { deviceId: device.deviceId });
       } catch {
         /* may already be gone */
       }
@@ -218,6 +302,24 @@ export default function Devices() {
     [gateway],
   );
 
+  const forget = useCallback(
+    async (device: PairedDevice) => {
+      const name = deviceName(device);
+      if (!window.confirm(`Forget ${name}?\n\n${FORGET_EXPLANATION}`)) return;
+      setRevoking(device.deviceId);
+      try {
+        await forgetDevice(device);
+        toast.success(`Forgot ${name}`);
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Forget failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setRevoking(null);
+      }
+    },
+    [forgetDevice, load],
+  );
+
   const revoke = useCallback(
     async (device: PairedDevice) => {
       if (device.reserved) {
@@ -225,11 +327,11 @@ export default function Devices() {
         return;
       }
       const isSelf = device.deviceId === thisDeviceId;
-      const label = deviceLabel(device);
+      const name = deviceName(device);
       const ok = window.confirm(
         isSelf
-          ? `Sign out THIS browser (${label})? You will be returned to the login screen.`
-          : `Revoke ${label}? It will be signed out and must log in again to reconnect.`,
+          ? `Sign out THIS browser (${name})? You will be returned to the login screen.`
+          : `Revoke ${name}?\n\n${REVOKE_EXPLANATION}`,
       );
       if (!ok) return;
       setRevoking(device.deviceId);
@@ -239,7 +341,7 @@ export default function Devices() {
           return;
         }
         await removeDevice(device);
-        toast.success(`Revoked ${label}`);
+        toast.success(`Revoked ${name}`);
         await load();
       } catch (e) {
         toast.error(`Revoke failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -250,46 +352,125 @@ export default function Devices() {
     [load, removeDevice, signOutSelf, thisDeviceId],
   );
 
-  const revokeDevices = useCallback(
-    async (action: "inactive" | "all", targets: PairedDevice[], confirmation: string) => {
-      if (targets.length === 0) return;
-      if (!window.confirm(confirmation)) return;
-      setBulkProgress({ action, done: 0, total: targets.length });
-      let failed = 0;
-      for (let i = 0; i < targets.length; i++) {
-        try {
-          await removeDevice(targets[i]);
-        } catch {
-          failed += 1;
-        }
-        setBulkProgress({ action, done: i + 1, total: targets.length });
-      }
-      setBulkProgress(null);
-      if (failed) toast.error(`Revoked ${targets.length - failed}, ${failed} failed`);
-      else toast.success(`Revoked ${targets.length} device${targets.length === 1 ? "" : "s"}`);
-      setPage(0);
-      await load();
-    },
-    [load, removeDevice],
-  );
-
-  const revokeInactive = useCallback(async () => {
-    const count = inactiveDevices.length;
-    await revokeDevices(
-      "inactive",
-      inactiveDevices,
-      `Revoke ${count} device${count === 1 ? "" : "s"} not used in the last ${INACTIVE_DEVICE_DAYS} days? They will be signed out and removed. This device stays signed in.`,
+  const forgetStale = useCallback(async () => {
+    const count = staleDevices.length;
+    if (count === 0) return;
+    const ok = window.confirm(
+      `Forget ${count} stale device${count === 1 ? "" : "s"}?\n\n` +
+        `They are not connected and have not been seen for ${STALE_DEVICE_DAYS} days. ` +
+        "Each can pair again with the same identity.",
     );
-  }, [inactiveDevices, revokeDevices]);
+    if (!ok) return;
+    setForgettingStale(true);
+    try {
+      const res = await gateway.request("device.pair.forgetStale", {});
+      if (!res.ok) throw new Error(res.error?.message ?? "Could not forget stale devices");
+      const forgotten = (res.payload as { forgotten?: string[] } | undefined)?.forgotten ?? [];
+      toast.success(`Forgot ${forgotten.length} stale device${forgotten.length === 1 ? "" : "s"}`);
+      setPage(0);
+      await load({ quiet: true });
+    } catch (e) {
+      toast.error(`Forget stale failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setForgettingStale(false);
+    }
+  }, [gateway, load, staleDevices]);
 
   const revokeAllOthers = useCallback(async () => {
-    const count = otherDevices.length;
-    await revokeDevices(
-      "all",
-      otherDevices,
-      `Revoke ${count} other device${count === 1 ? "" : "s"}? They will all be signed out and removed. This device stays signed in.`,
+    const targets = otherDevices;
+    const count = targets.length;
+    if (count === 0) return;
+    const ok = window.confirm(
+      `Revoke ${count} other device${count === 1 ? "" : "s"}?\n\n${REVOKE_EXPLANATION} ` +
+        "This device stays signed in.",
     );
-  }, [otherDevices, revokeDevices]);
+    if (!ok) return;
+    setBulkProgress({ action: "all", done: 0, total: count });
+    let failed = 0;
+    for (let i = 0; i < count; i++) {
+      try {
+        await removeDevice(targets[i]);
+      } catch {
+        failed += 1;
+      }
+      setBulkProgress({ action: "all", done: i + 1, total: count });
+    }
+    setBulkProgress(null);
+    if (failed) toast.error(`Revoked ${count - failed}, ${failed} failed`);
+    else toast.success(`Revoked ${count} device${count === 1 ? "" : "s"}`);
+    setPage(0);
+    await load();
+  }, [load, otherDevices, removeDevice]);
+
+  const approve = useCallback(
+    async (request: PendingDevice, replace?: boolean) => {
+      const name = pendingName(request);
+      setDeciding(request.requestId);
+      try {
+        const res = await gateway.request("device.pair.approve", {
+          requestId: request.requestId,
+          ...(replace === undefined ? {} : { replace }),
+        });
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not approve this device");
+        const replaced = (res.payload as { replaced?: string[] } | undefined)?.replaced ?? [];
+        toast.success(
+          replaced.length > 0
+            ? `Approved ${name}, replacing ${replaced.length} old pairing${replaced.length === 1 ? "" : "s"}`
+            : `Approved ${name}`,
+        );
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Approve failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setDeciding(null);
+      }
+    },
+    [gateway, load],
+  );
+
+  const reject = useCallback(
+    async (request: PendingDevice) => {
+      const name = pendingName(request);
+      if (!window.confirm(`Reject ${name}? It will not be paired.`)) return;
+      setDeciding(request.requestId);
+      try {
+        const res = await gateway.request("device.pair.reject", { requestId: request.requestId });
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not reject this device");
+        toast.success(`Rejected ${name}`);
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Reject failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setDeciding(null);
+      }
+    },
+    [gateway, load],
+  );
+
+  const startRename = useCallback((device: PairedDevice) => {
+    setRenameDraft(device.label?.trim() ?? "");
+    setRenamingId(device.deviceId);
+  }, []);
+
+  const submitRename = useCallback(
+    async (device: PairedDevice) => {
+      const label = renameDraft.trim();
+      setRenamingId(null);
+      if (label === (device.label?.trim() ?? "")) return;
+      try {
+        const res = await gateway.request("device.pair.rename", {
+          deviceId: device.deviceId,
+          label,
+        });
+        if (!res.ok) throw new Error(res.error?.message ?? "Could not rename device");
+        toast.success(label ? `Renamed to ${label}` : "Name cleared");
+        await load({ quiet: true });
+      } catch (e) {
+        toast.error(`Rename failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [gateway, load, renameDraft],
+  );
 
   const pageCount = Math.max(1, Math.ceil(otherDevices.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -309,7 +490,7 @@ export default function Devices() {
           title="Devices"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain devices in Easy: what pairing a device does, what a paired device can reach, and what revoking one stops."
+              prompt="Explain devices in Easy: what pairing a device does, what a paired device can reach, and the difference between forgetting one and revoking it."
               title="Help with devices"
             />
           )}
@@ -337,6 +518,92 @@ export default function Devices() {
           </div>
         )}
 
+        {/* Pending requests — top of the page, and only while there are any.
+            A request from a machine we already know is a reinstall, so the
+            first offer is to replace the old pairing rather than add a
+            duplicate row. */}
+        {pending.length > 0 && (
+          <section className="rounded-xl border-2 border-amber-500/40 bg-amber-500/[0.04] p-3 sm:p-4 space-y-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Pending requests ({pending.length})
+            </h2>
+            <ul className="space-y-3">
+              {pending.map((p) => {
+                const name = pendingName(p);
+                const sameMachine = (p.sameMachineAs ?? []).length > 0;
+                const knownAs = formatNames(p.sameMachineAsNames ?? []);
+                const detail = [p.platform, p.hardware].filter(Boolean).join(" · ");
+                const busyRequest = deciding === p.requestId;
+                return (
+                  <li key={p.requestId} className="rounded-lg border border-border bg-card p-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <MonitorSmartphone className="w-4 h-4 text-muted-foreground shrink-0" />
+                      <span className="text-sm font-medium text-foreground truncate">{name}</span>
+                      <span className="text-[11px] text-muted-foreground" title={absTime(p.ts)}>
+                        asked {relTime(p.ts)}
+                      </span>
+                    </div>
+                    {detail && (
+                      <div className="text-[11px] text-muted-foreground mt-0.5">{detail}</div>
+                    )}
+                    {sameMachine && (
+                      <div className="text-[11px] text-muted-foreground mt-0.5">
+                        {knownAs
+                          ? `Same machine as ${knownAs}, new install`
+                          : "Same machine as a device you already have, new install"}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 flex-wrap mt-2">
+                      {sameMachine ? (
+                        <>
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={busyRequest}
+                            onClick={() => void approve(p, true)}
+                          >
+                            {busyRequest ? <Loader2 className="animate-spin" /> : <Check />}
+                            Approve and replace {knownAs || "the old pairing"}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={busyRequest}
+                            onClick={() => void approve(p, false)}
+                          >
+                            Approve as a new device
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          className="h-8 text-xs"
+                          disabled={busyRequest}
+                          onClick={() => void approve(p)}
+                        >
+                          {busyRequest ? <Loader2 className="animate-spin" /> : <Check />}
+                          Approve
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                        disabled={busyRequest}
+                        onClick={() => void reject(p)}
+                      >
+                        <X />
+                        Reject
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
         {/* This device — pinned at top, clearly marked. On mobile the
             two status badges drop to a second line under the device name
             so the name itself doesn't get squeezed to "Goo…", and the
@@ -350,13 +617,13 @@ export default function Devices() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-semibold text-foreground truncate">
-                    {deviceLabel(currentDevice)}
+                    {deviceName(currentDevice)}
                   </span>
                   <span className="text-[10px] font-semibold px-1.5 py-px rounded bg-primary text-primary-foreground shrink-0">
                     THIS DEVICE
                   </span>
                   <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
-                    Active now
+                    Connected
                   </span>
                 </div>
                 <div className="text-[11px] text-muted-foreground truncate">
@@ -395,7 +662,7 @@ export default function Devices() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-semibold text-foreground truncate">
-                    {deviceLabel(device)}
+                    {deviceName(device)}
                   </span>
                   <span className="text-[10px] font-semibold px-1.5 py-px rounded bg-muted-foreground text-background shrink-0">
                     SYSTEM DEVICE
@@ -432,31 +699,23 @@ export default function Devices() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => void revokeInactive()}
-                  disabled={bulkActionsDisabled || inactiveDevices.length === 0}
-                  title={`Revoke devices not used in the last ${INACTIVE_DEVICE_DAYS} days`}
-                  className="h-8 px-2 sm:px-2.5 rounded-lg border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                  onClick={() => void forgetStale()}
+                  disabled={bulkActionsDisabled || forgettingStale || staleDevices.length === 0}
+                  title={`Forget devices not seen for ${STALE_DEVICE_DAYS} days. ${FORGET_EXPLANATION}`}
+                  className="h-8 px-2 sm:px-2.5 rounded-lg text-xs"
                 >
-                  {bulkProgress?.action === "inactive" ? (
-                    <>
-                      <Loader2 className="animate-spin" />
-                      <span className="hidden sm:inline">
-                        Revoking {bulkProgress.done}/{bulkProgress.total}…
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldOff />
-                      <span>Inactive 30d ({inactiveDevices.length})</span>
-                    </>
-                  )}
+                  {forgettingStale ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                  <span className="sm:hidden">Stale ({staleDevices.length})</span>
+                  <span className="hidden sm:inline">
+                    Forget stale devices ({staleDevices.length})
+                  </span>
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => void revokeAllOthers()}
                   disabled={bulkActionsDisabled}
-                  title="Revoke all other devices"
+                  title={`Revoke all other devices. ${REVOKE_EXPLANATION}`}
                   className="h-8 px-2 sm:px-2.5 rounded-lg border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
                 >
                   {bulkProgress?.action === "all" ? (
@@ -469,8 +728,8 @@ export default function Devices() {
                   ) : (
                     <>
                       <ShieldOff />
-                      <span className="sm:hidden">All</span>
-                      <span className="hidden sm:inline">All others</span>
+                      <span className="sm:hidden">Revoke all</span>
+                      <span className="hidden sm:inline">Revoke all others</span>
                     </>
                   )}
                 </Button>
@@ -480,16 +739,34 @@ export default function Devices() {
             <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
               {pageItems.map((d) => {
                 const used = lastUsedMs(d);
-                const active = used > 0 && Date.now() - used < ACTIVE_WINDOW_MS;
-                // Right-click mirrors the inline Revoke button (which stays,
-                // carrying the spinner) with the same busy guards + confirm.
+                const live = d.connected ?? (used > 0 && Date.now() - used < ACTIVE_WINDOW_MS);
+                const note = staleNote(d, Date.now());
+                const rowBusy = revoking === d.deviceId || busy;
+                const name = deviceName(d);
+                // Right-click mirrors the ⋮ menu: rename the row, forget it
+                // (housekeeping) or revoke it (a ban), with the same guards.
                 const rowActions: RowAction[] = [
+                  {
+                    key: "rename",
+                    label: "Rename",
+                    icon: Pencil,
+                    disabled: rowBusy,
+                    onSelect: () => startRename(d),
+                  },
+                  {
+                    key: "forget",
+                    label: "Forget",
+                    icon: Trash2,
+                    disabled: rowBusy,
+                    onSelect: () => void forget(d),
+                  },
                   {
                     key: "revoke",
                     label: "Revoke",
                     icon: ShieldOff,
                     destructive: true,
-                    disabled: revoking === d.deviceId || busy,
+                    separatorBefore: true,
+                    disabled: rowBusy,
                     onSelect: () => void revoke(d),
                   },
                 ];
@@ -498,37 +775,89 @@ export default function Devices() {
                   <li className="flex items-center gap-3 px-3 py-2 bg-card">
                     <MonitorSmartphone className="w-4 h-4 text-muted-foreground shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-foreground truncate">
-                          {deviceLabel(d)}
-                        </span>
-                        {active && (
-                          <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
-                            Active now
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        <span title={absTime(d.createdAtMs ?? d.approvedAtMs)}>
-                          Added {relTime(d.createdAtMs ?? d.approvedAtMs)}
-                        </span>
-                        {" · "}
-                        <span title={absTime(used)}>Last used {relTime(used)}</span>
-                      </div>
+                      {renamingId === d.deviceId ? (
+                        <div className="flex items-center gap-2">
+                          <Input
+                            autoFocus
+                            aria-label={`Name for ${name}`}
+                            maxLength={64}
+                            placeholder={d.displayName || "Name this device"}
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void submitRename(d);
+                              if (e.key === "Escape") setRenamingId(null);
+                            }}
+                            className="h-7 text-sm"
+                          />
+                          <button
+                            onClick={() => void submitRename(d)}
+                            className="h-7 px-2 rounded-md border border-border text-xs hover:bg-muted transition-colors shrink-0"
+                          >
+                            Save
+                          </button>
+                          <button
+                            onClick={() => setRenamingId(null)}
+                            className="h-7 px-2 rounded-md border border-border text-xs hover:bg-muted transition-colors shrink-0"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-foreground truncate">
+                              {name}
+                            </span>
+                            {live && (
+                              <span
+                                title="Connected now"
+                                className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0"
+                              >
+                                Connected
+                              </span>
+                            )}
+                            {note && (
+                              <span className="text-[10px] font-medium px-1.5 py-px rounded bg-muted text-muted-foreground shrink-0">
+                                {note}
+                              </span>
+                            )}
+                          </div>
+                          {/* Two machines sharing a name are told apart here. */}
+                          {d.nameClash && (
+                            <div className="text-[11px] text-muted-foreground truncate">
+                              {[d.hardware, d.deviceId.slice(0, 8)].filter(Boolean).join(" · ")}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-muted-foreground truncate">
+                            <span title={absTime(d.createdAtMs ?? d.approvedAtMs)}>
+                              Added {relTime(d.createdAtMs ?? d.approvedAtMs)}
+                            </span>
+                            {" · "}
+                            <span title={absTime(used)}>Last used {relTime(used)}</span>
+                          </div>
+                        </>
+                      )}
                     </div>
                     <button
-                      onClick={() => void revoke(d)}
-                      disabled={revoking === d.deviceId || busy}
-                      title="Revoke this device"
-                      className="flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-md border border-destructive/40 text-xs text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
+                      onClick={() => void forget(d)}
+                      disabled={rowBusy}
+                      aria-label={`Forget ${name}`}
+                      title={`Forget this device. ${FORGET_EXPLANATION}`}
+                      className="flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0"
                     >
                       {revoking === d.deviceId ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <ShieldOff className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       )}
-                      <span className="hidden sm:inline">Revoke</span>
+                      <span className="hidden sm:inline">Forget</span>
                     </button>
+                    <RowActionsDropdown
+                      items={rowActions}
+                      ariaLabel={`Actions for ${name}`}
+                      triggerClassName="shrink-0"
+                    />
                   </li>
                   </RowActionsContextMenu>
                 );
