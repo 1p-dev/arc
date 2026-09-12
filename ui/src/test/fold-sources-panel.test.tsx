@@ -29,6 +29,11 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: state.toast }));
+// The unindexed strip inside the panel offers "ask the agent"; the panel test
+// renders without the site-assist shell, so the hook answers with a stub.
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({ openWithPrompt: vi.fn() }),
+}));
 
 import FoldSourcesPanel from "@/pages/projects/FoldSourcesPanel";
 
