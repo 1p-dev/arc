@@ -31,7 +31,12 @@ import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from ".
 import { RIDER_FILE_ACCESS, RIDER_VERBS_BY_TOOL, type RiderFileAccess } from "../../infra/rider-contract.js";
 import { riderModeNeededFor } from "../../infra/rider-mode.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
-import { riderRefusalDetails, riderRefusalTool, riderScreenFailureText } from "./nodes-screen-capture.js";
+import {
+  riderDetailInMessage,
+  riderRefusalDetails,
+  riderRefusalTool,
+  riderScreenFailureText,
+} from "./nodes-screen-capture.js";
 
 /**
  * The four verbs come from the contract, not from a second spelling of them
@@ -512,8 +517,14 @@ export function riderFilesMessageFailure(
   if (!match) {
     return null;
   }
+  // The reason travels with the code, as it does on the payload path above.
+  // See `riderDetailInMessage`: the gateway flattens a node's refusal into one
+  // string, and reading only the code out of it threw away what the computer
+  // actually said.
+  const said = riderDetailInMessage(message, match);
   return riderFilesFailureText({
     code: match[0],
+    ...(said === undefined ? {} : { message: said }),
     ...(mode === undefined ? {} : { mode }),
     ...(needs === undefined ? {} : { needs }),
     ...(roots === undefined ? {} : { roots }),

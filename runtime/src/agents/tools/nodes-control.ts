@@ -33,7 +33,13 @@
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
 import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
 import { riderModeNeededFor } from "../../infra/rider-mode.js";
-import { asId, riderRefusalTool, riderScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
+import {
+  asId,
+  riderDetailInMessage,
+  riderRefusalTool,
+  riderScreenFailureText,
+  UNDECLARED_COMPUTER_PREFIX,
+} from "./nodes-screen-capture.js";
 
 /**
  * The verbs come from the contract, not from a second spelling of them here.
@@ -662,7 +668,11 @@ export function riderControlMessageFailure(message: string, mode?: string, needs
   if (!match) {
     return null;
   }
-  return riderControlFailureText({ code: match[0], mode, needs });
+  // The reason travels with the code, as it does on the payload path above.
+  // See `riderDetailInMessage`: the gateway flattens a node's refusal into one
+  // string, and reading only the code out of it threw away what the computer
+  // actually said.
+  return riderControlFailureText({ code: match[0], message: riderDetailInMessage(message, match), mode, needs });
 }
 
 /** A bare number is a window id already; anything else is a title to look up. */

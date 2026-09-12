@@ -261,6 +261,43 @@ export function describeScreenCapture(payload: ScreenCapturePayload): string {
 }
 
 /**
+ * The two shapes of `RIDER_DRIVER_UNAVAILABLE` that mean the computer's build
+ * has no driver in it at all, in the driver bridge's own words.
+ *
+ * `crates/driver/src/lib.rs`, `platform_driver()`, builds a null driver with
+ * one of two reasons and every verb then answers with it: `no
+ * easy-rider-driver beside <the running executable>` when the helper is not
+ * installed next to the app, and `Easy Rider has no desktop driver on <os>`
+ * when the platform has none. Neither is a permission, and that distinction is
+ * the whole point of reading the reason: on 2026-09-11 a Mac release shipped
+ * with no helper in the bundle, every capture answered
+ * RIDER_DRIVER_UNAVAILABLE, and the sentence here sent the owner to Screen
+ * Recording for a day (engram, 2026-09-12). The remaining reasons -- a helper
+ * that would not start, stopped listening or exited -- are faults rather than
+ * absences, and get the other sentence.
+ */
+function noDesktopDriver(reason: string | undefined): boolean {
+  return /no easy-rider-driver beside|has no desktop driver on/i.test(reason ?? "");
+}
+
+/**
+ * A `RIDER_CAPTURE_FAILED` that is the operating system saying no, rather than
+ * a capture that went wrong.
+ *
+ * This is the case the Screen Recording sentence was always for, and the
+ * driver reports it under this code rather than a distinct one:
+ * `crates/driver-cua/src/mac/displays.rs` captures through ScreenCaptureKit
+ * and `SCShareableContent::get` is where a missing grant arrives, which its
+ * own comment calls the honest place for it, so the refusal reads
+ * `SCShareableContent::get: <what the framework said>`. Matching the API name
+ * rather than guessing at prose keeps this tied to something that is actually
+ * written down; a second spelling can be added when a driver reports one.
+ */
+function screenRecordingRefused(reason: string | undefined): boolean {
+  return /SCShareableContent/i.test(reason ?? "");
+}
+
+/**
  * A refusal the model must be able to act on rather than retry.
  *
  * The companion answers a failed seeing verb with a `RIDER_*` code, and each
@@ -305,9 +342,13 @@ export function riderScreenFailureText(params: {
     case "RIDER_TARGET_NOT_FOUND":
       return `that display or window is not there any more${detail}; list displays or windows again and pick from what comes back`;
     case "RIDER_DRIVER_UNAVAILABLE":
-      return `the computer cannot capture its screen${detail}; on macOS the owner grants Screen Recording in System Settings > Privacy & Security and restarts Easy Rider; do not retry until they say they have`;
+      return noDesktopDriver(said)
+        ? `that computer's Easy Rider build has no desktop driver in it${detail}, so it cannot see a screen at all; this is an installation problem and not a permission, and no setting the user changes will help. Tell them to reinstall Easy Rider from a build that carries the driver helper, and do not retry`
+        : `the computer's desktop driver is not answering${detail}; it is not a permission, so nothing the user grants will help; tell them rather than retrying`;
     case "RIDER_CAPTURE_FAILED":
-      return `the capture failed on the computer${detail}; one retry is reasonable, then tell the user rather than trying again`;
+      return screenRecordingRefused(said)
+        ? `the computer's operating system refused the capture${detail}; on macOS the owner grants Screen Recording to Easy Rider in System Settings > Privacy & Security and restarts it; do not retry until they say they have`
+        : `the capture failed on the computer${detail}; one retry is reasonable, then tell the user rather than trying again`;
     default:
       return said || code;
   }
@@ -349,12 +390,35 @@ export function riderPayloadFailure(payload: unknown, mode?: string, needs?: str
   return riderScreenFailureText({ code, message: asString(error.message), mode, needs, tool: riderRefusalTool(error) });
 }
 
+/**
+ * The computer's own reason, out of the sentence a thrown gateway error
+ * carries.
+ *
+ * The two paths are not symmetrical and that cost a day. A refusal that comes
+ * back inside the payload is a `{code, message}` object and
+ * `riderPayloadFailure` hands both on. A refusal that arrives as a thrown
+ * gateway error has been flattened into one string on the way:
+ * `gateway/server-methods/nodes.helpers.ts` writes `<code>: <message>` when a
+ * node answers `ok: false`, and every reader here pulled the code out of it
+ * with a regular expression and threw the rest away. So the model was told
+ * `the computer cannot capture its screen` with no reason at all, while the
+ * driver had said exactly what was wrong: `no easy-rider-driver beside
+ * /Applications/Easy Rider.app/Contents/MacOS/EasyRider`. This is what keeps
+ * the two paths reading the same, which is the rule the note above states.
+ */
+export function riderDetailInMessage(message: string, code: RegExpMatchArray): string | undefined {
+  const after = message.slice((code.index ?? 0) + code[0].length);
+  // The gateway's separator is ": ". Anything else that follows the code is
+  // kept as it stands rather than parsed further; this only removes the joint.
+  return after.replace(/^\s*:?\s*/, "").trim() || undefined;
+}
+
 export function riderMessageFailure(message: string, mode?: string, needs?: string): string | null {
   const match = message.match(/RIDER_[A-Z_]+/);
   if (!match) {
     return null;
   }
-  return riderScreenFailureText({ code: match[0], mode, needs });
+  return riderScreenFailureText({ code: match[0], message: riderDetailInMessage(message, match), mode, needs });
 }
 
 /**

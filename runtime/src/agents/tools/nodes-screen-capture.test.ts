@@ -13,6 +13,7 @@ import {
   pickRiderComputer,
   resolveWindowId,
   RIDER_MODE_NEEDED,
+  riderDetailInMessage,
   riderMessageFailure,
   riderPayloadFailure,
   riderScreenFailureText,
@@ -378,8 +379,55 @@ describe("rider refusals", () => {
 
   it("gives each other code its own next move", () => {
     expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
-    expect(riderScreenFailureText({ code: "RIDER_DRIVER_UNAVAILABLE" })).toContain("Screen Recording");
+    expect(riderScreenFailureText({ code: "RIDER_DRIVER_UNAVAILABLE" })).toContain("not answering");
     expect(riderScreenFailureText({ code: "RIDER_CAPTURE_FAILED" })).toContain("one retry is reasonable");
+  });
+
+  it("calls a missing driver helper an installation problem, not a permission", () => {
+    // The bug this wording exists for. A Mac release shipped with no
+    // easy-rider-driver in the bundle, so the null driver answered every verb
+    // with the path it had looked at, and the old sentence sent the owner to
+    // Screen Recording -- a switch that was already on and could not have
+    // helped. See engram, 2026-09-12.
+    const missing = riderScreenFailureText({
+      code: "RIDER_DRIVER_UNAVAILABLE",
+      message: "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+    });
+    expect(missing).toContain("has no desktop driver in it");
+    expect(missing).toContain("installation problem and not a permission");
+    expect(missing).toContain("(no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider)");
+    expect(missing).not.toContain("Screen Recording");
+    // The platform that has none at all reads the same way.
+    expect(
+      riderScreenFailureText({
+        code: "RIDER_DRIVER_UNAVAILABLE",
+        message: "Easy Rider has no desktop driver on linux",
+      }),
+    ).toContain("has no desktop driver in it");
+    // A helper that is installed and went wrong is a fault, not an absence,
+    // and still never a permission.
+    const broken = riderScreenFailureText({
+      code: "RIDER_DRIVER_UNAVAILABLE",
+      message: "the driver helper exited",
+    });
+    expect(broken).toContain("not answering");
+    expect(broken).toContain("(the driver helper exited)");
+    expect(broken).not.toContain("Screen Recording");
+  });
+
+  it("keeps the Screen Recording guidance for the refusal that is one", () => {
+    // The driver has no distinct code for it: a denied grant arrives from
+    // ScreenCaptureKit as RIDER_CAPTURE_FAILED naming the call that was
+    // refused (core/crates/driver-cua/src/mac/displays.rs).
+    const refused = riderScreenFailureText({
+      code: "RIDER_CAPTURE_FAILED",
+      message: "SCShareableContent::get: the user declined TCCs",
+    });
+    expect(refused).toContain("Screen Recording");
+    expect(refused).toContain("(SCShareableContent::get: the user declined TCCs)");
+    expect(riderScreenFailureText({ code: "RIDER_CAPTURE_FAILED", message: "the window was minimised" })).toContain(
+      "one retry is reasonable",
+    );
   });
 
   it("keeps what the computer said as detail", () => {
@@ -407,6 +455,43 @@ describe("rider refusals", () => {
       "is in Change things",
     );
     expect(riderMessageFailure("connection closed")).toBeNull();
+  });
+
+  it("keeps the computer's reason when the refusal arrives as a thrown error", () => {
+    // The gateway flattens a node's refusal into "<code>: <message>"
+    // (gateway/server-methods/nodes.helpers.ts). Reading only the code out of
+    // it is what left today's refusal with no detail at all while the driver
+    // had named the file it could not find.
+    const thrown = riderMessageFailure(
+      "RIDER_DRIVER_UNAVAILABLE: no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+    );
+    expect(thrown).toContain("(no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider)");
+    expect(thrown).toContain("has no desktop driver in it");
+    // The two paths must read the same. This is the same refusal in the shape
+    // it takes when it comes back inside the payload instead.
+    expect(
+      riderPayloadFailure({
+        ok: false,
+        error: {
+          code: "RIDER_DRIVER_UNAVAILABLE",
+          message: "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider",
+        },
+      }),
+    ).toBe(thrown);
+  });
+
+  it("takes the reason apart only at the joint the gateway made", () => {
+    // The match has to come from the string it is read out of: the index is
+    // where the slice starts.
+    const detail = (text: string) => riderDetailInMessage(text, text.match(/RIDER_[A-Z_]+/) as RegExpMatchArray);
+    const said = "no easy-rider-driver beside /Applications/Easy Rider.app/Contents/MacOS/EasyRider";
+    expect(detail(`RIDER_DRIVER_UNAVAILABLE: ${said}`)).toBe(said);
+    // A code with nothing after it is an absence, not an empty parenthesis in
+    // the sentence.
+    expect(detail("RIDER_MODE_REFUSED")).toBeUndefined();
+    expect(detail("node.invoke failed: RIDER_MODE_REFUSED")).toBeUndefined();
+    // Whatever else follows the code is kept as it stands; only the joint goes.
+    expect(detail("RIDER_CAPTURE_FAILED the window went away")).toBe("the window went away");
   });
 });
 
