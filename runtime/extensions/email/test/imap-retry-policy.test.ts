@@ -4,6 +4,9 @@ import {
   MAX_IMAP_RETRY_DELAY_MS,
   classifyImapFailure,
   decideImapRetry,
+  describeImapFailureCause,
+  describePersistedImapFailureCause,
+  isResumableImapFailureKind,
   type ImapFailureClassification,
 } from "../src/inbound/imap-retry-policy.js";
 
@@ -114,8 +117,8 @@ describe("classifyImapFailure", () => {
 });
 
 describe("decideImapRetry", () => {
-  it("uses the exact bounded transient sequence, then fails on failure 10", () => {
-    const decisions = Array.from({ length: 10 }, (_, index) =>
+  it("uses the exact named transient sequence, then keeps going on the cooldown ladder", () => {
+    const decisions = Array.from({ length: 12 }, (_, index) =>
       decideImapRetry({
         classification: transientFailure(),
         failureCount: index + 1,
@@ -127,17 +130,22 @@ describe("decideImapRetry", () => {
     expect(decisions.slice(0, 9).map((decision) => (decision.action === "retry" ? decision.delayMs : null))).toEqual([
       5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000, 43_200_000,
     ]);
-    expect(decisions[9]).toEqual({
-      action: "fail",
-      kind: "transient",
-      failureCount: 10,
-      maxFailures: 10,
-      reason: "exhausted",
-    });
+    expect(decisions.slice(0, 9).every((decision) => decision.action === "retry" && decision.ladder === "delays")).toBe(
+      true,
+    );
+    // Past the named delays it doubles from the last one and stops at the day
+    // cap. Nothing here ever returns "fail": only authentication and
+    // configuration park an account.
+    expect(decisions.slice(9).map((decision) => (decision.action === "retry" ? decision.delayMs : null))).toEqual([
+      43_200_000,
+      MAX_IMAP_RETRY_DELAY_MS,
+      MAX_IMAP_RETRY_DELAY_MS,
+    ]);
+    expect(decisions.every((decision) => decision.action === "retry")).toBe(true);
   });
 
-  it("uses two unknown cooldowns, then fails on failure 3", () => {
-    const decisions = [1, 2, 3].map((failureCount) =>
+  it("uses two unknown cooldowns, then keeps trying once the ladder is spent", () => {
+    const decisions = [1, 2, 3, 4, 5, 6, 7].map((failureCount) =>
       decideImapRetry({
         classification: unknownFailure(),
         failureCount,
@@ -146,17 +154,54 @@ describe("decideImapRetry", () => {
       }),
     );
 
-    expect(decisions).toEqual([
-      expect.objectContaining({ action: "retry", delayMs: 60_000, maxFailures: 3 }),
-      expect.objectContaining({ action: "retry", delayMs: 900_000, maxFailures: 3 }),
-      {
-        action: "fail",
-        kind: "unknown",
-        failureCount: 3,
-        maxFailures: 3,
-        reason: "exhausted",
-      },
+    expect(decisions.map((decision) => (decision.action === "retry" ? decision.delayMs : "fail"))).toEqual([
+      60_000, 900_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 28_800_000,
     ]);
+    expect(decisions.map((decision) => (decision.action === "retry" ? decision.ladder : null))).toEqual([
+      "delays",
+      "delays",
+      "cooldown",
+      "cooldown",
+      "cooldown",
+      "cooldown",
+      "cooldown",
+    ]);
+  });
+
+  it("keeps a Gmail connect refusal on the ladder instead of parking the account", () => {
+    // mai, 2026-09-11: imap.gmail.com ended a watched session and then refused
+    // the reconnect three times with no code we recognise. Three was the whole
+    // unknown budget, so the account parked and stayed parked across nine
+    // restarts. The third refusal must now be a half-hour cooldown, not a
+    // decision about the account.
+    const refusal = classifyImapFailure(
+      Object.assign(new Error("Command failed"), { serverResponseCode: "OTHER" }),
+      "connect",
+    );
+    expect(refusal).toMatchObject({ stage: "connect", kind: "unknown", signal: "unknown" });
+
+    const third = decideImapRetry({ classification: refusal, failureCount: 3, nowMs: 0, random: () => 0 });
+    expect(third).toMatchObject({ action: "retry", ladder: "cooldown", delayMs: 30 * 60_000 });
+    expect(describeImapFailureCause(refusal)).toBe("connect refused by the server: OTHER");
+  });
+
+  it("never lets the cooldown ladder exceed the day-long cap", () => {
+    for (const failureCount of [12, 40, 400]) {
+      const decision = decideImapRetry({
+        classification: unknownFailure(),
+        failureCount,
+        nowMs: 0,
+        random: () => 0,
+      });
+      expect(decision).toMatchObject({ action: "retry", delayMs: MAX_IMAP_RETRY_DELAY_MS });
+    }
+  });
+
+  it("resumes the kinds an operator cannot fix by editing the account", () => {
+    expect(isResumableImapFailureKind("unknown")).toBe(true);
+    expect(isResumableImapFailureKind("transient")).toBe(true);
+    expect(isResumableImapFailureKind("authentication")).toBe(false);
+    expect(isResumableImapFailureKind("configuration")).toBe(false);
   });
 
   it("fails authentication and configuration immediately", () => {
@@ -171,6 +216,14 @@ describe("decideImapRetry", () => {
           failureCount: 1,
         }),
       ).toMatchObject({ action: "fail", kind, reason: "terminal", maxFailures: 1 });
+    }
+  });
+
+  it("parks nothing else, however long the episode runs", () => {
+    for (const classification of [transientFailure(), unknownFailure()]) {
+      for (const failureCount of [1, 3, 10, 100]) {
+        expect(decideImapRetry({ classification, failureCount, nowMs: 0, random: () => 0 }).action).toBe("retry");
+      }
     }
   });
 
@@ -252,5 +305,78 @@ describe("decideImapRetry", () => {
 
   it("enters cooldown at thirty minutes", () => {
     expect(DEFAULT_IMAP_RETRY_POLICY.cooldownThresholdMs).toBe(30 * 60_000);
+  });
+
+  it("waits five to ten seconds before reconnecting after a provider ended a session", () => {
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleGraceMs).toBe(5_000);
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleGraceMs + DEFAULT_IMAP_RETRY_POLICY.watchCycleGraceJitterMs).toBe(
+      10_000,
+    );
+  });
+
+  it("gives a resumed park its first attempt inside a minute", () => {
+    expect(DEFAULT_IMAP_RETRY_POLICY.resumeWithinMs).toBe(60_000);
+  });
+});
+
+describe("describeImapFailureCause", () => {
+  it("names the stage, what happened and the safe code", () => {
+    expect(
+      describeImapFailureCause({
+        stage: "connect",
+        kind: "unknown",
+        signal: "unknown",
+        serverResponseCode: "OTHER",
+      }),
+    ).toBe("connect refused by the server: OTHER");
+    expect(
+      describeImapFailureCause({
+        stage: "watch",
+        kind: "transient",
+        signal: "transport",
+        code: "ETIMEDOUT",
+      }),
+    ).toBe("watch interrupted: ETIMEDOUT");
+    expect(
+      describeImapFailureCause({
+        stage: "connect",
+        kind: "authentication",
+        signal: "server-authentication",
+        serverResponseCode: "AUTHENTICATIONFAILED",
+      }),
+    ).toBe("connect sign-in refused: AUTHENTICATIONFAILED");
+    expect(
+      describeImapFailureCause({
+        stage: "mailbox",
+        kind: "configuration",
+        signal: "mailbox-configuration",
+        serverResponseCode: "NONEXISTENT",
+      }),
+    ).toBe("folder rejected as misconfigured: NONEXISTENT");
+  });
+
+  it("reduces provider-controlled codes before they reach the clause", () => {
+    const canary = "PRIVATE_SECRET_123";
+    const cause = describeImapFailureCause({
+      stage: "connect",
+      kind: "unknown",
+      signal: "unknown",
+      code: canary,
+      serverResponseCode: `${canary}-server`,
+    });
+
+    expect(cause).toBe("connect refused by the server: OTHER");
+    expect(cause).not.toContain(canary);
+  });
+
+  it("falls back to the signal when there is no code at all", () => {
+    expect(describeImapFailureCause({ stage: "connect", kind: "transient", signal: "transport" })).toBe(
+      "connect interrupted: transport",
+    );
+  });
+
+  it("describes a persisted episode from the two fields the file keeps", () => {
+    expect(describePersistedImapFailureCause("connect", "unknown")).toBe("connect refused by the server");
+    expect(describePersistedImapFailureCause("connect", "authentication")).toBe("connect sign-in refused");
   });
 });

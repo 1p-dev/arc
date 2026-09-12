@@ -28,6 +28,11 @@ const fastRetryPolicy = {
   // High on purpose: these suites assert the escalation ladder, so their
   // connections must never qualify as a watch cycle (#673).
   watchCycleFloorMs: 60_000,
+  // Zero unless a case is about the grace itself, so these suites keep timing
+  // what they timed before the grace existed.
+  watchCycleGraceMs: 0,
+  watchCycleGraceJitterMs: 0,
+  resumeWithinMs: 0,
 } as const;
 
 /**
@@ -282,37 +287,242 @@ describe("ImapMonitor (fake client, polling path)", () => {
     expect(terminalStates).toEqual(["failed:authentication"]);
   });
 
-  it("uses a bounded sequence for ambiguous failures and then stops", async () => {
+  it("keeps retrying an ambiguous failure on the cooldown ladder instead of parking", async () => {
+    // The mai episode (2026-09-11). Three refusals used to be the whole
+    // unknown budget and the account parked for good; now the third and every
+    // one after it is a cooldown, and the account is still trying.
     const account = makeAccount();
     let attempts = 0;
     const states: string[] = [];
+    const ladders: string[] = [];
     const monitor = new ImapMonitor(
       account,
       async () => {},
       {
         onState: (state) => states.push(`${state.phase}:${state.failureCount}`),
+        onDiagnostic: (diagnostic) => ladders.push(`${diagnostic.action}:${diagnostic.ladder}`),
       },
       () => {
         attempts += 1;
         const fake = new FakeImapClient();
         fake.connect = async () => {
-          throw new Error("Command failed");
+          throw Object.assign(new Error("Command failed"), { serverResponseCode: "OTHER" });
         };
         return fake;
       },
       {},
       null,
-      { retryPolicy: fastRetryPolicy },
+      // A cooldown floor of one millisecond so the ladder past the named
+      // delays is observable in a unit test; in production it is thirty
+      // minutes doubling to a day.
+      { retryPolicy: { ...fastRetryPolicy, cooldownThresholdMs: 1 } },
+    );
+
+    await monitor.start();
+    await waitFor(() => attempts >= 5, 2000);
+    await monitor.stop();
+
+    // Two named unknown delays, then the cooldown ladder, and no end to it.
+    expect(ladders.slice(0, 5)).toEqual([
+      "retry:delays",
+      "retry:delays",
+      "retry:cooldown",
+      "retry:cooldown",
+      "retry:cooldown",
+    ]);
+    expect(states.slice(0, 5).map((state) => state.split(":")[1])).toEqual(["1", "2", "3", "4", "5"]);
+    expect(states.some((state) => state.startsWith("failed"))).toBe(false);
+  });
+
+  it("recovers on the cooldown ladder once the provider comes back", async () => {
+    // The whole point of not parking: the episode ends by connecting, with no
+    // operator action at all. On mai this needed a human and never got one.
+    const account = makeAccount();
+    let attempts = 0;
+    let connected = 0;
+    const states: string[] = [];
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      {
+        onConnect: () => {
+          connected += 1;
+        },
+        onState: (state) => states.push(state.phase),
+      },
+      () => {
+        attempts += 1;
+        const fake = new FakeImapClient();
+        if (attempts <= 3) {
+          fake.connect = async () => {
+            throw Object.assign(new Error("Command failed"), { serverResponseCode: "OTHER" });
+          };
+        }
+        return fake;
+      },
+      {},
+      null,
+      { retryPolicy: { ...fastRetryPolicy, cooldownThresholdMs: 1 } },
+    );
+
+    await monitor.start();
+    await waitFor(() => connected === 1, 2000);
+    await waitFor(() => states.includes("stable"), 2000);
+    await monitor.stop();
+
+    expect(attempts).toBe(4);
+    expect(states.some((phase) => phase === "failed")).toBe(false);
+  });
+
+  it("resumes a persisted transient park on the next start and says so", async () => {
+    // The file mai and one tenant were left holding: failureKind unknown,
+    // stage connect, three failures, failedAt set. Every boot read it, logged
+    // "persisted circuit remains open" and never tried again.
+    const account = makeAccount();
+    let attempts = 0;
+    const sleeps: number[] = [];
+    const states: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let saved: PersistedImapFailureState | null = {
+      version: 1 as const,
+      fingerprint: "same",
+      failureKind: "unknown" as const,
+      failureStage: "connect" as const,
+      failureCount: 3,
+      maxFailures: 3,
+      retryPhase: null,
+      nextRetryAt: null,
+      failedAt: 900,
+      episodeStartedAt: 500,
+    };
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      { onState: (state) => states.push(`${state.phase}:${state.failureCount}:${state.restored === true}`) },
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      {
+        fingerprint: "same",
+        getFailureState: async () => saved,
+        clearFailureState: async () => {
+          saved = null;
+        },
+      },
+      {
+        now: () => 1_000,
+        random: () => 0.5,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        retryPolicy: { ...fastRetryPolicy, resumeWithinMs: 60_000 },
+      },
+    );
+
+    await monitor.start();
+    await waitFor(() => attempts === 1, 500);
+    await monitor.stop();
+
+    expect(sleeps[0]).toBe(30_000);
+    expect(states[0]).toBe("cooldown:3:true");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("resuming after a persisted transient failure"));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("persisted circuit remains open"));
+    warn.mockRestore();
+  });
+
+  it("clears the resumed park's file once the connection has been stable", async () => {
+    const account = makeAccount({
+      mode: "imap",
+      imap: { ...imapOf(makeAccount()), useIdle: true },
+    });
+    let releaseWatch: (() => void) | undefined;
+    let cleared = 0;
+    const phases: string[] = [];
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      { onState: (state) => phases.push(state.phase) },
+      () => {
+        const fake = new FakeImapClient();
+        fake.idle = async () => {
+          await new Promise<void>((resolve) => {
+            releaseWatch = resolve;
+          });
+        };
+        return fake;
+      },
+      {},
+      {
+        fingerprint: "same",
+        getFailureState: async () => ({
+          version: 1,
+          fingerprint: "same",
+          failureKind: "unknown",
+          failureStage: "connect",
+          failureCount: 3,
+          maxFailures: 3,
+          retryPhase: null,
+          nextRetryAt: null,
+          failedAt: 900,
+          episodeStartedAt: 500,
+        }),
+        clearFailureState: async () => {
+          cleared += 1;
+        },
+      },
+      { random: () => 0, retryPolicy: { ...fastRetryPolicy, stableAfterMs: 5, resumeWithinMs: 0 } },
+    );
+
+    await monitor.start();
+    await waitFor(() => phases.includes("stable"), 1000);
+    expect(cleared).toBe(1);
+    releaseWatch?.();
+    await monitor.stop();
+  });
+
+  it("keeps a persisted authentication park parked", async () => {
+    const account = makeAccount();
+    let attempts = 0;
+    const states: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const monitor = new ImapMonitor(
+      account,
+      async () => {},
+      { onState: (state) => states.push(`${state.phase}:${state.failureKind}`) },
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      {
+        fingerprint: "same",
+        getFailureState: async () => ({
+          version: 1,
+          fingerprint: "same",
+          failureKind: "authentication",
+          failureStage: "connect",
+          failureCount: 1,
+          maxFailures: 1,
+          retryPhase: null,
+          nextRetryAt: null,
+          failedAt: 900,
+        }),
+      },
+      { now: () => 1_000, retryPolicy: fastRetryPolicy },
     );
 
     await monitor.start();
     await monitor.waitForCompletion();
 
-    expect(attempts).toBe(3);
-    expect(states).toEqual(["reconnecting:1", "reconnecting:2", "failed:3"]);
+    expect(attempts).toBe(0);
+    expect(states).toEqual(["failed:authentication"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("persisted circuit remains open"));
+    warn.mockRestore();
   });
 
-  it("honors a persisted cooldown and keeps a persisted open circuit parked", async () => {
+  it("honors a persisted cooldown and keeps a persisted configuration circuit parked", async () => {
     const account = makeAccount();
     let attempts = 0;
     const sleeps: number[] = [];
@@ -362,7 +572,8 @@ describe("ImapMonitor (fake client, polling path)", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("phase=cooldown"));
 
     attempts = 0;
-    state = { ...state, retryPhase: null, nextRetryAt: null, failedAt: 900 };
+    // A configuration park stays parked: only the operator can lift it.
+    state = { ...state, failureKind: "configuration", retryPhase: null, nextRetryAt: null, failedAt: 900 };
     const parked = new ImapMonitor(
       account,
       async () => {},
@@ -943,7 +1154,44 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
     expect(clients.length).toBe(1);
   });
 
-  it("reconnects at once after a watch cycle, without growing the backoff", async () => {
+  it("waits a jittered grace before the first reconnect after a session ends", async () => {
+    // mai, 2026-09-11: Gmail ended a watched session and refused the immediate
+    // reconnect at once, three times, which is what started the episode that
+    // parked the account. A few seconds is enough and costs nothing -- mail
+    // that lands in the gap is drained by the connect that follows.
+    const clients: FakeImapClient[] = [];
+    const sleeps: number[] = [];
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+    const monitor = new ImapMonitor(makeIdleAccount(), async () => {}, {}, factory, {}, null, {
+      retryPolicy: {
+        ...fastRetryPolicy,
+        watchCycleFloorMs: 20,
+        watchCycleGraceMs: 5_000,
+        watchCycleGraceJitterMs: 5_000,
+      },
+      random: () => 0.5,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    await monitor.start();
+    await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    clients[0].emit("close");
+
+    await waitFor(() => clients.length === 2, 1000);
+    await monitor.stop();
+    expect(sleeps).toContain(7_500);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("reconnecting after graceMs=7500"));
+    info.mockRestore();
+  });
+
+  it("reconnects after a watch cycle without growing the backoff", async () => {
     const clients: FakeImapClient[] = [];
     const states: string[] = [];
     const factory: ImapClientFactory = () => {
@@ -969,7 +1217,8 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     clients[0].emit("close");
 
-    // Reconnected immediately rather than after the five-second delay.
+    // Reconnected on the grace rather than on the five-second ladder: the
+    // episode never started, so the backoff never grew.
     await waitFor(() => clients.length === 2, 1000);
     await monitor.stop();
     expect(states).not.toContain("reconnecting");

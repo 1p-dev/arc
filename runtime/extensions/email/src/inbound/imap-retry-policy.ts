@@ -23,6 +23,18 @@ export type ImapFailureClassification = {
 export type ImapRetryPolicy = {
   transientDelaysMs: readonly number[];
   unknownDelaysMs: readonly number[];
+  /**
+   * The delay at which a retry is reported as a cooldown rather than a
+   * reconnect, and the floor of the open-ended cooldown ladder that takes over
+   * once the named delays above are spent.
+   *
+   * Nothing but authentication and configuration parks an account any more, so
+   * this is where a long episode lives: the delay doubles from here up to
+   * `MAX_IMAP_RETRY_DELAY_MS` and then stays there, which keeps the guarantee
+   * the bounded ladder was built for (2026-08-12: a tenant must never hammer a
+   * provider once a minute for ever) while still letting the account come back
+   * on its own when the provider does.
+   */
   cooldownThresholdMs: number;
   jitterRatio: number;
   stableAfterMs: number;
@@ -49,14 +61,39 @@ export type ImapRetryPolicy = {
    * circuit, rather than reconnecting for ever.
    */
   watchCycleFloorMs: number;
+  /**
+   * The pause before the first reconnect after a provider ended a session.
+   *
+   * A session ending is not a failure and does not touch the ladder, but
+   * reconnecting the instant the socket closes is what starts the episodes
+   * this policy then has to survive: on mai on 2026-09-11 imap.gmail.com ended
+   * a watched session and refused the immediate reconnect three times in a
+   * row. Giving the provider a few seconds costs nothing -- mail that arrives
+   * in the gap is drained by the connect that follows -- and it is the cheapest
+   * half of that fix.
+   */
+  watchCycleGraceMs: number;
+  /** Spread on top of `watchCycleGraceMs`, so a fleet of accounts does not reconnect in step. */
+  watchCycleGraceJitterMs: number;
+  /**
+   * How soon after a restart a resumed transient episode makes its first
+   * attempt. A parked account that the operator has just restarted the gateway
+   * for should try again while they are still watching, not in half an hour.
+   */
+  resumeWithinMs: number;
 };
+
+/** Which part of the ladder a retry came from: the named delays, or the open-ended cooldown past them. */
+export type ImapRetryLadder = "delays" | "cooldown";
 
 export type ImapRetryDecision =
   | {
       action: "retry";
       kind: "transient" | "unknown";
       failureCount: number;
+      /** Attempts on the named ladder before the cooldown ladder takes over. Never a cap. */
       maxFailures: number;
+      ladder: ImapRetryLadder;
       baseDelayMs: number;
       jitterMs: number;
       minimumDelayMs: number;
@@ -68,7 +105,7 @@ export type ImapRetryDecision =
       kind: ImapFailureKind;
       failureCount: number;
       maxFailures: number;
-      reason: "terminal" | "exhausted";
+      reason: "terminal";
     };
 
 const SECOND = 1_000;
@@ -97,6 +134,9 @@ export const DEFAULT_IMAP_RETRY_POLICY: Readonly<ImapRetryPolicy> = Object.freez
   jitterRatio: 0.1,
   stableAfterMs: 5 * MINUTE,
   watchCycleFloorMs: 15 * SECOND,
+  watchCycleGraceMs: 5 * SECOND,
+  watchCycleGraceJitterMs: 5 * SECOND,
+  resumeWithinMs: 1 * MINUTE,
 });
 
 type ErrorLike = {
@@ -359,6 +399,71 @@ export function isTerminalImapFailure(classification: ImapFailureClassification)
   return classification.kind === "authentication" || classification.kind === "configuration";
 }
 
+/**
+ * True for the kinds a restart may resume: everything an operator cannot fix
+ * by editing the account. A parked `unknown` or `transient` episode is the
+ * provider's state, not the account's, so it is re-tried rather than honoured
+ * for ever.
+ */
+export function isResumableImapFailureKind(kind: ImapFailureKind): boolean {
+  return kind === "transient" || kind === "unknown";
+}
+
+/**
+ * The delay once the named ladder is spent: double from the cooldown floor to
+ * the day-long cap, then stay there.
+ *
+ * `step` is 1 for the first retry past the ladder. The floor is the longer of
+ * the policy's cooldown threshold and the last named delay, so a ladder that
+ * already ends above the threshold never steps backwards.
+ */
+function cooldownLadderDelayMs(policy: Readonly<ImapRetryPolicy>, delays: readonly number[], step: number): number {
+  const lastNamed = delays.length > 0 ? (delays[delays.length - 1] ?? 0) : 0;
+  const floorMs = Math.max(0, policy.cooldownThresholdMs, lastNamed);
+  // 2 ** step overflows to Infinity long before this matters; Math.min caps it.
+  return Math.min(MAX_IMAP_RETRY_DELAY_MS, floorMs * 2 ** Math.max(0, step - 1));
+}
+
+const STAGE_LABELS: Record<ImapFailureStage, string> = {
+  connect: "connect",
+  mailbox: "folder",
+  watch: "watch",
+};
+
+const KIND_VERBS: Record<ImapFailureKind, string> = {
+  authentication: "sign-in refused",
+  configuration: "rejected as misconfigured",
+  transient: "interrupted",
+  unknown: "refused by the server",
+};
+
+/**
+ * One short clause naming what actually happened, for the operator's eyes.
+ *
+ * The mai episode (2026-09-11) ran for nine restarts with nothing at info
+ * level saying why: the account said "IMAP remained unavailable after bounded
+ * retries" and the health monitor said "plugin-error", neither of which names
+ * a cause. This is the clause both of those now carry, and it is built only
+ * from the classifier's own vocabulary plus a code that has already been
+ * through `safeImapDiagnosticCode`, so no provider text can ride along.
+ */
+export function describeImapFailureCause(
+  classification: Pick<ImapFailureClassification, "stage" | "kind" | "signal" | "code" | "serverResponseCode">,
+): string {
+  const stage = STAGE_LABELS[classification.stage] ?? classification.stage;
+  const verb = KIND_VERBS[classification.kind] ?? "failed";
+  const detail =
+    safeImapDiagnosticCode(classification.serverResponseCode) ??
+    safeImapDiagnosticCode(classification.code) ??
+    classification.signal;
+  return `${stage} ${verb}: ${detail}`;
+}
+
+/** The same clause for a persisted episode, which keeps the stage and kind but not the codes. */
+export function describePersistedImapFailureCause(stage: ImapFailureStage, kind: ImapFailureKind): string {
+  return `${STAGE_LABELS[stage] ?? stage} ${KIND_VERBS[kind] ?? "failed"}`;
+}
+
 export function decideImapRetry(input: {
   classification: ImapFailureClassification;
   failureCount: number;
@@ -386,17 +491,17 @@ export function decideImapRetry(input: {
   const delays = kind === "transient" ? policy.transientDelaysMs : policy.unknownDelaysMs;
   const maxFailures = delays.length + 1;
 
-  if (failureCount > delays.length) {
-    return {
-      action: "fail",
-      kind,
-      failureCount,
-      maxFailures,
-      reason: "exhausted",
-    };
-  }
-
-  const baseDelayMs = Math.min(MAX_IMAP_RETRY_DELAY_MS, Math.max(0, delays[failureCount - 1] ?? 0));
+  // Past the named delays the episode does NOT end. A provider that refuses a
+  // connection for a reason we cannot classify is telling us about itself, not
+  // about the account, and parking on it cost mai and one tenant their email
+  // channel for a day each (2026-09-11). The cooldown ladder keeps the attempt
+  // rate falling to once a day and leaves recovery to the provider.
+  const stepsPastLadder = failureCount - delays.length;
+  const ladder: ImapRetryLadder = stepsPastLadder > 0 ? "cooldown" : "delays";
+  const baseDelayMs =
+    ladder === "cooldown"
+      ? cooldownLadderDelayMs(policy, delays, stepsPastLadder)
+      : Math.min(MAX_IMAP_RETRY_DELAY_MS, Math.max(0, delays[failureCount - 1] ?? 0));
   const sampledRandom = input.random?.() ?? Math.random();
   const randomValue = Number.isFinite(sampledRandom) ? Math.min(1, Math.max(0, sampledRandom)) : 0;
   const jitterMs = Math.floor(baseDelayMs * Math.max(0, policy.jitterRatio) * randomValue);
@@ -412,6 +517,7 @@ export function decideImapRetry(input: {
     kind,
     failureCount,
     maxFailures,
+    ladder,
     baseDelayMs,
     jitterMs,
     minimumDelayMs,

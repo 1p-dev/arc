@@ -16,10 +16,14 @@ import {
   DEFAULT_IMAP_RETRY_POLICY,
   classifyImapFailure,
   decideImapRetry,
+  describeImapFailureCause,
+  describePersistedImapFailureCause,
+  isResumableImapFailureKind,
   safeImapDiagnosticCode,
   type ImapFailureClassification,
   type ImapFailureKind,
   type ImapFailureStage,
+  type ImapRetryLadder,
   type ImapRetryPolicy,
 } from "./imap-retry-policy.js";
 
@@ -47,6 +51,20 @@ export type ImapMonitorState = {
   maxFailures: number | null;
   nextRetryAt: number | null;
   lastError: string | null;
+  /** The short cause clause, already stripped of provider text. Null while stable. */
+  cause?: string | null;
+  /**
+   * When the current failure episode began, persisted with it. The identity a
+   * chat notice is keyed on, so one episode is announced once however many
+   * times the gateway restarts inside it.
+   */
+  episodeStartedAt?: number | null;
+  /**
+   * True when this state was read back from disk at start, not reached just
+   * now. A restored state is a report of something the operator has already
+   * been told about, so nothing announces it again.
+   */
+  restored?: boolean;
 };
 
 export type ImapMonitorDiagnostic = {
@@ -58,6 +76,8 @@ export type ImapMonitorDiagnostic = {
   action: "retry" | "fail";
   failureCount: number;
   maxFailures: number;
+  /** Which part of the ladder the delay came from; null when the account parked. */
+  ladder: ImapRetryLadder | null;
   delayMs: number | null;
   nextRetryAt: number | null;
   /**
@@ -85,6 +105,12 @@ export type PersistedImapFailureState = {
   retryPhase: "reconnecting" | "cooldown" | null;
   nextRetryAt: number | null;
   failedAt: number | null;
+  /**
+   * When this episode's first failure landed. Optional: files written before
+   * 0.3.x carried no episode identity, and one absent value only means the
+   * episode's chat notice is keyed on the restart rather than on its start.
+   */
+  episodeStartedAt?: number | null;
 };
 
 /**
@@ -192,6 +218,10 @@ export class ImapMonitor {
   private runPromise: Promise<void> | null = null;
   private running = false;
   private failureCount = 0;
+  // When the current episode's first failure landed. Survives a restart
+  // through the persisted state, so the episode keeps one identity and its
+  // chat notice is said once rather than once per boot.
+  private episodeStartedAt: number | null = null;
   private failureStage: ImapFailureStage = "connect";
   private _draining = false;
   // When the live connection finished opening its mailbox. A connection that
@@ -300,120 +330,16 @@ export class ImapMonitor {
         const classification = classifyImapFailure(error, this.failureStage);
         const verdict = this.classifyWatchClose(classification);
         if (verdict.cycle) {
-          // Not a failure. The `finally` below still closes and detaches the
-          // client; the loop then reconnects with no delay.
-          await this.reportWatchCycle();
-          continue;
+          // Not a failure, so the ladder is untouched -- but the provider has
+          // just closed a socket and wants a moment before the next one. The
+          // `finally` below closes and detaches the client first; the grace is
+          // taken at the foot of the loop like any other delay.
+          const graceMs = this.watchCycleGraceMs();
+          await this.reportWatchCycle(graceMs);
+          retryDelayMs = graceMs;
+        } else {
+          retryDelayMs = await this.handleConnectionFailure(error, classification, verdict);
         }
-        this.failureCount += 1;
-        const decision = decideImapRetry({
-          classification,
-          failureCount: this.failureCount,
-          nowMs: this.now(),
-          random: this.options.random,
-          policy: this.retryPolicy,
-        });
-        this.hooks.onError?.(error, this.account);
-
-        const lastError = operatorErrorMessage(classification.kind, decision.action);
-        const diagnostic: ImapMonitorDiagnostic = {
-          stage: classification.stage,
-          kind: classification.kind,
-          signal: classification.signal,
-          code: safeImapDiagnosticCode(classification.code) ?? null,
-          serverResponseCode: safeImapDiagnosticCode(classification.serverResponseCode) ?? null,
-          action: decision.action,
-          failureCount: this.failureCount,
-          maxFailures: decision.maxFailures,
-          delayMs: decision.action === "retry" ? decision.delayMs : null,
-          nextRetryAt: decision.action === "retry" ? decision.retryAt : null,
-          watchCycleReason: classification.stage === "watch" ? verdict.reason : null,
-        };
-        this.hooks.onDiagnostic?.(diagnostic, this.account);
-        if (decision.action === "fail") {
-          console.warn(formatDiagnosticLog(this.account.accountId, diagnostic, "failed"));
-          try {
-            await this.persistFailureState({
-              version: 1,
-              fingerprint: this.failureStateHooks?.fingerprint ?? "",
-              failureKind: classification.kind,
-              failureStage: classification.stage,
-              failureCount: this.failureCount,
-              maxFailures: decision.maxFailures,
-              retryPhase: null,
-              nextRetryAt: null,
-              failedAt: this.now(),
-            });
-          } catch (err) {
-            const persistError = toError(err);
-            console.error(
-              `[imap-monitor] terminal retry state persist failed account=${logToken(this.account.accountId)}; in-process circuit remains open`,
-            );
-            this.hooks.onError?.(persistError, this.account);
-          }
-          this.hooks.onState?.(
-            {
-              phase: "failed",
-              failureKind: classification.kind,
-              failureCount: this.failureCount,
-              maxFailures: decision.maxFailures,
-              nextRetryAt: null,
-              lastError,
-            },
-            this.account,
-          );
-          this.running = false;
-          break;
-        }
-
-        const phase = decision.delayMs >= this.retryPolicy.cooldownThresholdMs ? "cooldown" : "reconnecting";
-        console.warn(formatDiagnosticLog(this.account.accountId, diagnostic, phase));
-        try {
-          await this.persistFailureState({
-            version: 1,
-            fingerprint: this.failureStateHooks?.fingerprint ?? "",
-            failureKind: classification.kind,
-            failureStage: classification.stage,
-            failureCount: this.failureCount,
-            maxFailures: decision.maxFailures,
-            retryPhase: phase,
-            nextRetryAt: decision.retryAt,
-            failedAt: null,
-          });
-        } catch (err) {
-          const persistError = toError(err);
-          const persistMessage =
-            "IMAP retry state could not be saved; automatic connections stopped to protect the provider.";
-          console.error(
-            `[imap-monitor] retry state persist failed account=${logToken(this.account.accountId)}; circuit opened`,
-          );
-          this.hooks.onError?.(persistError, this.account);
-          this.hooks.onState?.(
-            {
-              phase: "failed",
-              failureKind: "configuration",
-              failureCount: this.failureCount,
-              maxFailures: this.failureCount,
-              nextRetryAt: null,
-              lastError: persistMessage,
-            },
-            this.account,
-          );
-          this.running = false;
-          break;
-        }
-        this.hooks.onState?.(
-          {
-            phase,
-            failureKind: classification.kind,
-            failureCount: this.failureCount,
-            maxFailures: decision.maxFailures,
-            nextRetryAt: decision.retryAt,
-            lastError,
-          },
-          this.account,
-        );
-        retryDelayMs = decision.delayMs;
       } finally {
         this.connectedAtMs = null;
         await this.cancelStableReset();
@@ -435,6 +361,141 @@ export class ImapMonitor {
         await this.sleep(retryDelayMs, this.abort?.signal);
       }
     }
+  }
+
+  /**
+   * Record one genuine failure and say what happens next: a delay in
+   * milliseconds, or null when the account has parked.
+   *
+   * Only authentication and configuration park. Everything else -- a transport
+   * drop, a throttle, a refusal nobody can classify -- climbs the named ladder
+   * and then keeps trying on the cooldown ladder for as long as it takes.
+   */
+  private async handleConnectionFailure(
+    error: Error,
+    classification: ImapFailureClassification,
+    verdict: Extract<WatchCloseVerdict, { cycle: false }>,
+  ): Promise<number | null> {
+    this.failureCount += 1;
+    this.episodeStartedAt ??= this.now();
+    const decision = decideImapRetry({
+      classification,
+      failureCount: this.failureCount,
+      nowMs: this.now(),
+      random: this.options.random,
+      policy: this.retryPolicy,
+    });
+    this.hooks.onError?.(error, this.account);
+
+    const cause = describeImapFailureCause(classification);
+    const lastError = operatorErrorMessage(cause, classification.kind, decision.action);
+    const diagnostic: ImapMonitorDiagnostic = {
+      stage: classification.stage,
+      kind: classification.kind,
+      signal: classification.signal,
+      code: safeImapDiagnosticCode(classification.code) ?? null,
+      serverResponseCode: safeImapDiagnosticCode(classification.serverResponseCode) ?? null,
+      action: decision.action,
+      failureCount: this.failureCount,
+      maxFailures: decision.maxFailures,
+      ladder: decision.action === "retry" ? decision.ladder : null,
+      delayMs: decision.action === "retry" ? decision.delayMs : null,
+      nextRetryAt: decision.action === "retry" ? decision.retryAt : null,
+      watchCycleReason: classification.stage === "watch" ? verdict.reason : null,
+    };
+    this.hooks.onDiagnostic?.(diagnostic, this.account);
+    if (decision.action === "fail") {
+      console.warn(formatDiagnosticLog(this.account.accountId, diagnostic, "failed"));
+      try {
+        await this.persistFailureState({
+          version: 1,
+          fingerprint: this.failureStateHooks?.fingerprint ?? "",
+          failureKind: classification.kind,
+          failureStage: classification.stage,
+          failureCount: this.failureCount,
+          maxFailures: decision.maxFailures,
+          retryPhase: null,
+          nextRetryAt: null,
+          failedAt: this.now(),
+          episodeStartedAt: this.episodeStartedAt,
+        });
+      } catch (err) {
+        const persistError = toError(err);
+        console.error(
+          `[imap-monitor] terminal retry state persist failed account=${logToken(this.account.accountId)}; in-process circuit remains open`,
+        );
+        this.hooks.onError?.(persistError, this.account);
+      }
+      this.hooks.onState?.(
+        {
+          phase: "failed",
+          failureKind: classification.kind,
+          failureCount: this.failureCount,
+          maxFailures: decision.maxFailures,
+          nextRetryAt: null,
+          lastError,
+          cause,
+          episodeStartedAt: this.episodeStartedAt,
+        },
+        this.account,
+      );
+      this.running = false;
+      return null;
+    }
+
+    const phase = decision.delayMs >= this.retryPolicy.cooldownThresholdMs ? "cooldown" : "reconnecting";
+    console.warn(formatDiagnosticLog(this.account.accountId, diagnostic, phase));
+    try {
+      await this.persistFailureState({
+        version: 1,
+        fingerprint: this.failureStateHooks?.fingerprint ?? "",
+        failureKind: classification.kind,
+        failureStage: classification.stage,
+        failureCount: this.failureCount,
+        maxFailures: decision.maxFailures,
+        retryPhase: phase,
+        nextRetryAt: decision.retryAt,
+        failedAt: null,
+        episodeStartedAt: this.episodeStartedAt,
+      });
+    } catch (err) {
+      const persistError = toError(err);
+      const persistMessage =
+        "IMAP retry state could not be saved; automatic connections stopped to protect the provider.";
+      console.error(
+        `[imap-monitor] retry state persist failed account=${logToken(this.account.accountId)}; circuit opened`,
+      );
+      this.hooks.onError?.(persistError, this.account);
+      this.hooks.onState?.(
+        {
+          phase: "failed",
+          failureKind: "configuration",
+          failureCount: this.failureCount,
+          maxFailures: this.failureCount,
+          nextRetryAt: null,
+          lastError: persistMessage,
+          cause: "retry state could not be saved",
+          episodeStartedAt: this.episodeStartedAt,
+        },
+        this.account,
+      );
+      this.running = false;
+      return null;
+    }
+    this.hooks.onState?.(
+      {
+        phase,
+        failureKind: classification.kind,
+        failureCount: this.failureCount,
+        maxFailures: decision.maxFailures,
+        nextRetryAt: decision.retryAt,
+        lastError,
+        cause,
+        episodeStartedAt: this.episodeStartedAt,
+      },
+      this.account,
+    );
+    return decision.delayMs;
   }
 
   private get retryPolicy(): Readonly<ImapRetryPolicy> {
@@ -468,9 +529,10 @@ export class ImapMonitor {
   }
 
   /**
-   * Resume a persisted cooldown, or stay parked after a terminal failure.
-   * A changed non-secret connection fingerprint resets the saved episode.
-   * Explicit account restart also clears it in the host runtime.
+   * Resume a persisted cooldown, resume a persisted transient park, or stay
+   * parked after a terminal failure. A changed non-secret connection
+   * fingerprint resets the saved episode. Explicit account restart also clears
+   * it in the host runtime.
    */
   private async restoreFailureState(): Promise<boolean> {
     const hooks = this.failureStateHooks;
@@ -505,27 +567,62 @@ export class ImapMonitor {
     if (state.fingerprint !== hooks.fingerprint) {
       await this.clearFailureState();
       this.failureCount = 0;
+      this.episodeStartedAt = null;
       return this.running;
     }
 
     this.failureCount = state.failureCount;
+    this.episodeStartedAt = state.episodeStartedAt ?? null;
+    const persistedCause = describePersistedImapFailureCause(state.failureStage, state.failureKind);
     if (state.failedAt !== null) {
+      // A park an operator cannot lift by editing the account is not the
+      // operator's to lift: authentication and configuration stay parked and
+      // say so. Everything else is the provider's state at one moment in the
+      // past, and honouring it across every boot is what left mai and one
+      // tenant without email for a day (2026-09-11). Those resume.
+      if (!isResumableImapFailureKind(state.failureKind)) {
+        console.warn(
+          `[imap-monitor] persisted circuit remains open account=${logToken(this.account.accountId)} kind=${state.failureKind} stage=${state.failureStage} failures=${state.failureCount} budget=${state.maxFailures}; connection settings are unchanged`,
+        );
+        this.hooks.onState?.(
+          {
+            phase: "failed",
+            failureKind: state.failureKind,
+            failureCount: state.failureCount,
+            maxFailures: state.maxFailures,
+            nextRetryAt: null,
+            lastError: operatorErrorMessage(persistedCause, state.failureKind, "fail"),
+            cause: persistedCause,
+            episodeStartedAt: this.episodeStartedAt,
+            restored: true,
+          },
+          this.account,
+        );
+        this.running = false;
+        return false;
+      }
+
+      const resumeInMs = this.resumeDelayMs();
+      const parkedForMs = Math.max(0, this.now() - state.failedAt);
       console.warn(
-        `[imap-monitor] persisted circuit remains open account=${logToken(this.account.accountId)} kind=${state.failureKind} failures=${state.failureCount} budget=${state.maxFailures}; connection settings are unchanged`,
+        `[imap-monitor] resuming after a persisted transient failure account=${logToken(this.account.accountId)} kind=${state.failureKind} stage=${state.failureStage} failures=${state.failureCount} parkedForMs=${parkedForMs} resumeInMs=${resumeInMs}`,
       );
       this.hooks.onState?.(
         {
-          phase: "failed",
+          phase: "cooldown",
           failureKind: state.failureKind,
           failureCount: state.failureCount,
           maxFailures: state.maxFailures,
-          nextRetryAt: null,
-          lastError: operatorErrorMessage(state.failureKind, "fail"),
+          nextRetryAt: this.now() + resumeInMs,
+          lastError: operatorErrorMessage(persistedCause, state.failureKind, "retry"),
+          cause: persistedCause,
+          episodeStartedAt: this.episodeStartedAt,
+          restored: true,
         },
         this.account,
       );
-      this.running = false;
-      return false;
+      await this.sleep(resumeInMs, this.abort?.signal);
+      return this.running;
     }
 
     if (state.nextRetryAt !== null && state.nextRetryAt > this.now()) {
@@ -541,13 +638,37 @@ export class ImapMonitor {
           failureCount: state.failureCount,
           maxFailures: state.maxFailures,
           nextRetryAt: state.nextRetryAt,
-          lastError: operatorErrorMessage(state.failureKind, "retry"),
+          lastError: operatorErrorMessage(persistedCause, state.failureKind, "retry"),
+          cause: persistedCause,
+          episodeStartedAt: this.episodeStartedAt,
+          restored: true,
         },
         this.account,
       );
       await this.sleep(remainingMs, this.abort?.signal);
     }
     return this.running;
+  }
+
+  /**
+   * How long a resumed transient park waits before its first attempt: inside
+   * the policy's resume window, jittered, so a fleet of accounts that all came
+   * back with the same pod do not knock on the same provider together.
+   */
+  private resumeDelayMs(): number {
+    const window = Math.max(0, this.retryPolicy.resumeWithinMs);
+    const sampled = this.options.random?.() ?? Math.random();
+    const random = Number.isFinite(sampled) ? Math.min(1, Math.max(0, sampled)) : 0;
+    return Math.floor(window * random);
+  }
+
+  /** The pause after a provider ended a session, jittered inside the policy's band. */
+  private watchCycleGraceMs(): number {
+    const base = Math.max(0, this.retryPolicy.watchCycleGraceMs);
+    const spread = Math.max(0, this.retryPolicy.watchCycleGraceJitterMs);
+    const sampled = this.options.random?.() ?? Math.random();
+    const random = Number.isFinite(sampled) ? Math.min(1, Math.max(0, sampled)) : 0;
+    return base + Math.floor(spread * random);
   }
 
   /**
@@ -598,10 +719,10 @@ export class ImapMonitor {
    * clears here rather than waiting for the stability timer -- which a
    * provider whose idle cadence matches `stableAfterMs` never let land.
    */
-  private async reportWatchCycle(): Promise<void> {
+  private async reportWatchCycle(graceMs: number): Promise<void> {
     const uptimeMs = this.connectedAtMs === null ? 0 : this.now() - this.connectedAtMs;
     console.info(
-      `[imap-monitor] watch cycle account=${logToken(this.account.accountId)} uptimeMs=${uptimeMs}; reconnecting without backoff`,
+      `[imap-monitor] watch cycle account=${logToken(this.account.accountId)} uptimeMs=${uptimeMs}; reconnecting after graceMs=${graceMs}`,
     );
     if (this.failureCount === 0) return;
     try {
@@ -611,6 +732,7 @@ export class ImapMonitor {
       this.hooks.onError?.(toError(err), this.account);
     }
     this.failureCount = 0;
+    this.episodeStartedAt = null;
     this.hooks.onState?.(
       {
         phase: "stable",
@@ -619,6 +741,8 @@ export class ImapMonitor {
         maxFailures: null,
         nextRetryAt: null,
         lastError: null,
+        cause: null,
+        episodeStartedAt: null,
       },
       this.account,
     );
@@ -635,6 +759,7 @@ export class ImapMonitor {
         try {
           await this.clearFailureState();
           this.failureCount = 0;
+          this.episodeStartedAt = null;
           console.info(
             `[imap-monitor] retry episode cleared account=${logToken(this.account.accountId)} after stableMs=${this.retryPolicy.stableAfterMs}`,
           );
@@ -646,6 +771,8 @@ export class ImapMonitor {
               maxFailures: null,
               nextRetryAt: null,
               lastError: null,
+              cause: null,
+              episodeStartedAt: null,
             },
             this.account,
           );
@@ -994,17 +1121,24 @@ function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(typeof value === "string" ? value : "unknown IMAP error");
 }
 
-function operatorErrorMessage(kind: ImapFailureKind, action: "retry" | "fail"): string {
+/**
+ * What the operator reads on the account, with the cause in front of it.
+ *
+ * The cause is built from the classifier's vocabulary and codes that have been
+ * through `safeImapDiagnosticCode`, never from provider text, so this stays
+ * safe to show in the UI and to log.
+ */
+function operatorErrorMessage(cause: string, kind: ImapFailureKind, action: "retry" | "fail"): string {
   if (action === "retry") {
-    return "IMAP is unavailable; retries are cooling down automatically.";
+    return `IMAP ${cause}. Retries are cooling down automatically.`;
   }
   if (kind === "authentication") {
-    return "IMAP sign-in failed; automatic retries stopped. Check the credentials, then save or reconnect the account to retry.";
+    return `IMAP ${cause}. Automatic retries stopped. Check the credentials, then save or reconnect the account to retry.`;
   }
   if (kind === "configuration") {
-    return "IMAP configuration failed; automatic retries stopped. Check the settings, then save or reconnect the account to retry.";
+    return `IMAP ${cause}. Automatic retries stopped. Check the settings, then save or reconnect the account to retry.`;
   }
-  return "IMAP remained unavailable after bounded retries; automatic retries stopped. Check the provider, then save or reconnect the account to retry.";
+  return `IMAP ${cause}. Automatic retries stopped. Check the provider, then save or reconnect the account to retry.`;
 }
 
 function formatDiagnosticLog(
@@ -1023,8 +1157,15 @@ function formatDiagnosticLog(
     `action=${diagnostic.action}`,
     `phase=${phase}`,
     `failures=${diagnostic.failureCount}`,
-    `budget=${diagnostic.maxFailures}`,
   ];
+  // "budget" is only honest while the named ladder is running. Past it the
+  // episode has no budget left to spend and no end: it retries on the cooldown
+  // ladder until the provider comes back, and the line says which it is on.
+  if (diagnostic.ladder === "cooldown") {
+    fields.push("ladder=cooldown");
+  } else {
+    fields.push(`budget=${diagnostic.maxFailures}`);
+  }
   if (diagnostic.watchCycleReason !== null) {
     fields.push(`cycle=no:${logToken(diagnostic.watchCycleReason)}`);
   }

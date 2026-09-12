@@ -103,6 +103,20 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
 
   const rKey = (channelId: string, accountId: string) => `${channelId}:${accountId}`;
 
+  /**
+   * The account's own last error, appended to a "not auto-restarting" line.
+   *
+   * Without it the line names a health state and a recovery action and never
+   * the cause: on mai on 2026-09-11 the email account's journal said only
+   * "not auto-restarting (plugin-error); plugin or configuration fix required"
+   * every five minutes, while the adapter knew perfectly well that the server
+   * had refused the connect. The adapters that fill `lastError` write operator
+   * text, not provider text, so this is safe to log.
+   */
+  function causeSuffix(lastError: unknown): string {
+    return typeof lastError === "string" && lastError.trim() ? ` -- ${lastError.trim()}` : "";
+  }
+
   function pruneOldAttempts(record: RestartRecord, now: number) {
     record.attemptsThisHour = record.attemptsThisHour.filter((attempt) => {
       return now - attempt.at < ONE_HOUR_MS;
@@ -177,7 +191,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
               terminalSkipLogged.add(key);
               const recovery = describeTerminalChannelRecovery(status.healthState);
               log.warn?.(
-                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); ${recovery}`,
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); ${recovery}${causeSuffix(status.lastError)}`,
               );
             }
             continue;
@@ -220,7 +234,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
               terminalSkipLogged.add(key);
               const recovery = describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE);
               log.warn?.(
-                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: gave-up); ${recovery}`,
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: gave-up); ${recovery}${causeSuffix(status.lastError)}`,
               );
             }
             continue;

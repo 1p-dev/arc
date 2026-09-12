@@ -236,6 +236,48 @@ describe("channel-health-monitor", () => {
     await expectNoRestart(manager);
   });
 
+  it("names the cause on the line that refuses to restart", async () => {
+    // mai, 2026-09-11: this line ran every five minutes for nine restarts and
+    // said only "plugin-error", while the account's own lastError knew that
+    // the server had refused the connect.
+    const manager = createSnapshotManager({
+      email: {
+        support: {
+          running: false,
+          enabled: true,
+          configured: true,
+          healthState: "plugin-error",
+          lastError: "IMAP connect refused by the server: OTHER. Automatic retries stopped.",
+        },
+      },
+    });
+    const monitor = await startAndRunCheck(manager);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[email:support] health-monitor: not auto-restarting (plugin-error); plugin or configuration fix required -- IMAP connect refused by the server: OTHER.",
+      ),
+    );
+    monitor.stop();
+  });
+
+  it("leaves the line alone when the account reported no error", async () => {
+    const manager = createSnapshotManager({
+      discord: {
+        default: { running: false, enabled: true, configured: true, healthState: "plugin-error" },
+      },
+    });
+    const monitor = await startAndRunCheck(manager);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[discord:default] health-monitor: not auto-restarting (plugin-error); plugin or configuration fix required",
+      ),
+    );
+    expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("required --"));
+    monitor.stop();
+  });
+
   it("restarts an account in a Web session conflict (recoverable, not terminal)", async () => {
     // A 440 conflict keeps credentials valid and self-heals once the competing
     // session yields, so it must flow through the bounded auto-restart, unlike a

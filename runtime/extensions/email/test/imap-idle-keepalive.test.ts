@@ -33,6 +33,11 @@ const PRODUCTION_LIKE_POLICY = {
   jitterRatio: 0,
   stableAfterMs: 5 * 60_000,
   watchCycleFloorMs: 60_000,
+  // The real grace, so a session ending costs these suites what it costs in
+  // production. Jitter is off: the clock here is fake and exact.
+  watchCycleGraceMs: 5_000,
+  watchCycleGraceJitterMs: 0,
+  resumeWithinMs: 60_000,
 } as const;
 
 function accountFor(server: { host: string; port: number }, imap: { idleRefreshMs: number }): ResolvedEmailAccount {
