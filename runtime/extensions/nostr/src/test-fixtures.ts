@@ -37,6 +37,7 @@ export function buildResolvedNostrAccount(overrides: Partial<ResolvedNostrAccoun
     publicKey: TEST_HEX_PUBLIC_KEY,
     relays: [TEST_RELAY_URL],
     config: {},
+    configRefusals: [],
     ...overrides,
   };
 }

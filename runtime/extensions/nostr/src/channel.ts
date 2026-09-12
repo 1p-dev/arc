@@ -28,6 +28,7 @@ import { getNostrRuntime } from "./runtime.js";
 import { resolveNostrOutboundSessionRoute } from "./session-route.js";
 import { nostrSetupAdapter, nostrSetupWizard } from "./setup-surface.js";
 import {
+  describeNostrConfigRefusals,
   listNostrAccountIds,
   resolveDefaultNostrAccountId,
   resolveNostrAccount,
@@ -40,8 +41,20 @@ const activeBuses = new Map<string, NostrBusHandle>();
 // Store metrics snapshots per account (for status reporting)
 const metricsSnapshots = new Map<string, MetricsSnapshot>();
 
-function normalizeNostrAllowEntry(entry: string): string | "*" | null {
-  const trimmed = entry.trim();
+/**
+ * One allow-list entry, from a config we do not own.
+ *
+ * `unknown` rather than `string` on purpose: the schema lets this list carry
+ * numbers, and a hand-edited config can put anything in it. Every `.trim()` in
+ * this file used to assume otherwise, and a wrong-typed entry is one of the
+ * ways `TypeError: a.trim is not a function` took the nostr channel -- and with
+ * it `channels.status` -- down on mai (task #91).
+ */
+function normalizeNostrAllowEntry(entry: unknown): string | "*" | null {
+  if (typeof entry !== "string" && typeof entry !== "number") {
+    return null;
+  }
+  const trimmed = String(entry).trim();
   if (!trimmed) {
     return null;
   }
@@ -55,7 +68,7 @@ function normalizeNostrAllowEntry(entry: string): string | "*" | null {
   }
 }
 
-function isNostrSenderAllowed(senderPubkey: string, allowFrom: string[]): boolean {
+function isNostrSenderAllowed(senderPubkey: string, allowFrom: readonly unknown[]): boolean {
   const normalizedSender = normalizePubkey(senderPubkey);
   for (const entry of allowFrom) {
     const normalized = normalizeNostrAllowEntry(entry);
@@ -100,10 +113,13 @@ const resolveNostrDmPolicy = createScopedDmSecurityResolver<ResolvedNostrAccount
   defaultPolicy: "pairing",
   approveHint: formatPairingApproveHint("nostr"),
   normalizeEntry: (raw) => {
+    // `raw` is typed string but arrives from the operator's config, where the
+    // allow list may hold a number or worse. String() first, always.
+    const text = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : "";
     try {
-      return normalizePubkey(raw.trim().replace(/^nostr:/i, ""));
+      return normalizePubkey(text.replace(/^nostr:/i, ""));
     } catch {
-      return raw.trim();
+      return text;
     }
   },
 });
@@ -200,6 +216,12 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
           extra: {
             publicKey: account.publicKey,
             profile: account.profile,
+            // A config field of the wrong type is the account's own problem to
+            // report, in its own block on the Channels page, and never a reason
+            // for the page to fail for every other channel (task #91).
+            ...(describeNostrConfigRefusals(account.configRefusals)
+              ? { configError: describeNostrConfigRefusals(account.configRefusals) }
+              : {}),
             ...buildTrafficStatusSummary(runtime),
           },
         }),
@@ -215,7 +237,10 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
         ctx.log?.info(`[${account.accountId}] starting Nostr provider (pubkey: ${account.publicKey})`);
 
         if (!account.configured) {
-          throw new Error("Nostr private key not configured");
+          // Name the field when the config has one of the wrong type, so the
+          // journal line says what to fix rather than "not configured" for a
+          // key that is plainly there.
+          throw new Error(describeNostrConfigRefusals(account.configRefusals) ?? "Nostr private key not configured");
         }
 
         const runtime = getNostrRuntime();
@@ -408,10 +433,11 @@ export const nostrPlugin: ChannelPlugin<ResolvedNostrAccount> = createChatChanne
       idLabel: "nostrPubkey",
       message: "Your pairing request has been approved!",
       normalizeAllowEntry: (entry) => {
+        const text = typeof entry === "string" || typeof entry === "number" ? String(entry).trim() : "";
         try {
-          return normalizePubkey(entry.trim().replace(/^nostr:/i, ""));
+          return normalizePubkey(text.replace(/^nostr:/i, ""));
         } catch {
-          return entry.trim();
+          return text;
         }
       },
       notify: async ({ id, message }) => {
