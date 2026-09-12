@@ -681,8 +681,13 @@ process.stdin.on("end", () => {
       ),
     ).toBe(true);
 
+    // One-shot means no SECOND reloader warning. The main session's queue also
+    // carries what the test gateway emits on its own clock -- an Engram memory
+    // fault for the fixture's rootless "general-mem" space lands here now and
+    // then (runtime-gateway-full-boot, 0.3.223 and 0.3.229 batteries) -- so the
+    // assertion reads the reloader's events, not the queue's emptiness.
     await expect(params.applyReload()).resolves.toBeUndefined();
-    expect(drainSystemEvents(params.sessionKey)).toEqual([]);
+    expect(drainSystemEvents(params.sessionKey).filter((event) => event.includes("[SECRETS_RELOADER_"))).toEqual([]);
   }
 
   it("uses a source-shaped reload baseline from the active secrets snapshot", async () => {
