@@ -7,6 +7,7 @@ import {
   describeImapFailureCause,
   describePersistedImapFailureCause,
   isResumableImapFailureKind,
+  safeImapDiagnosticCode,
   type ImapFailureClassification,
 } from "../src/inbound/imap-retry-policy.js";
 
@@ -378,5 +379,54 @@ describe("describeImapFailureCause", () => {
   it("describes a persisted episode from the two fields the file keeps", () => {
     expect(describePersistedImapFailureCause("connect", "unknown")).toBe("connect refused by the server");
     expect(describePersistedImapFailureCause("connect", "authentication")).toBe("connect sign-in refused");
+  });
+});
+
+describe("XOAUTH2 sign-in token failures (#723)", () => {
+  it("parks on a connection that needs reconnecting and retries when the token endpoint is unreachable", () => {
+    const reconnect = Object.assign(new Error("The mailbox connection for a@b.c needs to be reconnected"), {
+      name: "EmailOAuthTokenError",
+      code: "OAUTH_RECONNECT_REQUIRED",
+    });
+    expect(classifyImapFailure(reconnect, "connect")).toEqual({
+      stage: "connect",
+      kind: "authentication",
+      signal: "oauth-reconnect",
+      code: "OAUTH_RECONNECT_REQUIRED",
+      serverResponseCode: undefined,
+    });
+    expect(
+      decideImapRetry({ classification: classifyImapFailure(reconnect, "connect"), failureCount: 1 }),
+    ).toMatchObject({ action: "fail", kind: "authentication" });
+
+    const unavailable = Object.assign(new Error("A sign-in token for a@b.c could not be obtained"), {
+      name: "EmailOAuthTokenError",
+      code: "OAUTH_TOKEN_UNAVAILABLE",
+    });
+    expect(classifyImapFailure(unavailable, "connect")).toMatchObject({ kind: "transient", signal: "oauth-token" });
+    expect(
+      decideImapRetry({ classification: classifyImapFailure(unavailable, "connect"), failureCount: 1, nowMs: 0 }),
+    ).toMatchObject({ action: "retry", kind: "transient" });
+  });
+
+  it("names what the operator can do in the cause clause, and keeps the codes safe for logs", () => {
+    expect(
+      describeImapFailureCause({
+        stage: "connect",
+        kind: "authentication",
+        signal: "oauth-reconnect",
+        code: "OAUTH_RECONNECT_REQUIRED",
+      }),
+    ).toBe("connect sign-in refused: the mailbox connection needs to be reconnected");
+    expect(
+      describeImapFailureCause({
+        stage: "connect",
+        kind: "transient",
+        signal: "oauth-token",
+        code: "OAUTH_TOKEN_UNAVAILABLE",
+      }),
+    ).toBe("connect interrupted: no sign-in token could be obtained from the mailbox connection");
+    expect(safeImapDiagnosticCode("OAUTH_RECONNECT_REQUIRED")).toBe("OAUTH_RECONNECT_REQUIRED");
+    expect(safeImapDiagnosticCode("OAUTH_TOKEN_UNAVAILABLE")).toBe("OAUTH_TOKEN_UNAVAILABLE");
   });
 });

@@ -6,6 +6,8 @@ export type ImapFailureSignal =
   | "server-authentication"
   | "local-credential-configuration"
   | "mailbox-configuration"
+  | "oauth-reconnect"
+  | "oauth-token"
   | "transport"
   | "throttle"
   | "server-temporary"
@@ -188,6 +190,12 @@ const TRANSIENT_ERROR_CODES = new Set([
 
 const LOCAL_CREDENTIAL_ERROR_CODES = new Set(["EIMAPCREDENTIALS", "ERR_IMAP_CREDENTIALS", "MISSING_CREDENTIALS"]);
 
+// The email channel's own XOAUTH2 token errors (src/auth/access-token.ts).
+// A refused refresh is the operator's to fix by reconnecting; a token endpoint
+// that cannot be reached is the provider's, and retries.
+const OAUTH_RECONNECT_ERROR_CODE = "OAUTH_RECONNECT_REQUIRED";
+const OAUTH_TOKEN_UNAVAILABLE_ERROR_CODE = "OAUTH_TOKEN_UNAVAILABLE";
+
 const SAFE_DIAGNOSTIC_CODES = new Set([
   ...AUTHENTICATION_RESPONSE_CODES,
   ...CONFIGURATION_RESPONSE_CODES,
@@ -195,6 +203,8 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
   ...TRANSIENT_RESPONSE_CODES,
   ...TRANSIENT_ERROR_CODES,
   ...LOCAL_CREDENTIAL_ERROR_CODES,
+  OAUTH_RECONNECT_ERROR_CODE,
+  OAUTH_TOKEN_UNAVAILABLE_ERROR_CODE,
 ]);
 
 const TRANSIENT_MESSAGES = [
@@ -304,6 +314,13 @@ export function classifyImapFailure(error: unknown, stage: ImapFailureStage): Im
       code,
       serverResponseCode,
     };
+  }
+
+  if (code === OAUTH_RECONNECT_ERROR_CODE) {
+    return { stage, kind: "authentication", signal: "oauth-reconnect", code, serverResponseCode };
+  }
+  if (code === OAUTH_TOKEN_UNAVAILABLE_ERROR_CODE) {
+    return { stage, kind: "transient", signal: "oauth-token", code, serverResponseCode };
   }
 
   if (
@@ -452,10 +469,16 @@ export function describeImapFailureCause(
 ): string {
   const stage = STAGE_LABELS[classification.stage] ?? classification.stage;
   const verb = KIND_VERBS[classification.kind] ?? "failed";
+  // The two token signals name what the operator can do, in place of a code
+  // that only this file understands.
   const detail =
-    safeImapDiagnosticCode(classification.serverResponseCode) ??
-    safeImapDiagnosticCode(classification.code) ??
-    classification.signal;
+    classification.signal === "oauth-reconnect"
+      ? "the mailbox connection needs to be reconnected"
+      : classification.signal === "oauth-token"
+        ? "no sign-in token could be obtained from the mailbox connection"
+        : (safeImapDiagnosticCode(classification.serverResponseCode) ??
+          safeImapDiagnosticCode(classification.code) ??
+          classification.signal);
   return `${stage} ${verb}: ${detail}`;
 }
 

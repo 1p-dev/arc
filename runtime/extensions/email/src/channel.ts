@@ -325,6 +325,7 @@ export const emailChannelPlugin = {
         accountId: id,
         address: account.address,
         displayName: account.displayName,
+        auth: account.auth,
         inbound: account.inbound,
         outbound: account.outbound,
         quoteStrip: account.quoteStrip,

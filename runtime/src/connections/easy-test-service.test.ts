@@ -85,7 +85,7 @@ describe("environment-gated Easy OAuth test connection", () => {
       store: {} as any,
       service: {} as any,
     });
-    await expect(disabled.runtime.catalogue()).resolves.toHaveLength(1);
+    await expect(disabled.runtime.catalogue()).resolves.toHaveLength(2);
 
     const enabled = createConnectionService({
       testCallbackUrl: CALLBACK,
@@ -105,6 +105,7 @@ describe("environment-gated Easy OAuth test connection", () => {
         },
       }),
       expect.objectContaining({ id: "google-workspace" }),
+      expect.objectContaining({ id: "microsoft-365" }),
     ]);
   });
 

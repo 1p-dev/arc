@@ -230,6 +230,7 @@ describe("plugin runtime command execution", () => {
       prepareUse: vi.fn(),
       googleWorkspaceDriveReadiness: vi.fn(),
       googleWorkspaceDriveCredentials: vi.fn(),
+      mailboxAccessToken: vi.fn(),
     };
     const runtime = createPluginRuntime();
     const secondRuntime = createPluginRuntime();

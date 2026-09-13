@@ -6,6 +6,8 @@ import { createEasyTestServiceConnectionAdapter } from "./easy-test-service.js";
 import type { EasyTestServiceConnectionAdapterDependencies } from "./easy-test-service.js";
 import { createGoogleWorkspaceConnectionAdapter } from "./google-workspace.js";
 import type { GoogleWorkspaceConnectionAdapterDependencies } from "./google-workspace.js";
+import { createMicrosoft365ConnectionAdapter } from "./microsoft-365.js";
+import type { Microsoft365ConnectionAdapterDependencies } from "./microsoft-365.js";
 import type {
   ConnectionAdapter,
   ConnectionCallerContext,
@@ -17,7 +19,8 @@ import type {
 
 export type ConnectionService = ReturnType<typeof createConnectionService>;
 export type ConnectionServiceDependencies = GoogleWorkspaceConnectionAdapterDependencies &
-  EasyTestServiceConnectionAdapterDependencies & {
+  EasyTestServiceConnectionAdapterDependencies &
+  Microsoft365ConnectionAdapterDependencies & {
     additionalAdapters?: readonly ConnectionAdapter[];
   };
 
@@ -161,6 +164,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   };
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
   register(googleWorkspace);
+  register(createMicrosoft365ConnectionAdapter(dependencies));
   if (resolveEasyTestServiceReceiverUrl(dependencies.env ?? process.env)) {
     register(createEasyTestServiceConnectionAdapter(dependencies));
   }
@@ -250,6 +254,17 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     },
     googleWorkspaceDriveReadiness: async (params) => await googleWorkspace.driveReadiness(params),
     googleWorkspaceDriveCredentials: async (params) => await googleWorkspace.driveCredentials(params),
+    mailboxAccessToken: async (params) => {
+      const ref = connectionRef(params.connectionRef);
+      const adapter = get(ref.adapter);
+      if (!adapter.mailboxAccessToken) {
+        throw new Error(`${adapter.manifest.label} connections do not provide mailbox access tokens`);
+      }
+      return await adapter.mailboxAccessToken({
+        connectionId: ref.id,
+        ...(params.forceRefresh ? { forceRefresh: true } : {}),
+      });
+    },
   };
 
   return {

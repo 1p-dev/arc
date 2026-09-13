@@ -1,6 +1,6 @@
 ---
 name: email-connect
-description: "Connect the operator's email so the agent can send and receive mail. Supports Gmail, Fastmail, iCloud, Outlook, Proton Bridge, or any IMAP/SMTP mailbox. Use when the user says any variation of 'connect my email', 'set up my Gmail', 'add my inbox', 'I want the agent to read/send email', 'link my mail', etc."
+description: "Connect the operator's email so the agent can send and receive mail. Supports Gmail, Fastmail, iCloud, Outlook and Microsoft 365 (app password or modern sign-in), Proton Bridge, or any IMAP/SMTP mailbox. Use when the user says any variation of 'connect my email', 'set up my Gmail', 'add my inbox', 'I want the agent to read/send email', 'link my mail', etc."
 metadata:
   easy:
     emoji: "✉️"
@@ -56,7 +56,7 @@ Tell them what they need to do on the provider's site (text below the table is w
 | Gmail | *"Gmail needs an **App Password**, not your normal password. Open https://myaccount.google.com/apppasswords, sign in, create a password called 'Easy', and have it ready to paste."* |
 | Fastmail | *"Fastmail needs an app password. Create one at https://app.fastmail.com/settings/security/tokens with mail access."* |
 | iCloud | *"iCloud needs an app-specific password. Create one at https://account.apple.com under Sign-In & Security → App-Specific Passwords. (2FA must be on.)"* |
-| Outlook / Microsoft 365 | *"Outlook needs an app password. Turn on 2-step verification, then create one at https://account.microsoft.com/security."* |
+| Outlook / Microsoft 365 | Personal Outlook.com: *"Outlook needs an app password. Turn on 2-step verification, then create one at https://account.microsoft.com/security."* A work or school mailbox (Microsoft 365) almost always refuses app passwords now: use the modern sign-in route in **Microsoft 365 with modern authentication** below instead of asking for one. |
 | Proton | *"Proton needs Proton Bridge running on this machine. Use the password Bridge shows you, not your normal Proton password."* |
 | Custom | *"I'll ask you for the server settings too — check your provider's docs for the incoming and outgoing server."* |
 
@@ -178,6 +178,27 @@ Per-provider hosts/ports (don't quote these at the operator; they don't care):
 | Proton | `127.0.0.1:1143` (`secure: false`) | `127.0.0.1:1025` (`secure: false`) |
 | Custom | ask the operator | ask the operator |
 
+#### Microsoft 365 with modern authentication (agent-facing)
+
+A Microsoft 365 work or school mailbox signs in with OAuth2 (XOAUTH2), not a password. The signs: the operator's IT has turned off "basic authentication" or app passwords, or an Outlook inbox set up with an app password fails at connect with no server code. Say to the operator: *"Your Microsoft 365 mailbox needs a modern sign-in rather than an app password. Someone with admin access to your Microsoft 365 registers Easy as an app once (I'll give the exact steps), then you sign in and approve."*
+
+The gateway owns the connection: it runs the Microsoft sign-in, keeps the refresh token in the vault, refreshes access tokens and signs in to IMAP and SMTP with them. You drive it through the `connections` tool, adapter `microsoft-365`, and the email account then names the connection instead of carrying a password.
+
+1. `connections({ action: "requirements", adapter: "microsoft-365", options: { tenant: "<directory id or common>", clientId: "<app id if known>" } })` returns the `callbackUrl`, the scopes and the permission names. Give the administrator these steps, with the callback URL filled in: in the Microsoft Entra admin centre, **App registrations → New registration**, single-tenant; under **Authentication** add a **Web** platform whose redirect URI is the callback URL; under **API permissions** add delegated **Office 365 Exchange Online → IMAP.AccessAsUser.All** and **SMTP.Send** plus **Microsoft Graph → openid, email, offline_access**, and grant admin consent if the tenant requires it; under **Certificates & secrets** create a client secret and copy its **value** (it is shown once; note its expiry). From **Overview** they also need the **Application (client) ID** and **Directory (tenant) ID**. In the Exchange admin centre the mailbox must have **IMAP** and **Authenticated SMTP** enabled (mailbox → Manage email apps); both are off by default on newer tenants.
+2. Render the adapter's two setup steps from `connections({ action: "catalogue", adapter: "microsoft-365" })` through `user_prompt`: the options step (client ID, tenant ID) as text fields, then the credentials step, whose secret field captures the client secret value with `persist.default: true`. The response's `persisted.credentialRef.secretRef` is the `credentialRef`.
+3. `connections({ action: "start", adapter: "microsoft-365", credentialRef, options: { clientId, tenant } })` returns `authorizationUrl`. Show it: *"Open this link, sign in with the mailbox you want connected, and approve."* The chat receives *Microsoft 365 mailbox connected as <address>* when it completes; `connections({ action: "status", adapter: "microsoft-365", connectionId })` says the same and returns the stable `connectionRef`.
+4. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
+
+```
+auth: { mode: "oauth2", provider: "microsoft-365", connectionRef: <connectionRef from status> },
+inbound: { mode: "imap", imap: { host: "outlook.office365.com", port: 993, secure: true, user: "<address>", useIdle: true, folder: "INBOX", processExisting: false } },
+outbound: { smtp: { host: "smtp.office365.com", port: 587, secure: false, user: "<address>" }, replyToMode: "thread", from: "<name> <<address>>" }
+```
+
+`user` is the mailbox address on both sides. Then Step 4 and Step 5 as usual.
+
+If the connection later needs redoing (the account reports *sign-in refused: the mailbox connection needs to be reconnected*, which happens when the administrator revokes it, the client secret expires, or the refresh token ages out unused), run `start` again with `credentialRef: { source: "vault", provider: "easy", id: <connectionRef.id> }` and the same options; the sign-in link comes back and nothing in the account config changes. To disconnect, remove the account (Disconnecting, below) and then `connections({ action: "disconnect", adapter: "microsoft-365", connectionRef })`.
+
 ### Step 4: Reload (silent)
 
 ```
@@ -278,6 +299,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | Field | Type | Description |
 |---|---|---|
 | `address` | email | The account's email address |
+| `auth.mode` | `"password"` \| `"oauth2"` | How the account signs in. `password` (the default) uses the `pass` slots; `oauth2` uses a `connectionRef` from the `connections` tool (Microsoft 365) and has no `pass` slots |
 | `inbound.mode` | `"imap"` \| `"webhook"` | `imap` is v1; `webhook` is later |
 | `inbound.imap.useIdle` | bool | Prefer IDLE push, fall back to poll |
 | `inbound.imap.pollIntervalMs` | ms | Default 20000 |
@@ -297,7 +319,9 @@ Tell the operator which native reference is now unused and ask them to delete it
 
 | Symptom | Cause | What to say to operator |
 |---|---|---|
-| `AUTHENTICATIONFAILED` on connect | Used login password, not app password | *"That doesn't look like an app password. Want to generate one and try again?"* |
+| `AUTHENTICATIONFAILED` on connect | Used login password, not app password; or a Microsoft 365 work mailbox that refuses app passwords | *"That doesn't look like an app password. Want to generate one and try again?"* For Microsoft 365, offer the modern sign-in route instead |
+| `sign-in refused: the mailbox connection needs to be reconnected` | The Microsoft 365 connection was revoked, its client secret expired, or the refresh token aged out | *"Your Microsoft 365 sign-in has lapsed. Want to sign in again?"* then run `start` again with the existing connection |
+| `SMTP sign-in with the mailbox connection was refused` | Authenticated SMTP is off for the mailbox in Exchange Online | *"Your mailbox isn't allowed to send through apps yet. Your Microsoft 365 admin can turn on Authenticated SMTP for it."* |
 | `Email credentials could not be resolved` | The saved password is gone, disabled, or this account's access to it was revoked. One account only; the others keep running | *"I can't get at the saved password for that inbox any more. Want to enter it again?"* |
 | `Email account configuration is invalid` | That one account's settings are malformed. The rest of the channel is unaffected | *"That inbox's settings got into a bad state. Want me to set it up again?"* |
 | Connection timeout | Firewall or wrong port | *"Couldn't reach the server. The network might be blocking it — want to try again?"* |
@@ -310,7 +334,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 
 ## What NOT to do
 
-- Don't ask for the user's normal login password — providers reject it. Always app passwords.
+- Don't ask for the user's normal login password — providers reject it. App passwords, or for Microsoft 365 the modern sign-in route.
 - Don't disable quote-stripping unless the operator has a specific reason.
 - Don't leave `allowFrom: []`.
 - Don't set `requireDmarc: "strict"` for mixed-sender inboxes — many legit small senders don't publish DMARC.

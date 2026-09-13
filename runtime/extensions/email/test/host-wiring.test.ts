@@ -84,6 +84,7 @@ function baseConfig(): EmailChannelConfig {
       support: {
         address: "support@example.com",
         displayName: "Support",
+        auth: { mode: "password" },
         inbound: {
           mode: "imap",
           imap: {
@@ -681,5 +682,59 @@ describe("EmailChannelRuntime — end-to-end", () => {
       });
       await rt.stop();
     });
+  });
+});
+
+describe("EmailChannelRuntime with an oauth2 account (#723)", () => {
+  it("signs the IMAP monitor in with tokens from the account's provider and never resolves a password", async () => {
+    const cfg = baseConfig();
+    const support = cfg.accounts.support!;
+    const oauthConfig: EmailChannelConfig = {
+      ...cfg,
+      accounts: {
+        support: {
+          ...support,
+          auth: {
+            mode: "oauth2",
+            provider: "microsoft-365",
+            connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+          },
+          inbound: {
+            mode: "imap",
+            imap: { ...(support.inbound as { mode: "imap"; imap: Record<string, unknown> }).imap, pass: undefined },
+          } as EmailChannelConfig["accounts"][string]["inbound"],
+          outbound: { ...support.outbound, smtp: { ...support.outbound.smtp, pass: undefined } },
+        },
+      },
+    };
+    const seenAuth: unknown[] = [];
+    const accessTokenFor = vi.fn(() => async () => ({ accessToken: "tok-host", expiresAt: Date.now() + 3_600_000 })); // secret-scan-ok: fixture
+    // No EMAIL_PASS in the environment: a password resolution would fail loudly.
+    delete process.env.EMAIL_PASS;
+    const rt = new EmailChannelRuntime({
+      channelConfig: oauthConfig,
+      agentIdFor: () => "main",
+      alerts: new InMemoryAlertEmitter(),
+      dispatch: async () => {},
+      accessTokenFor,
+      imapClientFactory: (opts) => {
+        seenAuth.push(opts.auth);
+        return new FakeImap();
+      },
+      transportFor: () => fakeTransport(),
+      threadStoreFor: () => new InMemoryThreadStore(),
+      stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-oauth-")),
+    });
+    await rt.start();
+    const deadline = Date.now() + 5_000;
+    while (seenAuth.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await rt.stop();
+
+    expect(accessTokenFor).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: "support", auth: expect.objectContaining({ mode: "oauth2" }) }),
+    );
+    expect(seenAuth[0]).toEqual({ user: "support@example.com", accessToken: "tok-host" });
   });
 });

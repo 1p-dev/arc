@@ -2,7 +2,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 // The gateway resolves under NodeNext, which takes no directory imports: the
 // explicit index.js maps onto @types/nodemailer's lib/smtp-transport/index.d.ts.
 import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
-import type { ResolvedEmailAccount } from "../types.js";
+import type { EmailAccessTokenProvider, ResolvedEmailAccount } from "../types.js";
 
 export type SmtpSendInput = {
   from: string;
@@ -92,11 +92,15 @@ function isTlsCertError(err: unknown): boolean {
  */
 export function describeSmtpError(
   err: unknown,
-  ctx: { host: string; port: number; user: string; triedStartTlsFallback?: boolean },
+  ctx: { host: string; port: number; user: string; triedStartTlsFallback?: boolean; oauth?: boolean },
 ): Error {
   const raw = String((err as { message?: unknown })?.message ?? err);
   let hint: string;
-  if (isAuthError(err)) {
+  if (isAuthError(err) && ctx.oauth) {
+    hint =
+      `SMTP sign-in with the mailbox connection was refused for ${ctx.user} at ${ctx.host}. ` +
+      "Check that the mailbox has Authenticated SMTP (SMTP AUTH) enabled in Exchange Online and that the connection is still authorised; reconnect it if needed.";
+  } else if (isAuthError(err)) {
     hint =
       `SMTP authentication failed for ${ctx.user} at ${ctx.host}. ` +
       "Check the SMTP username and password; Gmail and Google Workspace require an app password, not the account password.";
@@ -137,12 +141,16 @@ type CreateTransportFn = (options: SMTPTransport.Options) => Transporter<SMTPTra
  */
 export function createNodemailerTransport(
   account: ResolvedEmailAccount,
-  deps?: { createTransport?: CreateTransportFn },
+  deps?: { createTransport?: CreateTransportFn; accessToken?: EmailAccessTokenProvider },
 ): SmtpTransport {
   const createTransport: CreateTransportFn =
     deps?.createTransport ?? ((options) => nodemailer.createTransport(options));
   const smtp = account.outbound.smtp;
-  const auth = { user: smtp.user, pass: account.resolvedSecrets.outboundPass };
+  const oauth = account.auth?.mode === "oauth2";
+  const auth = oauth
+    ? smtpOAuth2Auth(smtp.user, account.address, deps?.accessToken)
+    : { user: smtp.user, pass: account.resolvedSecrets.outboundPass };
+  const errorContext = { host: smtp.host, user: smtp.user, oauth };
   const baseOptions: SMTPTransport.Options = {
     host: smtp.host,
     auth,
@@ -168,9 +176,8 @@ export function createNodemailerTransport(
     } catch (err) {
       if (usingFallback || !fallbackEligible || !isConnectClassError(err) || isAuthError(err) || isDnsError(err)) {
         throw describeSmtpError(err, {
-          host: smtp.host,
+          ...errorContext,
           port: usingFallback ? 587 : smtp.port,
-          user: smtp.user,
           triedStartTlsFallback: usingFallback,
         });
       }
@@ -186,9 +193,8 @@ export function createNodemailerTransport(
       } catch (fallbackErr) {
         fallbackTransporter.close();
         throw describeSmtpError(isConnectClassError(fallbackErr) ? err : fallbackErr, {
-          host: smtp.host,
+          ...errorContext,
           port: smtp.port,
-          user: smtp.user,
           triedStartTlsFallback: true,
         });
       }
@@ -226,6 +232,33 @@ export function createNodemailerTransport(
     },
     async close() {
       transporter.close();
+    },
+  };
+}
+
+/**
+ * XOAUTH2 for SMTP. nodemailer builds the SASL string and drives the AUTH
+ * exchange; it asks `provisionCallback` for a token the first time it needs
+ * one and again with `renew` set after the server refuses the one it has, so
+ * an expired token costs one refresh, not a failed send.
+ */
+function smtpOAuth2Auth(
+  user: string,
+  address: string,
+  provider: EmailAccessTokenProvider | undefined,
+): SMTPTransport.Options["auth"] {
+  return {
+    type: "OAuth2",
+    user,
+    provisionCallback: (_user, renew, callback) => {
+      if (!provider) {
+        callback(new Error(`no sign-in token source for the mailbox connection of ${address}`), "", 0);
+        return;
+      }
+      provider({ renew }).then(
+        (token) => callback(null, token.accessToken, Math.max(0, Math.floor((token.expiresAt - Date.now()) / 1000))),
+        (err: unknown) => callback(err instanceof Error ? err : new Error(String(err)), "", 0),
+      );
     },
   };
 }

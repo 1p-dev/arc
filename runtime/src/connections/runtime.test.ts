@@ -44,6 +44,10 @@ function runtime() {
       accessToken: "access-token", // secret-scan-ok: fixture
       accessTokenExpiresAt: Date.now() + 60_000,
     })),
+    mailboxAccessToken: vi.fn(async () => ({
+      accessToken: "mailbox-token", // secret-scan-ok: fixture
+      expiresAt: Date.now() + 60_000,
+    })),
   } satisfies ConnectionRuntime;
 }
 

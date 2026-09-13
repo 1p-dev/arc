@@ -1,7 +1,9 @@
 import type { z } from "zod";
 import type {
   EmailAccountConfigSchema,
+  EmailAuthConfigSchema,
   EmailChannelConfigSchema,
+  EmailConnectionRefSchema,
   EmailFilterConfigSchema,
   EmailInboundConfigSchema,
   EmailOutboundConfigSchema,
@@ -14,6 +16,8 @@ export type SecretRef = z.infer<typeof SecretRefSchema>;
 export type GatewaySecretRef = z.infer<typeof GatewaySecretRefSchema>;
 export type SecretInput = z.infer<typeof SecretInputSchema>;
 export type EmailAccountConfig = z.infer<typeof EmailAccountConfigSchema>;
+export type EmailAuthConfig = z.infer<typeof EmailAuthConfigSchema>;
+export type EmailConnectionRef = z.infer<typeof EmailConnectionRefSchema>;
 export type EmailChannelConfig = z.infer<typeof EmailChannelConfigSchema>;
 export type EmailFilterConfig = z.infer<typeof EmailFilterConfigSchema>;
 export type EmailInboundConfig = z.infer<typeof EmailInboundConfigSchema>;
@@ -30,17 +34,37 @@ export type ResolvedEmailAccount = {
   bounce: EmailAccountConfig["bounce"];
   preserveSubaddress?: boolean;
   /**
+   * How the account signs in. Absent means the password pair below, which is
+   * what the placeholders and the sync config adapter carry; the resolved
+   * account from `resolveAccount` always has it.
+   */
+  auth?: EmailAuthConfig;
+  /**
    * Set when the account's raw config failed per-account validation and this
    * is a placeholder resolved from the lenient parse. The account stays
    * listed so the gateway can surface a per-account "configuration is
    * invalid" status instead of the whole channel refusing to start (#501).
    */
   configInvalid?: true;
+  /** The password pair. Both empty in oauth2 mode, where a token stands in for them. */
   resolvedSecrets: {
     inboundPass: string;
     outboundPass: string;
   };
 };
+
+/** A short-lived mailbox sign-in token for XOAUTH2. Never persisted. */
+export type EmailAccessToken = {
+  accessToken: string; // secret-scan-ok: short-lived sign-in token
+  expiresAt: number;
+};
+
+/**
+ * Fetches a current access token for an oauth2 account. `renew` is set when
+ * the last token the caller used was refused, so a cached token must not be
+ * returned again.
+ */
+export type EmailAccessTokenProvider = (input: { renew: boolean }) => Promise<EmailAccessToken>;
 
 export type NormalisedInboundEmail = {
   messageId: string;

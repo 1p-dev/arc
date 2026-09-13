@@ -117,6 +117,33 @@ describe("email channel secret runtime (#501)", () => {
     ).toBe(true);
   });
 
+  it("leaves an oauth2 account alone: no pass slots, so nothing to resolve and nothing to warn about (#723)", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: emailChannelConfig({
+        m365: {
+          address: "ian@example.com",
+          auth: {
+            mode: "oauth2",
+            provider: "microsoft-365",
+            connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+          },
+          inbound: { mode: "imap", imap: { host: "outlook.office365.com", user: "ian@example.com" } },
+          outbound: { from: "ian@example.com", smtp: { host: "smtp.office365.com", user: "ian@example.com" } },
+        },
+      }),
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: emptyAuthStore,
+    });
+    const channels = snapshot.config.channels as {
+      email: { accounts: Record<string, EmailAccountRecord & { auth: unknown }> };
+    };
+    expect(channels.email.accounts.m365?.inbound.imap).not.toHaveProperty("pass");
+    expect(channels.email.accounts.m365?.outbound.smtp).not.toHaveProperty("pass");
+    expect(channels.email.accounts.m365?.auth).toMatchObject({ mode: "oauth2" });
+    expect(snapshot.warnings.filter((warning) => warning.path.startsWith("channels.email."))).toEqual([]);
+  });
+
   it("targets the account-scoped integration principal for a vault-backed email password", () => {
     const targets = collectConfigVaultGrantTargets(
       emailChannelConfig({

@@ -155,3 +155,95 @@ describe("describeSmtpError classification (#113)", () => {
     expect(describeSmtpError(new Error("boom"), ctx).message).toMatch(/^Email \(SMTP\) send failed:/);
   });
 });
+
+describe("createNodemailerTransport with an oauth2 account (#723)", () => {
+  function oauthAccount(): ResolvedEmailAccount {
+    return {
+      ...account({ port: 587, secure: false }),
+      address: "ian@example.com",
+      auth: {
+        mode: "oauth2",
+        provider: "microsoft-365",
+        connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+      },
+      resolvedSecrets: { inboundPass: "", outboundPass: "" },
+    };
+  }
+
+  type OAuth2Auth = {
+    type: string;
+    user: string;
+    pass?: string;
+    provisionCallback: (
+      user: string,
+      renew: boolean,
+      cb: (err: Error | null, token: string, expires: number) => void,
+    ) => void;
+  };
+
+  function provision(auth: OAuth2Auth, renew: boolean): Promise<{ token: string; expires: number }> {
+    return new Promise((resolve, reject) => {
+      auth.provisionCallback("ops@example.com", renew, (err, token, expires) => {
+        if (err) reject(err);
+        else resolve({ token, expires });
+      });
+    });
+  }
+
+  it("hands nodemailer XOAUTH2 with a provision callback instead of a password", async () => {
+    const createTransport = vi.fn().mockReturnValue(fakeTransporter({}));
+    const accessToken = vi.fn(async () => ({ accessToken: "tok-1", expiresAt: Date.now() + 3_600_000 })); // secret-scan-ok: fixture
+    createNodemailerTransport(oauthAccount(), { createTransport: createTransport as never, accessToken });
+
+    const auth = createTransport.mock.calls[0]![0].auth as OAuth2Auth;
+    expect(auth).toMatchObject({ type: "OAuth2", user: "ops@example.com" });
+    expect(auth).not.toHaveProperty("pass");
+
+    const first = await provision(auth, false);
+    expect(first.token).toBe("tok-1");
+    expect(first.expires).toBeGreaterThan(3_500);
+    expect(first.expires).toBeLessThanOrEqual(3_600);
+    expect(accessToken).toHaveBeenLastCalledWith({ renew: false });
+
+    // nodemailer renews after the server refuses the token it had.
+    await provision(auth, true);
+    expect(accessToken).toHaveBeenLastCalledWith({ renew: true });
+  });
+
+  it("surfaces a token failure to nodemailer as an error, and no provider as a clear error", async () => {
+    const createTransport = vi.fn().mockReturnValue(fakeTransporter({}));
+    createNodemailerTransport(oauthAccount(), {
+      createTransport: createTransport as never,
+      accessToken: async () => {
+        throw new Error("connection needs to be reconnected");
+      },
+    });
+    await expect(provision(createTransport.mock.calls[0]![0].auth as OAuth2Auth, false)).rejects.toThrow(
+      "needs to be reconnected",
+    );
+
+    createNodemailerTransport(oauthAccount(), { createTransport: createTransport as never });
+    await expect(provision(createTransport.mock.calls[1]![0].auth as OAuth2Auth, false)).rejects.toThrow(
+      "no sign-in token source",
+    );
+  });
+
+  it("describes an SMTP AUTH refusal in terms of the mailbox connection, not an app password", async () => {
+    const authErr = Object.assign(new Error("535 5.7.3 Authentication unsuccessful"), { code: "EAUTH" });
+    const primary = fakeTransporter({
+      sendMail: vi.fn(async () => {
+        throw authErr;
+      }),
+    });
+    const createTransport = vi.fn().mockReturnValue(primary);
+    const transport = createNodemailerTransport(oauthAccount(), {
+      createTransport: createTransport as never,
+      accessToken: async () => ({ accessToken: "tok", expiresAt: Date.now() + 1_000 }), // secret-scan-ok: fixture
+    });
+    await expect(transport.send(input)).rejects.toThrow(
+      /SMTP sign-in with the mailbox connection was refused .* Authenticated SMTP \(SMTP AUTH\)/s,
+    );
+    await expect(transport.send(input)).rejects.toThrow(expect.not.stringContaining("app password"));
+    expect(createTransport).toHaveBeenCalledTimes(1);
+  });
+});
