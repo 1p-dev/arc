@@ -722,6 +722,131 @@ describe("Trash page", () => {
     );
   });
 
+  it("offers Delete everything in the header only under All projects", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0), trashedChat(1, "project-b")],
+      total: 36,
+      projectCounts,
+    });
+
+    const view = renderPage();
+
+    const button = await screen.findByRole("button", { name: "Delete everything" });
+    expect(button).toBeEnabled();
+    expect(button.closest("[aria-busy]")).toBeNull();
+
+    // A selection swaps the header to the selection actions, like the
+    // per-project actions do.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 0" }));
+    expect(screen.queryByRole("button", { name: "Delete everything" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeInTheDocument();
+
+    state.project.allProjects = false;
+    state.project.scopeProjectId = "project-a";
+    view.rerender(
+      <MemoryRouter initialEntries={["/trash"]}>
+        <TrashActionProvider><Trash /></TrashActionProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Alpha chat 0");
+    expect(screen.queryByRole("button", { name: "Delete everything" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Delete all" }).length).toBeGreaterThan(0);
+  });
+
+  it("disables Delete everything while Trash is empty", async () => {
+    state.listTrashedChats.mockResolvedValue({ sessions: [], total: 0, projectCounts: [] });
+
+    renderPage();
+
+    expect(await screen.findByText("Trash is empty")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeDisabled();
+  });
+
+  it("deletes every project's Trash after a confirmation that states the total", async () => {
+    const alpha = trashedChat(0);
+    const beta = trashedChat(1, "project-b");
+    const unloaded = trashedChat(34);
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [alpha, beta],
+      total: 36,
+      projectCounts,
+    });
+    state.listAllTrashedChats.mockResolvedValue({
+      sessions: [alpha, beta, unloaded],
+      total: 3,
+      projectCounts,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("permanently deletes all 36 chats in Trash across every project");
+    expect(dialog).toHaveTextContent("This cannot be undone.");
+    expect(state.permanentlyDeleteChat).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.listAllTrashedChats).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+    const confirm = screen.getByRole("button", { name: "Delete everything permanently" });
+    expect(confirm).toHaveClass("bg-destructive");
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(state.permanentlyDeleteChat).toHaveBeenCalledTimes(3));
+    // One all-projects listing, not one per project group.
+    expect(state.listAllTrashedChats).toHaveBeenCalledTimes(1);
+    expect(state.listAllTrashedChats).toHaveBeenCalledWith(state.gateway);
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(1, state.gateway, alpha);
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(2, state.gateway, beta);
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(3, state.gateway, unloaded);
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("3 chats permanently deleted"));
+  });
+
+  it("reports a partial Delete everything failure the way the per-project path does", async () => {
+    const alpha = trashedChat(0);
+    const beta = trashedChat(1, "project-b");
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [alpha, beta],
+      total: 2,
+      projectCounts,
+    });
+    state.listAllTrashedChats.mockResolvedValue({
+      sessions: [alpha, beta],
+      total: 2,
+      projectCounts,
+    });
+    state.permanentlyDeleteChat
+      .mockResolvedValueOnce(1)
+      .mockRejectedValueOnce(new Error("Transcript verification still found the session file."));
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete everything" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Force delete broken chats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything permanently" }));
+
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.permanentlyDeleteChat).toHaveBeenNthCalledWith(
+      2,
+      state.gateway,
+      beta,
+      { forceTrashGeneration: true },
+    );
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "1 chat could not be permanently deleted",
+      expect.objectContaining({
+        closeButton: true,
+        duration: Infinity,
+        description: expect.stringContaining("“Beta chat 1” was left in Trash."),
+      }),
+    );
+    expect(state.toast.error.mock.calls[0]?.[1]?.description).toContain("1 chat permanently deleted successfully.");
+  });
+
   it("permanently deletes the complete project group rather than only visible rows", async () => {
     const visible = trashedChat(0);
     const unloaded = trashedChat(34);

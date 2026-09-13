@@ -79,6 +79,11 @@ type PurgeTarget = {
   forceTrashGeneration: boolean;
 };
 
+type EverythingTarget = {
+  count: number;
+  forceTrashGeneration: boolean;
+};
+
 const PAGE_SIZE = 30;
 const PRELOAD_MARGIN_PX = 500;
 const RESPONSIVE_ACTION_FOOTER_CLASS = "sm:flex-wrap sm:gap-2 sm:space-x-0";
@@ -97,7 +102,8 @@ const TRASH_ASSIST_DEF = defineAssist({
   summary:
     "Trash follows the project scope selected in the global header, including All projects, and groups deleted " +
     "chats by project. The operator can preview, restore or permanently " +
-    "delete one chat, a selection or a complete filtered project group. Restoring or deleting a parent includes " +
+    "delete one chat, a selection or a complete filtered project group, and under All projects can delete " +
+    "everything in Trash from the header. Restoring or deleting a parent includes " +
     "its linked child chats, and generation conflicts stop the action rather than touching a newer chat.",
   skills: ["ui-trash"],
   panel: {
@@ -211,6 +217,8 @@ export default function Trash() {
   const [selectionBusyAction, setSelectionBusyAction] = useState<SelectionTarget["action"] | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<PurgeTarget | null>(null);
   const [bulkTarget, setBulkTarget] = useState<BulkTarget | null>(null);
+  const [everythingTarget, setEverythingTarget] = useState<EverythingTarget | null>(null);
+  const [deletingEverything, setDeletingEverything] = useState(false);
   const [selectionTarget, setSelectionTarget] = useState<SelectionTarget | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const requestGeneration = useRef(0);
@@ -237,6 +245,7 @@ export default function Trash() {
     [data.sessions, selectedKeys],
   );
   const actionInProgress = trashActionRunning
+    || deletingEverything
     || busyProjectId !== null
     || busyKey !== null
     || selectionBusyAction !== null;
@@ -585,6 +594,27 @@ export default function Trash() {
     }
   }, [bulkTarget, gateway, loadFirstPage, runTrashAction]);
 
+  // One listing across every project, then the same sequential purge path the
+  // per-project Delete all uses, so partial failures are reported the same way.
+  const runDeleteEverything = useCallback(async () => {
+    if (!everythingTarget) return;
+    const target = everythingTarget;
+    setEverythingTarget(null);
+    actionInProgressRef.current = true;
+    setDeletingEverything(true);
+    try {
+      const everything = await listAllTrashedChats(gateway);
+      await (target.forceTrashGeneration
+        ? runTrashAction("purge", everything.sessions, { forceTrashGeneration: true })
+        : runTrashAction("purge", everything.sessions));
+    } catch (deleteError) {
+      showPersistentTrashError(errorMessage(deleteError, "Trash could not all be permanently deleted."));
+      await loadFirstPage(false);
+    } finally {
+      setDeletingEverything(false);
+    }
+  }, [everythingTarget, gateway, loadFirstPage, runTrashAction]);
+
   const runSelectionAction = useCallback(async () => {
     if (!selectionTarget) return;
     const target = selectionTarget;
@@ -621,6 +651,24 @@ export default function Trash() {
           {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {projectsEnabled && allProjects && selectedChats.length === 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
+              disabled={actionInProgress || data.loading || data.total === 0}
+              onClick={() => setEverythingTarget({
+                count: data.total,
+                forceTrashGeneration: false,
+              })}
+            >
+              {deletingEverything
+                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                : <Trash2 className="h-3.5 w-3.5" />}
+              Delete everything
+            </Button>
+          ) : null}
           {selectedChats.length > 0 ? (
             <>
               <Button
@@ -712,7 +760,7 @@ export default function Trash() {
             {grouped.map(([projectId, chats]) => {
               const projectName = projectNames.get(projectId) ?? "Deleted project";
               const projectCount = projectTrashCounts.get(projectId) ?? chats.length;
-              const projectBusy = busyProjectId === projectId;
+              const projectBusy = busyProjectId === projectId || deletingEverything;
               return (
                 <section key={projectId} aria-labelledby={`trash-project-${projectId}`}>
                   <div className="mb-1 flex min-h-9 flex-wrap items-center justify-between gap-2">
@@ -955,6 +1003,36 @@ export default function Trash() {
                 : undefined}
             >
               {bulkTarget?.action === "purge" ? "Delete all permanently" : "Restore all"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={everythingTarget !== null}
+        onOpenChange={(open) => { if (!open) setEverythingTarget(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete everything in Trash permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`This permanently deletes all ${chatCountLabel(everythingTarget?.count ?? 0)} in Trash across every project, including linked child chats, session records and transcript files. This cannot be undone.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ForceDeleteBrokenChatsOption
+            id="force-delete-everything"
+            checked={everythingTarget?.forceTrashGeneration === true}
+            onCheckedChange={(checked) => setEverythingTarget((current) => current
+              ? { ...current, forceTrashGeneration: checked }
+              : current)}
+          />
+          <AlertDialogFooter className={RESPONSIVE_ACTION_FOOTER_CLASS}>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => void runDeleteEverything()}
+              className={PRIMARY_DESTRUCTIVE_ACTION_CLASS}
+            >
+              Delete everything permanently
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

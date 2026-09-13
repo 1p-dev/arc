@@ -622,6 +622,21 @@ describe("chat trash paging", () => {
     ]);
   });
 
+  it("counts one project when asked and the whole instance otherwise", async () => {
+    const request = vi.fn(async (_method: string, _params: unknown) => ({ ok: true, payload: { count: 5 } }));
+    const gateway = gatewayWith(request);
+
+    await expect(getChatTrashCount(gateway, { projectId: "project-a" })).resolves.toBe(5);
+    await expect(getChatTrashCount(gateway, {})).resolves.toBe(5);
+    await expect(getChatTrashCount(gateway)).resolves.toBe(5);
+
+    expect(request.mock.calls.map(([, params]) => params)).toEqual([
+      expect.objectContaining({ type: "chat", projectId: "project-a" }),
+      expect.not.objectContaining({ projectId: expect.anything() }),
+      expect.not.objectContaining({ projectId: expect.anything() }),
+    ]);
+  });
+
   it("requests a bounded page with limit and skip", async () => {
     const chat = trashedChat({ sessionKey: "agent:main:aa:paged" });
     const request = vi.fn().mockResolvedValue({

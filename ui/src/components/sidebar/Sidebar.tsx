@@ -98,6 +98,7 @@ export default function Sidebar({
     enabled: projectsEnabled,
     allProjects,
     ready: projectScopeReady,
+    scopeProjectId,
   } = useProject();
   // "New chat" composes for the scoped agent (set via the agent picker in the
   // chat list below); main is the default and stays undecorated. The name is
@@ -149,12 +150,17 @@ export default function Sidebar({
   const showPinnedNewChat =
     concreteProjectAvailable && visibleNavItems.some((item) => item.to === "/");
 
+  // Empties what the badge counts: the scoped project's Trash, or every
+  // project's under All projects. The dialog quotes that same count.
   const emptyTrash = useCallback(async () => {
     setEmptyingTrash(true);
     let removed = 0;
     const failed = new Map<string, TrashOperationFailure>();
     try {
-      const snapshot = await listAllTrashedChats(gateway);
+      const snapshot = await listAllTrashedChats(
+        gateway,
+        scopeProjectId ? { projectId: scopeProjectId } : {},
+      );
       for (const chat of trashSubtreeRoots(snapshot.sessions)) {
         try {
           removed += await permanentlyDeleteChat(gateway, chat);
@@ -183,7 +189,7 @@ export default function Sidebar({
       setEmptyingTrash(false);
       setEmptyTrashOpen(false);
     }
-  }, [gateway]);
+  }, [gateway, scopeProjectId]);
 
   // Bumped on nav interactions that don't necessarily change the route
   // (menu section toggles, standalone clicks on the current page) so the
