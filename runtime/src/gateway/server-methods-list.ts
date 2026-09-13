@@ -9,6 +9,7 @@ const BASE_METHODS = [
   "channels.status",
   "channels.ingress.check",
   "channels.logout",
+  "channels.inbound.get",
   "status",
   "usage.status",
   "usage.clients",

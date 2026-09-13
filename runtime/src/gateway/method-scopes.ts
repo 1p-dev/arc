@@ -80,6 +80,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "logs.tail",
     "channels.status",
     "channels.ingress.check",
+    "channels.inbound.get",
     "status",
     "usage.status",
     "usage.clients",

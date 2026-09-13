@@ -142,18 +142,42 @@ export function checkAllowList(senders: CanonicalSenderSet, allowFrom: readonly 
   return { outcome: "accept" };
 }
 
-function matchesAny(addr: string, patterns: readonly string[]): boolean {
+/**
+ * Does an address match one of the operator's sender patterns?
+ *
+ * Three entry forms, and they are the forms the operator surfaces document:
+ *   alice@example.com   an exact address
+ *   @example.com        the whole domain
+ *   *@example.com       a glob, and any other `*` pattern
+ *
+ * Exported because blockFrom reads the same forms as allowFrom: one matcher,
+ * so an operator who can write an allow entry can write a block entry.
+ */
+export function matchesSenderPattern(addr: string, patterns: readonly string[]): boolean {
+  const address = addr.trim().toLowerCase();
+  if (!address) return false;
+  const at = address.lastIndexOf("@");
+  const domain = at >= 0 ? address.slice(at) : "";
   for (const raw of patterns) {
     const pattern = raw.trim().toLowerCase();
     if (!pattern) continue;
-    if (pattern === addr) return true;
+    if (pattern === address) return true;
+    // A bare "@domain" entry is the whole domain.
+    if (pattern.startsWith("@") && !pattern.includes("*")) {
+      if (domain && pattern === domain) return true;
+      continue;
+    }
     // Glob: *@domain.com  or  prefix*@domain.com
     if (pattern.includes("*")) {
       const regex = globToRegExp(pattern);
-      if (regex.test(addr)) return true;
+      if (regex.test(address)) return true;
     }
   }
   return false;
+}
+
+function matchesAny(addr: string, patterns: readonly string[]): boolean {
+  return matchesSenderPattern(addr, patterns);
 }
 
 function globToRegExp(glob: string): RegExp {

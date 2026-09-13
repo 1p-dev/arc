@@ -26,6 +26,14 @@ Auth: dmarc=<pass|fail|none> spf=<...> dkim=<...>
 
 Read the header before the body. The subject and sender tell you what kind of mail this is; the Auth line tells you how far to trust it.
 
+## Why a message reaches you
+
+A flow trigger on email can be set to handle an inbound message rather than observe it, and when one handles it the flow runs, no turn is made here and no chat is created, so the silence is by design.
+
+The account's `inbound.unclaimed` setting decides the rest: `"agent"`, the default, makes a turn for every message no flow claimed, and `"none"` makes none.
+
+`communication` carries the full account of both settings, and the owner-only `channel_inbound` tool reads and changes the account's value; use it when the operator asks why a message did or did not reach you.
+
 ## Automated mail: do not answer
 
 Most mail a mailbox receives is not written by a person: notifications (GitHub, CI, calendars, ticketing), newsletters, receipts, alerts, "no-reply" and "notifications@" senders, anything with an unsubscribe footer. Nobody reads a reply to these, and a reply can bounce or open a loop.

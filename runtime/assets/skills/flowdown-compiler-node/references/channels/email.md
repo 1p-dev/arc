@@ -1,6 +1,6 @@
 ---
 created: 2026-05-12
-updated: 2026-07-31
+updated: 2026-09-13
 ---
 
 # Channel reference: email
@@ -25,6 +25,7 @@ An email flow must declare an explicit execution allowlist that is an exact or n
         "from": ["alice@example.com"],
         "messageType": "text"
       },
+      "handling": "observe",
       "description": "Inbound support email from an expected sender"
     }
   ]
@@ -37,6 +38,8 @@ An email flow must declare an explicit execution allowlist that is an exact or n
 - **Wildcard** -- `"from": ["*"]` (the sole entry) when the flow should react to any sender the account admits. The sealed readiness contract must declare `senderIds: ["*"]` to match; a wildcard manifest is never covered by an explicit-sender contract. The wildcard defers sender policy to the account's adapter-owned `filters.allowFrom`: senders outside that allowlist are still dropped at the adapter, so "anyone" means "anyone the operator's account policy admits". To truly accept any sender, the operator must also open the account allowlist (empty `allowFrom`, or a glob such as `*@example.com`).
 
 Every explicit sender must also pass the account's adapter-owned `filters.allowFrom` policy. The manifest and adapter policy are separate gates.
+
+`handling` is a sibling of `filter` and says what the match does with the message. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the same mail. `"handle"` claims the message for the flow: the flow runs exactly as it does under `"observe"`, and no agent turn is made and no per-sender chat is created. The account's adapter-owned `filters.allowFrom` gate is separate and runs first, so a sender the adapter drops never reaches either value.
 
 The first-class trigger matcher does not filter `subject`. Read the structured subject after admission and branch in the artifact. Do not approximate subject scope with a broad sender or account filter.
 

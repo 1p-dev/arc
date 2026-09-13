@@ -51,6 +51,32 @@ const RateBucketSchema = z.object({
   windowMs: z.number().int().positive(),
 });
 
+/**
+ * How an account treats an inbound message no flow claimed.
+ *
+ *   "agent"  the message becomes an agent turn in the per-sender chat.
+ *   "none"   no agent turn and no chat; observers (flows with an observing
+ *            trigger) still see it.
+ */
+export const InboundUnclaimedSchema = z.enum(["agent", "none"]).optional();
+
+/**
+ * The options added beside the original filter block are all OPTIONAL rather
+ * than defaulted, and absent means off. An account written before they existed
+ * parses to exactly the filter set it had, with no new gate switched on, which
+ * is the whole invariant: nothing changes until the operator changes it.
+ *
+ * SPF and DKIM enforcement tiers. They read the same parsed Authentication-
+ * Results the DMARC gate reads, and they gate the same way:
+ *   off       accept everything, pass the result through (default)
+ *   not-fail  reject only an explicit fail (spf: fail or softfail)
+ *   strict    require pass
+ *
+ * Both stay off by default. A domain that publishes neither record produces
+ * "none", which "not-fail" accepts and "strict" rejects.
+ */
+export const AuthRequirementSchema = z.enum(["off", "not-fail", "strict"]).optional();
+
 export const EmailFilterConfigSchema = z.object({
   // DMARC enforcement tiers, in increasing strictness:
   //   off         - accept everything; pass the auth result through to
@@ -67,11 +93,30 @@ export const EmailFilterConfigSchema = z.object({
   // channel layer pre-filters; flows that want their own policy should
   // leave this on "off" and gate at the flow trigger / artifact level.
   requireDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).default("off"),
+  // SPF and DKIM gates, same shape and the same parsed auth results as DMARC.
+  requireSpf: AuthRequirementSchema,
+  requireDkim: AuthRequirementSchema,
   rejectAutoSubmitted: z.boolean().default(true),
   rejectListUnsubscribe: z.boolean().default(false),
+  // Mail from an address that cannot receive a reply. Matches the sender's
+  // local part against no-reply, noreply, do-not-reply and donotreply.
+  rejectNoReply: z.boolean().optional(),
+  // Mailing-list and bulk traffic: Precedence: bulk/junk/list, or a List-Id
+  // header. Separate from rejectAutoSubmitted, which reads Auto-Submitted.
+  rejectBulk: z.boolean().optional(),
+  // Sender allowlist. Entries are addresses ("alice@example.com") or whole
+  // domains ("@example.com"). Empty means every sender is allowed in.
   allowFrom: z.array(z.string()).default([]),
+  // Sender blocklist, same entry forms. Evaluated after allowFrom, so an
+  // allowlisted sender that is also blocked is rejected: first reject wins.
+  blockFrom: z.array(z.string()).optional(),
+  // At least one of these regexes must match the subject. Empty means no
+  // subject requirement.
+  requireSubject: z.array(z.string()).optional(),
   blockSubject: z.array(z.string()).default([]),
   blockBody: z.array(z.string()).default([]),
+  // Reject a body larger than this many kilobytes. 0 or absent means no cap.
+  maxBodyKb: z.number().int().nonnegative().optional(),
   attachment: z
     .object({
       maxSizeMb: z.number().positive().default(25),
@@ -88,6 +133,7 @@ export const EmailFilterConfigSchema = z.object({
 
 const ImapInboundSchema = z.object({
   mode: z.literal("imap"),
+  unclaimed: InboundUnclaimedSchema,
   imap: z.object({
     host: z.string().min(1),
     port: z.number().int().positive().default(993),
@@ -114,6 +160,7 @@ const ImapInboundSchema = z.object({
 
 const WebhookInboundSchema = z.object({
   mode: z.literal("webhook"),
+  unclaimed: InboundUnclaimedSchema,
   webhook: z.object({
     provider: z.enum(["postmark", "mailgun", "ses", "gmail-pubsub", "generic"]),
     signingSecret: SecretRefSchema.optional(),

@@ -99,13 +99,28 @@ export type BounceClassification =
   | { kind: "autoreply" }
   | { kind: "delivery" };
 
-export type FilterDecision =
-  | { outcome: "accept" }
-  | {
-      outcome: "reject";
-      reason: string;
-      stage: "sender" | "dmarc" | "subject" | "body" | "rate" | "attachment" | "autosubmitted" | "list-unsubscribe";
-    };
+/**
+ * One gate of the inbound filter, in evaluation order. The tag is what the
+ * reject is logged and alerted with, so it is also what an operator greps for.
+ */
+export type FilterStage =
+  | "sender"
+  | "blocked-sender"
+  | "dmarc"
+  | "spf"
+  | "dkim"
+  | "autosubmitted"
+  | "noreply"
+  | "bulk"
+  | "list-unsubscribe"
+  | "subject-required"
+  | "subject"
+  | "body"
+  | "body-size"
+  | "attachment"
+  | "rate";
+
+export type FilterDecision = { outcome: "accept" } | { outcome: "reject"; reason: string; stage: FilterStage };
 
 export type OutboundEmail = {
   accountId: string;

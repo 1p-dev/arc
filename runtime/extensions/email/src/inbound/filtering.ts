@@ -1,18 +1,28 @@
 // Filter pipeline.
 //
-// Ordered gate: sender-allow → DMARC → auto-submitted drop → list-unsubscribe
-// drop → subject regex block → body regex block → attachment policy → rate
-// limit.
+// Ordered gate, first reject wins:
 //
-// First reject wins. Returns FilterDecision with a stage tag so we can log
-// WHY a message was dropped. Filter rejects are INFORMATIVE drops (spam,
-// gated senders). Bounces are DIFFERENT — those go via bounce-classifier
-// straight to the operator inbox before this pipeline runs.
+//   sender-allow → sender-block → DMARC → SPF → DKIM → auto-submitted →
+//   no-reply → bulk → list-unsubscribe → required subject → subject regex
+//   block → body regex block → body size → attachment policy → rate limit
+//
+// Every gate is one entry in FILTER_STAGES below, so `runFilters` (the live
+// path) and `evaluateFilters` (the operator's dry run) walk exactly the same
+// list in exactly the same order. Two implementations would drift, and a dry
+// run that disagrees with the live filter is worse than no dry run at all.
+//
+// Returns FilterDecision with a stage tag so we can log WHY a message was
+// dropped. Filter rejects are INFORMATIVE drops (spam, gated senders).
+// Bounces are DIFFERENT — those go via bounce-classifier straight to the
+// operator inbox before this pipeline runs.
+//
+// Rate limiting is LAST and is the one stage with side effects: it counts the
+// message. The dry run therefore never runs it against the live limiter.
 
 import { extname } from "node:path";
-import { enforceDmarc } from "../security/header-auth.js";
-import { canonicaliseSenders, checkAllowList } from "../security/sender-canonical.js";
-import type { EmailFilterConfig, FilterDecision, NormalisedInboundEmail } from "../types.js";
+import { enforceDkim, enforceDmarc, enforceSpf } from "../security/header-auth.js";
+import { canonicaliseSenders, checkAllowList, matchesSenderPattern } from "../security/sender-canonical.js";
+import type { EmailFilterConfig, FilterDecision, FilterStage, NormalisedInboundEmail } from "../types.js";
 
 export type RateLimiterSnapshot = Record<string, { count: number; resetAt: number }>;
 
@@ -64,99 +74,340 @@ function bump(
   return existing;
 }
 
+/** Addresses that never reach a human: the sender cannot read a reply. */
+const NO_REPLY_LOCAL_PARTS = new Set(["no-reply", "noreply", "do-not-reply", "donotreply"]);
+
+const BULK_PRECEDENCE = new Set(["bulk", "junk", "list"]);
+
+/**
+ * Is this list mail?
+ *
+ * mailparser folds `List-Id`, `List-Unsubscribe` and the rest of RFC 2369 into
+ * a single parsed `list` header object, so `headers["list-id"]` is empty on a
+ * real message even when the wire carried the header. The normaliser stores
+ * that object's JSON under `headers.list`, so both shapes are read here: the
+ * raw header when something put one there, and the folded object otherwise.
+ */
+function hasListId(headers: Record<string, string>): boolean {
+  if (headers["list-id"]?.trim()) {
+    return true;
+  }
+  const folded = headers.list;
+  if (!folded?.trim()) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(folded) as { id?: unknown };
+    return Boolean(parsed && typeof parsed === "object" && parsed.id);
+  } catch {
+    return false;
+  }
+}
+
+type FilterInput = {
+  msg: NormalisedInboundEmail;
+  cfg: EmailFilterConfig;
+  senders: ReturnType<typeof canonicaliseSenders>;
+  /** Absent in a dry run: the limiter counts, so it is never touched there. */
+  rateLimiter?: RateLimiter;
+};
+
+type StageVerdict = { outcome: "accept" } | { outcome: "skip" } | { outcome: "reject"; reason: string };
+
+type FilterStageDefinition = {
+  stage: FilterStage;
+  /** The config key an operator changes to alter this stage's verdict. */
+  option: string;
+  run: (input: FilterInput) => StageVerdict;
+};
+
+const OFF: StageVerdict = { outcome: "skip" };
+const PASS: StageVerdict = { outcome: "accept" };
+
+/**
+ * The gate, in order. Adding an option means adding an entry here and nothing
+ * else: the live filter, the dry run and the operator-facing stage list all
+ * read this array.
+ */
+export const FILTER_STAGES: readonly FilterStageDefinition[] = [
+  {
+    stage: "sender",
+    option: "allowFrom",
+    run: ({ cfg, senders }) => {
+      if (!cfg.allowFrom?.length) return OFF;
+      const allow = checkAllowList(senders, cfg.allowFrom);
+      return allow.outcome === "reject" ? { outcome: "reject", reason: allow.reason } : PASS;
+    },
+  },
+  {
+    stage: "blocked-sender",
+    option: "blockFrom",
+    run: ({ cfg, senders }) => {
+      if (!cfg.blockFrom?.length) return OFF;
+      // The same canonical sender set allowFrom gates on: every address the
+      // From and Sender headers carry, so a multi-address From cannot smuggle
+      // a blocked party past the gate.
+      const blockFrom = cfg.blockFrom ?? [];
+      const blocked = senders.all.filter((address) => matchesSenderPattern(address, blockFrom));
+      return blocked.length > 0 ? { outcome: "reject", reason: `sender in blockFrom: ${blocked.join(", ")}` } : PASS;
+    },
+  },
+  {
+    stage: "dmarc",
+    option: "requireDmarc",
+    run: ({ msg, cfg }) => {
+      if (cfg.requireDmarc === "off") return OFF;
+      const result = enforceDmarc(msg.authResults, cfg.requireDmarc);
+      return result.outcome === "reject" ? { outcome: "reject", reason: result.reason } : PASS;
+    },
+  },
+  {
+    stage: "spf",
+    option: "requireSpf",
+    run: ({ msg, cfg }) => {
+      if (!cfg.requireSpf || cfg.requireSpf === "off") return OFF;
+      const result = enforceSpf(msg.authResults, cfg.requireSpf);
+      return result.outcome === "reject" ? { outcome: "reject", reason: result.reason } : PASS;
+    },
+  },
+  {
+    stage: "dkim",
+    option: "requireDkim",
+    run: ({ msg, cfg }) => {
+      if (!cfg.requireDkim || cfg.requireDkim === "off") return OFF;
+      const result = enforceDkim(msg.authResults, cfg.requireDkim);
+      return result.outcome === "reject" ? { outcome: "reject", reason: result.reason } : PASS;
+    },
+  },
+  {
+    // Covers most vacation responders and server-side auto-replies.
+    stage: "autosubmitted",
+    option: "rejectAutoSubmitted",
+    run: ({ msg, cfg }) => {
+      if (!cfg.rejectAutoSubmitted) return OFF;
+      const autoSubmitted = (msg.headers["auto-submitted"] ?? "").toLowerCase();
+      if (autoSubmitted && autoSubmitted !== "no") {
+        return { outcome: "reject", reason: `Auto-Submitted: ${autoSubmitted}` };
+      }
+      // Historical overlap: this stage has always caught Precedence too, and
+      // an account that relies on it must keep being covered when rejectBulk
+      // is left off.
+      const precedence = (msg.headers["precedence"] ?? "").toLowerCase();
+      if (BULK_PRECEDENCE.has(precedence)) {
+        return { outcome: "reject", reason: `Precedence: ${precedence}` };
+      }
+      return PASS;
+    },
+  },
+  {
+    stage: "noreply",
+    option: "rejectNoReply",
+    run: ({ cfg, senders }) => {
+      if (!cfg.rejectNoReply) return OFF;
+      const address = senders.primary;
+      if (!address) return PASS;
+      const localPart = address.split("@")[0] ?? "";
+      return NO_REPLY_LOCAL_PARTS.has(localPart)
+        ? { outcome: "reject", reason: `sender is a no-reply address: ${address}` }
+        : PASS;
+    },
+  },
+  {
+    stage: "bulk",
+    option: "rejectBulk",
+    run: ({ msg, cfg }) => {
+      if (!cfg.rejectBulk) return OFF;
+      const precedence = (msg.headers["precedence"] ?? "").toLowerCase();
+      if (BULK_PRECEDENCE.has(precedence)) {
+        return { outcome: "reject", reason: `Precedence: ${precedence}` };
+      }
+      if (hasListId(msg.headers)) {
+        return { outcome: "reject", reason: "List-Id header present" };
+      }
+      return PASS;
+    },
+  },
+  {
+    // Catches marketing newsletters.
+    stage: "list-unsubscribe",
+    option: "rejectListUnsubscribe",
+    run: ({ msg, cfg }) => {
+      if (!cfg.rejectListUnsubscribe) return OFF;
+      return msg.headers["list-unsubscribe"] ? { outcome: "reject", reason: "List-Unsubscribe header present" } : PASS;
+    },
+  },
+  {
+    stage: "subject-required",
+    option: "requireSubject",
+    run: ({ msg, cfg }) => {
+      const requireSubject = cfg.requireSubject ?? [];
+      if (requireSubject.length === 0) return OFF;
+      for (const pattern of requireSubject) {
+        if (tryRegex(pattern).test(msg.subject)) return PASS;
+      }
+      return {
+        outcome: "reject",
+        reason: `subject matches none of requireSubject: ${requireSubject.join(", ")}`,
+      };
+    },
+  },
+  {
+    stage: "subject",
+    option: "blockSubject",
+    run: ({ msg, cfg }) => {
+      if (!cfg.blockSubject?.length) return OFF;
+      for (const pattern of cfg.blockSubject) {
+        if (tryRegex(pattern).test(msg.subject)) {
+          return { outcome: "reject", reason: `subject matches ${pattern}` };
+        }
+      }
+      return PASS;
+    },
+  },
+  {
+    stage: "body",
+    option: "blockBody",
+    run: ({ msg, cfg }) => {
+      if (!cfg.blockBody?.length) return OFF;
+      for (const pattern of cfg.blockBody) {
+        if (tryRegex(pattern).test(msg.bodyText)) {
+          return { outcome: "reject", reason: `body matches ${pattern}` };
+        }
+      }
+      return PASS;
+    },
+  },
+  {
+    stage: "body-size",
+    option: "maxBodyKb",
+    run: ({ msg, cfg }) => {
+      if (!cfg.maxBodyKb) return OFF;
+      const sizeKb = Math.ceil(Buffer.byteLength(msg.bodyText ?? "", "utf8") / 1024);
+      return sizeKb > cfg.maxBodyKb
+        ? { outcome: "reject", reason: `body ${sizeKb}KB exceeds maxBodyKb ${cfg.maxBodyKb}` }
+        : PASS;
+    },
+  },
+  {
+    stage: "attachment",
+    option: "attachment",
+    run: ({ msg, cfg }) => {
+      if (msg.attachments.length === 0) return OFF;
+      const maxBytes = cfg.attachment.maxSizeMb * 1024 * 1024;
+      const blockExt = cfg.attachment.blockExt.map((e) => e.toLowerCase());
+      for (const att of msg.attachments) {
+        if (att.sizeBytes > maxBytes) {
+          return {
+            outcome: "reject",
+            reason: `attachment ${att.filename} exceeds ${cfg.attachment.maxSizeMb}MB`,
+          };
+        }
+        const ext = extname(att.filename).toLowerCase();
+        if (ext && blockExt.includes(ext)) {
+          return { outcome: "reject", reason: `attachment extension ${ext} blocked` };
+        }
+      }
+      return PASS;
+    },
+  },
+  {
+    // LAST so we don't count rejected-upstream messages.
+    stage: "rate",
+    option: "rateLimit",
+    run: ({ senders, rateLimiter }) => {
+      if (!rateLimiter || !senders.primary) return OFF;
+      const rate = rateLimiter.check(senders.primary);
+      return rate.allowed ? PASS : { outcome: "reject", reason: rate.reason ?? "rate limit exceeded" };
+    },
+  },
+];
+
 export function runFilters(
   msg: NormalisedInboundEmail,
   cfg: EmailFilterConfig,
   rateLimiter: RateLimiter,
 ): FilterDecision {
+  const input: FilterInput = {
+    msg,
+    cfg,
+    senders: canonicaliseSenders({
+      from: msg.from.address ? { address: msg.from.address, name: msg.from.name } : null,
+      headers: msg.headers,
+    }),
+    rateLimiter,
+  };
+  for (const definition of FILTER_STAGES) {
+    const verdict = definition.run(input);
+    if (verdict.outcome === "reject") {
+      return { outcome: "reject", stage: definition.stage, reason: verdict.reason };
+    }
+  }
+  return { outcome: "accept" };
+}
+
+export type FilterStageReport = {
+  stage: FilterStage;
+  option: string;
+  /** "off" when the option is not configured, so nothing was tested. */
+  outcome: "accept" | "reject" | "off";
+  reason?: string;
+};
+
+export type FilterEvaluation = {
+  outcome: "accept" | "reject";
+  /** The stage that rejected, when one did. */
+  stage?: FilterStage;
+  reason?: string;
+  /** Every stage's verdict, in gate order, including the ones not reached. */
+  stages: FilterStageReport[];
+  /** The parsed Authentication-Results the three auth gates read. */
+  authResults: NormalisedInboundEmail["authResults"];
+  senders: { primary: string; all: string[] };
+};
+
+/**
+ * What this account's filters would do with this message, without sending it.
+ *
+ * Walks the same gate as `runFilters` and reports every stage, so an operator
+ * testing a rule sees which option would have fired and which options are not
+ * configured at all. Stages after the first reject are reported as not
+ * reached: the live filter stops there, and pretending otherwise would invite
+ * the operator to fix the wrong rule.
+ *
+ * The rate limiter is deliberately not run: it counts, and a dry run must not
+ * consume a real sender's budget.
+ */
+export function evaluateFilters(msg: NormalisedInboundEmail, cfg: EmailFilterConfig): FilterEvaluation {
   const senders = canonicaliseSenders({
     from: msg.from.address ? { address: msg.from.address, name: msg.from.name } : null,
     headers: msg.headers,
   });
-
-  // 1. sender-canonical + allowlist
-  const allow = checkAllowList(senders, cfg.allowFrom);
-  if (allow.outcome === "reject") {
-    return { outcome: "reject", stage: "sender", reason: allow.reason };
-  }
-
-  // 2. DMARC
-  const dmarc = enforceDmarc(msg.authResults, cfg.requireDmarc);
-  if (dmarc.outcome === "reject") {
-    return { outcome: "reject", stage: "dmarc", reason: dmarc.reason };
-  }
-
-  // 3. Auto-submitted drop (covers most vacation responders and server-side
-  // auto-replies). Precedence: bulk catches mailing-list noise.
-  if (cfg.rejectAutoSubmitted) {
-    const autoSubmitted = (msg.headers["auto-submitted"] ?? "").toLowerCase();
-    if (autoSubmitted && autoSubmitted !== "no") {
-      return {
-        outcome: "reject",
-        stage: "autosubmitted",
-        reason: `Auto-Submitted: ${autoSubmitted}`,
-      };
+  const input: FilterInput = { msg, cfg, senders };
+  const stages: FilterStageReport[] = [];
+  let rejected: { stage: FilterStage; reason: string } | null = null;
+  for (const definition of FILTER_STAGES) {
+    if (rejected) {
+      break;
     }
-    const precedence = (msg.headers["precedence"] ?? "").toLowerCase();
-    if (precedence === "bulk" || precedence === "junk" || precedence === "list") {
-      return { outcome: "reject", stage: "autosubmitted", reason: `Precedence: ${precedence}` };
+    const verdict = definition.run(input);
+    if (verdict.outcome === "reject") {
+      rejected = { stage: definition.stage, reason: verdict.reason };
+      stages.push({ stage: definition.stage, option: definition.option, outcome: "reject", reason: verdict.reason });
+      continue;
     }
+    stages.push({
+      stage: definition.stage,
+      option: definition.option,
+      outcome: verdict.outcome === "skip" ? "off" : "accept",
+    });
   }
-
-  // 4. List-Unsubscribe drop (catches marketing newsletters)
-  if (cfg.rejectListUnsubscribe && msg.headers["list-unsubscribe"]) {
-    return {
-      outcome: "reject",
-      stage: "list-unsubscribe",
-      reason: "List-Unsubscribe header present",
-    };
-  }
-
-  // 5. Subject regex blocks
-  for (const pattern of cfg.blockSubject) {
-    if (tryRegex(pattern).test(msg.subject)) {
-      return { outcome: "reject", stage: "subject", reason: `subject matches ${pattern}` };
-    }
-  }
-
-  // 6. Body regex blocks
-  for (const pattern of cfg.blockBody) {
-    if (tryRegex(pattern).test(msg.bodyText)) {
-      return { outcome: "reject", stage: "body", reason: `body matches ${pattern}` };
-    }
-  }
-
-  // 7. Attachment policy
-  if (msg.attachments.length > 0) {
-    const maxBytes = cfg.attachment.maxSizeMb * 1024 * 1024;
-    for (const att of msg.attachments) {
-      if (att.sizeBytes > maxBytes) {
-        return {
-          outcome: "reject",
-          stage: "attachment",
-          reason: `attachment ${att.filename} exceeds ${cfg.attachment.maxSizeMb}MB`,
-        };
-      }
-      const ext = extname(att.filename).toLowerCase();
-      if (ext && cfg.attachment.blockExt.map((e) => e.toLowerCase()).includes(ext)) {
-        return {
-          outcome: "reject",
-          stage: "attachment",
-          reason: `attachment extension ${ext} blocked`,
-        };
-      }
-    }
-  }
-
-  // 8. Rate limit — LAST so we don't count rejected-upstream messages
-  if (senders.primary) {
-    const rate = rateLimiter.check(senders.primary);
-    if (!rate.allowed) {
-      return { outcome: "reject", stage: "rate", reason: rate.reason ?? "rate limit exceeded" };
-    }
-  }
-
-  return { outcome: "accept" };
+  return {
+    outcome: rejected ? "reject" : "accept",
+    ...(rejected ? { stage: rejected.stage, reason: rejected.reason } : {}),
+    stages,
+    authResults: msg.authResults,
+    senders: { primary: senders.primary, all: [...senders.all] },
+  };
 }
 
 function tryRegex(pattern: string): RegExp {

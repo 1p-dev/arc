@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { ToolPolicySchema } from "./zod-schema.agent-runtime.js";
-import { ChannelHealthMonitorSchema, ChannelSentryVisibilitySchema } from "./zod-schema.channels.js";
+import {
+  ChannelHealthMonitorSchema,
+  ChannelInboundRoutingSchema,
+  ChannelSentryVisibilitySchema,
+} from "./zod-schema.channels.js";
 import {
   BlockStreamingCoalesceSchema,
   DmConfigSchema,
@@ -58,6 +62,7 @@ const WhatsAppSharedSchema = z.object({
   sentry: ChannelSentryVisibilitySchema,
   heartbeat: ChannelSentryVisibilitySchema,
   healthMonitor: ChannelHealthMonitorSchema,
+  inbound: ChannelInboundRoutingSchema,
 });
 
 function enforceOpenDmPolicyAllowFromStar(params: {

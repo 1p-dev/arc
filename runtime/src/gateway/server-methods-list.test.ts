@@ -61,6 +61,7 @@ const ADVERTISED = [
   "browser.request",
   "channel.pair.approve",
   "channel.pair.list",
+  "channels.inbound.get",
   "channels.ingress.check",
   "channels.logout",
   "channels.status",

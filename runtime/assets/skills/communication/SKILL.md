@@ -38,6 +38,18 @@ channel-binding or agent-thread-routing fiddling.
 For inbound-message flows, hand straight to `flow-router` →
 `flowdown-compile`.
 
+### Who gets an inbound message
+
+By default every inbound message becomes an agent turn, and the two settings below are the only things that change that.
+
+A flow's trigger subscription carries `handling`, a sibling of `filter`. `"observe"`, the default, runs the flow and leaves the agent its turn on the same message. `"handle"` claims the message for the flow: the flow runs exactly as it does under `"observe"`, and no agent turn is made and no per-sender chat is created. Where several subscriptions match one message and any one of them handles, the message is claimed, and the observing flows still run beside it.
+
+Each account carries `inbound.unclaimed` at `channels.<channel>.accounts.<accountId>.inbound.unclaimed`, with `channels.<channel>.inbound.unclaimed` as the channel-wide fallback. `"agent"`, the default, turns a message no flow claimed into an agent turn in the per-sender chat. `"none"` makes no turn and no chat, though observing flows still see the message and run. An unrecognised value reads as `"agent"`, because this setting can only ever silence an account and a typo must not do that quietly.
+
+Read and write the account setting with the owner-only `channel_inbound` tool: `get` reports the resolved value and where it was inherited from, `set` writes it. The operator can also change it on the account's card at `/admin/channels`.
+
+When an operator says the agent has gone quiet on a channel, look first for a handling subscription whose filter is wider than intended: it silences the agent for every message it matches.
+
 This skill is for the other direction.
 
 ## What this is for

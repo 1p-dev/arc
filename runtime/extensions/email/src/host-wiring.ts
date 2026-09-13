@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
+import { normalizePluginHttpPath, registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
 import { createConnectionAccessTokenProvider } from "./auth/access-token.js";
 import { dispatchAcceptedEmail } from "./dispatch.js";
@@ -45,6 +46,7 @@ import {
 } from "./inbound/imap-monitor.js";
 import { MAX_IMAP_RETRY_DELAY_MS } from "./inbound/imap-retry-policy.js";
 import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "./inbound/pipeline.js";
+import { createEmailWebhookHandler, defaultEmailWebhookPath } from "./inbound/webhook-ingress.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
 import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
 import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
@@ -88,6 +90,8 @@ type AccountRuntime = {
   threadStore: ThreadStore;
   generation: number;
   statusSink?: EmailAccountStatusSink;
+  /** Set for a webhook-mode account: tears the HTTP route down with the account. */
+  unregisterWebhook?: () => void;
 };
 
 const stateWriteQueues = new Map<string, Promise<void>>();
@@ -244,6 +248,7 @@ export class EmailChannelRuntime {
       await rt.monitor.stop().catch(() => undefined);
     }
     await rt.transport.close().catch(() => undefined);
+    rt.unregisterWebhook?.();
     this.accounts.delete(accountId);
     this.noticedEpisodes.delete(accountId);
     this.stoppedAccountIds.add(accountId);
@@ -494,6 +499,9 @@ export class EmailChannelRuntime {
     if (monitor) {
       await monitor.start();
     } else {
+      if (account.inbound?.mode === "webhook") {
+        this.registerWebhookRoute(accountId, account);
+      }
       this.updateAccountStatus(accountId, {
         running: true,
         healthState: "connected",
@@ -501,6 +509,43 @@ export class EmailChannelRuntime {
       });
     }
     statusSink?.(this.getAccountStatus(accountId));
+  }
+
+  /**
+   * Bind a webhook-mode account's HTTP route.
+   *
+   * `replaceExisting: false` so a restart of one account can never take over
+   * another account's path; named accounts get distinct default paths, and two
+   * accounts that explicitly name the same path fail closed in the shared route
+   * registry rather than silently swapping owners.
+   */
+  private registerWebhookRoute(accountId: string, account: ResolvedEmailAccount): void {
+    if (account.inbound?.mode !== "webhook") {
+      return;
+    }
+    const configured = account.inbound.webhook.path?.trim();
+    const fallback = defaultEmailWebhookPath(accountId);
+    const path = normalizePluginHttpPath(configured || null, fallback) ?? fallback;
+    const handler = createEmailWebhookHandler({
+      accountId,
+      signingSecret: account.inbound.webhook.signingSecret,
+      ingest: (id, raw) => this.ingestRaw(id, raw, "webhook"),
+      log: (message) => console.log(`[email-channel] ${message}`),
+    });
+    const unregister = registerPluginHttpRoute({
+      path,
+      auth: "plugin",
+      replaceExisting: false,
+      pluginId: "email",
+      accountId,
+      handler,
+      log: (message) => console.log(`[email-channel] ${message}`),
+    });
+    const existing = this.accounts.get(accountId);
+    if (existing) {
+      existing.unregisterWebhook = unregister;
+    }
+    console.log(`[email-channel] webhook inbound registered account=${accountId} path=${path}`);
   }
 
   private accessTokenProviderFor(account: ResolvedEmailAccount): EmailAccessTokenProvider {

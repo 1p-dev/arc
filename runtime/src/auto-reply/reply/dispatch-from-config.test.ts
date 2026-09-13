@@ -2086,6 +2086,112 @@ describe("dispatchReplyFromConfig", () => {
     expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(expect.objectContaining({ text: "understood" }));
   });
 
+  it("keeps the observer fan-out alive when a claim asks for it, and still makes no agent turn", async () => {
+    // A flow that HANDLES an inbound claims it, but the v3 trigger dispatcher
+    // is itself a message_received listener: a silent claim would suppress the
+    // very flow that claimed. notifyObservers is what keeps the flow running
+    // while the agent turn is dropped.
+    setNoAbort();
+    hookMocks.runner.hasHooks.mockImplementation(
+      ((hookName?: string) => hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+    );
+    hookMocks.runner.runInboundClaim.mockResolvedValue({ handled: true, notifyObservers: true } as never);
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "telegram",
+      Surface: "telegram",
+      OriginatingChannel: "telegram",
+      OriginatingTo: "telegram:123",
+      To: "telegram:123",
+      AccountId: "default",
+      SenderId: "user-9",
+      CommandBody: "book me in",
+      RawBody: "book me in",
+      Body: "book me in",
+      MessageSid: "msg-handle-1",
+      SessionKey: "agent:main:telegram:default:direct:123",
+    });
+    const replyResolver = vi.fn(async () => ({ text: "core reply" }) satisfies ReplyPayload);
+
+    const result = await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
+    expect(hookMocks.runner.runMessageReceived).toHaveBeenCalledTimes(1);
+    expect(internalHookMocks.triggerInternalHook).toHaveBeenCalledTimes(1);
+    expect(replyResolver).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+  });
+
+  it("drops the agent turn for an unclaimed message when the account sets inbound.unclaimed=none", async () => {
+    setNoAbort();
+    hookMocks.runner.hasHooks.mockImplementation(
+      ((hookName?: string) => hookName === "message_received") as () => boolean,
+    );
+    const cfg = {
+      channels: {
+        telegram: { accounts: { default: { inbound: { unclaimed: "none" } } } },
+      },
+    } as unknown as EasyConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "telegram",
+      Surface: "telegram",
+      OriginatingChannel: "telegram",
+      OriginatingTo: "telegram:123",
+      To: "telegram:123",
+      AccountId: "default",
+      SenderId: "user-9",
+      CommandBody: "hello",
+      RawBody: "hello",
+      Body: "hello",
+      MessageSid: "msg-unclaimed-none",
+      SessionKey: "agent:main:telegram:default:direct:123",
+    });
+    const replyResolver = vi.fn(async () => ({ text: "core reply" }) satisfies ReplyPayload);
+
+    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
+
+    expect(result).toEqual({ queuedFinal: false, counts: { tool: 0, block: 0, final: 0 } });
+    // Observers still see it: an observing flow runs whatever the setting says.
+    expect(hookMocks.runner.runMessageReceived).toHaveBeenCalledTimes(1);
+    expect(replyResolver).not.toHaveBeenCalled();
+    expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+  });
+
+  it("dispatches normally when the account sets inbound.unclaimed=agent", async () => {
+    setNoAbort();
+    hookMocks.runner.hasHooks.mockImplementation(
+      ((hookName?: string) => hookName === "message_received") as () => boolean,
+    );
+    const cfg = {
+      channels: {
+        telegram: { accounts: { default: { inbound: { unclaimed: "agent" } } } },
+      },
+    } as unknown as EasyConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "telegram",
+      Surface: "telegram",
+      OriginatingChannel: "telegram",
+      OriginatingTo: "telegram:123",
+      To: "telegram:123",
+      AccountId: "default",
+      SenderId: "user-9",
+      CommandBody: "hello",
+      RawBody: "hello",
+      Body: "hello",
+      MessageSid: "msg-unclaimed-agent",
+      SessionKey: "agent:main:telegram:default:direct:123",
+    });
+    const replyResolver = vi.fn(async () => ({ text: "understood" }) satisfies ReplyPayload);
+
+    const result = await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
+
+    expect(result).toEqual({ queuedFinal: true, counts: { tool: 0, block: 0, final: 0 } });
+    expect(replyResolver).toHaveBeenCalledTimes(1);
+    expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(expect.objectContaining({ text: "understood" }));
+  });
+
   it("emits internal message:received hook when a session key is available", async () => {
     setNoAbort();
     const cfg = emptyConfig;

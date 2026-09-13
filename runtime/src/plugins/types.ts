@@ -1757,6 +1757,22 @@ export type PluginHookInboundClaimEvent = {
 
 export type PluginHookInboundClaimResult = {
   handled: boolean;
+  /**
+   * Whether the observer hooks (`message_received`, and the internal
+   * message-received hook) still fire after this claim.
+   *
+   * A claim normally ends the inbound: nothing downstream of the claim step
+   * runs, observers included. That is what a conversation lock wants -- the
+   * flow that locked the chat has already consumed the message, and a second
+   * delivery would run it twice. It is NOT what a flow claiming ownership of
+   * an inbound wants: the v3 trigger dispatcher itself listens on
+   * `message_received`, so a silent claim would suppress the very flow that
+   * claimed. Such a hook returns `notifyObservers: true`, which keeps the
+   * observer fan-out and drops only the agent turn.
+   *
+   * Absent or false is the historical behaviour and stays the default.
+   */
+  notifyObservers?: boolean;
 };
 
 // message_received hook
