@@ -173,6 +173,13 @@ export const HOST_SITE_POST_TOKEN_HEADER = `${EASY_PREFIX}post-token`;
  * quietly stopped working can tell that it did.
  */
 export const PROXY_UNSUPPORTED_HEADER = `${EASY_PREFIX}proxy-unsupported`;
+/**
+ * The email channel's inbound webhook token: the shared secret a poster of a
+ * raw message presents to an account in webhook mode. Born Easy. The reader
+ * lives in `extensions/email`, which cannot import this table; it spells the
+ * name out and `wire-headers.extension-parity.test.ts` pins the copy.
+ */
+export const EMAIL_WEBHOOK_TOKEN_HEADER = `${EASY_PREFIX}email-token`;
 
 /** Every born-Easy header. */
 export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
@@ -185,6 +192,7 @@ export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
   VAULT_IMPORT_RUNTIME_HEADER,
   HOST_SITE_POST_TOKEN_HEADER,
   PROXY_UNSUPPORTED_HEADER,
+  EMAIL_WEBHOOK_TOKEN_HEADER,
 ];
 
 /**

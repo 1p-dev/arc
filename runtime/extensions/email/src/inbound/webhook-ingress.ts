@@ -27,6 +27,12 @@ import type { InboundOutcome } from "./pipeline.js";
 /** Bigger than any message a filter would accept; the guard is against a hang, not a big mail. */
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
 
+// A copy of the canon name, not a second opinion: an extension is a
+// tenant-disableable package that the plugin-SDK boundary lints cut off from
+// `src/`, and no seam re-exports `src/canon/wire-headers.ts`, so the name is
+// spelled out here and pinned by `src/canon/wire-headers.extension-parity.test.ts`.
+//
+// wire-header-allow: no import path from an extension to the canon table.
 export const EMAIL_WEBHOOK_TOKEN_HEADER = "x-easy-email-token";
 
 /** The path an account's webhook listens on when its config does not name one. */

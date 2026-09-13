@@ -170,6 +170,7 @@
     "after_tool_call",
     "llm_input",
     "llm_output",
+    "inbound_claim",
     "message_received",
     "before_message_write",
     "message_received",
@@ -186,8 +187,14 @@
     "before_compaction",
     "after_compaction"
   ],
-  "routes": ["/webhooks/"],
-  "services": ["team-orchestration", "<seam-mocked service>", "<seam-mocked service>"],
+  "routes": [
+    "/webhooks/"
+  ],
+  "services": [
+    "team-orchestration",
+    "<seam-mocked service>",
+    "<seam-mocked service>"
+  ],
   "commands": [],
   "toolFactories": 31,
   "toolNames": [
