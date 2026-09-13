@@ -80,16 +80,21 @@ const NO_REPLY_LOCAL_PARTS = new Set(["no-reply", "noreply", "do-not-reply", "do
 const BULK_PRECEDENCE = new Set(["bulk", "junk", "list"]);
 
 /**
- * Is this list mail?
+ * Did the message carry one of the RFC 2369 list headers?
  *
- * mailparser folds `List-Id`, `List-Unsubscribe` and the rest of RFC 2369 into
- * a single parsed `list` header object, so `headers["list-id"]` is empty on a
- * real message even when the wire carried the header. The normaliser stores
- * that object's JSON under `headers.list`, so both shapes are read here: the
- * raw header when something put one there, and the folded object otherwise.
+ * mailparser folds `List-Id`, `List-Unsubscribe` and the rest of that family
+ * into a SINGLE parsed `list` header object, so `headers["list-id"]` and
+ * `headers["list-unsubscribe"]` are empty on a real message even when the wire
+ * carried them. The normaliser stores that object's JSON under `headers.list`.
+ *
+ * Both shapes are read: the raw header when something put one there (a
+ * hand-built fixture, or a relay that hands the headers over untouched), and
+ * the folded object otherwise, which is the shape every real inbound actually
+ * arrives in. Reading only the raw header is how `rejectListUnsubscribe` came
+ * to be an option an operator could switch on that would then never fire.
  */
-function hasListId(headers: Record<string, string>): boolean {
-  if (headers["list-id"]?.trim()) {
+function hasListHeader(headers: Record<string, string>, key: "id" | "unsubscribe"): boolean {
+  if (headers[`list-${key}`]?.trim()) {
     return true;
   }
   const folded = headers.list;
@@ -97,8 +102,8 @@ function hasListId(headers: Record<string, string>): boolean {
     return false;
   }
   try {
-    const parsed = JSON.parse(folded) as { id?: unknown };
-    return Boolean(parsed && typeof parsed === "object" && parsed.id);
+    const parsed = JSON.parse(folded) as Record<string, unknown> | null;
+    return Boolean(parsed && typeof parsed === "object" && parsed[key]);
   } catch {
     return false;
   }
@@ -221,7 +226,7 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
       if (BULK_PRECEDENCE.has(precedence)) {
         return { outcome: "reject", reason: `Precedence: ${precedence}` };
       }
-      if (hasListId(msg.headers)) {
+      if (hasListHeader(msg.headers, "id")) {
         return { outcome: "reject", reason: "List-Id header present" };
       }
       return PASS;
@@ -233,7 +238,9 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     option: "rejectListUnsubscribe",
     run: ({ msg, cfg }) => {
       if (!cfg.rejectListUnsubscribe) return OFF;
-      return msg.headers["list-unsubscribe"] ? { outcome: "reject", reason: "List-Unsubscribe header present" } : PASS;
+      return hasListHeader(msg.headers, "unsubscribe")
+        ? { outcome: "reject", reason: "List-Unsubscribe header present" }
+        : PASS;
     },
   },
   {

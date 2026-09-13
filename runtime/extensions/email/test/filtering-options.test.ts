@@ -115,6 +115,40 @@ describe("blockFrom", () => {
   });
 });
 
+describe("Reply-To is part of the sender set both gates read", () => {
+  it("blocks a party sitting in Reply-To behind a clean From", () => {
+    expectReject(
+      baseMsg({ headers: { "reply-to": "Helpful <banned@spam.example>" } }),
+      baseFilters({ blockFrom: ["banned@spam.example"] }),
+      "blocked-sender",
+    );
+    expectReject(
+      baseMsg({ headers: { "reply-to": "banned@spam.example" } }),
+      baseFilters({ blockFrom: ["@spam.example"] }),
+      "blocked-sender",
+    );
+  });
+
+  it("allows a Reply-To the allowlist covers, and refuses one it does not", () => {
+    // allowFrom gates EVERY address in the sender set, so a mail from an
+    // allowlisted sender whose Reply-To points off the allowlist is rejected.
+    // That is the multi-address defence, not a side effect of it.
+    expect(
+      run(baseMsg({ headers: { "reply-to": "desk@customer.com" } }), baseFilters({ allowFrom: ["@customer.com"] }))
+        .outcome,
+    ).toBe("accept");
+    expectReject(
+      baseMsg({ headers: { "reply-to": "desk@elsewhere.example" } }),
+      baseFilters({ allowFrom: ["@customer.com"] }),
+      "sender",
+    );
+  });
+
+  it("leaves a Reply-To alone when neither gate is configured", () => {
+    expect(run(baseMsg({ headers: { "reply-to": "anyone@anywhere.example" } }), baseFilters()).outcome).toBe("accept");
+  });
+});
+
 describe("allowFrom accepts a bare @domain entry", () => {
   it("admits the domain and refuses another", () => {
     expect(run(baseMsg(), baseFilters({ allowFrom: ["@customer.com"] })).outcome).toBe("accept");
@@ -213,6 +247,72 @@ describe("rejectBulk", () => {
 
   it("leaves a message with neither header alone", () => {
     expect(run(baseMsg(), baseFilters({ rejectBulk: true })).outcome).toBe("accept");
+  });
+});
+
+describe("rejectListUnsubscribe reads both header shapes", () => {
+  // mailparser folds every RFC 2369 header into one `list` object, so the
+  // folded case below is what a real inbound actually looks like. The raw
+  // case is a hand-built fixture or a relay that passes headers through.
+  const foldedUnsubscribe = JSON.stringify({ unsubscribe: { mail: "leave@list.example" } });
+  const foldedId = JSON.stringify({ id: { name: "Announce", id: "announce.example.com" } });
+
+  it("rejects a raw List-Unsubscribe header", () => {
+    expectReject(
+      baseMsg({ headers: { "list-unsubscribe": "<mailto:leave@list.example>" } }),
+      baseFilters({ rejectListUnsubscribe: true }),
+      "list-unsubscribe",
+    );
+  });
+
+  it("rejects the folded list object a real message carries", () => {
+    expectReject(
+      baseMsg({ headers: { list: foldedUnsubscribe } }),
+      baseFilters({ rejectListUnsubscribe: true }),
+      "list-unsubscribe",
+    );
+  });
+
+  it("does not reject a folded list object that carries only a List-Id", () => {
+    expect(run(baseMsg({ headers: { list: foldedId } }), baseFilters({ rejectListUnsubscribe: true })).outcome).toBe(
+      "accept",
+    );
+  });
+
+  it("rejects neither shape when the option is off", () => {
+    const shapes: Record<string, string>[] = [
+      { "list-unsubscribe": "<mailto:leave@list.example>" },
+      { list: foldedUnsubscribe },
+    ];
+    for (const headers of shapes) {
+      expect(run(baseMsg({ headers }), baseFilters()).outcome).toBe("accept");
+    }
+  });
+
+  it("survives a list header that is not JSON", () => {
+    expect(
+      run(baseMsg({ headers: { list: "not json at all" } }), baseFilters({ rejectListUnsubscribe: true })).outcome,
+    ).toBe("accept");
+  });
+});
+
+describe("rejectBulk reads both List-Id shapes", () => {
+  const foldedId = JSON.stringify({ id: { name: "Announce", id: "announce.example.com" } });
+
+  it("rejects the raw header and the folded object, and only when the option is on", () => {
+    expectReject(
+      baseMsg({ headers: { "list-id": "<announce.example.com>" } }),
+      baseFilters({ rejectAutoSubmitted: false, rejectBulk: true }),
+      "bulk",
+    );
+    expectReject(
+      baseMsg({ headers: { list: foldedId } }),
+      baseFilters({ rejectAutoSubmitted: false, rejectBulk: true }),
+      "bulk",
+    );
+    expect(run(baseMsg({ headers: { list: foldedId } }), baseFilters({ rejectAutoSubmitted: false })).outcome).toBe(
+      "accept",
+    );
   });
 });
 

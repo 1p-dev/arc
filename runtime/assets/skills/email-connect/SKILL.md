@@ -289,15 +289,15 @@ Everything here is off or empty unless the operator asks for it, apart from `rej
 
 | Filter | Values | Default | What it does |
 |---|---|---|---|
-| `allowFrom` | string[] | `[]` | Only these senders pass. Empty admits every sender, which is why Step 3 always writes the operator's own address |
-| `blockFrom` | string[] | `[]` | Senders rejected outright, checked after `allowFrom` |
+| `allowFrom` | string[] | `[]` | Only these senders pass, and EVERY address in the sender set must match. Empty admits every sender, which is why Step 3 always writes the operator's own address |
+| `blockFrom` | string[] | `[]` | Senders rejected outright, checked after `allowFrom`, over the same sender set |
 | `requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | `"off"` | DMARC verdict the mail must clear |
 | `requireSpf` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | SPF verdict the mail must clear |
 | `requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | DKIM verdict the mail must clear |
 | `rejectAutoSubmitted` | bool | `true` | Rejects mail carrying an `Auto-Submitted` header: vacation replies, bounces, ticket robots |
 | `rejectNoReply` | bool | `false` | Rejects a sender whose local part is `no-reply`, `noreply`, `do-not-reply` or `donotreply` |
 | `rejectBulk` | bool | `false` | Rejects `Precedence: bulk`, `junk` or `list`, or any mail with a `List-Id` header |
-| `rejectListUnsubscribe` | bool | `false` | Rejects mail carrying a `List-Unsubscribe` header |
+| `rejectListUnsubscribe` | bool | `false` | Rejects mail carrying a `List-Unsubscribe` header, newsletters above all |
 | `requireSubject` | regex[] | `[]` | The subject must match at least one pattern |
 | `blockSubject` | regex[] | `[]` | Rejects a subject matching any pattern |
 | `blockBody` | regex[] | `[]` | Rejects a body matching any pattern |
@@ -326,6 +326,10 @@ The `stage=` in a `pipeline outcome=reject` log line is that tag, so the log nam
 - an exact address, `alice@example.com`
 - a whole domain, `@example.com`
 - a glob, `*@example.com`
+
+Both gates read the whole sender set, not just the visible From: every address in `From`, `Sender` and `Reply-To`, parsed and raw. A From line carrying two addresses, or a clean From with a stranger in `Reply-To`, is the multi-address forgery the gate exists to catch.
+
+That cuts both ways, and it is the thing to warn an operator about. `allowFrom` demands that EVERY address in the set matches, so mail from an allowlisted person whose `Reply-To` points at their helpdesk is rejected at `sender`. When an expected sender is being turned away, run the dry run before touching the rule: the reject reason names the address that failed, and it is often one nobody was looking at.
 
 ### Worked examples
 
@@ -379,12 +383,12 @@ channel_inbound({
   from: "digest@news.example.com",
   subject: "Your weekly digest",
   body: "Top stories this week ...",
-  headers: { "list-id": "<digest.news.example.com>" },
+  headers: { "list-id": "<digest.news.example.com>", "reply-to": "no-reply@news.example.com" },
   spf: "pass", dkim: "pass", dmarc: "none"
 })
 ```
 
-It reports every gate in order with `accept`, `reject` or `off`, the option that fired, the reject reason, and all three of `spf`, `dkim` and `dmarc` as the message presents them. So the example above comes back accepted through `sender`, `blocked-sender` and `dmarc`, `off` at `spf` and `dkim`, then rejected at `bulk` with `rejectBulk: true` on the `List-Id` header. Run it when the operator says a sender never gets through, rather than guessing which gate is to blame.
+It reports every gate in order with `accept`, `reject` or `off`, the option that fired, the reject reason, and all three of `spf`, `dkim` and `dmarc` as the message presents them. It also reports the sender set it resolved, which is the fastest way to see the `Reply-To` address an `allowFrom` rejection is really about. So the example above comes back accepted through `sender`, `blocked-sender` and `dmarc`, `off` at `spf` and `dkim`, then rejected at `bulk` with `rejectBulk: true` on the `List-Id` header. Run it when the operator says a sender never gets through, rather than guessing which gate is to blame.
 
 `channel_inbound({ action: "get", channel: "email", accountId: "support" })` returns the same account's `inbound.unclaimed` and where it was inherited from, alongside its filters.
 

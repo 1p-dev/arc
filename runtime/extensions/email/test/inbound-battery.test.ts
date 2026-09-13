@@ -183,6 +183,31 @@ describe("inbound battery: raw fixtures through the whole pipeline", () => {
     expect((await run(context({ rejectAutoSubmitted: false }), listId)).outcome).toBe("accept");
   });
 
+  it("rejects real list mail on List-Unsubscribe when rejectListUnsubscribe is on", async () => {
+    // The header only reaches the filter through mailparser's folded `list`
+    // object, so this fixture is the one that proves the gate works on mail
+    // rather than on a hand-built message.
+    const raw = fixture({
+      id: "listunsub",
+      extraHeaders: ["List-Unsubscribe: <mailto:leave@list.example>, <https://list.example/leave>"],
+    });
+    expect((await run(context({ rejectListUnsubscribe: true }), raw)).outcome).toBe("reject");
+    expect((await run(context(), raw)).outcome).toBe("accept");
+  });
+
+  it("gates a Reply-To on real headers, for both allowFrom and blockFrom", async () => {
+    const raw = fixture({
+      id: "replyto",
+      from: "Alice <alice@customer.com>",
+      extraHeaders: ["Reply-To: Helpful <banned@spam.example>"],
+    });
+    expect((await run(context({ blockFrom: ["banned@spam.example"] }), raw)).outcome).toBe("reject");
+    // allowFrom gates every address in the set, so the off-list Reply-To is
+    // enough to reject a mail whose From is allowed.
+    expect((await run(context({ allowFrom: ["@customer.com"] }), raw)).outcome).toBe("reject");
+    expect((await run(context(), raw)).outcome).toBe("accept");
+  });
+
   it("applies allowFrom and blockFrom in that order on real headers", async () => {
     const raw = fixture({ id: "gated", from: "Alice <alice@customer.com>" });
     expect((await run(context({ allowFrom: ["@customer.com"] }), raw)).outcome).toBe("accept");
@@ -213,6 +238,8 @@ describe("inbound battery: raw fixtures through the whole pipeline", () => {
       fixture({ id: "inv-4", body: "x".repeat(200_000) }),
       fixture({ id: "inv-5", auth: { spf: "fail", dkim: "fail", dmarc: "fail" } }),
       fixture({ id: "inv-6", from: "Mallory <mallory@spam.example>" }),
+      fixture({ id: "inv-7", extraHeaders: ["List-Unsubscribe: <mailto:leave@list.example>"] }),
+      fixture({ id: "inv-8", extraHeaders: ["Reply-To: Someone Else <else@elsewhere.example>"] }),
     ];
     for (const raw of raws) {
       expect((await run(context(), raw)).outcome).toBe("accept");

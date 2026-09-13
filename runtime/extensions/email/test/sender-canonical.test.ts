@@ -52,6 +52,28 @@ describe("canonicaliseSenders", () => {
     expect(senders.all).toEqual(expect.arrayContaining(["alice@customer.com", "attacker@evil.biz"]));
   });
 
+  it("falls back to raw Reply-To header text, which is the shape the filter pipeline passes", () => {
+    // The filter pipeline hands over `from` and `headers` and never the parsed
+    // `replyTo` field, so the raw read is the only one that gates a live mail.
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: "Alice" },
+      headers: {
+        from: "Alice <alice@customer.com>",
+        "reply-to": "Helpful Person <attacker@evil.biz>",
+      },
+    });
+    expect(senders.all).toEqual(expect.arrayContaining(["alice@customer.com", "attacker@evil.biz"]));
+    expect(senders.primary).toBe("alice@customer.com");
+  });
+
+  it("picks up every address in a multi-address raw Reply-To", () => {
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: "Alice" },
+      headers: { "reply-to": "one@evil.biz, Two <two@evil.biz>" },
+    });
+    expect(senders.all).toEqual(expect.arrayContaining(["one@evil.biz", "two@evil.biz"]));
+  });
+
   it("falls back to raw From header text for parser-missed addresses", () => {
     const senders = canonicaliseSenders({
       from: { address: "alice@customer.com", name: "Alice" },

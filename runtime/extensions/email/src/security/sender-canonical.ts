@@ -9,9 +9,18 @@
 // entry matters.
 //
 // Defence: canonicalise by extracting EVERY address in From + Sender +
-// Reply-To (plus Return-Path for bounce detection). If any address is not
-// in the allowlist, the whole message is rejected. Empty is acceptable
-// when no allowlist is configured.
+// Reply-To (plus Return-Path for bounce detection), from the parsed address
+// fields AND from the raw header text of each. If any address is not in the
+// allowlist, the whole message is rejected. Empty is acceptable when no
+// allowlist is configured.
+//
+// The same set is what `blockFrom` rejects on, so a blocked party cannot slip
+// past by sitting in Reply-To while a clean address holds the From line.
+//
+// Note what this means for `allowFrom`: it is an EVERY-address gate, so a mail
+// from an allowlisted sender whose Reply-To points somewhere else is rejected.
+// That is the point of the defence rather than a side effect, and it is why
+// the operator surfaces document allowFrom as gating the whole sender set.
 
 export type AddressFragment = {
   address: string;
@@ -41,16 +50,19 @@ export function canonicaliseSenders(parsed: {
 
   // Some MTAs put additional address lists under comma-separated raw From
   // header values. mailparser already expands those into an array, but we
-  // also pick up any raw "From" header text as a paranoia backstop.
-  const rawFrom = parsed.headers?.["from"];
-  if (rawFrom) {
-    for (const addr of extractRawAddresses(rawFrom)) {
-      all.add(addr);
+  // also pick up the raw header text for each of the three sender headers as
+  // a paranoia backstop.
+  //
+  // Reply-To is read here as well as from the parsed `replyTo` argument. The
+  // filter pipeline passes only `from` and `headers`, never `replyTo`, so
+  // before this the Reply-To defence existed in the tests and in this file's
+  // own header comment while the live gate never saw the address at all.
+  for (const header of ["from", "sender", "reply-to"] as const) {
+    const raw = parsed.headers?.[header];
+    if (!raw) {
+      continue;
     }
-  }
-  const rawSender = parsed.headers?.["sender"];
-  if (rawSender) {
-    for (const addr of extractRawAddresses(rawSender)) {
+    for (const addr of extractRawAddresses(raw)) {
       all.add(addr);
     }
   }
