@@ -16,6 +16,7 @@ Start with `engram_status`. It is read-only and reports the coordinator pause re
 ## Read the status correctly
 
 - `cooldown` is a global safety pause after a failed run. It resumes through the coordinator after the reported deadline.
+- A Memory Space with its own `cooldownUntil` is paused alone: its run ended cleanly without the verified-completion call, so only that space waits for the deadline while the others keep sleeping. The operator's cooldown clear lifts both kinds.
 - `circuit_disabled` means repeated failures have stopped Engram globally. `disabled` means the coordinator setting is off.
 - `resource_pressure` and `low_capacity` are capacity gates. Preserve the work and let the platform retry when capacity returns.
 - `runtime_unavailable` points to the Engram runtime adapter rather than a Memory Space filing fault.

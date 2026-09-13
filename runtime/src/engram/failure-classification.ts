@@ -69,6 +69,28 @@ export function engramRunSilentFailure(slug: string, idleMs: number): EngramFail
 }
 
 /**
+ * A run that ended without calling `memory_system_sleep_complete`
+ * (agency-agent#710). The coordinator cannot tell a model that finished
+ * quietly from a run that failed, so it still fails closed -- but for THIS
+ * Memory Space only: `memory_space` scope, and never `permanent`, so nothing
+ * disables the space and the sibling spaces keep sleeping.
+ */
+export function engramUnverifiedCompletionFailure(slug: string): EngramFailureClassification {
+  return {
+    scope: "memory_space",
+    permanence: "unknown",
+    category: "completion",
+    code: "completion_unverified",
+    reason:
+      `Engram run for Memory Space ${JSON.stringify(slug)} ended without calling memory_system_sleep_complete, ` +
+      "so its work could not be verified.",
+    remediation:
+      "Check the run's transcript for whether the consolidation finished. Only this Memory Space waits: " +
+      "sleep for it resumes when its cooldown lapses or an operator clears the cooldown.",
+  };
+}
+
+/**
  * A run recovered by the lease sweep. Always `system`: an expired lease is the
  * coordinator's problem, never the Memory Space's, and a `memory_space` scope
  * would disable an innocent Space (agency-agent#627). Before this the sweep

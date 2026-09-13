@@ -117,6 +117,10 @@ export function evaluateAutomaticEngramCandidate(params: {
   if (!memory.sleepEnabled || !pending.hasWork) {
     return null;
   }
+  // The space's own cooldown (#710): it waits, the others do not.
+  if (memory.cooldownUntil !== null && memory.cooldownUntil > now) {
+    return null;
+  }
 
   const timeAnchor = parsedTime(memory.lastSleepAt) ?? parsedTime(memory.discoveredAt) ?? parsedTime(memory.migratedAt);
   const dueByTime =

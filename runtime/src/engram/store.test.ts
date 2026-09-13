@@ -33,6 +33,7 @@ import {
   recordEngramCheckpoint,
   recordEngramBaselineMaintenance,
   recordEngramFailureEpisode,
+  recordEngramMemorySpaceCooldown,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
   recoverEngramLeases,
@@ -168,6 +169,124 @@ afterEach(() => {
     db.close();
   }
   vi.useRealTimers();
+});
+
+describe("a Memory Space's own cooldown (#710)", () => {
+  const UNVERIFIED = {
+    scope: "memory_space",
+    permanence: "unknown",
+    category: "completion",
+    code: "completion_unverified",
+    reason: "The run ended without calling memory_system_sleep_complete.",
+    remediation: "Check the run's transcript.",
+  } as const;
+
+  it("parks the trigger's space and nothing else", () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites", "sibling"]);
+    const trigger = startRun(db, "affiliate-websites", "unverified-run");
+    const sibling = startRun(db, "sibling", "sibling-run");
+
+    const parked = recordEngramMemorySpaceCooldown(
+      {
+        triggerQueueId: trigger.queueId,
+        reason: "Engram session ended without verified completion",
+        failure: UNVERIFIED,
+        now: BASE_TIME,
+      },
+      db,
+    );
+    expect(parked).toEqual({
+      applied: true,
+      faultedRunIds: [trigger.run.id],
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
+
+    // The trigger's run is settled as failed, with its classification, and
+    // its queue row is gone: the same settlement a global episode makes.
+    expect(getEngramRun(trigger.run.id, db)).toMatchObject({
+      status: "failed",
+      error: "Engram session ended without verified completion",
+      failureScope: "memory_space",
+      failurePermanence: "unknown",
+      failureCode: "completion_unverified",
+    });
+    expect(getEngramMemorySettings("affiliate-websites", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      faultReason: "Engram session ended without verified completion",
+      faultCode: "completion_unverified",
+    });
+
+    // The sibling keeps sleeping and the coordinator row is untouched.
+    expect(getEngramRun(sibling.run.id, db)?.status).toBe("running");
+    expect(listActiveEngramQueueItems(db).map((item) => item.id)).toEqual([sibling.queueId]);
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+      lastFailureAt: null,
+    });
+    expect(getEngramMemorySettings("sibling", db)).toMatchObject({ cooldownUntil: null, faultAt: null });
+  });
+
+  it("does nothing for a trigger that is no longer active", () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites"]);
+    const trigger = startRun(db, "affiliate-websites", "settled-run");
+    finishEngramRun({ runId: trigger.run.id, status: "completed", pendingAfter: 0, now: BASE_TIME }, db);
+
+    expect(
+      recordEngramMemorySpaceCooldown(
+        { triggerQueueId: trigger.queueId, reason: "late", failure: UNVERIFIED, now: BASE_TIME + 1 },
+        db,
+      ),
+    ).toEqual({ applied: false, faultedRunIds: [], cooldownUntil: null });
+    expect(getEngramMemorySettings("affiliate-websites", db)?.cooldownUntil).toBeNull();
+  });
+
+  it("keeps a parked space out of the queue and the claim until the cooldown lapses", () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites", "sibling"]);
+    const trigger = startRun(db, "affiliate-websites", "unverified-run");
+    const { cooldownUntil } = recordEngramMemorySpaceCooldown(
+      { triggerQueueId: trigger.queueId, reason: "unverified", failure: UNVERIFIED, now: BASE_TIME },
+      db,
+    );
+
+    // A manual trigger on the parked space is refused; the sibling's is not.
+    expect(() => enqueue(db, "affiliate-websites")).toThrow("engram_memory_space_cooldown");
+    const siblingQueued = enqueue(db, "sibling");
+
+    // A row that reached the queue anyway (queued before the failure) is not
+    // claimed while the space is parked, and the sibling's row is.
+    db.prepare(
+      `INSERT INTO engram_queue (id, slug, trigger_kind, reason, priority, status, queued_at, not_before_at, updated_at)
+       VALUES ('parked-row', 'affiliate-websites', 'manual', 'manual', 100, 'queued', ?, ?, ?)`,
+    ).run(BASE_TIME, BASE_TIME, BASE_TIME);
+    // The sibling's own start interval is a separate gate: satisfy it so the
+    // claim below is decided by the cooldown alone.
+    db.prepare("UPDATE engram_memory_settings SET last_started_at = NULL WHERE slug = 'sibling'").run();
+    expect(claimNextEngram(8, "owner:claim", 60_000, BASE_TIME + 1, db)?.id).toBe(siblingQueued.id);
+    expect(claimNextEngram(8, "owner:claim", 60_000, BASE_TIME + 1, db)).toBeNull();
+
+    // Time alone lifts it.
+    expect(claimNextEngram(8, "owner:claim", 60_000, cooldownUntil!, db)?.id).toBe("parked-row");
+  });
+
+  it("is cleared by the operator's cooldown clear alongside the global one", () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites"]);
+    const trigger = startRun(db, "affiliate-websites", "unverified-run");
+    recordEngramMemorySpaceCooldown(
+      { triggerQueueId: trigger.queueId, reason: "unverified", failure: UNVERIFIED, now: BASE_TIME },
+      db,
+    );
+    expect(getEngramMemorySettings("affiliate-websites", db)?.cooldownUntil).not.toBeNull();
+
+    clearEngramCircuitCooldown(BASE_TIME + 60_000, db);
+    expect(getEngramMemorySettings("affiliate-websites", db)?.cooldownUntil).toBeNull();
+    expect(() => enqueue(db, "affiliate-websites")).not.toThrow();
+  });
 });
 
 describe("Engram coordinator store", () => {

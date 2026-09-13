@@ -25,6 +25,7 @@ function memorySettings(slug: string): EngramMemorySettings {
     faultPermanence: null,
     faultCategory: null,
     faultCode: null,
+    cooldownUntil: null,
     successfulRunsSinceCleanup: 0,
     lastCleanupAttemptAt: null,
     lastCleanupCompletedAt: null,

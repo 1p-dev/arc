@@ -20,6 +20,30 @@ describe("Engram operator fault notices", () => {
     expect(notice).toContain("Remediation: Repair WRITE.md and re-enable this Memory Space.");
   });
 
+  it("says which single Memory Space is parked after an unverified completion (#710)", () => {
+    const notice = formatEngramOperatorFaultNotice({
+      kind: "memory_cooldown",
+      slug: "affiliate-websites",
+      reason: "Engram session ended without verified completion",
+      cooldownUntil: Date.parse("2026-09-08T12:00:00.000Z"),
+      failure: {
+        scope: "memory_space",
+        permanence: "unknown",
+        category: "completion",
+        code: "completion_unverified",
+        reason: "The run ended without calling memory_system_sleep_complete.",
+        remediation: "Check the run's transcript.",
+      },
+    });
+
+    expect(notice).toContain('[ENGRAM_MEMORY_COOLDOWN] Engram paused Memory Space "affiliate-websites"');
+    expect(notice).toContain("memory_space/unknown; completion/completion_unverified");
+    expect(notice).toContain(
+      "Only this Memory Space is paused, until 2026-09-08T12:00:00.000Z; other Memory Spaces keep running.",
+    );
+    expect(notice).not.toContain("[ENGRAM_COOLDOWN]");
+  });
+
   it.each([
     {
       name: "permanent system fault",

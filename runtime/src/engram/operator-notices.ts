@@ -19,6 +19,16 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
       "Review /manage/engram for status and controls.",
     ].join("\n");
   }
+  if (notice.kind === "memory_cooldown") {
+    return [
+      `[ENGRAM_MEMORY_COOLDOWN] Engram paused Memory Space ${JSON.stringify(notice.slug)} after a run ended without verified completion.`,
+      notice.reason,
+      `Classification: ${notice.failure.scope}/${notice.failure.permanence}; ${notice.failure.category}/${notice.failure.code}.`,
+      `Remediation: ${notice.failure.remediation}`,
+      `Only this Memory Space is paused, until ${new Date(notice.cooldownUntil).toISOString()}; other Memory Spaces keep running.`,
+      "Review /manage/engram for status and controls.",
+    ].join("\n");
+  }
   if (notice.globallyDisabled) {
     const lines = [
       `[ENGRAM_DISABLED] Engram stopped after repeated failures. The latest failure came from Memory Space ${JSON.stringify(notice.slug)}.`,

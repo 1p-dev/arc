@@ -27,6 +27,7 @@ function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySett
     faultPermanence: null,
     faultCategory: null,
     faultCode: null,
+    cooldownUntil: null,
     successfulRunsSinceCleanup: 0,
     lastCleanupAttemptAt: null,
     lastCleanupCompletedAt: null,
@@ -83,6 +84,28 @@ describe("Engram scheduling policy", () => {
         minStartIntervalMinutes: 60,
       }),
     ).toMatchObject({ reason: "zone", priority: 10 });
+  });
+
+  it("skips a Memory Space in its own cooldown until the cooldown lapses (#710)", () => {
+    const parked = memory({ cooldownUntil: NOW + 60_000 });
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: parked,
+        pending: pending({ inboxFiles: 10 }),
+        now: NOW,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toBeNull();
+    // Control: the same space with the same work is due once the cooldown has
+    // passed, so the null above is the cooldown and not the fixture.
+    expect(
+      evaluateAutomaticEngramCandidate({
+        memory: parked,
+        pending: pending({ inboxFiles: 10 }),
+        now: NOW + 60_000,
+        minStartIntervalMinutes: 60,
+      }),
+    ).toMatchObject({ reason: "files" });
   });
 
   it("never schedules a start less than one hour after the previous start", () => {
