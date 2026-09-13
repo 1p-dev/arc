@@ -87,6 +87,7 @@ export type ChannelsStatusParams = SchemaType<"ChannelsStatusParams">;
 export type ChannelsStatusResult = SchemaType<"ChannelsStatusResult">;
 export type ChannelsIngressCheckParams = SchemaType<"ChannelsIngressCheckParams">;
 export type ChannelsIngressCheckResult = SchemaType<"ChannelsIngressCheckResult">;
+export type ChannelsInboundGetParams = SchemaType<"ChannelsInboundGetParams">;
 export type ChannelsLogoutParams = SchemaType<"ChannelsLogoutParams">;
 export type ChannelPairListParams = SchemaType<"ChannelPairListParams">;
 export type ChannelPairListResult = SchemaType<"ChannelPairListResult">;

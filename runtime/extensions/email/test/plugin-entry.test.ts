@@ -26,6 +26,7 @@ const configuredEmail = {
 function createApi(config: unknown) {
   const registerChannel = vi.fn();
   const registerService = vi.fn();
+  const registerGatewayMethod = vi.fn();
   const resolveStateDir = vi.fn(() => "/tmp/email-channel-test-state");
   const api = {
     registrationMode: "full",
@@ -36,8 +37,9 @@ function createApi(config: unknown) {
     config,
     registerChannel,
     registerService,
+    registerGatewayMethod,
   } as unknown as EasyPluginApi;
-  return { api, registerChannel, registerService, resolveStateDir };
+  return { api, registerChannel, registerService, registerGatewayMethod, resolveStateDir };
 }
 
 describe("email channel plugin entry", () => {
@@ -70,5 +72,22 @@ describe("email channel plugin entry", () => {
     expect(registration.plugin?.gateway?.startAccount).toBeInstanceOf(Function);
     expect(registration.plugin?.gateway?.stopAccount).toBeInstanceOf(Function);
     expect(registration.plugin?.lifecycle).toBeUndefined();
+  });
+
+  it("registers the filter dry-run gateway method on a full registration", () => {
+    const harness = createApi(configuredEmail);
+    emailEntry.register(harness.api);
+
+    expect(harness.registerGatewayMethod).toHaveBeenCalledWith("channels.email.filters.test", expect.any(Function));
+  });
+
+  it("registers no gateway method on a setup-only registration", () => {
+    const harness = createApi(configuredEmail);
+    (harness.api as unknown as { registrationMode: string }).registrationMode = "setup";
+
+    emailEntry.register(harness.api);
+
+    expect(harness.registerChannel).toHaveBeenCalledOnce();
+    expect(harness.registerGatewayMethod).not.toHaveBeenCalled();
   });
 });

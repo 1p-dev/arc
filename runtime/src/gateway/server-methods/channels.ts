@@ -1,3 +1,8 @@
+import {
+  DEFAULT_INBOUND_UNCLAIMED_POLICY,
+  parseInboundUnclaimedPolicy,
+  resolveInboundUnclaimedPolicy,
+} from "../../channels/inbound-unclaimed.js";
 import { buildChannelUiCatalog } from "../../channels/plugins/catalog.js";
 import { resolveChannelDefaultAccountId } from "../../channels/plugins/helpers.js";
 import {
@@ -26,6 +31,7 @@ import {
   errorShape,
   formatValidationErrors,
   validateChannelsIngressCheckParams,
+  validateChannelsInboundGetParams,
   validateChannelsLogoutParams,
   validateChannelsStatusParams,
 } from "../protocol/index.js";
@@ -231,6 +237,10 @@ export async function logoutChannelAccount(params: {
     ...result,
     cleared,
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 export const channelsHandlers: GatewayRequestHandlers = {
@@ -539,6 +549,68 @@ export const channelsHandlers: GatewayRequestHandlers = {
     }
 
     respond(true, payload, undefined);
+  },
+  /**
+   * What an inbound message on this account meets: the account's
+   * `inbound.unclaimed` policy, where the value came from, and -- for email --
+   * the adapter filter block the message passes before any of that.
+   *
+   * Read-only. The write is an ordinary `config.patch`, so one validated,
+   * leased, hash-checked writer owns `openclaw.json` rather than two.
+   */
+  "channels.inbound.get": async ({ params, respond }) => {
+    if (!validateChannelsInboundGetParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid channels.inbound.get params: ${formatValidationErrors(validateChannelsInboundGetParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const input = params as { channel: string; accountId?: string };
+    const channelId = normalizeChannelId(input.channel);
+    if (!channelId) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid channels.inbound.get channel"));
+      return;
+    }
+    const cfg = loadConfig();
+    const plugin = getChannelPlugin(channelId);
+    const accountId =
+      input.accountId?.trim() ||
+      (plugin ? resolveChannelDefaultAccountId({ plugin, cfg }) : undefined) ||
+      DEFAULT_ACCOUNT_ID;
+    const channels = (cfg as { channels?: Record<string, unknown> }).channels ?? {};
+    const section = channels[channelId];
+    const sectionRecord = isRecord(section) ? section : undefined;
+    const accountRecord = isRecord(sectionRecord?.accounts) ? sectionRecord.accounts[accountId] : undefined;
+    const accountValue =
+      isRecord(accountRecord) && isRecord(accountRecord.inbound)
+        ? parseInboundUnclaimedPolicy(accountRecord.inbound.unclaimed)
+        : undefined;
+    const channelValue = isRecord(sectionRecord?.inbound)
+      ? parseInboundUnclaimedPolicy(sectionRecord.inbound.unclaimed)
+      : undefined;
+    const unclaimed = resolveInboundUnclaimedPolicy({ cfg, channel: channelId, accountId });
+    const filters =
+      channelId === "email" && isRecord(accountRecord) && isRecord(accountRecord.filters)
+        ? accountRecord.filters
+        : undefined;
+    respond(
+      true,
+      {
+        channel: channelId,
+        accountId,
+        unclaimed,
+        source: accountValue ? "account" : channelValue ? "channel" : "default",
+        defaultUnclaimed: DEFAULT_INBOUND_UNCLAIMED_POLICY,
+        configPath: `channels.${channelId}.accounts.${accountId}.inbound.unclaimed`,
+        ...(filters ? { filters } : {}),
+      },
+      undefined,
+    );
   },
   "channels.logout": async ({ params, respond, context }) => {
     if (!validateChannelsLogoutParams(params)) {

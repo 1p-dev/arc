@@ -44,6 +44,20 @@ type ChannelAccount = {
   mode?: string;
 };
 
+/**
+ * What `channels.inbound.get` reports for one account: the resolved
+ * `inbound.unclaimed` policy, whether it came from the account, the channel or
+ * the default, and (email only) the account's raw filter block.
+ */
+type InboundRouting = {
+  channel: string;
+  accountId: string;
+  unclaimed: "agent" | "none";
+  source: "account" | "channel" | "default";
+  configPath?: string;
+  filters?: Record<string, unknown>;
+};
+
 type ChannelSummary = {
   configured?: boolean;
   available?: boolean;
@@ -87,6 +101,41 @@ const ERROR_HEALTH_STATES = new Set([
 
 function isErrorHealthState(healthState: string | null | undefined): boolean {
   return !!healthState && ERROR_HEALTH_STATES.has(healthState.trim().toLowerCase());
+}
+
+/**
+ * Which inbound filters this email account actually has switched on.
+ *
+ * An operator wants to see at a glance whether anything is gating their mail,
+ * not a dump of a config block most of whose keys are off. A list, a tier
+ * other than "off", a true boolean or a positive number counts as on; anything
+ * else is the default and is not worth a word on the card.
+ */
+function listActiveFilters(filters: Record<string, unknown> | undefined): string[] {
+  if (!filters) return [];
+  const on: string[] = [];
+  for (const [name, value] of Object.entries(filters)) {
+    if (Array.isArray(value)) {
+      if (value.length > 0) on.push(name);
+      continue;
+    }
+    if (typeof value === "boolean") {
+      if (value) on.push(name);
+      continue;
+    }
+    if (typeof value === "number") {
+      if (value > 0) on.push(name);
+      continue;
+    }
+    if (typeof value === "string") {
+      if (value && value !== "off") on.push(name);
+      continue;
+    }
+    if (value && typeof value === "object" && Object.keys(value).length > 0) {
+      on.push(name);
+    }
+  }
+  return on.sort();
 }
 
 function bucketFor(account: ChannelAccount): Bucket {
@@ -205,6 +254,8 @@ export default function Messaging() {
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [opError, setOpError] = useState<Record<string, string>>({});
   const [testing, setTesting] = useState<Record<string, boolean>>({});
+  const [inbound, setInbound] = useState<Record<string, InboundRouting>>({});
+  const [inboundBusy, setInboundBusy] = useState<Record<string, boolean>>({});
 
   const fetchStatus = useCallback(async (opts?: { probe?: boolean; silent?: boolean }) => {
     if (!opts?.silent) {
@@ -257,6 +308,58 @@ export default function Messaging() {
       ?? (res.error as { message?: string } | undefined)?.message
       ?? "send_failed";
     toast.error(`${channelLabel}: ${reason}`);
+  }, [gw, status]);
+
+  /**
+   * Read one account's inbound routing. Lazily, when the channel's accounts
+   * are first shown: the status payload does not carry it, and fetching it for
+   * every account of every channel on page load would be a burst of reads for
+   * a row most operators never open.
+   */
+  const loadInbound = useCallback(async (channel: string, accountId: string) => {
+    const key = `${channel}:${accountId}`;
+    const res = await gw.request("channels.inbound.get", { channel, accountId });
+    if (res.ok && res.payload) {
+      setInbound((m) => ({ ...m, [key]: res.payload as InboundRouting }));
+    }
+  }, [gw]);
+
+  /**
+   * Write `inbound.unclaimed` for one account.
+   *
+   * Read the live hash, then patch against it, the same recipe the Settings
+   * sections use: a concurrent edit is refused rather than silently lost.
+   */
+  const saveUnclaimed = useCallback(async (channel: string, accountId: string, unclaimed: "agent" | "none") => {
+    const key = `${channel}:${accountId}`;
+    const channelLabel = status?.channelLabels?.[channel] ?? channel;
+    setInboundBusy((b) => ({ ...b, [key]: true }));
+    try {
+      const current = await gw.request("config.get", {});
+      const hash = (current.payload as { hash?: string } | undefined)?.hash;
+      const patch = {
+        channels: { [channel]: { accounts: { [accountId]: { inbound: { unclaimed } } } } },
+      };
+      const params: Record<string, unknown> = {
+        raw: JSON.stringify(patch),
+        acknowledged_skills_loaded: true,
+      };
+      if (hash) params.baseHash = hash;
+      const res = await gw.request("config.patch", params);
+      if (!res.ok) {
+        const errPayload = (res.payload ?? {}) as { error?: string; message?: string };
+        toast.error(`${channelLabel}: ${errPayload.message ?? errPayload.error ?? "Couldn't save."}`);
+        return;
+      }
+      setInbound((m) => ({ ...m, [key]: { ...(m[key] as InboundRouting), unclaimed, source: "account" } }));
+      toast.success(
+        unclaimed === "none"
+          ? `${channelLabel}: unclaimed messages no longer reach an agent`
+          : `${channelLabel}: unclaimed messages reach the agent`,
+      );
+    } finally {
+      setInboundBusy((b) => { const n = { ...b }; delete n[key]; return n; });
+    }
   }, [gw, status]);
 
   const disconnect = useCallback(async (channel: string, accountId: string) => {
@@ -449,7 +552,12 @@ export default function Messaging() {
                     <div className="flex items-center">
                       <button
                         type="button"
-                        onClick={() => setExpanded((m) => ({ ...m, [id]: !isOpen }))}
+                        onClick={() => {
+                          if (!isOpen) {
+                            for (const acc of accounts) void loadInbound(id, acc.accountId);
+                          }
+                          setExpanded((m) => ({ ...m, [id]: !isOpen }));
+                        }}
                         aria-expanded={isOpen}
                         aria-controls={`channel-panel-${id}`}
                         className="min-w-0 flex flex-1 items-center gap-3 px-4 py-3 text-left"
@@ -547,6 +655,9 @@ export default function Messaging() {
                           const accName = acc.name
                             ? acc.name
                             : acc.accountId === "default" ? label : acc.accountId;
+                          const inboundRouting = inbound[key];
+                          const inboundIsBusy = !!inboundBusy[key];
+                          const activeFilters = listActiveFilters(inboundRouting?.filters);
                           return (
                             <div key={acc.accountId} className="flex items-center gap-3 px-4 py-2.5">
                               <div className="flex-1 min-w-0">
@@ -576,6 +687,36 @@ export default function Messaging() {
                                     <span className="inline-flex items-center gap-1 text-destructive truncate max-w-[24rem]" title={acc.lastError}>
                                       <AlertTriangle className="w-3 h-3" aria-hidden="true" /> {acc.lastError}
                                     </span>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
+                                  <label className="inline-flex items-center gap-1" htmlFor={`unclaimed-${id}-${acc.accountId}`}>
+                                    <span>Messages no flow handles</span>
+                                    <select
+                                      id={`unclaimed-${id}-${acc.accountId}`}
+                                      className="rounded-md border border-border bg-background px-1 py-0.5 text-[11px]"
+                                      value={inboundRouting?.unclaimed ?? "agent"}
+                                      disabled={!inboundRouting || inboundIsBusy}
+                                      onChange={(event) =>
+                                        void saveUnclaimed(
+                                          id,
+                                          acc.accountId,
+                                          event.target.value === "none" ? "none" : "agent",
+                                        )}
+                                    >
+                                      <option value="agent">go to the agent</option>
+                                      <option value="none">go nowhere</option>
+                                    </select>
+                                  </label>
+                                  {inboundRouting?.source === "default" && <span>· default</span>}
+                                  {inboundRouting?.source === "channel" && <span>· set for the whole channel</span>}
+                                  {activeFilters.length > 0 && (
+                                    <span className="truncate max-w-[24rem]" title={activeFilters.join(", ")}>
+                                      · filters: {activeFilters.join(", ")}
+                                    </span>
+                                  )}
+                                  {id === "email" && inboundRouting && activeFilters.length === 0 && (
+                                    <span>· no inbound filters set</span>
                                   )}
                                 </div>
                               </div>

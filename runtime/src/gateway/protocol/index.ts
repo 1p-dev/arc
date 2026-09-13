@@ -44,7 +44,9 @@ import {
   AgentsListResultSchema,
   type AgentWaitParams,
   AgentWaitParamsSchema,
+  type ChannelsInboundGetParams,
   type ChannelsLogoutParams,
+  ChannelsInboundGetParamsSchema,
   ChannelsLogoutParamsSchema,
   type ChannelPairListParams,
   ChannelPairListParamsSchema,
@@ -460,6 +462,7 @@ export const validateChannelsIngressCheckParams = ajv.compile<ChannelsIngressChe
   ChannelsIngressCheckParamsSchema,
 );
 export const validateChannelsLogoutParams = ajv.compile<ChannelsLogoutParams>(ChannelsLogoutParamsSchema);
+export const validateChannelsInboundGetParams = ajv.compile<ChannelsInboundGetParams>(ChannelsInboundGetParamsSchema);
 export const validateChannelPairListParams = ajv.compile<ChannelPairListParams>(ChannelPairListParamsSchema);
 export const validateChannelPairApproveParams = ajv.compile<ChannelPairApproveParams>(ChannelPairApproveParamsSchema);
 export const validateModelsListParams = ajv.compile<ModelsListParams>(ModelsListParamsSchema);
@@ -663,6 +666,7 @@ export {
   ChannelsStatusResultSchema,
   ChannelsIngressCheckParamsSchema,
   ChannelsIngressCheckResultSchema,
+  ChannelsInboundGetParamsSchema,
   ChannelsLogoutParamsSchema,
   ChannelPairListParamsSchema,
   ChannelPairListResultSchema,
@@ -770,6 +774,7 @@ export type {
   ChannelsStatusResult,
   ChannelsIngressCheckParams,
   ChannelsIngressCheckResult,
+  ChannelsInboundGetParams,
   ChannelsLogoutParams,
   ChannelPairListParams,
   ChannelPairListResult,

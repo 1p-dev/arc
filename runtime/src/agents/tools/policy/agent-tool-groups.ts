@@ -230,6 +230,10 @@ export const TOOLS_PROVISIONING = [
   // Approve inbound DM pairing without shelling back into the Easy CLI. Main
   // only, beside the other operator-owned connection setup surfaces.
   "channel_pairing",
+  // Read and change what happens to an inbound message on a channel account
+  // (inbound.unclaimed), and dry-run the email filter gate. Operator-owned
+  // config, so it sits with the other channel setup surfaces.
+  "channel_inbound",
   // Set up a coding harness (Claude Code / Codex / Gemini) on this instance:
   // oc_acpx_setup enables the acpx runtime + projects the harness login (an
   // instance-provisioning, config-writing action, like `providers`); oc_acp_test

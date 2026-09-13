@@ -15,6 +15,7 @@ import { createAgentChatTool } from "./tools/agent-chat-tool.js";
 import { createAgentsListTool } from "./tools/agents-list-tool.js";
 import { createBrowserTool } from "./tools/browser-tool.js";
 import { createCallSayTool } from "./tools/call-say-tool.js";
+import { createChannelInboundTool } from "./tools/channel-inbound-tool.js";
 import { createChannelPairingTool } from "./tools/channel-pairing-tool.js";
 import { createChatFoldersTool } from "./tools/chat-folders-tool.js";
 import type { AnyAgentTool } from "./tools/common.js";
@@ -258,8 +259,11 @@ export function createEasyTools(
     config: resolvedConfig,
     agentId: options?.requesterAgentIdOverride,
   });
-  const channelPairingTool =
-    channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId ? createChannelPairingTool() : null;
+  const isDefaultSessionAgent = channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId;
+  const channelPairingTool = isDefaultSessionAgent ? createChannelPairingTool() : null;
+  // Same gate as channel_pairing: it reads and writes the operator's own
+  // channel account config, so it belongs to the default agent's session.
+  const channelInboundTool = isDefaultSessionAgent ? createChannelInboundTool() : null;
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
@@ -280,6 +284,7 @@ export function createEasyTools(
       allowMediaInvokeCommands: options?.allowMediaInvokeCommands,
     }),
     ...(channelPairingTool ? [channelPairingTool] : []),
+    ...(channelInboundTool ? [channelInboundTool] : []),
     createCronTool({
       agentSessionKey: options?.agentSessionKey,
       // The turn's own channel identity, stamped onto jobs this turn creates.

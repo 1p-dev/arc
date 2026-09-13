@@ -7,6 +7,7 @@
 
 import { defineChannelPluginEntry } from "easy/plugin-sdk/core";
 import { CHANNEL_ID, emailChannelPlugin, setEmailChannelStateDirResolver } from "./src/channel.js";
+import { registerEmailGatewayMethods } from "./src/gateway-methods.js";
 import { setEmailRuntime } from "./src/runtime.js";
 
 export default defineChannelPluginEntry({
@@ -24,6 +25,11 @@ export default defineChannelPluginEntry({
     setEmailRuntime(runtime);
     setEmailChannelStateDirResolver(() => runtime.state.resolveStateDir());
     console.log("[email-channel] runtime captured");
+  },
+  // Only a fully registered plugin owns gateway methods; a setup-only pass
+  // registers the channel and nothing else.
+  registerFull: (api) => {
+    registerEmailGatewayMethods(api);
   },
 });
 
