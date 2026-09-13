@@ -469,10 +469,18 @@ function requireVerifiedDeleteResponse(response: ResponseFrame, title: string): 
   }
 }
 
-export async function getChatTrashCount(gateway: GatewayClient): Promise<number> {
+/**
+ * One `trash.count` round trip. With a `projectId` it is that project's count;
+ * without one it is the instance total, which is what All projects shows.
+ */
+export async function getChatTrashCount(
+  gateway: GatewayClient,
+  options: { projectId?: string } = {},
+): Promise<number> {
   const response = await gateway.request("trash.count", {
     type: CHAT_TRASH_TYPE,
     ...CHAT_TRASH_VISIBILITY_PARAMS,
+    ...(options.projectId ? { projectId: options.projectId } : {}),
   });
   requireSuccessfulResponse(response, "Trash could not be counted.");
   const count = response.payload && typeof response.payload === "object"
