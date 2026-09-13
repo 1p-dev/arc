@@ -29,11 +29,11 @@ function response(): ServerResponse & { body: string; headersSent: boolean } {
   res.statusCode = 200;
   res.body = "";
   res.headersSent = false;
-  res.setHeader = vi.fn() as unknown as ServerResponse["setHeader"];
+  res.setHeader = vi.fn() as unknown as typeof res.setHeader;
   res.end = ((chunk?: unknown) => {
     res.body = typeof chunk === "string" ? chunk : "";
     return res;
-  }) as unknown as ServerResponse["end"];
+  }) as unknown as typeof res.end;
   return res;
 }
 
@@ -77,10 +77,10 @@ describe("extractRawMessage", () => {
 });
 
 describe("email webhook handler", () => {
-  let ingest: ReturnType<typeof vi.fn>;
+  let ingest: ReturnType<typeof vi.fn<(accountId: string, raw: Buffer) => Promise<InboundOutcome>>>;
 
   beforeEach(() => {
-    ingest = vi.fn(async () => accepted);
+    ingest = vi.fn<(accountId: string, raw: Buffer) => Promise<InboundOutcome>>(async () => accepted);
   });
 
   function handler(signingSecret?: { type: "env"; name: string }) {
@@ -97,7 +97,8 @@ describe("email webhook handler", () => {
   it("refuses a request with no token, and one with the wrong token", async () => {
     process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
     const route = handler({ type: "env", name: "EMAIL_HOOK_SECRET" });
-    for (const headers of [{}, { "x-easy-email-token": "wrong" }]) {
+    const cases: Record<string, string>[] = [{}, { "x-easy-email-token": "wrong" }];
+    for (const headers of cases) {
       const res = response();
       await route(request({ body: RAW, headers }), res);
       expect(res.statusCode).toBe(401);
