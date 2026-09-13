@@ -70,6 +70,7 @@ vi.mock("@/hooks/useProjectLinks", () => ({
 // The project scope the footer reads: every project by default, one project
 // when a test flips it.
 const projectScope = { allProjects: true };
+const setAllProjects = vi.fn();
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     projects: [{ id: "p1", name: "Testing" }],
@@ -79,7 +80,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
     lastProjectId: "p1",
     ready: true,
     setSelectedProjectId: vi.fn(),
-    setAllProjects: vi.fn(),
+    setAllProjects,
     pinnedProjectIds: new Set<string>(),
   }),
 }));
@@ -173,6 +174,7 @@ function renderPanel(entry: string) {
 beforeEach(() => {
   localStorage.clear();
   projectScope.allProjects = true;
+  setAllProjects.mockClear();
 });
 
 afterEach(() => {
@@ -232,6 +234,33 @@ describe("the side panel, agent selected", () => {
     expect(newChat.hasAttribute("disabled")).toBe(false);
     fireEvent.click(newChat);
     expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+  });
+
+  it("moves to the scope's first agent when the route names one the scope does not have", () => {
+    // The agents are the project's; a scope change can drop the route's agent
+    // out, and the list would otherwise wait for it for ever, blank.
+    const { getByTestId } = renderPanel(`/rider/ghost${PANEL_QUERY}`);
+    const url = getByTestId("url").textContent ?? "";
+    expect(url.startsWith("/rider/ghost")).toBe(false);
+    expect(url).toMatch(/^\/rider\/(main|mai|dina|nora)\?/);
+    expect(getByTestId("sidebar-list").getAttribute("data-agent")).not.toBe("ghost");
+  });
+
+  it("puts All projects back when a blank chat opened under it is left", () => {
+    // Every project was the scope; the blank chat page opens (the shared
+    // scope would have moved to the last project by now) and Back returns.
+    const { getByRole, getByTestId } = renderPanel(`/rider/mai/new${PANEL_QUERY}`);
+    expect(setAllProjects).not.toHaveBeenCalled();
+    fireEvent.click(getByRole("button", { name: "Back to chats" }));
+    expect(getByTestId("url").textContent).toBe(`/rider/mai${PANEL_QUERY}`);
+    expect(setAllProjects).toHaveBeenCalledWith(true);
+  });
+
+  it("leaves the scope alone when the blank chat was opened under one project", () => {
+    projectScope.allProjects = false;
+    const { getByRole } = renderPanel(`/rider/mai/new${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: "Back to chats" }));
+    expect(setAllProjects).not.toHaveBeenCalled();
   });
 
   it("greys New chat out under All projects, since a new chat belongs to one", () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import Chat from "@/pages/Index";
@@ -77,7 +77,35 @@ export default function RiderPanel() {
   const agentsReady = !agentsLoading && projectAgentsReady;
   const { usage } = useAgentUsage();
   // A new chat belongs to one project (RiderFooter, NEW_CHAT_NEEDS_PROJECT).
-  const { allProjects } = useProject();
+  const { allProjects, setAllProjects } = useProject();
+
+  // A blank chat drops the shared scope out of "All projects" into the last
+  // project, because the chat it starts has to belong to one (ProjectContext,
+  // planning/projects/all-projects-mode.md), and the site leaves it there.
+  // The panel puts it back as the blank chat is left: the person chose every
+  // project, and coming back to one project's list, often empty for this
+  // agent, read as a broken page (operator, 2026-09-13: "if it's all
+  // projects, it should just show all chats from all projects anyway
+  // right?"). What the scope was is read from the render before the blank
+  // chat, since the context has already moved by the time the route says so.
+  const scopeBeforeBlankRef = useRef(allProjects);
+  const cameFromAllProjectsRef = useRef<boolean | null>(null);
+  const previousRouteKindRef = useRef<RiderRoute["kind"] | null>(null);
+  useEffect(() => {
+    if (route.kind !== "newChat") scopeBeforeBlankRef.current = allProjects;
+  }, [allProjects, route.kind]);
+  useEffect(() => {
+    const was = previousRouteKindRef.current;
+    previousRouteKindRef.current = route.kind;
+    if (route.kind === "newChat" && was !== "newChat") {
+      cameFromAllProjectsRef.current = scopeBeforeBlankRef.current;
+      return;
+    }
+    if (route.kind !== "newChat" && was === "newChat") {
+      if (cameFromAllProjectsRef.current) setAllProjects(true);
+      cameFromAllProjectsRef.current = null;
+    }
+  }, [route.kind, setAllProjects]);
   const currentAgent = agents.find((agent) => agent.id === routeAgentId);
 
   // ---------------------------------------------------------------------
@@ -191,6 +219,21 @@ export default function RiderPanel() {
       : null;
     go(rememberedChat ?? riderAgentPath(agentId), true);
   }, [route.kind, agentsReady, agents, usage, surfaceKey, go]);
+
+  // An agent the route names but the scope no longer has: the agents are
+  // the project's (useProjectScopedAgentsState), so a project change, or a
+  // blank chat moving the scope to one project, can leave the route on an
+  // agent with no bar, no list and no chat behind it. The list then waited
+  // for an agent that never came and the page was blank (operator,
+  // 2026-09-14, "/rider/dina/new" under the Home project). The panel moves
+  // to the scope's first agent instead, as `/rider` does; an open chat is
+  // left alone, since it is a real chat whatever the scope says.
+  useEffect(() => {
+    if (!agentsReady || !routeAgentId || route.kind === "session") return;
+    if (agents.some((agent) => agent.id === routeAgentId)) return;
+    const fallback = riderAgentChips(agents, usage, null, 1)[0]?.id;
+    if (fallback) go(riderAgentPath(fallback), true);
+  }, [agentsReady, agents, routeAgentId, route.kind, usage, go]);
 
   // Remember what is open so the next opening lands back on it.
   useEffect(() => {
