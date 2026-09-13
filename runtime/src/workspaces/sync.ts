@@ -38,6 +38,14 @@ import {
   type RcloneMemoryWaitNote,
 } from "./rclone-child.js";
 import {
+  hardenRcloneConfigMode,
+  prepareRcloneChildState,
+  prepareRcloneNamedConfig,
+  readRcloneConfigSection,
+  removeRcloneConfigSection,
+  upsertRcloneConfigSection,
+} from "./rclone-config.js";
+import {
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
   hasSyncBaselineForPair,
@@ -634,6 +642,52 @@ async function rcloneMemoryOnlyCommand(input: {
   return result.result ?? "";
 }
 
+/**
+ * One rclone command against a NAMED remote, run as a child of the gateway.
+ *
+ * The configless Drive path above passes `--config=` so no token can ever reach
+ * a file. A named remote is the opposite case: its token is already in a file,
+ * ours, and the command has to be pointed at it. Everything else is the same
+ * shape -- one shot, stdout is the payload, the same ceiling a transfer carries.
+ *
+ * The mode is re-asserted afterwards because rclone saves a refreshed OAuth
+ * token back into the config file it was given, which is the behaviour that
+ * makes a refresh survive the process.
+ */
+async function rcloneNamedRemoteCommand(input: {
+  command: string;
+  arg: string[];
+  opt?: Record<string, RcloneCommandOption>;
+  redactions?: readonly string[];
+}): Promise<string> {
+  const paths = resolveRcloneChildPaths();
+  ensureRcloneChildDirs(paths);
+  const configPath = await prepareRcloneNamedConfig({ paths });
+  const plan = resolveRcloneMemoryPlan();
+  const outcome = await runRcloneChild({
+    operationId: `cmd:${randomUUID()}`,
+    args: [
+      input.command,
+      ...encodeRcloneCommandOptions({
+        ...input.opt,
+        config: configPath,
+        "cache-dir": paths.cacheDir,
+      }),
+      ...input.arg,
+    ],
+    ceilingBytes: plan.ceilingBytes,
+    goMemLimitBytes: plan.goMemLimitBytes,
+    sampleIntervalMs: rcloneSampleIntervalMs(),
+  });
+  await hardenRcloneConfigMode(configPath);
+  if (!outcome.ok) {
+    throw new Error(
+      redactGoogleWorkspaceDriveSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []),
+    );
+  }
+  return outcome.stdout;
+}
+
 async function exchangeProviderToken(params: {
   provider: OAuthProvider;
   code: string;
@@ -699,20 +753,40 @@ async function createRcloneRemote(params: {
   extraParams?: Record<string, unknown>;
 }): Promise<void> {
   const provider = PROVIDERS[params.provider];
-  const payload: Record<string, unknown> = {
+  const parameters: Record<string, unknown> = {
+    client_id: params.clientId,
+    client_secret: params.clientSecret,
+    token: params.tokenJson,
+    ...params.extraParams,
+  };
+
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // The same section `config/create` would have produced, written into the
+    // gateway's own config file. `config_is_local` is deliberately absent: it
+    // is an instruction to the rc endpoint's interactive config machinery (do
+    // not bind a local auth webserver), not a backend option, and it has no
+    // meaning in a file.
+    const paths = resolveRcloneChildPaths();
+    ensureRcloneChildDirs(paths);
+    const configPath = await prepareRcloneNamedConfig({ paths });
+    await upsertRcloneConfigSection({
+      configPath,
+      name: params.remoteName,
+      type: provider.remoteType,
+      parameters,
+    });
+    return;
+  }
+
+  await rcloneRc("config/create", {
     name: params.remoteName,
     type: provider.remoteType,
     parameters: {
-      client_id: params.clientId,
-      client_secret: params.clientSecret,
-      token: params.tokenJson,
       // Force non-interactive backend config path (no local auth webserver bind).
       config_is_local: false,
-      ...params.extraParams,
+      ...parameters,
     },
-  };
-
-  await rcloneRc("config/create", payload);
+  });
 }
 
 function isRcloneMissingRemoteError(error: unknown): boolean {
@@ -724,6 +798,14 @@ function isRcloneMissingRemoteError(error: unknown): boolean {
 }
 
 async function deleteRcloneRemote(remoteName: string): Promise<void> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // Disconnect means the token leaves the disk. A section that was never
+    // there is not an error, exactly as `config/delete` treats it.
+    const paths = resolveRcloneChildPaths();
+    const configPath = await prepareRcloneNamedConfig({ paths });
+    await removeRcloneConfigSection({ configPath, name: remoteName });
+    return;
+  }
   try {
     await rcloneRc("config/delete", { name: remoteName });
   } catch (error) {
@@ -1044,6 +1126,14 @@ export function workspaceRemoteGetForProject(remoteId: string, projectId?: strin
 
 /** The rclone config section for a remote: its token and its backend options. */
 async function rcloneRemoteConfig(remoteName: string): Promise<Record<string, unknown> | undefined> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // `config/dump` returns every remote; this reads the one section. The
+    // caller's contract is unchanged -- undefined for a remote that is not
+    // there, the section's keys otherwise.
+    const paths = resolveRcloneChildPaths();
+    const configPath = await prepareRcloneNamedConfig({ paths });
+    return await readRcloneConfigSection(configPath, remoteName);
+  }
   const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
   return dump?.[remoteName];
 }
@@ -1773,6 +1863,22 @@ async function runChildTransfer(input: ChildTransferInput): Promise<void> {
   const db = getDb();
   const paths = resolveRcloneChildPaths();
   ensureRcloneChildDirs(paths);
+  // Once per process: the legacy config and the legacy bisync listings, if the
+  // chart has mounted the sidecar's old volume. A configless Drive pass wants
+  // this too -- the listing import is what stops the first pass of every pair
+  // re-baselining at once after the switch.
+  try {
+    if (input.memoryOnlyConfig) {
+      await prepareRcloneChildState({ paths });
+    } else {
+      await prepareRcloneNamedConfig({ paths });
+    }
+  } catch (error) {
+    db.prepare(
+      "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ? AND status = 'running'",
+    ).run("failed", parseSyncError(error), toIsoNow(), input.operationId);
+    return;
+  }
   const plan = resolveRcloneMemoryPlan();
   const { args } = buildRcloneChildInvocation({
     direction: input.direction,
@@ -1798,6 +1904,12 @@ async function runChildTransfer(input: ChildTransferInput): Promise<void> {
       "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ? AND status = 'running'",
     ).run("failed", parseSyncError(error), toIsoNow(), input.operationId);
     return;
+  }
+
+  if (!input.memoryOnlyConfig) {
+    // rclone saves a refreshed OAuth token back into the config it was given.
+    // That is what we want; the mode staying owner-only is not rclone's job.
+    await hardenRcloneConfigMode(paths.configPath);
   }
 
   const completedAt = toIsoNow();
@@ -2480,6 +2592,22 @@ export async function workspaceRemoteSize(params: {
       }
       throw error;
     }
+  } else if ((await resolveRcloneRunnerMode()) === "child") {
+    // A named remote, sized by a child against our own config -- the same
+    // answer `operations/size` gave, in rclone's own JSON.
+    const output = await rcloneNamedRemoteCommand({
+      command: "size",
+      arg: [resolved.fs],
+      opt: { json: true, "log-level": "OFF" },
+    });
+    try {
+      size = normaliseRemoteSize(JSON.parse(output) as unknown);
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new Error("The cloud folder returned an invalid folder size", { cause: error });
+      }
+      throw error;
+    }
   } else {
     const result = await rcloneRc<Record<string, unknown>>("operations/size", { fs: resolved.fs, remote: "" });
     size = normaliseRemoteSize(result);
@@ -2625,6 +2753,26 @@ async function listRemoteDirEntries(
     } catch {
       throw new Error("Google Drive returned an invalid folder listing");
     }
+  } else if ((await resolveRcloneRunnerMode()) === "child") {
+    const output = await rcloneNamedRemoteCommand({
+      command: "lsjson",
+      arg: [resolved.fs],
+      opt: {
+        "dirs-only": true,
+        "log-level": "OFF",
+        "no-modtime": true,
+        "no-mimetype": true,
+      },
+    });
+    try {
+      const parsed = JSON.parse(output) as unknown;
+      if (!Array.isArray(parsed)) {
+        throw new Error("not_an_array");
+      }
+      entries = parsed as Array<Record<string, unknown>>;
+    } catch {
+      throw new Error("The cloud folder returned an invalid folder listing");
+    }
   } else {
     const result = await rcloneRc<{ list?: Array<Record<string, unknown>> }>("operations/list", {
       fs: resolved.fs,
@@ -2698,6 +2846,18 @@ export async function workspaceRemoteMkdir(params: {
       command: "mkdir",
       arg: [resolved.fs],
       redactions: resolved.redactions,
+    });
+    return;
+  }
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // The rc endpoint takes the remote and the path apart; the CLI takes one
+    // `remote:path`. This remote is named (the configless branch returned
+    // above), so resolving it again costs nothing and fetches no credential.
+    const target = await resolveGoogleWorkspaceDriveFs(remote, cleanPath);
+    await rcloneNamedRemoteCommand({
+      command: "mkdir",
+      arg: [target.fs],
+      redactions: target.redactions,
     });
     return;
   }
