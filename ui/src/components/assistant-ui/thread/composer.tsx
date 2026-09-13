@@ -1374,7 +1374,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }, [composerIsEmpty, handleSend]);
 
   return (
-    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    // pt-2 on the framed composer: a small, constant gap between the
+    // transcript's last line and the input (operator, 2026-09-14). The flat
+    // bar (phones, the sidebar-hidden embed, squeezed side chats) keeps its
+    // edge: it sits on a top border, not in space.
+    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 pt-2 w-full" : "px-3 pt-2 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* The hidden file inputs, mounted here and nowhere else: they must
           outlive every button that opens them, because the operating system
           keeps the page alive but not necessarily this subtree while the
