@@ -12,7 +12,6 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { cn } from "@/lib/utils";
 import {
   AVATAR_STACK_ACTIVE_CLASS,
-  AVATAR_STACK_ACTIVE_STYLE,
   AVATAR_STACK_BUTTON_CLASS,
   AVATAR_STACK_LIFTED_CLASS,
   AVATAR_STACK_ROW_CLASS,
@@ -180,7 +179,6 @@ function MemberAvatar({
           // cn(), not string concatenation: the lifted class must REPLACE the
           // base's resting scale-[0.8], and only tailwind-merge drops the loser.
           className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_CLASS, running && AVATAR_STACK_ACTIVE_CLASS)}
-          style={running ? AVATAR_STACK_ACTIVE_STYLE : undefined}
         >
           <img
             src={getAgentAvatarUrl(agent)}

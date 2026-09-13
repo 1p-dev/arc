@@ -91,12 +91,11 @@ describe("AgentSlider avatar strip", () => {
       "Bay",
       "Zoe - Designer",
     ]);
-    // The working agent wears the jobs card's rotating glow in the job colour,
-    // and carries a text status too, so colour is not the only cue.
-    expect(buttons[0].className).toMatch(/(^|\s)automation-glow(\s|$)/);
-    expect(buttons[0].style.getPropertyValue("--auto-glow")).toBe("var(--job)");
+    // The working agent wears the compositor-spun activity ring, and carries
+    // a text status too, so colour is not the only cue.
+    expect(buttons[0].className).toMatch(/(^|\s)avatar-activity-ring(\s|$)/);
     expect(buttons[0]).toHaveTextContent("working");
-    expect(buttons[1].className).not.toMatch(/(^|\s)automation-glow(\s|$)/);
+    expect(buttons[1].className).not.toMatch(/(^|\s)avatar-activity-ring(\s|$)/);
     expect(buttons[1]).not.toHaveTextContent("working");
     // Compact chrome: no card, no visible count badge on the avatar itself.
     expect(within(strip).queryByText("231")).toBeNull();

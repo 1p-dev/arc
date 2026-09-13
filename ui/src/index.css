@@ -506,6 +506,52 @@
   .search-border-glow::after { animation: none; }
 }
 
+/*
+ * Activity ring for a round agent avatar (the chat's agent strip, via
+ * `lib/avatarStack.ts`): the jobs card's rotating glow, in the job colour,
+ * drawn 1px outside the avatar's own border, but built so it costs nothing
+ * per frame. The --border-angle glows animate a custom property, which
+ * repaints on the main thread and forces a compositor commit every frame,
+ * and that commit walks the whole page: about 19ms a frame in a day-long
+ * transcript (engram, 2026-07-18). Sub-agents run for long stretches in
+ * long chats, so the strip cannot pay that. Because the host is a circle,
+ * spinning the ring itself with a transform looks identical to sweeping the
+ * gradient's angle and stays on the compositor.
+ *
+ * No mask, on purpose: a `mask: ... content-box` ring loses its rounding on
+ * some GPU paths once the transform promotes it to its own layer, and reads
+ * as a box rotating around the face. Instead a card-coloured disc is layered
+ * over the conic gradient, leaving only the outer 2px, and the whole thing
+ * sits UNDER the face (::before at z-index -1 inside the host's own
+ * stacking context, hence `isolation: isolate`).
+ */
+@keyframes avatar-activity-spin { to { transform: rotate(360deg); } }
+.avatar-activity-ring {
+  isolation: isolate;
+}
+.avatar-activity-ring::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 9999px;
+  background:
+    radial-gradient(farthest-side, hsl(var(--card)) calc(100% - 2px), transparent calc(100% - 2px)),
+    conic-gradient(
+      from 0deg,
+      transparent 25%,
+      hsl(var(--job) / 0.3) 40%,
+      hsl(var(--job)) 50%,
+      hsl(var(--job) / 0.3) 60%,
+      transparent 75%
+    );
+  animation: avatar-activity-spin 3s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-activity-ring::before { animation: none; }
+}
+
 /* Playback-state ring for the compact assistant voice control. */
 .voice-playback-active {
   position: relative;
