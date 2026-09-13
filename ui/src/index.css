@@ -1621,6 +1621,44 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   width: 1rem;
 }
 
+/* Everything the panel portals to the body: dialogs, menus, popovers,
+   tooltips. RiderPanel stamps the same [data-presentation] on the document
+   root while it is the page, so one block reaches them all (operator,
+   2026-09-13: "the modals also appear to be huge fonts, we need an override
+   for them"). The panel's own scale, no larger. */
+html[data-presentation="sidebar"] [role="dialog"],
+html[data-presentation="sidebar"] [role="alertdialog"],
+html[data-presentation="sidebar"] [role="menu"],
+html[data-presentation="sidebar"] [data-radix-popper-content-wrapper] {
+  font-size: var(--rider-text-body, 13px);
+}
+
+html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) .text-lg {
+  font-size: calc(var(--rider-text-body, 13px) + 2px);
+  line-height: 1.3;
+}
+
+html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]) :is(.text-base, .text-sm) {
+  font-size: var(--rider-text-body, 13px);
+}
+
+html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]) .text-xs {
+  font-size: var(--rider-text-meta, 11px);
+}
+
+html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) button {
+  min-height: 2rem;
+}
+
+/* The token block sits on the panel's root; the root element needs it too
+   for the portals above. */
+html[data-presentation="sidebar"] {
+  --rider-text-body: 13px;
+  --rider-text-small: 12px;
+  --rider-text-code: 12px;
+  --rider-text-meta: 11px;
+}
+
 /* The composer's model controls in the side panel: the avatar and the model
    chip on the left, sized like the action buttons on the right (operator,
    2026-09-13: "the avatar and model selector are now too big, they should be

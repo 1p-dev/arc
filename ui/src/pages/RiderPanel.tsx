@@ -102,6 +102,23 @@ export default function RiderPanel() {
   // state into its own URL fragment, `#pinned` present or absent, and the
   // shells read it off the address they already watch. No bridge, no message
   // channel, and the same mechanism on both platforms.
+  // Dialogs, menus and popovers are portalled to the body, outside this
+  // page's own [data-presentation] root, so the panel's type scale never
+  // reached them and a confirm dialog came up at phone size beside 13 px
+  // text (operator, 2026-09-13: "the modals also appear to be huge fonts").
+  // The same mark on the document root lets one stylesheet block reach every
+  // portal while the panel is the document, and comes off with the page.
+  useEffect(() => {
+    if (!presentation.sidebar) return;
+    const root = document.documentElement;
+    const previous = root.getAttribute("data-presentation");
+    root.setAttribute("data-presentation", "sidebar");
+    return () => {
+      if (previous === null) root.removeAttribute("data-presentation");
+      else root.setAttribute("data-presentation", previous);
+    };
+  }, [presentation.sidebar]);
+
   const [panelPinned, setPanelPinned] = useState(() => readRiderPanelState(surfaceKey).pinned);
   const togglePanelPin = useCallback(() => {
     setPanelPinned((previous) => {
