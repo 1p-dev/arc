@@ -13,9 +13,16 @@ import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** Fixed strip height (px): a 32px avatar plus breathing room. The container
- *  animates 0 <-> this so the transcript is pushed up when agents appear. */
-const STRIP_H = 40;
+/** Avatar diameter (px). */
+const AVATAR_PX = 32;
+/** How far (px) the avatars hang below the strip, over the composer's top
+ *  border, so they read as attached to it. A quarter of the avatar: the
+ *  operator judged a half-and-half straddle too low and tuned it by eye. */
+const OVERHANG_PX = 8;
+/** In-flow strip height (px): the part of the avatar above the composer plus
+ *  breathing room. The container animates 0 <-> this so the transcript is
+ *  pushed up when agents appear. */
+const STRIP_H = AVATAR_PX - OVERHANG_PX + 4;
 /** Avatars shown before the rest collapse into a "+N" overflow button. */
 const MAX_VISIBLE = 6;
 
@@ -272,14 +279,28 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
 
   return (
+    // z-40 outranks the composer root's z-30 (a later sibling that would
+    // otherwise paint over the overhang). No overflow clipping: the row is
+    // drawn past the strip's bottom edge on purpose.
     <div
-      className="overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none"
+      className="relative z-40 transition-[height] duration-300 ease-out motion-reduce:transition-none"
       style={{ height: hasMembers ? STRIP_H : 0 }}
       aria-hidden={!hasMembers}
     >
       {hasMembers && (
-        <TooltipProvider delayDuration={hoverDelayMs}>
-          <div role="group" aria-label="Agents in this chat" className="flex items-center px-1" style={{ height: STRIP_H }}>
+        // disableHoverableContent: the popup is read-only, and Radix's hoverable
+        // grace area is provider-wide -- a 240px popup over a 32px avatar puts
+        // the neighbouring avatars inside the previous tooltip's transit polygon,
+        // so their own hover was refused until the pointer left the row.
+        <TooltipProvider delayDuration={hoverDelayMs} disableHoverableContent>
+          <div
+            role="group"
+            aria-label="Agents in this chat"
+            // left-6 clears the standalone composer's 40px pill corner so the
+            // avatars sit on the straight part of the border.
+            className="absolute left-6 flex items-center animate-in fade-in-0 duration-300 motion-reduce:animate-none"
+            style={{ height: AVATAR_PX, bottom: -OVERHANG_PX }}
+          >
             {parent && (
               <>
                 <MemberAvatar member={parent} onOpen={openSession} />
