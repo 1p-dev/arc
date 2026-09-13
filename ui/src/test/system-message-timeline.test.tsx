@@ -201,6 +201,48 @@ describe("InlineSystemTimeline", () => {
     });
   });
 
+  // A compaction entry pi's own compactor wrote carries no operation id, so
+  // its report row is keyed by the entry id while the completion marker still
+  // names the runtime's operation id. The divider must find the row anyway
+  // (ai.host.example.com, 2026-09-13: "No compaction history is recorded" on a manual
+  // compaction whose report was in the store).
+  it("falls back to the entry id when no report carries the marker's operation id", async () => {
+    gateway.request.mockResolvedValue({
+      ok: true,
+      payload: {
+        reports: [{
+          operationId: "entry-compaction-9",
+          compactionEntryId: "entry-compaction-9",
+          report: "Summary keyed by entry id",
+          coveredRange: { firstTurnNo: null, lastTurnNo: null },
+        }],
+      },
+    });
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [{
+            id: "msg-seq-19",
+            content: "",
+            createdAt: new Date(0),
+            custom: {
+              compaction: {
+                id: "entry-compaction-9",
+                completion: { operationId: "session-9:cmp-abc" },
+              },
+            },
+          }],
+        },
+      },
+    };
+
+    render(<InlineSystemTimeline />);
+    fireEvent.click(screen.getByRole("button", { name: /Context compacted/ }));
+
+    expect(await screen.findByText("Summary keyed by entry id")).toBeInTheDocument();
+    expect(screen.queryByText("No compaction history is recorded for this compaction.")).not.toBeInTheDocument();
+  });
+
   it("names the empty durable artefact as compaction history", async () => {
     gateway.request.mockResolvedValue({
       ok: true,

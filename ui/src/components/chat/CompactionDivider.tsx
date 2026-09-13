@@ -149,11 +149,13 @@ export function CompactionDivider({
               .map(readCompactionReport)
               .filter((report): report is CompactionReportPayload => report !== null)
           : [];
-        const report = reports.find((candidate) =>
-          operationId
-            ? candidate.operationId === operationId
-            : Boolean(entryId) && candidate.compactionEntryId === entryId,
-        );
+        // The completion marker's operationId only matches a row whose
+        // compaction entry was stamped with it (the safeguard compactor).
+        // Rows written for pi's own compaction entries are keyed by the entry
+        // id instead, so the entry id is the second key, never a dead end.
+        const report =
+          (operationId ? reports.find((candidate) => candidate.operationId === operationId) : undefined) ??
+          (entryId ? reports.find((candidate) => candidate.compactionEntryId === entryId) : undefined);
         if (!report) {
           setError("No compaction history is recorded for this compaction.");
           return;

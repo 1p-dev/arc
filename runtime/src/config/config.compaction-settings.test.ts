@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import { clearRuntimeConfigSnapshot, loadConfig, readConfigFileSnapshot, setRuntimeConfigSnapshot } from "./config.js";
 import { withTempHomeConfig } from "./test-helpers.js";
 import { EasySchema } from "./zod-schema.js";
 
@@ -103,6 +103,52 @@ describe("config compaction settings", () => {
 
         expect(cfg.agents?.defaults?.compaction?.mode).toBe("safeguard");
         expect(cfg.agents?.defaults?.compaction?.reserveTokensFloor).toBe(9000);
+      },
+    );
+  });
+
+  // ai.host.example.com 2026-09-13: the on-disk config had agents.defaults but no
+  // compaction block. loadConfig() said "safeguard"; the snapshot the gateway
+  // pins after a config write did not, so every compaction on the tenant ran
+  // through pi's own compactor (37 of 37 entries fromHook=false) and the
+  // divider found no report under the marker's operation id.
+  it("carries the safeguard default on the snapshot config", async () => {
+    await withTempHomeConfig(
+      {
+        agents: {
+          defaults: {
+            thinkingDefault: "low",
+          },
+        },
+      },
+      async () => {
+        const snapshot = await readConfigFileSnapshot();
+
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.config.agents?.defaults?.compaction?.mode).toBe("safeguard");
+        // The write baseline stays at the on-disk shape.
+        expect(snapshot.resolved.agents?.defaults?.compaction).toBeUndefined();
+      },
+    );
+  });
+
+  it("carries the safeguard default on a runtime snapshot pinned from the on-disk shape", async () => {
+    await withTempHomeConfig(
+      {
+        agents: {
+          defaults: {
+            thinkingDefault: "low",
+          },
+        },
+      },
+      async () => {
+        const source = { agents: { defaults: { thinkingDefault: "low" as const } } };
+        try {
+          setRuntimeConfigSnapshot(source, source);
+          expect(loadConfig().agents?.defaults?.compaction?.mode).toBe("safeguard");
+        } finally {
+          clearRuntimeConfigSnapshot();
+        }
       },
     );
   });

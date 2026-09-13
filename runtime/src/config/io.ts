@@ -1206,11 +1206,23 @@ function registerSnapshotSourceLineage(
 // Shared so the boot-sanitize path produces the exact same shape as a normal
 // valid read.
 function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
+  // The compaction and context-pruning defaults ride here as well as in
+  // loadConfig(): a snapshot config is what the gateway pins as its runtime
+  // view after a sanitised boot, and what every secrets refresh re-derives
+  // from after a config write. Without them a tenant that never wrote
+  // agents.defaults.compaction.mode ran pi's own compactor from the first
+  // config write onwards (ai.host.example.com, 2026-09-13: 37 of 37 compaction
+  // entries fromHook=false), while loadConfig() on the same file said
+  // "safeguard".
   const snapshotConfig = normalizeConfigPaths(
     applyTalkApiKey(
       applyTalkConfigNormalization(
         applyModelDefaults(
-          applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
+          applyCompactionDefaults(
+            applyContextPruningDefaults(
+              applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
+            ),
+          ),
         ),
       ),
     ),
@@ -3102,7 +3114,14 @@ export function setRuntimeConfigSnapshot(
   // SOURCE snapshot stays uncomposed on purpose: it mirrors the on-disk file,
   // and the write-time merge-patch projects against it. No-op (same
   // reference) when EASY_AGENT_FILES is off or no files exist.
-  runtimeConfigSnapshot = composeAgentsListFromFiles(config, { logger: console });
+  // The runtime view also carries the compaction and context-pruning
+  // defaults, so a snapshot pinned from the on-disk shape (secrets refresh
+  // after a write, sanitised boot) answers loadConfig() exactly as a fresh
+  // io.loadConfig() would. Both appliers are no-ops when the operator set the
+  // values, and the SOURCE snapshot below stays untouched.
+  runtimeConfigSnapshot = applyCompactionDefaults(
+    applyContextPruningDefaults(composeAgentsListFromFiles(config, { logger: console })),
+  );
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   const canonicalPath = canonicalizeConfigPathSync(resolveConfigPath());
   const inheritedIdentity = sourceIdentity
