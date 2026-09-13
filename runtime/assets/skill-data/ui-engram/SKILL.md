@@ -26,7 +26,7 @@ An active run must answer periodic runtime health checks through its structured 
 
 Only a confirmed permanent fault confined to one Memory Space switches sleep off for that space. Overview shows that the space was switched off, and an expanded History row shows the recorded classification so the operator can repair and re-enable that target without stopping healthy siblings.
 
-Every transient, uncertain or system-wide failure takes the cautious global path: it stops active Engram runs and starts a global 24-hour cooldown. The next attempt runs alone as probation. Seven consecutive failed runs safety-lock Engram until an operator explicitly re-enables it. Clearing a cooldown early and re-enabling a safety-locked coordinator are operator-only actions on the Settings tab. Never claim to perform either action.
+Every transient, uncertain or system-wide failure takes the cautious global path: it stops active Engram runs and starts a global 24-hour cooldown. One case is scoped: a run that ends cleanly without the verified-completion call pauses only its own Memory Space for 24 hours, shown as that space's `cooldownUntil` in Overview, and the other spaces keep sleeping. The next attempt runs alone as probation. Seven consecutive failed runs safety-lock Engram until an operator explicitly re-enables it. Clearing a cooldown early and re-enabling a safety-locked coordinator are operator-only actions on the Settings tab. Never claim to perform either action.
 
 ## How you can help
 

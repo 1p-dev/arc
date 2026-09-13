@@ -25,6 +25,7 @@ import {
 } from "./capacity.js";
 import {
   engramRunSilentFailure,
+  engramUnverifiedCompletionFailure,
   isPermanentMemorySpaceFailure,
   parseEngramFailureClassification,
   parseEngramFailureFromError,
@@ -38,14 +39,17 @@ import {
   withRequiredInitialCleanup,
 } from "./policy.js";
 import {
+  ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
   adoptEngramContinuationRun,
   cancelActiveEngram,
   cancelQueuedEngramById,
   claimNextEngram,
+  clearEngramCircuitCooldown,
   countActiveEngrams,
   deleteEngramMemory,
   disableEngramMemoryAfterScanFailure,
   enqueueEngram,
+  extendEngramHealthCheckDeadline,
   finishEngramRun,
   getActiveEngramBySession,
   getEngramCoordinatorSettings,
@@ -53,26 +57,24 @@ import {
   importLegacyEngramSettings,
   isEngramBaselineMaintenanceDue,
   listActiveEngramQueueItems,
-  listEngramMemorySettingsForSlugs,
+  listEngramHealthChecksDue,
   listEngramMemorySettings,
+  listEngramMemorySettingsForSlugs,
+  listEngramMissedHealthChecks,
   listEngramQueue,
   listEngramQueueForSlugs,
   listEngramRuns,
-  ENGRAM_HEALTH_CHECK_INTERVAL_MINUTES,
-  extendEngramHealthCheckDeadline,
-  listEngramHealthChecksDue,
-  listEngramMissedHealthChecks,
   markEngramHealthCheckSent,
   markEngramRunning,
   prepareEngramLaunch,
-  recordEngramCheckpoint,
   recordEngramBaselineMaintenance,
+  recordEngramCheckpoint,
   recordEngramFailureEpisode,
+  recordEngramMemorySpaceCooldown,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
-  recoverExpiredEngramLeases,
   recoverEngramLeases,
-  clearEngramCircuitCooldown,
+  recoverExpiredEngramLeases,
   reenableEngramCircuit,
   syncEngramMemoryInventory,
   updateEngramCoordinatorSettings,
@@ -1316,6 +1318,13 @@ export class EngramCoordinator {
         }
         if (result.status !== "ok" || completion?.agentRunId !== watchedAgentRunId || !completion.outcome) {
           this.clearRunGuards(queueId);
+          if (result.status === "ok") {
+            // The session ended cleanly and simply never made the call: the
+            // space's own problem (#710). A command that errored stays on
+            // the global path below; that is a different failure.
+            await this.failUnverifiedCompletion(active, "Engram session ended without verified completion");
+            return;
+          }
           const detail = result.error ? `: ${result.error}` : "";
           await this.failSuspicious(active, `Engram session ended without verified completion${detail}`, "failed");
           return;
@@ -1797,6 +1806,73 @@ export class EngramCoordinator {
       });
     } catch (error) {
       log.warn(`Engram Memory Space fault notification failed: ${asError(error)}`);
+    }
+    this.emitUpdate();
+    this.kick();
+  }
+
+  /**
+   * The session ended cleanly without the verified-completion call
+   * (agency-agent#710). Fail closed for THIS Memory Space: settle its run as
+   * failed, park the space for the cooldown, stop its own session and tell
+   * the operator. The coordinator row and the sibling runs are left alone;
+   * until this existed the branch took the global episode and one quiet
+   * model on one space parked memory work everywhere for a day.
+   *
+   * Only the clean end is scoped. A run whose command errored reaches the
+   * same branch with `: <error>` appended and keeps the global episode: the
+   * run failed, which is a different failure from a model skipping a call.
+   *
+   * Every step that cannot be confirmed escalates to the global path exactly
+   * as the permanent-fault isolation does, so the fail-closed guarantee is
+   * never weaker than before.
+   */
+  private async failUnverifiedCompletion(trigger: EngramQueueItem, reason: string): Promise<void> {
+    if (this.failureEpisode) {
+      await this.failureEpisode;
+      return;
+    }
+    const failure = engramUnverifiedCompletionFailure(trigger.slug);
+    let parked: ReturnType<typeof recordEngramMemorySpaceCooldown>;
+    try {
+      parked = recordEngramMemorySpaceCooldown(
+        { triggerQueueId: trigger.id, reason, failure, now: this.now() },
+        this.db,
+      );
+    } catch (error) {
+      await this.failSuspicious(
+        trigger,
+        `Engram could not park Memory Space ${JSON.stringify(trigger.slug)} after an unverified completion: ${asError(error)}`,
+        "failed",
+        failure,
+      );
+      return;
+    }
+    if (!parked.applied || parked.cooldownUntil === null) {
+      return;
+    }
+    if (trigger.sessionKey) {
+      try {
+        await this.abortSessionsBounded(reason, new Set([trigger.sessionKey]), "Engram target-local session abort");
+      } catch (error) {
+        await this.failUnscoped(
+          trigger.slug,
+          `Engram could not confirm termination of a session that ended without verified completion: ${asError(error)}`,
+          failure,
+        );
+        return;
+      }
+    }
+    try {
+      await this.notifyOperator({
+        kind: "memory_cooldown",
+        slug: trigger.slug,
+        reason,
+        cooldownUntil: parked.cooldownUntil,
+        failure,
+      });
+    } catch (error) {
+      log.warn(`Engram Memory Space cooldown notification failed: ${asError(error)}`);
     }
     this.emitUpdate();
     this.kick();
@@ -2552,6 +2628,9 @@ export class EngramCoordinator {
     if (!memory.sleepEnabled) {
       throw new Error("engram_memory_space_sleep_disabled");
     }
+    if (memory.cooldownUntil !== null && memory.cooldownUntil > this.now()) {
+      throw new Error("engram_memory_space_cooldown");
+    }
     const baseline = await this.maintainMemoryBaseline({
       memory,
       space,
@@ -2816,6 +2895,7 @@ export class EngramCoordinator {
       faultPermanence: memory.faultPermanence,
       faultCategory: memory.faultCategory,
       faultCode: memory.faultCode,
+      cooldownUntil: memory.cooldownUntil,
       successfulRunsSinceCleanup: memory.successfulRunsSinceCleanup,
       lastCleanupAttemptAt: memory.lastCleanupAttemptAt,
       lastCleanupCompletedAt: memory.lastCleanupCompletedAt,

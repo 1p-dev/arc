@@ -571,6 +571,94 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
   });
 
+  it("parks only the Memory Space whose run ended unverified; the sibling keeps sleeping (#710)", async () => {
+    const db = createDb();
+    seedSpaces(db, ["affiliate-websites", "sibling", "third"]);
+    const quiet = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const siblingWait = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "affiliate-websites" });
+    // The sibling's own start-interval gate is per space, so it launches too.
+    const { run: siblingRun } = startStoredRun({ coordinator, db, slug: "sibling" });
+    if (!run.sessionKey || !run.agentRunId || !siblingRun.sessionKey || !siblingRun.agentRunId) {
+      throw new Error("test runs were not launched");
+    }
+    // Keyed by the agent run id the watcher hands over (`agent-run:<queue id>`).
+    adapter.waitForRun = vi.fn((agentRunId: string) =>
+      agentRunId === run.agentRunId ? quiet.promise : siblingWait.promise,
+    );
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+    internal.watchRun(siblingRun.id, siblingRun.sessionKey, siblingRun.agentRunId, adapter);
+
+    // The model finished its work and simply never called
+    // memory_system_sleep_complete: the session ends cleanly, no intent.
+    quiet.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: "Engram session ended without verified completion",
+      failureScope: "memory_space",
+      failureCode: "completion_unverified",
+    });
+    expect(getEngramMemorySettings("affiliate-websites", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+    });
+    // Only that space's session was stopped, and only that space is parked.
+    expect(abortAll).toHaveBeenCalledTimes(1);
+    expect(abortAll).toHaveBeenCalledWith(
+      expect.stringContaining("without verified completion"),
+      new Set([run.sessionKey]),
+    );
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "memory_cooldown",
+        slug: "affiliate-websites",
+        cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      }),
+    );
+
+    // The sibling still sleeps, and the coordinator's global row never moved.
+    expect(getEngramRun(siblingRun.id, db)?.status).toBe("running");
+    expect(countActiveEngrams(db)).toBe(1);
+    expect(getEngramMemorySettings("sibling", db)).toMatchObject({ cooldownUntil: null, faultAt: null });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({
+      consecutiveFailures: 0,
+      cooldownUntil: null,
+      lastFailureReason: null,
+    });
+    // And the parked space refuses a manual trigger while a third space can
+    // still be queued: the pause is the space's, not the coordinator's.
+    expect(() =>
+      enqueueEngram({ slug: "affiliate-websites", triggerKind: "manual", reason: "manual", priority: 100 }, db),
+    ).toThrow("engram_memory_space_cooldown");
+    expect(enqueueEngram({ slug: "third", triggerKind: "manual", reason: "manual", priority: 100 }, db)).toMatchObject({
+      slug: "third",
+    });
+    internal.started = false;
+  });
+
   it("fails closed when a successful completion result was not durably persisted", async () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory"]);

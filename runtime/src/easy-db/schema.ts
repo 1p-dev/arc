@@ -398,6 +398,9 @@ function ensureEngramFailureColumns(db: DatabaseSync): void {
   );
   ensureColumn("engram_memory_settings", "fault_category", "TEXT");
   ensureColumn("engram_memory_settings", "fault_code", "TEXT");
+  // A per-Memory-Space safety cooldown (agency-agent#710): a run that ends
+  // without verified completion parks its own space, not the coordinator.
+  ensureColumn("engram_memory_settings", "cooldown_until", "INTEGER");
   ensureColumn(
     "engram_runs",
     "failure_scope",
@@ -773,6 +776,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       fault_permanence  TEXT CHECK (fault_permanence IS NULL OR fault_permanence IN ('permanent', 'transient', 'unknown')),
       fault_category    TEXT,
       fault_code        TEXT,
+      cooldown_until    INTEGER,
       successful_runs_since_cleanup INTEGER NOT NULL DEFAULT 0 CHECK (successful_runs_since_cleanup >= 0),
       last_cleanup_attempt_at TEXT,
       last_cleanup_completed_at TEXT,

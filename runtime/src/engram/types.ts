@@ -60,6 +60,12 @@ export type EngramMemorySettings = {
   faultPermanence: EngramFailurePermanence | null;
   faultCategory: string | null;
   faultCode: string | null;
+  /**
+   * This Memory Space's own safety cooldown (epoch ms), set when one of its
+   * runs ends without verified completion (agency-agent#710). Only this
+   * space waits; the coordinator's global cooldown is untouched.
+   */
+  cooldownUntil: number | null;
   successfulRunsSinceCleanup: number;
   lastCleanupAttemptAt: string | null;
   lastCleanupCompletedAt: string | null;
@@ -408,6 +414,14 @@ export type EngramOperatorFaultNotice =
       category: string;
       code: string;
       remediation: string;
+    }
+  | {
+      /** One Memory Space parked after its run ended unverified (#710). */
+      kind: "memory_cooldown";
+      slug: string;
+      reason: string;
+      cooldownUntil: number;
+      failure: EngramFailureClassification;
     }
   | {
       kind: "coordinator_fault";

@@ -72,6 +72,7 @@ type MemorySettingsRow = {
   fault_permanence: EngramFailurePermanence | null;
   fault_category: string | null;
   fault_code: string | null;
+  cooldown_until: number | null;
   successful_runs_since_cleanup: number;
   last_cleanup_attempt_at: string | null;
   last_cleanup_completed_at: string | null;
@@ -411,6 +412,7 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     faultPermanence: row.fault_permanence,
     faultCategory: row.fault_category,
     faultCode: row.fault_code,
+    cooldownUntil: row.cooldown_until,
     successfulRunsSinceCleanup: row.successful_runs_since_cleanup,
     lastCleanupAttemptAt: row.last_cleanup_attempt_at,
     lastCleanupCompletedAt: row.last_cleanup_completed_at,
@@ -867,6 +869,11 @@ export function clearEngramCircuitCooldown(
     if (Number(updated.changes) !== 1) {
       throw new Error("engram_coordinator_settings_missing");
     }
+    // One operator gesture clears every pause the coordinator set: the global
+    // cooldown and each Memory Space's own (#710).
+    db.prepare(
+      `UPDATE engram_memory_settings SET cooldown_until = NULL, updated_at = ? WHERE cooldown_until IS NOT NULL`,
+    ).run(updatedAt);
     db.exec("COMMIT");
   } catch (error) {
     rollback(db, error);
@@ -1336,6 +1343,9 @@ export function enqueueEngram(
     throw new Error("engram_memory_space_sleep_disabled");
   }
   const queuedAt = Date.now();
+  if (memory.cooldownUntil !== null && memory.cooldownUntil > queuedAt) {
+    throw new Error("engram_memory_space_cooldown");
+  }
   const id = randomUUID();
   db.prepare(
     `INSERT INTO engram_queue
@@ -1461,9 +1471,10 @@ export function claimNextEngram(
           INNER JOIN engram_memory_settings AS memory ON memory.slug = q.slug
           WHERE q.status = 'queued' AND q.not_before_at <= ?
             AND memory.sleep_enabled = 1
+            AND (memory.cooldown_until IS NULL OR memory.cooldown_until <= ?)
           ORDER BY q.priority DESC, q.queued_at, q.id`,
       )
-      .all(claimedAt) as Array<QueueRow & { memory_last_started_at: string | null }>;
+      .all(claimedAt, claimedAt) as Array<QueueRow & { memory_last_started_at: string | null }>;
     const minimumStartIntervalMs = Math.max(60, coordinator.minStartIntervalMinutes) * MINUTE_MS;
     const row = candidates.find((candidate) => {
       if (candidate.memory_last_started_at === null) {
@@ -1486,9 +1497,10 @@ export function claimNextEngram(
               SELECT 1 FROM engram_memory_settings
               WHERE engram_memory_settings.slug = engram_queue.slug
                 AND engram_memory_settings.sleep_enabled = 1
+                AND (engram_memory_settings.cooldown_until IS NULL OR engram_memory_settings.cooldown_until <= ?)
             )`,
       )
-      .run(owner, claimedAt + duration, claimedAt, row.id);
+      .run(owner, claimedAt + duration, claimedAt, row.id, claimedAt);
     if (claimed.changes !== 1) {
       db.exec("COMMIT");
       return null;
@@ -2475,6 +2487,64 @@ export function faultEngramQueueItem(
     rollback(db, error);
   }
   return runId ? getEngramRun(runId, db) : null;
+}
+
+/**
+ * Park ONE Memory Space after its run ended without verified completion
+ * (agency-agent#710). The run is settled as failed with the classification,
+ * exactly as a global episode would settle it, and the space's own
+ * `cooldown_until` is set. Nothing else moves: the coordinator row keeps its
+ * streak and its global cooldown, and sibling runs are not cancelled. Until
+ * this existed one model skipping one tool call on one space parked memory
+ * work everywhere for a day.
+ *
+ * `applied: false` means the trigger was no longer active (another settlement
+ * won), and nothing was written.
+ */
+export function recordEngramMemorySpaceCooldown(
+  params: {
+    triggerQueueId: string;
+    reason: string;
+    failure: EngramFailureClassification;
+    now?: number;
+    cooldownMs?: number;
+  },
+  db: DatabaseSync = getEasyDb(),
+): { applied: boolean; faultedRunIds: string[]; cooldownUntil: number | null } {
+  const triggerQueueId = requireNonEmpty(params.triggerQueueId, "trigger_queue_id");
+  const reason = requireNonEmpty(params.reason, "failure_reason");
+  const now = requireTimestamp(params.now ?? Date.now(), "now");
+  const cooldownMs = positiveInteger(
+    params.cooldownMs ?? ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+    "cooldown_ms",
+    1,
+    365 * 24 * 60 * 60 * 1000,
+  );
+  let result: { applied: boolean; faultedRunIds: string[]; cooldownUntil: number | null };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const trigger = db
+      .prepare("SELECT * FROM engram_queue WHERE id = ? AND status IN ('launching', 'running')")
+      .get(triggerQueueId) as QueueRow | undefined;
+    if (!trigger) {
+      result = { applied: false, faultedRunIds: [], cooldownUntil: null };
+      db.exec("COMMIT");
+      return result;
+    }
+    const faulted = faultQueueRowInTransaction(trigger, reason, "failed", now, db, false, params.failure, null);
+    const cooldownUntil = now + cooldownMs;
+    const parked = db
+      .prepare("UPDATE engram_memory_settings SET cooldown_until = ?, updated_at = ? WHERE slug = ?")
+      .run(cooldownUntil, new Date(now).toISOString(), trigger.slug);
+    if (Number(parked.changes) !== 1) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    result = { applied: true, faultedRunIds: faulted.runIds, cooldownUntil };
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  return result;
 }
 
 export function recordEngramFailureEpisode(
