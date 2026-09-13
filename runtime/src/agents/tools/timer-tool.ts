@@ -38,7 +38,8 @@ const TimerToolSchema = Type.Object(
       Type.String({
         minLength: 1,
         maxLength: MAX_UI_MESSAGE_CHARS,
-        description: 'Message shown to the user in this chat when the timer fires. Required for action:"set".',
+        description:
+          'Short status shown to the user as a thin system notice strip in this chat when the timer fires. It is NOT a chat reply and nobody reads it as one: anything the user is waiting to see must be said in the callback turn. Required for action:"set".',
       }),
     ),
     delay_seconds: Type.Optional(
@@ -147,7 +148,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
     label: "Timer",
     name: "timer",
     description:
-      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session. A callback set from a channel (Telegram, say) answers on that channel as well as here. A command a callback starts that outlives its turn comes back as an "Exec completed" event: that is the callback\'s own work, not an auto-message, and the report is delivered then, never answered with NO_REPLY.',
+      'Schedule a quick reminder or callback into this current chat only, and manage those timers. Use it to revisit a background command, process or external condition that will not emit its own completion event. To say a sequence with pauses (count, countdown, staged report), set ONE timer with repeat_count and reply with the next item in each callback turn; do not put the items in ui_message and answer NO_REPLY, the strip is not the reply. Never poll jobs, tasks, workers, delegated agents or Flowdown builds: their lifecycle events or team chat messages wake the session. Actions: "set" (default) schedules a callback; "list" returns this chat\'s pending timers; "cancel" removes one by timer_id before its remaining callbacks fire (one-shot or repeating). Cron-backed callbacks survive gateway restarts and auto-delete after their final run. For stop-on-condition polling, use a one-shot callback and schedule the next only if the condition is still pending, or cancel a repeating timer once its condition is met instead of letting it run out its count. delay_seconds has a minimum of 2; repeat_count defaults to 1 and is capped at 10. Use Scheduled Tasks for absolute dates, cron expressions or another session. A callback set from a channel (Telegram, say) answers on that channel as well as here. A command a callback starts that outlives its turn comes back as an "Exec completed" event: that is the callback\'s own work, not an auto-message, and the report is delivered then, never answered with NO_REPLY.',
     parameters: TimerToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
