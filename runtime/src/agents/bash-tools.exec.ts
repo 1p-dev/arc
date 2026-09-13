@@ -402,8 +402,13 @@ export function createExecTool(
   const notifyOnExit = defaults?.notifyOnExit !== false;
   const notifyOnExitEmptySuccess = defaults?.notifyOnExitEmptySuccess === true;
   const notifySessionKey = defaults?.sessionKey?.trim() || undefined;
-  const allowCompletionCallback =
-    notifyOnExit && !isCronSessionKey(notifySessionKey) && !isSubagentSessionKey(notifySessionKey);
+  // Scheduled and orchestrated runs own their own wait (engram: exec and
+  // process runtime, "Orchestration ownership"): a callback into a worker or
+  // cron session would start a turn the coordinator or scheduler never asked
+  // for, so none is registered. The tool result says that is by design rather
+  // than reading as a registration that failed (0.3.230 shakedown, 13).
+  const orchestratedRun = isCronSessionKey(notifySessionKey) || isSubagentSessionKey(notifySessionKey);
+  const allowCompletionCallback = notifyOnExit && !orchestratedRun;
   const approvalRunningNoticeMs = resolveApprovalRunningNoticeMs(defaults?.approvalRunningNoticeMs);
   // Derive agentId only when sessionKey is an agent session key.
   const parsedAgentSession = parseAgentSessionKey(defaults?.sessionKey);
@@ -1224,7 +1229,9 @@ export function createExecTool(
                 }). ${
                   callbackRegistered
                     ? "Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. Restarts will clear this callback. Before you finish, tell the user in one short sentence that the command is still running and the chat will carry on by itself when it completes."
-                    : "No completion callback was registered for this run. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
+                    : orchestratedRun
+                      ? "This is a scheduled or orchestrated run, and by design no completion callback is registered for it: this run owns its own wait. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command, then report through your normal task or job lifecycle. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
+                      : "No completion callback was registered for this run. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
                 }`,
               },
             ],
