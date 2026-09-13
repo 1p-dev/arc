@@ -8,6 +8,10 @@ import {
   SpeakBackButton,
 } from "@/components/chat/SpeakBackButton";
 import type { AudioRecorderControls } from "@/hooks/useAudioRecorder";
+import {
+  AUDIO_LEVEL_HISTORY_BARS,
+  getAudioLevelHistoryLayout,
+} from "@/lib/audio-level-history";
 
 function controls(): AudioRecorderControls {
   return {
@@ -102,6 +106,7 @@ describe("AudioRecorder mode controls", () => {
     const options = screen.getByRole("button", { name: "Voice options" });
     const send = screen.getByRole("button", { name: "Send recording" });
     const row = screen.getByTestId("audio-recorder-row");
+
     expect(row).toHaveClass("h-9");
     expect(row).not.toHaveClass("border", "bg-card");
     expect(within(screen.getByRole("group", { name: "Voice recording options" }))
@@ -111,15 +116,39 @@ describe("AudioRecorder mode controls", () => {
     expect(options.querySelector("svg")).not.toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Speak back" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
-    expect(screen.getByTestId("recorder-elapsed")).toHaveClass("mr-2", "opacity-100");
+    expect(screen.getByTestId("recorder-elapsed")).toHaveClass("mr-2", "opacity-100", "ml-0");
+    // Resuming slides the timer back in step with the collapsing Resume control while
+    // it is still invisible, then fades it in: it never flies out from behind the button.
+    // Same bezier as Tailwind's ease-out on the Resume control: CSS's own ease-out is
+    // a different curve and put the slide out of step, wobbling the meter's width.
+    expect(screen.getByTestId("recorder-elapsed").style.transition)
+      .toBe("margin-left 200ms cubic-bezier(0, 0, 0.2, 1), opacity 150ms cubic-bezier(0, 0, 0.2, 1) 200ms");
+    // Continue Listening is on, so the action keeps its exit title, but audio is
+    // captured, so it stays the destructive trash.
+    const cancel = screen.getByRole("button", { name: "Exit Continue Listening" });
+    expect(within(cancel).getByTestId("cancel-recording-icon")).toBeInTheDocument();
+    expect(cancel).toHaveClass("text-destructive");
 
     fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
     expect(recorderControls.pause).toHaveBeenCalledOnce();
 
+    // Clicking the meter itself pauses too.
+    const meter = screen.getByTestId("recorder-meter");
+    expect(meter).toHaveClass("cursor-pointer");
+    expect(meter).toHaveAttribute("title", "Pause recording");
+    fireEvent.click(meter);
+    expect(recorderControls.pause).toHaveBeenCalledTimes(2);
+
     fireEvent.click(options);
     // The options panel is modal: opening it over a live recording pauses the
     // recorder too (the phase here is pinned to "recording", so it counts).
-    expect(recorderControls.pause).toHaveBeenCalledTimes(2);
+    expect(recorderControls.pause).toHaveBeenCalledTimes(3);
+    // The dialog is fixed-centred; on a short viewport it scrolls instead of clipping.
+    expect(screen.getByTestId("voice-options-dialog")).toHaveClass(
+      "max-h-[calc(100dvh-2rem)]",
+      "overflow-y-auto",
+      "overscroll-contain",
+    );
     const speakBack = screen.getByRole("checkbox", { name: "Speak back" });
     const continueListening = screen.getByRole("checkbox", { name: "Continue listening" });
     const auto = screen.getByRole("checkbox", { name: "Auto send" });
@@ -356,7 +385,7 @@ describe("AudioRecorder mode controls", () => {
     expect(pendingSlot?.querySelector(".animate-spin")).not.toBeNull();
   });
 
-  it("keeps a compact destructive cancel action available while the microphone warms up", async () => {
+  it("offers a close action, not a destructive one, while the microphone warms up", async () => {
     const recorderControls = controls();
     const onCancel = vi.fn();
 
@@ -387,12 +416,15 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByRole("button", { name: "Send recording", hidden: true })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Pause recording", hidden: true })).toBeDisabled();
     expect(screen.getByTestId("recorder-activity-indicator")).toBeInTheDocument();
-    const cancel = screen.getByRole("button", { name: "Cancel recording", hidden: true });
-    expect(within(cancel).getByTestId("cancel-recording-icon")).toBeInTheDocument();
+    // Nothing has been captured yet, so the action closes rather than deletes.
+    const cancel = screen.getByRole("button", { name: "Close recorder", hidden: true });
+    expect(within(cancel).getByTestId("close-recorder-icon")).toBeInTheDocument();
+    expect(within(cancel).queryByTestId("cancel-recording-icon")).not.toBeInTheDocument();
+    expect(cancel).not.toHaveClass("text-destructive");
 
     fireEvent.focus(cancel);
     await waitFor(() => {
-      expect(screen.getAllByText(/stop this recording and delete the audio captured so far/i).length)
+      expect(screen.getAllByText(/close the recorder\. nothing has been recorded yet/i).length)
         .toBeGreaterThan(0);
     });
 
@@ -457,13 +489,37 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByTestId("pause-resume-icon").querySelectorAll("svg")).toHaveLength(1);
     expect(resume.querySelector("svg.fill-current")).not.toBeNull();
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("recorder-elapsed")).not.toBeInTheDocument();
-    expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toBeNull();
+    // The meter stays mounted and frozen; the hidden timer slides under the
+    // expanded Resume control so the meter keeps its width, and the checkpoint
+    // announcement sits over the bars.
+    expect(screen.getByTestId("recorder-elapsed")).toHaveClass("opacity-0", "-ml-[92px]");
+    expect(screen.getByTestId("recorder-elapsed")).toHaveAttribute("aria-hidden", "true");
+    const canvas = screen.getByTestId("recorder-meter").querySelector("canvas");
+    expect(canvas).toHaveClass("opacity-40");
+    // Clicking the frozen meter resumes.
+    const meter = screen.getByTestId("recorder-meter");
+    expect(meter).toHaveClass("cursor-pointer");
+    expect(meter).toHaveAttribute("title", "Resume recording");
+    fireEvent.click(meter);
+    expect(recorderControls.resume).toHaveBeenCalledOnce();
+    // Paused: the timer hides at once, and its slide runs in step with the expanding
+    // Resume control, so the meter's width never changes and the control slides over it.
+    expect(screen.getByTestId("recorder-elapsed").style.transition)
+      .toBe("margin-left 200ms cubic-bezier(0, 0, 0.2, 1), opacity 0s");
     expect(screen.getByRole("button", { name: "Send recording" })).toBeEnabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Paused · Saved on this device");
+    // The announcement sits on its own layer on the row, placed from the controls'
+    // settled widths, so the Resume control's animation cannot move it.
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Paused · Saved on this device");
+    expect(status).toHaveClass("absolute", "inset-y-0", "pointer-events-none", "z-[5]");
+    expect(screen.getByTestId("audio-recorder-row")).toContainElement(status);
+    expect(screen.getByTestId("recorder-meter")).not.toContainElement(status);
+    expect(status.style.getPropertyValue("--status-left")).toBe("172px");
+    expect(status.style.getPropertyValue("--status-right")).toBe("80px");
+    expect(screen.getByRole("group", { name: "Voice recording options" })).toHaveClass("z-10");
 
     fireEvent.click(resume);
-    expect(recorderControls.resume).toHaveBeenCalledOnce();
+    expect(recorderControls.resume).toHaveBeenCalledTimes(2);
   });
 
   it("shows when a paused recording is still being saved", () => {
@@ -494,6 +550,12 @@ describe("AudioRecorder mode controls", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("Saving recording...");
+    // The pill reserves the final label's width from the start, so it cannot re-centre
+    // (and appear to bounce left) when "Saving..." becomes "Paused · Saved on this device".
+    const reserve = screen.getByTestId("recorder-checkpoint-pill").querySelector("[aria-hidden]");
+    expect(reserve).toHaveTextContent("Paused · Saved on this device");
+    expect(reserve).toHaveClass("invisible", "col-start-1", "row-start-1");
+    expect(screen.getByTestId("recorder-checkpoint-pill")).toHaveClass("grid");
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
   });
@@ -751,5 +813,105 @@ describe("ComposerActionTooltip", () => {
     await waitFor(() => {
       expect(screen.getAllByText("Experimental").length).toBeGreaterThan(0);
     });
+  });
+});
+
+describe("AudioRecorder history meter", () => {
+  it("paints the committed bars sliding left of the growing live bar", () => {
+    const fills: string[] = [];
+    const context = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      beginPath: vi.fn(),
+      fillRect: vi.fn(function (this: { fillStyle: string }, ..._rect: number[]) {
+        fills.push(this.fillStyle);
+      }),
+      fillStyle: "",
+    };
+    const fillRect = context.fillRect;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 30, height: 32 } as DOMRect);
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      getPropertyValue: (property: string) => property.replace("--easy-swoosh-", ""),
+    } as unknown as CSSStyleDeclaration);
+    vi.stubGlobal("matchMedia", vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const levels = new Float32Array(AUDIO_LEVEL_HISTORY_BARS);
+    levels[levels.length - 1] = 0.5;
+    levels[levels.length - 2] = 1;
+    render(
+      <AudioRecorder
+        {...defaultInputDeviceProps}
+        state={{
+          phase: "recording",
+          elapsed: 2,
+          waveform: { levels, current: 0.15, barPeak: 0.15, live: 0.15, scrollPx: 1 },
+          streaming: false,
+        }}
+        controls={controls()}
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        sendDisabled={false}
+        speakBackEnabled={false}
+        speakBackPending={false}
+        onSpeakBackChange={vi.fn()}
+        continueListeningEnabled={false}
+        onContinueListeningChange={vi.fn()}
+        autoSubmitEnabled={false}
+        onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
+      />,
+    );
+
+    // The first paint frame scrolls one device pixel (dpr 1 here), then paints every
+    // committed bar inside the 30 px bitmap and the live bar last, all on whole pixels.
+    const layout = getAudioLevelHistoryLayout(30, 1, 2);
+    // Two pixels of the bar being built have slid in from behind the right edge.
+    expect(layout.liveX).toBe(30 - 2);
+    type Piece = { x: number; y: number; width: number; height: number; colour: string };
+    const pieces: Piece[] = fillRect.mock.calls.map(([x, y, width, height], i) => ({
+      x, y, width, height, colour: fills[i],
+    }));
+    const inside = Array.from({ length: layout.visibleBars }, (_, k) => k)
+      .filter((k) => layout.committedX(k) + layout.barWidth > 0).length;
+    expect(inside).toBe(7);
+    // A 1 px gap separates bars.
+    expect(layout.committedX(1) + layout.barWidth + 1).toBe(layout.committedX(0));
+    // Bars are stacks of blocks: a half bar is purple centre plus mirrored magenta
+    // pieces; a full bar adds the mirrored amber pieces; a quarter bar (below the
+    // 0.2 threshold of five equal pieces) is purple only.
+    const byX = (x: number) => pieces.filter((piece) => piece.x === x);
+    expect(byX(layout.committedX(0)).map((p) => p.colour)).toEqual(["purple", "magenta", "magenta"]);
+    expect(byX(layout.committedX(1)).map((p) => p.colour))
+      .toEqual(["purple", "magenta", "magenta", "amber", "amber"]);
+    expect(byX(layout.liveX).map((p) => p.colour)).toEqual(["purple"]);
+    expect(pieces.every((piece) => piece.width === 3
+      && Number.isInteger(piece.x) && Number.isInteger(piece.y) && Number.isInteger(piece.height)))
+      .toBe(true);
+    // Mirrored pieces sit symmetrically about the centre line, each block in its fixed place.
+    const [purpleHalf, magentaTop, magentaBottom] = byX(layout.committedX(0)) as [Piece, Piece, Piece];
+    expect(magentaTop.height).toBe(magentaBottom.height);
+    expect(magentaTop.y).toBe(32 - (magentaBottom.y + magentaBottom.height));
+    // Blocks butt together with no gap, and the first block is the same band in every bar.
+    expect(magentaTop.y + magentaTop.height).toBe(purpleHalf.y);
+    expect(byX(layout.committedX(1))[0]).toEqual({ ...purpleHalf, x: layout.committedX(1) });
+    const canvas = screen.getByTestId("recorder-meter").querySelector("canvas") as HTMLCanvasElement;
+    expect(canvas.style.transform).toBe("");
+    expect(context.createLinearGradient).not.toHaveBeenCalled();
+    // The full bar reaches both edges of a canvas that is sized like the Send button.
+    const fullBar = byX(layout.committedX(1));
+    expect(Math.min(...fullBar.map((p) => p.y))).toBe(0);
+    expect(Math.max(...fullBar.map((p) => p.y + p.height))).toBe(32);
+    expect(canvas).toHaveClass("h-8", "min-h-[36px]", "sm:min-h-0");
   });
 });

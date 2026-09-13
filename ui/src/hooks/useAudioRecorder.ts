@@ -9,6 +9,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  createAudioLevelHistory,
+  pushAudioLevelSample,
+  rmsAmplitude,
+  type AudioLevelHistory,
+} from "@/lib/audio-level-history";
+import {
   acquireAudioInput,
   activeInputIdOf,
   listAudioInputDevices,
@@ -61,8 +67,13 @@ export interface AudioRecorderState {
   phase: RecorderPhase;
   /** Captured duration in seconds, excluding time spent paused. */
   elapsed: number;
-  /** Live waveform samples (0-255 range, ~64 bars). Updated at ~30fps. */
-  waveform: Uint8Array | null;
+  /**
+   * Rolling microphone level history for the scrolling meter. One stable object
+   * per recording: the hook writes the analyser level into it every frame and the
+   * meter painter scrolls and commits it on its own frame loop. It never changes
+   * identity mid-recording and is never republished per frame.
+   */
+  waveform: AudioLevelHistory | null;
   /** True when start() was called with a chunkMs — the recorder is emitting chunks continuously. */
   streaming: boolean;
   /** Local persistence truth. Streaming and legacy recordings report none. */
@@ -134,7 +145,6 @@ export interface AudioRecorderControls {
   setIdle: () => void;
 }
 
-const WAVEFORM_BARS = 64;
 const FPS = 30;
 const MIN_DURATION_MS = 1000;
 const DEFAULT_SPEECH_PRE_ROLL_MS = 500;
@@ -203,7 +213,7 @@ export function useAudioRecorder(
   const durableSessionKey = durableIdentity?.sessionKey;
   const [phase, setPhase] = useState<RecorderPhase>("idle");
   const [elapsed, setElapsed] = useState(0);
-  const [waveform, setWaveform] = useState<Uint8Array | null>(null);
+  const [waveform, setWaveform] = useState<AudioLevelHistory | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [durability, setDurability] = useState<VoiceRecorderDurability>("none");
   const [durabilityError, setDurabilityError] = useState<string>();
@@ -506,35 +516,22 @@ export function useAudioRecorder(
     };
   }, [currentDurationMs, invalidatePendingStart]);
 
-  // Smoothed waveform for slow decay effect
-  const smoothedRef = useRef<Float32Array | null>(null);
-  const DECAY = 0.85; // Higher = slower decay (0-1)
+  // Rolling level history behind the scrolling meter. The painter scrolls it on its own
+  // frame loop; the hook only writes the level. Survives pause, reset per recording.
+  const levelHistoryRef = useRef<AudioLevelHistory | null>(null);
 
   const updateWaveform = useCallback(() => {
     const analyser = analyserRef.current;
     if (!analyser) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteTimeDomainData(data);
-    // Downsample to WAVEFORM_BARS
-    const step = Math.floor(data.length / WAVEFORM_BARS);
 
-    if (!smoothedRef.current) {
-      smoothedRef.current = new Float32Array(WAVEFORM_BARS).fill(128);
-    }
-    const smoothed = smoothedRef.current;
-    const output = new Uint8Array(WAVEFORM_BARS);
-
-    // Compute RMS over the full buffer (normalised 0..1) for VAD gating.
+    // One RMS over the full buffer (normalised 0..1) feeds the meter and VAD gating.
+    const rms = rmsAmplitude(data);
     // Count how many frames in the current chunk window exceeded the threshold.
     const vadThreshold = vadThresholdRef.current;
     const gapDetector = gapDetectorRef.current;
     if (vadThreshold !== null || gapDetector) {
-      let sumSq = 0;
-      for (let i = 0; i < data.length; i++) {
-        const norm = (data[i] - 128) / 128;
-        sumSq += norm * norm;
-      }
-      const rms = Math.sqrt(sumSq / data.length);
       if (vadThreshold !== null && rms >= vadThreshold) chunkVoicedFramesRef.current++;
       if (gapDetector?.push(
         rms,
@@ -552,20 +549,8 @@ export function useAudioRecorder(
       }
     }
 
-    for (let i = 0; i < WAVEFORM_BARS; i++) {
-      const raw = data[i * step];
-      // The amplitude (distance from centre) decays slowly
-      const rawAmp = Math.abs(raw - 128);
-      const prevAmp = Math.abs(smoothed[i] - 128);
-      // If new amplitude is higher, snap to it; if lower, decay slowly
-      const amp = rawAmp >= prevAmp ? rawAmp : prevAmp * DECAY;
-      // Reconstruct the value around 128
-      const sign = raw >= 128 ? 1 : -1;
-      smoothed[i] = 128 + sign * amp;
-      output[i] = Math.round(smoothed[i]);
-    }
-
-    setWaveform(output);
+    const history = levelHistoryRef.current;
+    if (history) pushAudioLevelSample(history, rms);
     if (analyserRef.current === analyser) {
       rafRef.current = requestAnimationFrame(updateWaveform);
     }
@@ -868,6 +853,8 @@ export function useAudioRecorder(
     analyser.fftSize = 2048;
     source.connect(analyser);
     analyserRef.current = analyser;
+    levelHistoryRef.current = createAudioLevelHistory();
+    setWaveform(levelHistoryRef.current);
 
     // MediaRecorder always captures from a Web Audio destination, never the raw
     // mic stream. That indirection is what lets a mid-recording device switch
@@ -1035,7 +1022,7 @@ export function useAudioRecorder(
     audioCtxRef.current?.close();
     audioCtxRef.current = null;
     analyserRef.current = null;
-    smoothedRef.current = null;
+    levelHistoryRef.current = null;
     streamingRef.current = false;
     onChunkRef.current = null;
     gapDetectorRef.current = null;
@@ -1202,7 +1189,7 @@ export function useAudioRecorder(
             audioCtxRef.current?.close();
             audioCtxRef.current = null;
             analyserRef.current = null;
-            smoothedRef.current = null;
+            levelHistoryRef.current = null;
             streamingRef.current = false;
             onChunkRef.current = null;
             vadThresholdRef.current = null;

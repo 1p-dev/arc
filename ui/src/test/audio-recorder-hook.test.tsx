@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { audioLevelFromAmplitude } from "@/lib/audio-level-history";
 
 describe("useAudioRecorder warm-up cancellation", () => {
   it("can remain visibly dormant while an agent reply is pending", () => {
@@ -536,6 +537,141 @@ describe("useAudioRecorder warm-up cancellation", () => {
       expect(stopTrack).toHaveBeenCalledOnce();
     } finally {
       nowSpy.mockRestore();
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
+
+  it("feeds the shared level history every analyser frame and keeps it across a pause", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stream = {
+      getTracks: () => [{ stop: vi.fn() }],
+      getAudioTracks: () => [{ stop: vi.fn(), onended: null }],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => stream);
+    let sample = 128;
+    let nextFrame: FrameRequestCallback | undefined;
+
+    class FakeMediaRecorder {
+      static isTypeSupported() {
+        return true;
+      }
+
+      state: MediaRecorder["state"] = "inactive";
+      onstart: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+
+      start() {
+        this.state = "recording";
+        this.onstart?.(new Event("start"));
+      }
+
+      pause() {
+        this.state = "paused";
+      }
+
+      resume() {
+        this.state = "recording";
+      }
+
+      stop() {
+        this.state = "inactive";
+        this.onstop?.(new Event("stop"));
+      }
+
+      requestData() {}
+    }
+
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 64,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
+    } as unknown as AnalyserNode;
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [] }, channelCount: 2, channelCountMode: "max" };
+      }
+
+      createAnalyser() {
+        return analyser;
+      }
+
+      close() {
+        return Promise.resolve();
+      }
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 1;
+    });
+    vi.stubGlobal("requestAnimationFrame", requestFrame);
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    try {
+      const { result } = renderHook(() => useAudioRecorder());
+      await act(async () => {
+        await result.current[1].start();
+      });
+      const history = result.current[0].waveform;
+      expect(history).not.toBeNull();
+
+      // Each analyser frame writes the latest level and the loudest of the bar so far.
+      await act(async () => {
+        sample = 192;
+        nextFrame?.(10);
+      });
+      expect(history?.current).toBeCloseTo(audioLevelFromAmplitude(0.5));
+      await act(async () => {
+        sample = 140;
+        nextFrame?.(26);
+      });
+      expect(history?.current).toBeCloseTo(audioLevelFromAmplitude(12 / 128));
+      expect(history?.barPeak).toBeCloseTo(audioLevelFromAmplitude(0.5));
+      // One shared object per recording: the painter scrolls it in place and React never re-renders per frame.
+      expect(result.current[0].waveform).toBe(history);
+
+      // Pausing stops sampling and keeps the object; resuming samples into the same object.
+      const framesBeforePause = requestFrame.mock.calls.length;
+      await act(async () => {
+        await result.current[1].pause();
+      });
+      expect(result.current[0].phase).toBe("paused");
+      expect(result.current[0].waveform).toBe(history);
+      expect(requestFrame.mock.calls.length).toBe(framesBeforePause);
+
+      act(() => {
+        result.current[1].resume();
+      });
+      expect(requestFrame.mock.calls.length).toBe(framesBeforePause + 1);
+      await act(async () => {
+        sample = 128;
+        nextFrame?.(5_000);
+      });
+      expect(history?.current).toBe(0);
+      expect(result.current[0].waveform).toBe(history);
+
+      act(() => {
+        result.current[1].cancel();
+      });
+      expect(result.current[0].waveform).toBeNull();
+    } finally {
       vi.unstubAllGlobals();
       Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,
