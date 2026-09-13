@@ -381,13 +381,15 @@ A flow's subscription lives in `manifest.triggerSubscriptions`:
 ```json
 {
   "triggerSubscriptions": [
-    { "providerName": "telegram-bot-default", "eventType": "channel.message", "filter": { "messageType": "text" } },
+    { "providerName": "telegram-bot-default", "eventType": "channel.message", "filter": { "messageType": "text" }, "handling": "observe" },
     { "kind": "cron", "schedule": "0 10 * * 1,3,5", "timezone": "UTC" }
   ]
 }
 ```
 
 A `kind: "cron"` row is the scheduler's: `schedule` is a five-field cron expression, `timezone` an IANA name. It registers active on acceptance with no readiness step. Registered when the build is accepted. `flow_triggers_unregister_flow` leaves an internal tombstone so source/build discovery cannot silently reactivate it; accepting a later build explicitly replaces that state. Deleting a flow is a separate source-file lifecycle operation. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
+
+`handling` sits beside `filter` and is a dispatch-time property of the subscription rather than part of the match. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the message. `"handle"` claims the message: the flow runs identically, and no agent turn is made and no per-sender chat is created. When several subscriptions match one message and any one of them handles, the message is claimed and the observing flows still run beside it. An unrecognised value reads as `"observe"`.
 
 ## Who calls what
 

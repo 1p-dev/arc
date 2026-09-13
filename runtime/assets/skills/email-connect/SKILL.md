@@ -281,6 +281,113 @@ used. The binding carries both decisions: `agentId` and `projectId`.
 The operator's own single inbox on the main agent needs none of this. Load
 `config-bindings` when a second one is for someone else.
 
+## Inbound filters (agent-facing)
+
+`channels.email.accounts.<accountId>.filters` is the adapter's own gate on inbound mail. It runs before a flow trigger's own filter and before any model sees the message, so mail must pass both gates. Write it with `config.patch`, exactly as the rest of the account is written, then reload. Speak about it to the operator as *"who is allowed to reach me"*, never as a filter chain.
+
+Everything here is off or empty unless the operator asks for it, apart from `rejectAutoSubmitted` and the attachment defaults.
+
+| Filter | Values | Default | What it does |
+|---|---|---|---|
+| `allowFrom` | string[] | `[]` | Only these senders pass. Empty admits every sender, which is why Step 3 always writes the operator's own address |
+| `blockFrom` | string[] | `[]` | Senders rejected outright, checked after `allowFrom` |
+| `requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | `"off"` | DMARC verdict the mail must clear |
+| `requireSpf` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | SPF verdict the mail must clear |
+| `requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | DKIM verdict the mail must clear |
+| `rejectAutoSubmitted` | bool | `true` | Rejects mail carrying an `Auto-Submitted` header: vacation replies, bounces, ticket robots |
+| `rejectNoReply` | bool | `false` | Rejects a sender whose local part is `no-reply`, `noreply`, `do-not-reply` or `donotreply` |
+| `rejectBulk` | bool | `false` | Rejects `Precedence: bulk`, `junk` or `list`, or any mail with a `List-Id` header |
+| `rejectListUnsubscribe` | bool | `false` | Rejects mail carrying a `List-Unsubscribe` header |
+| `requireSubject` | regex[] | `[]` | The subject must match at least one pattern |
+| `blockSubject` | regex[] | `[]` | Rejects a subject matching any pattern |
+| `blockBody` | regex[] | `[]` | Rejects a body matching any pattern |
+| `maxBodyKb` | integer | absent | Body size cap in KB. `0` or absent means no cap |
+| `attachment.maxSizeMb` | integer | `25` | Largest attachment admitted |
+| `attachment.blockExt` | string[] | `[".exe", ".bat", ".scr", ".vbs", ".js"]` | Attachment extensions rejected |
+| `rateLimit.perSender` | `{ count, windowMs }` | unset | Most messages admitted from one address in the window |
+| `rateLimit.perDomain` | `{ count, windowMs }` | unset | Most messages admitted from one domain in the window |
+
+### Gate order
+
+First reject wins, and each reject is logged with the stage tag shown:
+
+`sender` (allowFrom) → `blocked-sender` (blockFrom) → `dmarc` → `spf` → `dkim` → `autosubmitted` → `noreply` → `bulk` → `list-unsubscribe` → `subject-required` (requireSubject) → `subject` (blockSubject) → `body` (blockBody) → `body-size` (maxBodyKb) → `attachment` → `rate` (rateLimit)
+
+The `stage=` in a `pipeline outcome=reject` log line is that tag, so the log names the option to change.
+
+### Authentication tiers
+
+`"not-fail"` rejects an explicit failure (SPF `fail` or `softfail`, DKIM `fail`) and accepts a domain that publishes no record. `"strict"` requires a pass, so a missing record is rejected too. Small legitimate senders often publish nothing, which is why `"not-fail"` is the setting to reach for and `"strict"` the one to warn about.
+
+### Sender entry forms
+
+`allowFrom` and `blockFrom` take three forms:
+
+- an exact address, `alice@example.com`
+- a whole domain, `@example.com`
+- a glob, `*@example.com`
+
+### Worked examples
+
+Admit the operator plus everyone at their company, and reject one address:
+
+```
+runtime({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "gmail": { filters: {
+    allowFrom: ["frank@example.com", "@acme.com"],
+    blockFrom: ["billing@acme.com"]
+  } } } } }
+}) })
+```
+
+Turn a shared support inbox into a ticket queue: any sender, but the subject must look like a ticket and the mail must not be a mailing list or a robot.
+
+```
+runtime({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "support": { filters: {
+    allowFrom: [],
+    requireSubject: ["^\\[TICKET-[0-9]+\\]"],
+    rejectBulk: true,
+    rejectNoReply: true,
+    requireSpf: "not-fail",
+    requireDkim: "not-fail"
+  } } } } }
+}) })
+```
+
+Cap a chatty sender and keep large pasted logs out:
+
+```
+runtime({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "gmail": { filters: {
+    maxBodyKb: 256,
+    rateLimit: { perSender: { count: 10, windowMs: 3600000 } }
+  } } } } }
+}) })
+```
+
+Follow each patch with `runtime({ action: "channels.reload" })`.
+
+### The dry run
+
+`channel_inbound` (owner-only) answers "what would this account do with that mail" without sending or consuming anything:
+
+```
+channel_inbound({
+  action: "test_filters",
+  accountId: "support",
+  from: "digest@news.example.com",
+  subject: "Your weekly digest",
+  body: "Top stories this week ...",
+  headers: { "list-id": "<digest.news.example.com>" },
+  spf: "pass", dkim: "pass", dmarc: "none"
+})
+```
+
+It reports every gate in order with `accept`, `reject` or `off`, the option that fired, the reject reason, and all three of `spf`, `dkim` and `dmarc` as the message presents them. So the example above comes back accepted through `sender`, `blocked-sender` and `dmarc`, `off` at `spf` and `dkim`, then rejected at `bulk` with `rejectBulk: true` on the `List-Id` header. Run it when the operator says a sender never gets through, rather than guessing which gate is to blame.
+
+`channel_inbound({ action: "get", channel: "email", accountId: "support" })` returns the same account's `inbound.unclaimed` and where it was inherited from, alongside its filters.
+
 ## Disconnecting
 
 ```
@@ -301,6 +408,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `address` | email | The account's email address |
 | `auth.mode` | `"password"` \| `"oauth2"` | How the account signs in. `password` (the default) uses the `pass` slots; `oauth2` uses a `connectionRef` from the `connections` tool (Microsoft 365) and has no `pass` slots |
 | `inbound.mode` | `"imap"` \| `"webhook"` | `imap` is v1; `webhook` is later |
+| `inbound.unclaimed` | `"agent"` \| `"none"` | What happens to mail no flow claimed. `agent` (the default) makes an agent turn in the sender's chat; `none` makes none, and observing flows still run. `channels.email.inbound.unclaimed` is the channel-wide fallback |
 | `inbound.imap.useIdle` | bool | Prefer IDLE push, fall back to poll |
 | `inbound.imap.pollIntervalMs` | ms | Default 20000 |
 | `inbound.imap.processExisting` | bool | On first boot, drain existing unseen (default false) |
@@ -308,7 +416,13 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `outbound.from` | string | RFC-5322 From header |
 | `quoteStrip` | bool | Strip quoted history from inbound (default true) |
 | `filters.requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | DMARC gate. Omitting it gives `"off"`, so write `"not-fail"` explicitly as Step 3 does |
-| `filters.allowFrom` | string[] | Allowed sender addresses (glob with `*`) |
+| `filters.allowFrom` | string[] | Allowed sender addresses. Exact, `@domain` or `*@domain` |
+| `filters.blockFrom` | string[] | Rejected sender addresses, same three forms, checked after `allowFrom` |
+| `filters.requireSpf` / `filters.requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | SPF and DKIM gates. `not-fail` accepts a domain publishing no record; `strict` does not |
+| `filters.rejectNoReply` | bool | Reject `no-reply`-style senders (default false) |
+| `filters.rejectBulk` | bool | Reject `Precedence: bulk/junk/list` or a `List-Id` header (default false) |
+| `filters.requireSubject` | regex[] | Subject must match at least one |
+| `filters.maxBodyKb` | integer | Body size cap in KB; `0` or absent means no cap |
 | `filters.blockSubject` / `filters.blockBody` | regex[] | Spam regex |
 | `filters.attachment.blockExt` | string[] | File extensions to reject |
 | `bounce.surfaceToOperator` | **always true** | Bounces never silently drop |

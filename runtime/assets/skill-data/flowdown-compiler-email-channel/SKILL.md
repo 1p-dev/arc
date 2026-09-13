@@ -58,6 +58,7 @@ filters use the account id.
         "from": ["alice@example.com"],         // exact expected sender set
         "messageType": "text"                  // only kind email channel emits
       },
+      "handling": "observe",                   // or "handle": the flow takes the message
       "description": "Inbound email arrives for monitoring"
     }
   ]
@@ -65,6 +66,8 @@ filters use the account id.
 ```
 
 The manifest filter is an execution allowlist, not optional decoration. For activation it must be an exact or narrower subset of the sealed readiness contract: exact `source`, `channel`, `accountId`, explicit `from`, and `messageType` when the contract declares one. Branch on subject inside the artifact; subject is not a first-class trigger filter.
+
+`handling` is a sibling of `filter` and says what the match does with the message. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the same mail. `"handle"` claims the message for the flow: the flow runs exactly as it does under `"observe"`, and no agent turn is made and no per-sender chat is created. The account's adapter-owned `filters.allowFrom` gate is separate and runs first, so a sender the adapter drops never reaches either value.
 
 `from` accepts a wildcard: `"from": ["*"]` (the sole entry) means "any sender the account's adapter policy admits". It requires a sealed readiness contract with `senderIds: ["*"]` -- an explicit-sender contract never covers a wildcard manifest, and vice versa a wildcard contract covers `["*"]` or any narrower explicit list, but never an omitted `from`. The wildcard does not widen actual admission: the account's `filters.allowFrom` still drops unlisted senders at the adapter. Use it for flows that should serve whoever the operator has admitted (for example a shared support mailbox); use explicit senders when the flow is for known parties.
 

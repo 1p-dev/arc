@@ -60,7 +60,9 @@ A provider event takes one step first. `flow.events.emit` validates the type aga
 
 `flowCronScheduler` ticks every 30 seconds, asking croner for each active `cron` subscription's next slot strictly after `lastFiredAt` and firing once if that slot has passed: one missed slot per tick, with no replay of a day of downtime. A row croner cannot parse is disabled on the first tick with a `lastError` beginning `unscheduled:`, so a silent skip becomes a visible reason.
 
-Channel triggers ride the `message_received` hook. Each inbound is claimed once through a 60 second dedupe key, canonicalised so the artefact sees one shape whichever path fired it, then offered to every active `event` subscription, where `channelEventMatches` compares the declared filter on channel, account, chat, message type, sender and text.
+Channel triggers ride the `message_received` hook. Each inbound is deduped through a 60 second key, canonicalised so the artefact sees one shape whichever path fired it, then offered to every active `event` subscription, where `channelEventMatches` compares the declared filter on channel, account, chat, message type, sender and text.
+
+A subscription's `handling` says who owns that message. `observe`, the default, runs the flow and leaves the agent its ordinary turn. `handle` claims the message in the `inbound_claim` step, using the same matcher synchronously before dispatch: the flow still starts on the ordinary `message_received` path and runs exactly as it does under `observe`, but no agent turn is made and no per-sender chat is created. Where several subscriptions match and any one of them handles, the message is claimed and the observing flows still run beside it. What becomes of a message no subscription claims is the account's own setting, in [Inbound routing](../subsystems/channels.md#inbound-routing).
 
 ## Webhooks
 

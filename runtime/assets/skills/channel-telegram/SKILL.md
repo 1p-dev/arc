@@ -20,6 +20,14 @@ Cut-through is limited to the same Telegram account, conversation, and thread as
 
 The steered message becomes a normal user turn in conversation history after the run settles. Do not echo it back merely to make it visible, and do not create a duplicate transcript entry.
 
+## Why a message reaches you
+
+A flow trigger on Telegram can be set to handle an inbound message rather than observe it, and when one handles it the flow runs, no turn is made here and no chat is created, so the silence is by design.
+
+The account's `inbound.unclaimed` setting decides the rest: `"agent"`, the default, makes a turn for every message no flow claimed, and `"none"` makes none.
+
+`communication` carries the full account of both settings, and the owner-only `channel_inbound` tool reads and changes the account's value; use it when the operator asks why a message did or did not reach you.
+
 ## Native buttons
 
 Telegram supports native inline buttons through `oc_message`. Prefer them when a short choice or confirmation can be answered with one tap, particularly in proactive or scheduled messages. Asking the user to type a reply does not create buttons.
