@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, Globe, Search } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -138,12 +138,22 @@ export function ProjectPickerPanel({
               </div>
             </button>
           ) : null}
-          {filtered.map((project) => {
+          {filtered.map((project, index) => {
             const isSelected = project.id === value;
+            // The pinned group is already first (orderProjectsByPinned); the
+            // band under it is the site's own, from its header selector
+            // (operator, 2026-09-13: "put the pinned projects first, as they
+            // have on the web's real project picker - with a separator").
+            const pinned = pinnedProjectIds.has(project.id);
+            const separatesPinnedGroup =
+              index > 0 && pinned !== pinnedProjectIds.has(filtered[index - 1].id);
             return (
+              <Fragment key={project.id}>
+              {separatesPinnedGroup ? (
+                <div data-testid="pinned-projects-separator" className="h-2 w-full bg-muted/30" aria-hidden="true" />
+              ) : null}
               <button
                 type="button"
-                key={project.id}
                 onClick={() => choose(project.id)}
                 className={cn(
                   "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
@@ -163,6 +173,7 @@ export function ProjectPickerPanel({
                   {project.name}
                 </div>
               </button>
+              </Fragment>
             );
           })}
           {filtered.length === 0 && (
