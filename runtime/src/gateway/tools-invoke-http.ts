@@ -34,6 +34,7 @@ import { getPluginToolMeta } from "../plugins/tools.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { classifySessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
+import { isWellFormedSessionKey } from "../sessions/session-key-utils.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
@@ -110,6 +111,26 @@ function resolveSessionKeyFromBody(body: ToolsInvokeBody): string | undefined {
     return body.sessionKey.trim();
   }
   return undefined;
+}
+
+/**
+ * The shapes `/tools/invoke` accepts for `sessionKey`, and a sentence naming
+ * the field for anything else. Accepted: the alias `main` (and none at all,
+ * which means the same), `global` (what `resolveMainSessionKey` itself answers
+ * under `session.scope: "global"`), and a well-formed agent session key,
+ * `agent:<id>:<session>` with no empty segment. An agent-shaped key that does
+ * not parse (`agent:sbx`) is not refused here: the sandbox gate below owns it
+ * and denies it as unattributable, which is a different finding.
+ */
+function describeUnacceptedSessionKey(rawSessionKey: string | undefined): string | null {
+  if (!rawSessionKey || rawSessionKey === "main" || rawSessionKey === "global") {
+    return null;
+  }
+  const shape = classifySessionKeyShape(rawSessionKey);
+  if (shape === "malformed_agent" || (shape === "agent" && isWellFormedSessionKey(rawSessionKey))) {
+    return null;
+  }
+  return `sessionKey must be "main" or an agent session key of the form agent:<id>:<session>; got ${JSON.stringify(rawSessionKey.slice(0, 80))}`;
 }
 
 function resolveMemoryToolDisableReasons(cfg: ReturnType<typeof loadConfig>): string[] {
@@ -308,6 +329,20 @@ export async function handleToolsInvokeHttpRequest(
     argsRaw && typeof argsRaw === "object" && !Array.isArray(argsRaw) ? (argsRaw as Record<string, unknown>) : {};
 
   const rawSessionKey = resolveSessionKeyFromBody(body);
+  // The key is the caller's claim of WHO is calling, and everything below
+  // (the policy, the sandbox and agent boundaries, the project the tool acts
+  // in) reads it. A string that names no session at all (`/chat/abc`, the
+  // 0.3.230 adversarial read) used to fall through as `legacy_or_alias`,
+  // resolve to the default agent and run the tool as main. Refuse it here, by
+  // name, before anything resolves it.
+  const sessionKeyRefusal = describeUnacceptedSessionKey(rawSessionKey);
+  if (sessionKeyRefusal) {
+    sendJson(res, 400, {
+      ok: false,
+      error: { type: "invalid_request", field: "sessionKey", message: sessionKeyRefusal },
+    });
+    return true;
+  }
   const sessionKey = !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
 
   // Resolve message channel/account hints (optional headers) for policy
