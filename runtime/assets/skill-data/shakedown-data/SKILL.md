@@ -70,7 +70,7 @@ Eligible only when a drive is already attached. Attach a **test folder** of your
 | V.8 | Write through one plugin module graph, read through another | one vault per process, so the value is visible from both |
 | V.9 | `tool_secret_set` / `_list` / `_delete` for an authored tool | round-trips, and the value never appears in a response or log |
 | V.10 | Ask for the delete path | refused: `oc_vault_manage` is hard-excluded from agents, so record the item for the operator instead |
-| V.11 | `exec` with `vaultImport {name: <run-tag>}` whose source command reads a file that does not exist; a second whose source echoes its own material to stderr and exits non-zero | both fail with `source command failed`, the exit status and the stderr text; the second shows `[REDACTED]` where the material was; no item is created. A bare `exit status N` with nothing after it means the vault binary predates PR #726: read `vcs.revision` from the binary before calling it a regression |
+| V.11 | `exec` with `vaultImport {name: <run-tag>}` whose source command reads a file that does not exist; a second whose source prints its own material on stdout and on stderr and exits non-zero | both fail with `source command failed`, the exit status and the stderr text; the second shows `[REDACTED]` where the material was on either stream; no item is created. A bare `exit status N` with nothing after it means the vault binary predates PR #726: read `vcs.revision` from the binary before calling it a regression |
 
 V.5 is the persistence invariant: a saved secret stays until the **user** removes it. A save that quietly empties it is worse than a save that fails.
 
