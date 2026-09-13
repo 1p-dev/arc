@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
-import { MoreVertical } from "lucide-react";
+import { ChevronRight, MoreVertical } from "lucide-react";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { useSurface } from "@/hooks/use-surface";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -51,6 +53,40 @@ export type RowAction = {
   hint?: string;
 };
 
+/**
+ * A submenu's content as a bottom sheet, for a phone and for the Easy Rider
+ * side panel. A Radix submenu opens BESIDE its parent and assumes the room
+ * for it; a 288 px picker off a 200 px row menu has no such room in a 460 px
+ * column or on a phone, and every way of drawing it over the parent instead
+ * fought Radix's own pointer logic (two submenus stacked, the operator saw,
+ * 2026-09-13). So on those surfaces the item is a plain row that opens the
+ * picker in the sheet the phone's model picker already uses; the desktop
+ * keeps its side-opening submenu. The sheet lives outside the menu, which
+ * closes as the row is chosen.
+ */
+function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose: () => void }) {
+  return (
+    <Drawer open={action !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DrawerContent className="flex max-h-[85vh] flex-col">
+        <DrawerHeader className="pb-2 text-left">
+          <DrawerTitle>{action?.label.replace(/…$/, "")}</DrawerTitle>
+        </DrawerHeader>
+        {/* The pickers size themselves for a submenu (w-72); the sheet is the
+            whole width. */}
+        <div className="min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)] [&>*]:w-full [&>*]:max-w-none">
+          {action?.submenu?.(onClose)}
+        </div>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+/** Whether submenus open as bottom sheets here (RowActionSheet). */
+function useSubmenusAsSheets(): boolean {
+  const { mobile, riderPanel } = useSurface();
+  return mobile || riderPanel;
+}
+
 function itemClassName(action: RowAction): string | undefined {
   return action.destructive ? "text-destructive focus:text-destructive" : undefined;
 }
@@ -101,8 +137,14 @@ export function RowActionsContextMenu({
     setMenuKey((current) => current + 1);
   }, [onOpenChange]);
 
+  const sheets = useSubmenusAsSheets();
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
+  const sheetAction = sheets && sheetKey ? items.find((action) => action.key === sheetKey) ?? null : null;
+
   if (items.length === 0) return <>{children}</>;
   return (
+    <>
+    <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
     <ContextMenu key={menuKey} onOpenChange={handleOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent
@@ -116,7 +158,16 @@ export function RowActionsContextMenu({
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <ContextMenuSeparator />}
-            {action.submenu ? (
+            {action.submenu && sheets ? (
+              <ContextMenuItem
+                disabled={action.disabled}
+                className={itemClassName(action)}
+                onClick={(e) => { e.stopPropagation(); setSheetKey(action.key); }}
+              >
+                {itemBody(action)}
+                <ChevronRight className="ml-auto h-4 w-4" />
+              </ContextMenuItem>
+            ) : action.submenu ? (
               <ContextMenuSub>
                 <ContextMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
                   {itemBody(action)}
@@ -150,6 +201,7 @@ export function RowActionsContextMenu({
         ))}
       </ContextMenuContent>
     </ContextMenu>
+    </>
   );
 }
 
@@ -194,8 +246,14 @@ export function RowActionsDropdown({
     onOpenChange?.(false);
   }, [onOpenChange, open]);
 
+  const sheets = useSubmenusAsSheets();
+  const [sheetKey, setSheetKey] = useState<string | null>(null);
+  const sheetAction = sheets && sheetKey ? items.find((action) => action.key === sheetKey) ?? null : null;
+
   if (items.length === 0) return null;
   return (
+    <>
+    <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
     <DropdownMenu open={resolvedOpen} onOpenChange={handleOpenChange} modal={modal}>
       <DropdownMenuTrigger asChild>
         {trigger ?? (
@@ -224,7 +282,16 @@ export function RowActionsDropdown({
         {items.map((action) => (
           <Fragment key={action.key}>
             {action.separatorBefore && <DropdownMenuSeparator />}
-            {action.submenu ? (
+            {action.submenu && sheets ? (
+              <DropdownMenuItem
+                disabled={action.disabled}
+                className={itemClassName(action)}
+                onClick={(e) => { e.stopPropagation(); setSheetKey(action.key); }}
+              >
+                {itemBody(action)}
+                <ChevronRight className="ml-auto h-4 w-4" />
+              </DropdownMenuItem>
+            ) : action.submenu ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
                   {itemBody(action)}
@@ -258,5 +325,6 @@ export function RowActionsDropdown({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+    </>
   );
 }

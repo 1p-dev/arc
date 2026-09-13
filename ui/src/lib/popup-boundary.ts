@@ -22,31 +22,3 @@ export function popupCollisionBoundary(): Element | null {
   return document.querySelector('div[data-presentation="sidebar"]');
 }
 
-/**
- * How far a submenu is drawn back over its parent when it cannot sit beside
- * it, in px: past the parent's inner edge by everything but this much, so a
- * strip of the parent stays visible and the pointer's way back is obvious.
- */
-export const SUBMENU_PARENT_STRIP_PX = 32;
-
-/** Breathing room a submenu keeps from the boundary's edge, in px. */
-const SUBMENU_EDGE_PADDING_PX = 8;
-
-/**
- * Where a submenu goes, as an offset from its parent's edge for Radix's
- * `sideOffset`: 0 to sit beside the parent when either side of the boundary
- * has room for it, and otherwise negative, pulling it back over the parent by
- * all but a strip of the parent's width so Radix can pick whichever side then
- * fits. Pure, for the tests; `useSubmenuOverlap` in ui/dropdown-menu.tsx feeds
- * it the measured boxes.
- */
-export function submenuOverlap(
-  submenuWidth: number,
-  parent: { left: number; right: number; width: number },
-  bound: { left: number; right: number },
-): number {
-  const room = Math.max(bound.right - parent.right, parent.left - bound.left) - SUBMENU_EDGE_PADDING_PX;
-  if (submenuWidth <= room) return 0;
-  const pull = parent.width - SUBMENU_PARENT_STRIP_PX;
-  return pull > 0 ? -pull : 0;
-}
