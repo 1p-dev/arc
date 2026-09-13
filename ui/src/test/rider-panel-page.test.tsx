@@ -1,16 +1,19 @@
 /** @vitest-environment jsdom */
 
 // The Easy Rider side panel in its agent-selected state: the header bar, the
-// agent sub-bar, that agent's chats with Pinned above Recent, and the footer
-// (planning/easy-rider/SIDEBAR.md, "The page (site lane)").
+// agent sub-bar, the sidebar's own chat list scoped to that agent, and the
+// footer (planning/easy-rider/SIDEBAR.md, "The page (site lane)").
 //
-// Everything the panel shows comes from the site's own hooks, so the hooks are
+// Everything the panel shows comes from the site's own parts, so those are
 // what this stubs: the agents monitor, the agent usage store, the project
-// scope, and the sidebar's session-index and pinning hooks. What is under test
-// is the panel's composition and its routing, not a second copy of any of them.
+// scope, the session index cache, and the sidebar's chat list itself
+// (SidebarRecentChats, stubbed to a few rows that report the scope the panel
+// hands it). What is under test is the panel's composition and its routing,
+// not a second copy of any of them.
 
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { createContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PresentationProvider } from "@/contexts/PresentationContext";
@@ -52,8 +55,6 @@ const recentRows = [
 ];
 const pinnedRows = [row("agent:mai:aa:p1", "Landing page copy review", now - 2 * 60_000)];
 
-const pinChats = vi.fn(() => Promise.resolve());
-const unpinChats = vi.fn(() => Promise.resolve());
 
 vi.mock("@/pages/Index", () => ({
   default: () => <div data-testid="compact-chat">the chat</div>,
@@ -115,45 +116,32 @@ vi.mock("@/hooks/useChatFolders", async (importOriginal) => {
   };
 });
 
-vi.mock("@/components/sidebar/recent-chats/useSidebarFolderPages", () => ({
-  useSidebarFolderPages: () => ({
-    folderSessions: [],
-    folderPageStatus: {},
-    ensureFolder: vi.fn(),
-    loadMoreFolder: vi.fn(),
-    markReadLocal: vi.fn(),
-    patchTitleLocal: vi.fn(),
-    removeLocal: vi.fn(),
-  }),
+vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", () => ({
+  SidebarRecentChats: ({ rider }: { rider?: { agentId: string | null; activeKey: string | null; onOpen: (key: string) => void } }) => (
+    <div data-testid="sidebar-list" data-agent={rider?.agentId ?? ""} data-active={rider?.activeKey ?? ""}>
+      <div>Pinned</div>
+      {pinnedRows.map((r) => (
+        <button key={r.key} type="button" onClick={() => rider?.onOpen(r.key)}>{r.label}</button>
+      ))}
+      <div>Recent</div>
+      {recentRows.map((r) => (
+        <button key={r.key} type="button" onClick={() => rider?.onOpen(r.key)}>{r.label}</button>
+      ))}
+    </div>
+  ),
 }));
 
-vi.mock("@/components/sidebar/recent-chats/useSidebarSessions", () => ({
-  useSidebarSessions: () => ({
-    sessions: recentRows,
-    pinned: pinnedRows,
-    loading: false,
-    loadingMore: false,
-    initialLoading: false,
-    hasMore: false,
-    folderStats: {},
-    prefetchedFolderPages: {},
-    loadMore: vi.fn(),
-    markReadLocal: vi.fn(),
-    patchTitleLocal: vi.fn(),
-    removeLocal: vi.fn(),
-    refetch: vi.fn(),
-  }),
+const patchCachedSessionIndexEntry = vi.fn();
+vi.mock("@/gateway/sessionIndexReadCache", () => ({
+  useSessionIndexEntry: (key: string | null) => [...pinnedRows, ...recentRows].find((r) => r.key === key) ?? null,
+  patchCachedSessionIndexEntry: (...args: unknown[]) => patchCachedSessionIndexEntry(...args),
 }));
 
-vi.mock("@/components/sidebar/recent-chats/useChatPinning", () => ({
-  useChatPinning: () => ({
-    pinnedKeys: new Set(["agent:mai:aa:p1"]),
-    effectivePinnedKeys: new Set(["agent:mai:aa:p1"]),
-    pinnedSessions: pinnedRows,
-    pinChats,
-    unpinChats,
-  }),
-}));
+const request = vi.fn(() => Promise.resolve({ ok: true, payload: {} }));
+vi.mock("@/gateway/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/gateway/store")>();
+  return { ...actual, GatewayContext: createContext({ request }) };
+});
 
 const { default: RiderPanel } = await import("@/pages/RiderPanel");
 
@@ -181,8 +169,8 @@ function renderPanel(entry: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  pinChats.mockClear();
-  unpinChats.mockClear();
+  request.mockClear();
+  patchCachedSessionIndexEntry.mockClear();
 });
 
 afterEach(() => {
@@ -204,18 +192,17 @@ describe("the side panel, agent selected", () => {
     expect(queryByRole("button", { name: "Choose an agent" })).not.toBeNull();
   });
 
-  it("shows the agent sub-bar, then Pinned above Recent with relative times", () => {
+  it("shows the agent sub-bar, then the sidebar's own list scoped to that agent", () => {
     const { getByText, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     expect(getByText("Main assistant")).toBeTruthy();
-    const list = getByTestId("rider-chat-list");
+    // The list is the sidebar's (SidebarRecentChats), told which agent the
+    // header has open and that nothing is open yet.
+    const list = getByTestId("sidebar-list");
+    expect(getByTestId("rider-chat-list").contains(list)).toBe(true);
+    expect(list.getAttribute("data-agent")).toBe("mai");
+    expect(list.getAttribute("data-active")).toBe("");
     const text = list.textContent ?? "";
     expect(text.indexOf("Pinned")).toBeLessThan(text.indexOf("Recent"));
-    expect(text.indexOf("Landing page copy review")).toBeLessThan(
-      text.indexOf("Promo pages: what stays live"),
-    );
-    expect(getByText("2m")).toBeTruthy();
-    expect(getByText("18m")).toBeTruthy();
-    expect(getByText("3h")).toBeTruthy();
   });
 
   it("has the project selector and New chat in the footer, and no chat open", () => {
@@ -245,13 +232,19 @@ describe("the side panel, agent selected", () => {
     expect(getByTestId("url").textContent).toBe(`/rider/nora${PANEL_QUERY}`);
   });
 
-  it("pins and unpins through the site's own pinning", () => {
-    const { getAllByRole } = renderPanel(`/rider/mai${PANEL_QUERY}`);
-    const unpin = getAllByRole("button", { name: "Unpin this chat" })[0];
-    fireEvent.click(unpin);
-    expect(unpinChats).toHaveBeenCalledWith(["agent:mai:aa:p1"]);
-    fireEvent.click(getAllByRole("button", { name: "Pin this chat" })[0]);
-    expect(pinChats).toHaveBeenCalledWith(["agent:mai:aa:r1"]);
+  it("tells the list which chat is open, and pins that chat from the bar above it", async () => {
+    const { getByRole, getByTestId, queryByTestId } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
+    // The list is not on screen with a chat open, and the bar names the chat
+    // from the session index.
+    expect(queryByTestId("sidebar-list")).toBeNull();
+    expect(getByTestId("compact-chat")).toBeTruthy();
+    expect(getByRole("button", { name: "Pin this chat" })).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "Pin this chat" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("session_index.pin", {
+      sessionKey: "agent:mai:aa:r1",
+      label: "Promo pages: what stays live",
+    }));
+    await waitFor(() => expect(patchCachedSessionIndexEntry).toHaveBeenCalled());
   });
 
   it("opens the ordinary URL of the current chat in a new window", () => {

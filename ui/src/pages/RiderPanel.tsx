@@ -1,30 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import Chat from "@/pages/Index";
 import { RiderHeader } from "@/components/rider/RiderHeader";
 import { RiderAgentBar, RiderChatBar } from "@/components/rider/RiderSubBars";
-import { RiderChatList } from "@/components/rider/RiderChatList";
 import { RiderFooter } from "@/components/rider/RiderFooter";
 import { sessionTitle } from "@/components/session-helpers";
-import { displayTitle, type SidebarSession } from "@/components/sidebar/recent-chats/session-rows";
-import { useChatPinning } from "@/components/sidebar/recent-chats/useChatPinning";
-import { useSidebarFolderPages } from "@/components/sidebar/recent-chats/useSidebarFolderPages";
-import {
-  mergeUniqueSidebarSessions,
-  partitionOrganisedSidebarSessions,
-} from "@/components/sidebar/recent-chats/session-rows";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import {
-  aggregateFolderStats,
-  chatFolderRef,
-  orderedFolderRows,
-  useAllProjectChatFolders,
-  type ChatFolderRef,
-} from "@/hooks/useChatFolders";
-import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
+import { displayTitle } from "@/components/sidebar/recent-chats/session-rows";
+import { SidebarRecentChats } from "@/components/sidebar/recent-chats/SidebarRecentChats";
+import { GatewayContext } from "@/gateway/store";
+import { patchCachedSessionIndexEntry, useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
+import { errorMessage } from "@/lib/trash-notifications";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
-import { useProject } from "@/contexts/ProjectContext";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
@@ -44,12 +31,11 @@ import {
   riderFontStack,
   riderHashWithPinned,
   riderRequestPanelClose,
-  splitRiderChats,
   writeRiderPanelState,
   type RiderFont,
 } from "@/lib/rider-panel";
 import { useAgentsMonitor } from "@/monitors/hooks";
-import type { TaggedSessionRow } from "@/monitors/hooks";
+import { toast } from "sonner";
 
 const PANEL_ROOT: RiderRoute = { kind: "root" };
 
@@ -156,137 +142,16 @@ export default function RiderPanel() {
   }, [panelPinned, location.pathname, location.search, location.hash]);
 
   // ---------------------------------------------------------------------
-  // This agent's chats: the sidebar's own session-index hooks and its pins
+  // The open chat's row: its title for the bar, and its pin
   // ---------------------------------------------------------------------
-  const { lastProjectId, projects, ready: projectScopeReady } = useProject();
-  const scopeReady = projectScopeReady && agentsReady && routeAgentId !== null;
-
-  // Folders, the site's own, across every project (operator, 2026-09-13:
-  // "folders + pinned, we need the basics"). The panel has no project picker,
-  // so it borrows the sidebar's "All projects" organisation: one tree holding
-  // each project's folders, each named after its project where names clash.
-  const { settings: siteSettings } = useSiteSettings();
-  const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
-  const folders = useAllProjectChatFolders(siteSettings.userName, projectIds, scopeReady);
-  const folderOwnerNames = useMemo(
-    () => new Map(projects.map((project) => [project.id, project.name])),
-    [projects],
-  );
-  const folderRefForId = useCallback(
-    (folderId: string): ChatFolderRef => chatFolderRef(folderId) ?? { projectId: lastProjectId, folderId },
-    [lastProjectId],
-  );
-  const folderPrefetchFolders = useMemo(
-    () => orderedFolderRows(folders.folders).slice(0, 10).map(({ folder }) => folderRefForId(folder.id)),
-    [folderRefForId, folders.folders],
-  );
-  const folderIdsKey = useMemo(() => folders.folders.map((folder) => folder.id).join("\u0000"), [folders.folders]);
-  const folderAssignmentsKey = useMemo(
-    () => JSON.stringify(Object.entries(folders.assign).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))),
-    [folders.assign],
-  );
-  const folderMembershipRef = useRef({ assignmentsKey: folderAssignmentsKey, folderIdsKey, revision: 0 });
-  if (
-    folderMembershipRef.current.assignmentsKey !== folderAssignmentsKey
-    || folderMembershipRef.current.folderIdsKey !== folderIdsKey
-  ) {
-    folderMembershipRef.current = {
-      assignmentsKey: folderAssignmentsKey,
-      folderIdsKey,
-      revision: folderMembershipRef.current.revision + 1,
-    };
-  }
-  const folderMembershipRevision = folderMembershipRef.current.revision;
-  const {
-    sessions: recentSessions,
-    pinned: serverPinnedSessions,
-    loading,
-    loadingMore,
-    hasMore,
-    folderStats: directFolderStats,
-    prefetchedFolderPages,
-    loadMore,
-    refetch,
-  } = useSidebarSessions(
-    agentsReady ? agents : [],
-    routeAgentId,
-    lastProjectId,
-    // Every project, not the one the browser last had open: the panel has
-    // no project picker, and the operator's pinned chats live across projects
-    // (2026-09-13: "i cant see my pinned chats in web panel"). The site's
-    // sidebar scopes by project because it has the picker; here the agent is
-    // the scope.
-    true,
-    // Every project's folders, organised: foldered chats leave Recent for
-    // their folder, and the tree in the list shows them.
-    true,
-    true,
-    false,
-    scopeReady,
-    folderMembershipRevision,
-    folderPrefetchFolders,
-    true,
-  );
-  const {
-    folderSessions,
-    folderPageStatus,
-    ensureFolder,
-    loadMoreFolder,
-  } = useSidebarFolderPages({
-    agents: agentsReady ? agents : [],
-    filterAgentId: routeAgentId,
-    projectId: lastProjectId,
-    allProjects: true,
-    allProjectFolders: true,
-    unreadOnly: false,
-    scopeReady,
-    membershipRevision: folderMembershipRevision,
-    prefetchedPages: prefetchedFolderPages,
-    prefetching: loading,
-    prefetchFolders: folderPrefetchFolders,
-  });
-  const sessions = useMemo(
-    () => mergeUniqueSidebarSessions(recentSessions, folderSessions),
-    [folderSessions, recentSessions],
-  );
-  const folderStats = useMemo(
-    () => aggregateFolderStats(folders.folders, directFolderStats),
-    [directFolderStats, folders.folders],
-  );
-  const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
-  const availableSessionsRef = useRef(new Map<string, TaggedSessionRow>());
-  const { effectivePinnedKeys, pinChats, unpinChats } = useChatPinning({
-    serverPinnedSessions,
-    sessions,
-    // The panel has no drag-ordered pins; recency is the order here.
-    pinnedOrder: [],
-    availableSessionsRef,
-    refetch,
-    setBusyKeys,
-  });
-  // Both queries in one list: the dedicated pinned query is not limited to the
-  // recent window, so a long-ago pin still shows. splitRiderChats drops the
-  // rows the two have in common.
-  const rows = useMemo<SidebarSession[]>(
-    () => [...serverPinnedSessions, ...sessions],
-    [serverPinnedSessions, sessions],
-  );
-  const availableSessionsByKey = useMemo(() => {
-    const map = new Map<string, TaggedSessionRow>();
-    for (const row of rows) if (!map.has(row.key)) map.set(row.key, row);
-    return map;
-  }, [rows]);
-  // By ref, as the sidebar does: pinning only reads it inside a click handler.
-  availableSessionsRef.current = availableSessionsByKey;
-  // Pinned wins over a folder, and a folder wins over Recent, as on the site.
-  const organised = useMemo(
-    () => partitionOrganisedSidebarSessions(rows, effectivePinnedKeys, folders.folderOf, true),
-    [effectivePinnedKeys, folders.folderOf, rows],
-  );
-  const sections = useMemo(
-    () => ({ ...splitRiderChats(rows, effectivePinnedKeys), recent: organised.recent }),
-    [organised.recent, rows, effectivePinnedKeys],
-  );
+  // The list below is the sidebar's own (SidebarRecentChats), so the panel
+  // holds no rows of its own any more; the one row it still needs is the open
+  // chat's, for the bar above it, and that comes from the session index cache
+  // the chat header reads too (ChatHeaderControls).
+  const gw = useContext(GatewayContext);
+  const openRow = useSessionIndexEntry(openSessionKey);
+  const openPinned = openRow?.isPinned === true;
+  const [pinBusy, setPinBusy] = useState(false);
 
   // ---------------------------------------------------------------------
   // Navigation, all of it inside the panel
@@ -342,17 +207,28 @@ export default function RiderPanel() {
     [go],
   );
 
-  const togglePin = useCallback(
-    (sessionKey: string, pinned: boolean) => {
-      void (pinned ? unpinChats([sessionKey]) : pinChats([sessionKey]));
-    },
-    [pinChats, unpinChats],
-  );
+  const openTitle = openRow ? displayTitle(sessionTitle(openRow)) : "New chat";
+  const toggleOpenPin = useCallback(async () => {
+    if (!openSessionKey || pinBusy) return;
+    setPinBusy(true);
+    try {
+      const response = await gw.request(
+        openPinned ? "session_index.unpin" : "session_index.pin",
+        openPinned ? { sessionKey: openSessionKey } : { sessionKey: openSessionKey, label: openTitle },
+      );
+      if (!response.ok) {
+        throw new Error(response.error?.message || `Could not ${openPinned ? "unpin" : "pin"} chat`);
+      }
+      patchCachedSessionIndexEntry(gw, openSessionKey, { isPinned: !openPinned });
+    } catch (error) {
+      toast.error(errorMessage(error, openPinned ? "The chat could not be unpinned." : "The chat could not be pinned."));
+    } finally {
+      setPinBusy(false);
+    }
+  }, [gw, openPinned, openSessionKey, openTitle, pinBusy]);
 
-  const openRow = openSessionKey ? availableSessionsByKey.get(openSessionKey) : undefined;
   // `root` shows the list too, empty, for the one render before the redirect.
   const showChat = route.kind === "session" || route.kind === "newChat";
-  const openTitle = openRow ? displayTitle(sessionTitle(openRow)) : "New chat";
 
   return (
     <SidebarCollapseProvider>
@@ -386,12 +262,10 @@ export default function RiderPanel() {
         ) : (
           <RiderChatBar
             title={openTitle}
-            pinned={openSessionKey ? effectivePinnedKeys.has(openSessionKey) : false}
-            pinBusy={!openSessionKey || busyKeys.has(openSessionKey)}
+            pinned={openPinned}
+            pinBusy={!openSessionKey || pinBusy}
             onBack={() => go(riderAgentPath(routeAgentId ?? "main"))}
-            onTogglePin={() => {
-              if (openSessionKey) togglePin(openSessionKey, effectivePinnedKeys.has(openSessionKey));
-            }}
+            onTogglePin={() => { void toggleOpenPin(); }}
           />
         )}
         <main
@@ -408,26 +282,17 @@ export default function RiderPanel() {
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
         >
           {!showChat ? (
-            <RiderChatList
-              folders={folders}
-              rowsByFolder={organised.rowsByFolder}
-              folderStats={folderStats}
-              folderPages={folderPageStatus}
-              onFolderVisible={ensureFolder}
-              onLoadMoreFolder={loadMoreFolder}
-              folderOwnerNames={folderOwnerNames}
-              hasMore={hasMore}
-              loadingMore={loadingMore}
-              onLoadMore={loadMore}
-              pinned={sections.pinned}
-              recent={sections.recent}
-              pinnedKeys={effectivePinnedKeys}
-              busyKeys={busyKeys}
-              activeKey={openSessionKey}
-              loading={loading}
-              onOpen={openChat}
-              onTogglePin={togglePin}
-            />
+            // The sidebar's own list, scoped to the header's agent across
+            // every project, opening chats on the panel's route. The site's
+            // pins, folders, day groups, unread filter and "Mark all read"
+            // come with it (SidebarRecentChatsRiderScope).
+            <div data-testid="rider-chat-list" className="flex h-full min-h-0 flex-col">
+              <SidebarRecentChats
+                agents={agents}
+                agentsReady={agentsReady}
+                rider={{ agentId: routeAgentId, activeKey: openSessionKey, onOpen: openChat }}
+              />
+            </div>
           ) : (
             <Chat />
           )}

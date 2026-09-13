@@ -1761,6 +1761,17 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   width: 1rem;
 }
 
+/* The chat list on the panel is the sidebar's own list (SidebarRecentChats,
+   `rider` scope), at the panel's type size rather than the sidebar's 14 px,
+   and without the sidebar's touch-height rows: the panel is a desktop. */
+[data-presentation="sidebar"] [data-rider-list] .text-sm {
+  font-size: var(--rider-text-body, 13px);
+}
+
+[data-presentation="sidebar"] [data-rider-list] .min-h-\[44px\] {
+  min-height: 2.25rem;
+}
+
 /* Everything the panel portals to the body: dialogs, menus, popovers,
    tooltips. RiderPanel stamps the same [data-presentation] on the document
    root while it is the page, so one block reaches them all (operator,

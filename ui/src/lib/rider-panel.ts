@@ -237,41 +237,8 @@ export function riderAgentChips<T extends { id: string; name?: string; isDefault
 }
 
 // ---------------------------------------------------------------------------
-// The chat list
+// The chat list's relative times
 // ---------------------------------------------------------------------------
-
-export type RiderChatRow = { key: string; updatedAt?: number | null };
-
-export type RiderChatSections<Row extends RiderChatRow> = {
-  pinned: Row[];
-  recent: Row[];
-};
-
-/**
- * "Pinned" above "Recent", each most recently changed first (SIDEBAR.md,
- * "Agent selected, no chat open"). Pins are the site's pins -- the same rows
- * the sidebar's chat list shows -- so a chat pinned here is pinned there.
- *
- * Rows arrive from two queries (the recent window and the dedicated pinned
- * query) and can overlap, so the first row for a key wins and the duplicate is
- * dropped. A row with no timestamp sorts last rather than to the top, which is
- * what `undefined` would do through a plain subtraction.
- */
-export function splitRiderChats<Row extends RiderChatRow>(
-  rows: readonly Row[],
-  pinnedKeys: ReadonlySet<string>,
-): RiderChatSections<Row> {
-  const seen = new Set<string>();
-  const pinned: Row[] = [];
-  const recent: Row[] = [];
-  for (const row of rows) {
-    if (seen.has(row.key)) continue;
-    seen.add(row.key);
-    (pinnedKeys.has(row.key) ? pinned : recent).push(row);
-  }
-  const byRecency = (a: Row, b: Row) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-  return { pinned: pinned.sort(byRecency), recent: recent.sort(byRecency) };
-}
 
 const DAY_MS = 86_400_000;
 

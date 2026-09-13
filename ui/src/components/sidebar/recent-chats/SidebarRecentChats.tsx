@@ -59,6 +59,25 @@ import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
 const PINS_DEFAULT = 6;
 
+/**
+ * The Easy Rider side panel's use of this list (pages/RiderPanel.tsx). The
+ * panel used to draw a list of its own from the same hooks, and it lagged
+ * behind this one: no day groups, no "Mark all read", no unread filter, no
+ * Show / All / Hidden on the pinned and folder sections (operator,
+ * 2026-09-13: "can we have the same 'all' unread / view all type controls ...
+ * why dont we just use the sidebar code, but styled for this?"). So the panel
+ * mounts this list and tells it three things it cannot read for itself: the
+ * agent its header has open (the site's list reads the agent scope off the
+ * route and the shared selection), the chat it has open (the site's list reads
+ * that off `/chat/...`), and how to open a chat on the panel's own route.
+ * Every project, always: the panel has no project picker.
+ */
+export interface SidebarRecentChatsRiderScope {
+  agentId: string | null;
+  activeKey: string | null;
+  onOpen: (sessionKey: string) => void;
+}
+
 export interface SidebarRecentChatsProps {
   agents: AgentEntry[];
   agentsReady: boolean;
@@ -66,9 +85,10 @@ export interface SidebarRecentChatsProps {
   menuPulse?: number;
   onPickerActivity?: () => void;
   topContent?: ReactNode;
+  rider?: SidebarRecentChatsRiderScope;
 }
 
-export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent }: SidebarRecentChatsProps) {
+export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, rider }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
@@ -77,10 +97,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const {
     enabled: projectsEnabled,
     projects,
-    allProjects,
+    allProjects: selectedAllProjects,
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
+  // The panel has no project picker, so it is every project whatever the site
+  // last had selected (SidebarRecentChatsRiderScope).
+  const allProjects = rider ? true : selectedAllProjects;
   const sidebarAllProjects = !projectsEnabled || allProjects;
   const projectOrganisation = projectScopeReady;
   const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
@@ -125,9 +148,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // new-chat routes deliberately clear the highlight. Keys are lowercased
   // because deep-linked URLs can differ in case from the index.
   const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
-  const activeKey = onChatSurface && !isNewChatPath(location.pathname)
-    ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
-    : undefined;
+  const activeKey = rider
+    ? rider.activeKey?.toLowerCase()
+    : onChatSurface && !isNewChatPath(location.pathname)
+      ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
+      : undefined;
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -147,7 +172,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     refresh: refreshActiveSessionKeys,
   } = useActiveSessionKeys(selectionMode);
   const routeScopeIntent = sidebarAgentRouteIntent(location.pathname);
-  const requestedAgentId = sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  // The panel's header owns the agent; the site's list reads it off the route
+  // and the shared selection.
+  const requestedAgentId = rider ? rider.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
@@ -275,9 +302,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // must not clear the persisted selection: an agent route while its agent is
   // still resolving, or the all-agents page, whose null scope is deliberate.
   useEffect(() => {
-    if (routeScopeIntent.kind !== "none" || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
+    // The panel's scope is its own and never the shared selection, so it must
+    // not rewrite the selection either.
+    if (rider || routeScopeIntent.kind !== "none" || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
     setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
-  }, [agentsReady, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
+  }, [agentsReady, rider, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -479,7 +508,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       markReadLocal(key);
       markFolderReadLocal(key);
       void continueSession(key);
-      pushSidebarChatHistoryEntry(navigate, key);
+      // On the panel's own route, or the route guard would only have to put
+      // a `/chat/...` entry back there (RiderRouteGuard).
+      if (rider) rider.onOpen(key);
+      else pushSidebarChatHistoryEntry(navigate, key);
       // Tell the parent shell we've navigated so it can dismiss any
       // overlay it's hosting us inside. On desktop the prop is unset
       // and this is a no-op; in the phone drawer the parent passes its
@@ -1169,7 +1201,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     chatRow(s, chatRowContext, padLeft);
 
   return (
-    <div data-sidebar-chat-list className="relative flex-1 min-h-0 flex flex-col">
+    <div data-sidebar-chat-list data-rider-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
       {/* ONE scroller for the whole sidebar body: the nav (passed in as
           topContent), the agent-scope row, and the chat list scroll
           together, so every row shares the same right edge. The native
@@ -1193,7 +1225,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         }}
       >
       {topContent}
-      <div className="pl-3 mb-1">{agentSwitcher}</div>
+      {/* The panel's header is its agent switcher (RiderHeader). */}
+      {!rider && <div className="pl-3 mb-1">{agentSwitcher}</div>}
       {selectionMode && (
         <SidebarChatSelectionControls
           selectedCount={selectedKeys.size}
@@ -1418,8 +1451,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           <span className="sr-only">Loading more chats</span>
         </div>
       ) : null}
-      {/* Search all chats link */}
-      <button
+      {/* Search all chats link. Not on the panel, which cannot leave its
+          page: the route guard would only put it back. */}
+      {!rider && <button
         onClick={() => {
           navigate("/search?scope=sessions");
           onNavigate?.();
@@ -1428,7 +1462,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
-      </button>
+      </button>}
       </>
       )}
       </div>
