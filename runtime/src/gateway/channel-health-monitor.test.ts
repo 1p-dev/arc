@@ -776,6 +776,155 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
+  describe("the restart budget only parks what an operator has to fix", () => {
+    // The rule 970d9ecd4 set at the IMAP layer, enforced here too: on mai on
+    // 2026-09-13 the email account operator-slug went through three restarts in
+    // forty minutes and was parked as restart-exhausted at 01:02:43, while the
+    // channel's own ladder would still have been retrying a day later.
+    function disconnectedWith(failureKind: string | null | undefined): Partial<ChannelAccountSnapshot> {
+      return {
+        running: true,
+        connected: false,
+        enabled: true,
+        configured: true,
+        lastError: "connection failed",
+        ...(failureKind === undefined ? {} : { failureKind }),
+      };
+    }
+
+    it("parks an account whose failure is an authentication one", async () => {
+      const manager = createSnapshotManager({
+        email: { operator-slug: disconnectedWith("authentication") },
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(3_001);
+      expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+      monitor.stop();
+    });
+
+    it("never parks an account whose failure is transient, and keeps restarting it", async () => {
+      const manager = createSnapshotManager({
+        email: { operator-slug: disconnectedWith("transient") },
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(6_001);
+      expect(manager.markChannelRestartExhausted).not.toHaveBeenCalled();
+      expect((manager.startChannel as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(2);
+      monitor.stop();
+    });
+
+    it("never parks an account the channel says has no classified failure", async () => {
+      const manager = createSnapshotManager({
+        email: { operator-slug: disconnectedWith(null) },
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(6_001);
+      expect(manager.markChannelRestartExhausted).not.toHaveBeenCalled();
+      monitor.stop();
+    });
+
+    it("still parks a channel that publishes no classification at all", async () => {
+      const manager = createSnapshotManager({
+        discord: { default: disconnectedWith(undefined) },
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(3_001);
+      expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
+      monitor.stop();
+    });
+
+    it("says once that it is backing off rather than parking, and names the failure kind", async () => {
+      const manager = createSnapshotManager({
+        email: { operator-slug: disconnectedWith("transient") },
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(8_001);
+      const backoffLogs = logger.warn.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes("rather than parking"));
+      expect(backoffLogs).toHaveLength(1);
+      expect(backoffLogs[0]).toContain("[email:operator-slug]");
+      expect(backoffLogs[0]).toContain("failure kind: transient");
+      expect(backoffLogs[0]).toContain("connection failed");
+      monitor.stop();
+    });
+
+    it("names the account's own cause on the restart line", async () => {
+      const manager = createSnapshotManager({
+        email: { operator-slug: disconnectedWith("transient") },
+      });
+      const monitor = await startAndRunCheck(manager);
+      const restartLogs = logger.info.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes("health-monitor: restarting"));
+      expect(restartLogs).toHaveLength(1);
+      expect(restartLogs[0]).toContain("connection failed");
+      monitor.stop();
+    });
+
+    it("clears the backing-off notice once the account recovers, so a later episode says it again", async () => {
+      let status: Partial<ChannelAccountSnapshot> = disconnectedWith("transient");
+      const manager = createMockChannelManager({
+        getRuntimeSnapshot: vi.fn(() => snapshotWith({ email: { operator-slug: status } })),
+      });
+      const monitor = startDefaultMonitor(manager, {
+        checkIntervalMs: 1_000,
+        cooldownCycles: 0,
+        maxConsecutiveRestarts: 2,
+      });
+      await vi.advanceTimersByTimeAsync(4_001);
+      status = { running: true, connected: true, enabled: true, configured: true, failureKind: null };
+      await vi.advanceTimersByTimeAsync(1_000);
+      status = disconnectedWith("transient");
+      await vi.advanceTimersByTimeAsync(4_000);
+
+      const backoffLogs = logger.warn.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes("rather than parking"));
+      expect(backoffLogs).toHaveLength(2);
+      monitor.stop();
+    });
+  });
+
+  it("leaves a webhook account that reports itself connected alone", async () => {
+    // Defect 2: a webhook-mode email account has no socket. Its health is the
+    // route being bound, and once the runtime reports that as connected the
+    // monitor must have nothing to do.
+    const manager = createSnapshotManager({
+      email: {
+        probe: {
+          running: true,
+          connected: true,
+          enabled: true,
+          configured: true,
+          healthState: "connected",
+          failureKind: null,
+        },
+      },
+    });
+    await expectNoRestart(manager);
+  });
+
   it("caps at 3 health-monitor restarts per channel per hour", async () => {
     const manager = createSnapshotManager({
       discord: {

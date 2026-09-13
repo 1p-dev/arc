@@ -5,8 +5,10 @@ import {
   CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
   DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
+  describeChannelFailureKind,
   describeTerminalChannelRecovery,
   evaluateChannelHealth,
+  isOperatorActionableChannelFailure,
   isTerminalChannelHealthState,
   resolveChannelRestartReason,
   type ChannelHealthPolicy,
@@ -96,6 +98,10 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
   // failure episode instead of every check cycle. Cleared when the account
   // recovers so a later terminal failure logs again.
   const terminalSkipLogged = new Set<string>();
+  // Accounts we've already told the journal are past their restart budget but
+  // are still being retried rather than parked. Same once-per-episode rule as
+  // the terminal skip above, cleared the same way.
+  const budgetBackoffLogged = new Set<string>();
   const startedAt = Date.now();
   let stopped = false;
   let checkInFlight = false;
@@ -163,11 +169,13 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           if (!channelManager.isHealthMonitorEnabled(channel, accountId)) {
             restartRecords.delete(key);
             terminalSkipLogged.delete(key);
+            budgetBackoffLogged.delete(key);
             continue;
           }
           if (channelManager.isManuallyStopped(channel, accountId)) {
             restartRecords.delete(key);
             terminalSkipLogged.delete(key);
+            budgetBackoffLogged.delete(key);
             continue;
           }
           // The manager and some adapters own their retry schedule. Restarting
@@ -181,6 +189,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             CHANNEL_OWNED_RECOVERY_STATES.has(status.healthState.trim().toLowerCase())
           ) {
             terminalSkipLogged.delete(key);
+            budgetBackoffLogged.delete(key);
             continue;
           }
           // A terminal account cannot recover through a blind restart. Revoked
@@ -205,6 +214,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           const health = evaluateChannelHealth(status, healthPolicy);
           if (health.healthy) {
             terminalSkipLogged.delete(key);
+            budgetBackoffLogged.delete(key);
             // Startup grace proves only that a start was attempted. Keep the
             // episode until the channel reports a genuinely healthy lifecycle.
             if (health.reason === "healthy" || health.reason === "unmanaged") {
@@ -252,19 +262,34 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             continue;
           }
           if (record.consecutiveAttempts >= consecutiveRestartLimit) {
-            const diagnostic =
-              typeof status.lastError === "string" && status.lastError.trim()
-                ? status.lastError
-                : `health monitor exhausted ${consecutiveRestartLimit} consecutive restart attempts (last reason: ${reason})`;
-            record.exhausted = true;
-            restartRecords.set(key, record);
-            channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
-            terminalSkipLogged.add(key);
-            const recovery = describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE);
-            log.warn?.(
-              `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: ${reason}); ${recovery}`,
-            );
-            continue;
+            if (isOperatorActionableChannelFailure(status)) {
+              const diagnostic =
+                typeof status.lastError === "string" && status.lastError.trim()
+                  ? status.lastError
+                  : `health monitor exhausted ${consecutiveRestartLimit} consecutive restart attempts (last reason: ${reason})`;
+              record.exhausted = true;
+              restartRecords.set(key, record);
+              channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
+              terminalSkipLogged.add(key);
+              const recovery = describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE);
+              log.warn?.(
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: ${reason}); ${recovery}${causeSuffix(status.lastError)}`,
+              );
+              continue;
+            }
+            // Only authentication and configuration park. Parking anything else
+            // here undoes, one layer up, the rule 970d9ecd4 established inside
+            // the channel: a transport drop or an unclassifiable refusal is the
+            // provider's state at one moment, and the channel's own ladder is
+            // still climbing. Widen the gap between attempts instead, say so
+            // once, and keep trying.
+            if (!budgetBackoffLogged.has(key)) {
+              budgetBackoffLogged.add(key);
+              const gapMinutes = Math.round(resolveCooldownMs(record.consecutiveAttempts + 1) / 60_000);
+              log.warn?.(
+                `[${channelId}:${accountId}] health-monitor: still ${reason} after ${consecutiveRestartLimit} restarts (failure kind: ${describeChannelFailureKind(status)}); retrying about every ${gapMinutes}m rather than parking${causeSuffix(status.lastError)}`,
+              );
+            }
           }
           if (now < record.nextAttemptAt) {
             continue;
@@ -284,7 +309,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
           restartRecords.set(key, record);
 
           log.info?.(
-            `[${channelId}:${accountId}] health-monitor: restarting (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit})`,
+            `[${channelId}:${accountId}] health-monitor: restarting (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit})${causeSuffix(status.lastError)}`,
           );
 
           try {
@@ -310,7 +335,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             log.error?.(
               `[${channelId}:${accountId}] health-monitor: restart failed (reason: ${reason}, attempt: ${attempt}/${consecutiveRestartLimit}): ${String(err)}`,
             );
-            if (attempt >= consecutiveRestartLimit && !record.exhausted) {
+            if (attempt >= consecutiveRestartLimit && !record.exhausted && isOperatorActionableChannelFailure(status)) {
               const diagnostic = `health monitor exhausted ${consecutiveRestartLimit} consecutive restart attempts: ${String(err)}`;
               record.exhausted = true;
               channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);

@@ -195,3 +195,62 @@ describe("registerPluginHttpRoute", () => {
     expect(startupRegistry.httpRoutes).toHaveLength(0);
   });
 });
+
+describe("registerPluginHttpRoute outcome", () => {
+  // Every refusal returns the same no-op unregister as a success, so a caller
+  // whose health IS the route being bound cannot tell them apart. It asks.
+  afterEach(() => {
+    resetPluginRuntimeStateForTest();
+  });
+
+  it("reports a bound route", () => {
+    const registry = createEmptyPluginRegistry();
+    const outcomes: Array<{ registered: boolean; path: string | null; reason: string | null }> = [];
+    registerPluginHttpRoute({
+      path: "/plugins/demo",
+      auth: "plugin",
+      handler: vi.fn(),
+      registry,
+      pluginId: "demo",
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+    expect(outcomes).toEqual([{ registered: true, path: "/plugins/demo", reason: null }]);
+  });
+
+  it("reports a refused route and names the owner", () => {
+    const registry = createEmptyPluginRegistry();
+    registerPluginHttpRoute({
+      path: "/plugins/demo",
+      auth: "plugin",
+      handler: vi.fn(),
+      registry,
+      pluginId: "demo-a",
+    });
+    const outcomes: Array<{ registered: boolean; path: string | null; reason: string | null }> = [];
+    registerPluginHttpRoute({
+      path: "/plugins/demo",
+      auth: "plugin",
+      handler: vi.fn(),
+      registry,
+      pluginId: "demo-b",
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.registered).toBe(false);
+    expect(outcomes[0]?.reason).toContain("demo-a");
+  });
+
+  it("reports a missing path", () => {
+    const registry = createEmptyPluginRegistry();
+    const outcomes: Array<{ registered: boolean; path: string | null; reason: string | null }> = [];
+    registerPluginHttpRoute({
+      path: null,
+      auth: "plugin",
+      handler: vi.fn(),
+      registry,
+      pluginId: "demo",
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+    expect(outcomes).toEqual([{ registered: false, path: null, reason: "webhook path missing" }]);
+  });
+});

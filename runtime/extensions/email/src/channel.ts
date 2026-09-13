@@ -511,6 +511,9 @@ export const emailChannelPlugin = {
         throw safeError;
       }
     },
+    async notifyRestartExhausted(ctx) {
+      await emailGlobals().runtimeSingleton?.noticeRestartExhausted(ctx.accountId, ctx.diagnostic);
+    },
     async stopAccount(ctx) {
       await emailGlobals().runtimeSingleton?.stopAccount(ctx.accountId);
       ctx.setStatus({

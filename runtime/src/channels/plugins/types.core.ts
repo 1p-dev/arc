@@ -160,6 +160,16 @@ export type ChannelAccountSnapshot = {
   lastTransportActivityAt?: number | null;
   lastError?: string | null;
   healthState?: string;
+  /**
+   * The channel's own classification of why it is failing, when it has one.
+   *
+   * `null` means the channel classifies its failures and this is not one an
+   * operator has to clear; `undefined` means the channel says nothing either
+   * way. The health monitor reads the difference: only an authentication or
+   * configuration failure may park an account, because everything else is
+   * still climbing the channel's own retry ladder.
+   */
+  failureKind?: string | null;
   lastStartAt?: number | null;
   lastStopAt?: number | null;
   lastInboundAt?: number | null;

@@ -9,6 +9,20 @@ export type PluginHttpRouteHandler = (
   res: ServerResponse,
 ) => Promise<boolean | void> | boolean | void;
 
+/**
+ * What became of a route registration.
+ *
+ * Every refusal below returns a no-op unregister, which a caller cannot tell
+ * from a successful one. A channel whose health IS its route being bound needs
+ * to know the difference, so it asks for it here rather than guessing from the
+ * log.
+ */
+export type PluginHttpRouteOutcome = {
+  registered: boolean;
+  path: string | null;
+  reason: string | null;
+};
+
 export function registerPluginHttpRoute(params: {
   path?: string | null;
   fallbackPath?: string | null;
@@ -21,6 +35,8 @@ export function registerPluginHttpRoute(params: {
   accountId?: string;
   log?: (message: string) => void;
   registry?: PluginRegistry;
+  /** Told whether the route was actually bound, and why not when it was not. */
+  onOutcome?: (outcome: PluginHttpRouteOutcome) => void;
 }): () => void {
   const registry = params.registry ?? requireActivePluginHttpRouteRegistry();
   const routes = registry.httpRoutes ?? [];
@@ -30,6 +46,7 @@ export function registerPluginHttpRoute(params: {
   const suffix = params.accountId ? ` for account "${params.accountId}"` : "";
   if (!normalizedPath) {
     params.log?.(`plugin: webhook path missing${suffix}`);
+    params.onOutcome?.({ registered: false, path: null, reason: "webhook path missing" });
     return () => {};
   }
 
@@ -44,24 +61,40 @@ export function registerPluginHttpRoute(params: {
         `overlaps ${overlappingRoute.path} (${overlappingRoute.match}, ${overlappingRoute.auth}) ` +
         `owned by ${overlappingRoute.pluginId ?? "unknown-plugin"} (${overlappingRoute.source ?? "unknown-source"})`,
     );
+    params.onOutcome?.({
+      registered: false,
+      path: normalizedPath,
+      reason: `route overlaps ${overlappingRoute.path} owned by ${overlappingRoute.pluginId ?? "unknown-plugin"}`,
+    });
     return () => {};
   }
   const existingIndex = routes.findIndex((entry) => entry.path === normalizedPath && entry.match === routeMatch);
   if (existingIndex >= 0) {
     const existing = routes[existingIndex];
     if (!existing) {
+      params.onOutcome?.({ registered: false, path: normalizedPath, reason: "route table entry vanished" });
       return () => {};
     }
     if (!params.replaceExisting) {
       params.log?.(
         `plugin: route conflict at ${normalizedPath} (${routeMatch})${suffix}; owned by ${existing.pluginId ?? "unknown-plugin"} (${existing.source ?? "unknown-source"})`,
       );
+      params.onOutcome?.({
+        registered: false,
+        path: normalizedPath,
+        reason: `route already owned by ${existing.pluginId ?? "unknown-plugin"}`,
+      });
       return () => {};
     }
     if (existing.pluginId && params.pluginId && existing.pluginId !== params.pluginId) {
       params.log?.(
         `plugin: route replacement denied for ${normalizedPath} (${routeMatch})${suffix}; owned by ${existing.pluginId}`,
       );
+      params.onOutcome?.({
+        registered: false,
+        path: normalizedPath,
+        reason: `route replacement denied; owned by ${existing.pluginId}`,
+      });
       return () => {};
     }
     const pluginHint = params.pluginId ? ` (${params.pluginId})` : "";
@@ -78,6 +111,7 @@ export function registerPluginHttpRoute(params: {
     source: params.source,
   };
   routes.push(entry);
+  params.onOutcome?.({ registered: true, path: normalizedPath, reason: null });
 
   return () => {
     const index = routes.indexOf(entry);

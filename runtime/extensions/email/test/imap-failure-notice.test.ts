@@ -12,8 +12,13 @@ const appendSystemEntryInSessionLane = vi.fn(
 
 vi.mock("easy/plugin-sdk/system-entry", () => ({ appendSystemEntryInSessionLane }));
 
-const { IMAP_COOLDOWN_NOTICE_MS, deliverImapFailureNotice, imapFailureNoticeText, shouldNoticeImapFailure } =
-  await import("../src/inbound/imap-failure-notice.js");
+const {
+  IMAP_COOLDOWN_NOTICE_MS,
+  deliverImapFailureNotice,
+  imapFailureNoticeText,
+  restartExhaustedNoticeText,
+  shouldNoticeImapFailure,
+} = await import("../src/inbound/imap-failure-notice.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -161,5 +166,28 @@ describe("deliverImapFailureNotice", () => {
   it("throws when the append is refused, so the caller forgets the episode and tries again", async () => {
     appendSystemEntryInSessionLane.mockResolvedValue({ ok: false, error: "transcript file not found" });
     await expect(deliverImapFailureNotice(notice)).rejects.toThrow("transcript file not found");
+  });
+});
+
+describe("restartExhaustedNoticeText", () => {
+  it("names the address, the action and the diagnostic", () => {
+    const text = restartExhaustedNoticeText({
+      address: "<operator-email>",
+      diagnostic: "health monitor exhausted 3 consecutive restart attempts",
+    });
+    expect(text).toContain("<operator-email>");
+    expect(text).toContain("automatic restarts have been given up on");
+    expect(text).toContain("Check the account's settings and save it");
+    expect(text).toContain("health monitor exhausted 3 consecutive restart attempts");
+  });
+
+  it("never says IMAP: the gateway parks webhook and send-only accounts too", () => {
+    expect(restartExhaustedNoticeText({ address: "probe@example.com", diagnostic: "gave up" })).not.toContain("IMAP");
+  });
+
+  it("reads cleanly with no diagnostic to report", () => {
+    const text = restartExhaustedNoticeText({ address: "<operator-email>", diagnostic: "   " });
+    expect(text).not.toContain("Last reported");
+    expect(text.endsWith("start it again.")).toBe(true);
   });
 });

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
+  describeChannelFailureKind,
   describeTerminalChannelRecovery,
   evaluateChannelHealth,
+  isOperatorActionableChannelFailure,
   isTerminalChannelHealthState,
   resolveChannelRestartReason,
 } from "./channel-health-policy.js";
@@ -315,5 +317,50 @@ describe("terminal channel health", () => {
   it("treats restart exhaustion as terminal with explicit recovery guidance", () => {
     expect(isTerminalChannelHealthState(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toBe(true);
     expect(describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE)).toContain("explicit start");
+  });
+});
+
+describe("isOperatorActionableChannelFailure", () => {
+  it("parks an authentication failure", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: "authentication" })).toBe(true);
+  });
+
+  it("parks a configuration failure", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: "configuration" })).toBe(true);
+  });
+
+  it("keeps retrying a transient failure", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: "transient" })).toBe(false);
+  });
+
+  it("keeps retrying a failure nobody could classify", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: "unknown" })).toBe(false);
+  });
+
+  it("keeps retrying when the channel says it has no classified failure", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: null })).toBe(false);
+  });
+
+  it("keeps today's behaviour for a channel that publishes no classification", () => {
+    expect(isOperatorActionableChannelFailure({ running: true, connected: false })).toBe(true);
+  });
+
+  it("ignores case and surrounding space, so a provider's spelling cannot dodge the park", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: " Authentication " })).toBe(true);
+  });
+
+  it("treats an empty string as no classified failure rather than an unknown word", () => {
+    expect(isOperatorActionableChannelFailure({ failureKind: "   " })).toBe(false);
+  });
+});
+
+describe("describeChannelFailureKind", () => {
+  it("names the kind for a log line", () => {
+    expect(describeChannelFailureKind({ failureKind: "Transient" })).toBe("transient");
+  });
+
+  it("distinguishes a classified non-failure from an unclassified one", () => {
+    expect(describeChannelFailureKind({ failureKind: null })).toBe("none");
+    expect(describeChannelFailureKind({})).toBe("unclassified");
   });
 });

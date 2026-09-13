@@ -25,7 +25,11 @@ import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
-import { normalizePluginHttpPath, registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
+import {
+  normalizePluginHttpPath,
+  registerPluginHttpRoute,
+  type PluginHttpRouteOutcome,
+} from "easy/plugin-sdk/webhook-ingress";
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
 import { createConnectionAccessTokenProvider } from "./auth/access-token.js";
 import { dispatchAcceptedEmail } from "./dispatch.js";
@@ -34,6 +38,7 @@ import { RateLimiter } from "./inbound/filtering.js";
 import {
   deliverImapFailureNotice,
   imapFailureNoticeText,
+  restartExhaustedNoticeText,
   shouldNoticeImapFailure,
   type ImapFailureNoticeDelivery,
 } from "./inbound/imap-failure-notice.js";
@@ -498,12 +503,30 @@ export class EmailChannelRuntime {
     });
     if (monitor) {
       await monitor.start();
-    } else {
-      if (account.inbound?.mode === "webhook") {
-        this.registerWebhookRoute(accountId, account);
-      }
+    } else if (account.inbound?.mode === "webhook") {
+      // A webhook account has no connection to hold open: its health IS the
+      // route being bound. Left reporting `connected: false` -- the value
+      // startAccount seeds before the transport is up -- the gateway's health
+      // monitor read it as disconnected, restarted it every ten minutes and
+      // then parked it as restart-exhausted (mai, account "probe", 2026-09-13).
+      const outcome = this.registerWebhookRoute(accountId, account);
       this.updateAccountStatus(accountId, {
         running: true,
+        connected: outcome.registered,
+        healthState: outcome.registered ? "connected" : "error",
+        lastError: outcome.registered
+          ? null
+          : `Inbound webhook route could not be registered: ${outcome.reason ?? "unknown reason"}.`,
+      });
+    } else {
+      // Send-only: no inbound at all. Nothing can disconnect, so nothing may
+      // report itself disconnected. Said out loud because silence here is what
+      // made an account whose IMAP block had been removed look like a dead
+      // connection for two hours with no line naming the reason.
+      console.log(`[email-channel] no inbound configured account=${accountId}; outbound only`);
+      this.updateAccountStatus(accountId, {
+        running: true,
+        connected: true,
         healthState: "connected",
         lastError: null,
       });
@@ -519,9 +542,9 @@ export class EmailChannelRuntime {
    * accounts that explicitly name the same path fail closed in the shared route
    * registry rather than silently swapping owners.
    */
-  private registerWebhookRoute(accountId: string, account: ResolvedEmailAccount): void {
+  private registerWebhookRoute(accountId: string, account: ResolvedEmailAccount): PluginHttpRouteOutcome {
     if (account.inbound?.mode !== "webhook") {
-      return;
+      return { registered: false, path: null, reason: "account is not in webhook mode" };
     }
     const configured = account.inbound.webhook.path?.trim();
     const fallback = defaultEmailWebhookPath(accountId);
@@ -532,6 +555,11 @@ export class EmailChannelRuntime {
       ingest: (id, raw) => this.ingestRaw(id, raw, "webhook"),
       log: (message) => console.log(`[email-channel] ${message}`),
     });
+    let outcome: PluginHttpRouteOutcome = {
+      registered: false,
+      path,
+      reason: "the route registry reported no outcome",
+    };
     const unregister = registerPluginHttpRoute({
       path,
       auth: "plugin",
@@ -540,12 +568,22 @@ export class EmailChannelRuntime {
       accountId,
       handler,
       log: (message) => console.log(`[email-channel] ${message}`),
+      onOutcome: (result) => {
+        outcome = result;
+      },
     });
     const existing = this.accounts.get(accountId);
     if (existing) {
       existing.unregisterWebhook = unregister;
     }
-    console.log(`[email-channel] webhook inbound registered account=${accountId} path=${path}`);
+    if (outcome.registered) {
+      console.log(`[email-channel] webhook inbound registered account=${accountId} path=${path}`);
+    } else {
+      console.warn(
+        `[email-channel] webhook inbound NOT registered account=${accountId} path=${path}: ${outcome.reason ?? "unknown reason"}`,
+      );
+    }
+    return outcome;
   }
 
   private accessTokenProviderFor(account: ResolvedEmailAccount): EmailAccessTokenProvider {
@@ -632,6 +670,44 @@ export class EmailChannelRuntime {
     } catch (err) {
       // A notice that could not be delivered must never touch the connection
       // loop. Forget the episode so the next qualifying transition tries again.
+      this.noticedEpisodes.delete(accountId);
+      this.opts.onMonitorError?.(err instanceof Error ? err : new Error(String(err)), accountId);
+    }
+  }
+
+  /**
+   * The gateway has parked this account: automatic restarts have stopped and
+   * an operator has to act. Say it once, in the same chat and with the same
+   * rollup key the IMAP layer uses, so an operator sees one card per account
+   * however the account came to be parked.
+   *
+   * Before this existed, the one path that told the operator anything was the
+   * IMAP retry ladder's own park. The health monitor's three-strike budget
+   * parked `operator-slug` on mai at 01:02 on 2026-09-14 and said it only to the
+   * journal.
+   */
+  async noticeRestartExhausted(accountId: string, diagnostic: string, nowMs = Date.now()): Promise<void> {
+    const deliver =
+      this.opts.notifyImapFailure === null ? null : (this.opts.notifyImapFailure ?? deliverImapFailureNotice);
+    if (!deliver) return;
+    // One key per park, so a park that follows a recovery is announced again
+    // while the same park is never announced twice.
+    const episodeKey = `restart-exhausted:${Math.floor(nowMs / 60_000)}`;
+    if (this.noticedEpisodes.get(accountId) === episodeKey) return;
+    this.noticedEpisodes.set(accountId, episodeKey);
+    const address = this.accounts.get(accountId)?.account.address ?? accountId;
+    try {
+      await deliver({
+        accountId,
+        address,
+        agentId: this.opts.agentIdFor(accountId, { kind: "dm", id: address }),
+        parked: true,
+        cause: diagnostic,
+        nextRetryAt: null,
+        episodeKey,
+        text: restartExhaustedNoticeText({ address, diagnostic }),
+      });
+    } catch (err) {
       this.noticedEpisodes.delete(accountId);
       this.opts.onMonitorError?.(err instanceof Error ? err : new Error(String(err)), accountId);
     }

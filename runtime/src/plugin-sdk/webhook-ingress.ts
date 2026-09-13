@@ -39,5 +39,6 @@ export {
   type RegisteredWebhookTarget,
   type WebhookTargetMatchResult,
 } from "./webhook-targets.js";
+export type { PluginHttpRouteOutcome } from "../plugins/http-registry.js";
 export { normalizeWebhookPath, resolveWebhookPath } from "./webhook-path.js";
 export { normalizePluginHttpPath } from "../plugins/http-path.js";

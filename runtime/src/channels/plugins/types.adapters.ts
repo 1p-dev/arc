@@ -318,6 +318,26 @@ export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
   }) => Promise<ChannelLoginWithQrStartResult>;
   loginWithQrWait?: (params: { accountId?: string; timeoutMs?: number }) => Promise<ChannelLoginWithQrWaitResult>;
   logoutAccount?: (ctx: ChannelLogoutContext<ResolvedAccount>) => Promise<ChannelLogoutResult>;
+  /**
+   * The account has just been parked: automatic restarts have stopped and an
+   * operator has to act before it works again.
+   *
+   * A channel that tells its operator directly says it here. Email writes one
+   * chat notice per failure episode, and without this hook that notice existed
+   * only on the path where the IMAP layer parked the account itself -- park it
+   * from the gateway's health monitor instead and the operator was told
+   * nothing at all (mai, 2026-09-13). Called once per transition into the
+   * parked state, never for an account that was already parked.
+   *
+   * Failures here are swallowed by the caller: a notice that cannot be
+   * delivered must never keep an account from being marked.
+   */
+  notifyRestartExhausted?: (ctx: {
+    cfg: EasyConfig;
+    accountId: string;
+    account: ResolvedAccount;
+    diagnostic: string;
+  }) => Promise<void>;
 };
 
 export type ChannelAuthAdapter = {

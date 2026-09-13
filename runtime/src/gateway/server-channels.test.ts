@@ -43,6 +43,7 @@ function createTestPlugin(params?: {
   account?: TestAccount;
   startAccount?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["startAccount"];
   stopAccount?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["stopAccount"];
+  notifyRestartExhausted?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["notifyRestartExhausted"];
   includeDescribeAccount?: boolean;
   resolveAccount?: ChannelPlugin<TestAccount>["config"]["resolveAccount"];
   isConfigured?: ChannelPlugin<TestAccount>["config"]["isConfigured"];
@@ -70,6 +71,9 @@ function createTestPlugin(params?: {
   }
   if (params?.stopAccount) {
     gateway.stopAccount = params.stopAccount;
+  }
+  if (params?.notifyRestartExhausted) {
+    gateway.notifyRestartExhausted = params.notifyRestartExhausted;
   }
   return {
     id,
@@ -203,6 +207,75 @@ describe("server-channels auto restart", () => {
       reconnectAttempts: 10,
       lastError: "health monitor stop timed out",
     });
+  });
+
+  it("tells the channel once when it parks an account, so the operator hears about it", async () => {
+    // The gateway's own park used to be journal-only. On mai on 2026-09-14 the
+    // email account was parked at 01:02:43 and nothing reached the operator's
+    // chat, because the only notice lived on the IMAP layer's own park path.
+    const notifyRestartExhausted = vi.fn(async () => {});
+    installTestRegistry(
+      createTestPlugin({
+        startAccount: vi.fn(async () => {}),
+        notifyRestartExhausted,
+      }),
+    );
+    const manager = createManager();
+
+    manager.markChannelRestartExhausted("discord", DEFAULT_ACCOUNT_ID, "gave up after 3 restarts");
+    manager.markChannelRestartExhausted("discord", DEFAULT_ACCOUNT_ID, "gave up after 3 restarts");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(notifyRestartExhausted).toHaveBeenCalledTimes(1);
+    expect(notifyRestartExhausted).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: DEFAULT_ACCOUNT_ID, diagnostic: "gave up after 3 restarts" }),
+    );
+  });
+
+  it("still parks the account when the notice throws", async () => {
+    const notifyRestartExhausted = vi.fn(async () => {
+      throw new Error("chat unavailable");
+    });
+    installTestRegistry(
+      createTestPlugin({
+        startAccount: vi.fn(async () => {}),
+        notifyRestartExhausted,
+      }),
+    );
+    const manager = createManager();
+
+    manager.markChannelRestartExhausted("discord", DEFAULT_ACCOUNT_ID, "gave up");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(notifyRestartExhausted).toHaveBeenCalledTimes(1);
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default).toMatchObject({
+      healthState: "restart-exhausted",
+      lastError: "gave up",
+    });
+  });
+
+  it("says so when a start is skipped because the account already has a task", async () => {
+    // A silent no-op here is how a health-monitor restart could log
+    // "restarting" and change nothing at all, with no line naming the reason.
+    const lifetime = createDeferred();
+    const log = createSubsystemLogger("gateway/server-channels-skip-test");
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    installTestRegistry(
+      createTestPlugin({
+        startAccount: vi.fn(() => lifetime.promise),
+      }),
+    );
+    const manager = createManager({ log });
+
+    await manager.startChannels();
+    warn.mockClear();
+    await manager.startChannel("discord", DEFAULT_ACCOUNT_ID);
+
+    expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
+      expect.stringContaining("start skipped: the account already has a running task"),
+    );
+    lifetime.resolve();
+    warn.mockRestore();
   });
 
   it("does not auto-restart after manual stop during backoff", async () => {

@@ -105,6 +105,23 @@ export function imapFailureNoticeText(params: {
 }
 
 /**
+ * What the operator reads when the GATEWAY parked the account rather than the
+ * IMAP layer.
+ *
+ * The wording avoids naming IMAP, because the gateway's health monitor parks
+ * send-only and webhook accounts too, and telling an operator their webhook
+ * account has an IMAP problem sends them to the wrong settings page.
+ */
+export function restartExhaustedNoticeText(params: { address: string; diagnostic: string }): string {
+  const cause = params.diagnostic.trim();
+  const tail = cause ? ` Last reported: ${cause}` : "";
+  return (
+    `Email for ${params.address} has stopped: automatic restarts have been given up on.` +
+    ` Check the account's settings and save it, and I will start it again.${tail}`
+  );
+}
+
+/**
  * Write the notice into the operator's main chat as a PASSIVE line.
  *
  * It used to go through the durable session-input queue, which starts a typed

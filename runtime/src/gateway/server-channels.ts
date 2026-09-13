@@ -243,22 +243,52 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     return next;
   };
 
+  /**
+   * Tell the channel it has just been parked, so an operator-facing channel can
+   * say so where the operator will see it. Fire-and-forget: a notice that fails
+   * must never keep the account from being marked, and must never surface as an
+   * unhandled rejection.
+   */
+  const notifyRestartExhausted = (channelId: ChannelId, accountId: string, diagnostic: string): void => {
+    const plugin = getChannelPlugin(channelId);
+    const notify = plugin?.gateway?.notifyRestartExhausted;
+    if (!notify) {
+      return;
+    }
+    try {
+      const cfg = loadConfig();
+      const account = plugin.config.resolveAccount(cfg, accountId);
+      void Promise.resolve(notify({ cfg, accountId, account, diagnostic })).catch((err) => {
+        channelLogs[channelId].warn?.(`[${accountId}] restart-exhausted notice failed: ${formatErrorMessage(err)}`);
+      });
+    } catch (err) {
+      channelLogs[channelId].warn?.(`[${accountId}] restart-exhausted notice skipped: ${formatErrorMessage(err)}`);
+    }
+  };
+
   const markChannelRestartExhausted = (channelId: ChannelId, accountId: string, diagnostic?: string): void => {
     const rKey = restartKey(channelId, accountId);
     const current = getRuntime(channelId, accountId);
     const currentDiagnostic =
       typeof current.lastError === "string" && current.lastError.trim() ? current.lastError : undefined;
+    const alreadyExhausted = current.healthState === CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE;
+    const resolvedDiagnostic =
+      (typeof diagnostic === "string" && diagnostic.trim() ? diagnostic : undefined) ??
+      currentDiagnostic ??
+      "automatic channel restart attempts exhausted";
     restartAttempts.set(rKey, MAX_CHANNEL_RESTART_ATTEMPTS);
     setRuntime(channelId, accountId, {
       accountId,
       healthState: CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
       restartPending: false,
       reconnectAttempts: Math.max(MAX_CHANNEL_RESTART_ATTEMPTS, current.reconnectAttempts ?? 0),
-      lastError:
-        (typeof diagnostic === "string" && diagnostic.trim() ? diagnostic : undefined) ??
-        currentDiagnostic ??
-        "automatic channel restart attempts exhausted",
+      lastError: resolvedDiagnostic,
     });
+    // Once per transition into the parked state: an account already parked has
+    // already had its notice, and this is called on every later check cycle.
+    if (!alreadyExhausted) {
+      notifyRestartExhausted(channelId, accountId, resolvedDiagnostic);
+    }
   };
 
   const getChannelRuntime = (): PluginRuntime["channel"] | undefined => {
@@ -283,6 +313,13 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     await Promise.all(
       accountIds.map(async (id) => {
         if (store.tasks.has(id)) {
+          // The account already owns a live gateway task, so this start is a
+          // no-op. It used to be a SILENT no-op, which is how a health-monitor
+          // restart could report "restarting" and change nothing at all, with
+          // no line anywhere saying why (mai, 2026-09-13).
+          channelLogs[channelId].warn?.(
+            `[${id}] start skipped: the account already has a running task; stop it first to restart it`,
+          );
           return;
         }
         const existingStart = store.starting.get(id);

@@ -275,6 +275,20 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect(emailChannelPlugin.outbound.chunkerMode).toBe("markdown");
   });
 
+  it("exposes the restart-exhausted notice hook and stays quiet with no account runtime", async () => {
+    // The gateway calls this when it parks an account. With no runtime
+    // singleton yet (nothing has started) it must resolve, not throw.
+    expect(emailChannelPlugin.gateway?.notifyRestartExhausted).toBeInstanceOf(Function);
+    await expect(
+      emailChannelPlugin.gateway!.notifyRestartExhausted!({
+        cfg: exampleCfg as never,
+        accountId: "support",
+        account: emailChannelPlugin.config.resolveAccount(exampleCfg as never, "support"),
+        diagnostic: "gave up after 3 restarts",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it("publishes runtime failures through channel status", async () => {
     const account = emailChannelPlugin.config.resolveAccount(exampleCfg as never, "support");
     const snapshot = await emailChannelPlugin.status!.buildAccountSnapshot!({

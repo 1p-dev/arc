@@ -15,6 +15,12 @@ export type ChannelHealthSnapshot = {
   reconnectAttempts?: number;
   mode?: string;
   healthState?: string;
+  /**
+   * The channel's own classification of the failure it is currently in.
+   * `undefined` when the channel does not classify at all, `null` when it does
+   * and there is nothing an operator has to fix.
+   */
+  failureKind?: string | null;
 };
 
 /**
@@ -47,6 +53,53 @@ export function isTerminalChannelHealthState(healthState: string | undefined | n
     healthState === CHANNEL_PLUGIN_ERROR_HEALTH_STATE ||
     healthState === CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE
   );
+}
+
+/**
+ * Failure kinds only an operator can clear.
+ *
+ * This is the rule 970d9ecd4 established at the IMAP layer, stated once for
+ * every channel: a refused password or a mailbox that does not exist stays
+ * parked and says so; a transport drop, a throttle or a refusal nobody can
+ * classify keeps trying. Before this list existed the gateway's health monitor
+ * applied its own three-strike budget regardless, so an account the channel
+ * would have retried for a day was parked in seventeen minutes and needed the
+ * operator to start it by hand (mai, operator-slug, 2026-09-13).
+ */
+export const OPERATOR_ACTIONABLE_CHANNEL_FAILURE_KINDS: ReadonlySet<string> = new Set([
+  "authentication",
+  "configuration",
+]);
+
+/**
+ * May this account be parked when the restart budget runs out?
+ *
+ * Only when its failure is one an operator has to clear. A channel that
+ * publishes no `failureKind` at all keeps the old behaviour, because a channel
+ * that says nothing cannot be assumed to be retrying on its own.
+ */
+export function isOperatorActionableChannelFailure(snapshot: ChannelHealthSnapshot): boolean {
+  const kind = snapshot.failureKind;
+  if (kind === undefined) {
+    return true;
+  }
+  if (kind === null) {
+    return false;
+  }
+  const normalised = kind.trim().toLowerCase();
+  if (!normalised) {
+    return false;
+  }
+  return OPERATOR_ACTIONABLE_CHANNEL_FAILURE_KINDS.has(normalised);
+}
+
+/** The failure kind as an operator-readable word, for a log line. */
+export function describeChannelFailureKind(snapshot: ChannelHealthSnapshot): string {
+  const kind = snapshot.failureKind;
+  if (typeof kind === "string" && kind.trim()) {
+    return kind.trim().toLowerCase();
+  }
+  return kind === null ? "none" : "unclassified";
 }
 
 export function describeTerminalChannelRecovery(healthState: string | undefined | null): string {
