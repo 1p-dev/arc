@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Globe, Plus } from "lucide-react";
+import { ChevronUp, Globe, Plus } from "lucide-react";
 
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
@@ -52,7 +52,9 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
           <ProjectAvatar project={selectedProject} size="md" />
         )}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {/* Up, since the sheet it opens slides up from the bottom (operator,
+            2026-09-13). */}
+        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       <RowActionSheet
         action={open
