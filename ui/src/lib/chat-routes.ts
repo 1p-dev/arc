@@ -105,6 +105,20 @@ export const RIDER_ROUTE = "/rider";
 export const RIDER_NEW_CHAT_SEGMENT = "new";
 
 /**
+ * The segment that marks a session key spelled out in full after it:
+ * `/rider/<agentId>/key/<rest of the key>`. It exists for the keys the short
+ * URL cannot carry: a two-part key such as `agent:main:flowdown-realworld-...`
+ * (a named session, which is what a subagent's parent chat often is) would
+ * read back from `/rider/main/flowdown-realworld-...` as
+ * `agent:main:aa:flowdown-realworld-...`, so until 2026-09-13 the panel refused
+ * to address it and the parent avatar above the composer sent the panel back
+ * where it was (operator: "when i click the parent chat, i dont go to it, it
+ * reloads where i am"). A key whose own third part is literally `key` takes
+ * this form too, so it cannot be mistaken for the marker.
+ */
+export const RIDER_KEY_SEGMENT = "key";
+
+/**
  * `/rider/view` -- one file, on its own, for the native viewer window
  * (SIDEBAR.md, "Previews"). The panel opens it with `window.open`, and the
  * companion's new-window rule sends this one path to a native window holding a
@@ -167,7 +181,11 @@ export function parseRiderRoute(pathname: string): RiderRoute | null {
   if (!agentId) return { kind: "root" };
   if (rest.length === 0) return { kind: "agent", agentId };
   if (rest.length === 1 && rest[0] === RIDER_NEW_CHAT_SEGMENT) return { kind: "newChat", agentId };
-  const tail = rest.length === 1 ? ["aa", rest[0]] : rest;
+  const tail = rest.length >= 2 && rest[0] === RIDER_KEY_SEGMENT
+    ? rest.slice(1)
+    : rest.length === 1
+      ? ["aa", rest[0]]
+      : rest;
   return { kind: "session", agentId, sessionKey: ["agent", agentId, ...tail].join(":") };
 }
 
@@ -180,16 +198,18 @@ export function riderNewChatPath(agentId: string | null): string {
 }
 
 /**
- * The panel URL for a session key, or null when the key cannot be spelled as
- * one unambiguously -- a two-part key such as `agent:main:main` would read back
- * as `agent:main:aa:main`. The panel opens those in the browser instead, which
- * is where every other destination goes anyway.
+ * The panel URL for a session key, or null for a key that is not an agent's
+ * at all (`telegram:44120`). The ordinary `agent:<id>:aa:<uuid>` key takes the
+ * short URL; a key of another shape is spelled out, and one the short spelling
+ * would misread (a two-part key, or one whose third part is the marker itself)
+ * goes behind `RIDER_KEY_SEGMENT`. Every agent key round-trips.
  */
 export function riderPathForSessionKey(sessionKey: string): string | null {
   const [marker, agentId, ...tail] = sessionKey.split(":");
-  if (marker !== "agent" || !agentId || tail.length < 2) return null;
+  if (marker !== "agent" || !agentId || tail.length === 0) return null;
   const short = tail.length === 2 && tail[0] === "aa" && tail[1] !== RIDER_NEW_CHAT_SEGMENT;
-  const rest = short ? [tail[1]] : tail;
+  const spelledOut = tail.length === 1 || tail[0] === RIDER_KEY_SEGMENT;
+  const rest = short ? [tail[1]] : spelledOut ? [RIDER_KEY_SEGMENT, ...tail] : tail;
   return `${riderAgentPath(agentId)}/${rest.map(encodeURIComponent).join("/")}`;
 }
 
