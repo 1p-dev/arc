@@ -67,12 +67,15 @@ vi.mock("@/hooks/useProjectLinks", () => ({
   useProjectScopedAgentsState: (all: unknown[]) => ({ agents: all, ready: true }),
 }));
 
+// The project scope the footer reads: every project by default, one project
+// when a test flips it.
+const projectScope = { allProjects: true };
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
-    projects: [],
-    allProjects: true,
-    selectedProject: null,
-    scopeProjectId: undefined,
+    projects: [{ id: "p1", name: "Testing" }],
+    allProjects: projectScope.allProjects,
+    selectedProject: projectScope.allProjects ? null : { id: "p1", name: "Testing" },
+    scopeProjectId: projectScope.allProjects ? undefined : "p1",
     lastProjectId: "p1",
     ready: true,
     setSelectedProjectId: vi.fn(),
@@ -169,6 +172,7 @@ function renderPanel(entry: string) {
 
 beforeEach(() => {
   localStorage.clear();
+  projectScope.allProjects = true;
 });
 
 afterEach(() => {
@@ -219,11 +223,24 @@ describe("the side panel, agent selected", () => {
     expect(getByTestId("compact-chat")).toBeTruthy();
   });
 
-  it("starts a new chat with the selected agent, on the panel", () => {
+  it("starts a new chat with the selected agent, on the panel, once a project is the scope", () => {
+    projectScope.allProjects = false;
+    const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(getByRole("button", { name: "Project: Testing" })).toBeTruthy();
+    const footer = getByRole("contentinfo");
+    const newChat = within(footer).getByRole("button", { name: /New chat/ });
+    expect(newChat.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(newChat);
+    expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+  });
+
+  it("greys New chat out under All projects, since a new chat belongs to one", () => {
     const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     const footer = getByRole("contentinfo");
-    fireEvent.click(within(footer).getByRole("button", { name: /New chat/ }));
-    expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+    const newChat = within(footer).getByRole("button", { name: /New chat/ });
+    expect(newChat.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(newChat);
+    expect(getByTestId("url").textContent).toBe(`/rider/mai${PANEL_QUERY}`);
   });
 
   it("starts a new chat with the open agent from the mark in the header", () => {

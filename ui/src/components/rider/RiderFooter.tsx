@@ -3,6 +3,7 @@ import { ChevronUp, Globe, Plus } from "lucide-react";
 
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RowActionSheet } from "@/components/RowActionsMenu";
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
 import { cn } from "@/lib/utils";
@@ -92,14 +93,31 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
         onClose={() => setOpen(false)}
       />
       <div className="flex-1" />
-      <button
-        type="button"
-        onClick={onNewChat}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary pl-3 pr-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
-      >
-        <Plus className="h-[15px] w-[15px]" aria-hidden="true" />
-        New chat
-      </button>
+      {/* A new chat belongs to one project, so under "All projects" the
+          button waits, greyed, and says why on hover; the site hides it
+          there outright (planning/projects/all-projects-mode.md; operator,
+          2026-09-13: "grayed out, with a popup notice"). The span carries the
+          tooltip because a disabled button takes no pointer events. */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0">
+            <button
+              type="button"
+              onClick={onNewChat}
+              disabled={allProjects}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary pl-3 pr-4 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:opacity-40"
+            >
+              <Plus className="h-[15px] w-[15px]" aria-hidden="true" />
+              New chat
+            </button>
+          </span>
+        </TooltipTrigger>
+        {allProjects ? (
+          <TooltipContent side="top" align="end" arrow>
+            Choose a project first: a new chat belongs to one.
+          </TooltipContent>
+        ) : null}
+      </Tooltip>
     </footer>
   );
 }
