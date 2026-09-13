@@ -1229,10 +1229,22 @@ const Thread = ({
             // column stays symmetric. Mobile and explicitly chrome-free surfaces
             // remain scrollable without showing or reserving a scrollbar.
             isMobile || hideScrollbar ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
+            // The side panel is a 460 px column: the desktop's symmetric
+            // gutter (a scrollbar's width reserved on BOTH sides, on top of
+            // the padding) cost it 31 px a side once it stopped counting as
+            // a phone (operator, 2026-09-13: "the spacing on the chat stream
+            // is a bit wide"). The gutter is reserved on the scrollbar's side
+            // only, and the padding is the list rows' 12 px.
             centered
-              ? cn("p-0", !isMobile && !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
+              ? cn(
+                "p-0",
+                !isMobile && !hideScrollbar && !riderPanel && "[scrollbar-gutter:stable_both-edges]",
+                riderPanel && !hideScrollbar && "[scrollbar-gutter:stable]",
+              )
               : isMobile
                 ? "px-[10px] py-4"
+                : riderPanel
+                ? cn("px-3 py-4", !hideScrollbar && "[scrollbar-gutter:stable]")
                 : squeezed
                 ? cn("overflow-x-hidden px-1 py-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
                 : compact
