@@ -155,6 +155,7 @@ function createUnavailableConnectionsRuntime(): PluginRuntime["connections"] {
     prepareUse: unavailable,
     googleWorkspaceDriveReadiness: unavailable,
     googleWorkspaceDriveCredentials: unavailable, // secret-scan-ok -- unavailable function binding
+    mailboxAccessToken: unavailable, // secret-scan-ok -- unavailable function binding
   };
 }
 

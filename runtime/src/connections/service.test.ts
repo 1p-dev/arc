@@ -32,6 +32,7 @@ describe("generic connection service", () => {
           ],
         },
       }),
+      expect.objectContaining({ id: "microsoft-365" }),
     ]);
   });
 

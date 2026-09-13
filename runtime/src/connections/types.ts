@@ -199,6 +199,17 @@ export type GoogleWorkspaceDriveCredentials = GoogleWorkspaceDriveAccount & {
   accessTokenExpiresAt: number;
 };
 
+/**
+ * A short-lived access token for signing in to a connected mailbox with
+ * XOAUTH2. Trusted in-process projection for the email channel: never
+ * persisted, never returned to a UI or an agent.
+ */
+export type ConnectionMailboxAccessToken = {
+  accessToken: string; // secret-scan-ok: short-lived mailbox sign-in token
+  expiresAt: number;
+  accountEmail?: string;
+};
+
 export type ConnectionRuntime = {
   catalogue(params?: { adapter?: string }): Promise<ConnectionManifest[]>;
   requirements(params: { adapter: string; options: Record<string, unknown> }): Promise<Record<string, unknown>>;
@@ -234,6 +245,16 @@ export type ConnectionRuntime = {
     connectionId: string;
     caller: ConnectionCallerContext;
   }): Promise<GoogleWorkspaceDriveCredentials>;
+  /**
+   * An access token for a mailbox connection (XOAUTH2 for IMAP and SMTP).
+   * Background path with no chat caller: the email account configuration that
+   * names the connection is the authority. Adapters without mailboxes refuse.
+   */
+  mailboxAccessToken(params: {
+    connectionRef: ConnectionRef;
+    /** The last token was refused: refresh rather than serve the cached one. */
+    forceRefresh?: boolean;
+  }): Promise<ConnectionMailboxAccessToken>;
 };
 
 export type ConnectionAdapter = {
@@ -260,6 +281,8 @@ export type ConnectionAdapter = {
     caller: ConnectionCallerContext;
   }): Promise<void>;
   oauthCallback(input: ConnectionOAuthCallbackInput): Promise<ConnectionOAuthCallbackResult>;
+  /** Present on adapters whose connection is a mailbox the email channel signs in to. */
+  mailboxAccessToken?(input: { connectionId: string; forceRefresh?: boolean }): Promise<ConnectionMailboxAccessToken>;
 };
 
 export type ConnectionDelivery = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;

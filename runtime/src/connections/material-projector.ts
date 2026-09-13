@@ -9,6 +9,7 @@ import {
   projectGoogleWorkspaceBrokerMaterial,
   type GoogleWorkspaceMaterialProjectionInput,
 } from "./google-workspace-oauth.js";
+import { isMicrosoft365OAuthBundle } from "./microsoft-365-oauth.js";
 
 export type ConnectionBrokerMaterialProjectionInput = GoogleWorkspaceMaterialProjectionInput;
 
@@ -27,6 +28,12 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
   }
   if (isEasyTestServiceOAuthBundle(input.material) && input.binding.consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER) {
     throw new Error("Easy test service OAuth material requires the easy test service consumer");
+  }
+  if (isMicrosoft365OAuthBundle(input.material)) {
+    // A mailbox bundle is drawn on by the email channel through the connection
+    // runtime only; no broker consumer may ever receive the client secret and
+    // refresh token as material.
+    throw new Error("Microsoft 365 mailbox OAuth material is not projected through the Vault broker");
   }
 
   if (input.binding.consumer === GOOGLE_WORKSPACE_BROKER_CONSUMER) {
