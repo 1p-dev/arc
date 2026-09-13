@@ -841,6 +841,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // pass as an ordinary successful two-way sync, which is how a mirror can
   // grow for weeks with nothing to see (#492).
   migrateAddColumn(db, "sync_operations", "resync", "INTEGER NOT NULL DEFAULT 0");
+  // Which engine ran the pass: "daemon" (the rclone rcd sidecar) or "child"
+  // (rclone spawned by the gateway). Rows written before the child path exists
+  // carry NULL and are reconciled over the rc API exactly as they always were.
+  migrateAddColumn(db, "sync_operations", "runner", "TEXT");
+  // "walk" pins this mount to the folder-by-folder listing after a recursive
+  // one was stopped at the sync memory ceiling. NULL is the ordinary listing.
+  migrateAddColumn(db, "workspace_mount_points", "listing", "TEXT");
   migrateAddColumn(db, "memory_systems", "memory_id", "TEXT");
   migrateAddColumn(db, "memory_systems", "binding_version", "INTEGER NOT NULL DEFAULT 1");
   backfillMemorySystemIdentity(db);

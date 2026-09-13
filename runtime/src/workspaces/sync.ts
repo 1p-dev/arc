@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { CgroupReader } from "../infra/resource-cgroup.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { getJob } from "../jobs/store/jobs.js";
 import { OAUTH_PROVIDERS } from "../orchestration/types.js";
@@ -19,7 +20,23 @@ import type {
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { redactGoogleWorkspaceDriveSecrets, resolveGoogleWorkspaceDriveFs } from "./google-workspace-drive.js";
-import { bisyncSessionName } from "./mounts.js";
+import { bisyncSessionName, MOUNT_LISTING_WALK, WALK_FALLBACK_NOTE } from "./mounts.js";
+import {
+  assessRcloneHeadroom,
+  clearRcloneMemoryWait,
+  ensureRcloneChildDirs,
+  recordRcloneMemoryWait,
+  rcloneChildIsRunning,
+  rcloneMemoryGuardArgs,
+  rcloneMemoryPlan,
+  resolveRcloneChildPaths,
+  runRcloneChild,
+  shouldFallBackToWalk,
+  type RcloneChildOutcome,
+  type RcloneChildPaths,
+  type RcloneMemoryPlan,
+  type RcloneMemoryWaitNote,
+} from "./rclone-child.js";
 import {
   forgetSyncStateForRemote,
   hasSyncBaselineForMount,
@@ -581,6 +598,26 @@ async function rcloneMemoryOnlyCommand(input: {
   opt?: Record<string, RcloneCommandOption>;
   redactions?: readonly string[];
 }): Promise<string> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // The same argv the daemon would have run, in a process of our own. These
+    // are one-shot reads (lsjson, size, mkdir) whose payload is stdout; they
+    // carry the same ceiling as a transfer, which no listing of one directory
+    // has any business reaching.
+    const plan = resolveRcloneMemoryPlan();
+    const outcome = await runRcloneChild({
+      operationId: `cmd:${randomUUID()}`,
+      args: [input.command, ...rcloneMemoryOnlyArgs(input.arg, input.opt ?? {})],
+      ceilingBytes: plan.ceilingBytes,
+      goMemLimitBytes: plan.goMemLimitBytes,
+      sampleIntervalMs: rcloneSampleIntervalMs(),
+    });
+    if (!outcome.ok) {
+      throw new Error(
+        redactGoogleWorkspaceDriveSecrets(outcome.error?.trim() || "rclone_command_failed", input.redactions ?? []),
+      );
+    }
+    return outcome.stdout;
+  }
   const result = await rcloneRc<RcloneCoreCommandResult>(
     "core/command",
     {
@@ -1149,14 +1186,62 @@ export async function workspaceSharePointSiteAttach(params: {
   return { id, jobId: source.jobId, remoteName, provider: "onedrive", label: siteName, createdAt: now };
 }
 
-export async function workspaceRcloneStatus(): Promise<{ running: boolean; version?: string }> {
+let childRcloneVersion: { value?: string; checkedAt: number } | null = null;
+
+/**
+ * Is the sync engine usable, and which engine is it?
+ *
+ * In child mode there is no service to be up or down: the question becomes
+ * whether the binary in this image runs, which is answered once and cached --
+ * callers ask this on every cloud-status read and a spawn per read would be a
+ * silly price for a constant.
+ */
+export async function workspaceRcloneStatus(): Promise<{
+  running: boolean;
+  version?: string;
+  mode?: RcloneRunnerMode;
+}> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    if (childRcloneVersion && Date.now() - childRcloneVersion.checkedAt < 5 * 60 * 1000) {
+      return { running: Boolean(childRcloneVersion.value), version: childRcloneVersion.value, mode: "child" };
+    }
+    try {
+      const plan = resolveRcloneMemoryPlan();
+      const outcome = await runRcloneChild({
+        operationId: `version:${randomUUID()}`,
+        args: ["version"],
+        ceilingBytes: plan.ceilingBytes,
+        goMemLimitBytes: plan.goMemLimitBytes,
+        sampleIntervalMs: rcloneSampleIntervalMs(),
+      });
+      const version = outcome.ok ? /rclone\s+v?(\S+)/i.exec(outcome.stdout)?.[1] : undefined;
+      childRcloneVersion = { value: outcome.ok ? (version ?? "unknown") : undefined, checkedAt: Date.now() };
+      return { running: outcome.ok, version, mode: "child" };
+    } catch {
+      childRcloneVersion = { checkedAt: Date.now() };
+      return { running: false, mode: "child" };
+    }
+  }
   try {
     const res = await rcloneRc<Record<string, unknown>>("core/version", {});
     const version = typeof res.version === "string" ? res.version : undefined;
-    return { running: true, version };
+    return { running: true, version, mode: "daemon" };
   } catch {
-    return { running: false };
+    return { running: false, mode: "daemon" };
   }
+}
+
+/**
+ * Remove a file from the engine's own workdir (the stale bisync lock the
+ * manager recovers from). The daemon reaches its container's filesystem over
+ * the rc API; a child's workdir is ours already.
+ */
+export async function removeRcloneWorkdirFile(absolutePath: string): Promise<void> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    await fs.rm(absolutePath, { force: true });
+    return;
+  }
+  await rcloneRc("operations/deletefile", { fs: "/", remote: absolutePath.replace(/^\/+/, "") });
 }
 
 export async function handleWorkspaceOAuthCallback(params: {
@@ -1319,7 +1404,7 @@ const WORKSPACE_SYNC_EXCLUDES: readonly string[] = [".git/**", ".git/", ".git"];
  * defaults (4 transfers / 8 checkers) are tuned for a dedicated CLI run, not
  * for a shared instance where several mounts sync in the background.
  */
-function rcloneJobConfig(): Record<string, unknown> {
+function rcloneJobConfig(options: { fastList?: boolean } = {}): Record<string, unknown> {
   const transfersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_TRANSFERS ?? "", 10);
   const checkersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_CHECKERS ?? "", 10);
   const listCutoffRaw = Number.parseInt(process.env.WORKSPACE_SYNC_LIST_CUTOFF ?? "", 10);
@@ -1336,7 +1421,10 @@ function rcloneJobConfig(): Record<string, unknown> {
     // ~21s (measured live on mai, 2026-07-07; directory sets verified
     // identical with and without). WORKSPACE_SYNC_FAST_LIST=0 opts out, for
     // remotes that hit rclone's empty-dir-on-ListR quirk.
-    UseListR: process.env.WORKSPACE_SYNC_FAST_LIST !== "0",
+    // A mount marked `listing: "walk"` has already been killed once for the
+    // memory a recursive listing needs (see mounts.ts), so its passes opt out
+    // whatever the instance default says.
+    UseListR: options.fastList === false ? false : process.env.WORKSPACE_SYNC_FAST_LIST !== "0",
   };
   const bwLimit = optionalEnv("WORKSPACE_SYNC_BWLIMIT");
   if (bwLimit) {
@@ -1345,8 +1433,8 @@ function rcloneJobConfig(): Record<string, unknown> {
   return config;
 }
 
-function rcloneCliJobOptions(): Record<string, RcloneCommandOption> {
-  const config = rcloneJobConfig();
+function rcloneCliJobOptions(options: { fastList?: boolean } = {}): Record<string, RcloneCommandOption> {
+  const config = rcloneJobConfig(options);
   return {
     transfers: String(config.Transfers),
     checkers: String(config.Checkers),
@@ -1362,11 +1450,13 @@ export function buildRcloneTransferRequest(input: {
   remotePath: string;
   resync?: boolean;
   memoryOnlyConfig: boolean;
+  /** False for a mount marked `listing: "walk"` -- no recursive listing. */
+  fastList?: boolean;
 }): { endpoint: string; payload: Record<string, unknown> } {
   if (input.memoryOnlyConfig) {
     const source = input.direction === "pull" ? input.remotePath : input.localPath;
     const destination = input.direction === "pull" ? input.localPath : input.remotePath;
-    const opt = rcloneCliJobOptions();
+    const opt = rcloneCliJobOptions({ fastList: input.fastList });
     if (input.direction === "bisync") {
       opt["create-empty-src-dirs"] = true;
       // `--force` bypasses rclone's mass-delete abort, so it is set ONLY on the
@@ -1394,7 +1484,7 @@ export function buildRcloneTransferRequest(input: {
   let endpoint = "sync/sync";
   const payload: Record<string, unknown> = {
     _async: true,
-    _config: rcloneJobConfig(),
+    _config: rcloneJobConfig({ fastList: input.fastList }),
     _filter: { ExcludeRule: [...WORKSPACE_SYNC_EXCLUDES] },
   };
   if (input.direction === "bisync") {
@@ -1415,6 +1505,347 @@ export function buildRcloneTransferRequest(input: {
     payload.dstFs = input.localPath;
   }
   return { endpoint, payload };
+}
+
+// ---------------------------------------------------------------------------
+// Runner mode: the daemon where there is one, a child of the gateway otherwise
+// ---------------------------------------------------------------------------
+
+export type RcloneRunnerMode = "daemon" | "child";
+
+/**
+ * Decided once per process and held on the global, like the sync queue: the
+ * plugin graph and the runtime graph must agree about which engine is running
+ * the transfers, and a mid-life switch would strand a bisync pair between two
+ * different workdirs.
+ *
+ * A configured, reachable daemon keeps precedence so this release is safe on
+ * the pods that still carry the rclone-rcd sidecar; everywhere else -- a pod
+ * whose sidecar has been removed, a dev box, host.example.com -- the gateway runs rclone
+ * itself. "Not reachable" is answered once, at first use rather than at boot,
+ * so a tenant with no cloud folders does nothing at all.
+ */
+const rcloneRunnerState = resolveGlobalSingleton<{ mode?: RcloneRunnerMode; probe?: Promise<RcloneRunnerMode> }>(
+  Symbol.for("easy.workspaces.rclone-runner-mode"),
+  () => ({}),
+);
+
+async function rcloneDaemonReachable(): Promise<boolean> {
+  let url: string;
+  try {
+    url = resolveRcloneRcUrl();
+  } catch {
+    return false;
+  }
+  try {
+    const response = await fetch(`${url}/core/version`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(2000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveRcloneRunnerMode(): Promise<RcloneRunnerMode> {
+  const forced = optionalEnv("WORKSPACE_SYNC_RCLONE_MODE")?.toLowerCase();
+  if (forced === "child" || forced === "daemon") {
+    return forced;
+  }
+  if (rcloneRunnerState.mode) {
+    return rcloneRunnerState.mode;
+  }
+  if (!rcloneRunnerState.probe) {
+    rcloneRunnerState.probe = (async () => {
+      const mode: RcloneRunnerMode = (await rcloneDaemonReachable()) ? "daemon" : "child";
+      rcloneRunnerState.mode = mode;
+      console.info(`[workspace-sync] rclone runner mode=${mode}`);
+      return mode;
+    })();
+  }
+  return await rcloneRunnerState.probe;
+}
+
+export function resetRcloneRunnerModeForTests(): void {
+  delete rcloneRunnerState.mode;
+  delete rcloneRunnerState.probe;
+}
+
+// ---------------------------------------------------------------------------
+// The container envelope a child runs inside
+// ---------------------------------------------------------------------------
+
+export type RcloneMemoryReading = { limitBytes: number | null; currentBytes: number | null };
+
+let cgroupReader: CgroupReader | null = null;
+let memoryReaderOverride: (() => RcloneMemoryReading) | null = null;
+
+function readContainerMemory(): RcloneMemoryReading {
+  if (memoryReaderOverride) {
+    return memoryReaderOverride();
+  }
+  try {
+    cgroupReader ??= new CgroupReader();
+    const memory = cgroupReader.readMemory();
+    return { limitBytes: memory?.limitBytes ?? null, currentBytes: memory?.currentBytes ?? null };
+  } catch {
+    return { limitBytes: null, currentBytes: null };
+  }
+}
+
+/** Tests stand a fixture cgroup in for the container's own. */
+export function setRcloneMemoryReaderForTests(reader: (() => RcloneMemoryReading) | null): void {
+  memoryReaderOverride = reader;
+  cgroupReader = null;
+}
+
+/**
+ * The ceiling for the next child. An operator override exists because a tier
+ * is a rule of thumb and an instance with an unusual envelope should not need a
+ * release to change it; the tiers are what runs without one.
+ */
+export function resolveRcloneMemoryPlan(): RcloneMemoryPlan & { currentBytes: number | null } {
+  const reading = readContainerMemory();
+  const plan = rcloneMemoryPlan(reading.limitBytes);
+  const overrideMb = Number.parseInt(process.env.WORKSPACE_SYNC_RCLONE_CEILING_MB ?? "", 10);
+  if (Number.isFinite(overrideMb) && overrideMb > 0) {
+    const ceilingBytes = overrideMb * 1024 * 1024;
+    return {
+      limitBytes: plan.limitBytes,
+      ceilingBytes,
+      goMemLimitBytes: Math.floor(ceilingBytes * 0.8),
+      currentBytes: reading.currentBytes,
+    };
+  }
+  return { ...plan, currentBytes: reading.currentBytes };
+}
+
+/**
+ * Thrown instead of starting a child when the container has no room for one.
+ * A postponement is not a sync failure: it must not count towards the failure
+ * circuit, and the mount says what it is waiting for and how short it is.
+ */
+export class RcloneMemoryWaitError extends Error {
+  readonly note: RcloneMemoryWaitNote;
+  constructor(note: RcloneMemoryWaitNote) {
+    super(note.message);
+    this.name = "RcloneMemoryWaitError";
+    this.note = note;
+  }
+}
+
+export function isRcloneMemoryWaitError(error: unknown): error is RcloneMemoryWaitError {
+  return error instanceof RcloneMemoryWaitError;
+}
+
+// ---------------------------------------------------------------------------
+// The walk mark
+// ---------------------------------------------------------------------------
+
+/**
+ * Record that this mount's recursive listing does not fit in the ceiling, so
+ * every later pass walks the remote folder by folder instead. Persisted on the
+ * mount because the condition is a property of that cloud folder's size, not of
+ * the run that discovered it -- and strictly per mount: another mount on the
+ * same account is a different size and keeps its fast listing.
+ */
+export function markMountListingWalk(mountId: string): void {
+  getDb().prepare("UPDATE workspace_mount_points SET listing = ? WHERE id = ?").run(MOUNT_LISTING_WALK, mountId);
+}
+
+/** Clear the walk mark -- an operator asking for a full re-baseline tries again. */
+export function clearMountListingMark(mountId: string): void {
+  getDb().prepare("UPDATE workspace_mount_points SET listing = NULL WHERE id = ?").run(mountId);
+}
+
+export function mountListingMark(mountId: string): string | null {
+  const row = getDb().prepare("SELECT listing FROM workspace_mount_points WHERE id = ?").get(mountId) as
+    | { listing?: string | null }
+    | undefined;
+  return row?.listing ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Running one transfer as a child
+// ---------------------------------------------------------------------------
+
+/**
+ * The argv for one child transfer: the same command, the same caps and the same
+ * exclusions the rc job carried, plus the memory guards and the JSON log the
+ * gateway reads progress and errors from.
+ */
+export function buildRcloneChildInvocation(input: {
+  direction: SyncDirection;
+  localPath: string;
+  remotePath: string;
+  resync?: boolean;
+  memoryOnlyConfig: boolean;
+  fastList?: boolean;
+  paths: RcloneChildPaths;
+}): { args: string[] } {
+  const source = input.direction === "pull" ? input.remotePath : input.localPath;
+  const destination = input.direction === "pull" ? input.localPath : input.remotePath;
+  const opt = rcloneCliJobOptions({ fastList: input.fastList });
+  if (input.direction === "bisync") {
+    opt["create-empty-src-dirs"] = true;
+    // See buildRcloneTransferRequest: --force only on the pass that deletes
+    // nothing anyway (#557).
+    if (input.resync) {
+      opt.force = true;
+      opt.resync = true;
+    }
+    // Named explicitly rather than left to $HOME/.cache, so the prior listings
+    // of a pair stay in one place whatever the container's home is.
+    opt.workdir = input.paths.bisyncWorkdir;
+  }
+  opt["cache-dir"] = input.paths.cacheDir;
+  // Progress, errors and the exit code all come off this stream.
+  opt["use-json-log"] = true;
+  opt["log-level"] = "INFO";
+  opt.stats = "5s";
+  const flags = input.memoryOnlyConfig
+    ? rcloneMemoryOnlyArgs([], opt)
+    : encodeRcloneCommandOptions({ ...opt, config: input.paths.configPath });
+  const excludeArgs = WORKSPACE_SYNC_EXCLUDES.map((rule) => `--exclude=${rule}`);
+  return {
+    args: [
+      input.direction === "bisync" ? "bisync" : "sync",
+      ...flags,
+      ...rcloneMemoryGuardArgs(),
+      ...excludeArgs,
+      source,
+      destination,
+    ],
+  };
+}
+
+/** Refuse the spawn while the container is short of room, and say by how much. */
+function requireRcloneHeadroom(plan: ReturnType<typeof resolveRcloneMemoryPlan>, mountId?: string | null): void {
+  const headroom = assessRcloneHeadroom({
+    limitBytes: plan.limitBytes,
+    currentBytes: plan.currentBytes,
+    ceilingBytes: plan.ceilingBytes,
+  });
+  if (headroom.ok) {
+    if (mountId) {
+      clearRcloneMemoryWait(mountId);
+    }
+    return;
+  }
+  const note: RcloneMemoryWaitNote = {
+    mountId: mountId ?? "",
+    at: toIsoNow(),
+    requiredBytes: headroom.requiredBytes,
+    availableBytes: headroom.availableBytes,
+    message: headroom.message ?? "Waiting for memory.",
+  };
+  if (mountId) {
+    recordRcloneMemoryWait(note);
+  }
+  throw new RcloneMemoryWaitError(note);
+}
+
+type ChildTransferInput = {
+  operationId: string;
+  jobId: string;
+  remoteId: string;
+  mountId?: string | null;
+  direction: SyncDirection;
+  localPath: string;
+  remotePath: string;
+  resync: boolean;
+  memoryOnlyConfig: boolean;
+  redactions: readonly string[];
+  fastList: boolean;
+};
+
+/**
+ * Run one transfer as a child and settle its `sync_operations` row exactly as
+ * {@link refreshSyncOperation} settles the daemon's: the same statuses, the
+ * same "a zero byte count means not measured" rule, the same baseline record on
+ * success. Nothing downstream -- mount status, history, error classification,
+ * the mirror warning -- can tell which engine ran the pass.
+ */
+async function runChildTransfer(input: ChildTransferInput): Promise<void> {
+  const db = getDb();
+  const paths = resolveRcloneChildPaths();
+  ensureRcloneChildDirs(paths);
+  const plan = resolveRcloneMemoryPlan();
+  const { args } = buildRcloneChildInvocation({
+    direction: input.direction,
+    localPath: input.localPath,
+    remotePath: input.remotePath,
+    resync: input.resync,
+    memoryOnlyConfig: input.memoryOnlyConfig,
+    fastList: input.fastList,
+    paths,
+  });
+
+  let outcome: RcloneChildOutcome;
+  try {
+    outcome = await runRcloneChild({
+      operationId: input.operationId,
+      args,
+      ceilingBytes: plan.ceilingBytes,
+      goMemLimitBytes: plan.goMemLimitBytes,
+      sampleIntervalMs: rcloneSampleIntervalMs(),
+    });
+  } catch (error) {
+    db.prepare(
+      "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ? AND status = 'running'",
+    ).run("failed", parseSyncError(error), toIsoNow(), input.operationId);
+    return;
+  }
+
+  const completedAt = toIsoNow();
+  console.info(
+    `[workspace-sync] child ${input.direction} operation=${input.operationId} ok=${outcome.ok} ` +
+      `peakRssMb=${Math.round(outcome.peakRssBytes / (1024 * 1024))} ceilingMb=${Math.round(plan.ceilingBytes / (1024 * 1024))} ` +
+      `phase=${outcome.phase}${outcome.killedForMemory ? " killed=ceiling" : ""}`,
+  );
+
+  if (outcome.ok) {
+    db.prepare(
+      `UPDATE sync_operations
+       SET status = ?, completedAt = ?, error = NULL, bytesTransferred = ?
+       WHERE id = ? AND status = 'running'`,
+    ).run("done", completedAt, outcome.bytesTransferred ?? null, input.operationId);
+    // The one place a child-run pass becomes 'done', so the one place it can
+    // establish a baseline -- the twin of the rc path's record (#467).
+    recordSyncBaseline({
+      jobId: input.jobId,
+      remoteId: input.remoteId,
+      direction: input.direction,
+      mountId: input.mountId ?? null,
+      baselinedAt: completedAt,
+    });
+    return;
+  }
+
+  let errorText = redactGoogleWorkspaceDriveSecrets(outcome.error ?? "sync_failed", input.redactions);
+  if (input.mountId && shouldFallBackToWalk(outcome)) {
+    markMountListingWalk(input.mountId);
+    errorText = `${errorText} ${WALK_FALLBACK_NOTE}`;
+  }
+  db.prepare(
+    `UPDATE sync_operations
+     SET status = ?, completedAt = ?, error = ?, bytesTransferred = ?
+     WHERE id = ? AND status = 'running'`,
+  ).run(
+    "failed",
+    completedAt,
+    truncateForModel(errorText, 600, { what: "sync error" }),
+    outcome.bytesTransferred ?? null,
+    input.operationId,
+  );
+}
+
+function rcloneSampleIntervalMs(): number {
+  const raw = Number.parseInt(process.env.WORKSPACE_SYNC_RCLONE_SAMPLE_MS ?? "", 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 1000;
 }
 
 /** Wait until a sync operation leaves "running" (or the deadline passes). */
@@ -1491,14 +1922,30 @@ export async function workspaceSync(params: {
     firstBisync = !hasSyncBaselineForPair(params.jobId, params.remoteId, "bisync");
   }
 
-  const submit = async (): Promise<{ operationId: string }> => {
+  const runnerMode = await resolveRcloneRunnerMode();
+
+  const submit = async (): Promise<{ operationId: string; completion?: Promise<void> }> => {
     const operationId = randomUUID();
     const startedAt = toIsoNow();
+    if (runnerMode === "child") {
+      // No mount row on the job path, so no per-mount wait note -- the caller
+      // still gets the postponement and its numbers as the thrown error.
+      requireRcloneHeadroom(resolveRcloneMemoryPlan());
+    }
 
     db.prepare(
-      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt, firstBisync ? 1 : 0);
+      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt, resync, runner)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      operationId,
+      params.jobId,
+      params.remoteId,
+      params.direction,
+      "running",
+      startedAt,
+      firstBisync ? 1 : 0,
+      runnerMode,
+    );
 
     try {
       const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
@@ -1514,6 +1961,26 @@ export async function workspaceSync(params: {
         // The row was written before the remote was resolved; keep it honest
         // about what was actually submitted (the flag #492 added).
         db.prepare("UPDATE sync_operations SET resync = 0 WHERE id = ?").run(operationId);
+      }
+      if (runnerMode === "child") {
+        // Resolve to the caller as soon as the child is started, exactly as the
+        // rc path resolves on submission; the queue slot is held by the
+        // completion promise below.
+        return {
+          operationId,
+          completion: runChildTransfer({
+            operationId,
+            jobId: params.jobId,
+            remoteId: params.remoteId,
+            direction: params.direction,
+            localPath,
+            remotePath,
+            resync: effectiveResync,
+            memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+            redactions: resolvedRemote.redactions,
+            fastList: true,
+          }),
+        };
       }
       const { endpoint, payload } = buildRcloneTransferRequest({
         direction: params.direction,
@@ -1544,15 +2011,15 @@ export async function workspaceSync(params: {
   // until the job finishes — that is what bounds concurrent transfers.
   return await new Promise<{ operationId: string }>((resolveOuter, rejectOuter) => {
     void enqueueSync(`job:${params.remoteId}:${cleanSub}`, "manual", async () => {
-      let submitted: { operationId: string };
+      let submitted: { operationId: string; completion?: Promise<void> };
       try {
         submitted = await submit();
       } catch (error) {
         rejectOuter(error);
         return;
       }
-      resolveOuter(submitted);
-      await pollOperationToCompletion(submitted.operationId);
+      resolveOuter({ operationId: submitted.operationId });
+      await (submitted.completion ?? pollOperationToCompletion(submitted.operationId));
     });
   });
 }
@@ -1576,6 +2043,12 @@ export async function workspaceSyncMount(params: {
    * operator's explicit Full resync, which must always do what it says.
    */
   probeExistingBaseline?: boolean;
+  /**
+   * The mount's persisted listing mode. "walk" means a recursive listing has
+   * already been killed for memory on this folder, so this pass and every later
+   * one lists folder by folder (see markMountListingWalk).
+   */
+  listing?: string | null;
 }): Promise<{ operationId: string }> {
   const db = getDb();
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as
@@ -1603,12 +2076,21 @@ export async function workspaceSyncMount(params: {
     }
   }
 
+  const runnerMode = await resolveRcloneRunnerMode();
+  // Ask the container for room BEFORE writing an operation row: a postponement
+  // is not a pass, and a pass that never started must not appear in the mount's
+  // history as one.
+  if (runnerMode === "child") {
+    requireRcloneHeadroom(resolveRcloneMemoryPlan(), params.mountId);
+  }
+  const fastList = params.listing !== MOUNT_LISTING_WALK;
+
   const operationId = randomUUID();
   const startedAt = toIsoNow();
 
   db.prepare(
-    `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt, resync)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt, resync, runner)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     operationId,
     params.workspaceId,
@@ -1618,7 +2100,27 @@ export async function workspaceSyncMount(params: {
     "running",
     startedAt,
     resync ? 1 : 0,
+    runnerMode,
   );
+
+  if (runnerMode === "child") {
+    // The mount path is already inside the sync queue's slot, so the pass runs
+    // to completion here; the caller's poll then settles immediately.
+    await runChildTransfer({
+      operationId,
+      jobId: params.workspaceId,
+      remoteId: params.remoteId,
+      mountId: params.mountId ?? null,
+      direction: params.direction,
+      localPath,
+      remotePath: remoteFsPath,
+      resync,
+      memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+      redactions: resolvedRemote.redactions,
+      fastList,
+    });
+    return { operationId };
+  }
 
   const { endpoint, payload } = buildRcloneTransferRequest({
     direction: params.direction,
@@ -1626,6 +2128,7 @@ export async function workspaceSyncMount(params: {
     remotePath: remoteFsPath,
     resync,
     memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
+    fastList,
   });
 
   try {
@@ -1669,13 +2172,25 @@ export async function workspaceSyncMount(params: {
  * strength of a listing that is not there.
  */
 export async function rcloneHasBisyncBaseline(params: { localPath: string; remoteFsPath: string }): Promise<boolean> {
+  const session = bisyncSessionName(params.localPath, params.remoteFsPath);
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    // The child's workdir is a local directory, so the listing is a stat away.
+    // Every failure still answers false -- the session derivation is rclone's
+    // internal shape, not an API, and "not baselined" is the answer we gave
+    // before asking at all.
+    try {
+      await fs.stat(path.join(resolveRcloneChildPaths().bisyncWorkdir, `${session}.path1.lst`));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     const paths = await rcloneRc<{ cache?: unknown }>("config/paths", {});
     const cache = typeof paths?.cache === "string" ? paths.cache.trim() : "";
     if (!cache) {
       return false;
     }
-    const session = bisyncSessionName(params.localPath, params.remoteFsPath);
     // `fs: "/"` addresses the rclone container's own filesystem, the same way
     // the stale-lock recovery reaches the workdir.
     const listing = `${cache.replace(/\/+$/, "")}/bisync/${session}.path1.lst`;
@@ -1714,6 +2229,13 @@ export async function workspaceSyncStatus(params: { operationId: string }): Prom
 export const RCLONE_JOB_REAPED_OUTCOME_UNKNOWN = "rclone_job_reaped_outcome_unknown";
 
 /**
+ * How long a child-run row may sit "running" with no live child before it is
+ * called lost. Covers the microseconds between the insert and the spawn, and
+ * anything slower than that is a process that is no longer here.
+ */
+const CHILD_LOST_OUTCOME_GRACE_MS = 60_000;
+
+/**
  * Reconcile one persisted operation with rclone's authoritative job state.
  * Safe to call concurrently from the service timer, a waiting sync and the UI:
  * terminal writes only win while the row is still marked running.
@@ -1733,6 +2255,29 @@ export async function refreshSyncOperation(
   const operation = rowToSyncOperation(row);
   if (operation.status !== "running") {
     return operation;
+  }
+  if (row.runner === "child") {
+    // A child settles its own row when it exits, so there is nothing to
+    // reconcile while it is alive. A row still running with no live child means
+    // the gateway restarted mid-pass: the transfer ended with the process and
+    // its outcome went with it, which is the same lost outcome a reaped rc job
+    // leaves -- "unknown", never "failed" (#417).
+    if (rcloneChildIsRunning(operation.id)) {
+      return operation;
+    }
+    const startedMs = Date.parse(operation.startedAt);
+    if (Number.isFinite(startedMs) && Date.now() - startedMs < CHILD_LOST_OUTCOME_GRACE_MS) {
+      return operation;
+    }
+    db.prepare(
+      `UPDATE sync_operations
+       SET status = ?, completedAt = ?, error = ?
+       WHERE id = ? AND status = 'running'`,
+    ).run("unknown", toIsoNow(), RCLONE_JOB_REAPED_OUTCOME_UNKNOWN, operation.id);
+    logger?.info?.(
+      `[workspace-sync] operation ${operation.id} was running in a child this process no longer has; recorded as unknown`,
+    );
+    return await workspaceSyncStatus({ operationId: operation.id });
   }
   if (!operation.rcloneJobId && operation.rcloneJobId !== 0) {
     return operation;

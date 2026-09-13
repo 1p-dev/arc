@@ -22,6 +22,7 @@
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../workspaces/manager.js";
 import { classifySyncError } from "../../workspaces/mounts.js";
+import { rcloneChildProgress } from "../../workspaces/rclone-child.js";
 import { rcloneRc, refreshSyncOperation } from "../../workspaces/sync.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -127,6 +128,38 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
       const refreshed = await refreshSyncOperation({ operationId: op.id });
       if (refreshed?.status !== "running") {
         respond(true, { running: false });
+        return;
+      }
+      // In child mode the gateway runs rclone itself and reads its JSON log, so
+      // the counters are in this process -- including for the configless Drive
+      // path, where the daemon could never see them.
+      const child = rcloneChildProgress(op.id);
+      if (child) {
+        respond(true, {
+          running: true,
+          operationId: op.id,
+          startedAt: op.startedAt,
+          liveStatsAvailable: true,
+          stats: child.stats
+            ? {
+                bytes: child.stats.bytes,
+                totalBytes: child.stats.totalBytes,
+                speed: child.stats.speed,
+                eta: child.stats.eta ?? null,
+                transfers: child.stats.transfers,
+                totalTransfers: child.stats.totalTransfers,
+                checks: child.stats.checks,
+                totalChecks: child.stats.totalChecks,
+                transferring: (child.stats.transferring ?? []).slice(0, 3).map((t) => ({
+                  name: t.name,
+                  size: t.size,
+                  bytes: t.bytes,
+                  percentage: t.percentage,
+                  speed: t.speed,
+                })),
+              }
+            : null,
+        });
         return;
       }
       // Workspace-backed Drive commands run in a configless child process.

@@ -28,11 +28,14 @@ import {
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
 } from "./mounts.js";
+import { rcloneMemoryWait } from "./rclone-child.js";
 import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "./sync-baselines.js";
 import { enqueueSync } from "./sync-queue.js";
 import {
+  clearMountListingMark,
+  isRcloneMemoryWaitError,
   pollOperationToCompletion,
-  rcloneRc,
+  removeRcloneWorkdirFile,
   workspaceMountHasSuccessfulSync,
   workspaceRemoteGetForProject,
   workspaceRemoteMkdir,
@@ -120,6 +123,7 @@ function rowToMountPoint(row: Record<string, unknown>): WorkspaceMountPoint {
     direction: (row.direction as SyncDirection) || "bisync",
     label: (row.label as string) || undefined,
     createdAt: row.createdAt as string,
+    listing: (row.listing as string) || undefined,
   };
 }
 
@@ -948,6 +952,17 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
         resync: op.resync === 1 || op.resync === true,
       };
     }
+    // A postponed pass writes no operation row, so the wait has to be reported
+    // from the queue's own note or it would look like an idle mount.
+    const waiting = rcloneMemoryWait(mount.id);
+    if (waiting) {
+      mount.waitingForMemory = {
+        at: waiting.at,
+        requiredBytes: waiting.requiredBytes,
+        availableBytes: waiting.availableBytes,
+        message: waiting.message,
+      };
+    }
     const recentPasses = (recentPassesStmt.all(mount.id) as Record<string, unknown>[]).map((pass) => ({
       status: pass.status as SyncOperationStatus,
       resync: pass.resync === 1 || pass.resync === true,
@@ -1110,6 +1125,15 @@ export async function workspaceSyncAll(params: {
         return { mountId: mount.id, operationId: liveOp.id, status: "running" };
       }
 
+      // An operator asking for a full re-baseline is also asking for a fresh
+      // start on the listing: clear the walk mark and let the next pass try the
+      // fast listing again. If it still does not fit, the mark comes straight
+      // back and costs one pass.
+      if (params.forceResync === true && mount.listing) {
+        clearMountListingMark(mount.id);
+        mount.listing = undefined;
+      }
+
       const syncParams = {
         workspaceId: params.workspaceId,
         localBasePath,
@@ -1118,6 +1142,7 @@ export async function workspaceSyncAll(params: {
         remotePath: mount.remotePath,
         localSubPath: mount.localSubPath,
         direction: mount.direction,
+        listing: mount.listing ?? null,
       };
 
       // Bisync's first run always needs --resync to seed the prior-listing
@@ -1158,7 +1183,7 @@ export async function workspaceSyncAll(params: {
           .get(mount.id, operationId) as { hit?: number } | undefined;
         if (lockPath && !otherLive?.hit) {
           try {
-            await rcloneRc("operations/deletefile", { fs: "/", remote: lockPath.replace(/^\/+/, "") });
+            await removeRcloneWorkdirFile(lockPath);
             ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync }));
             status = await pollOperationToCompletion(operationId);
           } catch {
@@ -1175,6 +1200,13 @@ export async function workspaceSyncAll(params: {
         bytesTransferred: status?.bytesTransferred,
       };
     } catch (error) {
+      // Postponed for memory: nothing ran, so this is a skip. Counting it as a
+      // failure would walk the mount into the failure circuit for a condition
+      // that clears itself (six of these used to be enough to pause a healthy
+      // mount -- #417).
+      if (isRcloneMemoryWaitError(error)) {
+        return { mountId: mount.id, operationId: "", status: "skipped", error: error.message };
+      }
       return {
         mountId: mount.id,
         operationId: "",
