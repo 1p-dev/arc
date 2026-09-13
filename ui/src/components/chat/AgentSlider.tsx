@@ -142,19 +142,35 @@ function MemberDetail({ member }: { member: StripMember }) {
  */
 const AVATAR_BUTTON_CLASS =
   "relative z-20 flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:z-40 hover:scale-125 hover:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:z-40 focus-visible:scale-125 focus-visible:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-40 data-[state=open]:scale-125 data-[state=open]:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
+/** The lifted state held permanently: the parent chat's avatar always sits
+ *  above the composer at full size so the chat you came from stays prominent. */
+const AVATAR_LIFTED_CLASS = "z-40 scale-125 shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
 
 /**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable
  * component type across the strip's live re-renders -- an inline component
  * would remount the DOM each render and swallow clicks.
  */
-function MemberAvatar({ member, onOpen }: { member: StripMember; onOpen: (key: string) => void }) {
+function MemberAvatar({
+  member,
+  lifted,
+  onOpen,
+}: {
+  member: StripMember;
+  /** Hold the hover lift permanently (the parent chat). */
+  lifted?: boolean;
+  onOpen: (key: string) => void;
+}) {
   const { m, agent, name } = member;
   const running = m.status === "running";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" onClick={() => onOpen(m.key)} className={AVATAR_BUTTON_CLASS}>
+        <button
+          type="button"
+          onClick={() => onOpen(m.key)}
+          className={lifted ? `${AVATAR_BUTTON_CLASS} ${AVATAR_LIFTED_CLASS}` : AVATAR_BUTTON_CLASS}
+        >
           <img
             src={getAgentAvatarUrl(agent)}
             onError={handleAvatarError(agent)}
@@ -311,8 +327,9 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
           >
             {parent && (
               <>
-                <MemberAvatar member={parent} onOpen={openSession} />
-                {children.length > 0 && <span aria-hidden className="mx-2 h-4 w-px bg-border" />}
+                <MemberAvatar member={parent} lifted onOpen={openSession} />
+                {/* mx-3 leaves room for the lifted avatar's 4px scale overflow. */}
+                {children.length > 0 && <span aria-hidden className="mx-3 h-4 w-px bg-border" />}
               </>
             )}
             <div className="flex items-center -space-x-2">
