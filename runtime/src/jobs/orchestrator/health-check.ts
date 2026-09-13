@@ -34,6 +34,7 @@ import {
   syncJobSnapshot,
 } from "./attention.js";
 import { withJobLock } from "./job-mutex.js";
+import { detectLiveWork, listLiveWorkerRuns } from "./live-work.js";
 import { hasProgressAfter, resumeTriggerStillApplies } from "./reconciliation.js";
 import type { OrchestratorResumeTrigger } from "./reconciliation.js";
 import { resetTask } from "./task-recovery.js";
@@ -587,6 +588,20 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       if (inFlight.length > 0) {
         continue;
       }
+      // A terminal task board is not a finished run while a worker is still
+      // in its session: task_complete lands before the worker's turn ends,
+      // and a worker writing its report has a done task and a running ledger
+      // row. Nudging the coordinator to run_complete here -- and, with the
+      // budget spent, flagging the operator -- is the "awaiting operator
+      // action while the worker was running" of #722.
+      const liveWorkers = listLiveWorkerRuns({ jobId: job.id, runId: run.id });
+      if (liveWorkers.length > 0) {
+        log.infoDedup(
+          { evt: "stale-active-worker-alive", job: job.id, run: run.id, worker: liveWorkers[0].id, sig: run.id },
+          "all tasks terminal but a worker session is still live; not treating the run as finalising",
+        );
+        continue;
+      }
       // Find the most recent terminal-task timestamp -- either completedAt
       // on a done/failed task, or claimedAt as a fallback. Include the job's
       // updatedAt because resuming an old terminal run deliberately reopens
@@ -801,12 +816,14 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       listRuns(job.id),
       listActivities(job.id),
     ]);
+    const liveWorkers = listLiveWorkerRuns({ jobId: job.id });
     if (
       !resumeTriggerStillApplies({
         trigger: resumeTrigger,
         tasks: latestTasks,
         runs: latestRuns,
         activities: latestActivities,
+        workerRuns: liveWorkers,
         now: Date.now(),
         idleThresholdMs: IDLE_THRESHOLD_MS,
       })
@@ -845,6 +862,35 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       currentJob.orchestrator?.operatorAlertedAt
     ) {
       syncJobSnapshot(job, currentJob);
+      return;
+    }
+
+    // The budget is spent and the trigger stands, so this is the bail-out.
+    // Two things outrank it (#722). A review the coordinator raised since the
+    // snapshot above is already the operator's prompt; a second one with a
+    // different option set beside it is the "competing prompts" report. And
+    // a coordinator mid-turn is not a coordinator that failed to resume: its
+    // transcript says so, and the board catches up when the turn ends.
+    if (currentJob.orchestrator?.pendingReview) {
+      syncJobSnapshot(job, currentJob);
+      log.info(
+        { evt: "bail-out-deferred-pending-review", job: job.id, trigger: resumeTrigger.kind },
+        "resume budget spent but the job is awaiting operator input; not raising a second prompt",
+      );
+      return;
+    }
+    const liveWork = detectLiveWork({
+      jobId: job.id,
+      tasks: latestTasks,
+      runs: latestRuns,
+      workerRuns: liveWorkers,
+    });
+    if (liveWork.live) {
+      syncJobSnapshot(job, currentJob);
+      log.infoDedup(
+        { evt: "bail-out-deferred-live-work", job: job.id, trigger: resumeTrigger.kind, sig: resumeTrigger.kind },
+        `resume budget spent but ${liveWork.reason}; not flagging operator action over live work`,
+      );
       return;
     }
 

@@ -3,7 +3,7 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deriveCodeChallenge } from "../infra/device-code.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -550,6 +550,109 @@ describe("easy auth HTTP handler", () => {
     const stillFailed = await dispatch(handler, { path: "/health" });
     expect(stillFailed.status).toBe(503);
     expect((parseJson(stillFailed) as { warmup: string }).warmup).toBe("failed");
+  });
+
+  // The gateway's own state outranks the file it mirrors to (#716). A pod
+  // served traffic for 21 hours reporting `starting` because the JSON on disk
+  // no longer said ready and nothing consulted the process that knew better.
+  describe("self-heal from the in-process warm-up state", () => {
+    async function selfHealing(params: { onDisk: unknown; own: () => { status: string; elapsedMs?: number } | null }) {
+      const service = await createService();
+      let reads = 0;
+      const repair = vi.fn((_reason: string) => true);
+      const handler = createEasyAuthHttpHandler({
+        service,
+        readinessReader: async () => {
+          reads += 1;
+          return params.onDisk;
+        },
+        warmupProbe: params.own,
+        readinessRepair: repair,
+        now: () => new Date("2026-09-09T12:25:33.749Z"),
+        buildIdentity: () => ({ version: "0.3.230", commit: "abc1234" }),
+      });
+      return { handler, repair, reads: () => reads };
+    }
+
+    it("answers ready and rewrites the file when the JSON says starting but warm-up finished in-process", async () => {
+      const { handler, repair, reads } = await selfHealing({
+        onDisk: { status: "starting" },
+        own: () => ({ status: "ready", elapsedMs: 6228 }),
+      });
+
+      const first = await dispatch(handler, { path: "/health" });
+      expect(first.status).toBe(200);
+      expect(parseJson(first)).toMatchObject({ ready: true, status: "healthy", warmup: "ready", elapsedMs: 6228 });
+      expect(repair).toHaveBeenCalledTimes(1);
+      expect(repair.mock.calls[0][0]).toContain("starting while warm-up is ready in-process");
+
+      // Settled: no further disk read, no further repair.
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(reads()).toBe(1);
+      expect(repair).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers ready and rewrites the file when the JSON is missing altogether", async () => {
+      const { handler, repair } = await selfHealing({ onDisk: null, own: () => ({ status: "ready", elapsedMs: 42 }) });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair.mock.calls[0][0]).toContain("unreadable while warm-up is ready in-process");
+    });
+
+    it("does not repair when the file already agrees", async () => {
+      const { handler, repair } = await selfHealing({
+        onDisk: { status: "ready", elapsedMs: 7 },
+        own: () => ({ status: "ready", elapsedMs: 7 }),
+      });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair).not.toHaveBeenCalled();
+    });
+
+    it("control: a cold boot still reports starting while the process itself is not ready", async () => {
+      for (const own of [() => null, () => ({ status: "idle" }), () => ({ status: "starting" })]) {
+        const { handler, repair } = await selfHealing({ onDisk: null, own });
+        const res = await dispatch(handler, { path: "/health" });
+        expect(res.status).toBe(503);
+        expect((parseJson(res) as { status: string }).status).toBe("starting");
+        expect(repair).not.toHaveBeenCalled();
+      }
+    });
+
+    it("lets a latched failed give way once the process reports ready (the watchdog's late completion)", async () => {
+      let own: { status: string; elapsedMs?: number } = { status: "failed" };
+      const { handler } = await selfHealing({
+        onDisk: { status: "failed", error: "model catalog load exceeded the 300s warm-up watchdog" },
+        own: () => own,
+      });
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(503);
+      own = { status: "ready", elapsedMs: 400_123 };
+      const recovered = await dispatch(handler, { path: "/health" });
+      expect(recovered.status).toBe(200);
+      expect((parseJson(recovered) as { elapsedMs: number }).elapsedMs).toBe(400_123);
+    });
+
+    it("reads the process-global warm-up state by default", async () => {
+      const g = globalThis as Record<string, unknown>;
+      const before = g.__gatewayWarmupState;
+      g.__gatewayWarmupState = { status: "ready", elapsedMs: 9 };
+      try {
+        const service = await createService();
+        const repair = vi.fn(() => true);
+        const handler = createEasyAuthHttpHandler({
+          service,
+          readinessReader: async () => null,
+          readinessRepair: repair,
+        });
+        const res = await dispatch(handler, { path: "/health" });
+        expect(res.status).toBe(200);
+        expect(repair).toHaveBeenCalledTimes(1);
+      } finally {
+        if (before === undefined) {
+          delete g.__gatewayWarmupState;
+        } else {
+          g.__gatewayWarmupState = before;
+        }
+      }
+    });
   });
 
   it("answers starting instead of hanging when the warmup read stalls", async () => {

@@ -27,6 +27,7 @@ import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/opera
 import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
 import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
 import { resolveJobOperatorSession } from "../../../jobs/model/operator-address.js";
+import { clearOperatorAttention } from "../../../jobs/model/safety.js";
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { listActivities } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
@@ -165,8 +166,26 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
         }
 
         const callingSession = resolveJobOperatorSession(job);
+        // A coordinator asking a question is a coordinator that is alive. Any
+        // operator-attention the orchestrator raised before this -- the
+        // resume-cap park, a bail-out -- said the opposite ("could not
+        // resume"), and its prompt is still open in the same chat with a
+        // different set of options. Two prompts for one job is #722 point 3;
+        // this question supersedes the older state, so it is cleared here
+        // together with the in-flight resume bookkeeping, and the clearing is
+        // said in the log.
+        const superseded = (
+          [
+            ["needsOperatorAt", job.orchestrator?.needsOperatorAt],
+            ["operatorAlertedAt", job.orchestrator?.operatorAlertedAt],
+            ["operatorBubbleAt", job.orchestrator?.operatorBubbleAt],
+            ["bailedOutAt", job.orchestrator?.bailedOutAt],
+          ] as const
+        )
+          .filter(([, value]) => Boolean(value))
+          .map(([name]) => name);
         job.orchestrator = {
-          ...job.orchestrator,
+          ...clearOperatorAttention(job.orchestrator),
           pendingReview: {
             summary,
             questions: qs,
@@ -174,15 +193,10 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
             callingSession,
             emergentEvidence: isFlowdownCompile ? verifiedEmergentEvidence! : undefined,
           },
-          // Clear any in-flight resume bookkeeping so the orchestrator doesn't
-          // fight the pending-review state.
-          needsResume: false,
-          needsResumeReason: undefined,
-          needsResumeSince: undefined,
         };
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
-        return { job, callingSession };
+        return { job, callingSession, superseded };
       });
       if ("error" in transition) {
         if (transition.error === "not_found") {
@@ -205,8 +219,14 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
           "A Flowdown compile may call job_request_input only after its active coordinator records the genuinely new decision with task_log and provides the returned activityId in emergentEvidence. Foreseeable recipient, account, permission, setup or business-choice gaps must return to the build chat and start a newly sealed compile job; this job was not parked.",
         );
       }
-      const { job, callingSession } = transition;
+      const { job, callingSession, superseded } = transition;
       log.info({ evt: "job-pending-review", job: jobId, calling: callingSession ?? "(none)" }, summary);
+      if (superseded.length > 0) {
+        log.info(
+          { evt: "job-pending-review-superseded-attention", job: jobId, cleared: superseded.join(",") },
+          "the coordinator's question replaces the earlier operator-attention prompt for this job",
+        );
+      }
 
       // Deliver the report to the calling thread. Best-effort: the durable
       // pendingReview state is the source of truth even if delivery fails.

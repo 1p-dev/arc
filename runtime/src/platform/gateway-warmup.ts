@@ -145,6 +145,37 @@ export function diffJitiCache(before: JitiCacheSnapshot, after: JitiCacheSnapsho
 const GATEWAY_READY_MARKER_PATH = "/tmp/gateway-ready";
 const GATEWAY_READY_STATUS_PATH = "/tmp/gateway-ready.json";
 
+/**
+ * How long the model-catalogue load may run before "starting" is declared
+ * stuck. The documented startup probe allows 300 s for a cold start
+ * (ops/docs/gateway-readiness.md), so a load still running past that is not a
+ * slow boot, it is a hung one. When the watchdog fires the state is written as
+ * `failed` -- a distinct, alertable reading -- and the load is left to finish:
+ * a late completion still writes `ready` over it (#716).
+ */
+export const GATEWAY_WARMUP_WATCHDOG_MS = 300_000;
+
+type GatewayReadinessPaths = { markerPath: string; statusPath: string };
+
+let readinessPaths: GatewayReadinessPaths = {
+  markerPath: GATEWAY_READY_MARKER_PATH,
+  statusPath: GATEWAY_READY_STATUS_PATH,
+};
+
+/**
+ * The /tmp paths are a contract with `easy-auth-http.ts` and the Dockerfile
+ * probe, so a test that reaches the ready branch would clobber the real marker
+ * on whatever machine ran it. This redirects both files for the test's
+ * lifetime; pass null to restore the contract paths.
+ */
+export function setGatewayReadinessPathsForTests(paths: GatewayReadinessPaths | null): void {
+  readinessPaths = paths ?? { markerPath: GATEWAY_READY_MARKER_PATH, statusPath: GATEWAY_READY_STATUS_PATH };
+}
+
+export function gatewayReadinessPaths(): GatewayReadinessPaths {
+  return { ...readinessPaths };
+}
+
 export function getGatewayWarmupState(): GatewayWarmupState {
   const g = globalThis as Record<string, unknown>;
   const existing = g.__gatewayWarmupState as GatewayWarmupState | undefined;
@@ -156,6 +187,33 @@ export function getGatewayWarmupState(): GatewayWarmupState {
   return initial;
 }
 
+type WarmupLogger = Pick<EasyPluginApi["logger"], "info" | "warn">;
+
+/**
+ * Mirror a state to the two /tmp files. Best effort, but no longer silent: a
+ * marker that is cleared, or a write that fails, is exactly what a reader of
+ * the logs needs to see when `/health` reports "starting" with nothing else
+ * to go on (#716 ran 21 hours with no line to find).
+ */
+function writeReadinessFiles(state: GatewayWarmupState, logger: WarmupLogger | undefined): void {
+  const { markerPath, statusPath } = readinessPaths;
+  try {
+    fsSync.writeFileSync(statusPath, JSON.stringify(state, null, 2));
+  } catch (err) {
+    logger?.warn(`[warm-up] could not write ${statusPath} (status=${state.status}): ${String(err)}`);
+  }
+  try {
+    if (state.status === "ready") {
+      fsSync.writeFileSync(markerPath, state.finishedAt ?? new Date().toISOString());
+    } else if (fsSync.existsSync(markerPath)) {
+      fsSync.unlinkSync(markerPath);
+      logger?.info(`[warm-up] readiness marker ${markerPath} cleared (status=${state.status})`);
+    }
+  } catch (err) {
+    logger?.warn(`[warm-up] could not update ${markerPath} (status=${state.status}): ${String(err)}`);
+  }
+}
+
 export function persistGatewayWarmupState(state: GatewayWarmupState, api?: GatewayWarmupHost): void {
   // Readiness belongs to the runtime process. Default to no ownership so an
   // accidental utility-process call cannot alter either global or file state.
@@ -165,20 +223,73 @@ export function persistGatewayWarmupState(state: GatewayWarmupState, api?: Gatew
 
   const g = globalThis as Record<string, unknown>;
   g.__gatewayWarmupState = state;
-  try {
-    fsSync.writeFileSync(GATEWAY_READY_STATUS_PATH, JSON.stringify(state, null, 2));
-  } catch {
-    // best effort
+  writeReadinessFiles(state, api.logger);
+}
+
+/**
+ * Rewrite both readiness files from the in-process state, when that state is
+ * `ready`. The self-heal `/health` and the restart path call when the file on
+ * disk disagrees with the process that wrote it (#716). No ownership host is
+ * needed: an in-memory `ready` can only have been written through
+ * `persistGatewayWarmupState`, whose guard already proved this is the runtime
+ * process. Returns false, and touches nothing, in any other state.
+ */
+export function repairGatewayReadinessFiles(reason: string, logger?: WarmupLogger): boolean {
+  const current = getGatewayWarmupState();
+  if (current.status !== "ready") {
+    return false;
   }
-  try {
-    if (state.status === "ready") {
-      fsSync.writeFileSync(GATEWAY_READY_MARKER_PATH, state.finishedAt ?? new Date().toISOString());
-    } else if (fsSync.existsSync(GATEWAY_READY_MARKER_PATH)) {
-      fsSync.unlinkSync(GATEWAY_READY_MARKER_PATH);
-    }
-  } catch {
-    // best effort
+  writeReadinessFiles(current, logger);
+  logger?.info(
+    `[warm-up] readiness files rewritten from in-process state (${reason}): ${readinessPaths.statusPath}, ${readinessPaths.markerPath}`,
+  );
+  return true;
+}
+
+class WarmupWatchdogError extends Error {
+  constructor(
+    limitMs: number,
+    readonly pending: Promise<unknown>,
+  ) {
+    super(`model catalog load exceeded the ${Math.round(limitMs / 1000)}s warm-up watchdog`);
+    this.name = "WarmupWatchdogError";
   }
+}
+
+/**
+ * A timer that rejects with `WarmupWatchdogError` after `limitMs`, carrying
+ * the promise it was racing so the late outcome can still be recorded. `unref`
+ * so a process that is otherwise done does not wait five minutes on it.
+ */
+function createWarmupWatchdog(limitMs: number): {
+  promise: Promise<never>;
+  arm: (pending: Promise<unknown>) => void;
+  clear: () => void;
+} {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending: Promise<unknown> = Promise.resolve();
+  const promise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new WarmupWatchdogError(limitMs, pending)), limitMs);
+    timer.unref?.();
+  });
+  // A rejection nobody raced against (the load won) must not surface as
+  // unhandled once the timer is cleared; clearing it means it never fires.
+  promise.catch(() => {});
+  return {
+    promise,
+    arm: (p) => {
+      pending = p;
+      // The late continuation below owns this promise's outcome; without a
+      // handler an eventual rejection of an abandoned load is unhandled.
+      p.catch(() => {});
+    },
+    clear: () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    },
+  };
 }
 
 function recordWarmupSpan(
@@ -211,10 +322,15 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
   const g = globalThis as Record<string, unknown>;
   const current = getGatewayWarmupState();
   if (current.status === "ready") {
+    // An in-process restart (SIGUSR1) lands here: the global survived, the
+    // catalogue is warm, and the only thing to do is make the files say so.
+    // Both files, unconditionally. This used to repair the marker alone and
+    // only when it was missing, and never re-read or rewrote the JSON --
+    // which is the file `/health` reads -- so a JSON left saying anything but
+    // `ready` was adopted for the life of the process (#716: 21 hours of
+    // `starting` on a pod that was serving traffic).
     g.__gatewayReady = true;
-    if (!fsSync.existsSync(GATEWAY_READY_MARKER_PATH)) {
-      persistGatewayWarmupState(current, api);
-    }
+    repairGatewayReadinessFiles("already ready on re-entry; in-process restart", api.logger);
     return Promise.resolve();
   }
   const existingPromise = g.__gatewayWarmupPromise as Promise<void> | undefined;
@@ -230,6 +346,14 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
     const t0 = Date.now();
     const cpu0 = process.cpuUsage();
     const rss0 = process.memoryUsage().rss;
+    // "starting" is bounded. The load below is awaited with no ceiling of its
+    // own, and a load that never settles left the state at `starting` with no
+    // log line for as long as the process lived (#716). The watchdog writes
+    // `failed` -- distinct, alertable, and what the startup probe's 300 s
+    // budget already implies -- and rejects the race so the failure path
+    // below records it. The load itself is NOT abandoned: a late completion
+    // still reaches the ready write through its own continuation.
+    const watchdog = createWarmupWatchdog(GATEWAY_WARMUP_WATCHDOG_MS);
     try {
       // Only the jiti instrument needs this now: it supplies the
       // `<dist>/../node_modules/.cache/jiti` candidate. It cannot throw
@@ -250,7 +374,10 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
       // points import eagerly -- so this stays a dynamic import and the
       // catalogue stays off the boot graph.
       const { loadModelCatalog } = await import("../agents/model-catalog.runtime.js");
-      await loadModelCatalog();
+      const load = loadModelCatalog();
+      watchdog.arm(load);
+      await Promise.race([load, watchdog.promise]);
+      watchdog.clear();
 
       const elapsed = Date.now() - t0;
       const jitiCache = diffJitiCache(cacheBefore, snapshotJitiCache(distDir));
@@ -271,14 +398,47 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
         },
         api,
       );
-      api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
+      api.logger.info(`[warm-up] readiness marker written to ${readinessPaths.markerPath}`);
       // Runtime is now ready -- force the boot-timing report to emit so the
       // summary + JSON land by the time the runtime accepts traffic.
       bootEmitNow("ready");
     } catch (err: any) {
+      watchdog.clear();
       const elapsed = Date.now() - t0;
       const error = err?.message ?? String(err);
-      api.logger.warn(`[warm-up] failed (${elapsed}ms): ${error}`);
+      if (err instanceof WarmupWatchdogError) {
+        api.logger.warn(
+          `[warm-up] model catalog load has not completed after ${Math.round(elapsed / 1000)}s; ` +
+            "readiness is reported as failed until it does",
+        );
+        // The load is still running. When it settles, write the truth over
+        // the watchdog verdict -- or its own failure, if that is what it was.
+        void err.pending.then(
+          () => {
+            const late = Date.now() - t0;
+            api.logger.info(`[warm-up] model catalog loaded in ${late}ms, after the watchdog had fired`);
+            g.__gatewayReady = true;
+            persistGatewayWarmupState(
+              { status: "ready", startedAt, finishedAt: new Date().toISOString(), elapsedMs: late },
+              api,
+            );
+            api.logger.info(`[warm-up] readiness marker written to ${readinessPaths.markerPath}`);
+          },
+          (lateErr: unknown) => {
+            const late = Date.now() - t0;
+            const lateError = (lateErr as Error)?.message ?? String(lateErr);
+            api.logger.warn(
+              `[warm-up] model catalog load failed after the watchdog had fired (${late}ms): ${lateError}`,
+            );
+            persistGatewayWarmupState(
+              { status: "failed", startedAt, finishedAt: new Date().toISOString(), elapsedMs: late, error: lateError },
+              api,
+            );
+          },
+        );
+      } else {
+        api.logger.warn(`[warm-up] failed (${elapsed}ms): ${error}`);
+      }
       recordWarmupSpan(elapsed, cpu0, rss0, "fail", error);
       g.__gatewayReady = false;
       persistGatewayWarmupState(

@@ -9,9 +9,10 @@
  * through one taskless-run suite; `hasSupersedingWork` had none.
  */
 import { describe, expect, it } from "vitest";
-import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
+import type { Run, Task, TaskActivity, WorkerRun } from "../../orchestration/types.js";
 import {
   hasInFlightTask,
+  hasLiveWorker,
   hasProgressAfter,
   hasSupersedingWork,
   resumeTriggerStillApplies,
@@ -75,6 +76,31 @@ describe("hasInFlightTask", () => {
   });
 });
 
+function workerRun(status: WorkerRun["status"]): WorkerRun {
+  return {
+    id: `w-${status}`,
+    jobId: "job-1",
+    runId: "run-1",
+    taskId: "task-1",
+    agentId: "worker",
+    workerSessionKey: `agent:worker:subagent:job-1-${status}`,
+    spawnedAt: T0,
+    status,
+  };
+}
+
+describe("hasLiveWorker", () => {
+  it("counts spawning and running, and no ended status", () => {
+    for (const status of ["spawning", "running"] as const) {
+      expect(hasLiveWorker([workerRun(status)])).toBe(true);
+    }
+    for (const status of ["done", "failed", "cancelled", "retired", "stale_unknown"] as const) {
+      expect(hasLiveWorker([workerRun(status)])).toBe(false);
+    }
+    expect(hasLiveWorker([])).toBe(false);
+  });
+});
+
 describe("hasProgressAfter", () => {
   it("says no when there is no instant to compare against", () => {
     expect(hasProgressAfter(undefined, [task({ id: "t", status: "pending" })], [activity(LATER)])).toBe(false);
@@ -125,6 +151,13 @@ describe("hasSupersedingWork", () => {
     expect(hasSupersedingWork(LATER, [task({ id: "t", status: "pending" })], [activity(T0)])).toBe(false);
   });
 
+  it("is true while a worker session is live, even on a terminal board (#722)", () => {
+    // The task is done; the worker that finished it is still in its turn.
+    // Attention raised over that must clear, exactly as it does for a claim.
+    expect(hasSupersedingWork(LATER, [task({ id: "t", status: "done" })], [], [workerRun("running")])).toBe(true);
+    expect(hasSupersedingWork(LATER, [task({ id: "t", status: "done" })], [], [workerRun("done")])).toBe(false);
+  });
+
   it("does not consider runs: only tasks and activities supersede", () => {
     // The narrower signature is deliberate -- a new run is what several of the
     // triggers are ABOUT, so counting it as superseding work would cancel them.
@@ -133,7 +166,13 @@ describe("hasSupersedingWork", () => {
 });
 
 describe("resumeTriggerStillApplies", () => {
-  const base = { runs: [] as Run[], activities: [] as TaskActivity[], now: Date.parse(LATER), idleThresholdMs: 60_000 };
+  const base = {
+    runs: [] as Run[],
+    activities: [] as TaskActivity[],
+    workerRuns: [] as WorkerRun[],
+    now: Date.parse(LATER),
+    idleThresholdMs: 60_000,
+  };
 
   function applies(trigger: OrchestratorResumeTrigger, over: Partial<typeof base> & { tasks: Task[] }) {
     return resumeTriggerStillApplies({ trigger, ...base, ...over });
@@ -152,6 +191,27 @@ describe("resumeTriggerStillApplies", () => {
     ] as OrchestratorResumeTrigger[]) {
       expect(applies(trigger, { tasks: [task({ id: "task-1", status: "claimed" })] })).toBe(false);
     }
+  });
+
+  it("drops ANY trigger while a live worker row is handed in, even on a terminal board (#722)", () => {
+    // The reported case: every task terminal, so stale-active-run fires, and a
+    // worker still running on its final task. The trigger must not survive.
+    const tasks = [task({ id: "task-1", status: "done" })];
+    const runs = [run({ id: "run-1", status: "active" })];
+    for (const trigger of [
+      { kind: "task-reset", taskId: "task-1" },
+      { kind: "unhandled-failure", taskId: "task-1" },
+      { kind: "idle-tasks" },
+      { kind: "pending-runs" },
+      { kind: "stale-active-run", runId: "run-1" },
+      { kind: "taskless-active-run", runId: "run-1" },
+    ] as OrchestratorResumeTrigger[]) {
+      expect(applies(trigger, { tasks, runs, workerRuns: [workerRun("running")] })).toBe(false);
+    }
+    // Control: the same board with the worker ended keeps the trigger that fits it.
+    expect(
+      applies({ kind: "stale-active-run", runId: "run-1" }, { tasks, runs, workerRuns: [workerRun("done")] }),
+    ).toBe(true);
   });
 
   it("keeps a task-reset trigger while the task is runnable again", () => {
