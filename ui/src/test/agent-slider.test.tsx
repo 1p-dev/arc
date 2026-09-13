@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
@@ -25,7 +25,18 @@ vi.mock("@/monitors/hooks", () => ({
   useSessionGroup: () => state.group,
 }));
 
-import { AgentSlider, memberMessageCount, memberStatusLabel } from "@/components/chat/AgentSlider";
+import {
+  ACTIVE_LINGER_MS,
+  AgentSlider,
+  STALE_AFTER_MS,
+  TIDY_INTERVAL_MS,
+  arrangeStrip,
+  isRecentlyActive,
+  isStale,
+  memberMessageCount,
+  memberStatusLabel,
+  memberTimeline,
+} from "@/components/chat/AgentSlider";
 
 const member = (overrides: Partial<SessionGroupMemberRow>): SessionGroupMemberRow => ({
   key: "agent:main:aa:chat-1",
@@ -80,8 +91,8 @@ describe("AgentSlider avatar strip", () => {
       activeKey: ROOT_KEY,
       members: [
         member({ key: ROOT_KEY, role: "root", depth: 0, childKeys: ["agent:designer:aa:c1", "agent:writer:aa:c2"] }),
-        member({ key: "agent:designer:aa:c1", agentId: "designer", parentKey: ROOT_KEY, startedAt: 1_000, status: "done", count: 231 }),
-        member({ key: "agent:writer:aa:c2", agentId: "writer", parentKey: ROOT_KEY, startedAt: 2_000, status: "running", task: "Draft the launch email" }),
+        member({ key: "agent:designer:aa:c1", agentId: "designer", parentKey: ROOT_KEY, startedAt: Date.now() - 2_000, status: "done", count: 231 }),
+        member({ key: "agent:writer:aa:c2", agentId: "writer", parentKey: ROOT_KEY, startedAt: Date.now() - 1_000, status: "running", task: "Draft the launch email" }),
       ],
     };
     renderStrip();
@@ -113,6 +124,8 @@ describe("AgentSlider avatar strip", () => {
           agentId: "writer",
           parentKey: ROOT_KEY,
           status: "running",
+          startedAt: Date.now() - 2 * 60_000,
+          runtimeMs: 12 * 60_000,
           label: "Launch email",
           task: "Draft the launch email for the September release",
           count: 57,
@@ -125,7 +138,7 @@ describe("AgentSlider avatar strip", () => {
       expect(screen.getAllByText("Launch email").length).toBeGreaterThan(0);
     });
     expect(screen.getAllByText("Draft the launch email for the September release").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Working · 57 messages").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Working, started 2m ago · 12m active · 57 messages").length).toBeGreaterThan(0);
     // The house-style nub.
     expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
   });
@@ -186,12 +199,12 @@ describe("AgentSlider avatar strip", () => {
   });
 
   it("folds children past the visible cap into a +N button whose popover lists and opens them", async () => {
-    const children = Array.from({ length: 8 }, (_, i) =>
+    const children = Array.from({ length: 10 }, (_, i) =>
       member({
         key: `agent:writer:aa:c${i}`,
         agentId: "writer",
         parentKey: ROOT_KEY,
-        startedAt: 100 - i,
+        startedAt: Date.now() - 1_000 * (i + 1),
         label: `Task ${i}`,
       }),
     );
@@ -202,15 +215,15 @@ describe("AgentSlider avatar strip", () => {
     };
     renderStrip();
     const strip = screen.getByRole("group", { name: "Agents in this chat" });
-    expect(within(strip).getAllByRole("img")).toHaveLength(6);
+    expect(within(strip).getAllByRole("img")).toHaveLength(8);
     const more = within(strip).getByRole("button", { name: "2 more agents" });
     expect(more).toHaveTextContent("+2");
 
     fireEvent.click(more);
-    const listed = await screen.findByText("Task 6");
-    expect(screen.getByText("Task 7")).toBeTruthy();
+    const listed = await screen.findByText("Task 8");
+    expect(screen.getByText("Task 9")).toBeTruthy();
     fireEvent.click(listed);
-    expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/writer/aa/c6");
+    expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/writer/aa/c8");
   });
 
   it("names the ACP harness for coding-harness children instead of the raw agent id", () => {
@@ -228,6 +241,176 @@ describe("AgentSlider avatar strip", () => {
   });
 });
 
+describe("AgentSlider active-agent spacing", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const rowOf = (key: string) =>
+    member({ key, agentId: "writer", parentKey: ROOT_KEY, childKeys: [], role: "child", depth: 1 });
+
+  it("gives a working agent its own space, clear on both sides, and overlaps the rest", () => {
+    const now = Date.now();
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [
+        member({ key: ROOT_KEY, role: "root", depth: 0 }),
+        { ...rowOf("agent:writer:aa:c1"), startedAt: now - 4000, status: "done", endedAt: now - 3 * ACTIVE_LINGER_MS },
+        { ...rowOf("agent:writer:aa:c2"), startedAt: now - 3000, status: "running" },
+        { ...rowOf("agent:writer:aa:c3"), startedAt: now - 2000, status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS },
+        { ...rowOf("agent:writer:aa:c4"), startedAt: now - 1000, status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS },
+      ],
+    };
+    renderStrip();
+    const strip = screen.getByRole("group", { name: "Agents in this chat" });
+    // Newest first: c4, c3, c2 (working), c1. The first item has no margin;
+    // the working one and the item after it both take the gap.
+    const buttons = within(strip).getAllByRole("button");
+    expect(buttons.map((b) => b.className.match(/(^|\s)(-mr-2|mr-1)(\s|$)/)?.[2] ?? null)).toEqual([
+      null,
+      "-mr-2",
+      "mr-1",
+      "mr-1",
+    ]);
+    // The slide is a margin transition on the anchor, never a transform.
+    expect(buttons[2].className).toMatch(/transition-\[margin\]/);
+  });
+
+  it("keeps the space for the linger window after the agent stops, then folds it back", () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    vi.setSystemTime(now);
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [
+        member({ key: ROOT_KEY, role: "root", depth: 0 }),
+        { ...rowOf("agent:writer:aa:c1"), startedAt: now - 3 * ACTIVE_LINGER_MS, status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS },
+        { ...rowOf("agent:writer:aa:c2"), startedAt: now - 1000, status: "done", endedAt: now - ACTIVE_LINGER_MS / 2 },
+      ],
+    };
+    renderStrip();
+    const strip = screen.getByRole("group", { name: "Agents in this chat" });
+    const second = () => within(strip).getAllByRole("button")[1];
+    // c2 (first, newest) stopped half a window ago: c1 beside it keeps the gap.
+    expect(second().className).toMatch(/(^|\s)mr-1(\s|$)/);
+    act(() => {
+      vi.advanceTimersByTime(ACTIVE_LINGER_MS / 2 + TIDY_INTERVAL_MS);
+    });
+    expect(second().className).toMatch(/(^|\s)-mr-2(\s|$)/);
+  });
+
+  it("resets the window when the agent works again and stops again", () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const c1 = { ...rowOf("agent:writer:aa:c1"), startedAt: now - 3 * ACTIVE_LINGER_MS, status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS };
+    const c2 = { ...rowOf("agent:writer:aa:c2"), startedAt: now - 1000, status: "done", endedAt: now - ACTIVE_LINGER_MS + 1000 };
+    state.group = { rootKey: ROOT_KEY, activeKey: ROOT_KEY, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, c2] };
+    const view = renderStrip();
+    const strip = () => screen.getByRole("group", { name: "Agents in this chat" });
+    const second = () => within(strip()).getAllByRole("button")[1];
+    expect(second().className).toMatch(/(^|\s)mr-1(\s|$)/);
+
+    // Back to work with the old endedAt still on the row: active, and the
+    // stale expiry must not fold it away.
+    state.group = { ...state.group, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, { ...c2, status: "running" }] };
+    view.rerender(
+      <MemoryRouter initialEntries={["/chat/main/aa/chat-1"]}>
+        <AgentSlider sessionKey={ROOT_KEY} />
+      </MemoryRouter>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2 * ACTIVE_LINGER_MS);
+    });
+    expect(second().className).toMatch(/(^|\s)mr-1(\s|$)/);
+
+    // Stops again: a fresh endedAt restarts the window from now.
+    const later = Date.now();
+    state.group = { ...state.group, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, { ...c2, status: "done", endedAt: later }] };
+    view.rerender(
+      <MemoryRouter initialEntries={["/chat/main/aa/chat-1"]}>
+        <AgentSlider sessionKey={ROOT_KEY} />
+      </MemoryRouter>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(ACTIVE_LINGER_MS - 2 * TIDY_INTERVAL_MS);
+    });
+    expect(second().className).toMatch(/(^|\s)mr-1(\s|$)/);
+    act(() => {
+      vi.advanceTimersByTime(3 * TIDY_INTERVAL_MS);
+    });
+    expect(second().className).toMatch(/(^|\s)-mr-2(\s|$)/);
+  });
+
+  it("retires a day-old agent to the +N list and stops the tidy clock when the strip empties", () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    vi.setSystemTime(now);
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [
+        member({ key: ROOT_KEY, role: "root", depth: 0 }),
+        { ...rowOf("agent:writer:aa:old"), startedAt: now - 2 * STALE_AFTER_MS, status: "done", endedAt: now - 2 * STALE_AFTER_MS, label: "Old task" },
+        { ...rowOf("agent:writer:aa:new"), startedAt: now - 1000, status: "done", endedAt: now - 900, label: "New task" },
+        { ...rowOf("agent:writer:aa:edge"), startedAt: now - STALE_AFTER_MS + 2000, status: "done", endedAt: now - STALE_AFTER_MS + 2000, label: "Edge task" },
+      ],
+    };
+    const view = renderStrip();
+    const strip = () => screen.getByRole("group", { name: "Agents in this chat" });
+    expect(within(strip()).getAllByRole("img")).toHaveLength(2);
+    expect(within(strip()).getByRole("button", { name: "1 more agent" })).toBeTruthy();
+    // The edge case crosses the day on the next tick and joins the list.
+    act(() => {
+      vi.advanceTimersByTime(2 * TIDY_INTERVAL_MS);
+    });
+    expect(within(strip()).getAllByRole("img")).toHaveLength(1);
+    expect(within(strip()).getByRole("button", { name: "2 more agents" })).toBeTruthy();
+
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("arranges the row in one pass: cap, stale to the list, active spaced", () => {
+    const now = 10 * STALE_AFTER_MS;
+    // Eleven children in spawn order. k1 is working; k5 stopped a day and a
+    // half ago (stale, despite its rank); k9 stopped more recently than k8.
+    const rows = Array.from({ length: 11 }, (_, i) => ({
+      m: member({
+        key: `k${i}`,
+        status: i === 1 ? "running" : "done",
+        endedAt: i === 5 ? now - 1.5 * STALE_AFTER_MS : i === 9 ? now - 2 * ACTIVE_LINGER_MS : now - (i + 1) * ACTIVE_LINGER_MS,
+      }),
+    }));
+    const out = arrangeStrip(rows, now);
+    // Eight on the bar, in spawn order, the stale one skipped.
+    expect(out.visible.map((r) => r.m.key)).toEqual(["k0", "k1", "k2", "k3", "k4", "k6", "k7", "k8"]);
+    // The list by latest activity: k9 (2 windows ago) before k10 (11) before the stale k5.
+    expect(out.overflow.map((r) => r.m.key)).toEqual(["k9", "k10", "k5"]);
+    expect(out.spaced).toEqual([false, true, false, false, false, false, false, false]);
+  });
+
+  it("derives staleness from the last activity, never for a working agent", () => {
+    const now = 10 * STALE_AFTER_MS;
+    expect(isStale(member({ status: "done", endedAt: now - STALE_AFTER_MS - 1 }), now)).toBe(true);
+    expect(isStale(member({ status: "done", startedAt: now - STALE_AFTER_MS - 1 }), now)).toBe(true);
+    expect(isStale(member({ status: "done", endedAt: now - 1000 }), now)).toBe(false);
+    expect(isStale(member({ status: "running", endedAt: now - 2 * STALE_AFTER_MS }), now)).toBe(false);
+    expect(isStale(member({}), now)).toBe(false);
+  });
+
+  it("derives activity from status and the linger window", () => {
+    const now = 1_000_000;
+    expect(isRecentlyActive(member({ status: "running" }), now)).toBe(true);
+    expect(isRecentlyActive(member({ status: "done", endedAt: now - 1000 }), now)).toBe(true);
+    expect(isRecentlyActive(member({ status: "done", endedAt: now - ACTIVE_LINGER_MS }), now)).toBe(false);
+    expect(isRecentlyActive(member({ status: "done" }), now)).toBe(false);
+  });
+});
+
 describe("agent strip popup facts", () => {
   it("shows the real catalog count when one exists", () => {
     expect(memberMessageCount(member({ count: 4 }))).toBe(4);
@@ -242,6 +425,22 @@ describe("agent strip popup facts", () => {
   it("keeps teammate/embedded rows exactly as before: no count without a count", () => {
     expect(memberMessageCount(member({ count: 0 }))).toBeUndefined();
     expect(memberMessageCount(member({}))).toBeUndefined();
+  });
+
+  it("tells when and for how long a member worked, from absolute times", () => {
+    const now = 10 * STALE_AFTER_MS;
+    expect(memberTimeline(member({ status: "running", startedAt: now - 3 * 60_000, runtimeMs: 90_000 }), now)).toEqual([
+      "Working, started 3m ago",
+      "1m active",
+    ]);
+    expect(memberTimeline(member({ status: "done", endedAt: now - 2 * 3_600_000, runtimeMs: 45_000 }), now)).toEqual([
+      "Finished 2h ago",
+      "45s active",
+    ]);
+    expect(memberTimeline(member({ status: "failed", endedAt: now - 30_000 }), now)).toEqual(["Failed just now"]);
+    expect(memberTimeline(member({ status: "done", startedAt: now - 26 * 3_600_000 }), now)).toEqual(["Started 1d ago"]);
+    expect(memberTimeline(member({ status: "killed" }), now)).toEqual(["Stopped"]);
+    expect(memberTimeline(member({}), now)).toEqual([]);
   });
 
   it("maps the registry status vocabulary to operator wording", () => {

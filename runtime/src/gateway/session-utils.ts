@@ -997,6 +997,10 @@ export interface SessionGroupMember {
   status?: string;
   startedAt?: number;
   endedAt?: number;
+  /** Total time the member has been working, live for a running one (the
+   * registry's accumulated runtime plus the current stretch), else the
+   * timing persisted on the session entry. Feeds the strip's popups. */
+  runtimeMs?: number;
   /** ACP coding-harness runtime facts for `agent:*:acp:*` members. Absent when
    * the session has no ACP runtime metadata (for example after `/acp close`
    * cleared it) -- the UI treats that absence as "session ended". A dead
@@ -1120,6 +1124,7 @@ function buildSessionGroupMember(params: {
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
+    runtimeMs: run ? resolveSessionRuntimeMs(run, Date.now()) : entry?.runtimeMs,
     ...(entry?.acp
       ? {
           acp: {

@@ -1027,6 +1027,9 @@ export interface SessionGroupMemberRow {
   status?: string;
   startedAt?: number;
   endedAt?: number;
+  /** Total time the member has been working: live for a running one, else
+   * the timing the registry persisted when it stopped. */
+  runtimeMs?: number;
   /** ACP coding-harness runtime facts (agent:*:acp:* members only). Absent
    * when the harness session ended and its runtime metadata was cleared. A
    * dead queue owner still carries this block -- prompts revive the session,

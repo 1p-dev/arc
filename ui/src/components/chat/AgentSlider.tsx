@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   useAgentList,
@@ -9,13 +9,14 @@ import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { formatRelative } from "@/lib/automations";
+import { formatDurationSpan } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import {
   AVATAR_STACK_ACTIVE_CLASS,
   AVATAR_STACK_BUTTON_CLASS,
   AVATAR_STACK_FACE_CLASS,
   AVATAR_STACK_LIFTED_FACE_CLASS,
-  AVATAR_STACK_ROW_CLASS,
 } from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -32,7 +33,13 @@ const OVERHANG_PX = 7;
  *  pushed up when agents appear. */
 const STRIP_H = AVATAR_PX - OVERHANG_PX + 4;
 /** Avatars shown before the rest collapse into a "+N" overflow button. */
-const MAX_VISIBLE = 6;
+const MAX_VISIBLE = 8;
+/** The overlap between neighbouring faces at rest, and the gap a face keeps
+ *  on each side while it is active. Per item, not `-space-x`, because the
+ *  overlap has to change per member and animate: a member's own class beats
+ *  nothing a sibling selector sets. Right margins, since the row is reversed. */
+const OVERLAP_CLASS = "-mr-2";
+const SPACED_CLASS = "mr-1";
 
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 function keyToPath(key: string): string {
@@ -72,6 +79,72 @@ export function memberStatusLabel(status: string | undefined): string | undefine
   }
 }
 
+/**
+ * One pass over the children that decides the whole row for a given moment,
+ * so the render on page load and every later tick of the tidy clock agree
+ * (operator: "a single function that checks the items"). The inputs are
+ * absolute times from the subagent registry: `startedAt`, and `endedAt` from
+ * the live run or the timing persisted on the session entry.
+ *
+ * - Active: working now, or stopped within ACTIVE_LINGER_MS. An active face
+ *   slides out to its own space, clear on both sides; the rest overlap.
+ *   Working again resets the window: `running` wins over any old `endedAt`,
+ *   and the registry writes a fresh `endedAt` when the agent next stops.
+ * - Stale: last activity more than STALE_AFTER_MS ago. A stale face leaves
+ *   the row for the "+N" list whatever its recency rank; a working face
+ *   never does.
+ * - The "+N" list is ordered by latest activity, a working agent first.
+ */
+export const ACTIVE_LINGER_MS = 5 * 60_000;
+export const STALE_AFTER_MS = 24 * 60 * 60_000;
+
+export function isRecentlyActive(m: SessionGroupMemberRow, now: number): boolean {
+  if (m.status === "running") return true;
+  return typeof m.endedAt === "number" && now - m.endedAt < ACTIVE_LINGER_MS;
+}
+
+export function isStale(m: SessionGroupMemberRow, now: number): boolean {
+  if (m.status === "running") return false;
+  const last = m.endedAt ?? m.startedAt;
+  return typeof last === "number" && now - last > STALE_AFTER_MS;
+}
+
+/** When the member was last doing something: now if working, else when it
+ *  stopped, else when it started. */
+export function lastActiveAt(m: SessionGroupMemberRow, now: number): number {
+  if (m.status === "running") return now;
+  return m.endedAt ?? m.startedAt ?? 0;
+}
+
+export interface StripArrangement<T> {
+  /** Faces in the row, newest first, at most MAX_VISIBLE. */
+  visible: T[];
+  /** Everything in the "+N" list, the overflow past the cap and the stale,
+   *  ordered by latest activity. */
+  overflow: T[];
+  /** Per visible face: has its own space rather than the overlap. */
+  spaced: boolean[];
+}
+
+export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T[], now: number): StripArrangement<T> {
+  const fresh = children.filter((c) => !isStale(c.m, now));
+  const stale = children.filter((c) => isStale(c.m, now));
+  const visible = fresh.slice(0, MAX_VISIBLE);
+  return {
+    visible,
+    overflow: [...fresh.slice(MAX_VISIBLE), ...stale].sort(
+      (a, b) => lastActiveAt(b.m, now) - lastActiveAt(a.m, now),
+    ),
+    spaced: visible.map((c) => isRecentlyActive(c.m, now)),
+  };
+}
+
+/** How often the strip re-reads the clock and runs arrangeStrip again while
+ *  it has members, so a face folds back once its window has closed and a
+ *  day-old one retires to the list without any event arriving. One interval
+ *  for the whole strip, cleared when it empties or unmounts. */
+export const TIDY_INTERVAL_MS = 5_000;
+
 /** What one avatar stands for: the member row plus its resolved display facts. */
 interface StripMember {
   m: SessionGroupMemberRow;
@@ -93,15 +166,36 @@ function summarise(m: SessionGroupMemberRow, isParent: boolean): Pick<StripMembe
 }
 
 /**
- * The popup body shared by the hover tooltip and the overflow list: name, the
- * job it is doing, then status and message count.
+ * The "when" and "how long" of a member for its popup, from the registry's
+ * absolute times: "Working, started 3m ago" / "Finished 2h ago" / "Started
+ * yesterday" (no end recorded), then the total time it was active.
  */
-function MemberDetail({ member }: { member: StripMember }) {
+export function memberTimeline(m: SessionGroupMemberRow, now: number): string[] {
+  const out: string[] = [];
+  if (m.status === "running") {
+    out.push(typeof m.startedAt === "number" ? `Working, started ${formatRelative(m.startedAt, now)}` : "Working");
+  } else if (typeof m.endedAt === "number") {
+    out.push(`${memberStatusLabel(m.status) ?? "Finished"} ${formatRelative(m.endedAt, now)}`);
+  } else if (typeof m.startedAt === "number") {
+    out.push(`Started ${formatRelative(m.startedAt, now)}`);
+  } else if (memberStatusLabel(m.status)) {
+    out.push(memberStatusLabel(m.status)!);
+  }
+  if (typeof m.runtimeMs === "number" && m.runtimeMs > 0) {
+    out.push(`${formatDurationSpan(m.runtimeMs, "elapsed")} active`);
+  }
+  return out;
+}
+
+/**
+ * The popup body shared by the hover tooltip and the overflow list: name, the
+ * job it is doing, then when, how long, and the message count.
+ */
+function MemberDetail({ member, now }: { member: StripMember; now: number }) {
   const { m, agent, name, isParent, summary, task } = member;
-  const status = memberStatusLabel(m.status);
   const count = memberMessageCount(m);
   const meta = [
-    status,
+    ...memberTimeline(m, now),
     count !== undefined ? `${count} message${count === 1 ? "" : "s"}` : undefined,
   ].filter(Boolean);
   return (
@@ -149,7 +243,7 @@ function MemberDetail({ member }: { member: StripMember }) {
  * face rises above its overlapping neighbours.
  */
 const AVATAR_BUTTON_CLASS =
-  `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50`;
+  `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50 transition-[margin] duration-300 ease-out motion-reduce:transition-none`;
 /** The permanently lifted anchor (the parent chat) stays a layer above. */
 const AVATAR_LIFTED_BUTTON_CLASS = "z-50";
 
@@ -161,11 +255,17 @@ const AVATAR_LIFTED_BUTTON_CLASS = "z-50";
 function MemberAvatar({
   member,
   lifted,
+  rowClass,
+  now,
   onOpen,
 }: {
   member: StripMember;
   /** Hold the hover lift permanently (the parent chat). */
   lifted?: boolean;
+  /** The anchor's place in the row: its overlap or its own space. */
+  rowClass?: string;
+  /** The strip's tidy clock, for the popup's relative times. */
+  now: number;
   onOpen: (key: string) => void;
 }) {
   const { m, agent, name } = member;
@@ -176,7 +276,7 @@ function MemberAvatar({
         <button
           type="button"
           onClick={() => onOpen(m.key)}
-          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_BUTTON_CLASS)}
+          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_BUTTON_CLASS, rowClass)}
         >
           {/* cn(), not string concatenation: the lifted class must REPLACE the
               face's resting inset, and only tailwind-merge drops the loser. */}
@@ -199,7 +299,7 @@ function MemberAvatar({
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" arrow className="p-3">
-        <MemberDetail member={member} />
+        <MemberDetail member={member} now={now} />
       </TooltipContent>
     </Tooltip>
   );
@@ -209,14 +309,24 @@ function MemberAvatar({
  * The "+N" button past MAX_VISIBLE. A click opens a nub popover listing the
  * hidden members as rows; a row opens that chat.
  */
-function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: (key: string) => void }) {
+function OverflowAvatars({
+  members,
+  rowClass,
+  now,
+  onOpen,
+}: {
+  members: StripMember[];
+  rowClass?: string;
+  now: number;
+  onOpen: (key: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={AVATAR_BUTTON_CLASS}
+          className={cn(AVATAR_BUTTON_CLASS, rowClass)}
           aria-label={`${members.length} more agent${members.length === 1 ? "" : "s"}`}
         >
           <span className={`${AVATAR_STACK_FACE_CLASS} text-[10px] font-semibold text-muted-foreground`}>
@@ -236,7 +346,7 @@ function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: 
                 }}
                 className="w-full rounded-lg px-1.5 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
               >
-                <MemberDetail member={member} />
+                <MemberDetail member={member} now={now} />
               </button>
             </li>
           ))}
@@ -307,9 +417,29 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
       .map((m) => toStripMember(m, false));
   }, [group, activeKey, toStripMember]);
 
-  const visible = children.slice(0, MAX_VISIBLE);
-  const overflow = children.slice(MAX_VISIBLE);
   const hasMembers = !!parent || children.length > 0;
+
+  // The tidy clock: the strip re-reads the time every few seconds while it
+  // has members, so a face folds back once its window has closed and a
+  // day-old one retires to the "+N" list without any event arriving. One
+  // interval, cleared when the strip empties or unmounts.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasMembers) return;
+    const id = window.setInterval(() => setNow(Date.now()), TIDY_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [hasMembers]);
+
+  const { visible, overflow, spaced } = arrangeStrip(children, now);
+  // An active child slides out to its own space; the rest overlap. The row is
+  // reversed, so an item's right margin is the gap to the item drawn before
+  // it (its right-hand neighbour): the first item has no neighbour there, and
+  // an item beside an active one on either side takes the gap too, so the
+  // active face is clear on both sides.
+  const rowClassAt = (i: number, self: boolean): string | undefined => {
+    if (i === 0) return undefined;
+    return self || spaced[i - 1] ? SPACED_CLASS : OVERLAP_CLASS;
+  };
 
   const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
 
@@ -345,13 +475,15 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               // No separator glyph: the parent's size and its popup pill already
               // say which one it is. The children row keeps an mr-3 gap from
               // it, with room for the lifted avatar's 4px scale overflow.
-              <MemberAvatar member={parent} lifted onOpen={openSession} />
+              <MemberAvatar member={parent} lifted now={now} onOpen={openSession} />
             )}
-            <div className={`flex flex-row-reverse items-center ${AVATAR_STACK_ROW_CLASS} space-x-reverse ${parent ? "mr-3" : ""}`}>
-              {visible.map((member) => (
-                <MemberAvatar key={member.m.key} member={member} onOpen={openSession} />
+            <div className={`flex flex-row-reverse items-center ${parent ? "mr-3" : ""}`}>
+              {visible.map((member, i) => (
+                <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} onOpen={openSession} />
               ))}
-              {overflow.length > 0 && <OverflowAvatars members={overflow} onOpen={openSession} />}
+              {overflow.length > 0 && (
+                <OverflowAvatars members={overflow} rowClass={rowClassAt(visible.length, false)} now={now} onOpen={openSession} />
+              )}
             </div>
           </div>
         </TooltipProvider>
