@@ -15,6 +15,20 @@ import type { MountMirrorWarning, SyncDirection, SyncOperationStatus } from "../
 // clients get a tidy sentence and a severity kind.
 // ---------------------------------------------------------------------------
 
+/**
+ * The listing mode a mount is pinned to. Absent (null) means rclone's recursive
+ * listing (`--fast-list`), which is one API round trip per directory tree and
+ * the reason a whole-Drive pass takes seconds rather than minutes -- but it
+ * holds the entire listing in memory, and on a big enough folder that is what
+ * the sync dies of. "walk" is the folder-by-folder listing: slower, flat
+ * memory, and set only on the mount whose listing actually failed.
+ */
+export const MOUNT_LISTING_WALK = "walk";
+
+/** Appended to the failure that caused the fallback, so the operator sees why. */
+export const WALK_FALLBACK_NOTE =
+  "This folder is now listed folder by folder instead of all at once, which uses far less memory and is slower. A full resync clears that.";
+
 export type SyncErrorKind =
   /** Another sync of the same pair was already running -- benign, not a failure. */
   | "collision"
@@ -32,6 +46,10 @@ export type SyncErrorKind =
   | "network"
   | "service"
   | "too_large"
+  /** The gateway stopped the sync at its memory ceiling. Not the user's doing. */
+  | "memory_ceiling"
+  /** The sync was postponed: the instance had no room to start it. */
+  | "waiting_memory"
   | "unknown";
 
 /**
@@ -161,6 +179,25 @@ export function classifySyncError(raw: string | undefined | null): ClassifiedSyn
     return {
       kind: "network",
       message: "Failed — could not reach the cloud provider (network problem).",
+      detail,
+    };
+  }
+  if (lower.includes("rclone_memory_ceiling_exceeded")) {
+    // Ours, not rclone's: the watchdog killed the run. Say what happened and
+    // what follows, because the fallback is automatic and the next pass looks
+    // different (see MOUNT_LISTING_WALK).
+    return {
+      kind: "memory_ceiling",
+      message:
+        "Stopped — this folder needed more memory than a sync is allowed. " +
+        "Nothing was lost; the next pass lists the folder in smaller pieces, which is slower but fits.",
+      detail,
+    };
+  }
+  if (lower.startsWith("waiting for memory")) {
+    return {
+      kind: "waiting_memory",
+      message: detail,
       detail,
     };
   }

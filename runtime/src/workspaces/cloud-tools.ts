@@ -304,6 +304,8 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
       "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure. " +
       "errorKind 'mass_delete_guard' means the sync stopped itself because more than half the files on one side had gone and " +
       "changed nothing — the guard working, not a breakage; syncing again lets an intended deletion through. " +
+      "A mount's listing of 'walk' means that folder is listed piece by piece because listing it all at once needed more memory than a sync is allowed: " +
+      "syncs are slower but correct, and a full resync clears the mark. waitingForMemory means the last pass was postponed for lack of memory on the instance, not that it failed. " +
       "A mount's mirrorWarning means that folder has never finished a normal two-way sync, so every pass re-baselines it: " +
       "deletions do not propagate and the folder is a growing superset of both sides, not a mirror. Use it to answer " +
       '"why did the files I deleted come back".',
@@ -315,16 +317,20 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
         const [providers, remotes, rclone, mounts] = await Promise.all([
           workspaceProvidersList(),
           workspaceRemotesList({ projectId: resolveWorkspaceCallerProjectId(context) ?? undefined }),
-          workspaceRcloneStatus().catch(() => ({ running: false as const })),
+          workspaceRcloneStatus().catch(() => ({ running: false as const, mode: undefined, version: undefined })),
           workspaceMountList(ws.id),
         ]);
         const response: Record<string, unknown> = {
           workspace: { id: ws.id, slug: ws.slug, name: ws.name },
           syncDaemon: rclone.running
-            ? { running: true }
+            ? { running: true, mode: rclone.mode }
             : {
                 running: false,
-                note: "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it.",
+                mode: rclone.mode,
+                note:
+                  rclone.mode === "child"
+                    ? "The sync engine (rclone) could not be run on this instance — syncs will fail until an operator checks the image."
+                    : "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it.",
               },
           providers,
           accounts: remotes.map((r) => ({
@@ -354,6 +360,11 @@ export function createWorkspaceCloudStatusTool(context: WorkspaceCallerContext =
                 direction: m.direction,
                 label: m.label || undefined,
                 warning: note,
+                // Both of these are memory facts about THIS folder, and an
+                // agent asked "why is this sync slow" or "why has it not run"
+                // can answer from them without an operator.
+                listing: m.listing,
+                waitingForMemory: m.waitingForMemory?.message,
                 lastSync: m.lastSync
                   ? {
                       status: m.lastSync.status,

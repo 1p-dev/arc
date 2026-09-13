@@ -155,6 +155,24 @@ export type WorkspaceMountPoint = {
    * The mirror keeps growing and each pass still reports success (#492).
    */
   mirrorWarning?: MountMirrorWarning;
+  /**
+   * "walk" when a recursive listing of this cloud folder was stopped at the
+   * sync memory ceiling, so its passes list folder by folder instead. Absent
+   * means the ordinary recursive listing. Per mount: a mark never applies to
+   * another folder on the same account.
+   */
+  listing?: string;
+  /**
+   * Set while a pass has been postponed for lack of memory in the container.
+   * Not a failure and not a pass: the numbers say what the sync needs and what
+   * the instance has, and the next pass tries again.
+   */
+  waitingForMemory?: {
+    at: string;
+    requiredBytes: number;
+    availableBytes: number | null;
+    message: string;
+  };
 };
 
 /** A two-way mount whose recent passes were all re-baselines: additive, silently. */
