@@ -1619,7 +1619,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     </ComposerModelControlsReveal>
                   ) : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-0.5 md:gap-1">
+                <div data-composer-actions className="flex shrink-0 items-center gap-0.5 md:gap-1">
                   {!hideAttachments && (
                     <ComposerAddAttachmentButton
                       onTakePhoto={fileInputs.openCamera}

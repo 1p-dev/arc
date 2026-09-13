@@ -1603,6 +1603,24 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   --rider-leading-body: 1.55;
 }
 
+/* The composer's action buttons: attach, voice message, voice call, speak
+   back, send. The site sizes them for a thumb below the tablet breakpoint,
+   which the 460 px panel always is, so they came out at 44 px with 20 px
+   glyphs beside 13 px text. Desktop scale here (operator, 2026-09-13: "all
+   the voice icons etc, and icons on the right of the chat-input can be a bit
+   smaller now"). Two selectors and no per-button classes: the row is marked
+   once, in composer.tsx, and every round button in it follows. */
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full {
+  height: 2rem;
+  width: 2rem;
+}
+
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full > svg,
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full > span > svg {
+  height: 1rem;
+  width: 1rem;
+}
+
 /* Message bodies and the composer's input. */
 [data-presentation="sidebar"] [data-rider-chat] .text-base {
   font-size: var(--rider-text-body);
