@@ -1,6 +1,6 @@
 # UI routes
 
-This page lists every route the web UI serves, where it sits in the menus, what hides its menu row, and which paths redirect. It is the reference behind [Your installation](../../parts/your-installation.md).
+This page lists every route the web UI serves, where it sits in the menus, what hides its menu row, and which paths redirect. It is the reference behind [Your installation](https://docs.host.example.com/parts/your-installation/).
 
 ## How to read this page
 
@@ -228,4 +228,4 @@ Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the pat
 - [Jobs and orchestration](../subsystems/jobs.md)
 - [Vault](../subsystems/vault.md)
 - [Configuration keys](configuration.md)
-- [Your installation](../../parts/your-installation.md)
+- [Your installation](https://docs.host.example.com/parts/your-installation/)

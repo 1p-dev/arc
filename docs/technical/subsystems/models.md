@@ -1,6 +1,6 @@
 # Models, providers and routing
 
-This page explains how [Models and providers](../../parts/models.md) works.
+This page explains how [Models and providers](https://docs.host.example.com/parts/models/) works.
 
 Nothing in the runtime hard-codes which model answers a turn: the operator connects provider accounts, a catalogue grades what they offer, and a router resolves one ordered chain of candidates per turn.
 
@@ -107,4 +107,4 @@ Setup is agent-first. The assistant connects, reorders and removes an API-key or
 - [The LLM endpoint](../reference/llm-endpoint.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Providers](../operate/providers.md)
-- [Models and providers](../../parts/models.md), the customer page this explains
+- [Models and providers](https://docs.host.example.com/parts/models/), the customer page this explains

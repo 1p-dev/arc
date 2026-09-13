@@ -1,6 +1,6 @@
 # Fold
 
-This page explains the memory store behind [Fold](../../parts/fold.md) and the semantic half of [Memory](../../parts/memory.md).
+This page explains the memory store behind [Fold](https://docs.host.example.com/parts/fold/) and the semantic half of [Memory](https://docs.host.example.com/parts/memory/).
 
 Fold is the memory system Easy runs beside the runtime: it stores what workspaces, Memory Spaces and code repositories contain, and recalls it by meaning. It is an experimental form of proto-holographic memory: it extends regular semantic vector search with an auto-linked knowledge graph, recall-strength decay modelled on human memory, and structured reconstruction of results, described below. It is a separate project with its own repository, its own release line (the version shows among the component versions on Admin > Runtime, `/admin/gateway`) and its own documentation. This page covers what it is and how it recalls; [Fold, full-text search and context search](search.md) covers how Easy binds content to it and queries it, and [Search deployment](../operate/search.md) covers running it.
 
@@ -91,4 +91,4 @@ Fold began from a reference implementation and stands on four older ideas.
 - [Search deployment](../operate/search.md)
 - [Workspaces and cloud sync](../subsystems/workspaces.md)
 - [Services](../services/README.md)
-- [Fold](../../parts/fold.md), the customer page this explains
+- [Fold](https://docs.host.example.com/parts/fold/), the customer page this explains

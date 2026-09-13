@@ -1,6 +1,6 @@
 # Anatomy of a tenant installation
 
-This page explains what is inside [Your installation](../../parts/your-installation.md).
+This page explains what is inside [Your installation](https://docs.host.example.com/parts/your-installation/).
 
 One installation is one customer's whole copy of Easy: a runtime process, a handful of companion services, and two directory trees that hold everything the customer owns. There is no shared database behind it and no central store any of it is derived from. Copy the two trees and you have moved the installation.
 
@@ -99,4 +99,4 @@ Agents cannot damage any of this by accident. The protected-path policy in `runt
 - [Memory overview](../memory/README.md)
 - [Services](../services/README.md)
 - [Self-hosting](../operate/self-hosting.md)
-- [Your installation](../../parts/your-installation.md)
+- [Your installation](https://docs.host.example.com/parts/your-installation/)

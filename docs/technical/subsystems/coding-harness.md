@@ -1,6 +1,6 @@
 # Coding harness
 
-This page explains the coding-agent half of [Build with it](../../can-do/build-with-it.md).
+This page explains the coding-agent half of [Build with it](https://docs.host.example.com/can-do/build-with-it/).
 
 Easy runs code work in one of three places. An ordinary agent turn runs in process on the embedded Pi runtime. A specialised external coding CLI runs as its own operating-system process, spoken to over the Agent Client Protocol (ACP). The bundled `claw` binary runs as a mirrored child process with no protocol at all. The word harness covers the second and third: a coding agent Easy drives rather than one it is.
 
@@ -86,4 +86,4 @@ Three limits matter on the outbound path. Attachments are not supported for `run
 - [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)
 - [Sessions and chat history](../runtime/sessions.md)
 - [The LLM endpoint](../reference/llm-endpoint.md)
-- Customer page: [Build with it](../../can-do/build-with-it.md)
+- Customer page: [Build with it](https://docs.host.example.com/can-do/build-with-it/)

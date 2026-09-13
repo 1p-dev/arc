@@ -1,6 +1,6 @@
 # Technical documentation
 
-How Easy is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Easy does and how to use it, start at the [customer documentation](../README.md).
+How Easy is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Easy does and how to use it, start at the [customer documentation](https://docs.host.example.com/).
 
 This documentation is being written. Pages marked as not yet written are listed so the shape is visible.
 

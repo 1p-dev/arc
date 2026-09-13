@@ -1,6 +1,6 @@
 # Search deployment
 
-This page explains how to deploy the search stack behind [Memory](../../parts/memory.md).
+This page explains how to deploy the search stack behind [Memory](https://docs.host.example.com/parts/memory/).
 
 Easy keeps two indexes. Fold is the semantic one: a separate server with a Qdrant vector store beside it. The chat index is the keyword one, served by `services/search-indexer/`. Both are part of a complete installation. A runtime without either does start, and every surface that depends on one then reports itself unconfigured, which is a state to fix rather than a way to run. What the two indexes hold and how the runtime reads them is [Fold, full-text search and context search](../memory/search.md). This page is the deployment.
 
@@ -177,4 +177,4 @@ The credential pointing the other way is deliberately narrow. One API key row, o
 - [Vault](../subsystems/vault.md)
 - [Environment variables](../reference/environment.md)
 - [Health endpoints](../reference/health.md)
-- Customer page: [Memory](../../parts/memory.md)
+- Customer page: [Memory](https://docs.host.example.com/parts/memory/)

@@ -1,6 +1,6 @@
 # Channels and communication
 
-This page explains how [Channels and communication](../../parts/channels.md) works.
+This page explains how [Channels and communication](https://docs.host.example.com/parts/channels/) works.
 
 A channel moves messages in two directions and the two are different machinery. Inbound, a message arriving on Telegram or in a mailbox becomes a turn of an agent session. Outbound, the operator channel reaches someone who is not watching a chat window and matches their reply back to whatever asked.
 
@@ -82,4 +82,4 @@ It has three levels: named lists, always including `main`; contacts inside a lis
 - [Voice](voice.md)
 - [Site Assist](site-assist.md)
 - [Triggers and providers](../flowdown/triggers.md)
-- Customer page: [Channels and communication](../../parts/channels.md)
+- Customer page: [Channels and communication](https://docs.host.example.com/parts/channels/)

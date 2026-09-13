@@ -1,6 +1,6 @@
 # Fold, full-text search and context search
 
-This page explains the search behind [Memory](../../parts/memory.md) and [It remembers](../../can-do/it-remembers.md).
+This page explains the search behind [Memory](https://docs.host.example.com/parts/memory/) and [It remembers](https://docs.host.example.com/can-do/it-remembers/).
 
 Easy keeps two indexes over the same content and one tool that reads them together. Fold is the semantic index: text is embedded and found by meaning. The chat index is the keyword index, a SQLite FTS5 table. An agent chooses neither, because `context_search` fans out to both and to the live catalogues beside them.
 
@@ -98,4 +98,4 @@ The alert is narrow by design: a request naming a model stays silent, `agent:pas
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Search deployment](../operate/search.md)
 - [The LLM endpoint](../reference/llm-endpoint.md)
-- Customer pages: [Memory](../../parts/memory.md) and [It remembers](../../can-do/it-remembers.md)
+- Customer pages: [Memory](https://docs.host.example.com/parts/memory/) and [It remembers](https://docs.host.example.com/can-do/it-remembers/)

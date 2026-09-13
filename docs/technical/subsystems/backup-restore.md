@@ -1,6 +1,6 @@
 # Backup and restore
 
-This page explains how [Back up and move your data](../../guides/backups.md) works, and how the Backups page fits into [your installation](../../parts/your-installation.md).
+This page explains how [Back up and move your data](https://docs.host.example.com/guides/backups/) works, and how the Backups page fits into [your installation](https://docs.host.example.com/parts/your-installation/).
 
 Backups are page-first by design: there is no agent tool for export or import, and the shipped `ui-backups` skill marks its coverage as informational, so the assistant explains what travels while the operator drives the work at Admin > Backups (`/admin/backups`).
 
@@ -108,4 +108,4 @@ The page calls thirteen methods, registered by `registerBackupGatewayMethods` in
 - [Skills mechanism](../runtime/skills.md)
 - [Sessions and chat history](../runtime/sessions.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- [Back up and move your data](../../guides/backups.md)
+- [Back up and move your data](https://docs.host.example.com/guides/backups/)

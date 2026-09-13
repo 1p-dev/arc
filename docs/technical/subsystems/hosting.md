@@ -1,6 +1,6 @@
 # Hosting and interactive pages
 
-This page explains how [The preview pane](../../parts/preview-pane.md) shows a running site, and what happens underneath [A website built beside you](../../recipes/website.md).
+This page explains how [The preview pane](https://docs.host.example.com/parts/preview-pane/) shows a running site, and what happens underneath [A website built beside you](https://docs.host.example.com/recipes/website/).
 
 Four tools put something in front of the operator, and they are not interchangeable.
 
@@ -85,5 +85,5 @@ Neither is enforced by the route, which serves whatever the agent wrote into the
 - [Sessions and chat history](../runtime/sessions.md)
 - [Skills mechanism](../runtime/skills.md)
 - [Resource awareness](resources.md)
-- [The preview pane](../../parts/preview-pane.md), the customer page this explains
-- [A website built beside you](../../recipes/website.md), the recipe it comes from
+- [The preview pane](https://docs.host.example.com/parts/preview-pane/), the customer page this explains
+- [A website built beside you](https://docs.host.example.com/recipes/website/), the recipe it comes from

@@ -1,6 +1,6 @@
 # Tools and tool policy
 
-This page explains the tool machinery behind [Agents](../../parts/agents.md): how a tool is defined, and how the runtime decides which tools one agent can see and call in one session.
+This page explains the tool machinery behind [Agents](https://docs.host.example.com/parts/agents/): how a tool is defined, and how the runtime decides which tools one agent can see and call in one session.
 
 ## What a tool is
 
@@ -101,4 +101,4 @@ Neither method is an agent tool. Tool policy is operator-managed, and this does 
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Tools and toolsets reference](../reference/tools.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- Customer page: [Agents](../../parts/agents.md)
+- Customer page: [Agents](https://docs.host.example.com/parts/agents/)

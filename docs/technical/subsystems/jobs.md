@@ -1,6 +1,6 @@
 # Jobs and orchestration
 
-This page explains how [Jobs](../../parts/jobs.md) works.
+This page explains how [Jobs](https://docs.host.example.com/parts/jobs/) works.
 
 A job is the unit of coordinated multi-agent work: a brief, a team, a living plan, phases that run in order, and a durable record of what happened. It exists for work that outlives a single chat turn, needs more than one agent, or has to stop and ask a person partway through.
 
@@ -132,4 +132,4 @@ Jobs are at Automations > Jobs (`/jobs`), one job at `/jobs/<jobId>`, its tabs a
 - [Resource awareness](resources.md)
 - [Flowdown overview](../flowdown/README.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- Customer page: [Jobs](../../parts/jobs.md)
+- Customer page: [Jobs](https://docs.host.example.com/parts/jobs/)

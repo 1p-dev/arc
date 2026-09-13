@@ -1,6 +1,6 @@
 # Scheduling and webhooks
 
-This page explains how [scheduled tasks and watchers](../../parts/scheduled-tasks-and-watchers.md) work.
+This page explains how [scheduled tasks and watchers](https://docs.host.example.com/parts/scheduled-tasks-and-watchers/) work.
 
 Vocabulary first, because two subsystems share a word: a scheduled task has **runs**, one per fire, while a [job](jobs.md) has **phases** and **tasks**.
 
@@ -113,4 +113,4 @@ Admin > Webhooks (`/admin/webhooks`) lists every endpoint with its kind, source,
 - [Sessions and chat history](../runtime/sessions.md)
 - [Configuration](../runtime/configuration.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- [Scheduled tasks and watchers](../../parts/scheduled-tasks-and-watchers.md)
+- [Scheduled tasks and watchers](https://docs.host.example.com/parts/scheduled-tasks-and-watchers/)

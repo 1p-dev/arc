@@ -1,6 +1,6 @@
 # Web UI architecture
 
-This page explains how [Chat](../../parts/chat.md), and every other page beside it, is built.
+This page explains how [Chat](https://docs.host.example.com/parts/chat/), and every other page beside it, is built.
 
 The web app lives in `ui/`. It is a single-page React application that talks to the runtime over one WebSocket, with no server of its own in between. Anything these pages configure can also be asked of the assistant, which drives the same runtime methods; the page is where the result is checked.
 
@@ -118,4 +118,4 @@ Client code therefore cannot introduce an inline script: the boot splash is reve
 - [Projects](../subsystems/projects.md)
 - [Site Assist](../subsystems/site-assist.md)
 - [UI routes](../reference/ui-routes.md)
-- Customer pages: [Chat](../../parts/chat.md), [The preview pane](../../parts/preview-pane.md), [Help](../../parts/help.md)
+- Customer pages: [Chat](https://docs.host.example.com/parts/chat/), [The preview pane](https://docs.host.example.com/parts/preview-pane/), [Help](https://docs.host.example.com/parts/help/)
