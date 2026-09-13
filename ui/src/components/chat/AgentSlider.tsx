@@ -547,8 +547,14 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             // parent, newest..oldest; flex-row-reverse does the mirroring.
             // right-6 clears the standalone composer's 40px pill corner so the
             // avatars sit on the straight part of the border.
-            className="absolute right-6 flex flex-row-reverse items-center"
-            style={{ height: AVATAR_PX, bottom: -OVERHANG_PX }}
+            // The row is the strip's own space: a rounded box that hugs the
+            // faces, painted with nothing so it is invisible (operator,
+            // 2026-09-14: the container must not be visible). z-40 lifts the
+            // row, and the faces in it, above the composer root's z-30; the
+            // faces' own hover lift (z-50) still orders them among
+            // themselves inside it.
+            className="absolute right-6 z-40 flex flex-row-reverse items-center rounded-full px-1.5"
+            style={{ height: AVATAR_PX + 8, bottom: -OVERHANG_PX - 4 }}
           >
             {parent && (
               // No separator glyph: the parent's size and its popup pill already
