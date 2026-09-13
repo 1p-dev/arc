@@ -8,8 +8,11 @@ import {
   loadConfig,
 } from "../config/config.js";
 import { createConfigRuntimeEnv } from "../config/env-vars.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
 import { planEasyModelsJson } from "./models-config.plan.js";
+
+const log = createSubsystemLogger("models-config");
 
 const MODELS_JSON_WRITE_LOCKS = new Map<string, Promise<void>>();
 const MODELS_JSON_READY_CACHE = new Map<
@@ -202,6 +205,13 @@ export async function ensureEasyModelsJson(
     await fs.mkdir(agentDir, { recursive: true, mode: 0o700 });
     await writeModelsFileAtomic(targetPath, plan.contents);
     await ensureModelsFileMode(targetPath);
+    // One greppable line per write. The writer is lazy per agent (it runs on
+    // that agent's own turn, not on a catalogue flush), so this is the only
+    // record of WHEN a given agent's file changed and which retired rows went.
+    const dropped = plan.pruned.map((row) => `${row.provider}/${row.id}`);
+    log.info(
+      `models.json written: ${targetPath} (${dropped.length} retired curated row${dropped.length === 1 ? "" : "s"} dropped${dropped.length > 0 ? `: ${dropped.join(", ")}` : ""})`,
+    );
     return { fingerprint, result: { agentDir, wrote: true } };
   });
   MODELS_JSON_READY_CACHE.set(targetPath, pending);

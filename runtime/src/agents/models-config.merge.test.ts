@@ -5,6 +5,7 @@ import {
   mergeProviders,
   mergeWithExistingProviderSecrets,
   pruneRetiredCuratedSnapshots,
+  type PrunedModelRow,
   type ExistingProviderConfig,
 } from "./models-config.merge.js";
 import type { ProviderConfig } from "./models-config.providers.js";
@@ -226,5 +227,34 @@ describe("pruneRetiredCuratedSnapshots", () => {
       explicitBaseUrlProviders: new Set(),
     });
     expect(replaced.xai).toEqual(expect.objectContaining({ models: [] }));
+  });
+});
+
+describe("prune collector", () => {
+  it("reports every dropped row as provider/id so the write log can name them", () => {
+    const liveXaiId = recommendedModelForProvider("xai")!;
+    const stale = {
+      api: "openai-completions",
+      models: [
+        { id: "grok-retired-a", name: "a", input: ["text"], reasoning: true, releasedAt: "2026-05-06" },
+        { id: liveXaiId, name: "live", input: ["text"], reasoning: true, tagline: "still curated" },
+        { id: "grok-retired-b", name: "b", input: ["text"], reasoning: true, tagline: "injected" },
+        { id: "operator-row", name: "mine", input: ["text"], reasoning: false },
+      ],
+    } as ExistingProviderConfig;
+    const prunedRows: PrunedModelRow[] = [];
+    mergeWithExistingProviderSecrets({
+      nextProviders: {},
+      existingProviders: { xai: stale },
+      secretRefManagedProviders: new Set(),
+      explicitBaseUrlProviders: new Set(),
+      prunedRows,
+    });
+    // Exactly the two injected-and-retired rows, in file order; the live id and
+    // the operator's own row are not reported because they were not dropped.
+    expect(prunedRows).toEqual([
+      { provider: "xai", id: "grok-retired-a" },
+      { provider: "xai", id: "grok-retired-b" },
+    ]);
   });
 });

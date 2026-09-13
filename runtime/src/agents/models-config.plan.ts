@@ -4,6 +4,7 @@ import {
   mergeProviders,
   mergeWithExistingProviderSecrets,
   type ExistingProviderConfig,
+  type PrunedModelRow,
 } from "./models-config.merge.js";
 import {
   applyNativeStreamingUsageCompat,
@@ -25,6 +26,8 @@ export type ModelsJsonPlan =
   | {
       action: "write";
       contents: string;
+      /** Injected rows for retired curated ids that this write removes; logged by the writer. */
+      pruned: PrunedModelRow[];
     };
 
 async function resolveProvidersForModelsJson(params: {
@@ -61,6 +64,7 @@ async function resolveProvidersForMode(params: {
   providers: Record<string, ProviderConfig>;
   secretRefManagedProviders: ReadonlySet<string>;
   explicitBaseUrlProviders: ReadonlySet<string>;
+  prunedRows: PrunedModelRow[];
 }): Promise<Record<string, ProviderConfig>> {
   if (params.mode !== "merge") {
     return params.providers;
@@ -75,6 +79,7 @@ async function resolveProvidersForMode(params: {
     existingProviders: existingProviders as Record<string, ExistingProviderConfig>,
     secretRefManagedProviders: params.secretRefManagedProviders,
     explicitBaseUrlProviders: params.explicitBaseUrlProviders,
+    prunedRows: params.prunedRows,
   });
 }
 
@@ -105,12 +110,14 @@ export async function planEasyModelsJson(params: {
       sourceSecretDefaults: params.sourceConfigForSecrets?.secrets?.defaults,
       secretRefManagedProviders,
     }) ?? providers;
+  const prunedRows: PrunedModelRow[] = [];
   const mergedProviders = await resolveProvidersForMode({
     mode,
     existingParsed: params.existingParsed,
     providers: normalizedProviders,
     secretRefManagedProviders,
     explicitBaseUrlProviders: resolveExplicitBaseUrlProviders(cfg.models),
+    prunedRows,
   });
   const secretEnforcedProviders =
     enforceSourceManagedProviderSecrets({
@@ -129,5 +136,6 @@ export async function planEasyModelsJson(params: {
   return {
     action: "write",
     contents: nextContents,
+    pruned: prunedRows,
   };
 }

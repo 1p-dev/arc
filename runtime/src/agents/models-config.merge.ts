@@ -32,7 +32,14 @@ function looksLikeInjectedCuratedRow(model: unknown): boolean {
  * a month after its catalogue row was removed, with "?" for context because
  * the picker had no catalogue metadata to overlay.
  */
-export function pruneRetiredCuratedSnapshots(providerKey: string, entry: ProviderConfig): ProviderConfig {
+/** One row the prune removed, for the write log: `provider/id` is what an operator greps for. */
+export type PrunedModelRow = { provider: string; id: string };
+
+export function pruneRetiredCuratedSnapshots(
+  providerKey: string,
+  entry: ProviderConfig,
+  dropped?: PrunedModelRow[],
+): ProviderConfig {
   if (!isCuratedProvider(providerKey) || !Array.isArray(entry.models)) {
     return entry;
   }
@@ -41,7 +48,11 @@ export function pruneRetiredCuratedSnapshots(providerKey: string, entry: Provide
       return true;
     }
     const id = getProviderModelId(model);
-    return id.length === 0 || isCuratedModel(providerKey, id);
+    if (id.length === 0 || isCuratedModel(providerKey, id)) {
+      return true;
+    }
+    dropped?.push({ provider: providerKey, id });
+    return false;
   });
   return kept.length === entry.models.length ? entry : { ...entry, models: kept };
 }
@@ -254,6 +265,8 @@ export function mergeWithExistingProviderSecrets(params: {
   existingProviders: Record<string, ExistingProviderConfig>;
   secretRefManagedProviders: ReadonlySet<string>;
   explicitBaseUrlProviders: ReadonlySet<string>;
+  /** Collector, same shape as secretRefManagedProviders: filled with every row the prune drops. */
+  prunedRows?: PrunedModelRow[];
 }): Record<string, ProviderConfig> {
   const { nextProviders, existingProviders, secretRefManagedProviders, explicitBaseUrlProviders } = params;
   const mergedProviders: Record<string, ProviderConfig> = {};
@@ -261,7 +274,8 @@ export function mergeWithExistingProviderSecrets(params: {
     // Carried forward only when config no longer mentions the provider (the
     // loop below replaces every key config does define), so this is the seam
     // where an injected-and-retired row would otherwise live forever.
-    mergedProviders[key] = key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry);
+    mergedProviders[key] =
+      key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry, params.prunedRows);
   }
   for (const [key, newEntry] of Object.entries(nextProviders)) {
     const existing = existingProviders[key];
