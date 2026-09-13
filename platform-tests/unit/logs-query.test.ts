@@ -72,7 +72,7 @@ function errorDetails(result: { content: unknown; details?: unknown }): Record<s
 }
 
 async function runQuery(result: RecentLinesResult, params: Record<string, unknown> = {}) {
-  const readRecentLines = vi.fn(async () => result);
+  const readRecentLines = vi.fn(async (_request: { maxBytes?: number }) => result);
   const tool = createLogsQueryTool({ readRecentLines, now: () => NOW });
   const response = await tool.execute("logs-query-test", params);
   return { response, payload: textPayload(response), readRecentLines };
@@ -305,5 +305,43 @@ describe("logs_query", () => {
     expect(payload.entries).toHaveLength(payload.returned);
     expect(payload).toMatchObject({ complete: false, truncated: true });
     expect(Buffer.byteLength(response.content[0]!.text, "utf8")).toBeLessThanOrEqual(256 * 1024);
+  });
+});
+
+describe("logs_query scan budget", () => {
+  it("asks for a budget that can reach a recent window, and says where the cap cut the read", async () => {
+    // 0.3.230 shakedown, abnormality 11: on a busy tenant every by-job and
+    // by-event query hit the 2 MB cap with `rangeStartReached: false`, a few
+    // minutes into a window it could not see the rest of, while a since of
+    // three hours on the same file was already allowed 200 MB.
+    const lines = [
+      tslogLine("2026-08-12T11:40:00.000Z", "info", "[orch] lvl=info evt=resume-dispatched job=474d0ec4"),
+      tslogLine("2026-08-12T11:50:00.000Z", "info", "[orch] lvl=info evt=resume-dispatched job=474d0ec4"),
+    ];
+    const cut = await runQuery(recentLines(lines, { rangeStartReached: false, scanTruncated: true }), {
+      since: "1h",
+      job: "474d0ec4",
+    });
+    const request = cut.readRecentLines.mock.calls[0]![0] as { maxBytes: number };
+    expect(request.maxBytes).toBeGreaterThanOrEqual(32_000_000);
+    expect(cut.payload.complete).toBe(false);
+    expect(cut.payload.scan.rangeStartReached).toBe(false);
+    expect(cut.payload.scan.budgetBytes).toBe(request.maxBytes);
+    expect(cut.payload.scan.reachedBackTo).toBe("2026-08-12T11:40:00.000Z");
+    expect(cut.payload.note).toContain("2026-08-12T11:40:00.000Z");
+    expect(cut.payload.note).toContain("2026-08-12T11:00:00.000Z");
+    expect(cut.payload.note).toMatch(/until/);
+
+    // Control: a scan that reached its start carries no note.
+    const whole = await runQuery(recentLines(lines), { since: "1h", job: "474d0ec4" });
+    expect(whole.payload.complete).toBe(true);
+    expect(whole.payload.note).toBeUndefined();
+    expect(whole.payload.scan.reachedBackTo).toBe("2026-08-12T11:40:00.000Z");
+  });
+
+  it("still names the cut when the budget ran out before any record in the window was parsed", async () => {
+    const empty = await runQuery(recentLines([], { rangeStartReached: false, scanTruncated: true }), { since: "30m" });
+    expect(empty.payload.scan.reachedBackTo).toBeNull();
+    expect(empty.payload.note).toMatch(/before any record/);
   });
 });

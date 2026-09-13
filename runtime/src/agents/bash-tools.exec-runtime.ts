@@ -149,7 +149,7 @@ export const execSchema = Type.Object({
       {
         additionalProperties: false,
         description:
-          "Store this command's exact stdout as a Vault-native item. The material and command stderr are suppressed; only the immutable Vault reference is returned.",
+          "Store this command's exact stdout as a Vault-native item. The material and command stderr are suppressed; only the immutable Vault reference is returned. Runs in the foreground of this turn: yieldMs, background and pty are refused together with it.",
       },
     ),
   ),

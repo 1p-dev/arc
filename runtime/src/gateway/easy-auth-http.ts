@@ -422,9 +422,11 @@ function parseWarmupState(value: unknown): GatewayWarmupState | null {
   };
 }
 
-function delayNull(ms: number): Promise<null> {
+const WARMUP_READ_TIMED_OUT = Symbol("warmup-read-timed-out");
+
+function delayTimedOut(ms: number): Promise<typeof WARMUP_READ_TIMED_OUT> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), ms);
+    const timer = setTimeout(() => resolve(WARMUP_READ_TIMED_OUT), ms);
     timer.unref?.();
   });
 }
@@ -434,20 +436,34 @@ function isTerminalWarmupStatus(status: string): boolean {
   return normalized === "ready" || normalized === "failed";
 }
 
+/**
+ * What a bounded read of the readiness file answered. `timedOut` is kept apart
+ * from an unreadable file on purpose: the read is asynchronous and raced
+ * against a timer, and on a booting gateway the event loop stalls for longer
+ * than the timer (the boot steps run synchronously for seconds), so when the
+ * loop resumes the timer fires before the completed read is seen. That says
+ * nothing about the file. The 0.3.230 roll read a pair written 1.2 s earlier
+ * as "unreadable" this way, on every tenant, and rewrote it.
+ */
+type WarmupFileRead = { state: GatewayWarmupState | null; timedOut: boolean };
+
 async function readWarmupState(
   reader: EasyAuthReadinessReader,
   path: string,
   timeoutMs: number,
-): Promise<GatewayWarmupState | null> {
+): Promise<WarmupFileRead> {
   try {
     const read = Promise.resolve(reader(path));
     // A stalled read must not surface as an unhandled rejection after the
     // timeout below has already answered the probe.
     read.catch(() => {});
-    const value = timeoutMs > 0 ? await Promise.race([read, delayNull(timeoutMs)]) : await read;
-    return parseWarmupState(value);
+    const value = timeoutMs > 0 ? await Promise.race([read, delayTimedOut(timeoutMs)]) : await read;
+    if (value === WARMUP_READ_TIMED_OUT) {
+      return { state: null, timedOut: true };
+    }
+    return { state: parseWarmupState(value), timedOut: false };
   } catch {
-    return null;
+    return { state: null, timedOut: false };
   }
 }
 
@@ -952,15 +968,25 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
     const own = warmupProbe();
     if (own && own.status.toLowerCase() === "ready") {
       const onDisk = await readWarmupState(readinessReader, readinessFilePath, warmupReadTimeoutMs);
-      const onDiskStatus = onDisk ? onDisk.status : "unreadable";
-      if (onDiskStatus.toLowerCase() !== "ready") {
-        const reason = `/health found ${readinessFilePath} ${onDiskStatus} while warm-up is ready in-process`;
-        const repaired = readinessRepair(reason);
-        logInfo(`[health] ${reason}; readiness files ${repaired ? "rewritten" : "NOT rewritten"}`);
+      if (onDisk.timedOut) {
+        // A read the timer beat is not a broken file (see WarmupFileRead).
+        // The process is ready, so answer ready; the files are left as they
+        // are, and the self-heal stays for a file that was actually read and
+        // found wrong, or could not be read at all.
+        logInfo(
+          `[health] ${readinessFilePath} read timed out after ${warmupReadTimeoutMs}ms while warm-up is ready in-process; answering from the process, readiness files left as written`,
+        );
+      } else {
+        const onDiskStatus = onDisk.state ? onDisk.state.status : "unreadable";
+        if (onDiskStatus.toLowerCase() !== "ready") {
+          const reason = `/health found ${readinessFilePath} ${onDiskStatus} while warm-up is ready in-process`;
+          const repaired = readinessRepair(reason);
+          logInfo(`[health] ${reason}; readiness files ${repaired ? "rewritten" : "NOT rewritten"}`);
+        }
       }
       settledWarmupState = {
         status: "ready",
-        elapsedMs: typeof own.elapsedMs === "number" ? own.elapsedMs : (onDisk?.elapsedMs ?? null),
+        elapsedMs: typeof own.elapsedMs === "number" ? own.elapsedMs : (onDisk.state?.elapsedMs ?? null),
         error: null,
       };
       return settledWarmupState;
@@ -968,7 +994,7 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
     if (settledWarmupState) {
       return settledWarmupState;
     }
-    const state = await readWarmupState(readinessReader, readinessFilePath, warmupReadTimeoutMs);
+    const { state } = await readWarmupState(readinessReader, readinessFilePath, warmupReadTimeoutMs);
     if (state && isTerminalWarmupStatus(state.status)) {
       settledWarmupState = state;
     }

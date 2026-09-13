@@ -855,6 +855,30 @@ describe("POST /tools/invoke", () => {
     expect(body.error.type).toBe("sandbox_boundary");
   });
 
+  it("refuses a session key that names no session with a 400 naming the field", async () => {
+    // 0.3.230 adversarial B.2 over HTTP: `sessionKey: "/chat/abc"` answered
+    // `whoami` 200 with `model null`. A string that is neither the alias nor an
+    // agent key fell through as legacy_or_alias, resolved to the default agent
+    // and ran as main. The empty-segment key is the 0.3.197 N7 shape; a
+    // channel key names a real session but not one this endpoint may claim.
+    cfg = { agents: { list: [{ id: "main", default: true }] } };
+    hookMocks.runBeforeToolCallHook.mockClear();
+    for (const sessionKey of ["/chat/abc", "chat", "agent:general:dashboard:", "discord:acct:guild:chan"]) {
+      const refused = await invokeToolAuthed({ tool: "session_status", args: {}, sessionKey });
+      expect(refused.status, sessionKey).toBe(400);
+      const body = await refused.json();
+      expect(body.ok, sessionKey).toBe(false);
+      expect(body.error.type, sessionKey).toBe("invalid_request");
+      expect(body.error.field, sessionKey).toBe("sessionKey");
+      expect(body.error.message, sessionKey).toContain("sessionKey");
+    }
+    expect(hookMocks.runBeforeToolCallHook).not.toHaveBeenCalled();
+
+    // Controls: the alias and a well-formed agent key still reach the tool.
+    expect((await invokeAgentsListAuthed({ sessionKey: "main" })).status).toBe(200);
+    expect((await invokeAgentsListAuthed({ sessionKey: "agent:main:main" })).status).toBe(200);
+  });
+
   it("rejects an unregistered session principal before constructing or invoking tools", async () => {
     cfg = { agents: { list: [{ id: "main", default: true }] } };
     hookMocks.runBeforeToolCallHook.mockClear();

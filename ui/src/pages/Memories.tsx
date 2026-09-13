@@ -1366,7 +1366,9 @@ function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
         description:
           result.indexing.status === "reindex_queued"
             ? "Indexing has been queued."
-            : "The connection is ready.",
+            : result.indexing.status === "indexing"
+              ? "Indexing is running."
+              : "The connection is ready.",
       });
       await finishAction("Search connection repaired.");
     } catch {
@@ -1690,7 +1692,12 @@ function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
         toast.success("Search connection repaired", { description: `${idx.memory_count?.toLocaleString() ?? "?"} memories indexed.` });
       } else {
         toast.success("Search connection repaired", {
-          description: idx.status === "reindex_queued" ? "Indexing has been queued." : undefined,
+          description:
+            idx.status === "reindex_queued"
+              ? "Indexing has been queued."
+              : idx.status === "indexing"
+                ? "Indexing is running."
+                : undefined,
         });
       }
       if (res.status) setStatus(res.status);

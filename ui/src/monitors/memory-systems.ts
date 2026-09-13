@@ -413,7 +413,16 @@ export interface MemorySystemFoldStatus {
 }
 
 export interface MemorySystemIndexOutcome {
-  status: "unbound" | "empty_source" | "indexed" | "reindex_queued" | "verified" | "verify_failed" | "error";
+  status:
+    | "unbound"
+    | "empty_source"
+    | "indexed"
+    | "reindex_queued"
+    | "verified"
+    | "waiting"
+    | "indexing"
+    | "verify_failed"
+    | "error";
   memory_count: number | null;
   source_files: number;
   job_id?: string | null;

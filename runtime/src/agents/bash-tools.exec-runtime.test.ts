@@ -373,3 +373,16 @@ describe("buildExecExitOutcome", () => {
     expect(reason).not.toContain("lightweight");
   });
 });
+
+describe("execSchema", () => {
+  it("says beside vaultImport that yieldMs, background and pty are refused with it", async () => {
+    // 0.3.230 shakedown, abnormality 12: the tool refused "vaultImport must run
+    // synchronously without yieldMs, background or PTY." and nothing in its
+    // text had said so; the agent learnt the rule by tripping over it.
+    const { execSchema } = await import("./bash-tools.exec-runtime.js");
+    const description = String(execSchema.properties.vaultImport.description);
+    for (const name of ["yieldMs", "background", "pty"]) {
+      expect(description, name).toContain(name);
+    }
+  });
+});

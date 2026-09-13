@@ -190,6 +190,32 @@ export function getGatewayWarmupState(): GatewayWarmupState {
 type WarmupLogger = Pick<EasyPluginApi["logger"], "info" | "warn">;
 
 /**
+ * Replace `target` with `content` in one step: write a sibling temp file and
+ * rename it over the target. `writeFileSync` on the target itself truncates
+ * first and fills afterwards, so a `/health` probe that reads between the two
+ * sees an empty or half-written document and takes a healthy boot for a
+ * broken file. A rename on the same filesystem is atomic: a reader sees the
+ * previous document or the new one, never a partial one. Either file is
+ * replaced this way, and the JSON goes first so the marker never says ready
+ * ahead of the document `/health` reads.
+ */
+function replaceFileAtomically(target: string, content: string): void {
+  const tmp = `${target}.${process.pid}.tmp`;
+  try {
+    fsSync.writeFileSync(tmp, content);
+    fsSync.renameSync(tmp, target);
+  } catch (err) {
+    try {
+      fsSync.unlinkSync(tmp);
+    } catch {
+      // Nothing was left behind, or it cannot be removed; the caller logs the
+      // write failure and the target is untouched either way.
+    }
+    throw err;
+  }
+}
+
+/**
  * Mirror a state to the two /tmp files. Best effort, but no longer silent: a
  * marker that is cleared, or a write that fails, is exactly what a reader of
  * the logs needs to see when `/health` reports "starting" with nothing else
@@ -198,13 +224,13 @@ type WarmupLogger = Pick<EasyPluginApi["logger"], "info" | "warn">;
 function writeReadinessFiles(state: GatewayWarmupState, logger: WarmupLogger | undefined): void {
   const { markerPath, statusPath } = readinessPaths;
   try {
-    fsSync.writeFileSync(statusPath, JSON.stringify(state, null, 2));
+    replaceFileAtomically(statusPath, JSON.stringify(state, null, 2));
   } catch (err) {
     logger?.warn(`[warm-up] could not write ${statusPath} (status=${state.status}): ${String(err)}`);
   }
   try {
     if (state.status === "ready") {
-      fsSync.writeFileSync(markerPath, state.finishedAt ?? new Date().toISOString());
+      replaceFileAtomically(markerPath, state.finishedAt ?? new Date().toISOString());
     } else if (fsSync.existsSync(markerPath)) {
       fsSync.unlinkSync(markerPath);
       logger?.info(`[warm-up] readiness marker ${markerPath} cleared (status=${state.status})`);

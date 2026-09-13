@@ -1097,9 +1097,11 @@ export function createMemorySystemAttachFoldTool() {
               ? ` WARNING: index verification FAILED — ${indexing.error ?? "unknown"}. Search will find nothing until this is resolved.`
               : indexing.status === "waiting"
                 ? ` Fold has the indexing job and is holding it: ${indexing.job?.description ?? "it resumes by itself."} Nothing to queue.`
-                : indexing.status === "verified" || indexing.status === "reindex_queued"
-                  ? ` Indexing was triggered (${indexing.source_files} source file(s)${indexing.memory_count != null ? `, ${indexing.memory_count} memories so far` : ""}); give it a little while before judging search results.`
-                  : ""),
+                : indexing.status === "indexing"
+                  ? ` Fold is still indexing (job ${indexing.job_id ?? "?"}); search finds the content once the pass completes. Nothing to queue.`
+                  : indexing.status === "verified" || indexing.status === "reindex_queued"
+                    ? ` Indexing was triggered (${indexing.source_files} source file(s)${indexing.memory_count != null ? `, ${indexing.memory_count} memories so far` : ""}); give it a little while before judging search results.`
+                    : ""),
         });
       } catch (e: any) {
         const msg = e?.message ?? String(e);
