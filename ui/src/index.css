@@ -16,6 +16,16 @@
     corner-shape: squircle;
   }
 
+  /* Keyboard focus. Without a rule of our own, anything that sets no focus
+     style falls back to the browser's hard black outline, which also shows
+     when a menu closes and hands focus back to its trigger. A soft ring in
+     the theme's ring colour instead. Components that style their own focus
+     (ring utilities, outline-none) win, as utilities come after base. */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring) / 0.3);
+    outline-offset: 1px;
+  }
+
   /* Global thin scrollbar */
   * {
     scrollbar-width: thin;
