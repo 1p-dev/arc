@@ -569,6 +569,77 @@
   .avatar-activity-ring::before { animation: none; }
 }
 
+/*
+ * Rotating border glow that stays on the compositor: the drop-in for
+ * .search-border-glow / .automation-glow on hosts that are on screen a lot
+ * (the header's active-jobs badge and search bar, the site-assist launcher).
+ * Those classes animate the --border-angle custom property, which repaints
+ * on the main thread and forces a compositor commit every frame, and that
+ * commit walks the whole page: about 19ms a frame in a day-long transcript
+ * (engram, 2026-07-18). A header badge is active whenever a job runs, so it
+ * paid that on every page.
+ *
+ * Mechanism: the host gets `.spin-glow` and ONE empty child,
+ * `<span aria-hidden class="spin-glow-ring" />`. The ring is a STATIC
+ * element the size of the host plus the offset, masked to a band and shaped
+ * by the host's own border-radius; the only thing that moves is a plain
+ * gradient square inside it (its ::before, sized to cover the ring at any
+ * angle), spun with a transform. Nothing that rotates has a shape of its
+ * own, which is what the global `corner-shape: squircle` needs: a composited
+ * layer that both rotates and relies on its own radius or mask to be round
+ * loses its clip on the GPU path and reads as a square (the avatar strip
+ * hit this twice, see .avatar-activity-ring).
+ *
+ * Contract, the same as .search-border-glow had: the host is positioned and
+ * carries the border-radius; content that must paint over the band's inner
+ * edge sits at z-[1]. Tune per host with custom properties on the host:
+ *   --spin-glow          HSL triplet for the colour (default --brand-icon)
+ *   --spin-glow-width    band thickness (default 2px)
+ *   --spin-glow-offset   how far outside the host the band sits (default 2px;
+ *                        0 puts it on the host's own edge)
+ *   --spin-glow-period   one revolution (default 2.5s)
+ */
+@keyframes spin-glow-turn { to { transform: rotate(360deg); } }
+.spin-glow-ring {
+  position: absolute;
+  inset: calc(-1 * var(--spin-glow-offset, 2px));
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  padding: var(--spin-glow-width, 2px);
+  pointer-events: none;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+}
+.spin-glow-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* A square whose side is at least the ring's diagonal, for any aspect. */
+  width: max(200%, 200cqh, 4rem);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  corner-shape: round;
+  background: conic-gradient(
+    from 0deg,
+    transparent 25%,
+    hsl(var(--spin-glow, var(--brand-icon)) / 0.25) 40%,
+    hsl(var(--spin-glow, var(--brand-icon))) 50%,
+    hsl(var(--spin-glow, var(--brand-icon)) / 0.25) 60%,
+    transparent 75%
+  );
+  animation: spin-glow-turn var(--spin-glow-period, 2.5s) linear infinite;
+}
+.spin-glow-ring {
+  container-type: size;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin-glow-ring::before { animation: none; }
+}
+
 /* Playback-state ring for the compact assistant voice control. */
 .voice-playback-active {
   position: relative;

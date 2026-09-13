@@ -188,11 +188,15 @@ describe("SystemResourcesChip", () => {
     const activeJobsButton = getByLabelText("Open 3 active jobs");
     expect(activeJobsButton.className).toContain("-right-3.5");
     expect(activeJobsButton.className).toContain("-top-3.5");
-    const activeJobsBadge = activeJobsButton.querySelector<HTMLElement>(".automation-glow");
-    expect(activeJobsBadge).toBeTruthy();
+    // The badge's glow is the compositor-only ring, never the page-repainting
+    // automation-glow: this badge is lit on every page whenever a job runs.
+    const activeJobsRing = activeJobsButton.querySelector<HTMLElement>(".spin-glow-ring");
+    expect(activeJobsRing).toBeTruthy();
+    const activeJobsBadge = activeJobsRing?.parentElement ?? null;
     expect(activeJobsBadge?.className).toContain("bg-white");
     expect(activeJobsBadge?.className).toContain("text-[hsl(var(--brand-950))]");
-    expect(activeJobsBadge?.style.getPropertyValue("--auto-glow")).toBe("var(--primary)");
+    expect(activeJobsBadge?.className).not.toContain("automation-glow");
+    expect(activeJobsBadge?.style.getPropertyValue("--spin-glow")).toBe("var(--primary)");
     fireEvent.click(activeJobsButton);
     expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
 

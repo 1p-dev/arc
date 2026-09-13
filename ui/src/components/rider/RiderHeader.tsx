@@ -10,7 +10,7 @@ import {
 import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
-import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 import { riderAgentChips, type RiderFont } from "@/lib/rider-panel";
 import { cn } from "@/lib/utils";
@@ -50,22 +50,22 @@ function RiderAgentIcon({
           data-rider-no-drag
           aria-current={current ? "true" : undefined}
           onClick={() => onSelect(agent.id)}
-          className={cn(
-            AVATAR_STACK_BUTTON_CLASS,
-            // The current agent wears the panel's navy as a ring rather than a
-            // fill -- a filled background is invisible behind a face -- and
-            // sits a layer above so the overlap cannot eat that ring.
-            current && "z-10 border-primary",
-          )}
+          // The current agent sits a layer above so the overlap cannot eat
+          // its ring.
+          className={cn(AVATAR_STACK_BUTTON_CLASS, current && "z-10")}
         >
-          {/* The button's accessible name, and the only place the name is
-              rendered: `alt` names the control without spending bar width. */}
-          <img
-            src={getAgentAvatarUrl(agent)}
-            onError={handleAvatarError(agent)}
-            alt={name}
-            className="h-full w-full rounded-full object-cover"
-          />
+          {/* The current agent wears the panel's navy as a ring rather than a
+              fill -- a filled background is invisible behind a face. */}
+          <span className={cn(AVATAR_STACK_FACE_CLASS, current && "border-primary")}>
+            {/* The button's accessible name, and the only place the name is
+                rendered: `alt` names the control without spending bar width. */}
+            <img
+              src={getAgentAvatarUrl(agent)}
+              onError={handleAvatarError(agent)}
+              alt={name}
+              className="h-full w-full rounded-full object-cover"
+            />
+          </span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" arrow className="p-3">
@@ -184,13 +184,17 @@ export function RiderHeader({
                 data-rider-no-drag
                 title="All agents"
                 aria-label="All agents"
-                className={cn(
-                  AVATAR_STACK_BUTTON_CLASS,
-                  // Dashed and empty: an invitation rather than another face.
-                  "border-dashed border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
+                className={AVATAR_STACK_BUTTON_CLASS}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
+                {/* Dashed and empty: an invitation rather than another face. */}
+                <span
+                  className={cn(
+                    AVATAR_STACK_FACE_CLASS,
+                    "border-dashed border-border bg-background text-muted-foreground group-hover:bg-accent group-hover:text-foreground",
+                  )}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </span>
               </button>
             }
           />

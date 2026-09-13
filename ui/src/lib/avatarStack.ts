@@ -28,41 +28,53 @@
  * tried and rejected, the face must stay centred while it zooms (operator,
  * 2026-09-13).
  *
- * Sizing, and why the box is 40px: a face laid out at 32px and scaled UP is
- * rasterised by the compositor at 32px and stretched, so the lifted avatar
- * came out blurred. The button is therefore laid out at its LIFTED size, 40px,
- * and scaled DOWN to 0.8 at rest, so the lift ends at exactly 1:1 and is
- * sharp. The permanently lifted face RESTS at that 1:1: a 44px box with the
- * lifted face resting at 0.909 was tried so it too could zoom on hover, and
- * the non-integer downscale left it visibly soft at rest, so the big face
- * rests pixel-exact and its hover is a small transient upscale instead.
- * `-m-1` pulls the 40px box back to a 32px footprint in the flow, so callers'
- * layouts see the same 32px they always did. The face inside must fill the
- * button (`h-full w-full`), not carry its own 32px.
+ * The lift is a real size change, NOT a transform. Three attempts at
+ * transforms all blurred a face on the operator's machine: scaling a 32px
+ * raster up to 40 (stretched), resting a 40px box at 0.909 (resampled), and
+ * finally resting at 0.8 while the activity ring animated, which promoted
+ * the face to its own compositor layer, rasterised at 1:1 and shrunk on the
+ * GPU. So the FACE is laid out at its true pixel size in every state.
+ *
+ * And it grows without touching layout: the button is a fixed 32px anchor
+ * (the hit area, the tooltip trigger, the flex item), and the face is an
+ * absolutely positioned child of it, `inset-0` at rest, `-inset-1` lifted
+ * (40px), `-inset-1.5` for a permanently lifted face that is hovered (44px).
+ * Absolute children never affect layout, so the neighbours cannot move; a
+ * size-plus-negative-margin version was tried and jittered them, because the
+ * row's own overlap margin overrides one side of the compensation.
+ *
+ * Structure a caller renders:
+ *   <button class={AVATAR_STACK_BUTTON_CLASS}>          anchor, `group`
+ *     <span class={AVATAR_STACK_FACE_CLASS}>             the visible face
+ *       <img class="h-full w-full rounded-full object-cover" />
+ *     </span>
+ *   </button>
+ * Hover, keyboard focus and an open popup on the button drive the face
+ * through `group-*` variants. Colour overrides (a current-agent ring, a
+ * dashed invitation) go on the FACE via `cn()`.
  */
 export const AVATAR_STACK_BUTTON_CLASS =
-  "relative -m-1 flex h-10 w-10 shrink-0 scale-[0.8] items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:scale-100 hover:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:scale-100 focus-visible:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:scale-100 data-[state=open]:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
+  "group relative flex h-8 w-8 shrink-0 items-center justify-center focus-visible:outline-none";
+
+/** The face inside the anchor: chrome, shadow, and the lift on the anchor's
+ *  hover, focus and open states. */
+export const AVATAR_STACK_FACE_CLASS =
+  "absolute inset-0 flex items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[inset,box-shadow] duration-150 ease-out motion-reduce:transition-none group-hover:-inset-1 group-hover:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] group-focus-visible:-inset-1 group-focus-visible:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] group-focus-visible:ring-2 group-focus-visible:ring-primary/60 group-data-[state=open]:-inset-1 group-data-[state=open]:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
 
 /** The lifted state held permanently rather than on hover (the chat strip's
- *  parent-chat avatar): it rests at the box's exact 1:1, which is what keeps
- *  it crisp, and takes a small further step (1.1) on hover, focus or open.
- *  That last step is the one place a face is upsampled, briefly and only
- *  while pointed at. Merge it over the base with `cn()` so it REPLACES the
- *  base's scales rather than sitting beside them, and add the caller's own
- *  layer class beside it. */
-export const AVATAR_STACK_LIFTED_CLASS =
-  "scale-100 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] hover:scale-110 focus-visible:scale-110 data-[state=open]:scale-110";
+ *  parent-chat avatar): 40px at rest, one more step to 44px on hover, focus
+ *  or open. Merge it over the FACE class with `cn()` so it REPLACES the
+ *  base's insets rather than sitting beside them. */
+export const AVATAR_STACK_LIFTED_FACE_CLASS =
+  "-inset-1 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] group-hover:-inset-1.5 group-focus-visible:-inset-1.5 group-data-[state=open]:-inset-1.5";
 
-/** The overlap for a row of these: negative gap between neighbours. The value
- *  accounts for the 40px box (see the sizing note above): 12px back from a
- *  32px flow footprint leaves each face 24px from the next, the same as the
- *  old 32px box with an 8px overlap. */
-export const AVATAR_STACK_ROW_CLASS = "-space-x-3";
+/** The overlap for a row of these: an 8px negative gap between 32px
+ *  anchors, so each face is 24px from the next. */
+export const AVATAR_STACK_ROW_CLASS = "-space-x-2";
 
-/** The host class for a face whose agent is working right now: it makes the
- *  host its own stacking context so the ring can sit under the face
+/** The class for a FACE whose agent is working right now: it makes the face
+ *  its own stacking context so the ring can sit under the image
  *  (`.avatar-activity-host` in index.css). Render an empty
- *  `<span aria-hidden className="avatar-activity-ring" />` inside the host as
- *  well; the class alone draws nothing. The host is already `relative`,
- *  which the ring needs. */
+ *  `<span aria-hidden className="avatar-activity-ring" />` inside the face as
+ *  well; the class alone draws nothing. */
 export const AVATAR_STACK_ACTIVE_CLASS = "avatar-activity-host";

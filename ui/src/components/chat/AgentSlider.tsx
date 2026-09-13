@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import {
   AVATAR_STACK_ACTIVE_CLASS,
   AVATAR_STACK_BUTTON_CLASS,
-  AVATAR_STACK_LIFTED_CLASS,
+  AVATAR_STACK_FACE_CLASS,
+  AVATAR_STACK_LIFTED_FACE_CLASS,
   AVATAR_STACK_ROW_CLASS,
 } from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
@@ -141,17 +142,16 @@ function MemberDetail({ member }: { member: StripMember }) {
 
 /**
  * The house avatar-stack chrome (`lib/avatarStack.ts`, shared with the Easy
- * Rider panel's header) plus this surface's own stacking. Each avatar carries
+ * Rider panel's header) plus this surface's own stacking. Each anchor carries
  * its own layer because the strip container deliberately forms no stacking
  * context: at rest z-40 sits above the composer root (z-30) and the phone's
- * ribbon band (z-0); hovered, focused or open it goes to z-50 so it rises
- * above its overlapping neighbours, grows and casts a shadow.
+ * ribbon band (z-0); hovered, focused or open it goes to z-50 so its grown
+ * face rises above its overlapping neighbours.
  */
 const AVATAR_BUTTON_CLASS =
   `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50`;
-/** The lifted state held permanently: the parent chat's avatar always shows
- *  at full size with the shadow so the chat you came from stays prominent. */
-const AVATAR_LIFTED_CLASS = `z-50 ${AVATAR_STACK_LIFTED_CLASS}`;
+/** The permanently lifted anchor (the parent chat) stays a layer above. */
+const AVATAR_LIFTED_BUTTON_CLASS = "z-50";
 
 /**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable
@@ -176,24 +176,26 @@ function MemberAvatar({
         <button
           type="button"
           onClick={() => onOpen(m.key)}
-          // cn(), not string concatenation: the lifted class must REPLACE the
-          // base's resting scale-[0.8], and only tailwind-merge drops the loser.
-          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_CLASS, running && AVATAR_STACK_ACTIVE_CLASS)}
+          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_BUTTON_CLASS)}
         >
-          <img
-            src={getAgentAvatarUrl(agent)}
-            onError={handleAvatarError(agent)}
-            alt={name}
-            className={`h-full w-full rounded-full object-cover ${avatarPopClass(m.startedAt)}`}
-          />
-          {/* The rotating ring (`.avatar-activity-ring`, index.css) is the
-              visible cue; the text is the non-visual one. */}
-          {running && (
-            <>
-              <span aria-hidden className="avatar-activity-ring" />
-              <span className="sr-only">, working</span>
-            </>
-          )}
+          {/* cn(), not string concatenation: the lifted class must REPLACE the
+              face's resting inset, and only tailwind-merge drops the loser. */}
+          <span className={cn(AVATAR_STACK_FACE_CLASS, lifted && AVATAR_STACK_LIFTED_FACE_CLASS, running && AVATAR_STACK_ACTIVE_CLASS)}>
+            <img
+              src={getAgentAvatarUrl(agent)}
+              onError={handleAvatarError(agent)}
+              alt={name}
+              className={`h-full w-full rounded-full object-cover ${avatarPopClass(m.startedAt)}`}
+            />
+            {/* The rotating ring (`.avatar-activity-ring`, index.css) is the
+                visible cue; the text is the non-visual one. */}
+            {running && (
+              <>
+                <span aria-hidden className="avatar-activity-ring" />
+                <span className="sr-only">, working</span>
+              </>
+            )}
+          </span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" arrow className="p-3">
@@ -214,12 +216,12 @@ function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: 
       <PopoverTrigger asChild>
         <button
           type="button"
-          // text-xs, not the tertiary 10px: the button renders at 0.8 scale
-          // at rest, which brings it back to about 10px on screen.
-          className={`${AVATAR_BUTTON_CLASS} text-xs font-semibold text-muted-foreground`}
+          className={AVATAR_BUTTON_CLASS}
           aria-label={`${members.length} more agent${members.length === 1 ? "" : "s"}`}
         >
-          +{members.length}
+          <span className={`${AVATAR_STACK_FACE_CLASS} text-[10px] font-semibold text-muted-foreground`}>
+            +{members.length}
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" arrow className="w-auto p-1.5">

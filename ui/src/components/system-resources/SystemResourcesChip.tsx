@@ -159,10 +159,14 @@ export function SystemResourcesChip({
           aria-label={`Open ${activeJobs} active job${activeJobs === 1 ? "" : "s"}`}
           title="Open active jobs"
         >
+          {/* The rotating glow is the compositor-only .spin-glow-ring, not
+              .automation-glow: this badge is lit whenever a job runs, on
+              every page, and the old glow repainted the page each frame. */}
           <span
-            className="automation-glow flex h-5 min-w-[1.2rem] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[hsl(var(--brand-950))] shadow-sm"
-            style={{ ["--auto-glow"]: "var(--primary)" } as CSSProperties}
+            className="relative flex h-5 min-w-[1.2rem] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[hsl(var(--brand-950))] shadow-sm"
+            style={{ ["--spin-glow"]: "var(--primary)", ["--spin-glow-offset"]: "1.5px", ["--spin-glow-width"]: "1.5px" } as CSSProperties}
           >
+            <span aria-hidden className="spin-glow-ring" />
             <span className="relative z-[1]">{activeJobs > 9 ? "9+" : activeJobs}</span>
           </span>
         </button>

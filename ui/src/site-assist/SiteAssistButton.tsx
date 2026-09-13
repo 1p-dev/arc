@@ -60,29 +60,30 @@ export default function SiteAssistButton() {
     <button
       onClick={open}
       title={covered ? `Help: ${activeDefinition.title}` : "Help"}
-      // !fixed: search-border-glow sets `position: relative` (it relies on
-      // its host being positioned) and, being later in the cascade, it beats
-      // the plain `fixed` utility -- which knocked the FAB out of fixed
-      // positioning and off-layout the moment a covered page applied the
-      // glow. The important marker keeps the button pinned.
+      // !fixed: the old search-border-glow set `position: relative` on its
+      // host and, being later in the cascade, beat the plain `fixed` utility,
+      // which knocked the FAB out of fixed positioning. The ring used now
+      // sets nothing on the host, but the marker stays so nothing can again.
       // z-40: matches the panel -- the launcher sits below full-screen modals,
       // not over them (operator call 2026-06-14). It already hides when the
       // panel is open, so the two never both paint.
-      className={`!fixed right-6 w-14 h-14 rounded-full shadow-lg z-40 transition-transform hover:scale-105 ${
-        covered ? "search-border-glow" : ""
-      }`}
+      className="!fixed right-6 w-14 h-14 rounded-full shadow-lg z-40 transition-transform hover:scale-105"
       style={{
         bottom: "calc(env(safe-area-inset-bottom, 0px) + var(--mobile-fab-bottom, 1.5rem))",
         background: "hsl(var(--brand-950))",
       }}
     >
-      {/* Logo face on its own clipping layer -- the glow's ::after ring sits
-          outside the button edge and must not be clipped. z-[1] lifts the
-          face above that ::after (z-0): in some browsers the glow's masked
-          gradient paints OVER in-flow content and swallows the button (the
-          composer hit the same thing -- see composer.tsx's queue-button
-          wrapper, which pairs search-border-glow with a z-[1] child). The
-          mark SVG is transparent, so the navy circle shows through. */}
+      {/* The rotating brand glow while a surface has real coverage: the
+          compositor-only ring (.spin-glow-ring in index.css), because this
+          launcher is on every page. */}
+      {covered && <span aria-hidden className="spin-glow-ring" />}
+      {/* Logo face on its own clipping layer -- the glow ring sits outside
+          the button edge and must not be clipped. z-[1] lifts the face above
+          the ring (z-0): in some browsers a masked gradient paints OVER
+          in-flow content and swallows the button (the composer hit the same
+          thing -- see composer.tsx's queue-button wrapper, which pairs its
+          glow with a z-[1] child). The mark SVG is transparent, so the navy
+          circle shows through. */}
       <span className="absolute inset-0 z-[1] rounded-full overflow-hidden flex items-center justify-center">
         <img
           src={EASY_MARK_DATA_URI}

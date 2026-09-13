@@ -93,10 +93,9 @@ describe("AgentSlider avatar strip", () => {
     ]);
     // The working agent wears the compositor-spun activity ring under the
     // face, and carries a text status too, so colour is not the only cue.
-    expect(buttons[0].className).toMatch(/(^|\s)avatar-activity-host(\s|$)/);
-    expect(buttons[0].querySelector(".avatar-activity-ring")).not.toBeNull();
+    expect(buttons[0].querySelector(".avatar-activity-host .avatar-activity-ring")).not.toBeNull();
     expect(buttons[0]).toHaveTextContent("working");
-    expect(buttons[1].className).not.toMatch(/(^|\s)avatar-activity-host(\s|$)/);
+    expect(buttons[1].querySelector(".avatar-activity-host")).toBeNull();
     expect(buttons[1].querySelector(".avatar-activity-ring")).toBeNull();
     expect(buttons[1]).not.toHaveTextContent("working");
     // Compact chrome: no card, no visible count badge on the avatar itself.
@@ -146,16 +145,23 @@ describe("AgentSlider avatar strip", () => {
     const strip = screen.getByRole("group", { name: "Agents in this chat" });
     const buttons = within(strip).getAllByRole("button");
     expect(buttons.map((b) => within(b).getByRole("img").getAttribute("alt"))).toEqual(["Mia", "Bay"]);
-    // The parent rests at the box's exact 1:1 (crisp) with a small hover step
-    // left; the children rest at 0.8 and lift to 1:1 on hover.
-    expect(buttons[0].className).toMatch(/(^|\s)scale-100(\s|$)/);
-    expect(buttons[0].className).toMatch(/(^|\s)hover:scale-110(\s|$)/);
-    // ...and the resting scale must be GONE, not merely accompanied: both
+    // The anchors are fixed 32px flex items in every state, so the neighbours
+    // never move; the face inside grows by inset. The parent's face is 40px
+    // permanently (-inset-1) with one more step for hover; the children rest
+    // at inset-0 and grow on hover. Real sizes, never transforms: sharp.
+    const face = (b: HTMLElement) => b.firstElementChild as HTMLElement;
+    for (const b of buttons) {
+      expect(b.className).toMatch(/(^|\s)h-8(\s|$)/);
+      expect(b.className).not.toMatch(/scale-|hover:h-/);
+    }
+    expect(face(buttons[0]).className).toMatch(/(^|\s)-inset-1(\s|$)/);
+    expect(face(buttons[0]).className).toMatch(/(^|\s)group-hover:-inset-1\.5(\s|$)/);
+    // ...and the resting inset must be GONE, not merely accompanied: both
     // present left the stylesheet order to decide, and the parent rendered small.
-    expect(buttons[0].className).not.toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
-    expect(buttons[0].className).not.toMatch(/(^|\s)hover:scale-100(\s|$)/);
-    expect(buttons[1].className).toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
-    expect(buttons[1].className).toMatch(/(^|\s)hover:scale-100(\s|$)/);
+    expect(face(buttons[0]).className).not.toMatch(/(^|\s)inset-0(\s|$)/);
+    expect(face(buttons[0]).className).not.toMatch(/(^|\s)group-hover:-inset-1(\s|$)/);
+    expect(face(buttons[1]).className).toMatch(/(^|\s)inset-0(\s|$)/);
+    expect(face(buttons[1]).className).toMatch(/(^|\s)group-hover:-inset-1(\s|$)/);
 
     fireEvent.focus(buttons[0]);
     await waitFor(() => {
