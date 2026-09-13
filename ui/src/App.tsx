@@ -16,6 +16,7 @@ import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
 import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
+import { RiderRouteGuard } from "./components/rider/RiderRouteGuard";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -166,6 +167,7 @@ const App = () => (
                     </div>
                   }
                 >
+                <RiderRouteGuard>
                 <Routes>
                   <Route element={<Layout />}>
                     <Route element={<ProjectScopeRouteGuard />}>
@@ -305,6 +307,7 @@ const App = () => (
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </RiderRouteGuard>
                 </Suspense>
                 </AdminSidebarProvider>
                 </SubagentInlineProvider>

@@ -40,9 +40,27 @@ const PresentationContext = createContext<Presentation>(NO_PRESENTATION);
 export function PresentationProvider({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
   const [presentation] = useState<Presentation>(() => parsePresentation(pathname, search));
-  return <PresentationContext.Provider value={presentation}>{children}</PresentationContext.Provider>;
+  const [initialSearch] = useState(search);
+  return (
+    <PresentationContext.Provider value={presentation}>
+      <PresentationSearchContext.Provider value={initialSearch}>{children}</PresentationSearchContext.Provider>
+    </PresentationContext.Provider>
+  );
 }
 
 export function usePresentation(): Presentation {
   return useContext(PresentationContext);
+}
+
+const PresentationSearchContext = createContext<string>("");
+
+/**
+ * The query string the window was opened with, kept for the life of the
+ * document. A navigation that dropped the presentation parameters (a site
+ * component calling `navigate("/chat/...")` with no idea it is inside the side
+ * panel) can be put back on the panel's route with them carried again, which
+ * is what RiderRouteGuard does.
+ */
+export function usePresentationSearch(): string {
+  return useContext(PresentationSearchContext);
 }
