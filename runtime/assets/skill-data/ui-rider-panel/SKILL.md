@@ -1,9 +1,9 @@
 ---
 name: ui-rider-panel
 parent: rider-router
-description: "The Easy Rider side panel and chat windows -- the pages the companion app opens on a paired computer: the panel at the screen edge with its agent chips, the All agents picker, the chat list with Pinned and Recent, the project selector and New chat, the pin, the font toggle and Open in browser; dragging it between displays; a preview opening as its own window; the one chat window per agent. Use when someone chatting from Easy Rider asks about the panel around the chat, where a link or a file opened, or why something is not shown there. The app around it is the ui-rider-app skill; the chat itself is the easy-ui skill."
+description: "The Easy Rider side panel and chat windows -- the pages the companion app opens on a paired computer: the panel at the screen edge with its agent chips, the All agents picker, the chat list with Pinned and Recent, the project selector and New chat, the pin and Open in browser; dragging it between displays; a preview opening as its own window; the one chat window per agent. Use when someone chatting from Easy Rider asks about the panel around the chat, where a link or a file opened, or why something is not shown there. The app around it is the ui-rider-app skill; the chat itself is the easy-ui skill."
 tier: deferred
-tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, font, windows, macos]
+tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos]
 metadata:
   easy:
     emoji: "🪟"
@@ -22,7 +22,6 @@ One bar at the top, which is also how the panel is moved. Left to right:
 
 - The Easy mark, then the other agents they have used most recently, up to five, as a row of small overlapping faces with no names on the bar. Hovering a face, or reaching it with the keyboard, shows the agent's name and the one line the site says about it; clicking switches the panel to that agent. The open agent is not in the row: it is named in the bar below.
 - **All agents** (the "+" at the end of the row) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
-- The font toggle: **Use this computer's font** or **Use the Easy font**. The panel wears the operating system's own typeface by default.
 - The pin: **Keep the panel open** or **Let the panel close**. Pinned, the panel stays put when they click elsewhere or another window takes focus; Esc and the icon still hide it.
 - **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the preview pane and the sidebar included.
 - **Close the panel**, at the far right, hides it; the icon brings it back.
@@ -33,9 +32,9 @@ Dragging the bar moves the whole panel, as a title bar does; the chips and butto
 
 With an agent chosen and no chat open, a bar shows that agent's face, name and one line about it; the small chevron at the face's corner (**Choose an agent**) opens the same picker as the "+". Below it is the web app's own chat list for that agent, across every project, at the panel's size: **Pinned** and **Folders** (every project's chat folders in one tree, named after their project where two clash), each with its **Show**, **All** and **Hidden** filter, then the recent chats grouped by day with **Mark all read** and the **All** / **Unread only** filter on their header, loading more as they scroll. Each row has the same actions as in the sidebar: pin, rename, fold into a folder, hide, delete. What the panel leaves out is the sidebar's agent switcher and **Search all chats**, since the header owns the agent and the panel cannot leave its page. The footer holds the project selector at the left (**All projects** first and by default) and **New chat** at the right, which starts a chat with the chosen agent in the project selected there.
 
-With a chat open, a thin bar above it carries **Back to chats**, the chat's title, and at its right the chat's own information and more controls, the same ones that float over the transcript on the site (the pin is in that more menu). The composer is the desktop one, at a denser size: the model and effort chip, the context gauge, the keyboard behaviour and the voice controls with their shortcut are all where the web app has them. On a new chat it is the site's rounded pill under the greeting; once the chat starts it is a flat bar across the panel's foot. Anything that needs room opens as a bottom sheet rather than a side menu, since the column is narrow: the model picker (the phone's, with its search at the top), and the folder and project pickers behind **Move to folder** and **Move to project**. Dialogs, menus and sheets opened from the panel read at the panel's size, wear its font, and stay inside its column.
+With a chat open, a thin bar above it carries **Back to chats**, the chat's title, and at its right the chat's own information and more controls, the same ones that float over the transcript on the site (the pin is in that more menu). The composer is the desktop one, at a denser size: the model and effort chip, the context gauge, the keyboard behaviour and the voice controls with their shortcut are all where the web app has them. On a new chat it is the site's rounded pill under the greeting; once the chat starts it is a flat bar across the panel's foot. Anything that needs room opens as a bottom sheet rather than a side menu, since the column is narrow: the model picker (the phone's, with its search at the top), and the folder and project pickers behind **Move to folder** and **Move to project**. Dialogs, menus and sheets opened from the panel read at the panel's size and stay inside its column.
 
-The panel remembers the last agent and chat, the font and the pin per computer, in the panel itself, so reopening it shows what was last open. None of that is readable from here.
+The panel remembers the last agent and chat and the pin per computer, in the panel itself, so reopening it shows what was last open. None of that is readable from here.
 
 ## Links, files and previews
 
