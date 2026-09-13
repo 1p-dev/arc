@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft } from "lucide-react";
+import { ChevronUp } from "lucide-react";
 import {
   useAgentList,
   useSessionGroup,
@@ -339,11 +339,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             {parent && (
               <>
                 <MemberAvatar member={parent} lifted onOpen={openSession} />
-                {/* The separator points from the parent towards its spawned
-                    agents. ml-2 leaves room for the lifted avatar's 4px scale
-                    overflow. */}
+                {/* An up chevron beside the parent: the chat above this one.
+                    ml-2 leaves room for the lifted avatar's 4px scale overflow. */}
                 {children.length > 0 && (
-                  <ChevronLeft aria-hidden className="ml-2 mr-1 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
+                  <ChevronUp aria-hidden className="ml-2 mr-1 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
                 )}
               </>
             )}
