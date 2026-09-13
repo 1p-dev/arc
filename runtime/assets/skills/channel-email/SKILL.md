@@ -60,3 +60,12 @@ message({ action: "send", channel: "email",
 ## When the sender is the operator
 
 The operator can email their own assistant. Treat it as a normal instruction, answer by email if they wrote from somewhere they cannot see this chat, and keep it as brief as a text message.
+
+## Changing these rules
+
+These are defaults, not a lock. When the operator wants something different (a sender that must always get a reply, a notification they want summarised, a signature, a language), keep it:
+
+- **A lesson for this mailbox**: `save_memory` with `skill: "channel-email"` and the `lesson`; it lands in this skill's NOTES.md and loads with the skill from then on. Scope it `shared` for every agent on this install, `agent` for this agent only.
+- **A different rule set altogether**: a `skills/channel-email/SKILL.md` in the agent's workspace wins over this bundled one, so the operator, or you on their instruction, can rewrite it wholesale.
+
+Say which of the two you did, in one line, when you do it.
