@@ -12,7 +12,9 @@ import type { Job, Run, Task } from "../../orchestration/types.js";
 /**
  * Per-job cap on automatic coordinator resume attempts. A job may set
  * `team.config.maxResumeAttempts` (including 0 = never auto-resume) to override
- * the platform default. Returns the effective cap, clamped to >= 0.
+ * the platform default; `job_create` writes it from `config.maxResumeAttempts`
+ * (an integer 0-10, validated there) and nothing else writes it. Returns the
+ * effective cap, clamped to >= 0.
  */
 export function resolveMaxResumeAttempts(job: Job, fallback: number): number {
   const v = job.team?.config?.maxResumeAttempts;

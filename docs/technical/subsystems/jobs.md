@@ -102,7 +102,7 @@ The thresholds live in `runtime/src/jobs/orchestrator/timings.ts`.
 | `STALE_RUN_GRACE_MS` | 90s | an active phase whose tasks are all terminal |
 | `TASKLESS_RUN_GRACE_MS` | 15 min | an active phase that never grew a task |
 | `RESUME_COOLDOWN_MS` | 90s | duplicate resume dispatch |
-| `MAX_RESUME_ATTEMPTS` | 3 | the resume budget, overridable per job by `maxResumeAttempts`, where 0 means never |
+| `MAX_RESUME_ATTEMPTS` | 3 | the resume budget, overridable per job by `maxResumeAttempts` (set at creation through `job_create`'s `config.maxResumeAttempts`, an integer 0 to 10), where 0 means never |
 
 Two limits, plainly. Transcript modification time is the only liveness signal available, so the watchdog cannot tell a coordinator stalled inside a provider retry from a dead one. And when every configured account is rate limited, resume is held and `waitingOnProviderUntil` is written, so a waiting job does not read as a stalled one.
 
