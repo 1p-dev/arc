@@ -211,9 +211,9 @@ function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: 
       <PopoverTrigger asChild>
         <button
           type="button"
-          // text-sm, not the tertiary 10px: the button renders at 0.727 scale
+          // text-xs, not the tertiary 10px: the button renders at 0.8 scale
           // at rest, which brings it back to about 10px on screen.
-          className={`${AVATAR_BUTTON_CLASS} text-sm font-semibold text-muted-foreground`}
+          className={`${AVATAR_BUTTON_CLASS} text-xs font-semibold text-muted-foreground`}
           aria-label={`${members.length} more agent${members.length === 1 ? "" : "s"}`}
         >
           +{members.length}

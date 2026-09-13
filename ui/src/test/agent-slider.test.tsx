@@ -141,16 +141,16 @@ describe("AgentSlider avatar strip", () => {
     const strip = screen.getByRole("group", { name: "Agents in this chat" });
     const buttons = within(strip).getAllByRole("button");
     expect(buttons.map((b) => within(b).getByRole("img").getAttribute("alt"))).toEqual(["Mia", "Bay"]);
-    // The parent holds the lift permanently (40px of the 44px box) and keeps
-    // one more step for hover; the children rest at 32px and lift only on hover.
-    expect(buttons[0].className).toMatch(/(^|\s)scale-\[0\.909\](\s|$)/);
-    expect(buttons[0].className).toMatch(/(^|\s)hover:scale-100(\s|$)/);
+    // The parent rests at the box's exact 1:1 (crisp) with a small hover step
+    // left; the children rest at 0.8 and lift to 1:1 on hover.
+    expect(buttons[0].className).toMatch(/(^|\s)scale-100(\s|$)/);
+    expect(buttons[0].className).toMatch(/(^|\s)hover:scale-110(\s|$)/);
     // ...and the resting scale must be GONE, not merely accompanied: both
     // present left the stylesheet order to decide, and the parent rendered small.
-    expect(buttons[0].className).not.toMatch(/(^|\s)scale-\[0\.727\](\s|$)/);
-    expect(buttons[0].className).not.toMatch(/(^|\s)hover:scale-\[0\.909\](\s|$)/);
-    expect(buttons[1].className).toMatch(/(^|\s)scale-\[0\.727\](\s|$)/);
-    expect(buttons[1].className).toMatch(/(^|\s)hover:scale-\[0\.909\](\s|$)/);
+    expect(buttons[0].className).not.toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
+    expect(buttons[0].className).not.toMatch(/(^|\s)hover:scale-100(\s|$)/);
+    expect(buttons[1].className).toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
+    expect(buttons[1].className).toMatch(/(^|\s)hover:scale-100(\s|$)/);
 
     fireEvent.focus(buttons[0]);
     await waitFor(() => {
