@@ -1772,6 +1772,31 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   min-height: 2.25rem;
 }
 
+/* The list's inset is the transcript's 12 px (operator, 2026-09-13: "match
+   the left gutter margin we just did on the chats to the other pages too -
+   the chat list for instance"). The sidebar sets its rows in from a body
+   wrapper and hugs them to its right edge with a left-rounded pill; here the
+   body's inset goes, each section header and each row starts 12 px in, and a
+   row is a pill on both sides with 4 px of air at either edge. */
+[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-body] {
+  padding-left: 0;
+}
+
+[data-presentation="sidebar"] [data-rider-list] [data-push-header] {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-row] {
+  margin-left: 0.25rem;
+  margin-right: 0.25rem;
+  border-radius: 0.5rem;
+}
+
+[data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-row] > button {
+  padding-left: 0.5rem;
+}
+
 /* Everything the panel portals to the body: dialogs, menus, popovers,
    tooltips. RiderPanel stamps the same [data-presentation] on the document
    root while it is the page, so one block reaches them all (operator,

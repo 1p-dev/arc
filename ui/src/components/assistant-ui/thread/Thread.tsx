@@ -1352,8 +1352,8 @@ const Thread = ({
               // z-index (above the composer root and the phone's ribbon band,
               // higher still on hover), and a stacking context here would cap
               // that lift.
-              // The side panel is flat too (composer.tsx, `flat`).
-              sidebarHidden || squeezed || isMobile || riderPanel
+              // The side panel is flat once the chat has started (composer.tsx, `flat`).
+              sidebarHidden || squeezed || isMobile || (riderPanel && messageCount > 0)
                 ? "px-0 w-full"
                 : compact
                   ? "px-1 w-full"

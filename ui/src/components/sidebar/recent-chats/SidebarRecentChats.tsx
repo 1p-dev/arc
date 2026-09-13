@@ -1253,7 +1253,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           }}
         />
       )}
-      <div className="pl-2">
+      <div data-sidebar-chat-body className="pl-2">
       {pickingAgent ? (
         // The CURRENT selection is omitted from this list -- the trigger row
         // above already shows it, so listing it again is a dead choice.

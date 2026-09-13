@@ -806,7 +806,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // desktop controls, the frame went with it and the panel grew the main
   // app's pill (operator, 2026-09-13: "it used to be like mobile: no outer
   // frame, no rounded corners, a thin line separator. Bring that back").
-  const flat = sidebarHidden || squeezed || isMobile || inRiderPanel;
+  //
+  // Only once the chat has started: the panel's new-chat page keeps the
+  // site's rounded composer under its greeting, as it did before (operator,
+  // 2026-09-13: "the new chat page should use the same rounded input as it
+  // used to").
+  const flat = sidebarHidden || squeezed || isMobile || (inRiderPanel && !!started);
   const composerRef = useRef<HTMLFormElement>(null);
   const {
     queuedCount,

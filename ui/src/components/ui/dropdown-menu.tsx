@@ -38,13 +38,70 @@ const DropdownMenuSubTrigger = React.forwardRef<
 ));
 DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName;
 
+/**
+ * How far a submenu is drawn back over its parent when it cannot sit beside
+ * it, in px: past the parent's inner edge by everything but this much, so a
+ * strip of the parent stays visible and the pointer's way back is obvious.
+ */
+const SUBMENU_PARENT_STRIP_PX = 32;
+
+/**
+ * Where a submenu goes, decided before it is shown: beside its parent when
+ * the parent's side of the boundary has room for it, and otherwise OVER the
+ * parent, pulled back by all but a strip of the parent's width so Radix can
+ * pick whichever side then fits.
+ *
+ * Radix flips a submenu to the roomier side but does not slide it inside
+ * the boundary from there (its shift step leaves a submenu where it is, on
+ * "partial" and on "always" alike, measured 2026-09-13), so a 288 px picker
+ * off a 208 px row menu in the Easy Rider panel's 460 px column hung 91 px
+ * past the panel's edge, and on a phone-width site window the same. The
+ * operator's rule: a popup never floats off screen; "they should just
+ * overlap the menu if needed".
+ *
+ * The boundary is the panel's column in the panel (lib/popup-boundary.ts)
+ * and the viewport elsewhere. The submenu is measured once, on mount, from
+ * its trigger's menu: it is a portal child of that menu, so `aria-labelledby`
+ * names the trigger and the trigger's menu is the parent.
+ */
+function useSubmenuOverlap(): [number, (node: HTMLDivElement | null) => void] {
+  const [overlap, setOverlap] = React.useState(0);
+  // A ref callback rather than an effect: the submenu's element exists only
+  // while the submenu is open (Radix mounts it through Presence), which is
+  // after this component mounted with its parent menu, so an effect on mount
+  // would measure nothing. The callback runs as the element appears, before
+  // paint, and again with null as it goes.
+  const measure = React.useCallback((el: HTMLDivElement | null) => {
+    if (!el) {
+      setOverlap(0);
+      return;
+    }
+    const triggerId = el.getAttribute("aria-labelledby");
+    const trigger = triggerId ? document.getElementById(triggerId) : null;
+    const parent = trigger?.closest<HTMLElement>('[role="menu"]');
+    if (!parent) return;
+    const bound = popupCollisionBoundary()?.getBoundingClientRect()
+      ?? { left: 0, right: window.innerWidth };
+    const menu = parent.getBoundingClientRect();
+    const room = Math.max(bound.right - menu.right, menu.left - bound.left) - 8;
+    setOverlap(el.offsetWidth > room ? -Math.max(0, menu.width - SUBMENU_PARENT_STRIP_PX) : 0);
+  }, []);
+  return [overlap, measure];
+}
+
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent> & { arrow?: boolean }
->(({ className, sideOffset = 2, arrow, children, ...props }, ref) => (
+>(({ className, sideOffset = 2, arrow, children, ...props }, ref) => {
+  const [overlap, measure] = useSubmenuOverlap();
+  return (
   <DropdownMenuPrimitive.SubContent
-    ref={ref}
-    sideOffset={arrow ? 0 : sideOffset}
+    ref={(node) => {
+      measure(node);
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    }}
+    sideOffset={overlap !== 0 ? overlap : arrow ? 0 : sideOffset}
     arrowPadding={arrow ? 16 : undefined}
     className={cn(
       // z-[60] sits one tier above the project's other z-50 sticky
@@ -75,7 +132,8 @@ const DropdownMenuSubContent = React.forwardRef<
       </DropdownMenuPrimitive.Arrow>
     )}
   </DropdownMenuPrimitive.SubContent>
-));
+  );
+});
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
 
 const DropdownMenuContent = React.forwardRef<

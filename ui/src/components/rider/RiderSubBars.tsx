@@ -30,7 +30,7 @@ export function RiderAgentBar({
     />
   );
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-4">
+    <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border bg-background px-3">
       {agents && onSelectAgent ? (
         // The web app's sign that an avatar opens the agent picker: a small
         // chevron at its corner (operator, 2026-09-13, "so people know they

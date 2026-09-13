@@ -119,6 +119,7 @@ export function renderChatRow(
         data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
         data-sidebar-chat-unread={isUnread ? "true" : "false"}
         data-sidebar-chat-live-call={hasLiveCall ? "true" : undefined}
+        data-sidebar-chat-row
         draggable={canDragChat(s.key, isSelected)}
         onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
         onDragEnd={() => setDraggedChatKeys([])}
