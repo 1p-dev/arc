@@ -206,7 +206,8 @@ describe("the side panel, agent selected", () => {
   it("has the project selector and New chat in the footer, and no chat open", () => {
     const { getByRole, queryByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     expect(getByRole("button", { name: "Project: All projects" })).toBeTruthy();
-    expect(getByRole("button", { name: /New chat/ })).toBeTruthy();
+    const footer = getByRole("contentinfo");
+    expect(within(footer).getByRole("button", { name: /New chat/ })).toBeTruthy();
     expect(queryByTestId("compact-chat")).toBeNull();
   });
 
@@ -220,7 +221,15 @@ describe("the side panel, agent selected", () => {
 
   it("starts a new chat with the selected agent, on the panel", () => {
     const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
-    fireEvent.click(getByRole("button", { name: /New chat/ }));
+    const footer = getByRole("contentinfo");
+    fireEvent.click(within(footer).getByRole("button", { name: /New chat/ }));
+    expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+  });
+
+  it("starts a new chat with the open agent from the mark in the header", () => {
+    const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const bar = getByRole("banner");
+    fireEvent.click(within(bar).getByRole("button", { name: "New chat" }));
     expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
   });
 
@@ -362,18 +371,19 @@ describe("the side panel's header as the window's title bar", () => {
     const bar = container.querySelector("header[data-rider-drag]");
     expect(bar).toBeTruthy();
 
-    // The mark is the grab handle, so it stays in the drag region unmarked.
-    const mark = bar?.querySelector("img[alt='Easy']");
+    // The mark is a button now (a new chat), so it is out of the drag region
+    // like every other control; the gaps between the controls stay in it.
+    const mark = bar?.querySelector('button[aria-label="New chat"]');
     expect(mark).toBeTruthy();
-    expect(mark?.hasAttribute("data-rider-no-drag")).toBe(false);
+    expect(mark?.querySelector("svg")).toBeTruthy();
 
-    // Everything clickable: the four agent faces, the "+", the font toggle,
-    // the pin and Open in browser. A face that started a window move instead of
-    // switching agent is exactly what this guards.
+    // Everything clickable: the mark, the agent faces, the "+", the font
+    // toggle, the pin, Open in browser and Close. A face that started a window
+    // move instead of switching agent is exactly what this guards.
     const controls = [...(bar?.querySelectorAll("button") ?? [])];
-    // Three faces, the "+", the font toggle, the pin, "Open in browser" and
-    // "Close the panel".
-    expect(controls.length).toBe(8);
+    // The mark, three faces, the "+", the font toggle, the pin, "Open in
+    // browser" and "Close the panel".
+    expect(controls.length).toBe(9);
     expect(bar?.querySelector('button[aria-label="Close the panel"]')).not.toBeNull();
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);

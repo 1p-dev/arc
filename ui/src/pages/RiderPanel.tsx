@@ -237,6 +237,7 @@ export default function RiderPanel() {
           usage={usage}
           currentAgentId={routeAgentId}
           onSelectAgent={(agentId) => go(riderAgentPath(agentId))}
+          onNewChat={() => go(riderNewChatPath(routeAgentId))}
           onOpenInBrowser={openInBrowser}
           font={font}
           onToggleFont={toggleFont}

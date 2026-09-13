@@ -126,6 +126,7 @@ export function RiderHeader({
   usage,
   currentAgentId,
   onSelectAgent,
+  onNewChat,
   onOpenInBrowser,
   font,
   onToggleFont,
@@ -137,6 +138,8 @@ export function RiderHeader({
   usage: AgentUsageMap;
   currentAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
+  /** The mark at the left: a new chat with the open agent. */
+  onNewChat: () => void;
   onOpenInBrowser: () => void;
   font: RiderFont;
   onToggleFont: () => void;
@@ -162,9 +165,19 @@ export function RiderHeader({
           drawn at the faces' scale rather than as a 20 px glyph beside 32 px
           circles (operator, 2026-09-13: "should be the new three-line swoosh
           logo, and it's the wrong size, looks tiny next to the avatars").
-          24 px tall and 34 wide by its ratio. The mark is a drag handle, not
-          a control: no `no-drag` on it. */}
-      <EasySwoosh className="h-6 w-auto shrink-0" />
+          24 px tall and 34 wide by its ratio. A button, as the site's mark
+          is: a new chat with the open agent ("clicking the top menu bar's
+          logo should go to new chat"), so it is out of the drag region. */}
+      <button
+        type="button"
+        data-rider-no-drag
+        onClick={onNewChat}
+        title="New chat"
+        aria-label="New chat"
+        className="flex h-8 shrink-0 items-center rounded-md px-0.5 transition-opacity hover:opacity-80"
+      >
+        <EasySwoosh className="h-6 w-auto" />
+      </button>
       {/* disableHoverableContent: the popup is read-only, and Radix's hoverable
           grace area is provider-wide -- a 224 px popup over a 32 px avatar puts
           the neighbouring faces inside the previous tooltip's transit polygon,
