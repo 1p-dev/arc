@@ -20,7 +20,7 @@ A device asking to pair sits at the top, with the name and hardware it claims an
 
 ## The list
 
-One row per device: its name (the operator's own label wins over the machine's name everywhere on the page), its platform, and the hardware phrase the computer reported. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected now** while it holds a live connection; otherwise it says when it was last seen, and a stale row says how long it has been away or that it never connected. Fifteen rows a page.
+One row per device: its name (the operator's own label wins over the machine's name everywhere on the page), its platform, and the hardware phrase the computer reported. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected now** while it holds a live connection; otherwise it says when it was last seen, and a stale row says how long it has been away or that it never connected.
 
 Actions on a row:
 

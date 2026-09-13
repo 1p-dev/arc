@@ -97,7 +97,7 @@ A mount's status may say it is now listed folder by folder instead of all at
 once: a sync of it once outgrew the memory ceiling and was stopped before it
 moved a file, so later passes take the slower, lighter route. That is a mark,
 not a failure; a full resync clears it. A pass postponed for lack of memory
-is not a failed sync either and writes no run.
+is not a failed sync either.
 
 Normal syncs are incremental and typically finish in seconds. `fullResync`
 is different: a slow full re-baseline that runs in the background — only use
