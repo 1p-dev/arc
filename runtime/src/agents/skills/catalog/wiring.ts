@@ -177,6 +177,27 @@ export function resetSkillCatalogForTest(): void {
  * only that one root. Never scans on the turn path beyond that first sight.
  */
 export async function catalogWorkspaceSkillFileByDir(workspaceDir: string, skillName: string): Promise<string | null> {
+  const { catalog, agentId } = await workspaceSource(workspaceDir);
+  const winner = catalog.resolve(skillName, { agentId });
+  if (winner && winner.source.kind === "workspace" && winner.source.agentId === agentId) {
+    return winner.skillFile;
+  }
+  return null;
+}
+
+/**
+ * Rescan one workspace's `skills/` root now, ahead of the sweep. True when the
+ * catalog changed. For an explicit load that missed (#711): the cost is one
+ * listing of that root, and the entry then exists for every later consumer
+ * rather than only for the call that noticed it was missing.
+ */
+export async function catalogRefreshWorkspaceSource(workspaceDir: string): Promise<boolean> {
+  const { catalog, key } = await workspaceSource(workspaceDir);
+  return catalog.refreshSource(key);
+}
+
+/** The catalog with this workspace registered as a source (scanned on first sight). */
+async function workspaceSource(workspaceDir: string): Promise<{ catalog: SkillCatalog; agentId: string; key: string }> {
   const catalog = await ensureSkillCatalog();
   const agentId = path.basename(path.resolve(workspaceDir));
   const ref = { kind: "workspace" as const, agentId };
@@ -185,11 +206,7 @@ export async function catalogWorkspaceSkillFileByDir(workspaceDir: string, skill
     catalog.registerSource({ key, ref, rootDir: path.join(path.resolve(workspaceDir), "skills") });
     await catalog.refreshSource(key);
   }
-  const winner = catalog.resolve(skillName, { agentId });
-  if (winner && winner.source.kind === "workspace" && winner.source.agentId === agentId) {
-    return winner.skillFile;
-  }
-  return null;
+  return { catalog, agentId, key };
 }
 
 /** Pure lookup passthroughs for later phases (search, hints, notes). */

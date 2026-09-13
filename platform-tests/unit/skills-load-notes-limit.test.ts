@@ -21,8 +21,10 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 // 1261f72dd deleted the legacy findWorkspaceSkill recursive walk, and
 // The runtime skill resolver now treats a null from the catalog as a real miss with no
 // rescue. Without this the fixtures below are invisible and every case fails as
-// "No skill matched". All three value exports are listed, so nothing this
-// module provides is dropped by the mock.
+// "No skill matched". Every value export the resolver calls is listed, so
+// nothing this module provides is dropped by the mock; the refresh the load
+// tool's workspace rescue (#711) asks for on a miss is answered "unchanged", or
+// the spread original would boot a real catalog against this machine's home.
 // Mocked at the catalog module itself, not at the `easy/plugin-sdk/skill-catalog`
 // seam: the resolver moved into the runtime and imports `catalog/wiring.js`
 // directly, so a mock on the seam specifier is an inert double that lets every
@@ -33,6 +35,7 @@ vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOrigin
   ...(await importOriginal<Record<string, unknown>>()),
   ensureSkillCatalog: async () => undefined,
   catalogResolve: async () => null,
+  catalogRefreshWorkspaceSource: async () => false,
   catalogWorkspaceSkillFileByDir: async (workspaceDir: string, skillName: string) => {
     const candidate = join(workspaceDir, "skills", skillName, "SKILL.md");
     return existsSync(candidate) ? candidate : null;

@@ -4,7 +4,9 @@
  * Resolution order (see the easy/plugin-sdk/easy-skills seam, backed by
  *   runtime/src/agents/skills/resolution.ts):
  *   1. Active-project skill (searchable or routed)
- *   2. Workspace-local SKILL.md (agent workspace, depth 1-2)
+ *   2. Workspace-local SKILL.md (agent workspace, depth 1-2 -- the catalog's
+ *      `skills/` scope first, then the same walk `skills_search` uses, so a
+ *      skill the search reports is a skill this tool loads, #711)
  *   3. Role-scoped skill
  *   4. Instance custom skill
  *   5. Global synced skill
@@ -32,18 +34,26 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
+import * as path from "node:path";
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
 import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { formatResolvedSkillSource } from "../output.js";
 import {
+  describeSkillLookup,
   resolveActiveProjectId,
   resolveSkillWithContext,
   resolveWorkspaceSkill,
   type ResolvedSkill,
 } from "../resolution.js";
-import { readCanonicalBundledSkill, searchSkills, type BundledRoots, type SearchableSkill } from "../sync.js";
+import {
+  discoverWorkspaceSkills,
+  readCanonicalBundledSkill,
+  searchSkills,
+  type BundledRoots,
+  type SearchableSkill,
+} from "../sync.js";
 
 /** The two note homes and the project bundle, as the notes module reports them. */
 export interface SkillNoteSources {
@@ -249,8 +259,9 @@ function formatHit(
   content: string,
   notes: SkillNoteSources | null,
   changeRoute: SkillChangeRoute,
+  workspaceDir: string | undefined,
 ): string {
-  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, false)}\n\n${content}`;
+  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, false)}\n\n${content}`;
   // Attachment order is general -> specific (shared, agent, project) so the
   // most specific guidance reads last and wins conflicts in practice
   // (operator-pinned contract, planning/skills-resolution-rearchitecture).
@@ -303,6 +314,7 @@ function formatPreview(
   content: string,
   notes: SkillNoteSources | null,
   changeRoute: SkillChangeRoute,
+  workspaceDir: string | undefined,
 ): string {
   // Frontmatter (everything up to and including the closing `---`) + first ~10 body lines.
   const lines = content.split("\n");
@@ -326,7 +338,7 @@ function formatPreview(
       : "";
   const notesLimitWarnings = formatPreviewNotesLimitWarnings(limitSkillNoteForLoad, name, notes);
   const notesLimitSection = notesLimitWarnings ? `\n\n${notesLimitWarnings}` : "";
-  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n${formatChangeGuidance(name, changeRoute, notes, true)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}${formatStrayWorkspaceNote(hit, workspaceDir)}\n${formatChangeGuidance(name, changeRoute, notes, true)}${notesLimitSection}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {
@@ -353,10 +365,30 @@ function collectNames(params: Record<string, unknown>): string[] {
   return out;
 }
 
-function formatSuggestions(name: string, suggestions: SearchableSkill[]): string {
-  if (suggestions.length === 0) {
+function describeSuggestionLocation(s: SearchableSkill): string {
+  return s.isProjectLocal ? `Project ${s.projectId ?? "current"} · ${s.projectLibrary ?? "skills"}` : `\`${s.path}\``;
+}
+
+/**
+ * The miss report. It names the paths the load read, in order, so the reader
+ * can see whether the skill sits in the wrong place or under the wrong name.
+ * A search result carrying the requested name is reported as exactly that --
+ * listed by search, not loadable from where it sits -- never as a "retry with
+ * this exact name", which is the loop the report in #711 describes.
+ */
+function formatSuggestions(name: string, suggestions: SearchableSkill[], lookedIn: string[]): string {
+  const lookedInBlock = lookedIn.length > 0 ? ["", "Looked in:", ...lookedIn.map((line) => `- ${line}`)] : [];
+  const sameName = suggestions.filter((s) => s.name === name);
+  const others = suggestions.filter((s) => s.name !== name);
+  const sameNameBlock = sameName.flatMap((s) => [
+    "",
+    `\`skills_search\` lists **${s.name}** at ${describeSuggestionLocation(s)}, but no readable SKILL.md was found there for this load.`,
+  ]);
+  if (others.length === 0) {
     return [
       `## No skill matched "${name}"`,
+      ...lookedInBlock,
+      ...sameNameBlock,
       "",
       "No close matches. Try:",
       '- `skills_search` with a capability description (e.g. "send email", "design a form")',
@@ -364,7 +396,7 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[]): string
       "- the `skill-catalogue` skill for discovery guidance",
     ].join("\n");
   }
-  const lines = suggestions.map((s) => {
+  const lines = others.map((s) => {
     const src = s.isProjectLocal
       ? "project"
       : s.isWorkspaceLocal
@@ -373,18 +405,30 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[]): string
           ? "global/deferred"
           : "global";
     const desc = s.description ? ` — ${s.description}` : "";
-    const location = s.isProjectLocal
-      ? `Project ${s.projectId ?? "current"} · ${s.projectLibrary ?? "skills"}`
-      : `\`${s.path}\``;
-    return `- **${s.name}** [${src}]${desc}\n  ${location}`;
+    return `- **${s.name}** [${src}]${desc}\n  ${describeSuggestionLocation(s)}`;
   });
   return [
     `## No skill matched "${name}"`,
+    ...lookedInBlock,
+    ...sameNameBlock,
     "",
     "Closest matches — retry with one of these exact names:",
     "",
     ...lines,
   ].join("\n");
+}
+
+/**
+ * A workspace body outside `<workspace>/skills/` loads (the search walk found
+ * it) but is not catalogued, so a `persistent` pin of it is not rebuilt into
+ * the prompt on later turns. Say so on the source line rather than letting the
+ * pin fail silently.
+ */
+function formatStrayWorkspaceNote(hit: ResolvedSkill, workspaceDir: string | undefined): string {
+  if (hit.source !== "workspace" || !workspaceDir) return "";
+  const skillsRoot = path.join(path.resolve(workspaceDir), "skills") + path.sep;
+  if (path.resolve(hit.skillFile).startsWith(skillsRoot)) return "";
+  return `\n_This skill sits outside \`${path.join(workspaceDir, "skills")}\`, so it is not catalogued: it loads on request but a \`persistent\` pin will not be rebuilt into the prompt on later turns. Move it under that folder to fix both._`;
 }
 
 export function createSkillsLoadTool(
@@ -399,10 +443,18 @@ export function createSkillsLoadTool(
   const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
   // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
   // are likewise limited to workspace-local skills (never the global catalogue).
+  // An explicit load may rescue a workspace miss (see resolution.ts); the
+  // walk it hands over is the one skills_search reports from.
   const resolveOne = (name: string, sessionKey: string) =>
     sandbox
-      ? resolveWorkspaceSkill(name, workspaceDir)
-      : resolveSkillWithContext(name, { sessionKey, workspaceDir, agentId });
+      ? resolveWorkspaceSkill(name, workspaceDir, { workspaceRescue: discoverWorkspaceSkills })
+      : resolveSkillWithContext(
+          name,
+          { sessionKey, workspaceDir, agentId },
+          { workspaceRescue: discoverWorkspaceSkills },
+        );
+  const lookedIn = (name: string, sessionKey: string) =>
+    describeSkillLookup(name, { sessionKey, workspaceDir, agentId, sandbox });
   const suggest = async (name: string, limit: number, sessionKey: string): Promise<SearchableSkill[]> => {
     const hinted = agentId ? await resolveEffectiveHintedSkills(agentId, workspaceDir) : undefined;
     const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
@@ -548,6 +600,7 @@ export function createSkillsLoadTool(
                 only.hit.content,
                 only.notes ?? null,
                 only.changeRoute,
+                workspaceDir,
               )
             : formatHit(
                 limitSkillNoteForLoad,
@@ -556,6 +609,7 @@ export function createSkillsLoadTool(
                 only.hit.content,
                 only.notes ?? null,
                 only.changeRoute,
+                workspaceDir,
               );
           // A single skill can itself exceed the runtime tool-result limit. Warn
           // at the top (survives the runtime's tail-truncation) so the agent
@@ -569,7 +623,7 @@ export function createSkillsLoadTool(
         }
         const suggestions = await suggest(only.name, 8, sessionKey);
         // Single-miss legacy heading uses `#`, not `##`.
-        const body = formatSuggestions(only.name, suggestions).replace(/^## /, "# ");
+        const body = formatSuggestions(only.name, suggestions, lookedIn(only.name, sessionKey)).replace(/^## /, "# ");
         return body;
       }
 
@@ -586,8 +640,24 @@ export function createSkillsLoadTool(
         const deliveredNames: string[] = [];
         for (const h of hits) {
           const body = preview
-            ? formatPreview(limitSkillNoteForLoad, h.name, h.hit, h.hit.content, h.notes ?? null, h.changeRoute)
-            : formatHit(limitSkillNoteForLoad, h.name, h.hit, h.hit.content, h.notes ?? null, h.changeRoute);
+            ? formatPreview(
+                limitSkillNoteForLoad,
+                h.name,
+                h.hit,
+                h.hit.content,
+                h.notes ?? null,
+                h.changeRoute,
+                workspaceDir,
+              )
+            : formatHit(
+                limitSkillNoteForLoad,
+                h.name,
+                h.hit,
+                h.hit.content,
+                h.notes ?? null,
+                h.changeRoute,
+                workspaceDir,
+              );
           // Always deliver at least one skill; omit any further skill that would bust the budget.
           if (delivered.length > 0 && used + body.length > MAX_OUTPUT_CHARS) {
             omitted.push(h.name);
@@ -621,7 +691,9 @@ export function createSkillsLoadTool(
 
       if (misses.length > 0) {
         const missBlocks = await Promise.all(
-          misses.map(async (name) => formatSuggestions(name, await suggest(name, 6, sessionKey))),
+          misses.map(async (name) =>
+            formatSuggestions(name, await suggest(name, 6, sessionKey), lookedIn(name, sessionKey)),
+          ),
         );
         if (hits.length === 0) {
           // All misses -- lead with a top-level heading so agents notice.

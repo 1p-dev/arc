@@ -1,0 +1,145 @@
+/**
+ * GitHub #711, at the tool boundary: whatever `skills_search` reports as a
+ * workspace skill, `skills_load` loads by that name; and when a load misses,
+ * the result names the paths it read instead of offering the requested name
+ * back as a "closest match".
+ *
+ * Real catalog, real walk, real search index (empty), temp home. The tool's
+ * injected dependencies (notes, hints, bundle roots) are inert stubs because
+ * none of them decides whether a body resolves.
+ */
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
+import { resetSkillCatalogForTest } from "../catalog/wiring.js";
+import { clearWorkspaceSkillScanCache, resetSearchIndexForTest, searchSkills } from "../sync.js";
+import { createSkillsLoadTool } from "./load.js";
+
+let home: string;
+let workspace: string;
+const saved: Record<string, string | undefined> = {};
+
+function place(dir: string, name: string): string {
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "SKILL.md");
+  writeFileSync(file, `---\nname: ${name}\ndescription: The ${name} skill\n---\n\n# ${name} body\n`, "utf8");
+  return file;
+}
+
+function tool(opts?: { sandbox?: boolean }) {
+  return createSkillsLoadTool(
+    {
+      resolveEffectiveHintedSkills: async () => new Set<string>(),
+      readSkillNoteSources: async () => ({ project: null, user: null, shared: null }),
+      limitSkillNoteForLoad: (content) => ({
+        content,
+        truncated: false,
+        sourceBytes: content.length,
+        loadedBytes: content.length,
+        omittedBytes: 0,
+        limitBytes: 4096,
+      }),
+      bundledRoots: () => [],
+    },
+    workspace,
+    undefined,
+    undefined,
+    opts,
+  );
+}
+
+async function load(name: string, opts?: { sandbox?: boolean }): Promise<string> {
+  return (await tool(opts).execute("call", { skill: name })) as string;
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "skills-load-agree-"));
+  for (const key of ["EASY_HOME", "EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]) {
+    saved[key] = process.env[key];
+  }
+  process.env.EASY_HOME = home;
+  process.env.EASY_STATE_DIR = join(home, "state");
+  delete process.env.EASY_WORKSPACE_DIR;
+  mkdirSync(join(home, ".openclaw"), { recursive: true });
+  workspace = join(home, ".openclaw", "workspaces", "main");
+  mkdirSync(join(workspace, "skills"), { recursive: true });
+  resetSkillCatalogForTest();
+  resetSearchIndexForTest();
+  clearWorkspaceSkillScanCache();
+});
+
+afterEach(() => {
+  resetSkillCatalogForTest();
+  resetSearchIndexForTest();
+  clearWorkspaceSkillScanCache();
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+describe("skills_search and skills_load agree on workspace skills", () => {
+  it("loads a skill outside <workspace>/skills/ that search reports as workspace", async () => {
+    const stray = place(join(workspace, "lovable", "lovable-workflow"), "lovable-workflow");
+
+    const found = await searchSkills("lovable workflow", 5, workspace);
+    expect(found).toEqual([expect.objectContaining({ name: "lovable-workflow", path: stray, isWorkspaceLocal: true })]);
+
+    const out = await load("lovable-workflow");
+    expect(out).toContain("# Skill: lovable-workflow");
+    expect(out).toContain(`Source: workspace (\`${stray}\`)`);
+    expect(out).toContain("# lovable-workflow body");
+    // The body sits outside the catalogued scope; the agent is told what that
+    // costs instead of a persistent pin failing silently on the next turn.
+    expect(out).toContain(`sits outside \`${join(workspace, "skills")}\``);
+    expect(out).not.toContain("No skill matched");
+  });
+
+  it("loads a skill written since the catalog last scanned the workspace", async () => {
+    place(join(workspace, "skills", "old"), "old");
+    expect(await load("old")).toContain("# Skill: old");
+
+    const fresh = place(join(workspace, "skills", "fresh"), "fresh");
+    const out = await load("fresh");
+    expect(out).toContain("# Skill: fresh");
+    expect(out).toContain(`Source: workspace (\`${fresh}\`)`);
+    // Under skills/ is the catalogued scope: no stray note.
+    expect(out).not.toContain("sits outside");
+  });
+
+  it("loads a stray for a jailed agent through sandbox_skills_load", async () => {
+    const stray = place(join(workspace, "tools", "own"), "own");
+    const out = await load("own", { sandbox: true });
+    expect(out).toContain("# Skill: own");
+    expect(out).toContain(stray);
+  });
+});
+
+describe("a load miss", () => {
+  it("names the paths it read rather than a bare 'no match'", async () => {
+    const out = await load("nope");
+    expect(out).toMatch(/^# No skill matched "nope"/);
+    expect(out).toContain("Looked in:");
+    expect(out).toContain(join(workspace, "skills", "nope", "SKILL.md"));
+    expect(out).toContain(join(resolveEasyCustomSkillsDir(), "nope", "SKILL.md"));
+    expect(out).toContain("(global)");
+    expect(out).toContain("(child)");
+  });
+
+  it("does not offer the requested name back as a match to retry", async () => {
+    // Search's memo still lists a skill deleted inside its 30 s window: the
+    // one shape left in which search reports a name the load cannot read.
+    const gone = place(join(workspace, "tools", "gone"), "gone");
+    await expect(searchSkills("gone", 5, workspace)).resolves.toHaveLength(1);
+    unlinkSync(gone);
+
+    const out = await load("gone");
+    expect(out).toMatch(/^# No skill matched "gone"/);
+    expect(out).toContain(`\`skills_search\` lists **gone** at \`${gone}\`, but no readable SKILL.md was found there`);
+    expect(out).not.toContain("retry with one of these exact names");
+    expect(out).toContain("Looked in:");
+  });
+});
