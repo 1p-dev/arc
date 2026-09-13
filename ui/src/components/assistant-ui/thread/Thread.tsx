@@ -19,6 +19,7 @@ import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompactionBannerVisible } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -619,6 +620,7 @@ const Thread = ({
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
+  const { riderPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
@@ -1337,7 +1339,8 @@ const Thread = ({
               // z-index (above the composer root and the phone's ribbon band,
               // higher still on hover), and a stacking context here would cap
               // that lift.
-              sidebarHidden || squeezed || isMobile
+              // The side panel is flat too (composer.tsx, `flat`).
+              sidebarHidden || squeezed || isMobile || riderPanel
                 ? "px-0 w-full"
                 : compact
                   ? "px-1 w-full"

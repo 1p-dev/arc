@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { usePresentation } from "@/contexts/PresentationContext";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { Progress } from "@/components/ui/progress";
@@ -33,6 +32,7 @@ import { EffortMenu } from "@/components/chat/EffortMenu";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useSurface } from "@/hooks/use-surface";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
@@ -777,15 +777,14 @@ const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
 
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
-  const { sidebar: inRiderPanel } = usePresentation();
+  // Which of the three surfaces this is (hooks/use-surface.ts). The Easy
+  // Rider side panel is narrower than the tablet breakpoint and is not a
+  // phone: it is a desktop area with a mouse and a keyboard, so it takes the
+  // desktop controls (the effort zone, the context gauge, the shortcuts, the
+  // voice controls in their desktop places) inside the phone's flat frame
+  // (operator, 2026-09-13). `isMobile` is already false there.
+  const { riderPanel: inRiderPanel, mobile: isMobile } = useSurface();
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
-  // The Easy Rider side panel is narrower than the tablet breakpoint and is
-  // not a phone: it is a desktop area with a mouse and a keyboard, so it takes
-  // the desktop composer whole (the effort zone, the context gauge, the
-  // shortcuts, the voice controls in their desktop places) rather than the
-  // phone arrangement (operator, 2026-09-13: "this panel chat-input is a copy
-  // of mobile, that's not correct, it's still a desktop area").
-  const isMobile = useIsMobile() && !inRiderPanel;
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
   // indicator strip) sits behind the keyboard, so reserving for it just leaves a
   // wasted blank row above the keyboard. Drop the composer's bottom padding then
@@ -801,7 +800,13 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // state -- new chat and active stream alike -- so it matches the stream page
   // rather than switching between a rounded pill and a bar. (Same flat treatment
   // the sidebar-hidden embed and squeezed side chats always use.)
-  const flat = sidebarHidden || squeezed || isMobile;
+  //
+  // The side panel takes the flat bar too, named on its own rather than
+  // through `isMobile`: when the panel stopped counting as a phone to get the
+  // desktop controls, the frame went with it and the panel grew the main
+  // app's pill (operator, 2026-09-13: "it used to be like mobile: no outer
+  // frame, no rounded corners, a thin line separator. Bring that back").
+  const flat = sidebarHidden || squeezed || isMobile || inRiderPanel;
   const composerRef = useRef<HTMLFormElement>(null);
   const {
     queuedCount,
@@ -1583,7 +1588,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     rigid action buttons on the right stay on screen. min-w-0
                     is required for flex children to actually shrink below
                     their intrinsic content width. */}
-                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden md:gap-1">
+                <div data-composer-controls className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden md:gap-1">
                   {extra}
                   {/* Split chip (operator design 2026-07-05): the model-name zone
                       opens the full picker; the adjoining effort zone opens a
@@ -1607,7 +1612,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             separator. */}
                         {!isMobile ? <EffortMenu /> : null}
                       </div>
-                      <div className={isMobile ? "hidden" : "contents"}>
+                      <div data-composer-gauge className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator
                           sessionRow={currentSessionRow}
                           sessionKey={composerSessionKey}

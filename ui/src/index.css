@@ -1808,7 +1808,35 @@ html[data-presentation="sidebar"] {
   padding-bottom: 0;
 }
 
-[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] img {
+/* The model and effort chips sit closer to each other and to the context
+   gauge than the desktop draws them (operator, 2026-09-13: "reduce their
+   horizontal padding a little, and no gap between the compaction button and
+   the model/effort selectors"). */
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] button {
+  margin-left: 0;
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-model-controls] {
+  gap: 0;
+}
+
+/* The context gauge (the compaction button) is a thumb target below the
+   tablet breakpoint (`min-w-[44px] min-h-[44px] sm:min-w-0`), which the
+   panel always is: the same 2rem as every other round button here. */
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-gauge] button {
+  height: 2rem;
+  width: 2rem;
+  min-height: 2rem;
+  min-width: 2rem;
+}
+
+/* The agent avatar beside the model chip (Index.tsx AgentSelector, in the
+   composer's `extra` slot): a 24 px face in a 32 px button, level with the
+   action buttons, with its chevron kept. It was 36 px with the chevron hidden
+   while the panel counted as a phone. */
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-controls] img[data-agent-avatar-target] {
   height: 1.5rem;
   width: 1.5rem;
 }

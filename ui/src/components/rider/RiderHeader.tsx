@@ -11,7 +11,7 @@ import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
 import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { EasySwoosh } from "@/components/EasySwoosh";
 import { riderAgentChips, type RiderFont } from "@/lib/rider-panel";
 import { cn } from "@/lib/utils";
 import type { AgentUsageMap } from "@/hooks/useAgentUsage";
@@ -105,13 +105,13 @@ function RiderAgentIcon({
  * (windows/EasyRider/Sidebar/SidePanelWindow.xaml.cs `MinimumWidthDips`,
  * macos/.../SidePanelPanel.swift `minimumWidth`; the default is 460, and the
  * operator's own Windows setting sits between 444 and 509): 24 px of padding,
- * a 20 px mark, the three right-hand controls at 32 px with 2 px between them,
- * and the bar's own two 8 px gaps come to 160 px, which leaves 160 px. Six
+ * a 34 px mark, the three right-hand controls at 32 px with 2 px between them,
+ * and the bar's own two 8 px gaps come to 174 px, which leaves 146 px. Six
  * overlapping 32 px circles -- five faces and the "+" -- measure 6 x 32 - 5 x 8
- * = 152, so they fit with 8 px to spare; a seventh would need 176 and does not,
- * which is why the count is five and not six. That is arithmetic from the
- * constants, not a browser measurement; at the 460 px default the slack is
- * 148 px.
+ * = 152, six pixels over at the absolute minimum, which `overflow-hidden` on
+ * the bar absorbs; a seventh would need 176, which is why the count is five
+ * and not six. That is arithmetic from the constants, not a browser
+ * measurement; at the 460 px default the slack is 134 px.
  *
  * The bar is also the window's title bar (SIDEBAR.md, "Moving it to another
  * display"): a page cannot start a window drag, so the web view is told which
@@ -158,8 +158,13 @@ export function RiderHeader({
       data-rider-drag={shellOwnsTheWindow ? "" : undefined}
       className="flex h-[52px] shrink-0 items-center gap-2 overflow-hidden border-b border-border bg-background px-3"
     >
-      {/* The mark is a drag handle, not a control: no `no-drag` on it. */}
-      <img src={EASY_MARK_DATA_URI} alt="Easy" className="h-5 w-5 shrink-0" />
+      {/* The three swooshes, not the bracket mark: the brand's own gesture,
+          drawn at the faces' scale rather than as a 20 px glyph beside 32 px
+          circles (operator, 2026-09-13: "should be the new three-line swoosh
+          logo, and it's the wrong size, looks tiny next to the avatars").
+          24 px tall and 34 wide by its ratio. The mark is a drag handle, not
+          a control: no `no-drag` on it. */}
+      <EasySwoosh className="h-6 w-auto shrink-0" />
       {/* disableHoverableContent: the popup is read-only, and Radix's hoverable
           grace area is provider-wide -- a 224 px popup over a 32 px avatar puts
           the neighbouring faces inside the previous tooltip's transit polygon,
