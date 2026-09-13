@@ -20,7 +20,6 @@ import {
   PanelRight,
   Pencil,
   Pin,
-  ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -545,7 +544,6 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             <DropdownMenuItem onClick={() => setSheet("folder")}>
               <Folder className="mr-2 h-4 w-4" />
               Move to folder…
-              <ChevronRight className="ml-auto h-4 w-4" />
             </DropdownMenuItem>
           )}
           {canMoveToFolder && !sheets && (
@@ -569,7 +567,6 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
                 : <FolderInput className="mr-2 h-4 w-4" />
               }
               Move to project…
-              <ChevronRight className="ml-auto h-4 w-4" />
             </DropdownMenuItem>
           ) : (
           <DropdownMenuSub>

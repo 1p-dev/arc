@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
-import { ChevronRight, MoreVertical } from "lucide-react";
+import { MoreVertical } from "lucide-react";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { useSurface } from "@/hooks/use-surface";
 import {
@@ -62,7 +62,8 @@ export type RowAction = {
  * 2026-09-13). So on those surfaces the item is a plain row that opens the
  * picker in the sheet the phone's model picker already uses; the desktop
  * keeps its side-opening submenu. The sheet lives outside the menu, which
- * closes as the row is chosen.
+ * closes as the row is chosen. No chevron on the row: a chevron promises a
+ * submenu beside it, and a hand would wait for one (operator, 2026-09-13).
  */
 export function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose: () => void }) {
   return (
@@ -165,8 +166,7 @@ export function RowActionsContextMenu({
                 onClick={(e) => { e.stopPropagation(); setSheetKey(action.key); }}
               >
                 {itemBody(action)}
-                <ChevronRight className="ml-auto h-4 w-4" />
-              </ContextMenuItem>
+                </ContextMenuItem>
             ) : action.submenu ? (
               <ContextMenuSub>
                 <ContextMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
@@ -289,8 +289,7 @@ export function RowActionsDropdown({
                 onClick={(e) => { e.stopPropagation(); setSheetKey(action.key); }}
               >
                 {itemBody(action)}
-                <ChevronRight className="ml-auto h-4 w-4" />
-              </DropdownMenuItem>
+                </DropdownMenuItem>
             ) : action.submenu ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={action.disabled} className={itemClassName(action)}>
