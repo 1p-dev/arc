@@ -9,6 +9,19 @@ import { RiderFooter } from "@/components/rider/RiderFooter";
 import { sessionTitle } from "@/components/session-helpers";
 import { displayTitle, type SidebarSession } from "@/components/sidebar/recent-chats/session-rows";
 import { useChatPinning } from "@/components/sidebar/recent-chats/useChatPinning";
+import { useSidebarFolderPages } from "@/components/sidebar/recent-chats/useSidebarFolderPages";
+import {
+  mergeUniqueSidebarSessions,
+  partitionOrganisedSidebarSessions,
+} from "@/components/sidebar/recent-chats/session-rows";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import {
+  aggregateFolderStats,
+  chatFolderRef,
+  orderedFolderRows,
+  useAllProjectChatFolders,
+  type ChatFolderRef,
+} from "@/hooks/useChatFolders";
 import { useSidebarSessions } from "@/components/sidebar/recent-chats/useSidebarSessions";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -145,12 +158,54 @@ export default function RiderPanel() {
   // ---------------------------------------------------------------------
   // This agent's chats: the sidebar's own session-index hooks and its pins
   // ---------------------------------------------------------------------
-  const { lastProjectId, ready: projectScopeReady } = useProject();
+  const { lastProjectId, projects, ready: projectScopeReady } = useProject();
   const scopeReady = projectScopeReady && agentsReady && routeAgentId !== null;
+
+  // Folders, the site's own, across every project (operator, 2026-09-13:
+  // "folders + pinned, we need the basics"). The panel has no project picker,
+  // so it borrows the sidebar's "All projects" organisation: one tree holding
+  // each project's folders, each named after its project where names clash.
+  const { settings: siteSettings } = useSiteSettings();
+  const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
+  const folders = useAllProjectChatFolders(siteSettings.userName, projectIds, scopeReady);
+  const folderOwnerNames = useMemo(
+    () => new Map(projects.map((project) => [project.id, project.name])),
+    [projects],
+  );
+  const folderRefForId = useCallback(
+    (folderId: string): ChatFolderRef => chatFolderRef(folderId) ?? { projectId: lastProjectId, folderId },
+    [lastProjectId],
+  );
+  const folderPrefetchFolders = useMemo(
+    () => orderedFolderRows(folders.folders).slice(0, 10).map(({ folder }) => folderRefForId(folder.id)),
+    [folderRefForId, folders.folders],
+  );
+  const folderIdsKey = useMemo(() => folders.folders.map((folder) => folder.id).join("\u0000"), [folders.folders]);
+  const folderAssignmentsKey = useMemo(
+    () => JSON.stringify(Object.entries(folders.assign).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))),
+    [folders.assign],
+  );
+  const folderMembershipRef = useRef({ assignmentsKey: folderAssignmentsKey, folderIdsKey, revision: 0 });
+  if (
+    folderMembershipRef.current.assignmentsKey !== folderAssignmentsKey
+    || folderMembershipRef.current.folderIdsKey !== folderIdsKey
+  ) {
+    folderMembershipRef.current = {
+      assignmentsKey: folderAssignmentsKey,
+      folderIdsKey,
+      revision: folderMembershipRef.current.revision + 1,
+    };
+  }
+  const folderMembershipRevision = folderMembershipRef.current.revision;
   const {
-    sessions,
+    sessions: recentSessions,
     pinned: serverPinnedSessions,
     loading,
+    loadingMore,
+    hasMore,
+    folderStats: directFolderStats,
+    prefetchedFolderPages,
+    loadMore,
     refetch,
   } = useSidebarSessions(
     agentsReady ? agents : [],
@@ -162,16 +217,41 @@ export default function RiderPanel() {
     // sidebar scopes by project because it has the picker; here the agent is
     // the scope.
     true,
-    // No folder organisation in the panel: one agent, Pinned above Recent.
-    false,
-    false,
+    // Every project's folders, organised: foldered chats leave Recent for
+    // their folder, and the tree in the list shows them.
+    true,
+    true,
     false,
     scopeReady,
-    0,
-    [],
+    folderMembershipRevision,
+    folderPrefetchFolders,
     true,
-    // Pinned chats without the folder tree the site's sidebar ties them to.
-    true,
+  );
+  const {
+    folderSessions,
+    folderPageStatus,
+    ensureFolder,
+    loadMoreFolder,
+  } = useSidebarFolderPages({
+    agents: agentsReady ? agents : [],
+    filterAgentId: routeAgentId,
+    projectId: lastProjectId,
+    allProjects: true,
+    allProjectFolders: true,
+    unreadOnly: false,
+    scopeReady,
+    membershipRevision: folderMembershipRevision,
+    prefetchedPages: prefetchedFolderPages,
+    prefetching: loading,
+    prefetchFolders: folderPrefetchFolders,
+  });
+  const sessions = useMemo(
+    () => mergeUniqueSidebarSessions(recentSessions, folderSessions),
+    [folderSessions, recentSessions],
+  );
+  const folderStats = useMemo(
+    () => aggregateFolderStats(folders.folders, directFolderStats),
+    [directFolderStats, folders.folders],
   );
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
   const availableSessionsRef = useRef(new Map<string, TaggedSessionRow>());
@@ -198,9 +278,14 @@ export default function RiderPanel() {
   }, [rows]);
   // By ref, as the sidebar does: pinning only reads it inside a click handler.
   availableSessionsRef.current = availableSessionsByKey;
+  // Pinned wins over a folder, and a folder wins over Recent, as on the site.
+  const organised = useMemo(
+    () => partitionOrganisedSidebarSessions(rows, effectivePinnedKeys, folders.folderOf, true),
+    [effectivePinnedKeys, folders.folderOf, rows],
+  );
   const sections = useMemo(
-    () => splitRiderChats(rows, effectivePinnedKeys),
-    [rows, effectivePinnedKeys],
+    () => ({ ...splitRiderChats(rows, effectivePinnedKeys), recent: organised.recent }),
+    [organised.recent, rows, effectivePinnedKeys],
   );
 
   // ---------------------------------------------------------------------
@@ -324,6 +409,16 @@ export default function RiderPanel() {
         >
           {!showChat ? (
             <RiderChatList
+              folders={folders}
+              rowsByFolder={organised.rowsByFolder}
+              folderStats={folderStats}
+              folderPages={folderPageStatus}
+              onFolderVisible={ensureFolder}
+              onLoadMoreFolder={loadMoreFolder}
+              folderOwnerNames={folderOwnerNames}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
               pinned={sections.pinned}
               recent={sections.recent}
               pinnedKeys={effectivePinnedKeys}

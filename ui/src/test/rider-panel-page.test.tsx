@@ -96,6 +96,37 @@ vi.mock("@/hooks/useAgentUsage", async () => {
   };
 });
 
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({ settings: { userName: "Tester" } }),
+}));
+
+vi.mock("@/hooks/useChatFolders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useChatFolders")>();
+  return {
+    ...actual,
+    useAllProjectChatFolders: () => ({
+      folders: [],
+      assign: {},
+      foldersHidden: false,
+      folderOf: () => null,
+      pinnedMode: "default",
+      foldersForProject: () => [],
+    }),
+  };
+});
+
+vi.mock("@/components/sidebar/recent-chats/useSidebarFolderPages", () => ({
+  useSidebarFolderPages: () => ({
+    folderSessions: [],
+    folderPageStatus: {},
+    ensureFolder: vi.fn(),
+    loadMoreFolder: vi.fn(),
+    markReadLocal: vi.fn(),
+    patchTitleLocal: vi.fn(),
+    removeLocal: vi.fn(),
+  }),
+}));
+
 vi.mock("@/components/sidebar/recent-chats/useSidebarSessions", () => ({
   useSidebarSessions: () => ({
     sessions: recentRows,
