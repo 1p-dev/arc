@@ -1,0 +1,51 @@
+---
+name: ui-devices
+parent: ui-admin
+description: "The Devices page (/admin/devices, under Security): every device paired to this installation -- signed-in browsers and Easy Rider computers -- with pairing requests waiting for approval at the top, and per device Rename, Forget and Revoke, plus Forget stale devices, Revoke all others and Sign out this browser. The oc_nodes tool's devices and forget actions are the agent's half for Easy Rider computers; approving, revoking and renaming are the operator's, on the page."
+metadata:
+  easy:
+    emoji: "💻"
+disable-model-invocation: true
+---
+
+# Devices (/admin/devices)
+
+In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer paired through Easy Rider. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
+
+Talk about "this computer" and "this browser", and about forgetting and revoking in the page's own words below; a device is a security matter and the two verbs mean different things.
+
+## Pairing requests
+
+A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. **Reject** leaves it unpaired. A browser sign in from Easy Rider pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
+
+## The list
+
+One row per device: its name (the operator's own label wins over the machine's name everywhere on the page), its platform, and the hardware phrase the computer reported. When two rows share a name, each shows its hardware and the first eight characters of its device id so they can be told apart. A row is marked **Connected now** while it holds a live connection; otherwise it says when it was last seen, and a stale row says how long it has been away or that it never connected. Fifteen rows a page.
+
+Actions on a row:
+
+- **Rename** gives the device a label of the operator's own; Enter keeps it, Escape cancels, and a cleared name goes back to the machine's.
+- **Forget** drops the pairing. "This computer can pair again with the same identity; use this for housekeeping." That is the verb for a stale row, a duplicate after a reinstall, or a computer that is simply gone.
+- **Revoke** bans the device identity for good. "Use this if the computer is lost or not yours." It cannot pair again as the same device; a stolen laptop is the case.
+
+Both confirm first, and each confirm says which of the two it is. A reserved system device (the installation's own internal network) cannot be revoked.
+
+Above the list: **Forget stale devices** forgets every row not seen for fourteen days in one go, saying how many; **Revoke all others** revokes every device except the browser the operator is using, which stays signed in; and **Sign out this browser** signs this one out and returns to the login screen.
+
+## Your half
+
+- The `oc_nodes` tool's `devices` action lists the Easy Rider computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen. It does not list browsers.
+- The `oc_nodes` tool's `forget` action removes one Easy Rider pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
+- No tool approves a request, revokes a device, renames one, or signs a browser out. Name the control and wait.
+- A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When an Easy Rider owner says their app reads "Access revoked", this page is where it happened.
+
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label, never the bare path. Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Vault, where an agent's standing permissions are granted -- `/admin/vault`
+- API keys, the other credentials external things hold -- `/admin/api-keys`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one. The Easy Rider app's own side of a pairing (sign in, sign out, remove connection) is the `ui-rider-app` skill.
+
+Coverage is partial: you list and forget Easy Rider computers with the `oc_nodes` tool; approving, revoking, renaming and everything about browsers is the operator's, on the page.

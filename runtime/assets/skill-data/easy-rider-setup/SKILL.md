@@ -32,14 +32,14 @@ The download page is **https://rider.host.example.com**. Give the person that ad
 
 ## The steps
 
-1. **Install.** They run the installer (no administrator prompt; it installs for their own account), then start **Easy Rider** from the Start Menu. It puts an icon in the tray (the notification area by the clock); closing its window leaves it running there.
-2. **Add the connection.** From the tray icon, open the companion window and choose **Add connection**.
-3. **The instance URL.** They type this instance's address. The app tidies it up as they type.
-4. **Sign in with browser.** This opens their normal browser on this instance's own login page. They sign in the way they always do.
-5. **Approve.** The page then asks **"Connect Easy Rider on \<their computer\>?"** with Approve and Cancel. They choose Approve, the tab says they can close it, and the app shows the connection as signed in.
-6. **Choose the access.** It belongs to the computer, and it starts at **Off**. They set it on that connection's page in the companion window, where four choices sit one under the other: **Off**, **Observe only**, **Change things** and **Full access (YOLO)**. The middle two show tick boxes underneath, and what is ticked is what the agent may do.
+1. **Install.** They run the installer (no administrator prompt; it installs for their own account). Easy Rider starts, puts an icon in the tray (the notification area by the clock, sometimes behind the ^ arrow), and opens its **setup wizard** by itself: a row of numbered steps, **Welcome**, **Connect**, **Access** and **Done**, each with Back, Continue and **Skip for now**. Walk them through it step by step; **Set up Easy Rider...** under **This app** runs it again later.
+2. **Connect.** The wizard's Connect step is the **Add connection** box: they type this instance's address (the app tidies it as they leave the box) and choose **Sign in with browser**, or press Enter.
+3. **Sign in.** Their normal browser opens on this instance's own login page. They sign in the way they always do; the app never sees their password.
+4. **Approve.** The page then asks **"Connect Easy Rider on \<their computer\>?"** with Approve and Cancel. They choose Approve, the tab says they can close it, and the app shows the connection as signed in. A computer that was paired before and reinstalled shows up instead as a pairing request on this instance's Devices page, with **Approve and replace** the old row as the first offer; the `ui-devices` skill has that page.
+5. **Choose the access.** The wizard's Access step, or the connection's page in the companion window afterwards, where four choices sit one under the other: **Off**, **Observe only**, **Change things** and **Full access (YOLO)**. A new connection starts at **Observe only**. The middle two show tick boxes underneath, and what is ticked is what the agent may do.
+6. **Done.** The last step sums up the connection, the access and, on a Mac, each grant's state, with **Start at login** ticked by default.
 
-Signing in is the only verb that connects, and signing out is the only one that disconnects and forgets the pairing. There is no separate connect or disconnect button to hunt for.
+Signing in is the only verb that connects, and signing out is the only one that disconnects and forgets the pairing. There is no separate connect or disconnect button to hunt for. Where a control is in the app, and what each part of the companion window does, is the `ui-rider-app` skill.
 
 ## What each choice means for you
 
@@ -48,7 +48,7 @@ Signing in is the only verb that connects, and signing out is the only one that 
 - **Change things**: every box. **See the screen** and **Act on the screen** (clicking, typing, keys, dragging) are ticked when they choose it; **Run commands** and **Files** are theirs to tick. Ticking Run commands hides the folder list, because a shell reaches the whole file system and folder limits cannot apply while it is on.
 - **Full access (YOLO)**: everything on, every file their account can reach, a shell running as them, no sandbox. Say so honestly if they ask what they are agreeing to.
 
-A person can change any of this at any moment, and it resets to Off when they switch which connection controls the computer.
+A person can change any of this at any moment. It survives a restart of the app and of the computer; it goes back to Off when they switch which connection controls the computer, and **Pause all access** in the tray parks everything until it is turned off again.
 
 ## When it does not work
 

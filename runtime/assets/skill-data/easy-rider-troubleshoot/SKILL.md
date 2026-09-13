@@ -25,7 +25,7 @@ Every refusal names its cause, and almost every fix is one thing the person does
 |---|---|
 | `this computer does not offer screen capture` / `does not offer clicking, typing and scrolling` / `does not offer dragging and drawing` / `does not offer Vault substitution` | That Easy Rider is too old for the verb. No access change helps; say so, or ask them to update the app. |
 | `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved. List displays or windows again and pick from what comes back. |
-| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting, both under System Settings > Privacy & Security, and Easy Rider restarted afterwards. Wait until they say it is done. |
+| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting. Send them to the **Permissions** card in Easy Rider's settings, whose **Open System Settings** opens the right pane and whose row shows Granted or Not granted; Screen Recording needs **Relaunch Easy Rider** afterwards. Until the Mac build is signed the grants lapse after every update, so a grant that worked last week is not a contradiction. Wait until they say it is done. |
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | One more attempt is reasonable, then tell them. |
 | `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt Easy Rider shows, or to turn on auto takeover, then retry with `foreground: true`. |
 | `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop and say what you were part-way through. |
@@ -48,7 +48,7 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **Paired but not connected.** `oc_nodes devices` lists it with a last-seen time. It only needs waking: ask them to open Easy Rider on that computer and, if the app says signed out, use **Sign in with browser** on the connection's page. When the standing line appears, carry on.
 
-**Removed on the instance.** A device deleted on the instance's **Devices** page has to sign in again from scratch on the connection's page. That is the expected result of a revocation, not a fault.
+**Removed on the instance.** The Devices page has two verbs, and the app reads differently after each. A computer that was **forgotten** there can pair again with the same identity: **Sign in with browser** on the connection's page, and it is back. A computer that was **revoked** there is banned as that identity for good; the app reads "Access revoked", and only the operator can decide otherwise, on that page. Either is the expected result of the operator's action, not a fault. The `ui-devices` skill has the page.
 
 **Nothing appears in the chat after they say they connected.** The pairing did not complete. Start again at Add connection in the app.
 
@@ -56,4 +56,4 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **Duplicate or stale pairings.** A reinstall or a fresh sign-in can leave a second row for the same machine in `oc_nodes devices`. Offer to `forget` entries not seen for a long time. Never forget a connected computer unless the person asks for that computer by name; for a connected one the app asks its owner to confirm.
 
-**Access dropped to Off by itself.** Switching which connection controls the computer, a restart and the tray's Pause all access each put it at Off on purpose. Ask them to choose the access again on the connection's page, or to turn Pause off.
+**Access dropped to Off by itself.** Switching which connection controls the computer puts it at Off on purpose, and the tray's **Pause all access** parks it and says so in the Access line. A restart keeps what each connection was set to. Ask them to choose the access again on the connection's page, or to turn Pause off.

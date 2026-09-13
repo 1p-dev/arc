@@ -68,7 +68,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
 | `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
 | `/admin/vault/<itemId>` | Vault: one item | That item's overview; `/requests` and `/activity` under it are scoped to it. |
-| `/admin/devices` | Devices | Paired devices: pair a new one or revoke access. |
+| `/admin/devices` | Devices | Every browser and Easy Rider computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
 
 ## Memory
 
