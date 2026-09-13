@@ -41,6 +41,7 @@ import { resetTask } from "./task-recovery.js";
 import {
   AGENT,
   CLAIMED_TIMEOUT_MS,
+  DIRTY_TERMINAL_REMINDER_MS,
   IDLE_THRESHOLD_MS,
   MAX_RESUME_ATTEMPTS,
   PLANNING_TIMEOUT_MS,
@@ -280,11 +281,15 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       const nowIso = new Date().toISOString();
       const reason = "Job finished with failed runs; not marking complete.";
       const trayMsg = `Job "${job.title}" finished but some runs failed. It needs your review before it can be considered done.`;
-      // alertOperator currently re-spams the in-job tray on every tick
-      // (no idempotency check at this site). Gate at least the chat
-      // bubble so main isn't re-prodded every 30s; tray-level dedup is
-      // a separate ticket.
-      if (!job.orchestrator?.needsOperatorAt) {
+      // The tick reaches this block on every pass until the operator acts, so
+      // everything in it is keyed on the parking, not on the pass: the tray
+      // alert and the log warning go out when the parking is first seen, the
+      // bubble whenever it has not landed yet, and the stamp that says WHEN
+      // the job was parked is written once and kept. It used to be rewritten
+      // every 30 s (job_status showed raisedAt moving while the bubble carried
+      // the first tick's time) and the warning was logged every 30 s with it.
+      const firstDetection = !job.orchestrator?.needsOperatorAt;
+      if (firstDetection) {
         await alertOperator(job, trayMsg);
       }
       let bubbled = false;
@@ -304,15 +309,34 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
           log,
         );
       }
-      job.orchestrator = {
-        ...job.orchestrator,
-        needsOperatorAt: nowIso,
-        needsOperatorReason: reason,
-        operatorBubbleAt: job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
-      };
-      job.updatedAt = nowIso;
-      await saveJob(job);
-      log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);
+      const parkedAt = job.orchestrator?.needsOperatorAt ?? nowIso;
+      const operatorBubbleAt = job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined);
+      const unchanged =
+        job.orchestrator?.needsOperatorAt === parkedAt &&
+        job.orchestrator?.needsOperatorReason === reason &&
+        job.orchestrator?.operatorBubbleAt === operatorBubbleAt;
+      if (!unchanged) {
+        job.orchestrator = {
+          ...job.orchestrator,
+          needsOperatorAt: parkedAt,
+          needsOperatorReason: reason,
+          operatorBubbleAt,
+        };
+        job.updatedAt = nowIso;
+        await saveJob(job);
+      }
+      if (firstDetection) {
+        log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);
+      } else if (now - new Date(parkedAt).getTime() >= DIRTY_TERMINAL_REMINDER_MS) {
+        // The dedup window and the age gate together: the first reminder is
+        // an hour after the parking, not one tick after the warning, and a
+        // restart inside the window (an empty dedup cache) does not add one.
+        log.infoDedup(
+          { evt: "job-dirty-terminal", job: job.id, sig: parkedAt, parkedAt },
+          `${reason} Still awaiting operator review.`,
+          DIRTY_TERMINAL_REMINDER_MS,
+        );
+      }
       return;
     }
   }
