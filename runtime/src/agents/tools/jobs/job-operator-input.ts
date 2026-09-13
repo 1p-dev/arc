@@ -22,7 +22,6 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { isSamePath } from "../../../canon/paths.js";
 import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";

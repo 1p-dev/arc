@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { isWithin } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
 import { newId } from "../store/runs.js";
 import type { AcceptanceSmokeResult } from "./acceptance.js";
@@ -174,7 +175,14 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     id: `flow_build_${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
-    flowPath: requiredString(params.flowPath, "flowPath"),
+    // Stored at its real location, not as the caller spelled it. A build row
+    // outlives the naming: the Workspace it came from may be registered under
+    // either spelling of the config home, and a chart mountPath change or a
+    // re-homed install can flip which one the resolver hands out. The row is
+    // written once and read for years, so it records the file rather than the
+    // name of the day. Reads compare through the canon API either way, which
+    // is what keeps the rows written before this still matching.
+    flowPath: resolvePathViaExistingAncestorSync(requiredString(params.flowPath, "flowPath")),
     executionProjectId: params.executionProjectId?.trim() || null,
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
     runtimeVersion: params.runtimeVersion ?? null,

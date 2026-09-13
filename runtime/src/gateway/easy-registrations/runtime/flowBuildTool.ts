@@ -29,6 +29,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isSamePath } from "../../../canon/paths.js";
 import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
 import {
   FLOWDOWN_COMPILER_AGENT_ID,
@@ -41,7 +42,6 @@ import {
   verifyFlowdownCompileContext,
 } from "../../../flowdown/compile-dispatch-registry.js";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { isSamePath } from "../../../canon/paths.js";
 import { getJob, getJobIdForSession, listJobs } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";

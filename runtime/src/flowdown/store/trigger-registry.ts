@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
 import { isSamePath } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { computeFlowSourceHash, type FlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { inferTriggerType } from "../lib/triggerInference.js";
 import type { TriggerDeclaration } from "../lib/types.js";
@@ -903,7 +903,32 @@ function legacyBuildMatchesCurrentFlow(
   return isSamePath(flowPath, build.flowPath);
 }
 
+/**
+ * A subscription's identity includes the flow's path, so it must not include
+ * the SPELLING of that path. The path reaching this function is whatever the
+ * caller derived -- a Workspace row registered before the 2026-09-02 resolver
+ * flip, a path the compiler typed after it -- and on a migrated install those
+ * are two names for one file. Hashing them as written gave one trigger two
+ * identities: the stale-row sweep dropped the row the flow had been firing on
+ * and a fresh one appeared with its state, its fire count and its deliberate
+ * disabled setting reset.
+ *
+ * So the hash is taken over the path's real location, and the state row a
+ * trigger registered under its previous spelling is adopted onto the identity
+ * it has now -- once, the same way a schedule whose shape was later recognised
+ * is adopted. On a host where the caller's spelling is already the real one
+ * the two ids are equal and nothing is read or written.
+ */
 function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
+  const id = hashSubscriptionId(workspaceId, flowName, resolvePathViaExistingAncestorSync(flowPath), key);
+  const asSpelled = hashSubscriptionId(workspaceId, flowName, flowPath, key);
+  if (asSpelled !== id) {
+    adoptFlowTriggerState(asSpelled, id);
+  }
+  return id;
+}
+
+function hashSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
   const hash = createHash("sha256")
     .update(`${workspaceId}\u0000${flowName}\u0000${flowPath}\u0000${key}`, "utf8")
     .digest("hex")
