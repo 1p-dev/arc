@@ -28,12 +28,10 @@ const AVATAR_PX = 32;
  *  edge, so they read as attached to the input. Just under a quarter of the avatar:
  *  the operator judged a half-and-half straddle too low and tuned it by eye. */
 const OVERHANG_PX = 7;
-/** In-flow strip height (px). Zero: the strip reserves no band of its own
- *  above the composer, the faces simply overhang the transcript's bottom edge
- *  (operator, 2026-09-14: the reserved row read as padding on top of the
- *  input). The transcript's last line can sit under the faces at the right
- *  when scrolled to the end; that was the trade the operator chose. */
-const STRIP_H = 0;
+/** In-flow strip height (px): the part of the avatar above the composer plus
+ *  breathing room. The container animates 0 <-> this so the transcript is
+ *  pushed up when agents appear. */
+const STRIP_H = AVATAR_PX - OVERHANG_PX + 4;
 /** Avatars shown before the rest collapse into a "+N" overflow button. */
 const MAX_VISIBLE = 8;
 /** The overlap between neighbouring faces at rest, and the gap a face keeps
@@ -529,7 +527,11 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     // context, or the avatars' own layers (see AVATAR_BUTTON_CLASS) could never
     // rise above the composer root's z-30. No overflow clipping: the row is
     // drawn past the strip's bottom edge on purpose.
-    <div className="relative" style={{ height: STRIP_H }} aria-hidden={!hasMembers}>
+    <div
+      className="relative transition-[height] duration-300 ease-out motion-reduce:transition-none"
+      style={{ height: hasMembers ? STRIP_H : 0 }}
+      aria-hidden={!hasMembers}
+    >
       {hasMembers && (
         // disableHoverableContent: the popup is read-only, and Radix's hoverable
         // grace area is provider-wide -- a 240px popup over a 32px avatar puts

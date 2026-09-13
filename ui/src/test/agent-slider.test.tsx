@@ -85,7 +85,7 @@ describe("AgentSlider avatar strip", () => {
     cleanup();
   });
 
-  it("renders an empty shell when the session has no group members", () => {
+  it("renders an empty zero-height shell when the session has no group members", () => {
     state.group = { rootKey: ROOT_KEY, activeKey: ROOT_KEY, members: [member({ key: ROOT_KEY, role: "root", depth: 0 })] };
     const { container } = renderStrip();
     expect(screen.queryByRole("group", { name: "Agents in this chat" })).toBeNull();
