@@ -94,6 +94,61 @@ describe("exec memory admission", () => {
     expect(!policy.allowed && policy.reason).toContain("configured per-command");
   });
 
+  it("puts the numbers behind '0 MiB remains' in the refusal, per cause (#724)", () => {
+    // Reservations: the whole 3072 MiB pool held. "0 MiB remains" is the
+    // arithmetic, and the clause now shows it as such.
+    const pool = decide({ activeReservedBytes: Math.floor(6 * GIB * 0.5) });
+    expect(pool.allowed).toBe(false);
+    if (!pool.allowed) {
+      expect(pool.availableBytes).toBe(0);
+      expect(pool.reason).toContain("0 MiB remains");
+      expect(pool.reason).toContain("3072 MiB reserved of the 3072 MiB pool");
+      expect(pool.reason).toContain("a command another chat started keeps its share until it exits");
+      expect(pool.reason).toContain("resource_status with refresh: true");
+      expect(pool.reason).toContain("heal-exec-reservation");
+    }
+
+    // Measured memory: the working set sits inside the reserve, so headroom
+    // is zero with nothing reserved at all. A different action follows.
+    const memory = decide({ containerWorkingSetBytes: 5.5 * GIB });
+    expect(memory.allowed).toBe(false);
+    if (!memory.allowed) {
+      expect(memory.reason).toContain("working set 5632 MiB of the 6144 MiB this instance can use");
+      expect(memory.reason).toContain("1536 MiB kept back for Easy itself");
+      expect(memory.reason).toContain("real memory in use, not a reservation");
+      expect(memory.reason).toContain("resource-guard");
+      expect(memory.reason).not.toContain("heal-exec-reservation");
+    }
+  });
+
+  it("names the holders when a reservation refusal comes from the shared pool (#724)", () => {
+    const params = { containerLimitBytes: 6 * GIB, containerWorkingSetBytes: 0.8 * GIB };
+    // Two commands from other chats: 2457 MiB then the 614 MiB remainder.
+    const first = reserveExecMemoryBudget(params, { agentId: "main", sessionKey: "agent:main:aa:chat-one" });
+    const second = reserveExecMemoryBudget(params, { agentId: "main", sessionKey: "agent:main:aa:chat-two" });
+    expect(first.allowed && second.allowed).toBe(true);
+
+    const refused = reserveExecMemoryBudget(
+      { ...params, requestedMemoryMiB: 128 },
+      { sessionKey: "agent:main:aa:mine" },
+    );
+    expect(refused.allowed).toBe(false);
+    if (!refused.allowed) {
+      expect(refused.reason).toContain("0 MiB remains");
+      expect(refused.reason).toContain("128 MiB command minimum");
+      expect(refused.reason).toContain("Held now: 2 reservation(s) totalling 3072 MiB");
+      expect(refused.reason).toContain("agent main, session agent:main:aa:chat-one");
+      expect(refused.reason).toContain("session agent:main:aa:chat-two");
+      // Never the refusing caller's own key: it holds nothing.
+      expect(refused.reason).not.toContain("agent:main:aa:mine");
+    }
+
+    // Control: a measured-memory refusal with nothing held carries no holder clause.
+    resetExecMemoryReservationsForTests();
+    const memory = reserveExecMemoryBudget({ containerLimitBytes: 4 * GIB, containerWorkingSetBytes: 3.8 * GIB });
+    expect(!memory.allowed && memory.reason).not.toContain("Held now");
+  });
+
   it("admits a second command within the protected pool on a 4 GiB instance", () => {
     const params = {
       containerLimitBytes: 4 * GIB,

@@ -185,22 +185,41 @@ function admissionConstraintNote(params: {
   constraint: Exclude<ExecMemoryAdmissionConstraint, "cancelled">;
   activeReservedBytes: number;
   aggregateRemainingBytes: number;
+  aggregatePoolBytes: number;
   safeHeadroomBytes: number;
+  containerLimitBytes: number;
+  containerWorkingSetBytes: number;
+  reserveBytes: number;
   minimumBytes: number;
 }): string {
   const reservationsConstrain = params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
   const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
+  // Each clause carries the numbers that produced the refusal. "0 MiB
+  // remains" on its own reads as a broken counter (#724); with the pool, the
+  // working set and the reserve beside it, it reads as the arithmetic it is.
   if (params.constraint === "reservations") {
-    return "Active protected-exec reservations consume the remaining shared budget.";
+    return (
+      "Active protected-exec reservations consume the remaining shared budget " +
+      `(${mib(params.activeReservedBytes)} MiB reserved of the ${mib(params.aggregatePoolBytes)} MiB pool).`
+    );
   }
   if (params.constraint === "measured-memory") {
-    return "Measured cgroup memory leaves insufficient protected headroom.";
+    return (
+      "Measured cgroup memory leaves insufficient protected headroom " +
+      `(working set ${mib(params.containerWorkingSetBytes)} MiB of the ${mib(params.containerLimitBytes)} MiB ` +
+      `this instance can use, with ${mib(params.reserveBytes)} MiB kept back for Easy itself).`
+    );
   }
   if (params.constraint === "policy") {
     return "The configured per-command protected-exec policy limits this command.";
   }
   if (reservationsConstrain && measuredMemoryConstrains) {
-    return "Both measured cgroup memory and active protected-exec reservations consume the budget.";
+    return (
+      "Both measured cgroup memory and active protected-exec reservations consume the budget " +
+      `(${mib(params.activeReservedBytes)} MiB reserved of the ${mib(params.aggregatePoolBytes)} MiB pool; ` +
+      `working set ${mib(params.containerWorkingSetBytes)} MiB of ${mib(params.containerLimitBytes)} MiB with ` +
+      `${mib(params.reserveBytes)} MiB kept back for Easy itself).`
+    );
   }
   if (reservationsConstrain) {
     return "Active protected-exec reservations and the configured policy both limit this command.";
@@ -267,10 +286,15 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
           constraint,
           activeReservedBytes: params.activeReservedBytes,
           aggregateRemainingBytes,
+          aggregatePoolBytes,
           safeHeadroomBytes,
+          containerLimitBytes,
+          containerWorkingSetBytes,
+          reserveBytes,
           minimumBytes,
         })} ` +
         "This is an admission limit, not a report of free system memory. " +
+        `${admissionNextStep(constraint)} ` +
         "Wait for other commands to finish or reduce memory load, then try again.",
     };
   }
@@ -285,6 +309,35 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       sampleMilliseconds: resolved.sampleMilliseconds,
     },
   };
+}
+
+/**
+ * What the reader can actually do about the refusal, by cause. The pool is
+ * instance-wide by design, so "your chat ran nothing heavy" is not evidence
+ * of a defect (#724): the share is held by whichever chat started the
+ * command, until it exits.
+ */
+function admissionNextStep(constraint: Exclude<ExecMemoryAdmissionConstraint, "cancelled">): string {
+  if (constraint === "reservations") {
+    return (
+      "The pool is shared by every chat on this instance: a command another chat started keeps its share until it exits. " +
+      "Run resource_status with refresh: true to see who holds it, then finish or stop that command (the process tool, " +
+      "or the heal-exec-reservation skill) or wait for it."
+    );
+  }
+  if (constraint === "measured-memory") {
+    return (
+      "This is real memory in use, not a reservation: stopping exec sessions frees nothing unless they hold it. " +
+      "Load resource-guard to see what does, and reduce that load."
+    );
+  }
+  if (constraint === "mixed") {
+    return (
+      "Run resource_status with refresh: true: it shows both the reservations other chats hold and the memory in use, " +
+      "so you can see which one to act on."
+    );
+  }
+  return "Check resources.exec in the configuration if this command genuinely needs more than the policy allows.";
 }
 
 const EXEC_MEMORY_RESERVATIONS_KEY = Symbol.for("openclaw.execMemoryReservations");
@@ -462,6 +515,41 @@ export function getExecMemoryReservationDiagnostics(
   };
 }
 
+const RESERVATION_HOLDERS_LISTED = 5;
+
+function formatAge(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes >= 60) {
+    return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
+  }
+  return minutes >= 1 ? `${minutes}m` : `${Math.floor(ms / 1000)}s`;
+}
+
+/**
+ * The reservations currently held, oldest first, as safe-to-display
+ * ownership only (agent, session key, run, pid: never command text). Empty
+ * string when nothing is held, so a measured-memory refusal gains no clause.
+ */
+function describeReservationHolders(nowMs = Date.now()): string {
+  const rows = Array.from(reservationState.reservations.values()).toSorted((a, b) => a.createdAtMs - b.createdAtMs);
+  if (rows.length === 0) {
+    return "";
+  }
+  const listed = rows.slice(0, RESERVATION_HOLDERS_LISTED).map((reservation) => {
+    const who = [
+      reservation.owner.agentId ? `agent ${reservation.owner.agentId}` : null,
+      reservation.owner.sessionKey ? `session ${reservation.owner.sessionKey}` : null,
+      reservation.owner.pid ? `pid ${reservation.owner.pid}` : null,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(", ");
+    return `${mib(reservation.reservedBytes)} MiB ${reservation.state} for ${formatAge(nowMs - reservation.createdAtMs)} (${who || "owner unknown"})`;
+  });
+  const more = rows.length > listed.length ? `, and ${rows.length - listed.length} more` : "";
+  const total = rows.reduce((sum, reservation) => sum + reservation.reservedBytes, 0);
+  return `Held now: ${rows.length} reservation(s) totalling ${mib(total)} MiB: ${listed.join("; ")}${more}.`;
+}
+
 /** Atomically decide and reserve from the shared command pool. JavaScript's
  * run-to-completion semantics make concurrent exec admissions serialize here,
  * before either child has had time to appear in cgroup measurements. */
@@ -476,7 +564,14 @@ export function reserveExecMemoryBudget(
     ...params,
     activeReservedBytes: activeReservedBytes(),
   });
-  if (!admission.allowed || !admission.budget) {
+  if (!admission.allowed) {
+    // The refusal names its holders. The pure admission above only knows a
+    // byte count; this is the one place that also knows whose the bytes are,
+    // and "0 MiB remains" without a holder is the report of #724.
+    const holders = describeReservationHolders();
+    return holders ? { ...admission, reason: `${admission.reason} ${holders}` } : admission;
+  }
+  if (!admission.budget) {
     return admission;
   }
   const reservationId = randomUUID();
