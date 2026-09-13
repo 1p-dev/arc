@@ -243,11 +243,22 @@ describe("the side panel, agent selected", () => {
     expect(getByTestId("url").textContent).toBe(`/rider/mai${PANEL_QUERY}`);
   });
 
-  it("starts a new chat with the open agent from the mark in the header", () => {
+  it("starts a new chat with the open agent from the mark in the header, once a project is the scope", () => {
+    projectScope.allProjects = false;
     const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     const bar = getByRole("banner");
     fireEvent.click(within(bar).getByRole("button", { name: "New chat" }));
     expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
+  });
+
+  it("has the mark say why under All projects, looking no different, rather than starting one", async () => {
+    const { getByRole, getByTestId, findByText } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const bar = getByRole("banner");
+    const mark = within(bar).getByRole("button", { name: "New chat" });
+    expect(mark.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(mark);
+    expect(await findByText("Choose a project first: a new chat belongs to one.")).toBeTruthy();
+    expect(getByTestId("url").textContent).toBe(`/rider/mai${PANEL_QUERY}`);
   });
 
   it("switches agent through the faces without leaving the panel", () => {

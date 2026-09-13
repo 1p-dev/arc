@@ -1,6 +1,9 @@
 import { ArrowUpRight, Pin, Plus, Type, X } from "lucide-react";
 
+import { useState } from "react";
+
 import { AgentPicker } from "@/components/AgentPicker";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
@@ -127,6 +130,7 @@ export function RiderHeader({
   currentAgentId,
   onSelectAgent,
   onNewChat,
+  newChatBlocked,
   onOpenInBrowser,
   font,
   onToggleFont,
@@ -140,6 +144,10 @@ export function RiderHeader({
   onSelectAgent: (agentId: string) => void;
   /** The mark at the left: a new chat with the open agent. */
   onNewChat: () => void;
+  /** Why a new chat cannot start right now (the scope is every project):
+   *  the mark then says this when pressed instead of navigating, and looks
+   *  no different, since it is the brand as much as a button. */
+  newChatBlocked?: string;
   onOpenInBrowser: () => void;
   font: RiderFont;
   onToggleFont: () => void;
@@ -156,6 +164,22 @@ export function RiderHeader({
   // Read from context rather than taken as a prop: the window this bar belongs
   // to is a fact about the document, not about the header's caller.
   const { sidebar: shellOwnsTheWindow } = usePresentation();
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const mark = (
+    <button
+      type="button"
+      data-rider-no-drag
+      onClick={() => {
+        if (newChatBlocked) setNoticeOpen((open) => !open);
+        else onNewChat();
+      }}
+      title="New chat"
+      aria-label="New chat"
+      className="flex h-8 shrink-0 items-center rounded-md px-0.5 transition-opacity hover:opacity-80"
+    >
+      <EasySwoosh className="h-6 w-auto" />
+    </button>
+  );
   return (
     <header
       data-rider-drag={shellOwnsTheWindow ? "" : undefined}
@@ -168,16 +192,14 @@ export function RiderHeader({
           24 px tall and 34 wide by its ratio. A button, as the site's mark
           is: a new chat with the open agent ("clicking the top menu bar's
           logo should go to new chat"), so it is out of the drag region. */}
-      <button
-        type="button"
-        data-rider-no-drag
-        onClick={onNewChat}
-        title="New chat"
-        aria-label="New chat"
-        className="flex h-8 shrink-0 items-center rounded-md px-0.5 transition-opacity hover:opacity-80"
-      >
-        <EasySwoosh className="h-6 w-auto" />
-      </button>
+      {newChatBlocked ? (
+        <Popover open={noticeOpen} onOpenChange={setNoticeOpen}>
+          <PopoverTrigger asChild>{mark}</PopoverTrigger>
+          <PopoverContent side="bottom" align="start" arrow className="w-auto max-w-[260px] px-3 py-2 text-[13px]">
+            {newChatBlocked}
+          </PopoverContent>
+        </Popover>
+      ) : mark}
       {/* disableHoverableContent: the popup is read-only, and Radix's hoverable
           grace area is provider-wide -- a 224 px popup over a 32 px avatar puts
           the neighbouring faces inside the previous tooltip's transit polygon,

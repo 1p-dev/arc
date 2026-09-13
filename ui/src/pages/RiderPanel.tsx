@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Chat from "@/pages/Index";
 import { RiderHeader } from "@/components/rider/RiderHeader";
 import { RiderAgentBar, RiderChatBar } from "@/components/rider/RiderSubBars";
-import { RiderFooter } from "@/components/rider/RiderFooter";
+import { NEW_CHAT_NEEDS_PROJECT, RiderFooter } from "@/components/rider/RiderFooter";
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
 import { chatTitleOrDefault } from "@/components/session-helpers";
 import { displayTitle } from "@/components/sidebar/recent-chats/session-rows";
@@ -12,6 +12,7 @@ import { SidebarRecentChats } from "@/components/sidebar/recent-chats/SidebarRec
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { usePresentation } from "@/contexts/PresentationContext";
+import { useProject } from "@/contexts/ProjectContext";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
@@ -75,6 +76,8 @@ export default function RiderPanel() {
   const agents = useMemo(() => filterChatCapableAgents(projectAgents), [projectAgents]);
   const agentsReady = !agentsLoading && projectAgentsReady;
   const { usage } = useAgentUsage();
+  // A new chat belongs to one project (RiderFooter, NEW_CHAT_NEEDS_PROJECT).
+  const { allProjects } = useProject();
   const currentAgent = agents.find((agent) => agent.id === routeAgentId);
 
   // ---------------------------------------------------------------------
@@ -238,6 +241,7 @@ export default function RiderPanel() {
           currentAgentId={routeAgentId}
           onSelectAgent={(agentId) => go(riderAgentPath(agentId))}
           onNewChat={() => go(riderNewChatPath(routeAgentId))}
+          newChatBlocked={allProjects ? NEW_CHAT_NEEDS_PROJECT : undefined}
           onOpenInBrowser={openInBrowser}
           font={font}
           onToggleFont={toggleFont}

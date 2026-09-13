@@ -16,6 +16,10 @@ import { useProject } from "@/contexts/ProjectContext";
  */
 export const RIDER_ALL_PROJECTS = "__all_projects__";
 
+/** Why a new chat waits while the scope is every project: the footer's
+ *  button says it on hover, and the header's mark says it when pressed. */
+export const NEW_CHAT_NEEDS_PROJECT = "Choose a project first: a new chat belongs to one.";
+
 /**
  * The panel's footer, 60 px: the site's project picker at the left with "All
  * projects" as its first row and its default, and a navy "New chat" at the
@@ -114,7 +118,7 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
         </TooltipTrigger>
         {allProjects ? (
           <TooltipContent side="top" align="end" arrow>
-            Choose a project first: a new chat belongs to one.
+            {NEW_CHAT_NEEDS_PROJECT}
           </TooltipContent>
         ) : null}
       </Tooltip>
