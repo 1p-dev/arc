@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronUp } from "lucide-react";
 import {
   useAgentList,
   useSessionGroup,
@@ -337,16 +336,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             style={{ height: AVATAR_PX, bottom: -OVERHANG_PX }}
           >
             {parent && (
-              <>
-                <MemberAvatar member={parent} lifted onOpen={openSession} />
-                {/* An up chevron beside the parent: the chat above this one.
-                    ml-2 leaves room for the lifted avatar's 4px scale overflow. */}
-                {children.length > 0 && (
-                  <ChevronUp aria-hidden className="ml-2 mr-1 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
-                )}
-              </>
+              // No separator glyph: the parent's size and its popup pill already
+              // say which one it is. The children row keeps an mr-3 gap from
+              // it, with room for the lifted avatar's 4px scale overflow.
+              <MemberAvatar member={parent} lifted onOpen={openSession} />
             )}
-            <div className={`flex flex-row-reverse items-center ${AVATAR_STACK_ROW_CLASS} space-x-reverse`}>
+            <div className={`flex flex-row-reverse items-center ${AVATAR_STACK_ROW_CLASS} space-x-reverse ${parent ? "mr-3" : ""}`}>
               {visible.map((member) => (
                 <MemberAvatar key={member.m.key} member={member} onOpen={openSession} />
               ))}
