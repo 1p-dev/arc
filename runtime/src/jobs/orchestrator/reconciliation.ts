@@ -1,6 +1,16 @@
-import type { Run, Task, TaskActivity } from "../../orchestration/types.js";
+import type { Run, Task, TaskActivity, WorkerRun } from "../../orchestration/types.js";
 
 const IN_FLIGHT_TASK_STATUSES = new Set<Task["status"]>(["claimed", "planning"]);
+/**
+ * A worker the ledger still shows as spawning or running. The task board
+ * alone under-reports live work: a worker that called task_complete and is
+ * still finishing its turn has a terminal task and a running session, and
+ * that is exactly the shape that raised "awaiting operator action" over an
+ * active worker (#722). Callers hand in rows they have already judged live
+ * (`live-work.ts`), so a stale row that never got its ending hook cannot
+ * hold a job open on its own.
+ */
+const LIVE_WORKER_STATUSES = new Set<WorkerRun["status"]>(["spawning", "running"]);
 const RUNNABLE_TASK_STATUSES = new Set<Task["status"]>(["pending", "approved"]);
 const TERMINAL_TASK_STATUSES = new Set<Task["status"]>(["done", "failed", "dropped", "cancelled"]);
 
@@ -14,6 +24,10 @@ export type OrchestratorResumeTrigger =
 
 export function hasInFlightTask(tasks: Task[]): boolean {
   return tasks.some((task) => IN_FLIGHT_TASK_STATUSES.has(task.status));
+}
+
+export function hasLiveWorker(workerRuns: WorkerRun[]): boolean {
+  return workerRuns.some((worker) => LIVE_WORKER_STATUSES.has(worker.status));
 }
 
 export function hasProgressAfter(
@@ -46,8 +60,13 @@ export function hasProgressAfter(
   return activities.some((activity) => new Date(activity.timestamp).getTime() > sinceMs);
 }
 
-export function hasSupersedingWork(since: string | undefined, tasks: Task[], activities: TaskActivity[]): boolean {
-  return hasInFlightTask(tasks) || hasProgressAfter(since, tasks, activities);
+export function hasSupersedingWork(
+  since: string | undefined,
+  tasks: Task[],
+  activities: TaskActivity[],
+  workerRuns: WorkerRun[] = [],
+): boolean {
+  return hasInFlightTask(tasks) || hasLiveWorker(workerRuns) || hasProgressAfter(since, tasks, activities);
 }
 
 export function resumeTriggerStillApplies(params: {
@@ -57,12 +76,14 @@ export function resumeTriggerStillApplies(params: {
   activities: TaskActivity[];
   now: number;
   idleThresholdMs: number;
+  /** Worker ledger rows already judged live; see `live-work.ts`. */
+  workerRuns?: WorkerRun[];
 }): boolean {
-  const { trigger, tasks, runs, activities, now, idleThresholdMs } = params;
+  const { trigger, tasks, runs, activities, now, idleThresholdMs, workerRuns = [] } = params;
 
   // A coordinator or worker has started doing useful work since the trigger
   // was observed. Do not start another coordinator or raise an attention alert.
-  if (hasInFlightTask(tasks)) {
+  if (hasInFlightTask(tasks) || hasLiveWorker(workerRuns)) {
     return false;
   }
 

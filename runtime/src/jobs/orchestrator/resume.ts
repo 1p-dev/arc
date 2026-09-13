@@ -16,6 +16,7 @@ import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { alertOperator, bubbleAttentionToCaller, clearCompletedResumeAttention, syncJobSnapshot } from "./attention.js";
 import { withJobLock } from "./job-mutex.js";
+import { detectLiveWork } from "./live-work.js";
 import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
 import { governorCheck } from "./resource-governor.js";
 import { parkResumeWithNoRunnableRun } from "./task-recovery.js";
@@ -178,6 +179,54 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   // operator once, and park the job (needsOperatorAt) instead of resuming.
   if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
     const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
+    // Before the operator hears anything, ask whether they should (#722).
+    // A pending review means the coordinator is alive and has already put a
+    // question in front of them; a second, differently-worded prompt for the
+    // same job is the "competing prompts" report. Live work -- a claimed
+    // task, a worker session still in its turn, a coordinator transcript
+    // written moments ago -- means the resume request was premature, not
+    // that the coordinator cannot resume: the alerts of 2026-08-02, 08-17 and
+    // 09-10 all fired over a job that was visibly progressing. Either way
+    // the request is stood down rather than escalated; the next tick
+    // re-detects whatever is genuinely outstanding once the work stops.
+    const [capTasks, capRuns] = await Promise.all([listTasks(job.id), listRuns(job.id)]);
+    const liveWork = detectLiveWork({ jobId: job.id, tasks: capTasks, runs: capRuns });
+    const stoodDown = await withJobLock(job.id, async () => {
+      const latest = await getJob(job.id);
+      if (!latest || latest.status !== "active") {
+        return null;
+      }
+      const why = latest.orchestrator?.pendingReview ? "pending-review" : liveWork.live ? "live-work" : null;
+      if (!why) {
+        return null;
+      }
+      if (latest.orchestrator?.needsResume) {
+        latest.orchestrator = {
+          ...latest.orchestrator,
+          needsResume: false,
+          needsResumeReason: undefined,
+          needsResumeSince: undefined,
+        };
+        latest.updatedAt = new Date().toISOString();
+        await saveJob(latest);
+      }
+      syncJobSnapshot(job, latest);
+      return why;
+    });
+    if (stoodDown === "pending-review") {
+      log.info(
+        { evt: "resume-cap-deferred-pending-review", job: job.id, cap: String(cap) },
+        "resume cap reached but the job is awaiting operator input; not raising a second prompt",
+      );
+      return false;
+    }
+    if (stoodDown === "live-work") {
+      log.info(
+        { evt: "resume-cap-deferred-live-work", job: job.id, cap: String(cap) },
+        `resume cap reached but ${liveWork.live ? liveWork.reason : "work is live"}; resume request stood down instead of flagging operator action`,
+      );
+      return false;
+    }
     const trayMsg =
       cap === 0
         ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
