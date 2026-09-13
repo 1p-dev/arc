@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
+import { isSamePath } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { computeFlowSourceHash, type FlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { inferTriggerType } from "../lib/triggerInference.js";
@@ -895,9 +896,11 @@ function legacyBuildMatchesCurrentFlow(
   if (!currentHash || currentHash !== build.sourceHash) {
     return false;
   }
-  const expected = nodePath.resolve(flowPath);
-  const actual = nodePath.resolve(build.flowPath);
-  return process.platform === "win32" ? expected.toLowerCase() === actual.toLowerCase() : expected === actual;
+  // `build.flowPath` is PERSISTED and `flowPath` is derived now, so the two
+  // spell the config home as of the moment each was written. The canon API
+  // knows they are one directory; a byte comparison refused the fallback and
+  // the flow's triggers never registered.
+  return isSamePath(flowPath, build.flowPath);
 }
 
 function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import nodeFs from "node:fs";
 import { isIP } from "node:net";
 import nodePath from "node:path";
+import { isSamePath } from "../../../canon/paths.js";
 import { checkFlowExecutionProjectBinding } from "../../../flowdown/builds/execution-project.js";
 import {
   deriveIssuedFlowReadinessReportId,
@@ -1004,12 +1005,13 @@ function timestampValue(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/**
+ * One accepted build's PERSISTED path against a path resolved now. Two
+ * spellings of the config home are one directory, so the canon API answers
+ * this, not a byte comparison.
+ */
 function sameCanonicalPath(left: string, right: string): boolean {
-  const leftResolved = nodePath.resolve(left);
-  const rightResolved = nodePath.resolve(right);
-  return process.platform === "win32"
-    ? leftResolved.toLowerCase() === rightResolved.toLowerCase()
-    : leftResolved === rightResolved;
+  return isSamePath(left, right);
 }
 
 function stringArray(value: unknown): string[] {

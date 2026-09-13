@@ -41,6 +41,7 @@ import {
   verifyFlowdownCompileContext,
 } from "../../../flowdown/compile-dispatch-registry.js";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { isSamePath } from "../../../canon/paths.js";
 import { getJob, getJobIdForSession, listJobs } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
@@ -215,7 +216,11 @@ async function verifyFlowdownBuildSeal(input: {
   const sealedFlowPath = path.resolve(workflow.flowPath);
   const requestedWorkspaceId = typeof input.params.workspaceId === "string" ? input.params.workspaceId.trim() : "";
   const sealedWorkspaceId = workflow.workspaceId?.trim() ?? "";
-  if (requestedFlowPath !== sealedFlowPath || requestedWorkspaceId !== sealedWorkspaceId) {
+  // The seal is PERSISTED and the request is typed by the worker, so the two
+  // carry whichever spelling of the config home was current when each was
+  // written. Two spellings of one FLOW.md are one source; comparing them as
+  // bytes told a valid worker its build was out of scope (mai, 2026-09-14).
+  if (!isSamePath(requestedFlowPath, sealedFlowPath) || requestedWorkspaceId !== sealedWorkspaceId) {
     return err(
       "flowdown_build_scope_mismatch",
       "flow_build does not match the Flowdown source and Workspace sealed onto this job. No build row or trigger change was accepted.",
@@ -239,7 +244,7 @@ async function verifyFlowdownBuildSeal(input: {
     snapshot.version !== 1 ||
     snapshot.sourceHash !== current.current.sourceHash ||
     snapshot.reviewHash !== current.current.reviewHash ||
-    snapshot.flowPath !== workflow.flowPath ||
+    !isSamePath(snapshot.flowPath, workflow.flowPath) ||
     snapshot.workspaceId !== sealedWorkspaceId ||
     workflow.operatorPreflight.sourceHash !== snapshot.sourceHash ||
     workflow.operatorPreflight.reviewHash !== snapshot.reviewHash ||

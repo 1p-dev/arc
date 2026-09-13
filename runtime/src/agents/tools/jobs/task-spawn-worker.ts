@@ -41,6 +41,7 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { isSamePath } from "../../../canon/paths.js";
 import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
 import {
   classifyFlowdownCompileComplexity,
@@ -351,7 +352,7 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
           !Number.isFinite(Date.parse(snapshot.verifiedAt)) ||
           snapshot.sourceHash !== verification.current.sourceHash ||
           snapshot.reviewHash !== verification.current.reviewHash ||
-          snapshot.flowPath !== workflow.flowPath ||
+          !isSamePath(snapshot.flowPath, workflow.flowPath) ||
           snapshot.workspaceId !== (workflow.workspaceId ?? "") ||
           snapshot.externalIngress !== ingressProfile.external ||
           snapshot.readinessRequired !== ingressProfile.readinessRequired ||

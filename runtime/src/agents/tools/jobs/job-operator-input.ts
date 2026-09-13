@@ -23,6 +23,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { isSamePath } from "../../../canon/paths.js";
 import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
 import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
@@ -356,7 +357,7 @@ export function createJobProvideInputTool(
             };
           }
           if (
-            path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath) ||
+            !isSamePath(currentWorkflow.flowPath, verification.workflow.flowPath) ||
             (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "") ||
             currentWorkflow.verification.complexity.mode !== verification.workflow.verification.complexity.mode
           ) {

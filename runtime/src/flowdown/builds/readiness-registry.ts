@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { isSamePath } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import type { FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -80,7 +81,7 @@ export function saveIssuedFlowReadinessReport(report: FlowReadinessReportToIssue
     stored.buildId !== (report.buildId ?? null) ||
     stored.sourceHash !== report.sourceHash ||
     stored.ingressContractDigest !== report.ingressContractDigest ||
-    canonicalPath(stored.flowPath) !== canonicalPath(report.flowPath) ||
+    !isSamePath(stored.flowPath, report.flowPath) ||
     normaliseId(stored.workspaceId) !== normaliseId(report.workspaceId) ||
     stored.generatedAt !== report.generatedAt
   ) {
@@ -88,6 +89,14 @@ export function saveIssuedFlowReadinessReport(report: FlowReadinessReportToIssue
   }
 }
 
+/**
+ * The id is derived once, at issue, and every later read is BY id, so its input
+ * never crosses two spellings of one path and `canonicalPath` stays the plain
+ * lexical normalisation it has always been. Resolving it through the
+ * filesystem here would only invalidate every report already in flight.
+ * Matching an issued report against a path resolved now is a different
+ * question, and the comparisons above ask it through the canon API.
+ */
 export function deriveIssuedFlowReadinessReportId(input: {
   reportDigest: string;
   sourceHash: string;
@@ -167,7 +176,7 @@ export function verifyIssuedFlowReadinessReport(input: {
   if (
     issued.sourceHash !== input.sourceHash ||
     issued.ingressContractDigest !== input.ingressContractDigest ||
-    canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath) ||
+    !isSamePath(issued.flowPath, input.flowPath) ||
     normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId) ||
     issued.generatedAt !== structural.readiness.generatedAt
   ) {
@@ -227,7 +236,7 @@ export function verifyIssuedFlowActivationReadinessReport(input: {
     issued.sourceHash !== input.sourceHash ||
     issued.buildId !== input.buildId ||
     issued.ingressContractDigest !== input.ingressContractDigest ||
-    canonicalPath(issued.flowPath) !== canonicalPath(input.flowPath) ||
+    !isSamePath(issued.flowPath, input.flowPath) ||
     normaliseId(issued.workspaceId) !== normaliseId(input.workspaceId)
   ) {
     return {

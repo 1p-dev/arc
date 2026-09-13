@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { isSamePath } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -125,7 +126,7 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
     stored.capabilityReportDigest !== structural.permit.capabilityReportDigest ||
     stored.externalIngress !== structural.permit.externalIngress ||
     stored.readinessReportId !== structural.permit.readinessReportId ||
-    canonicalPath(stored.flowPath) !== canonicalPath(input.flowPath) ||
+    !isSamePath(stored.flowPath, input.flowPath) ||
     normaliseId(stored.workspaceId) !== normaliseId(input.workspaceId)
   ) {
     return {
@@ -228,11 +229,6 @@ function getStoredFlowdownDispatchPermit(token: string): StoredFlowdownDispatchP
     consumedAt: row.consumedAt == null ? null : Number(row.consumedAt),
     consumedByJobId: row.consumedByJobId == null ? null : textFromUnknown(row.consumedByJobId),
   };
-}
-
-function canonicalPath(value: string): string {
-  const resolved = path.resolve(value);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 function normaliseId(value: string): string {
