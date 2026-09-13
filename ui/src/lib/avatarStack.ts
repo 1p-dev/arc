@@ -59,9 +59,9 @@ export const AVATAR_STACK_LIFTED_CLASS =
  *  old 32px box with an 8px overlap. */
 export const AVATAR_STACK_ROW_CLASS = "-space-x-3";
 
-/** A face whose agent is working right now wears the jobs card's rotating
- *  glow in the job colour, rebuilt as `.avatar-activity-ring` (index.css) so
- *  it spins on the compositor instead of repainting every frame: the class
- *  is all a caller adds. The host is already `relative`, which the ring's
- *  ::before needs. */
-export const AVATAR_STACK_ACTIVE_CLASS = "avatar-activity-ring";
+/** The host class for a face whose agent is working right now: it makes the
+ *  host its own stacking context so the <AvatarActivityRing> child can sit
+ *  under the face (`.avatar-activity-host` in index.css). Render the ring
+ *  component inside the host as well; the class alone draws nothing. The
+ *  host is already `relative`, which the ring needs. */
+export const AVATAR_STACK_ACTIVE_CLASS = "avatar-activity-host";

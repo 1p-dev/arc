@@ -91,11 +91,14 @@ describe("AgentSlider avatar strip", () => {
       "Bay",
       "Zoe - Designer",
     ]);
-    // The working agent wears the compositor-spun activity ring, and carries
-    // a text status too, so colour is not the only cue.
-    expect(buttons[0].className).toMatch(/(^|\s)avatar-activity-ring(\s|$)/);
+    // The working agent wears the compositor-spun activity ring (an SVG arc
+    // under the face), and carries a text status too, so colour is not the
+    // only cue.
+    expect(buttons[0].className).toMatch(/(^|\s)avatar-activity-host(\s|$)/);
+    expect(buttons[0].querySelector(".avatar-activity-ring svg circle")).not.toBeNull();
     expect(buttons[0]).toHaveTextContent("working");
-    expect(buttons[1].className).not.toMatch(/(^|\s)avatar-activity-ring(\s|$)/);
+    expect(buttons[1].className).not.toMatch(/(^|\s)avatar-activity-host(\s|$)/);
+    expect(buttons[1].querySelector(".avatar-activity-ring")).toBeNull();
     expect(buttons[1]).not.toHaveTextContent("working");
     // Compact chrome: no card, no visible count badge on the avatar itself.
     expect(within(strip).queryByText("231")).toBeNull();
