@@ -10,6 +10,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { cn } from "@/lib/utils";
 import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_LIFTED_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -171,7 +172,9 @@ function MemberAvatar({
         <button
           type="button"
           onClick={() => onOpen(m.key)}
-          className={lifted ? `${AVATAR_BUTTON_CLASS} ${AVATAR_LIFTED_CLASS}` : AVATAR_BUTTON_CLASS}
+          // cn(), not string concatenation: the lifted class must REPLACE the
+          // base's resting scale-[0.8], and only tailwind-merge drops the loser.
+          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_CLASS)}
         >
           <img
             src={getAgentAvatarUrl(agent)}

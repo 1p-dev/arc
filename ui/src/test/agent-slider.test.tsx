@@ -144,6 +144,9 @@ describe("AgentSlider avatar strip", () => {
     // The parent holds the lift permanently (full 1:1 size; the box is laid
     // out at the lifted size and rests at 0.8); the children lift only on hover.
     expect(buttons[0].className).toMatch(/(^|\s)scale-100(\s|$)/);
+    // ...and the resting scale must be GONE, not merely accompanied: both
+    // present left the stylesheet order to decide, and the parent rendered small.
+    expect(buttons[0].className).not.toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
     expect(buttons[1].className).not.toMatch(/(^|\s)scale-100(\s|$)/);
     expect(buttons[1].className).toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
 
