@@ -31,6 +31,12 @@ A durable pause stops background indexing at safe boundaries, keeps queue positi
 
 Persisted token usage is per Fold project, grouped by UTC day and retained for seven days. It separates Indexing, Searches and Other Fold work, and distinguishes language from semantic use; the current job amount is shown separately. Values are estimates. Do not expose providers, models, endpoints, credentials or raw errors.
 
+## Files Fold could not index
+
+An amber strip on a Memory Space's page and on a project's Fold Sources panel says "Fold could not index N file(s)" in that source, with **Show the files** listing them and the reason each was skipped (too large, failed to summarise, and so on), and **Retry**, which asks Fold to index exactly those files again; the count updates after the next check, about fifteen minutes apart. Only files worth acting on raise the strip: a file too small to chunk, a binary or a deliberate exclude stay in the breakdown and never do. The `fold_status` tool reads the same figures. When the count rises the operator hears it once, in one chat message naming the sources, and the way forward is in the message's own words: **prepare them** (split an oversize export into one file per document, exclude a raw dump) and then retry. Never ask for a full re-index over unindexed files; it re-pays the whole index for a few files.
+
+A source Fold reports as **unhealthy** says so in Fold's own words (a root that does not exist, a missing collection), and nothing about indexing fixes that; do not tell an operator such a source is fully indexed because its unindexed count is zero.
+
 ## Related places
 
 - A Memory Space's Fold tab: `/manage/memories/<slug>/fold`
