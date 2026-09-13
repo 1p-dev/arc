@@ -389,7 +389,11 @@ A flow's subscription lives in `manifest.triggerSubscriptions`:
 
 A `kind: "cron"` row is the scheduler's: `schedule` is a five-field cron expression, `timezone` an IANA name. It registers active on acceptance with no readiness step. Registered when the build is accepted. `flow_triggers_unregister_flow` leaves an internal tombstone so source/build discovery cannot silently reactivate it; accepting a later build explicitly replaces that state. Deleting a flow is a separate source-file lifecycle operation. `filter` is a simple key-path equality check at dispatch time — detailed business filtering belongs in the artifact.
 
-`handling` sits beside `filter` and is a dispatch-time property of the subscription rather than part of the match. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the message. `"handle"` claims the message: the flow runs identically, and no agent turn is made and no per-sender chat is created. When several subscriptions match one message and any one of them handles, the message is claimed and the observing flows still run beside it. An unrecognised value reads as `"observe"`.
+`handling` sits beside `filter` and is a dispatch-time property of the subscription rather than part of the match. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the message. `"handle"` claims the message in the `inbound_claim` step: the flow runs identically, and no agent turn is made and no per-sender chat is created. When several subscriptions match one message and any one of them handles, the message is claimed and the observing flows still run beside it. A value that is neither is refused when the build is accepted, naming the two it takes; at dispatch an unrecognised value reads as `"observe"`.
+
+A subscription id is a hash over its declaration, and the declaration is the manifest row spread whole, so a row that gains `handling` is a different subscription: it registers staged `disabled` and does not inherit the old row's `active` state. Adding `handling` to a live flow stops it firing until the trigger is activated again. A row that carries no `handling` keeps its id and its state across a roll.
+
+What happens to a message no flow claimed is the account's `inbound.unclaimed`, `agent` (the default) or `none`, read and written with the owner-only `channel_inbound` tool. `trigger-debugging` owns the diagnosis when a message goes missing.
 
 ## Who calls what
 

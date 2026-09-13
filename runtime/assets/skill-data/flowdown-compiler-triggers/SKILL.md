@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-triggers
-description: Choose and register secure external-service triggers for Flowdown. Load when a flow uses a generic named webhook, provider-backed webhook, polling, or another authenticated event source.
+description: Declare and register Flowdown trigger subscription rows. Load when a flow uses a generic named webhook, provider-backed webhook, polling, another authenticated event source, or an inbound channel message the flow may observe or own.
 color: indigo
 emoji: "🪝"
 disable-model-invocation: true
@@ -9,13 +9,52 @@ metadata:
     emoji: "🪝"
 ---
 
-# External-service triggers
+# Trigger declarations
 
 A clock is not an external service. A scheduled flow declares one manifest row, `{ "kind": "cron", "schedule": "<five-field cron>", "timezone": "<IANA name>" }`, registers active on acceptance and skips readiness entirely. Until a build is accepted, the source's schedule sentence alone registers a plain-text row that lists disabled with `lastError` starting `no_build:` and refuses to enable or fire; the accepted row replaces it.
 
 Prefer webhooks when the service supports them. Use polling only when webhooks are unavailable or the operator chooses it for a recorded reason.
 
 The runtime owns authentication, replay protection, rate limits and request-size limits. Generated code receives only a validated event and uses `rt.credentials` for later provider calls. Never put a signing secret, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
+
+## Inbound channel messages: observe or handle
+
+A `channel.message` subscription row in `manifest.triggerSubscriptions` carries `handling` as a sibling of `filter`. `filter` decides which messages match; `handling` decides what the match does with the message.
+
+- `"observe"` is the default: the flow runs on the matching message and the agent still gets its turn in the per-sender chat.
+- `"handle"`: the flow owns the message. It is claimed in the `inbound_claim` step, so no agent turn is made and no per-sender chat is created; the flow runs exactly as it does under observe.
+
+```jsonc
+{
+  "type": "event",
+  "eventType": "channel.message",
+  "channel": "email",
+  "filter": { "source": "channel", "channel": "email", "accountId": "support", "from": ["alice@example.com"], "messageType": "text" },
+  "handling": "handle"
+}
+```
+
+The claim uses the same matcher the dispatcher uses (channel, accountId, chatId, messageType, from, text, textRegex), evaluated synchronously before dispatch. If two subscriptions match one message and any one of them handles, the message is claimed and the observing ones still run.
+
+A value that is neither is refused when the build is accepted, naming the two it takes. At dispatch an unrecognised value reads as observe.
+
+The claim logs `[flowdown] evt=inbound-claimed channel=<channel> account=<accountId> flow=<flowName> subscription=<id>`.
+
+### The failure mode
+
+A handling subscription whose filter is wider than intended silences the agent for every message it matches, and because the flow does run the channel still looks healthy. Nothing errors and no run fails, so the only symptom is the operator saying the agent has gone quiet on that mailbox or chat. Give a handling row the narrowest filter that still covers what the flow is meant to own, and leave every other subscription on observe.
+
+### A changed declaration is a different trigger
+
+A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state: the flow stops firing until the trigger is activated again through activation readiness. Say so when adding `handling` to a live flow.
+
+A row that carries no `handling` hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll.
+
+### What happens to a message no flow claimed
+
+That is the account's setting rather than the flow's: `channels.<channel>.accounts.<accountId>.inbound.unclaimed` is `"agent"` (the default) or `"none"`, with `channels.<channel>.inbound.unclaimed` as the channel-wide fallback, and an unrecognised value reads as `agent`. `none` means no agent turn and no chat, while observers still fire so observing flows still run.
+
+It belongs to the operator, so surface it rather than compiling around it. The owner-only `channel_inbound` tool reads and writes it, and `communication` carries the full account from the channel side. Email accounts also carry pre-filters that run before any flow and before the claim; `flowdown-compiler-email-channel` owns those, and `trigger-debugging` owns a message that went missing.
 
 ## Choose the real ingress boundary
 

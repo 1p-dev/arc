@@ -129,7 +129,8 @@ Prefer `smokeRuns` for every new compile:
         "accountId": "support",
         "from": ["sender@example.com"],
         "messageType": "text"
-      }
+      },
+      "handling": "observe"
     }
   ],
   "smokeRuns": [
@@ -161,6 +162,8 @@ Prefer `smokeRuns` for every new compile:
 ```
 
 Use the real workspace UUID and an absolute `flowPath`. A source with both a trigger and an entry point includes both manifest sections.
+
+A channel row's `handling` sits beside `filter` and says what the match does with the message: `"observe"`, the default, leaves the agent its ordinary turn, and `"handle"` claims the message so no agent turn is made and no per-sender chat is created. Emit `"handle"` only where the source says the flow owns those messages, because a handling row silences the agent for everything its filter matches. Any other value is refused when the build is accepted. `flowdown-compiler-triggers` owns the contract.
 
 A clock-driven flow declares one schedule row instead of a channel row: `{ "kind": "cron", "schedule": "0 10 * * 1,3,5", "timezone": "UTC" }` (five-field cron, IANA timezone). The scheduler reads `schedule`. It registers active on acceptance and needs no readiness report; only channel and webhook rows register disabled until activation readiness passes.
 

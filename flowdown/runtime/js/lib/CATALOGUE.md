@@ -12,6 +12,7 @@ scenarios + manifest + bindings). Pick by the flow's shape, not keywords:
 |---|---|---|
 | `approval-request` | …reads a human message, classifies it, asks a human to approve, then acts (with an external API call + webhook-wait). The default starting point for human-facing flows. | normaliseInbound, AgentConversation (router), HumanConversation, useState, webhook register+await |
 | `message-triage` | …reads one admitted channel message, classifies it, conditionally notifies, and finishes without an ask/resume cycle. The default for service notifications and inbox triage. | normaliseInbound, AgentConversation, HumanConversation.send, useState ledger |
+| `inbound-owned` | …owns an address outright: the trigger row declares `"handling": "handle"`, so the flow claims the message and there is no agent turn and no per-sender chat behind it. Pair with `message-triage`, which spells out the `"observe"` default. | normaliseInbound, AgentConversation, HumanConversation.send, useState ledger |
 | `batch-report` | …runs on a cron/timer, processes N items with no human in the loop, sends a digest. (Also the **monitoring-a-feed** shape — poll + `useState` diff; see its README.) | Pipeline, AgentConversation, useState |
 | `webhook-triggered` | …runs once per inbound HTTP POST to a stable URL (persistent webhook trigger). | normaliseWebhook, AgentConversation |
 | `sub-flow-compose` (+ `-child`) | …calls another flow via `rt.askFlow` and acts on its typed result; the child is direct-callable. | AgentConversation, rt.askFlow, validateEntryPointInput (child) |

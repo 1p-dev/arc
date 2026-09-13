@@ -582,6 +582,33 @@ export const channelsHandlers: GatewayRequestHandlers = {
       input.accountId?.trim() ||
       (plugin ? resolveChannelDefaultAccountId({ plugin, cfg }) : undefined) ||
       DEFAULT_ACCOUNT_ID;
+    // An account that is not configured has no inbound policy, and answering
+    // with the default reads as "it is set to agent" rather than "there is no
+    // such account". A probe deleted an account and this method kept
+    // describing it, which is the wrong answer to give an operator who has
+    // just removed something and is checking the removal took.
+    let knownAccountIds: string[] = [];
+    try {
+      knownAccountIds = plugin?.config.listAccountIds(cfg) ?? [];
+    } catch {
+      // A channel whose config cannot be listed tells us nothing about which
+      // accounts exist, so fall through and answer as before.
+      knownAccountIds = [];
+    }
+    if (knownAccountIds.length > 0 && !knownAccountIds.includes(accountId)) {
+      respond(
+        true,
+        {
+          channel: channelId,
+          accountId,
+          exists: false,
+          knownAccountIds,
+          message: `channel ${channelId} has no account "${accountId}"`,
+        },
+        undefined,
+      );
+      return;
+    }
     const channels = (cfg as { channels?: Record<string, unknown> }).channels ?? {};
     const section = channels[channelId];
     const sectionRecord = isRecord(section) ? section : undefined;
@@ -603,6 +630,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
       {
         channel: channelId,
         accountId,
+        exists: true,
         unclaimed,
         source: accountValue ? "account" : channelValue ? "channel" : "default",
         defaultUnclaimed: DEFAULT_INBOUND_UNCLAIMED_POLICY,

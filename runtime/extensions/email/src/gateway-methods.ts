@@ -6,7 +6,7 @@
 // the two disagreed the dry run would start lying about the live filter.
 
 import type { EasyPluginApi } from "easy/plugin-sdk/core";
-import { resolveAccount } from "./accounts.js";
+import { parseEmailChannelConfigLenient, resolveAccount } from "./accounts.js";
 import { dryRunFilters, type DryRunMessageInput } from "./inbound/dry-run.js";
 import type { EmailChannelConfig } from "./types.js";
 
@@ -25,13 +25,29 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+/**
+ * The email channel slice, parsed the way the live path parses it.
+ *
+ * Reading the raw slice and handing it straight to `resolveAccount` was a
+ * defect a probe on mai found on its first call: the raw account has no schema
+ * defaults, so an account that omits `auth` has no `auth.mode` to read and an
+ * account whose `filters` block sets one key leaves every tier gate indexing
+ * its table with undefined. The channel adapter never sees this because it
+ * parses leniently on the way in. Parsing here too means the dry run answers
+ * for the account the pipeline would actually run, which is the only answer
+ * worth giving, and the lenient parse keeps one broken account from taking the
+ * whole channel down exactly as it does at startup.
+ */
 function readEmailChannelConfig(cfg: unknown): EmailChannelConfig {
   const channels = isPlainObject(cfg) && isPlainObject(cfg.channels) ? cfg.channels : {};
   const email = isPlainObject(channels.email) ? channels.email : null;
   if (!email) {
     throw new Error("no email channel is configured");
   }
-  return email as unknown as EmailChannelConfig;
+  // The lenient parse degrades per account: a broken account is excluded and
+  // named rather than taking the channel down, which is what the adapter does
+  // at startup. `resolveAccount` below then reports the missing account by id.
+  return parseEmailChannelConfigLenient(email).config;
 }
 
 export function registerEmailGatewayMethods(api: EasyPluginApi): void {

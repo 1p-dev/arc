@@ -3,6 +3,12 @@
 exports[`tool catalogue: the built-in mirror as data > advertises exactly the pinned built-in entries and descriptions 1`] = `
 [
   {
+    "description": "Read and change what happens to an inbound message on a channel account, and dry-run an email account's inbound filters",
+    "label": null,
+    "name": "channel_inbound",
+    "parameters": null,
+  },
+  {
     "description": "List and approve pending inbound DM pairing requests for configured messaging channels",
     "label": null,
     "name": "channel_pairing",

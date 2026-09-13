@@ -1,0 +1,65 @@
+{
+  "flowName": "inbound-owned",
+  "flowPath": "flows/inbound-owned/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    {
+      "type": "event",
+      "eventType": "channel.message",
+      "channel": "email",
+      "handling": "handle",
+      "filter": {
+        "source": "channel",
+        "channel": "email",
+        "accountId": "bookings",
+        "messageType": "text"
+      }
+    }
+  ],
+  "bindings": { "credentials": [] },
+  "smokeRuns": [
+    {
+      "name": "booking-request",
+      "expectedResult": { "code": "booking_acknowledged" },
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "bookings",
+            "senderId": "guest@example.com",
+            "chatId": "guest@example.com",
+            "messageType": "text",
+            "messageId": "<smoke-booking@example.com>",
+            "subject": "Table for four",
+            "text": "Could we have a table for four on Friday at 8pm?"
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=booking:step=read", "payload": { "kind": "booking_request", "summary": "Four people, Friday 8pm" } }
+      ]
+    },
+    {
+      "name": "not-a-booking",
+      "expectedResult": { "code": "declined_not_a_booking" },
+      "trigger": {
+        "payload": {
+          "message": {
+            "channel": "email",
+            "accountId": "bookings",
+            "senderId": "vendor@example.com",
+            "chatId": "vendor@example.com",
+            "messageType": "text",
+            "messageId": "<smoke-vendor@example.com>",
+            "subject": "Partnership opportunity",
+            "text": "We would like to discuss a partnership."
+          }
+        }
+      },
+      "tape": [
+        { "for": "call_agent:conversation=booking:step=read", "payload": { "kind": "not_a_booking" } }
+      ]
+    }
+  ]
+}

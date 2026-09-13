@@ -115,6 +115,11 @@ A compile that accepts a broken flow and a compile that rejects a good one are b
 |---|---|---|
 | F.11 | `flow_triggers_list`, then `flow_triggers_set_state` on the small flow, then `flow_triggers_fire` | the run starts from the trigger with reason `trigger`, and the trigger's state is what you set |
 | F.12 | `flow_triggers_unregister_flow` at cleanup | the trigger is gone from the list |
+| F.12a | On the testing project's email account, `channel_inbound` `test_filters` with a sender the account admits and one it does not | every gate reported in order as accept, reject or off, with all three auth verdicts and the resolved sender set; the rejected sender names its stage, and no mail is sent either way |
+| F.12b | A flow whose subscription owns its inbound, fed a matching message through the webhook-mode account's raw RFC 5322 route | the flow runs, and `[flowdown] evt=inbound-claimed` names it; no agent turn and no per-sender chat appear for that message |
+| F.12c | The same account with `inbound.unclaimed` set to `none`, fed a message no subscription matches | `[inbound] evt=inbound-unclaimed` with `reason="unclaimed, inbound.unclaimed=none"`; nothing reaches the agent, and an observing flow on the same account still runs |
+
+Adding `handling` to an already-registered row re-stages it: the id is a hash over the declaration, so the changed row registers `disabled` and does not inherit the old row's `active` state. Expect F.11's state to be gone after that edit and activate deliberately, rather than reading it as a regression.
 
 A flow source whose trigger is a schedule sentence registers a plain-text cron row on its own, `disabled` with `lastError` starting `no_build:`; enabling or firing it answers `no_build`, until an accepted build's row replaces it. A trigger enabled after sitting disabled fires its oldest missed slot first; the run's `scheduledFor` names the slot.
 

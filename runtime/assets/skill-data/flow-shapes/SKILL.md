@@ -37,6 +37,8 @@ For routing between Flowdown sub-workflows read `flow-router`; for the whole-sys
 - **Coordinate many people and advance on a rule.** Fan out to N parties, collect replies in any order, advance when a declarative rule is met (quorum / required people / unanimity). Meeting scheduling, multi-stakeholder sign-off, RSVP or vote gathering.
   Primitive: `Fanout`. There is not yet a shipped compiled reference, so classify this as complex and plan the rule explicitly. Pick when: the outcome depends on several people responding, not one.
 
+Either channel-watching shape can also own the messages it triggers on, so the flow is the only thing that answers and no per-sender chat is created. Ask the operator which they want before the compile, because the default is that the agent replies too. `flowdown-compiler-triggers` owns the declaration.
+
 ## Two capabilities every shape can use
 
 - **Let an agent do real work inside a flow.** Not just a quick classification: a flow step can call a tool-using agent that does a task (calendar operations, lookups, multi-turn tool use). Set the step's agent timeout to the work it does, not the default.

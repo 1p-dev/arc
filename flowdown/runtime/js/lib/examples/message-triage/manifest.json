@@ -8,6 +8,7 @@
       "type": "event",
       "eventType": "channel.message",
       "channel": "email",
+      "handling": "observe",
       "filter": {
         "source": "channel",
         "channel": "email",

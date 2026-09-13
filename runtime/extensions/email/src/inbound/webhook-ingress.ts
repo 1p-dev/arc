@@ -162,8 +162,12 @@ export function createEmailWebhookHandler(options: EmailWebhookHandlerOptions) {
       const outcome = await options.ingest(options.accountId, raw);
       const stage = (outcome as { stage?: string }).stage;
       const reason = (outcome as { reason?: string }).reason;
+      // The reason carries the gate that fired; `stage` here is the coarse
+      // pipeline stage (filter, security, dedupe), so a log without the reason
+      // says a message was filtered without saying which rule filtered it.
       options.log?.(
-        `email webhook account=${options.accountId} outcome=${outcome.outcome}${stage ? ` stage=${stage}` : ""}`,
+        `email webhook account=${options.accountId} outcome=${outcome.outcome}` +
+          `${stage ? ` stage=${stage}` : ""}${reason ? ` reason=${JSON.stringify(reason)}` : ""}`,
       );
       return respond(res, 200, {
         accountId: options.accountId,

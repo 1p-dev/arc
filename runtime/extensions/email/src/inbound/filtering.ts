@@ -21,7 +21,12 @@
 
 import { extname } from "node:path";
 import { enforceDkim, enforceDmarc, enforceSpf } from "../security/header-auth.js";
-import { canonicaliseSenders, checkAllowList, matchesSenderPattern } from "../security/sender-canonical.js";
+import {
+  blockableAddresses,
+  canonicaliseSenders,
+  checkAllowList,
+  matchesSenderPattern,
+} from "../security/sender-canonical.js";
 import type { EmailFilterConfig, FilterDecision, FilterStage, NormalisedInboundEmail } from "../types.js";
 
 export type RateLimiterSnapshot = Record<string, { count: number; resetAt: number }>;
@@ -80,16 +85,21 @@ const NO_REPLY_LOCAL_PARTS = new Set(["no-reply", "noreply", "do-not-reply", "do
 const BULK_PRECEDENCE = new Set(["bulk", "junk", "list"]);
 
 /**
- * Is this list mail?
+ * Did the message carry one of the RFC 2369 list headers?
  *
- * mailparser folds `List-Id`, `List-Unsubscribe` and the rest of RFC 2369 into
- * a single parsed `list` header object, so `headers["list-id"]` is empty on a
- * real message even when the wire carried the header. The normaliser stores
- * that object's JSON under `headers.list`, so both shapes are read here: the
- * raw header when something put one there, and the folded object otherwise.
+ * mailparser folds `List-Id`, `List-Unsubscribe` and the rest of that family
+ * into a SINGLE parsed `list` header object, so `headers["list-id"]` and
+ * `headers["list-unsubscribe"]` are empty on a real message even when the wire
+ * carried them. The normaliser stores that object's JSON under `headers.list`.
+ *
+ * Both shapes are read: the raw header when something put one there (a
+ * hand-built fixture, or a relay that hands the headers over untouched), and
+ * the folded object otherwise, which is the shape every real inbound actually
+ * arrives in. Reading only the raw header is how `rejectListUnsubscribe` came
+ * to be an option an operator could switch on that would then never fire.
  */
-function hasListId(headers: Record<string, string>): boolean {
-  if (headers["list-id"]?.trim()) {
+function hasListHeader(headers: Record<string, string>, key: "id" | "unsubscribe"): boolean {
+  if (headers[`list-${key}`]?.trim()) {
     return true;
   }
   const folded = headers.list;
@@ -97,8 +107,8 @@ function hasListId(headers: Record<string, string>): boolean {
     return false;
   }
   try {
-    const parsed = JSON.parse(folded) as { id?: unknown };
-    return Boolean(parsed && typeof parsed === "object" && parsed.id);
+    const parsed = JSON.parse(folded) as Record<string, unknown> | null;
+    return Boolean(parsed && typeof parsed === "object" && parsed[key]);
   } catch {
     return false;
   }
@@ -144,11 +154,11 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     option: "blockFrom",
     run: ({ cfg, senders }) => {
       if (!cfg.blockFrom?.length) return OFF;
-      // The same canonical sender set allowFrom gates on: every address the
-      // From and Sender headers carry, so a multi-address From cannot smuggle
-      // a blocked party past the gate.
       const blockFrom = cfg.blockFrom ?? [];
-      const blocked = senders.all.filter((address) => matchesSenderPattern(address, blockFrom));
+      // The wider set: From, Sender AND Reply-To. A banned party must not slip
+      // through by sitting in Reply-To behind a clean From, even though
+      // allowFrom deliberately does not read that header.
+      const blocked = blockableAddresses(senders).filter((address) => matchesSenderPattern(address, blockFrom));
       return blocked.length > 0 ? { outcome: "reject", reason: `sender in blockFrom: ${blocked.join(", ")}` } : PASS;
     },
   },
@@ -156,7 +166,7 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     stage: "dmarc",
     option: "requireDmarc",
     run: ({ msg, cfg }) => {
-      if (cfg.requireDmarc === "off") return OFF;
+      if (!cfg.requireDmarc || cfg.requireDmarc === "off") return OFF;
       const result = enforceDmarc(msg.authResults, cfg.requireDmarc);
       return result.outcome === "reject" ? { outcome: "reject", reason: result.reason } : PASS;
     },
@@ -221,7 +231,7 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
       if (BULK_PRECEDENCE.has(precedence)) {
         return { outcome: "reject", reason: `Precedence: ${precedence}` };
       }
-      if (hasListId(msg.headers)) {
+      if (hasListHeader(msg.headers, "id")) {
         return { outcome: "reject", reason: "List-Id header present" };
       }
       return PASS;
@@ -233,7 +243,9 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     option: "rejectListUnsubscribe",
     run: ({ msg, cfg }) => {
       if (!cfg.rejectListUnsubscribe) return OFF;
-      return msg.headers["list-unsubscribe"] ? { outcome: "reject", reason: "List-Unsubscribe header present" } : PASS;
+      return hasListHeader(msg.headers, "unsubscribe")
+        ? { outcome: "reject", reason: "List-Unsubscribe header present" }
+        : PASS;
     },
   },
   {
@@ -362,7 +374,12 @@ export type FilterEvaluation = {
   stages: FilterStageReport[];
   /** The parsed Authentication-Results the three auth gates read. */
   authResults: NormalisedInboundEmail["authResults"];
-  senders: { primary: string; all: string[] };
+  /**
+   * The addresses the two sender gates read, reported apart because they read
+   * a different span: `all` is From and Sender, which allowFrom gates, and
+   * `replyTo` joins it only for blockFrom.
+   */
+  senders: { primary: string; all: string[]; replyTo: string[] };
 };
 
 /**
@@ -406,7 +423,7 @@ export function evaluateFilters(msg: NormalisedInboundEmail, cfg: EmailFilterCon
     ...(rejected ? { stage: rejected.stage, reason: rejected.reason } : {}),
     stages,
     authResults: msg.authResults,
-    senders: { primary: senders.primary, all: [...senders.all] },
+    senders: { primary: senders.primary, all: [...senders.all], replyTo: [...senders.replyTo] },
   };
 }
 

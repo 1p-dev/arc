@@ -44,6 +44,7 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   "nodes",
   "connections",
   "channel_pairing",
+  "channel_inbound",
   "webhook",
 ]);
 

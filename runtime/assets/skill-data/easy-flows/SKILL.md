@@ -120,6 +120,8 @@ Automatic trigger execution uses the compiled-artifact runtime: a trigger should
 
 Webhook triggers ship as persistent trigger subscriptions: each POST to a minted URL starts a run of the accepted build. They need `EASY_PUBLIC_URL` set and inbound webhooks enabled, and `flow.runtime.capabilities` reports both. Detail in `flow-webhooks`.
 
+A flow triggered by an inbound channel message runs alongside the agent by default: the agent still answers in its per-sender chat. A flow can instead own those messages, so the flow is the only thing that responds and no chat is created. That is a real choice to offer the operator when a flow is meant to be the reply rather than a watcher, and `flowdown-compiler-triggers` owns how it is declared.
+
 Providers are the runtime "watchers" for external sources. They live under `trigger-providers/<name>/` and emit normalised events such as `email.received`. A readable flow says "When a new support email arrives"; the provider handles inbox polling, cursors, credentials, and event emission.
 
 Default to separate provider instances for separate concrete configs, such as

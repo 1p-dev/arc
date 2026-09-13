@@ -1,6 +1,6 @@
 ---
 created: 2026-05-12
-updated: 2026-09-13
+updated: 2026-09-14
 ---
 
 # Channel reference: email
@@ -39,7 +39,7 @@ An email flow must declare an explicit execution allowlist that is an exact or n
 
 Every explicit sender must also pass the account's adapter-owned `filters.allowFrom` policy. The manifest and adapter policy are separate gates.
 
-`handling` is a sibling of `filter` and says what the match does with the message. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the same mail. `"handle"` claims the message for the flow: the flow runs exactly as it does under `"observe"`, and no agent turn is made and no per-sender chat is created. The account's adapter-owned `filters.allowFrom` gate is separate and runs first, so a sender the adapter drops never reaches either value.
+`handling` is a sibling of `filter` and says what the match does with the mail. `"observe"`, the default, runs the flow and leaves the agent its ordinary turn on the same mail. `"handle"` claims the mail for the flow in the `inbound_claim` step: the flow runs exactly as it does under `"observe"`, and no agent turn is made and no per-sender chat is created. A value that is neither is refused when the build is accepted, naming the two it takes. `flowdown-compiler-triggers` owns the rest of that contract, including what a handling row costs a flow that is already live.
 
 The first-class trigger matcher does not filter `subject`. Read the structured subject after admission and branch in the artifact. Do not approximate subject scope with a broad sender or account filter.
 
@@ -95,6 +95,22 @@ Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload
 At trigger entry, require only the guaranteed envelope fields used by the flow: `channel`, `accountId`, `senderId`, `messageType`, and `text` or `rawText`. Business identifiers belong to the handler's routing logic because the first message in a conversation may not contain an identifier the flow has not issued yet.
 
 For an HTML-only message, `text` can be empty. Save an explicit failure such as `{ok:false, code:"no_text_body"}` rather than crashing or returning a completed process with no result.
+
+## The account's pre-filters run before any flow
+
+`channels.email.accounts.<accountId>.filters` are the adapter's own gates. They run before any flow and before the claim, so a rejected mail never reaches a flow at all whatever its trigger says. They are the operator's to set, through the `gateway` tool's `config.patch`.
+
+The order, first reject wins, with the stage tag each rejection carries in brackets:
+
+`allowFrom` [sender] -> `blockFrom` [blocked-sender] -> `requireDmarc` [dmarc] -> `requireSpf` [spf] -> `requireDkim` [dkim] -> `rejectAutoSubmitted` [autosubmitted] -> `rejectNoReply` [noreply] -> `rejectBulk` [bulk] -> `rejectListUnsubscribe` [list-unsubscribe] -> `requireSubject` [subject-required] -> `blockSubject` [subject] -> `blockBody` [body] -> `maxBodyKb` [body-size] -> `attachment` [attachment] -> `rateLimit` [rate]
+
+`allowFrom` reads From and Sender. `blockFrom` reads From, Sender and Reply-To, so it also blocks a mail whose reply address is the one named. Both take the same entry forms: `alice@example.com`, `@example.com` or `*@example.com`.
+
+`requireSpf` and `requireDkim` each take `off`, `not-fail` or `strict`. `requireDmarc` takes `off`, `not-fail`, `quarantine` or `strict`.
+
+The owner-only `channel_inbound` tool with action `test_filters` is the dry run: give it a sender and a subject and it reports every gate in order as accept, reject or off, plus all three auth verdicts and the resolved sender set, sending nothing. Reach for it before asking the operator to widen a filter, and before concluding the flow's trigger is at fault.
+
+A mail no flow claimed reaches the agent unless the account says otherwise: `channels.email.accounts.<accountId>.inbound.unclaimed` is `"agent"` (the default) or `"none"`, with `channels.email.inbound.unclaimed` as the channel-wide fallback. `none` means no agent turn and no chat, while observers still fire, so an observing flow still runs on a mail the agent never sees.
 
 ## Adapter admission and self-loop rules
 

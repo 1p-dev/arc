@@ -75,6 +75,11 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     description: "List and approve pending inbound DM pairing requests for configured messaging channels",
   },
   {
+    name: "channel_inbound",
+    description:
+      "Read and change what happens to an inbound message on a channel account, and dry-run an email account's inbound filters",
+  },
+  {
     name: "webhook",
     description: "Create, list, and revoke persistent inbound webhook endpoints",
   },

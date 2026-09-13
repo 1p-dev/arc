@@ -1,0 +1,9 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "",
+  "readPromptTemplate": "This mailbox takes table bookings and nothing else. Decide whether this message is a booking request, and if it is, summarise the party size, date and time it asks for without inventing any of them.\n\nFrom: {sender}\nSubject: {subject}\n\n{text}",
+  "bookingSubject": "Your booking request",
+  "declineSubject": "This mailbox takes bookings only",
+  "agentTimeoutMs": 180000
+}

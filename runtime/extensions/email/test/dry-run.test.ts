@@ -98,6 +98,17 @@ describe("dryRunFilters", () => {
     }
   });
 
+  it("reports the two sender spans apart, so a rejection names the right address", () => {
+    const result = dryRunFilters({
+      accountId: "support",
+      filters: filters(),
+      message: { from: "alice@customer.com", headers: { "reply-to": "desk@helpdesk.example" } },
+    });
+    expect(result.senders.all).toEqual(["alice@customer.com"]);
+    expect(result.senders.replyTo).toEqual(["desk@helpdesk.example"]);
+    expect(result.senders.primary).toBe("alice@customer.com");
+  });
+
   it("counts an attachment and a body size so the size gates can be tested without a real file", () => {
     const result = dryRunFilters({
       accountId: "support",

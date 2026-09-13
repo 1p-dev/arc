@@ -143,8 +143,13 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v12 → v13 (2026-08-09): `channel_pairing` added to the main provisioning
  *   group so channel setup can approve inbound DM pairing without invoking a
  *   nested Easy CLI process.
+ * v13 → v14 (2026-09-14): `channel_inbound` added to the main provisioning
+ *   group. Without the bump the name reaches a stored policy that predates it,
+ *   where it resolves to nothing and is reported as an unknown tool; the
+ *   re-resolve is what puts the inbound routing surface and the email filter
+ *   dry run in front of an agent that already exists.
  */
-const TOOL_CONFIG_VERSION = 13;
+const TOOL_CONFIG_VERSION = 14;
 
 /**
  * Load the tool-config cache from plugin-state.json. Safe to call multiple

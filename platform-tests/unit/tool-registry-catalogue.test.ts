@@ -33,7 +33,7 @@ describe("tool catalogue: the built-in mirror as data", () => {
     expect(mirror).toMatchSnapshot();
   });
 
-  it("carries no owner-only flag; the six owner-only built-ins answer through the one source", () => {
+  it("carries no owner-only flag; the owner-only built-ins answer through the one source", () => {
     for (const entry of listTools()) {
       expect(entry, entry.name).not.toHaveProperty("ownerOnly");
     }
@@ -41,6 +41,7 @@ describe("tool catalogue: the built-in mirror as data", () => {
       .filter((entry) => entry.source === "openclaw" && isOwnerOnlyToolName(entry.name))
       .map((entry) => entry.name);
     expect(ownerOnly).toEqual([
+      "channel_inbound",
       "channel_pairing",
       "connections",
       "gateway",

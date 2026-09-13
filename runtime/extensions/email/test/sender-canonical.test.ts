@@ -8,7 +8,12 @@
 //   3. Reply-To / Sender contains an address not in From
 
 import { describe, expect, it } from "vitest";
-import { canonicaliseSenders, checkAllowList, extractRawAddresses } from "../src/security/sender-canonical.js";
+import {
+  blockableAddresses,
+  canonicaliseSenders,
+  checkAllowList,
+  extractRawAddresses,
+} from "../src/security/sender-canonical.js";
 
 describe("extractRawAddresses", () => {
   it("picks up bracketed addresses", () => {
@@ -44,12 +49,49 @@ describe("canonicaliseSenders", () => {
     expect(senders.primary).toBe("alice@customer.com");
   });
 
-  it("picks up Reply-To addresses", () => {
+  it("keeps Reply-To addresses in their own bucket, apart from the sender set", () => {
     const senders = canonicaliseSenders({
       from: { address: "alice@customer.com", name: null },
       replyTo: { address: "attacker@evil.biz", name: null },
     });
-    expect(senders.all).toEqual(expect.arrayContaining(["alice@customer.com", "attacker@evil.biz"]));
+    expect(senders.all).toEqual(["alice@customer.com"]);
+    expect(senders.replyTo).toEqual(["attacker@evil.biz"]);
+    // The blocklist reads both; the allowlist reads only the sender set.
+    expect(blockableAddresses(senders)).toEqual(expect.arrayContaining(["alice@customer.com", "attacker@evil.biz"]));
+  });
+
+  it("does not repeat an address that is on both From and Reply-To", () => {
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: null },
+      replyTo: { address: "alice@customer.com", name: null },
+    });
+    expect(senders.all).toEqual(["alice@customer.com"]);
+    expect(senders.replyTo).toEqual([]);
+    expect(blockableAddresses(senders)).toEqual(["alice@customer.com"]);
+  });
+
+  it("falls back to raw Reply-To header text, which is the shape the filter pipeline passes", () => {
+    // The filter pipeline hands over `from` and `headers` and never the parsed
+    // `replyTo` field, so the raw read is the only one that sees a live mail.
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: "Alice" },
+      headers: {
+        from: "Alice <alice@customer.com>",
+        "reply-to": "Helpful Person <attacker@evil.biz>",
+      },
+    });
+    expect(senders.all).toEqual(["alice@customer.com"]);
+    expect(senders.replyTo).toEqual(["attacker@evil.biz"]);
+    expect(senders.primary).toBe("alice@customer.com");
+  });
+
+  it("picks up every address in a multi-address raw Reply-To", () => {
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: "Alice" },
+      headers: { "reply-to": "one@evil.biz, Two <two@evil.biz>" },
+    });
+    expect(senders.replyTo).toEqual(expect.arrayContaining(["one@evil.biz", "two@evil.biz"]));
+    expect(senders.all).not.toContain("one@evil.biz");
   });
 
   it("falls back to raw From header text for parser-missed addresses", () => {
@@ -96,13 +138,31 @@ describe("checkAllowList — PR #39625 regression", () => {
     }
   });
 
-  it("REJECTS when Reply-To is unauthorised but From is clean", () => {
+  it("ACCEPTS an unauthorised Reply-To behind a clean From, which blockFrom is the gate for", () => {
+    // Operator ruling, 2026-09-14. Admission reads From and Sender only:
+    // ordinary mail from a person the operator allowlisted routinely replies
+    // via a helpdesk or a ticketing address, and gating admission on that
+    // turned away correspondence they had asked for. The Reply-To defence
+    // moved to `blockFrom`, which reads the wider set, and it is safe to
+    // narrow admission because Reply-To addresses nothing we send: the
+    // session peer is the From address and `replyToMode` is unread.
     const senders = canonicaliseSenders({
       from: { address: "alice@customer.com", name: null },
       replyTo: { address: "attacker@evil.biz", name: null },
     });
-    const result = checkAllowList(senders, ["*@customer.com"]);
-    expect(result.outcome).toBe("reject");
+    expect(checkAllowList(senders, ["*@customer.com"]).outcome).toBe("accept");
+    // The address is still visible to the gate that bans it.
+    expect(blockableAddresses(senders)).toContain("attacker@evil.biz");
+  });
+
+  it("still REJECTS an unauthorised Sender behind a clean From", () => {
+    // The multi-address forgery this suite exists for is untouched: only
+    // Reply-To moved.
+    const senders = canonicaliseSenders({
+      from: { address: "alice@customer.com", name: null },
+      sender: { address: "attacker@evil.biz", name: null },
+    });
+    expect(checkAllowList(senders, ["*@customer.com"]).outcome).toBe("reject");
   });
 
   it("REJECTS when raw From header smuggles an extra address", () => {

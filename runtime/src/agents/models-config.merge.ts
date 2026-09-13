@@ -274,8 +274,7 @@ export function mergeWithExistingProviderSecrets(params: {
     // Carried forward only when config no longer mentions the provider (the
     // loop below replaces every key config does define), so this is the seam
     // where an injected-and-retired row would otherwise live forever.
-    mergedProviders[key] =
-      key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry, params.prunedRows);
+    mergedProviders[key] = key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry, params.prunedRows);
   }
   for (const [key, newEntry] of Object.entries(nextProviders)) {
     const existing = existingProviders[key];
