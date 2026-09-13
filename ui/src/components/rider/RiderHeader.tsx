@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Pin, Plus, Type } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Pin, Plus, Type, X } from "lucide-react";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import {
@@ -131,6 +131,7 @@ export function RiderHeader({
   onToggleFont,
   pinned,
   onTogglePin,
+  onClose,
 }: {
   agents: AgentEntry[];
   usage: AgentUsageMap;
@@ -145,6 +146,8 @@ export function RiderHeader({
    *  the page and the control would mean nothing. */
   pinned?: boolean;
   onTogglePin?: () => void;
+  /** Only where a shell owns the window: the page cannot close a browser tab. */
+  onClose?: () => void;
 }) {
   const chips = riderAgentChips(agents, usage, currentAgentId);
   // Read from context rather than taken as a prop: the window this bar belongs
@@ -266,6 +269,18 @@ export function RiderHeader({
         >
           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
         </button>
+      {onClose && (
+        <button
+          type="button"
+          data-rider-no-drag
+          onClick={onClose}
+          title="Close the panel"
+          aria-label="Close the panel"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
       </div>
     </header>
   );

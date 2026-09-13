@@ -123,6 +123,45 @@ export function riderHashWithPinned(hash: string, pinned: boolean): string {
   return tokens.length > 0 ? `#${tokens.join("&")}` : "";
 }
 
+/**
+ * The token the header's close button writes into the fragment: `#close`,
+ * present for one frame. The same channel as the pin (above), for the same
+ * reason: the window is the shell's, the page cannot close it, and both shells
+ * already read the address. The shell that sees the token hides the panel; the
+ * page takes it off again straight away so that a reload, a copied address or
+ * the next show never reads as a second request (operator, 2026-09-13: "can
+ * we put a close button on the top right of the header too").
+ */
+export const RIDER_CLOSE_HASH_TOKEN = "close";
+
+/** True when this fragment asks the shell to put the panel away. */
+export function riderHashCloses(hash: string): boolean {
+  return hashTokens(hash).includes(RIDER_CLOSE_HASH_TOKEN);
+}
+
+/** The same fragment with the close token added or removed; see riderHashWithPinned. */
+export function riderHashWithClose(hash: string, close: boolean): string {
+  const tokens = hashTokens(hash).filter((token) => token !== RIDER_CLOSE_HASH_TOKEN);
+  if (close) tokens.push(RIDER_CLOSE_HASH_TOKEN);
+  return tokens.length > 0 ? `#${tokens.join("&")}` : "";
+}
+
+/**
+ * Ask the shell to put the panel away: stamp the token, let the shell's address
+ * watcher see it, take it off on the next frame. `replaceState` both times, as
+ * with the pin: none of this is a place to go back to.
+ */
+export function riderRequestPanelClose(): void {
+  const stamp = (hash: string) =>
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}${hash}`,
+    );
+  stamp(riderHashWithClose(window.location.hash, true));
+  window.requestAnimationFrame(() => stamp(riderHashWithClose(window.location.hash, false)));
+}
+
 // ---------------------------------------------------------------------------
 // The face
 // ---------------------------------------------------------------------------

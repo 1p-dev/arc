@@ -349,8 +349,9 @@ describe("the side panel's header as the window's title bar", () => {
     // switching agent is exactly what this guards.
     const controls = [...(bar?.querySelectorAll("button") ?? [])];
     // Four faces, the chevron on the open one, the "+", the font toggle, the
-    // pin and "Open in browser".
-    expect(controls.length).toBe(9);
+    // pin, "Open in browser" and "Close the panel".
+    expect(controls.length).toBe(10);
+    expect(bar?.querySelector('button[aria-label="Close the panel"]')).not.toBeNull();
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
     }

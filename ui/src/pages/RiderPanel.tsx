@@ -30,6 +30,7 @@ import {
   riderAgentChips,
   riderFontStack,
   riderHashWithPinned,
+  riderRequestPanelClose,
   splitRiderChats,
   writeRiderPanelState,
   type RiderFont,
@@ -270,6 +271,7 @@ export default function RiderPanel() {
           onToggleFont={toggleFont}
           pinned={presentation.sidebar ? panelPinned : undefined}
           onTogglePin={presentation.sidebar ? togglePanelPin : undefined}
+          onClose={presentation.sidebar ? riderRequestPanelClose : undefined}
         />
         {!showChat ? <RiderAgentBar agent={currentAgent} /> : (
           <RiderChatBar
