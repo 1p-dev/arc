@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
+import { popupCollisionBoundary } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -59,6 +60,9 @@ const DropdownMenuSubContent = React.forwardRef<
       className,
     )}
     collisionPadding={8}
+    // The side panel's column, where that is what this document is
+    // (lib/popup-boundary.ts); Radix's own default elsewhere.
+    collisionBoundary={popupCollisionBoundary() ?? undefined}
     {...props}
   >
     {children}
@@ -89,6 +93,7 @@ const DropdownMenuContent = React.forwardRef<
       // explicitly so future-us doesn't accidentally remove the flip.
       collisionPadding={8}
       avoidCollisions
+      collisionBoundary={popupCollisionBoundary() ?? undefined}
       className={cn(
         // z-[60] for the same reason SubContent uses it — beats every
         // other z-50 element on the page (sticky filter bars, the
