@@ -510,6 +510,44 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
     expect(state.routeThinking).toEqual({ "easy-dev-fake/echo-32k": "low", "easy-dev-fake/echo-64k": "medium" });
   });
 
+  test("resolves an unrecorded, unpinned session against the route's model, not the agent default (#721)", () => {
+    // The route sends this session to echo-64k, which has a per-model default.
+    // Nothing is recorded on the session and nothing is pinned, so the model
+    // the ladder is asked about must be the route's, as the runner's would be.
+    seedRoutingDefaultChain(["easy-dev-fake/echo-64k"]);
+    const cfg = {
+      agents: {
+        defaults: {
+          thinkingDefault: "low",
+          models: { "easy-dev-fake/echo-64k": { params: { thinking: "high" } } },
+        },
+      },
+    } as EasyConfig;
+    expect(
+      resolveSessionThinkingState({
+        cfg,
+        entry: { sessionId: "fresh-session", updatedAt: Date.now() },
+        catalog,
+        sessionKey: "agent:main:main",
+      }),
+    ).toMatchObject({ level: "high", isOverride: false, source: "model-default" });
+    // Control: a pin still outranks the route, and lands on the global default
+    // because the pinned model has no per-model default.
+    expect(
+      resolveSessionThinkingState({
+        cfg,
+        entry: {
+          sessionId: "pinned-session",
+          updatedAt: Date.now(),
+          providerOverride: "easy-dev-fake",
+          modelOverride: "echo-32k",
+        },
+        catalog,
+        sessionKey: "agent:main:main",
+      }),
+    ).toMatchObject({ level: "low", isOverride: false, source: "global-default" });
+  });
+
   test("keeps the chat's own level above the entry", () => {
     seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]"]);
     const state = resolveSessionThinkingState({

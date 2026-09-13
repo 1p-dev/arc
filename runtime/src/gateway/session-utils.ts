@@ -615,14 +615,23 @@ export function resolveSessionModelRef(
   cfg: EasyConfig,
   entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   agentId?: string,
+  /**
+   * What a turn would run when the session has recorded no model and pinned
+   * none: the session's route primary, as the runner resolves it. Without it
+   * the agent's configured default stands in, which is a different model
+   * whenever a rule or chain routes this session elsewhere (GitHub #721).
+   */
+  routed?: { provider: string; model: string },
 ): { provider: string; model: string } {
-  const resolved = agentId
-    ? resolveDefaultModelForAgent({ cfg, agentId })
-    : resolveConfiguredModelRef({
-        cfg,
-        defaultProvider: DEFAULT_PROVIDER,
-        defaultModel: DEFAULT_MODEL,
-      });
+  const resolved =
+    routed ??
+    (agentId
+      ? resolveDefaultModelForAgent({ cfg, agentId })
+      : resolveConfiguredModelRef({
+          cfg,
+          defaultProvider: DEFAULT_PROVIDER,
+          defaultModel: DEFAULT_MODEL,
+        }));
 
   // Prefer the last runtime model recorded on the session entry.
   // This is the actual model used by the latest run and must win over defaults.
@@ -688,6 +697,13 @@ export type SessionThinkingState = {
  * the same ladder every attempt runs (agents/thinking-resolution.ts), with the
  * chat's own level as the session input and the session's route resolved the
  * way the runner resolves it, so a chain entry's level shows before it runs.
+ *
+ * The model the ladder is asked about is the one the next turn would run: the
+ * recorded model, else the pin, else the route's primary. It used to fall back
+ * to the agent's configured default instead of the route, so a session whose
+ * rule or chain chose another model (a job worker, say) had its per-model
+ * default looked up against the wrong model, missed, and showed the global
+ * default while the transcript ran at the per-model one (GitHub #721).
  */
 export function resolveSessionThinkingState(params: {
   cfg: EasyConfig;
@@ -697,7 +713,6 @@ export function resolveSessionThinkingState(params: {
   /** The session key, for the route: per-chat routes, activations and the key's scope. */
   sessionKey?: string;
 }): SessionThinkingState {
-  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
   const route = resolveRoute({
     cfg: params.cfg,
     context: {
@@ -705,6 +720,10 @@ export function resolveSessionThinkingState(params: {
       sessionId: params.sessionKey,
       ...deriveRoutingContextFromSessionKey(params.sessionKey),
     },
+  });
+  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId, {
+    provider: route.primary.provider,
+    model: route.primary.model,
   });
   const resolved = resolveAttemptThinking({
     cfg: params.cfg,
