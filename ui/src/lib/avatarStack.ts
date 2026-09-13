@@ -30,6 +30,8 @@ export const AVATAR_STACK_BUTTON_CLASS =
   "relative flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:-translate-y-1 hover:scale-125 hover:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:-translate-y-1 focus-visible:scale-125 focus-visible:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:-translate-y-1 data-[state=open]:scale-125 data-[state=open]:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
 
 /** The lifted state held permanently rather than on hover (the chat strip's
- *  parent-chat avatar). Add the caller's own layer class beside it. */
+ *  parent-chat avatar): the size and the deeper shadow, but not the rise, so
+ *  its centre stays level with its neighbours. Hovering it still raises it.
+ *  Add the caller's own layer class beside it. */
 export const AVATAR_STACK_LIFTED_CLASS =
-  "-translate-y-1 scale-125 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
+  "scale-125 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
