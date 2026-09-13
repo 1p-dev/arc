@@ -20,19 +20,20 @@ You do not see the panel and cannot open, close, pin or move it. What you can do
 
 One bar at the top, which is also how the panel is moved. Left to right:
 
-- The Easy mark, then the three agents they have used most recently as chips (avatar and name, the current one filled). Picking an agent puts it first.
-- **All agents** (the "..." button) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
+- The Easy mark, then the other agents they have used most recently, up to five, as a row of small overlapping faces with no names on the bar. Hovering a face, or reaching it with the keyboard, shows the agent's name and the one line the site says about it; clicking switches the panel to that agent. The open agent is not in the row: it is named in the bar below.
+- **All agents** (the "+" at the end of the row) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
 - The font toggle: **Use this computer's font** or **Use the Easy font**. The panel wears the operating system's own typeface by default.
 - The pin: **Keep the panel open** or **Let the panel close**. Pinned, the panel stays put when they click elsewhere or another window takes focus; Esc and the icon still hide it.
 - **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the preview pane and the sidebar included.
+- **Close the panel**, at the far right, hides it; the icon brings it back.
 
 Dragging the bar moves the whole panel, as a title bar does; the chips and buttons still click. On release the panel snaps to the nearer side of whichever display it was dropped on, and remembers the display and the side. The icon's menu also offers **Move panel to** with a left and a right entry per display, for the keyboard route.
 
 ## Choosing a chat
 
-With an agent chosen and no chat open, the panel shows that agent's name and one line about it, then its chats, most recently changed first, **Pinned** above **Recent**, each with a relative time at the right. A pin appears on hover and stays filled on a pinned chat; these are the same pins the web app's sidebar shows. The footer holds the project selector at the left (search, pinned projects first, **All projects** as the first row and the default) and **New chat** at the right, which starts a chat with the chosen agent in the chosen project. The list follows the selected project; All projects shows every chat of the agent.
+With an agent chosen and no chat open, a bar shows that agent's face, name and one line about it; the small chevron at the face's corner (**Choose an agent**) opens the same picker as the "+". Below it are that agent's chats from every project, most recently changed first: **Pinned**, then **Folders**, every project's chat folders in one tree (named after their project where two clash), then **Recent**, which loads more as they scroll, with a **Load more** button where it does not. Each row has a relative time at the right and a pin on hover, filled on a pinned chat; the pins and folders are the web app's own. The footer holds the project selector at the left (**All projects** first and by default) and **New chat** at the right, which starts a chat with the chosen agent in the project selected there.
 
-With a chat open, a thin bar above it carries **Back to chats**, the chat's title and its pin.
+With a chat open, a thin bar above it carries **Back to chats**, the chat's title and its pin. The composer is the desktop one, at a denser size: the model and effort chip, the context gauge, the keyboard behaviour and the voice controls with their shortcut are all where the web app has them, and dialogs and menus opened from the panel read at the panel's size.
 
 The panel remembers the last agent and chat, the font and the pin per computer, in the panel itself, so reopening it shows what was last open. None of that is readable from here.
 
