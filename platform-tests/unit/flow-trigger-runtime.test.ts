@@ -716,7 +716,11 @@ describe("flow trigger runtime", () => {
       );
     }
 
-    function buildWithHandling(name: string, handling?: "observe" | "handle") {
+    function buildWithHandling(
+      name: string,
+      handling?: "observe" | "handle",
+      extraRow?: Record<string, unknown>,
+    ) {
       const flowPath = writeHandlingFlow(name);
       const artifactPath = nodePath.join(tmpDir, `artifact-${name}.mjs`);
       nodeFs.writeFileSync(artifactPath, "console.log('ok');");
@@ -733,6 +737,7 @@ describe("flow trigger runtime", () => {
               eventType: "channel.message",
               channel: "telegram",
               ...(handling ? { handling } : {}),
+              ...(extraRow ?? {}),
               filter: { accountId: "primary", messageType: "text" },
             },
           ],
@@ -780,6 +785,22 @@ describe("flow trigger runtime", () => {
         (entry: any) => entry.flowName === "trigger-handling-declared",
       );
       expect(sub).toMatchObject({ declaration: { handling: "handle" } });
+    });
+
+    /**
+     * `inbound.routing` is read when a build is accepted, not at dispatch, so
+     * the only thing the registry owes it is to carry it through untouched:
+     * the declaration is the manifest row spread whole, and a reader of the
+     * registered subscription must see what the compiler wrote.
+     */
+    it("carries inbound.routing from the compiled manifest row into the registered declaration", async () => {
+      buildWithHandling("trigger-routing-declared", "handle", { inbound: { routing: "deterministic" } });
+      const api = makeApi();
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "trigger-routing-declared",
+      );
+      expect(sub).toMatchObject({ declaration: { inbound: { routing: "deterministic" } } });
     });
 
     it("claims a matching inbound and asks for the observers to still run", async () => {
