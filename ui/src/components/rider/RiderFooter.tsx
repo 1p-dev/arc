@@ -3,7 +3,7 @@ import { ChevronDown, Globe, Plus } from "lucide-react";
 
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { RowActionSheet } from "@/components/RowActionsMenu";
 import { useProject } from "@/contexts/ProjectContext";
 
 /**
@@ -30,35 +30,51 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
   const label = allProjects ? "All projects" : (selectedProject?.name ?? "All projects");
   return (
     <footer className="flex h-[60px] shrink-0 items-center gap-2 overflow-hidden border-t border-border bg-background px-3">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={`Project: ${label}`}
-            className="flex h-9 min-w-0 max-w-[240px] items-center gap-2 rounded-lg border border-border bg-background pl-3 pr-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            {allProjects || !selectedProject ? (
-              <Globe className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-            ) : (
-              <ProjectAvatar project={selectedProject} size="md" />
-            )}
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" side="top" arrow collisionPadding={8} className="w-72 p-0">
-          <ProjectPickerPanel
-            projects={projects}
-            value={allProjects ? RIDER_ALL_PROJECTS : scopeProjectId}
-            onChange={(projectId) => {
-              if (projectId === RIDER_ALL_PROJECTS) setAllProjects(true);
-              else setSelectedProjectId(projectId);
-            }}
-            onRequestClose={() => setOpen(false)}
-            specialOption={{ value: RIDER_ALL_PROJECTS, label: "All projects" }}
-          />
-        </PopoverContent>
-      </Popover>
+      {/* A bottom sheet, like every picker in the panel (RowActionSheet):
+          the popover this was hung the site's 288 px panel off a 460 px
+          column. The row that is already the scope is left out, as the
+          agent picker leaves out the open agent: a list is for what you can
+          move to (operator, 2026-09-13: "the currently selected project
+          shouldnt be shown ... or maybe we make a mobile slideup for this
+          too?"). The order is the site's own, pinned first and then most
+          recently used (ProjectPickerPanel, orderProjectsByPinned). */}
+      <button
+        type="button"
+        aria-label={`Project: ${label}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="flex h-9 min-w-0 max-w-[240px] items-center gap-2 rounded-lg border border-border bg-background pl-3 pr-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
+      >
+        {allProjects || !selectedProject ? (
+          <Globe className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+        ) : (
+          <ProjectAvatar project={selectedProject} size="md" />
+        )}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+      <RowActionSheet
+        action={open
+          ? {
+            key: "project",
+            label: "Project",
+            submenu: (close) => (
+              <ProjectPickerPanel
+                projects={projects}
+                onChange={(projectId) => {
+                  if (projectId === RIDER_ALL_PROJECTS) setAllProjects(true);
+                  else setSelectedProjectId(projectId);
+                }}
+                onRequestClose={close}
+                excludeIds={!allProjects && scopeProjectId ? [scopeProjectId] : undefined}
+                specialOption={allProjects ? undefined : { value: RIDER_ALL_PROJECTS, label: "All projects" }}
+              />
+            ),
+          }
+          : null}
+        onClose={() => setOpen(false)}
+      />
       <div className="flex-1" />
       <button
         type="button"

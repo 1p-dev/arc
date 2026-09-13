@@ -115,13 +115,17 @@ export function ProjectPickerPanel({
                 value === specialOption.value ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
               )}
             >
-              <Globe
-                className={cn(
-                  "h-4 w-4 shrink-0",
-                  value === specialOption.value ? "text-white" : "text-brand-icon",
-                )}
-                aria-hidden="true"
-              />
+              {/* In the same 20 px box a project's avatar takes, so the
+                  label lines up with the project names under it (operator,
+                  2026-09-13: "'all projects' is badly aligned in the list"). */}
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
+                <Globe
+                  className={cn(
+                    "h-4 w-4",
+                    value === specialOption.value ? "text-white" : "text-brand-icon",
+                  )}
+                />
+              </span>
               <div className="min-w-0 flex-1">
                 <div className={cn("truncate text-[13px] font-medium", value === specialOption.value ? "text-white" : "text-foreground")}>
                   {specialOption.label}

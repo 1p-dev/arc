@@ -70,7 +70,11 @@ const PINS_DEFAULT = 6;
  * agent its header has open (the site's list reads the agent scope off the
  * route and the shared selection), the chat it has open (the site's list reads
  * that off `/chat/...`), and how to open a chat on the panel's own route.
- * Every project, always: the panel has no project picker.
+ * The project scope is the shared one, which the panel's footer picker sets
+ * (RiderFooter): "All projects" by default, or one project, and the list
+ * follows it as the site's does (operator, 2026-09-13: "the project setting
+ * doesnt seem to affect chats list at all", after an earlier build pinned
+ * the panel to every project).
  */
 export interface SidebarRecentChatsRiderScope {
   agentId: string | null;
@@ -97,13 +101,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const {
     enabled: projectsEnabled,
     projects,
-    allProjects: selectedAllProjects,
+    allProjects,
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
-  // The panel has no project picker, so it is every project whatever the site
-  // last had selected (SidebarRecentChatsRiderScope).
-  const allProjects = rider ? true : selectedAllProjects;
   const sidebarAllProjects = !projectsEnabled || allProjects;
   const projectOrganisation = projectScopeReady;
   const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
