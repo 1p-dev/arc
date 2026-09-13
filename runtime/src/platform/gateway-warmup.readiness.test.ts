@@ -295,3 +295,66 @@ describe("the marker clear and the repair are logged", () => {
     expect(lines(api.logger, "warn").some((l) => l.includes(`could not write ${statusPath}`))).toBe(true);
   });
 });
+
+describe("the readiness pair is replaced, never written in place", () => {
+  // The 0.3.230 roll: a cold boot wrote the pair and 1.2 s later /health
+  // rewrote it "from in-process state" on every tenant. `writeFileSync` on the
+  // JSON truncates first and fills afterwards, so any reader between the two
+  // sees an empty or partial document; the document is now written beside its
+  // path and renamed over it, and the marker follows the same way, after it.
+  async function bootToReady(api = gatewayApi()) {
+    const done = ensureGatewayWarmup(api);
+    (await loadStarted()).resolve();
+    await done;
+    return api;
+  }
+
+  it("a write that dies half way leaves the previous document intact", async () => {
+    await bootToReady();
+    const before = readStatus();
+    expect(before?.status).toBe("ready");
+
+    // Whatever file the JSON is written to -- the path itself before the fix,
+    // its temp sibling after it -- gets twelve bytes and then ENOSPC.
+    const realWrite = fs.writeFileSync;
+    const dying = vi.spyOn(fs, "writeFileSync").mockImplementation((file, data, ...rest) => {
+      if (String(file).startsWith(statusPath)) {
+        realWrite.call(fs, file, typeof data === "string" ? data.slice(0, 12) : data, ...(rest as []));
+        throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      }
+      return realWrite.call(fs, file, data, ...(rest as []));
+    });
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    try {
+      expect(repairGatewayReadinessFiles("probe", logger)).toBe(true);
+    } finally {
+      dying.mockRestore();
+    }
+
+    expect(readStatus()).toEqual(before);
+    expect(lines(logger as Logger, "warn").some((l) => l.includes(`could not write ${statusPath}`))).toBe(true);
+    // The temp sibling does not linger either.
+    expect(fs.readdirSync(dir).toSorted()).toEqual(["gateway-ready", "gateway-ready.json"]);
+  });
+
+  it("the JSON reaches its path by rename and the marker follows it, with nothing left beside them", async () => {
+    const renamedTo: string[] = [];
+    const realRename = fs.renameSync;
+    const watching = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      renamedTo.push(String(to));
+      return realRename.call(fs, from, to);
+    });
+    try {
+      await bootToReady();
+    } finally {
+      watching.mockRestore();
+    }
+
+    // `starting` renames the JSON alone (no marker while starting); `ready`
+    // renames the JSON and then the marker, in that order.
+    expect(renamedTo).toEqual([statusPath, statusPath, markerPath]);
+    expect(readStatus()?.status).toBe("ready");
+    expect(fs.readFileSync(markerPath, "utf8")).toBe(readStatus()?.finishedAt);
+    expect(fs.readdirSync(dir).toSorted()).toEqual(["gateway-ready", "gateway-ready.json"]);
+  });
+});

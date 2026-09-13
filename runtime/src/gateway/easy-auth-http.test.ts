@@ -653,6 +653,36 @@ describe("easy auth HTTP handler", () => {
         }
       }
     });
+
+    it("answers ready but leaves the files alone when the read merely timed out (a busy boot, not a broken file)", async () => {
+      // The 0.3.230 roll, on every tenant: the pair was written at
+      // 11:05:58.108 and at 11:05:59.308 /health rewrote it, having read
+      // "unreadable" from a 750 ms timer that beat a readFile the boot's
+      // event-loop stalls had delayed. A timer winning says nothing about the
+      // file; the rewrite is for a file that was read and found wrong, or
+      // could not be read at all (the "missing altogether" case above is the
+      // control: a reader that answers null at once still repairs).
+      const service = await createService();
+      const repair = vi.fn((_reason: string) => true);
+      const handler = createEasyAuthHttpHandler({
+        service,
+        readinessReader: () => new Promise(() => {}),
+        warmupReadTimeoutMs: 20,
+        warmupProbe: () => ({ status: "ready", elapsedMs: 10_363 }),
+        readinessRepair: repair,
+        now: () => new Date("2026-09-13T11:05:59.308Z"),
+        buildIdentity: () => ({ version: "0.3.230", commit: "d9cfa1d9d" }),
+      });
+
+      const res = await dispatch(handler, { path: "/health" });
+      expect(res.status).toBe(200);
+      expect(parseJson(res)).toMatchObject({ ready: true, status: "healthy", warmup: "ready", elapsedMs: 10_363 });
+      expect(repair).not.toHaveBeenCalled();
+
+      // Settled on the process's word: no second read, no repair later either.
+      expect((await dispatch(handler, { path: "/health" })).status).toBe(200);
+      expect(repair).not.toHaveBeenCalled();
+    });
   });
 
   it("answers starting instead of hanging when the warmup read stalls", async () => {
