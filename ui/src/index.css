@@ -507,24 +507,30 @@
 }
 
 /*
- * Activity ring for a round agent avatar (the chat's agent strip, via
- * `lib/avatarStack.ts` + the <AvatarActivityRing> in AgentSlider.tsx): the
- * jobs card's rotating glow, in the job colour, drawn 1px outside the
- * avatar's own border, but built so it costs nothing per frame. The
- * --border-angle glows animate a custom property, which repaints on the main
- * thread and forces a compositor commit every frame, and that commit walks
- * the whole page: about 19ms a frame in a day-long transcript (engram,
- * 2026-07-18). Sub-agents run for long stretches in long chats, so the strip
- * cannot pay that. Spinning a static arc with a transform looks identical on
- * a circle and stays on the compositor.
+ * Activity ring for an agent avatar (the chat's agent strip, via
+ * `lib/avatarStack.ts`): the jobs card's rotating glow, in the job colour,
+ * following the avatar's squircle 1px outside its own border, but built so it
+ * costs nothing per frame. The --border-angle glows animate a custom property,
+ * which repaints on the main thread and forces a compositor commit every
+ * frame, and that commit walks the whole page: about 19ms a frame in a
+ * day-long transcript (engram, 2026-07-18). Sub-agents run for long stretches
+ * in long chats, so the strip cannot pay that.
  *
- * The arc is an SVG stroke, not a CSS box. A rotating composited layer that
- * relies on border-radius (or a content-box mask) to be round lost its
- * rounding on the operator's GPU and read as a square orbiting the face; an
- * SVG paints only the stroke, so there is nothing to clip. The spin is on
- * the wrapping span, never the <svg> (Chrome cannot composite transforms on
- * SVG elements). The ring sits UNDER the face: z-index -1 inside the host's
- * own stacking context, hence `isolation: isolate` on the host.
+ * How it stays on the compositor: the wrapper is STATIC and masked to a
+ * squircle ring; the only thing that moves is a plain gradient square inside
+ * it, spun with a transform. Nothing that rotates has a shape of its own.
+ * That matters because of the global `corner-shape: squircle` at the top of
+ * this file: a composited layer that both rotates and relies on its own
+ * border-radius or mask to be round loses its squircle clip on the GPU path
+ * and reads as a square orbiting the face (seen on the operator's machine
+ * twice; software-rasterised headless Chromium renders it round, so a
+ * screenshot here does not clear it). The ring shape is therefore an
+ * explicit SVG mask image, the superellipse |x|^4 + |y|^4 = r^4 that
+ * `corner-shape: squircle` draws for a full radius, with a 2px hole, and the
+ * gradient square is big enough (the box's diagonal) to cover the ring at
+ * every angle. The ring sits UNDER the face: z-index -1 inside the host's
+ * own stacking context, hence `isolation: isolate` on the host. The inset is
+ * from the host's padding box, so -5px lands 3px outside its 2px border.
  */
 @keyframes avatar-activity-spin { to { transform: rotate(360deg); } }
 .avatar-activity-host {
@@ -532,27 +538,32 @@
 }
 .avatar-activity-ring {
   position: absolute;
-  inset: -3px;
+  inset: -5px;
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
+  mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 46 46%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M46.00 23.00 L45.98 28.88 L45.90 31.31 L45.78 33.16 L45.60 34.70 L45.38 36.04 L45.11 37.23 L44.78 38.30 L44.40 39.26 L43.97 40.14 L43.49 40.95 L42.94 41.68 L42.34 42.34 L41.68 42.94 L40.95 43.49 L40.14 43.97 L39.26 44.40 L38.30 44.78 L37.23 45.11 L36.04 45.38 L34.70 45.60 L33.16 45.78 L31.31 45.90 L28.88 45.98 L23.00 46.00 L17.12 45.98 L14.69 45.90 L12.84 45.78 L11.30 45.60 L9.96 45.38 L8.77 45.11 L7.70 44.78 L6.74 44.40 L5.86 43.97 L5.05 43.49 L4.32 42.94 L3.66 42.34 L3.06 41.68 L2.51 40.95 L2.03 40.14 L1.60 39.26 L1.22 38.30 L0.89 37.23 L0.62 36.04 L0.40 34.70 L0.22 33.16 L0.10 31.31 L0.02 28.88 L0.00 23.00 L0.02 17.12 L0.10 14.69 L0.22 12.84 L0.40 11.30 L0.62 9.96 L0.89 8.77 L1.22 7.70 L1.60 6.74 L2.03 5.86 L2.51 5.05 L3.06 4.32 L3.66 3.66 L4.32 3.06 L5.05 2.51 L5.86 2.03 L6.74 1.60 L7.70 1.22 L8.77 0.89 L9.96 0.62 L11.30 0.40 L12.84 0.22 L14.69 0.10 L17.12 0.02 L23.00 0.00 L28.88 0.02 L31.31 0.10 L33.16 0.22 L34.70 0.40 L36.04 0.62 L37.23 0.89 L38.30 1.22 L39.26 1.60 L40.14 2.03 L40.95 2.51 L41.68 3.06 L42.34 3.66 L42.94 4.32 L43.49 5.05 L43.97 5.86 L44.40 6.74 L44.78 7.70 L45.11 8.77 L45.38 9.96 L45.60 11.30 L45.78 12.84 L45.90 14.69 L45.98 17.12 Z M44.00 23.00 L43.98 28.37 L43.91 30.59 L43.80 32.28 L43.64 33.68 L43.44 34.91 L43.18 35.99 L42.89 36.97 L42.54 37.85 L42.15 38.65 L41.70 39.38 L41.21 40.05 L40.66 40.66 L40.05 41.21 L39.38 41.70 L38.65 42.15 L37.85 42.54 L36.97 42.89 L35.99 43.18 L34.91 43.44 L33.68 43.64 L32.28 43.80 L30.59 43.91 L28.37 43.98 L23.00 44.00 L17.63 43.98 L15.41 43.91 L13.72 43.80 L12.32 43.64 L11.09 43.44 L10.01 43.18 L9.03 42.89 L8.15 42.54 L7.35 42.15 L6.62 41.70 L5.95 41.21 L5.34 40.66 L4.79 40.05 L4.30 39.38 L3.85 38.65 L3.46 37.85 L3.11 36.97 L2.82 35.99 L2.56 34.91 L2.36 33.68 L2.20 32.28 L2.09 30.59 L2.02 28.37 L2.00 23.00 L2.02 17.63 L2.09 15.41 L2.20 13.72 L2.36 12.32 L2.56 11.09 L2.82 10.01 L3.11 9.03 L3.46 8.15 L3.85 7.35 L4.30 6.62 L4.79 5.95 L5.34 5.34 L5.95 4.79 L6.62 4.30 L7.35 3.85 L8.15 3.46 L9.03 3.11 L10.01 2.82 L11.09 2.56 L12.32 2.36 L13.72 2.20 L15.41 2.09 L17.63 2.02 L23.00 2.00 L28.37 2.02 L30.59 2.09 L32.28 2.20 L33.68 2.36 L34.91 2.56 L35.99 2.82 L36.97 3.11 L37.85 3.46 L38.65 3.85 L39.38 4.30 L40.05 4.79 L40.66 5.34 L41.21 5.95 L41.70 6.62 L42.15 7.35 L42.54 8.15 L42.89 9.03 L43.18 10.01 L43.44 11.09 L43.64 12.32 L43.80 13.72 L43.91 15.41 L43.98 17.63 Z%27/%3E%3C/svg%3E");
+  mask-size: 100% 100%;
+  -webkit-mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 46 46%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M46.00 23.00 L45.98 28.88 L45.90 31.31 L45.78 33.16 L45.60 34.70 L45.38 36.04 L45.11 37.23 L44.78 38.30 L44.40 39.26 L43.97 40.14 L43.49 40.95 L42.94 41.68 L42.34 42.34 L41.68 42.94 L40.95 43.49 L40.14 43.97 L39.26 44.40 L38.30 44.78 L37.23 45.11 L36.04 45.38 L34.70 45.60 L33.16 45.78 L31.31 45.90 L28.88 45.98 L23.00 46.00 L17.12 45.98 L14.69 45.90 L12.84 45.78 L11.30 45.60 L9.96 45.38 L8.77 45.11 L7.70 44.78 L6.74 44.40 L5.86 43.97 L5.05 43.49 L4.32 42.94 L3.66 42.34 L3.06 41.68 L2.51 40.95 L2.03 40.14 L1.60 39.26 L1.22 38.30 L0.89 37.23 L0.62 36.04 L0.40 34.70 L0.22 33.16 L0.10 31.31 L0.02 28.88 L0.00 23.00 L0.02 17.12 L0.10 14.69 L0.22 12.84 L0.40 11.30 L0.62 9.96 L0.89 8.77 L1.22 7.70 L1.60 6.74 L2.03 5.86 L2.51 5.05 L3.06 4.32 L3.66 3.66 L4.32 3.06 L5.05 2.51 L5.86 2.03 L6.74 1.60 L7.70 1.22 L8.77 0.89 L9.96 0.62 L11.30 0.40 L12.84 0.22 L14.69 0.10 L17.12 0.02 L23.00 0.00 L28.88 0.02 L31.31 0.10 L33.16 0.22 L34.70 0.40 L36.04 0.62 L37.23 0.89 L38.30 1.22 L39.26 1.60 L40.14 2.03 L40.95 2.51 L41.68 3.06 L42.34 3.66 L42.94 4.32 L43.49 5.05 L43.97 5.86 L44.40 6.74 L44.78 7.70 L45.11 8.77 L45.38 9.96 L45.60 11.30 L45.78 12.84 L45.90 14.69 L45.98 17.12 Z M44.00 23.00 L43.98 28.37 L43.91 30.59 L43.80 32.28 L43.64 33.68 L43.44 34.91 L43.18 35.99 L42.89 36.97 L42.54 37.85 L42.15 38.65 L41.70 39.38 L41.21 40.05 L40.66 40.66 L40.05 41.21 L39.38 41.70 L38.65 42.15 L37.85 42.54 L36.97 42.89 L35.99 43.18 L34.91 43.44 L33.68 43.64 L32.28 43.80 L30.59 43.91 L28.37 43.98 L23.00 44.00 L17.63 43.98 L15.41 43.91 L13.72 43.80 L12.32 43.64 L11.09 43.44 L10.01 43.18 L9.03 42.89 L8.15 42.54 L7.35 42.15 L6.62 41.70 L5.95 41.21 L5.34 40.66 L4.79 40.05 L4.30 39.38 L3.85 38.65 L3.46 37.85 L3.11 36.97 L2.82 35.99 L2.56 34.91 L2.36 33.68 L2.20 32.28 L2.09 30.59 L2.02 28.37 L2.00 23.00 L2.02 17.63 L2.09 15.41 L2.20 13.72 L2.36 12.32 L2.56 11.09 L2.82 10.01 L3.11 9.03 L3.46 8.15 L3.85 7.35 L4.30 6.62 L4.79 5.95 L5.34 5.34 L5.95 4.79 L6.62 4.30 L7.35 3.85 L8.15 3.46 L9.03 3.11 L10.01 2.82 L11.09 2.56 L12.32 2.36 L13.72 2.20 L15.41 2.09 L17.63 2.02 L23.00 2.00 L28.37 2.02 L30.59 2.09 L32.28 2.20 L33.68 2.36 L34.91 2.56 L35.99 2.82 L36.97 3.11 L37.85 3.46 L38.65 3.85 L39.38 4.30 L40.05 4.79 L40.66 5.34 L41.21 5.95 L41.70 6.62 L42.15 7.35 L42.54 8.15 L42.89 9.03 L43.18 10.01 L43.44 11.09 L43.64 12.32 L43.80 13.72 L43.91 15.41 L43.98 17.63 Z%27/%3E%3C/svg%3E");
+  -webkit-mask-size: 100% 100%;
+}
+.avatar-activity-ring::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  corner-shape: round;
+  background: conic-gradient(
+    from 0deg,
+    transparent 25%,
+    hsl(var(--job) / 0.3) 40%,
+    hsl(var(--job)) 50%,
+    hsl(var(--job) / 0.3) 60%,
+    transparent 75%
+  );
   animation: avatar-activity-spin 3s linear infinite;
 }
-.avatar-activity-ring svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.avatar-activity-ring circle {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.avatar-activity-ring stop {
-  stop-color: hsl(var(--job));
-}
 @media (prefers-reduced-motion: reduce) {
-  .avatar-activity-ring { animation: none; }
+  .avatar-activity-ring::before { animation: none; }
 }
 
 /* Playback-state ring for the compact assistant voice control. */

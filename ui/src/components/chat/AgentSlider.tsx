@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   useAgentList,
@@ -154,45 +154,6 @@ const AVATAR_BUTTON_CLASS =
 const AVATAR_LIFTED_CLASS = `z-50 ${AVATAR_STACK_LIFTED_CLASS}`;
 
 /**
- * The working-agent ring: a half-circumference arc in the job colour that
- * fades at both ends, spun by its wrapper (`.avatar-activity-ring`). An SVG
- * stroke rather than a CSS box, because a rotating composited box that needs
- * clipping to be round lost its rounding on the operator's GPU and read as a
- * square orbiting the face. Why it is not the jobs card's `automation-glow`
- * is in index.css beside the class.
- */
-function AvatarActivityRing() {
-  // Every ring carries its own gradient id: duplicate ids across a row would
-  // all resolve to the first ring's definition, which may unmount first.
-  const gradientId = useId();
-  const r = 22;
-  const half = Math.PI * r;
-  return (
-    <span aria-hidden className="avatar-activity-ring">
-      <svg viewBox="0 0 46 46">
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopOpacity="0" />
-            <stop offset="0.5" stopOpacity="1" />
-            <stop offset="1" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {/* Upper half of the circle: the dash starts at the left (rotated
-            -180deg from the 3 o'clock start) and runs half way round. */}
-        <circle
-          cx="23"
-          cy="23"
-          r={r}
-          stroke={`url(#${gradientId})`}
-          strokeDasharray={`${half} ${half}`}
-          transform="rotate(-180 23 23)"
-        />
-      </svg>
-    </span>
-  );
-}
-
-/**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable
  * component type across the strip's live re-renders -- an inline component
  * would remount the DOM each render and swallow clicks.
@@ -225,10 +186,11 @@ function MemberAvatar({
             alt={name}
             className={`h-full w-full rounded-full object-cover ${avatarPopClass(m.startedAt)}`}
           />
-          {/* The rotating ring is the visible cue; the text is the non-visual one. */}
+          {/* The rotating ring (`.avatar-activity-ring`, index.css) is the
+              visible cue; the text is the non-visual one. */}
           {running && (
             <>
-              <AvatarActivityRing />
+              <span aria-hidden className="avatar-activity-ring" />
               <span className="sr-only">, working</span>
             </>
           )}

@@ -91,11 +91,10 @@ describe("AgentSlider avatar strip", () => {
       "Bay",
       "Zoe - Designer",
     ]);
-    // The working agent wears the compositor-spun activity ring (an SVG arc
-    // under the face), and carries a text status too, so colour is not the
-    // only cue.
+    // The working agent wears the compositor-spun activity ring under the
+    // face, and carries a text status too, so colour is not the only cue.
     expect(buttons[0].className).toMatch(/(^|\s)avatar-activity-host(\s|$)/);
-    expect(buttons[0].querySelector(".avatar-activity-ring svg circle")).not.toBeNull();
+    expect(buttons[0].querySelector(".avatar-activity-ring")).not.toBeNull();
     expect(buttons[0]).toHaveTextContent("working");
     expect(buttons[1].className).not.toMatch(/(^|\s)avatar-activity-host(\s|$)/);
     expect(buttons[1].querySelector(".avatar-activity-ring")).toBeNull();
