@@ -2,7 +2,7 @@ import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
-import { popupCollisionBoundary } from "@/lib/popup-boundary";
+import { popupCollisionBoundary, submenuOverlap } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -37,13 +37,6 @@ const DropdownMenuSubTrigger = React.forwardRef<
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName;
-
-/**
- * How far a submenu is drawn back over its parent when it cannot sit beside
- * it, in px: past the parent's inner edge by everything but this much, so a
- * strip of the parent stays visible and the pointer's way back is obvious.
- */
-const SUBMENU_PARENT_STRIP_PX = 32;
 
 /**
  * Where a submenu goes, decided before it is shown: beside its parent when
@@ -82,9 +75,7 @@ function useSubmenuOverlap(): [number, (node: HTMLDivElement | null) => void] {
     if (!parent) return;
     const bound = popupCollisionBoundary()?.getBoundingClientRect()
       ?? { left: 0, right: window.innerWidth };
-    const menu = parent.getBoundingClientRect();
-    const room = Math.max(bound.right - menu.right, menu.left - bound.left) - 8;
-    setOverlap(el.offsetWidth > room ? -Math.max(0, menu.width - SUBMENU_PARENT_STRIP_PX) : 0);
+    setOverlap(submenuOverlap(el.offsetWidth, parent.getBoundingClientRect(), bound));
   }, []);
   return [overlap, measure];
 }
