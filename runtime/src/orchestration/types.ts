@@ -473,6 +473,16 @@ export type OrchestratorState = {
   needsOperatorAt?: string;
   needsOperatorReason?: string;
   /**
+   * The `needsOperatorAt` this job's dirty-terminal parking has already been
+   * warned about in the log. The warning is one line per parking, and the
+   * parking is not always the orchestrator's own discovery: `run_complete`
+   * stamps `needsOperatorAt` itself when the board closes dirty, so the tick
+   * that follows is looking at an already-parked job. Keyed on the parking
+   * time rather than on a boolean, a re-parking after a resume warns again
+   * (new timestamp) while a restart inside one parking does not.
+   */
+  dirtyTerminalWarnedAt?: string;
+  /**
    * Worker tasks that were in-flight when the runtime died. Each entry
    * preserves the task's original session key so the UI can ping the
    * existing worker session ("the runtime restarted, continue") instead
