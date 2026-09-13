@@ -451,6 +451,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | Nothing arrives from IMAP | `processExisting: false` on a backlogged mailbox | Silently flip to `true`, reload, flip back |
 | Sends succeed but replies go to spam | Missing SPF/DKIM on `from` address | *"Your replies are landing in spam. Your domain needs a couple of email-authentication records — want me to walk you through that?"* |
 | Attachments rejected | `blockExt` or `maxSizeMb` | *"That attachment was too big / a blocked file type. Want me to allow it?"* |
+| Inbox went quiet; health says `restart-exhausted` | The account has no `inbound` block: an earlier turn removed it on a "switch it off" request, so it is send-only. `config-audit.jsonl` names the write | *"Your inbox was switched off on request. Want it reading mail again, or just the agent to stop reacting to it?"* Restore `inbound` for the first, set `inbound.unclaimed: "none"` for the second |
 | Email never reaches the agent | Sender not in allowFrom, or DMARC | *"That sender isn't on your allowed list — want me to add them?"* |
 
 ---

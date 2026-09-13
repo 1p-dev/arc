@@ -56,6 +56,17 @@ Only **then** investigate the platform. Do not skip ahead to config.
 3. **Check the service registry** (`services.json` at the root of the State directory, or the legacy `~/.openclaw/services.json` on an instance that has not migrated it yet) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 
+### An email inbox that went quiet
+
+An email account whose mail stopped arriving, with the channel health line saying the account is `restart-exhausted` or that it has stopped watching, is not always a fault. First check whether the account still has an `inbound` block: `gateway({ action: "config.get", path: "channels.email.accounts.<id>" })`. If `inbound` is absent, the account is send-only by configuration, and there is nothing to reconnect. The usual cause is a request such as "switch it off, I do not want these coming in", which an earlier turn honoured by removing `channels.email.accounts.<id>.inbound` through `config.patch`. Confirm it with the evidence rather than guessing: `logs_query` for the `config.write` record whose `changedPaths` names that path, or the `config-audit.jsonl` file at the root of the State directory, which records the actor, the device and the time. The chat transcript from that time carries the request itself.
+
+What to do depends on what the operator wants now:
+
+- **They want mail flowing again.** Put the `inbound` block back (mode, host, port, secure, mailbox, poll interval and the same credential reference the account used before; a config backup from before the change carries it verbatim) with `config.patch`, then `channels.reload`. Saving the account clears the exhausted state and starts the watcher again.
+- **They wanted the agent to stop reacting to mail, not the mailbox itself.** Set `inbound.unclaimed` to `"none"` on the account instead of removing `inbound`: the mailbox stays connected, flows that observe or handle the account keep running, and no agent turn is made for mail nothing claimed. `channel_inbound({ action: "set", ... })` does this. Removing `inbound` is the right shape only when the operator wants the inbox disconnected entirely.
+
+Say plainly that the inbox was switched off on request and when, rather than reporting a connection failure. Some builds' health monitor also keeps restarting a send-only account until it gives up, so the `restart-exhausted` wording is misleading there; the account is not broken.
+
 ### External services blocking cloud-hosting IP addresses
 
 When the evidence shows that an external service is rejecting Easy by IP address or network type, explain it simply: Easy runs on cloud-hosting infrastructure, and many external services block or challenge cloud-provider and data-centre IP addresses to limit automated traffic and abuse. This can block Easy even when the same account works from the operator's own browser or home connection. It is normally the external service's access policy rather than an Easy platform fault.
