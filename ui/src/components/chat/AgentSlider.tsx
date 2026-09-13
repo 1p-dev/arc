@@ -15,9 +15,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 
 /** Avatar diameter (px). */
 const AVATAR_PX = 32;
-/** How far (px) the avatars hang below the strip, behind the composer's top
- *  edge, so they read as tucked into the input. About a sixth of the avatar: the
- *  operator judged a half-and-half straddle too low and tuned it by eye. */
+/** How far (px) the avatars hang below the strip, over the composer's top
+ *  edge, so they read as attached to the input. About a sixth of the avatar:
+ *  the operator judged a half-and-half straddle too low and tuned it by eye. */
 const OVERHANG_PX = 5;
 /** In-flow strip height (px): the part of the avatar above the composer plus
  *  breathing room. The container animates 0 <-> this so the transcript is
@@ -133,18 +133,18 @@ function MemberDetail({ member }: { member: StripMember }) {
 }
 
 /**
- * Shared avatar-button chrome: the jobs page header stack look, tucked behind
- * the composer. Each avatar carries its own layer because the strip container
- * deliberately forms no stacking context: at rest z-20 sits above the phone's
- * ribbon band (z-0) and below the composer root (z-30), so the composer's
- * frame covers the avatar's lower part; hovered, focused or open it lifts to
- * z-40, grows and casts a shadow so it rises clear of the input.
+ * Shared avatar-button chrome: the jobs page header stack look, overlapping
+ * the composer's top edge. Each avatar carries its own layer because the strip
+ * container deliberately forms no stacking context: at rest z-40 sits above
+ * the composer root (z-30) and the phone's ribbon band (z-0); hovered, focused
+ * or open it goes to z-50 so it rises above its overlapping neighbours, grows
+ * and casts a shadow.
  */
 const AVATAR_BUTTON_CLASS =
-  "relative z-20 flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:z-40 hover:scale-125 hover:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:z-40 focus-visible:scale-125 focus-visible:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-40 data-[state=open]:scale-125 data-[state=open]:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
-/** The lifted state held permanently: the parent chat's avatar always sits
- *  above the composer at full size so the chat you came from stays prominent. */
-const AVATAR_LIFTED_CLASS = "z-40 scale-125 shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
+  "relative z-40 flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:z-50 hover:scale-125 hover:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:z-50 focus-visible:scale-125 focus-visible:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-50 data-[state=open]:scale-125 data-[state=open]:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
+/** The lifted state held permanently: the parent chat's avatar always shows
+ *  at full size with the shadow so the chat you came from stays prominent. */
+const AVATAR_LIFTED_CLASS = "z-50 scale-125 shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
 
 /**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable
@@ -303,9 +303,9 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
 
   return (
     // `relative` with NO z-index: the container must not form a stacking
-    // context, or the avatars' own hover lift (z-40, see AVATAR_BUTTON_CLASS)
-    // could never rise above the composer root's z-30. No overflow clipping:
-    // the row is drawn past the strip's bottom edge on purpose.
+    // context, or the avatars' own layers (see AVATAR_BUTTON_CLASS) could never
+    // rise above the composer root's z-30. No overflow clipping: the row is
+    // drawn past the strip's bottom edge on purpose.
     <div
       className="relative transition-[height] duration-300 ease-out motion-reduce:transition-none"
       style={{ height: hasMembers ? STRIP_H : 0 }}

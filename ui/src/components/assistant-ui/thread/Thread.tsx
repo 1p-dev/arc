@@ -1334,9 +1334,9 @@ const Thread = ({
             ref={aboveComposerRef}
             className={cn(
               // No layer of its own: the strip's avatars carry their own
-              // z-index (above the phone's ribbon band, below the composer
-              // root, lifting above it on hover), and a stacking context here
-              // would cap that lift.
+              // z-index (above the composer root and the phone's ribbon band,
+              // higher still on hover), and a stacking context here would cap
+              // that lift.
               sidebarHidden || squeezed || isMobile
                 ? "px-0 w-full"
                 : compact
