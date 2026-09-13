@@ -7,6 +7,7 @@ import { WebSocket } from "ws";
 import { MINIMAL_TEST_GATEWAY_ENV, requestMinimalTestGateway } from "../canon/test-gateway-mode.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot, parseConfigJson5 } from "../config/config.js";
 import { resolveMainSessionKeyFromConfig, saveSessionStore, type SessionEntry } from "../config/sessions.js";
+import { closeOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 import {
   loadOrCreateDeviceIdentity,
@@ -277,6 +278,18 @@ async function resetGatewayTestState(options: { uniqueConfigRoot: boolean; minim
   applyGatewaySkipEnv(options.minimalGateway);
   const stateDir = process.env.EASY_STATE_DIR;
   if (stateDir) {
+    // The orchestration store (`<stateDir>/jobs/orchestration.db`) and easy.db
+    // are process-wide singletons: an open connection outlives the file it was
+    // opened on. Wiping the directory under a live handle leaves the previous
+    // boot's rows readable through it, so the next boot found `coordinator-mem`
+    // and `general-mem` already registered (provisioning skipped them) at roots
+    // this wipe had just removed, and the Engram coordinator faulted both on
+    // its 5 s tick with `memory_space_root_missing`, straight into the main
+    // session's system-event queue (runtime-gateway-full-boot, the 0.3.223 and
+    // 0.3.229 batteries; the reason read from an instrumented local run). Close
+    // both with the wipe, so each boot starts from the empty registry its
+    // empty state dir says it has.
+    closeOrchestrationDb();
     await fs.rm(stateDir, {
       recursive: true,
       force: true,
