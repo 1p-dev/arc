@@ -5,6 +5,7 @@ import { DEVICE_CODE_PLATFORMS, type DeviceCodePlatform } from "../infra/device-
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { logInfo, logWarn } from "../logger.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
+import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import {
   DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE,
@@ -28,6 +29,15 @@ export type EasyAuthBuildIdentity = { version: string; commit: string };
 
 export type EasyAuthReadinessReader = (path: string) => unknown;
 export type EasyAuthGatewayProbe = () => boolean | Promise<boolean>;
+/**
+ * The gateway's own warm-up state, read in-process rather than from the file
+ * it mirrors to. `/health` consults it whenever the file does not say ready:
+ * a process that finished warm-up and is serving traffic must not be reported
+ * "starting" because the file it wrote is missing or stale (#716).
+ */
+export type EasyAuthWarmupProbe = () => { status: string; elapsedMs?: number | null } | null | undefined;
+/** Rewrites the readiness files from in-process state; true when it did. */
+export type EasyAuthReadinessRepair = (reason: string) => boolean;
 export type EasyAuthHttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 
 export type EasyAuthHttpHandlerOptions = {
@@ -40,6 +50,8 @@ export type EasyAuthHttpHandlerOptions = {
   readinessFilePath?: string;
   readinessReader?: EasyAuthReadinessReader;
   warmupReadTimeoutMs?: number;
+  warmupProbe?: EasyAuthWarmupProbe;
+  readinessRepair?: EasyAuthReadinessRepair;
   now?: () => Date;
   buildIdentity?: () => EasyAuthBuildIdentity;
 };
@@ -914,12 +926,45 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
       : DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS;
   const now = options.now ?? (() => new Date());
   const buildIdentity = options.buildIdentity ?? defaultBuildIdentity;
+  const warmupProbe = options.warmupProbe ?? getGatewayWarmupState;
+  const readinessRepair =
+    options.readinessRepair ??
+    ((reason: string) => repairGatewayReadinessFiles(reason, { info: logInfo, warn: logWarn }));
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
   // lifetime; it must not keep a disk read on that path (agency-agent#377).
+  //
+  // Only `ready` is final, though. `failed` is re-checked against the
+  // in-process state on every probe (a global read, no disk): the warm-up
+  // watchdog writes `failed` for a load that overran and `ready` once it
+  // finishes, and a `failed` latched here would outlive that recovery.
   let settledWarmupState: GatewayWarmupState | null = null;
   const readWarmup = async (): Promise<GatewayWarmupState | null> => {
+    if (settledWarmupState?.status.toLowerCase() === "ready") {
+      return settledWarmupState;
+    }
+    // The gateway's own state outranks its mirror. When the process says
+    // ready and the file does not, the file is wrong: it was deleted, or was
+    // left mid-transition by a restart the mirror never caught up with
+    // (#716). Rewrite it, say so, and answer ready -- a listening gateway
+    // reported "starting" for 21 hours is the failure this exists to end.
+    const own = warmupProbe();
+    if (own && own.status.toLowerCase() === "ready") {
+      const onDisk = await readWarmupState(readinessReader, readinessFilePath, warmupReadTimeoutMs);
+      const onDiskStatus = onDisk ? onDisk.status : "unreadable";
+      if (onDiskStatus.toLowerCase() !== "ready") {
+        const reason = `/health found ${readinessFilePath} ${onDiskStatus} while warm-up is ready in-process`;
+        const repaired = readinessRepair(reason);
+        logInfo(`[health] ${reason}; readiness files ${repaired ? "rewritten" : "NOT rewritten"}`);
+      }
+      settledWarmupState = {
+        status: "ready",
+        elapsedMs: typeof own.elapsedMs === "number" ? own.elapsedMs : (onDisk?.elapsedMs ?? null),
+        error: null,
+      };
+      return settledWarmupState;
+    }
     if (settledWarmupState) {
       return settledWarmupState;
     }
