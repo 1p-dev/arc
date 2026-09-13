@@ -132,6 +132,11 @@ export class GatewayClient {
   private pendingDeviceTokenRetry = false;
   private deviceTokenRetryBudgetUsed = false;
   private pendingConnectErrorDetailCode: string | null = null;
+  // The close that killed the socket this connect was riding, if one did. The
+  // close handler rejects the pending connect synchronously, so the connect's
+  // own catch (a microtask later) can read it and say whether the connect met
+  // an error or a deliberate close.
+  private lastCloseInfo: { code: number; reason: string } | null = null;
   // Track last tick to detect silent stalls.
   private lastTick: number | null = null;
   private tickIntervalMs = 30_000;
@@ -213,6 +218,7 @@ export class GatewayClient {
     }
     const ws = new WebSocket(url, wsOptions);
     this.ws = ws;
+    this.lastCloseInfo = null;
 
     ws.on("open", () => {
       if (url.startsWith("wss://") && this.opts.tlsFingerprint) {
@@ -253,6 +259,7 @@ export class GatewayClient {
           logDebug(`failed clearing stale device-auth token for device ${deviceId}: ${String(err)}`);
         }
       }
+      this.lastCloseInfo = { code, reason: reasonText };
       this.flushPendingErrors(new Error(`gateway closed (${code}): ${reasonText}`));
       if (this.shouldPauseReconnectAfterAuthFailure(connectErrorDetailCode)) {
         this.opts.onClose?.(code, reasonText);
@@ -484,8 +491,25 @@ export class GatewayClient {
         }
         this.opts.onConnectError?.(err instanceof Error ? err : new Error(String(err)));
         const msg = `gateway connect failed: ${String(err)}`;
+        // A connect that ends because the peer closed the socket NORMALLY did
+        // not fail: somebody hung up on purpose, and whoever hung up already
+        // said why. On the 0.3.231 tenant boot that was the gateway's own
+        // handshake timeout firing while the boot pinned the event loop (the
+        // same 10 s window closed a browser's socket), and this client answered
+        // with "gateway connect failed: Error: gateway closed (1000):" at error
+        // level, a line that names no cause and hides behind its own level
+        // (delta-231 abnormality A2). The server logs `handshake timeout` and
+        // `closed before connect` against the connection id at warn, so the
+        // operator's record is kept; this one says the same thing at debug,
+        // with the close named. Every other ending stays an error.
+        const cleanClose = this.lastCloseInfo?.code === 1000;
         if (this.opts.mode === GATEWAY_CLIENT_MODES.PROBE) {
           logDebug(msg);
+        } else if (cleanClose) {
+          const reason = this.lastCloseInfo?.reason?.trim();
+          logDebug(
+            `${msg} (the gateway closed the socket normally${reason ? `: ${reason}` : " with no reason given"} before connect completed; not an error, the gateway logs the close against its connection id)`,
+          );
         } else {
           logError(msg);
         }

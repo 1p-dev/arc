@@ -8,6 +8,7 @@ const clearDeviceAuthTokenMock = vi.hoisted(() => vi.fn());
 const loadDeviceAuthTokenMock = vi.hoisted(() => vi.fn());
 const storeDeviceAuthTokenMock = vi.hoisted(() => vi.fn());
 const logDebugMock = vi.hoisted(() => vi.fn());
+const logErrorMock = vi.hoisted(() => vi.fn());
 
 type WsEvent = "open" | "message" | "close" | "error";
 type WsEventHandlers = {
@@ -107,6 +108,7 @@ vi.mock("../logger.js", async (importOriginal) => {
   return {
     ...actual,
     logDebug: (...args: unknown[]) => logDebugMock(...args),
+    logError: (...args: unknown[]) => logErrorMock(...args),
   };
 });
 
@@ -665,5 +667,78 @@ describe("GatewayClient connect auth payload", () => {
       connectId: firstConnect.id,
       failureDetails: { code: "AUTH_TOKEN_MISMATCH", canRetryWithDeviceToken: true },
     });
+  });
+});
+
+describe("GatewayClient connect interrupted by a close", () => {
+  beforeEach(() => {
+    wsInstances.length = 0;
+    logDebugMock.mockClear();
+    logErrorMock.mockClear();
+  });
+
+  function startAndAwaitConnectFrame(client: GatewayClientInstance): MockWebSocket {
+    client.start();
+    const ws = getLatestWs();
+    ws.emitOpen();
+    ws.emitMessage(
+      JSON.stringify({
+        type: "event",
+        event: "connect.challenge",
+        payload: { nonce: "nonce-close-test" },
+      }),
+    );
+    // The connect request is in flight: nothing has answered it yet.
+    expect(ws.sent.some((frame) => JSON.parse(frame).method === "connect")).toBe(true);
+    return ws;
+  }
+
+  function connectFailedLines(mock: typeof logDebugMock): string[] {
+    return mock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.startsWith("gateway connect failed"));
+  }
+
+  // 0.3.231 tenant boot, abnormality A2: the gateway's own 10 s handshake
+  // timeout closed two sockets while the boot pinned the event loop (one
+  // loopback client, one browser), and the loopback client answered with
+  // "gateway connect failed: Error: gateway closed (1000):" at error level --
+  // a cause-free line for a deliberate hang-up the server had already warned
+  // about against its connection id.
+  it("logs a normal close before connect at debug, naming the close reason", async () => {
+    const client = new GatewayClient({ url: "ws://127.0.0.1:18789", token: "shared-token" });
+    const ws = startAndAwaitConnectFrame(client);
+
+    ws.emitClose(1000, "handshake timeout");
+    await vi.waitFor(() => expect(connectFailedLines(logDebugMock)).toHaveLength(1));
+
+    expect(connectFailedLines(logErrorMock)).toHaveLength(0);
+    const line = connectFailedLines(logDebugMock)[0]!;
+    expect(line).toContain("gateway closed (1000): handshake timeout");
+    expect(line).toContain("closed the socket normally: handshake timeout");
+    client.stop();
+  });
+
+  it("still logs an abnormal close before connect at error", async () => {
+    const client = new GatewayClient({ url: "ws://127.0.0.1:18789", token: "shared-token" });
+    const ws = startAndAwaitConnectFrame(client);
+
+    ws.emitClose(1006, "");
+    await vi.waitFor(() => expect(connectFailedLines(logErrorMock)).toHaveLength(1));
+
+    expect(connectFailedLines(logDebugMock)).toHaveLength(0);
+    expect(connectFailedLines(logErrorMock)[0]!).toContain("gateway closed (1006)");
+    client.stop();
+  });
+
+  it("says so when a normal close gives no reason at all", async () => {
+    const client = new GatewayClient({ url: "ws://127.0.0.1:18789", token: "shared-token" });
+    const ws = startAndAwaitConnectFrame(client);
+
+    ws.emitClose(1000, "");
+    await vi.waitFor(() => expect(connectFailedLines(logDebugMock)).toHaveLength(1));
+
+    expect(connectFailedLines(logDebugMock)[0]!).toContain("with no reason given");
+    client.stop();
   });
 });
