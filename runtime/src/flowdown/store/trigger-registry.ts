@@ -115,6 +115,36 @@ export function triggerRowDiagnostic(value: unknown, options: { hasAcceptedBuild
   return UNRECOGNISED_TRIGGER_ROW_ERROR;
 }
 
+/** The two values `handling` takes. Absent is `observe`, which is the default. */
+const FLOW_TRIGGER_HANDLING_VALUES = new Set(["observe", "handle"]);
+
+/**
+ * Refuse a `handling` value that is not one of the two, by name.
+ *
+ * At dispatch an unrecognised value reads as `observe`, because silencing an
+ * agent on a typo is the one outcome nobody wants at runtime. That is the
+ * right answer for a build that is already accepted and running, and the wrong
+ * one for a build being accepted now: a flow author who wrote "handles" or
+ * "own" meant the flow to own the message, and accepting it quietly gives them
+ * a flow that looks armed and behaves as though the field were never there.
+ * So the check is here, at acceptance, where it can still be fixed.
+ */
+function assertTriggerRowHandlingAcceptable(row: Record<string, unknown>, at: string): void {
+  const declaration = isPlainObject(row.declaration) ? row.declaration : row;
+  for (const candidate of new Set([row.handling, declaration.handling])) {
+    if (candidate === undefined || candidate === null) {
+      continue;
+    }
+    if (typeof candidate !== "string" || !FLOW_TRIGGER_HANDLING_VALUES.has(candidate.trim().toLowerCase())) {
+      throw new Error(
+        `${at} has handling ${JSON.stringify(candidate)}, which is not a value it takes. ` +
+          'handling is "observe" (the default: the flow runs and the agent still gets the message) ' +
+          'or "handle" (the flow claims the message: no agent turn and no chat). Omit it for "observe".',
+      );
+    }
+  }
+}
+
 const CANONICAL_SCHEDULE_ROW =
   'A schedule row is { "kind": "cron", "schedule": "<minute hour day month weekday>", "timezone": "<IANA name>" }.';
 
@@ -134,6 +164,7 @@ export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
     if (!isPlainObject(row)) {
       throw new Error(`${at} must be an object. ${CANONICAL_SCHEDULE_ROW}`);
     }
+    assertTriggerRowHandlingAcceptable(row, at);
     if (isFlowScheduleDeclaration(row)) {
       const schedule = flowScheduleFromDeclaration(row);
       if (!schedule) {

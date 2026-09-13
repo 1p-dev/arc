@@ -824,6 +824,156 @@ describe("flow trigger runtime", () => {
     });
   });
 
+  /**
+   * A flow compiled BEFORE `handling` existed must behave exactly as it did.
+   *
+   * The manifest row below is copied verbatim out of this same suite as it
+   * stood at 6ce36170d, the commit before the inbound-claim work, from the
+   * "prefers compiled trigger subscriptions over runtime prose inference"
+   * case. It is a real pre-change row rather than one composed for this test,
+   * which is the whole point: it carries no `handling` key because the field
+   * did not exist when it was written.
+   */
+  describe("a build compiled before handling existed", () => {
+    const PRE_CHANGE_TRIGGER_ROW = {
+      kind: "event",
+      eventType: "channel.message",
+      channel: "telegram",
+      filter: {
+        accountId: "primary",
+        from: ["sender-1"],
+        messageType: "text",
+      },
+      delivery: { payloadPath: "payload.message" },
+    };
+
+    function buildPreChangeFlow(name: string) {
+      const flowPath = writeFlow(
+        name,
+        [
+          `# Flow: ${name}`,
+          "",
+          "> Test flow.",
+          "",
+          "## Trigger",
+          "When a Telegram message arrives.",
+          "",
+          "## Healing",
+          "### Safe to fix",
+          "- Generated artifact bugs.",
+          "### Warn operator",
+          "- Business rule changes.",
+          "### Notes",
+          "- Keep the behaviour unchanged.",
+          "",
+          "## Steps",
+          "### Reply",
+          "Reply to the message.",
+          "",
+          "## On Flow Error",
+          "Warn the operator and stop.",
+          "",
+        ].join("\n"),
+      );
+      const artifactPath = nodePath.join(tmpDir, `artifact-${name}.mjs`);
+      nodeFs.writeFileSync(artifactPath, "console.log('ok');");
+      return createFlowBuild({
+        workspaceId: "ws_test",
+        flowName: name,
+        flowPath,
+        sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+        artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+        compileReport: { triggerSubscriptions: [PRE_CHANGE_TRIGGER_ROW] },
+      });
+    }
+
+    it("loads and registers with no recompile, no diagnostic and no handling on the declaration", async () => {
+      const build = buildPreChangeFlow("pre-change-observe");
+      const api = makeApi();
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find((entry: any) => entry.flowName === "pre-change-observe");
+
+      expect(sub).toBeTruthy();
+      expect(sub.type).toBe("event");
+      // No diagnostic: the row is readable exactly as it was accepted, and
+      // nothing asks for a recompile or complains about a missing field.
+      expect(sub.lastError).toBeUndefined();
+      expect(sub.declaration).not.toHaveProperty("handling");
+      expect(sub.declaration).toMatchObject({
+        source: "compiled-build",
+        eventType: "channel.message",
+        filter: { source: "channel", channel: "telegram", accountId: "primary" },
+      });
+      expect(build.artifactAvailable).toBe(true);
+    });
+
+    it("is still accepted by the accept-time row gate", () => {
+      expect(() => assertCompiledTriggerRowsAcceptable([PRE_CHANGE_TRIGGER_ROW])).not.toThrow();
+    });
+
+    it("does not claim a matching inbound, so the agent still gets its turn", async () => {
+      buildPreChangeFlow("pre-change-no-claim");
+      const api = makeApi();
+      await api.call("flowdown.triggers.reregisterFlow", {
+        workspaceId: "ws_test",
+        flowName: "pre-change-no-claim",
+      });
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find((entry: any) => entry.flowName === "pre-change-no-claim");
+      getDb().prepare("UPDATE flow_trigger_state SET state = 'active' WHERE id = ?").run(sub.id);
+
+      const inbound = {
+        content: "hello from channel",
+        channel: "telegram",
+        accountId: "primary",
+        conversationId: "123456",
+        senderId: "sender-1",
+        messageId: "pre-change-1",
+        isGroup: false,
+      };
+      const context = { channelId: "telegram", accountId: "primary", conversationId: "123456" };
+
+      // Nothing claims, which is what leaves dispatch-from-config free to make
+      // the agent turn; that half is pinned in the runtime's own
+      // dispatch-from-config suite.
+      expect(await api.emitClaim("inbound_claim", inbound, context)).toBeUndefined();
+    });
+
+    it("still fires on the message_received path, exactly as it did", async () => {
+      const build = buildPreChangeFlow("pre-change-fires");
+      const api = makeApi();
+      await api.call("flowdown.triggers.reregisterFlow", {
+        workspaceId: "ws_test",
+        flowName: "pre-change-fires",
+      });
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find((entry: any) => entry.flowName === "pre-change-fires");
+      getDb().prepare("UPDATE flow_trigger_state SET state = 'active' WHERE id = ?").run(sub.id);
+
+      await api.emit(
+        "message_received",
+        {
+          from: "telegram:sender-1",
+          content: "hello from channel",
+          timestamp: 1710000000,
+          metadata: {
+            originatingChannel: "telegram",
+            chatId: "123456",
+            conversationId: "123456",
+            messageId: "pre-change-fires-1",
+            senderId: "sender-1",
+            accountId: "primary",
+          },
+        },
+        { channelId: "telegram", accountId: "primary", conversationId: "123456" },
+      );
+
+      await waitFor(() => listRuns({ workspaceId: "ws_test", flowName: "pre-change-fires" }).length === 1);
+      const run = listRuns({ workspaceId: "ws_test", flowName: "pre-change-fires" })[0];
+      expect(run).toMatchObject({ flowName: "pre-change-fires", buildId: build.id });
+    });
+  });
+
   it("does not fire broad non-channel event triggers for inbound messages", async () => {
     const flowPath = writeFlow(
       "trigger-broad-business-event",
@@ -2354,6 +2504,55 @@ describe("accept-time trigger row gate", () => {
     ).not.toThrow();
     expect(() => assertCompiledTriggerRowsAcceptable(undefined)).not.toThrow();
     expect(() => assertCompiledTriggerRowsAcceptable([])).not.toThrow();
+  });
+
+  it("accepts both handling values, and a row that omits the field entirely", () => {
+    expect(() =>
+      assertCompiledTriggerRowsAcceptable([
+        { kind: "event", eventType: "channel.message", channel: "email", filter: { accountId: "support" } },
+        {
+          kind: "event",
+          eventType: "channel.message",
+          channel: "email",
+          handling: "observe",
+          filter: { accountId: "support" },
+        },
+        {
+          kind: "event",
+          eventType: "channel.message",
+          channel: "email",
+          handling: "handle",
+          filter: { accountId: "support" },
+        },
+      ]),
+    ).not.toThrow();
+  });
+
+  it("refuses an unknown handling value by name, at acceptance rather than at dispatch", () => {
+    // At dispatch an unrecognised value reads as observe, so a typo cannot
+    // silence a running agent. Acceptance is where the author can still fix
+    // it, so that is where the row is refused.
+    for (const handling of ["handles", "own", "claim", "", 1, true]) {
+      expect(() =>
+        assertCompiledTriggerRowsAcceptable([
+          {
+            kind: "event",
+            eventType: "channel.message",
+            channel: "email",
+            handling,
+            filter: { accountId: "support" },
+          },
+        ]),
+      ).toThrow(/is not a value it takes/);
+    }
+  });
+
+  it("refuses an unknown handling value nested under the row's own declaration key", () => {
+    expect(() =>
+      assertCompiledTriggerRowsAcceptable([
+        { kind: "event", eventType: "channel.message", declaration: { handling: "owns-it" } },
+      ]),
+    ).toThrow(/handling "owns-it", which is not a value it takes/);
   });
 
   it("refuses a schedule row with no expression, naming the canonical row", () => {
