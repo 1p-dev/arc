@@ -340,6 +340,49 @@ describe("buildChannelSummary", () => {
     expect(lines).toEqual(["Fallback: configured", "  - fallback-account"]);
   });
 
+  // Meadow's tenant, 2026-09-13: channels.email present with no accounts; the
+  // email plugin's default-account hook throws "no email accounts configured",
+  // and until this the whole summary (and instance.overview with it) failed.
+  it("names one channel that cannot describe itself and keeps the others", async () => {
+    const throwing: ChannelPlugin = {
+      ...makeFallbackSummaryPlugin({ enabled: true, configured: true, accountIds: [] }),
+      id: "email",
+      meta: { id: "email", label: "Email", selectionLabel: "Email", docsPath: "/channels/email", blurb: "test" },
+    };
+    throwing.config = {
+      ...throwing.config,
+      defaultAccountId: () => {
+        throw new Error("no email accounts configured");
+      },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([
+        { pluginId: "email", plugin: throwing, source: "test" },
+        {
+          pluginId: "fallback-plugin",
+          plugin: makeFallbackSummaryPlugin({
+            enabled: true,
+            configured: true,
+            accountIds: ["ok-account"],
+            defaultAccountId: "ok-account",
+          }),
+          source: "test",
+        },
+      ]),
+    );
+
+    const lines = await buildChannelSummary({ channels: {} } as never, {
+      colorize: false,
+      includeAllowFrom: false,
+    });
+
+    expect(lines).toEqual([
+      "Email: unavailable (no email accounts configured)",
+      "Fallback: configured",
+      "  - ok-account",
+    ]);
+  });
+
   it("shows not-configured status when enabled accounts exist without configured ones", async () => {
     setActivePluginRegistry(
       createTestRegistry([

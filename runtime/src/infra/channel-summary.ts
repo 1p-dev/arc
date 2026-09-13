@@ -122,6 +122,34 @@ export async function buildChannelSummary(cfg?: EasyConfig, options?: ChannelSum
   const sourceConfig = options?.sourceConfig ?? effective;
 
   for (const plugin of listChannelPlugins()) {
+    // One channel that cannot describe itself must not take the whole
+    // summary down: instance.overview (the Rider companion's first call) and
+    // the status command both read this list, and an email section with no
+    // accounts throws from the plugin's default-account hook (One
+    // tenant, 2026-09-13: every overview answered UNAVAILABLE). The channel
+    // gets one line naming the reason and the loop goes on.
+    try {
+      lines.push(...(await buildOnePluginSummary({ plugin, effective, sourceConfig, resolved, tint })));
+    } catch (error) {
+      const baseLabel = plugin.meta.label ?? plugin.id;
+      const message = error instanceof Error ? error.message : String(error);
+      lines.push(tint(`${baseLabel}: unavailable (${message})`, theme.muted));
+    }
+  }
+
+  return lines;
+}
+
+async function buildOnePluginSummary(params: {
+  plugin: ChannelPlugin;
+  effective: EasyConfig;
+  sourceConfig: EasyConfig;
+  resolved: typeof DEFAULT_OPTIONS & ChannelSummaryOptions;
+  tint: (value: string, color?: (input: string) => string) => string;
+}): Promise<string[]> {
+  const { plugin, effective, sourceConfig, resolved, tint } = params;
+  const lines: string[] = [];
+  {
     const accountIds = plugin.config.listAccountIds(effective);
     const defaultAccountId = plugin.config.defaultAccountId?.(effective) ?? accountIds[0] ?? DEFAULT_ACCOUNT_ID;
     const resolvedAccountIds = accountIds.length > 0 ? accountIds : [defaultAccountId];
