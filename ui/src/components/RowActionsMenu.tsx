@@ -72,9 +72,14 @@ export function RowActionSheet({ action, onClose }: { action: RowAction | null; 
         <DrawerHeader className="pb-2 text-left">
           <DrawerTitle>{action?.label.replace(/…$/, "")}</DrawerTitle>
         </DrawerHeader>
-        {/* The pickers size themselves for a submenu (w-72); the sheet is the
-            whole width. */}
-        <div className="min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)] [&>*]:w-full [&>*]:max-w-none">
+        {/* The pickers size themselves for a submenu: a w-72 box with a list
+            capped at max-h-72 that scrolls inside it. In the sheet the box is
+            the whole width and the list is the sheet's remaining height,
+            scrolling on its own, so there is one scroll and the last row is
+            reachable rather than cut off at the sheet's edge under a second,
+            outer scroll (operator, 2026-09-13: "the last item of 'move to
+            project' is broken and offscreen"). */}
+        <div className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] [&>*]:flex [&>*]:min-h-0 [&>*]:w-full [&>*]:max-w-none [&>*]:flex-1 [&>*]:flex-col [&>*]:rounded-none [&_.overflow-y-auto]:min-h-0 [&_.overflow-y-auto]:max-h-none [&_.overflow-y-auto]:flex-1 [&_.overflow-y-auto]:pb-3">
           {action?.submenu?.(onClose)}
         </div>
       </DrawerContent>

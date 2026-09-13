@@ -21,7 +21,10 @@ const DrawerOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Overlay
     ref={ref}
-    className={cn("pointer-events-auto fixed inset-0 z-0 bg-black/80", className)}
+    // Lighter than the dialogs' 80 %: a sheet is a picker slid up over the
+    // page, not a modal that blanks it (operator, 2026-09-13: "make the
+    // overlay less dark, it's way too much ... slide up panel").
+    className={cn("pointer-events-auto fixed inset-0 z-0 bg-black/40", className)}
     {...props}
   />
 ));
