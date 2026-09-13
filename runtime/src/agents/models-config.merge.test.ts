@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { recommendedModelForProvider } from "../catalog/curated-models.js";
 import {
   mergeProviderModels,
   mergeProviders,
   mergeWithExistingProviderSecrets,
+  pruneRetiredCuratedSnapshots,
   type ExistingProviderConfig,
 } from "./models-config.merge.js";
 import type { ProviderConfig } from "./models-config.providers.js";
@@ -148,5 +150,81 @@ describe("models-config merge helpers", () => {
     });
 
     expect(merged.custom?.apiKey).toBe("OPENAI_API_KEY"); // pragma: allowlist secret
+  });
+});
+
+describe("pruneRetiredCuratedSnapshots", () => {
+  // Derived, never pinned: the "still curated" id is whatever the catalogue
+  // currently recommends for xai, so a routine promotion cannot land here.
+  const liveXaiId = recommendedModelForProvider("xai")!;
+  // Guaranteed uncurated without pinning a real retired id: no provider will
+  // ever curate this string.
+  const retiredXaiId = "grok-retired-fixture";
+  const injected = (id: string) => ({
+    id,
+    name: id,
+    input: ["text"],
+    reasoning: true,
+    contextWindow: 100_000,
+    maxTokens: 10_000,
+    // The injector's fingerprint: catalogue-only picker copy on a provider row.
+    releasedAt: "2026-05-06",
+    tagline: "copied from the catalogue",
+  });
+
+  it("drops an injected row whose id the catalogue has retired", () => {
+    const pruned = pruneRetiredCuratedSnapshots("xai", {
+      api: "openai-completions",
+      models: [injected(retiredXaiId), injected(liveXaiId)],
+    } as ProviderConfig);
+    expect(pruned.models?.map((model) => model.id)).toEqual([liveXaiId]);
+  });
+
+  it("keeps an operator-authored row even when its id is uncurated", () => {
+    // No fingerprint means a human wrote it; an unknown id is not a reason to
+    // delete the operator's own row.
+    const operatorRow = { id: retiredXaiId, name: "mine", input: ["text"], reasoning: false };
+    const entry = { api: "openai-completions", models: [operatorRow] } as ProviderConfig;
+    expect(pruneRetiredCuratedSnapshots("xai", entry)).toBe(entry);
+  });
+
+  it("never touches a provider the catalogue does not curate", () => {
+    // Custom providers live here; a fingerprinted retired-looking row on one
+    // is still the operator's business.
+    const entry = {
+      api: "openai-completions",
+      models: [injected("anything-at-all")],
+    } as ProviderConfig;
+    expect(pruneRetiredCuratedSnapshots("my-custom-provider", entry)).toBe(entry);
+  });
+
+  it("returns the same object when nothing is pruned, so the plan can noop", () => {
+    const entry = { api: "openai-completions", models: [injected(liveXaiId)] } as ProviderConfig;
+    expect(pruneRetiredCuratedSnapshots("xai", entry)).toBe(entry);
+  });
+
+  it("applies only to blocks the merge carries forward, not ones config redefines", () => {
+    const stale = { api: "openai-completions", models: [injected(retiredXaiId)] } as ExistingProviderConfig;
+    // Absent from config: carried forward, so pruned.
+    const carried = mergeWithExistingProviderSecrets({
+      nextProviders: {},
+      existingProviders: { xai: stale },
+      secretRefManagedProviders: new Set(),
+      explicitBaseUrlProviders: new Set(),
+    });
+    expect(carried.xai?.models).toEqual([]);
+    // Present in config: replaced outright by the fresh entry, prune not involved.
+    const fresh = {
+      api: "openai-completions",
+      baseUrl: "https://api.x.ai/v1",
+      models: [] as ProviderConfig["models"],
+    } as ProviderConfig;
+    const replaced = mergeWithExistingProviderSecrets({
+      nextProviders: { xai: fresh },
+      existingProviders: { xai: stale },
+      secretRefManagedProviders: new Set(),
+      explicitBaseUrlProviders: new Set(),
+    });
+    expect(replaced.xai).toEqual(expect.objectContaining({ models: [] }));
   });
 });

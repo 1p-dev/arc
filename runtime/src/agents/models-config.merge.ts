@@ -1,5 +1,50 @@
+import { isCuratedModel, isCuratedProvider } from "../catalog/curated-models.js";
 import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 import type { ProviderConfig } from "./models-config.providers.js";
+
+/**
+ * A row the retired inject-curated-models step wrote, as opposed to one an
+ * operator authored. The injector copied whole curated rows into per-agent
+ * models.json, picker copy included; `releasedAt` and `tagline` exist only in
+ * the catalogue's vocabulary and nobody types them into a provider row by
+ * hand. Either one is the fingerprint.
+ */
+function looksLikeInjectedCuratedRow(model: unknown): boolean {
+  if (!model || typeof model !== "object") {
+    return false;
+  }
+  const row = model as { releasedAt?: unknown; tagline?: unknown };
+  return typeof row.releasedAt === "string" || typeof row.tagline === "string";
+}
+
+/**
+ * Drops rows that the injector wrote for a curated provider and that the
+ * catalogue has since retired. Everything else survives: operator-authored
+ * rows (no fingerprint), rows for ids the catalogue still carries, and any
+ * provider the catalogue does not curate at all, which is where custom
+ * providers live.
+ *
+ * This runs only on a block the merge carries forward because config no
+ * longer mentions the provider. That is the one path where a stale row has
+ * nothing to overwrite it: the injector is gone, the boot routing scan never
+ * descends into provider rows, and the block was being copied verbatim on
+ * every regeneration. The live case was xai/grok-4.3 still selectable on mai
+ * a month after its catalogue row was removed, with "?" for context because
+ * the picker had no catalogue metadata to overlay.
+ */
+export function pruneRetiredCuratedSnapshots(providerKey: string, entry: ProviderConfig): ProviderConfig {
+  if (!isCuratedProvider(providerKey) || !Array.isArray(entry.models)) {
+    return entry;
+  }
+  const kept = entry.models.filter((model) => {
+    if (!looksLikeInjectedCuratedRow(model)) {
+      return true;
+    }
+    const id = getProviderModelId(model);
+    return id.length === 0 || isCuratedModel(providerKey, id);
+  });
+  return kept.length === entry.models.length ? entry : { ...entry, models: kept };
+}
 
 export type ExistingProviderConfig = ProviderConfig & {
   apiKey?: string;
@@ -213,7 +258,10 @@ export function mergeWithExistingProviderSecrets(params: {
   const { nextProviders, existingProviders, secretRefManagedProviders, explicitBaseUrlProviders } = params;
   const mergedProviders: Record<string, ProviderConfig> = {};
   for (const [key, entry] of Object.entries(existingProviders)) {
-    mergedProviders[key] = entry;
+    // Carried forward only when config no longer mentions the provider (the
+    // loop below replaces every key config does define), so this is the seam
+    // where an injected-and-retired row would otherwise live forever.
+    mergedProviders[key] = key in nextProviders ? entry : pruneRetiredCuratedSnapshots(key, entry);
   }
   for (const [key, newEntry] of Object.entries(nextProviders)) {
     const existing = existingProviders[key];

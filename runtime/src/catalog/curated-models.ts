@@ -2904,6 +2904,22 @@ export function isCuratedModel(provider: string, id: string): boolean {
   return !!findCuratedRowFuzzy(provider, id);
 }
 
+const CURATED_PROVIDER_IDS: ReadonlySet<string> = new Set(
+  Object.values(CURATED)
+    .flat()
+    .map((row) => row.provider),
+);
+
+/**
+ * Whether the catalogue curates ANY model for this provider id (e.g. "xai",
+ * "cloud-ollama"). Derived from the rows, so a provider joins the set by
+ * getting a row and nowhere else; consumers must not keep their own list.
+ * Membership only, like isCuratedModel.
+ */
+export function isCuratedProvider(provider: string): boolean {
+  return CURATED_PROVIDER_IDS.has(provider.trim().toLowerCase());
+}
+
 /**
  * Effort defaults for model FAMILIES the catalogue cannot hold as rows.
  *
