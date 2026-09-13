@@ -59,6 +59,10 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
           ? {
             key: "project",
             label: "Project",
+            // No heading over the list (operator, 2026-09-13: "remove the
+            // 'project' header too - pointless"); the title stays for a
+            // screen reader.
+            sheetTitleHidden: true,
             submenu: (close) => (
               <ProjectPickerPanel
                 projects={projects}

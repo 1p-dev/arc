@@ -40,6 +40,9 @@ export type RowAction = {
   onSelect?: () => void;
   /** Render a searchable or otherwise rich secondary menu. */
   submenu?: (closeMenu: () => void) => ReactNode;
+  /** When the submenu opens as a sheet, keep its title for screen readers
+   *  only: a picker whose first row says what it is needs no heading. */
+  sheetTitleHidden?: boolean;
   submenuClassName?: string;
   submenuArrow?: boolean;
   disabled?: boolean;
@@ -69,7 +72,7 @@ export function RowActionSheet({ action, onClose }: { action: RowAction | null; 
   return (
     <Drawer open={action !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DrawerContent className="flex max-h-[85vh] flex-col">
-        <DrawerHeader className="pb-2 text-left">
+        <DrawerHeader className={action?.sheetTitleHidden ? "sr-only" : "pb-2 text-left"}>
           <DrawerTitle>{action?.label.replace(/…$/, "")}</DrawerTitle>
         </DrawerHeader>
         {/* The pickers size themselves for a submenu: a w-72 box with a list

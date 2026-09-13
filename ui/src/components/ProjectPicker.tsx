@@ -151,15 +151,16 @@ export function ProjectPickerPanel({
                 )}
               >
                 <ProjectAvatar project={withAvatar(project)} size="md" />
-                <div className="min-w-0 flex-1">
-                  <div className={cn("truncate text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
-                    {project.name}
-                  </div>
-                  {project.description ? (
-                    <div className={cn("truncate text-[11px]", isSelected ? "text-white/70" : "text-muted-foreground")}>
-                      {project.description}
-                    </div>
-                  ) : null}
+                {/* The name alone: a description under some rows and not
+                    others gave the list two row heights (operator,
+                    2026-09-13: "remove the descriptions from the project
+                    list.. it's causing layout madness"). It stays as the
+                    row's tooltip. */}
+                <div
+                  className={cn("min-w-0 flex-1 truncate text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}
+                  title={project.description || undefined}
+                >
+                  {project.name}
                 </div>
               </button>
             );
