@@ -1323,3 +1323,67 @@ function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs: number): Pro
     tick();
   });
 }
+
+describe("ImapMonitor oauth2 sign-in (#723)", () => {
+  function oauthAccount(): ResolvedEmailAccount {
+    return {
+      ...makeAccount(),
+      auth: {
+        mode: "oauth2",
+        provider: "microsoft-365",
+        connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+      },
+      resolvedSecrets: { inboundPass: "", outboundPass: "" },
+    };
+  }
+
+  it("hands imapflow the user and a freshly fetched access token, and no password", async () => {
+    const seen: unknown[] = [];
+    let issued = 0;
+    const monitor = new ImapMonitor(
+      oauthAccount(),
+      async () => {},
+      {},
+      (opts) => {
+        seen.push(opts.auth);
+        return new FakeImapClient();
+      },
+      {},
+      null,
+      {
+        retryPolicy: fastRetryPolicy,
+        accessToken: async () => ({ accessToken: `tok-${++issued}`, expiresAt: Date.now() + 3_600_000 }), // secret-scan-ok: fixture
+      },
+    );
+    await monitor.start();
+    await waitFor(() => seen.length >= 1, 5000);
+    await monitor.stop();
+    expect(seen[0]).toEqual({ user: "support@example.com", accessToken: "tok-1" });
+    expect(seen[0]).not.toHaveProperty("pass");
+  });
+
+  it("parks an oauth2 account whose monitor has no token source, as a transient token failure that keeps retrying", async () => {
+    // Misconfiguration in the host, not the mailbox: the account is oauth2 but
+    // nothing supplies tokens. The classifier calls that a token failure, so
+    // the account keeps retrying rather than parking on a provider it never reached.
+    let attempts = 0;
+    const kinds: string[] = [];
+    const monitor = new ImapMonitor(
+      oauthAccount(),
+      async () => {},
+      { onState: (state) => kinds.push(`${state.phase}:${state.failureKind}`) },
+      () => {
+        attempts += 1;
+        return new FakeImapClient();
+      },
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy },
+    );
+    await monitor.start();
+    await waitFor(() => kinds.length >= 2, 5000);
+    await monitor.stop();
+    expect(attempts).toBe(0);
+    expect(kinds[0]).toBe("reconnecting:transient");
+  });
+});

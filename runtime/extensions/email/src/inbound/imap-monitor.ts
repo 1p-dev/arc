@@ -11,7 +11,8 @@
 // RFC-822 bytes + a UID. Downstream stages in pipeline.ts do the rest.
 
 import { ImapFlow, type FetchMessageObject, type ImapFlowOptions } from "imapflow";
-import type { ResolvedEmailAccount } from "../types.js";
+import { EmailOAuthTokenError } from "../auth/access-token.js";
+import type { EmailAccessTokenProvider, ResolvedEmailAccount } from "../types.js";
 import {
   DEFAULT_IMAP_RETRY_POLICY,
   classifyImapFailure,
@@ -127,6 +128,12 @@ export interface FailureStateHooks {
 
 export type ImapMonitorOptions = {
   retryPolicy?: Readonly<ImapRetryPolicy>;
+  /**
+   * XOAUTH2 sign-in for an oauth2 account: fetched fresh on every connect, so
+   * a reconnect after the token's hour is up never signs in with a stale one.
+   * Required when the account's auth mode is oauth2; ignored otherwise.
+   */
+  accessToken?: EmailAccessTokenProvider;
   now?: () => number;
   random?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -821,11 +828,12 @@ export class ImapMonitor {
     const inbound = this.account.inbound;
     if (inbound?.mode !== "imap") throw new Error("not imap");
     const cfg = inbound.imap;
+    const auth = await this.signInCredentials(cfg.user);
     const client = this.factory({
       host: cfg.host,
       port: cfg.port,
       secure: cfg.secure,
-      auth: { user: cfg.user, pass: this.account.resolvedSecrets.inboundPass },
+      auth,
       logger: false,
       socketTimeout: this.socketTimeoutMs,
       // Break and re-issue IDLE on our own schedule, comfortably inside the
@@ -882,6 +890,25 @@ export class ImapMonitor {
 
     this.connectedAtMs = this.now();
     this.hooks.onConnect?.(this.account);
+  }
+
+  /**
+   * What the client signs in with. The password pair as before, or for an
+   * oauth2 account an access token fetched now: imapflow turns it into the
+   * XOAUTH2 (or OAUTHBEARER) SASL exchange itself. A token that cannot be
+   * fetched fails at the connect stage with a typed error the retry policy
+   * classifies, before any socket is opened.
+   */
+  private async signInCredentials(user: string): Promise<ImapFlowOptions["auth"]> {
+    if (this.account.auth?.mode !== "oauth2") {
+      return { user, pass: this.account.resolvedSecrets.inboundPass };
+    }
+    const provider = this.options.accessToken;
+    if (!provider) {
+      throw new EmailOAuthTokenError("OAUTH_TOKEN_UNAVAILABLE", this.account.address);
+    }
+    const token = await provider({ renew: false }); // secret-scan-ok: short-lived sign-in token
+    return { user, accessToken: token.accessToken }; // secret-scan-ok: handed straight to the SASL exchange
   }
 
   /**

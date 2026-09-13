@@ -22,3 +22,5 @@ The manifest sets `openclaw.startup.registerChannelBeforeConfigured`, so the gat
 ## Credentials
 
 Every `pass` slot accepts a vault `secretRef` or the OpenClaw `SecretRef` contract (`env` | `file` | `exec`).
+
+An account with `auth: { mode: "oauth2", provider: "microsoft-365", connectionRef }` has no `pass` slots: it signs in to IMAP and SMTP with XOAUTH2, drawing access tokens from the gateway's Microsoft 365 connection (`runtime/src/connections/microsoft-365.ts`) through `runtime.connections.mailboxAccessToken`. The gateway keeps the refresh token in the Vault, refreshes before expiry and writes rotated refresh tokens back; the extension fetches a token per IMAP connect (`src/inbound/imap-monitor.ts`) and per SMTP session through nodemailer's provision callback (`src/outbound/smtp-adapter.ts`). A refused refresh classifies as an authentication failure and parks the account with the reconnect cause; an unreachable token endpoint retries on the ladder.

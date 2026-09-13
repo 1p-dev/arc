@@ -130,8 +130,12 @@ export async function resolveAccount(cfg: EmailChannelConfig, accountId: string)
   if (!account) {
     throw new Error(`email account not found: ${accountId}`);
   }
-  const inboundPassRef = account.inbound?.mode === "imap" ? account.inbound.imap.pass : null;
-  const outboundPassRef = account.outbound.smtp.pass;
+  // An oauth2 account has no password to resolve: the host asks the gateway
+  // for a token when the account signs in. The schema guarantees the pass
+  // slots for password mode; the fallback below only satisfies the types.
+  const usesPassword = account.auth.mode === "password"; // secret-scan-ok: the mode name, not a value
+  const inboundPassRef = usesPassword && account.inbound?.mode === "imap" ? account.inbound.imap.pass : null;
+  const outboundPassRef = usesPassword ? account.outbound.smtp.pass : null;
 
   // Resolve both in parallel; inbound may be absent for webhook mode (phase 2).
   // != null, not truthiness: an empty-string pass is the gateway's
@@ -139,13 +143,14 @@ export async function resolveAccount(cfg: EmailChannelConfig, accountId: string)
   // than dial IMAP with a blank password.
   const [inboundPass, outboundPass] = await Promise.all([
     inboundPassRef != null ? resolveSecret(inboundPassRef) : Promise.resolve(""),
-    resolveSecret(outboundPassRef),
+    outboundPassRef != null ? resolveSecret(outboundPassRef) : Promise.resolve(""),
   ]);
 
   return {
     accountId,
     address: account.address,
     displayName: account.displayName,
+    auth: account.auth,
     inbound: account.inbound,
     outbound: account.outbound,
     quoteStrip: account.quoteStrip,

@@ -26,6 +26,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
 import { normaliseAddress, resolveAccount, resolveDefaultAccountId } from "./accounts.js";
+import { createConnectionAccessTokenProvider } from "./auth/access-token.js";
 import { dispatchAcceptedEmail } from "./dispatch.js";
 import { DedupeCache } from "./inbound/dedupe.js";
 import { RateLimiter } from "./inbound/filtering.js";
@@ -49,7 +50,7 @@ import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./o
 import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
 import { getEmailRuntime, hasEmailRuntime } from "./runtime.js";
 import { JsonFileThreadStore, type ThreadStore } from "./thread-store.js";
-import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
+import type { EmailAccessTokenProvider, EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 
 export type AcceptedEmailDispatcher = (
   outcome: Extract<InboundOutcome, { outcome: "accept" | "autoreply" }>,
@@ -65,6 +66,8 @@ export type EmailChannelRuntimeOptions = {
   imapClientFactory?: ImapClientFactory;
   /** Override for tests. */
   transportFor?: (account: ResolvedEmailAccount) => SmtpTransport;
+  /** Where an oauth2 account's sign-in tokens come from. The captured gateway runtime when omitted. */
+  accessTokenFor?: (account: ResolvedEmailAccount) => EmailAccessTokenProvider;
   /** Override for tests. */
   threadStoreFor?: (account: ResolvedEmailAccount) => ThreadStore;
   /** Where to keep per-account thread stores on disk. */
@@ -363,7 +366,8 @@ export class EmailChannelRuntime {
     const account = await resolveAccount(this.opts.channelConfig, accountId);
     const generation = (this.accountGenerations.get(accountId) ?? 0) + 1;
     this.accountGenerations.set(accountId, generation);
-    const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account);
+    const accessToken = account.auth?.mode === "oauth2" ? this.accessTokenProviderFor(account) : undefined; // secret-scan-ok: a provider function, not a value
+    const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account, { accessToken });
     const threadStore =
       this.opts.threadStoreFor?.(account) ?? new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
 
@@ -474,7 +478,7 @@ export class EmailChannelRuntime {
           setFailureState: (_id, state) => writeJsonAtomic(failurePath, state),
           clearFailureState: () => removeFileIfPresent(failurePath),
         },
-        this.opts.imapMonitorOptions,
+        accessToken ? { ...this.opts.imapMonitorOptions, accessToken } : this.opts.imapMonitorOptions,
       );
     }
 
@@ -497,6 +501,13 @@ export class EmailChannelRuntime {
       });
     }
     statusSink?.(this.getAccountStatus(accountId));
+  }
+
+  private accessTokenProviderFor(account: ResolvedEmailAccount): EmailAccessTokenProvider {
+    return (
+      this.opts.accessTokenFor?.(account) ??
+      createConnectionAccessTokenProvider(account, () => getEmailRuntime().connections)
+    );
   }
 
   private updateAccountStatus(accountId: string, patch: Partial<EmailAccountRuntimeStatus>): void {
@@ -735,6 +746,9 @@ function imapConfigFingerprint(account: ResolvedEmailAccount): string {
         user: inbound.imap.user,
         folder: inbound.imap.folder,
         credentialRef: inbound.imap.pass,
+        // Present only for oauth2 accounts, so a password account's saved
+        // episode keeps its identity across this change.
+        ...(account.auth?.mode === "oauth2" ? { auth: account.auth } : {}),
       }),
     )
     .digest("hex");

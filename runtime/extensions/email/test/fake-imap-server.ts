@@ -30,6 +30,16 @@ export type FakeImapServerOptions = {
   /** UIDVALIDITY reported by SELECT. */
   uidValidity?: number;
   /**
+   * Advertise AUTH=XOAUTH2 and accept exactly one bearer token for one user,
+   * the way Exchange Online does for a modern-auth mailbox. The SASL initial
+   * response is decoded and compared byte for byte with the RFC form
+   * `user=<u>\x01auth=Bearer <token>\x01\x01`; anything else is refused with
+   * AUTHENTICATIONFAILED. LOGIN stays available unless `loginDisabled`.
+   */
+  xoauth2?: { user: string; accessToken: string };
+  /** Refuse LOGIN outright (a tenant with basic authentication switched off). */
+  loginDisabled?: boolean;
+  /**
    * Receive this command and never answer it, leaving the client parked
    * mid-handshake. A real server does this whenever it is slow, wedged or
    * behind a stalled middlebox, and it is the only way to say "the handshake
@@ -65,6 +75,8 @@ export class FakeImapServer {
   sessionClosures = 0;
   /** Commands received, in order, uppercased verb only. Handy in assertions. */
   commandLog: string[] = [];
+  /** Every decoded XOAUTH2 initial response, accepted or not. */
+  xoauth2Attempts: string[] = [];
 
   constructor(private readonly options: FakeImapServerOptions = {}) {}
 
@@ -164,7 +176,14 @@ export class FakeImapServer {
     };
     socket.on("close", drop);
     socket.on("error", drop);
-    this.write(conn, "* OK [CAPABILITY IMAP4rev1 IDLE] fake-imap ready");
+    this.write(conn, `* OK [CAPABILITY ${this.capabilities()}] fake-imap ready`);
+  }
+
+  private capabilities(): string {
+    const caps = ["IMAP4rev1", "IDLE"];
+    if (this.options.xoauth2) caps.push("AUTH=XOAUTH2", "SASL-IR");
+    if (this.options.loginDisabled) caps.push("LOGINDISABLED");
+    return caps.join(" ");
   }
 
   /**
@@ -228,15 +247,37 @@ export class FakeImapServer {
 
     switch (verb) {
       case "CAPABILITY":
-        this.write(conn, "* CAPABILITY IMAP4rev1 IDLE");
+        this.write(conn, `* CAPABILITY ${this.capabilities()}`);
         this.write(conn, `${tag} OK CAPABILITY completed`);
         return;
       case "LOGIN": {
+        if (this.options.loginDisabled) {
+          this.write(conn, `${tag} NO [AUTHENTICATIONFAILED] LOGIN is disabled for this mailbox`);
+          return;
+        }
         const args = rest.match(/"?([^"\s]+)"?\s+"?([^"\s]+)"?/);
         const user = this.options.user;
         const pass = this.options.pass;
         const ok = !user || !pass || (args?.[1] === user && args?.[2] === pass);
         this.write(conn, ok ? `${tag} OK LOGIN completed` : `${tag} NO [AUTHENTICATIONFAILED] bad credentials`);
+        return;
+      }
+      case "AUTHENTICATE": {
+        const args = rest.match(/^(\S+)(?:\s+(\S+))?/);
+        const expected = this.options.xoauth2;
+        if (!expected || args?.[1]?.toUpperCase() !== "XOAUTH2" || !args[2]) {
+          this.write(conn, `${tag} NO [AUTHENTICATIONFAILED] unsupported mechanism`);
+          return;
+        }
+        const initialResponse = Buffer.from(args[2], "base64").toString("utf8");
+        this.xoauth2Attempts.push(initialResponse);
+        const wanted = `user=${expected.user}\x01auth=Bearer ${expected.accessToken}\x01\x01`;
+        this.write(
+          conn,
+          initialResponse === wanted
+            ? `${tag} OK AUTHENTICATE completed`
+            : `${tag} NO [AUTHENTICATIONFAILED] AUTHENTICATE failed`,
+        );
         return;
       }
       case "LIST":
