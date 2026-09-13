@@ -1747,6 +1747,12 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 [data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full {
   height: 2rem;
   width: 2rem;
+  /* The speak-back button keeps a 36 px thumb minimum below the tablet
+     breakpoint (`min-h-[36px] sm:min-h-0`); the panel is a desktop, so the
+     minimum is the same 2rem as the rest of the row (measured on mai,
+     2026-09-13: 32, 36, 32, 32). */
+  min-height: 2rem;
+  min-width: 2rem;
 }
 
 [data-presentation="sidebar"] [data-rider-chat] [data-composer-actions] button.rounded-full > svg,
