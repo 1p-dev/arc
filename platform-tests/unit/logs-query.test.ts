@@ -344,4 +344,66 @@ describe("logs_query scan budget", () => {
     expect(empty.payload.scan.reachedBackTo).toBeNull();
     expect(empty.payload.note).toMatch(/before any record/);
   });
+
+  it("says the log begins there, and blames no limit, when the window starts before the log's first record", async () => {
+    // 0.3.231 tenant read, abnormality A1: `since: "30m"` on a ten-minute-old
+    // pod stopped at the pod's first record with 1.3 MB of the 32 MB budget and
+    // 1,866 of the 20,000 records spent, and the note blamed the budget or the
+    // cap. Nothing was cut: the one candidate file starts at this boot.
+    const lines = [
+      tslogLine("2026-08-12T11:50:00.000Z", "info", "[orch] lvl=info evt=resume-dispatched job=474d0ec4"),
+      tslogLine("2026-08-12T11:55:00.000Z", "info", "[orch] lvl=info evt=tick-complete job=474d0ec4"),
+    ];
+    const { payload } = await runQuery(
+      recentLines(lines, {
+        rangeStartReached: false,
+        scanTruncated: false,
+        readErrors: 0,
+        candidateFiles: 1,
+        filesScanned: 1,
+        scannedBytes: 1_332_018,
+      }),
+      { since: "30m", job: "474d0ec4" },
+    );
+
+    expect(payload.scan.rangeStartReached).toBe(false);
+    expect(payload.scan.truncated).toBe(false);
+    expect(payload.note).toContain("reached the start of the log source at 2026-08-12T11:50:00.000Z");
+    expect(payload.note).toContain("the log begins there");
+    expect(payload.note).toContain("did not cut this read");
+    expect(payload.note).not.toMatch(/ran out first|were both reached/);
+    expect(payload.note).not.toMatch(/set until/);
+  });
+
+  it("names the read budget alone when the budget was spent", async () => {
+    const lines = [tslogLine("2026-08-12T11:50:00.000Z", "info", "[orch] lvl=info evt=tick-complete job=474d0ec4")];
+    const { payload } = await runQuery(
+      recentLines(lines, {
+        rangeStartReached: false,
+        scanTruncated: true,
+        scannedBytes: 32_000_000,
+      }),
+      { since: "30m", job: "474d0ec4" },
+    );
+
+    expect(payload.note).toContain("the 32 MB read budget ran out first");
+    expect(payload.note).not.toContain("20000 record cap");
+    expect(payload.note).toContain("set until to 2026-08-12T11:50:00.000Z");
+  });
+
+  it("names the record cap alone when the cap was spent", async () => {
+    const lines = Array.from({ length: 20_000 }, (_unused, index) =>
+      tslogLine(
+        new Date(Date.parse("2026-08-12T11:40:00.000Z") + index).toISOString(),
+        "info",
+        "[orch] lvl=info evt=tick-complete job=474d0ec4",
+      ));
+    const { payload } = await runQuery(
+      recentLines(lines, { rangeStartReached: false, scanTruncated: true, scannedBytes: 4_000_000 }),
+      { since: "30m", job: "474d0ec4" },
+    );
+
+    expect(payload.note).toContain("the 20000 record cap ran out first");
+    expect(payload.note).not.toContain("MB read budget ran out");
+  });
 });
