@@ -234,3 +234,36 @@ describe("ModelInfoModal ignore footer (operator: fixed, with a shadow when cont
     expect(footer?.className).not.toContain("shadow-[");
   });
 });
+
+/**
+ * Reported from the phone's model sheet: the info modal opened and could not
+ * be closed. The sheet is a modal drawer that switches off clicks, scrolling
+ * and focus outside itself, and the modal was portalled to the page body --
+ * outside the sheet. It now portals into whatever container it is given.
+ */
+describe("ModelInfoModal portal container", () => {
+  it("renders inside the container it is given, not the page body", async () => {
+    const { render, screen, cleanup } = await import("@testing-library/react");
+    const { ModelInfoModal } = await import("@/components/ModelInfoModal");
+    const sheet = document.createElement("div");
+    document.body.appendChild(sheet);
+    const onClose = vi.fn();
+
+    render(
+      <ModelInfoModal
+        model={{ id: "gpt-test", provider: "openai", name: "GPT Test" } as never}
+        onClose={onClose}
+        container={sheet}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(sheet.contains(dialog)).toBe(true);
+    // And the close button inside it works.
+    screen.getByRole("button", { name: "Close model information" }).click();
+    expect(onClose).toHaveBeenCalled();
+
+    cleanup();
+    sheet.remove();
+  });
+});

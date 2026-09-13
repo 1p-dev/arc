@@ -117,6 +117,7 @@ export function ModelInfoModal({
   model,
   subscription,
   onClose,
+  container,
 }: {
   model: ModelChoice;
   /** Served under a connected subscription plan -- no per-token API cost.
@@ -124,6 +125,14 @@ export function ModelInfoModal({
    *  (isSubscriptionServed in modelProviders). */
   subscription?: boolean;
   onClose: () => void;
+  /**
+   * Where to portal the modal. The page body by default. Pass the open sheet's
+   * own element when opening from inside a modal drawer: the drawer turns off
+   * pointer events, scrolling and focus for everything outside itself, so a
+   * modal portalled to the body could not be clicked closed, scrolled or
+   * focused. Inside the sheet it is part of the sheet.
+   */
+  container?: Element | null;
 }) {
   const meta = model;
   const routing = useRoutingApi();
@@ -219,7 +228,9 @@ export function ModelInfoModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
+    // data-vaul-no-drag: inside a drawer, a swipe on the modal must scroll the
+    // modal rather than drag the sheet away underneath it.
+    <div data-vaul-no-drag className="fixed inset-0 z-[250] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
       <div
         role="dialog"
@@ -354,6 +365,6 @@ export function ModelInfoModal({
         </div>
       </div>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

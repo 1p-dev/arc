@@ -1,4 +1,5 @@
-import { Search, ChevronDown } from "lucide-react";
+import { Search, ChevronDown, Users } from "lucide-react";
+import { ComposerActionTooltip, EXPANDING_CONTROL_TOOLTIP_DELAY_MS } from "@/components/chat/ComposerActionTooltip";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useChatRuntimeKey } from "@/hooks/useChatRuntimeKey";
@@ -272,17 +273,25 @@ function AgentSelector({
   if (isMobile) {
     return (
       <Drawer open={open} onOpenChange={setOpen}>
+        <ComposerActionTooltip
+          icon={<Users className="h-4 w-4" />}
+          title="Agent"
+          description={`You are talking to ${name}. Switch to another agent for this chat.`}
+          delayMs={EXPANDING_CONTROL_TOOLTIP_DELAY_MS}
+          suppressed={open}
+        >
         <DrawerTrigger asChild>
           <button
             type="button"
             className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-muted/60 p-1 transition-colors hover:bg-accent min-[500px]:pr-2.5"
-            title={`Talking to ${name}`}
+            aria-label={`Talking to ${name}`}
           >
             <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="h-9 w-9 rounded-full object-cover" />
             <span className="hidden max-w-[84px] truncate text-xs font-normal text-foreground min-[500px]:inline">{name}</span>
             <ChevronDown className="hidden h-5 w-5 shrink-0 text-muted-foreground min-[500px]:block" />
           </button>
         </DrawerTrigger>
+        </ComposerActionTooltip>
         <DrawerContent className="max-h-[85vh]">
           <DrawerHeader className="pb-2 text-left">
             <DrawerTitle>Switch agent</DrawerTitle>
@@ -308,6 +317,13 @@ function AgentSelector({
   // (real outside *clicks* still dismiss).
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      <ComposerActionTooltip
+        icon={<Users className="h-4 w-4" />}
+        title="Agent"
+        description={`You are talking to ${name}. Switch to another agent for this chat.`}
+        delayMs={EXPANDING_CONTROL_TOOLTIP_DELAY_MS}
+        suppressed={open}
+      >
       <PopoverTrigger asChild>
         {/* type=button: the composer is a <form>, and a default-type button
             submits it -- that tore the popover down on the first click (open
@@ -319,13 +335,14 @@ function AgentSelector({
             // Shared "selected source" highlight while open, see selectorSource.
             selectorTriggerOpen,
           )}
-          title={`Talking to ${name}`}
+          aria-label={`Talking to ${name}`}
         >
           {/* Always renders a face via the helper — uploaded avatar or DiceBear seeded fallback. */}
           <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
           <ChevronDown className={cn("w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors group-data-[state=open]:text-black", selectorChevron)} />
         </button>
       </PopoverTrigger>
+      </ComposerActionTooltip>
       <PopoverContent
         align="start"
         side="top"
@@ -1441,12 +1458,13 @@ export default function Dashboard() {
                 ? "Edit this flow..."
                 : acpChatSession && renderSessionKey
                   ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  // Naming the agent here repeats the greeting directly above
-                  // it, and on an open chat the header already says who you are
-                  // talking to. The forge, flow-edit and harness placeholders
-                  // above stay, because each names a context nothing else on
-                  // screen does.
-                  : "Write here..."
+                  // Names the agent you are writing to. Not for passthrough: it
+                  // is a bare relay to the model rather than an agent, and its
+                  // own id means nothing to the operator -- the greeting above
+                  // already names the model it relays to.
+                  : isPassthrough
+                    ? "Write here..."
+                    : `Write to ${name}...`
           }
         />
       ) : selected ? (
