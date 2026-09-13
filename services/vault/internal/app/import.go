@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agency-agent/easy/native/easy-vault/internal/peer"
+	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
 	"github.com/agency-agent/easy/native/easy-vault/internal/runtimehelper"
 )
 
@@ -26,6 +27,9 @@ const (
 	vaultImportPath          = "/__jobs__/vault/import"
 	vaultImportMaxBytes      = 1024 * 1024
 	vaultImportResponseBytes = 64 * 1024
+	// The last bytes of the source command's stderr, kept only to name the
+	// cause of a failed import. Small on purpose: a diagnosis, not a log.
+	vaultImportStderrTailBytes = 2048
 )
 
 var vaultImportReferencePattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -111,11 +115,22 @@ func runAgentVaultImportWithUID(
 	command.Env = withoutVaultImportEnvironment(os.Environ())
 	command.Stdin = stdin
 	command.Stdout = material
-	command.Stderr = io.Discard
+	// Stderr used to be discarded, so a failed import reached the operator as a
+	// bare "exit status 1" and each attempt at a cause cost a support round
+	// (#712). The tail is kept, and reported only after the material the
+	// command produced has been redacted out of it: a source command that echoes
+	// what it is importing must not leak it through its own error message.
+	stderrTail := &tailBuffer{limit: vaultImportStderrTailBytes}
+	defer stderrTail.Destroy()
+	command.Stderr = stderrTail
 	if err := command.Run(); err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
-			return fmt.Errorf("easy-vault import source command failed: %w", exitError)
+			return fmt.Errorf(
+				"easy-vault import source command failed: %w%s",
+				exitError,
+				describeImportStderr(stderrTail, material.buffer.Bytes()),
+			)
 		}
 		return errors.New("easy-vault import could not start the source command")
 	}
@@ -220,4 +235,72 @@ func validVaultImportReceipt(receipt vaultImportReceipt) bool {
 
 func validVaultImportReferenceID(value string) bool {
 	return vaultImportReferencePattern.MatchString(strings.ToLower(value))
+}
+
+// tailBuffer keeps the last `limit` bytes written to it.
+type tailBuffer struct {
+	limit   int
+	data    []byte
+	dropped bool
+}
+
+func (tail *tailBuffer) Write(value []byte) (int, error) {
+	written := len(value)
+	if tail.limit <= 0 {
+		return written, nil
+	}
+	if len(value) >= tail.limit {
+		clear(tail.data)
+		tail.data = append(tail.data[:0], value[len(value)-tail.limit:]...)
+		tail.dropped = tail.dropped || len(value) > tail.limit
+		return written, nil
+	}
+	tail.data = append(tail.data, value...)
+	if excess := len(tail.data) - tail.limit; excess > 0 {
+		clear(tail.data[:excess])
+		tail.data = append(tail.data[:0], tail.data[excess:]...)
+		tail.dropped = true
+	}
+	return written, nil
+}
+
+func (tail *tailBuffer) Destroy() {
+	clear(tail.data)
+	tail.data = nil
+	tail.dropped = false
+}
+
+// describeImportStderr renders the stderr tail for an error message, with the
+// imported material (whole and line by line) replaced by [REDACTED] and control
+// characters other than newlines squashed to spaces. Empty when nothing usable
+// remains.
+func describeImportStderr(tail *tailBuffer, material []byte) string {
+	if tail == nil || len(tail.data) == 0 {
+		return ""
+	}
+	patterns := [][]byte{material}
+	for _, line := range bytes.Split(material, []byte("\n")) {
+		if trimmed := bytes.TrimSpace(line); len(trimmed) >= 4 {
+			patterns = append(patterns, trimmed)
+		}
+	}
+	var redacted bytes.Buffer
+	writer := redact.NewWriter(&redacted, patterns)
+	_, _ = writer.Write(tail.data)
+	_ = writer.Flush()
+	writer.Destroy()
+	text := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || r >= 0x20 {
+			return r
+		}
+		return ' '
+	}, redacted.String())
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	if tail.dropped {
+		text = "..." + text
+	}
+	return "; stderr: " + text
 }
