@@ -694,9 +694,7 @@ describe("GatewayClient connect interrupted by a close", () => {
   }
 
   function connectFailedLines(mock: typeof logDebugMock): string[] {
-    return mock.mock.calls
-      .map((call) => String(call[0]))
-      .filter((line) => line.startsWith("gateway connect failed"));
+    return mock.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith("gateway connect failed"));
   }
 
   // 0.3.231 tenant boot, abnormality A2: the gateway's own 10 s handshake
@@ -713,7 +711,7 @@ describe("GatewayClient connect interrupted by a close", () => {
     await vi.waitFor(() => expect(connectFailedLines(logDebugMock)).toHaveLength(1));
 
     expect(connectFailedLines(logErrorMock)).toHaveLength(0);
-    const line = connectFailedLines(logDebugMock)[0]!;
+    const line = connectFailedLines(logDebugMock)[0];
     expect(line).toContain("gateway closed (1000): handshake timeout");
     expect(line).toContain("closed the socket normally: handshake timeout");
     client.stop();
@@ -727,7 +725,7 @@ describe("GatewayClient connect interrupted by a close", () => {
     await vi.waitFor(() => expect(connectFailedLines(logErrorMock)).toHaveLength(1));
 
     expect(connectFailedLines(logDebugMock)).toHaveLength(0);
-    expect(connectFailedLines(logErrorMock)[0]!).toContain("gateway closed (1006)");
+    expect(connectFailedLines(logErrorMock)[0]).toContain("gateway closed (1006)");
     client.stop();
   });
 
@@ -738,7 +736,7 @@ describe("GatewayClient connect interrupted by a close", () => {
     ws.emitClose(1000, "");
     await vi.waitFor(() => expect(connectFailedLines(logDebugMock)).toHaveLength(1));
 
-    expect(connectFailedLines(logDebugMock)[0]!).toContain("with no reason given");
+    expect(connectFailedLines(logDebugMock)[0]).toContain("with no reason given");
     client.stop();
   });
 });

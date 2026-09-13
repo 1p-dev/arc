@@ -464,9 +464,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       // for a limit that had spent 1.3 MB of 32 and 1,866 records of 20,000
       // (delta-231 abnormality A1). A limit is named only when it was reached.
       const budgetMb = Math.round(budgetBytes / 1_000_000);
-      const stoppedAt = reachedBackTo
-        ? `at ${reachedBackTo}`
-        : "before any record in the window was parsed";
+      const stoppedAt = reachedBackTo ? `at ${reachedBackTo}` : "before any record in the window was parsed";
       let note: string | undefined;
       if (source.rangeStartReached) {
         note = undefined;

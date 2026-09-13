@@ -324,7 +324,9 @@ export function workspaceFileMime(filePath: string): string {
 }
 
 function withUtf8Charset(mime: string): string {
-  if (mime.includes(";")) return mime;
+  if (mime.includes(";")) {
+    return mime;
+  }
   if (mime.startsWith("text/") || mime === "application/json") {
     return `${mime}; charset=utf-8`;
   }

@@ -273,9 +273,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
         setCloseCause("handshake-timeout", {
           handshakeMs: Date.now() - openedAt,
         });
-        logWsControl.warn(
-          `handshake timeout conn=${connId} remote=${remoteAddr ?? "?"} after=${handshakeTimeoutMs}ms`,
-        );
+        logWsControl.warn(`handshake timeout conn=${connId} remote=${remoteAddr ?? "?"} after=${handshakeTimeoutMs}ms`);
         // Say why on the wire. The close frame reaches the client as the reason
         // text on its "gateway closed (1000)" error, and an empty reason is how
         // the 0.3.231 boot's two refused loopback connects reached the log as a

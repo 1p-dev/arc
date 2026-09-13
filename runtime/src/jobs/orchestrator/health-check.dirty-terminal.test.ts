@@ -234,7 +234,8 @@ describe("a job parked on a dirty terminal board", () => {
     // The tray alert stays keyed on the stamp: run_complete posted its own
     // "Job needs review" row, so the orchestrator adds no second one.
     const trayAlerts = (await listMessages(JOB_ID)).filter((message) =>
-      (message.subject ?? "").startsWith("Orchestrator alert"));
+      (message.subject ?? "").startsWith("Orchestrator alert"),
+    );
     expect(trayAlerts).toHaveLength(0);
 
     for (let pass = 1; pass <= 6; pass += 1) {
