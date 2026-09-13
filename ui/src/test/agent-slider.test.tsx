@@ -52,8 +52,8 @@ function LocationProbe() {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-function renderStrip(activeKey = ROOT_KEY) {
-  return render(
+function stripTree(activeKey: string) {
+  return (
     <MemoryRouter initialEntries={["/chat/main/aa/chat-1"]}>
       <Routes>
         <Route
@@ -66,8 +66,15 @@ function renderStrip(activeKey = ROOT_KEY) {
           }
         />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+/** Renders the strip; `rerender()` re-renders the SAME tree so the strip's
+ *  state survives (a different tree shape would remount it). */
+function renderStrip(activeKey = ROOT_KEY) {
+    const view = render(stripTree(activeKey));
+    return { ...view, rerender: () => view.rerender(stripTree(activeKey)) };
 }
 
 describe("AgentSlider avatar strip", () => {
@@ -265,17 +272,29 @@ describe("AgentSlider active-agent spacing", () => {
     };
     renderStrip();
     const strip = screen.getByRole("group", { name: "Agents in this chat" });
-    // Newest first: c4, c3, c2 (working), c1. The first item has no margin;
-    // the working one and the item after it both take the gap.
+    // By latest activity: the working c2 leads although c4 and c3 spawned
+    // later; c4 and c3 stopped at the same time, so spawn order breaks the
+    // tie; c1 stopped longest ago. The first item has no margin; the item
+    // after the working one takes the gap.
     const buttons = within(strip).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("data-flip-key"))).toEqual([
+      "agent:writer:aa:c2",
+      "agent:writer:aa:c4",
+      "agent:writer:aa:c3",
+      "agent:writer:aa:c1",
+    ]);
     expect(buttons.map((b) => b.className.match(/(^|\s)(-mr-2|mr-1)(\s|$)/)?.[2] ?? null)).toEqual([
       null,
+      "mr-1",
       "-mr-2",
-      "mr-1",
-      "mr-1",
+      "-mr-2",
     ]);
-    // The slide is a margin transition on the anchor, never a transform.
-    expect(buttons[2].className).toMatch(/transition-\[margin\]/);
+    // Moves are FLIP slides, so nothing rests under a transform or a margin
+    // transition class.
+    for (const b of buttons) {
+      expect(b.style.transform).toBe("");
+      expect(b.className).not.toMatch(/transition-\[margin\]/);
+    }
   });
 
   it("keeps the space for the linger window after the agent stops, then folds it back", () => {
@@ -317,11 +336,7 @@ describe("AgentSlider active-agent spacing", () => {
     // Back to work with the old endedAt still on the row: active, and the
     // stale expiry must not fold it away.
     state.group = { ...state.group, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, { ...c2, status: "running" }] };
-    view.rerender(
-      <MemoryRouter initialEntries={["/chat/main/aa/chat-1"]}>
-        <AgentSlider sessionKey={ROOT_KEY} />
-      </MemoryRouter>,
-    );
+    view.rerender();
     act(() => {
       vi.advanceTimersByTime(2 * ACTIVE_LINGER_MS);
     });
@@ -330,11 +345,7 @@ describe("AgentSlider active-agent spacing", () => {
     // Stops again: a fresh endedAt restarts the window from now.
     const later = Date.now();
     state.group = { ...state.group, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, { ...c2, status: "done", endedAt: later }] };
-    view.rerender(
-      <MemoryRouter initialEntries={["/chat/main/aa/chat-1"]}>
-        <AgentSlider sessionKey={ROOT_KEY} />
-      </MemoryRouter>,
-    );
+    view.rerender();
     act(() => {
       vi.advanceTimersByTime(ACTIVE_LINGER_MS - 2 * TIDY_INTERVAL_MS);
     });
@@ -343,6 +354,32 @@ describe("AgentSlider active-agent spacing", () => {
       vi.advanceTimersByTime(3 * TIDY_INTERVAL_MS);
     });
     expect(second().className).toMatch(/(^|\s)-mr-2(\s|$)/);
+  });
+
+  it("holds the order while the pointer is on the row, and catches up on leave", () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const c1 = { ...rowOf("agent:writer:aa:c1"), startedAt: now - 3 * ACTIVE_LINGER_MS, status: "done", endedAt: now - 2 * ACTIVE_LINGER_MS };
+    const c2 = { ...rowOf("agent:writer:aa:c2"), startedAt: now - 1000, status: "done", endedAt: now - 800 };
+    state.group = { rootKey: ROOT_KEY, activeKey: ROOT_KEY, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), c1, c2] };
+    const view = renderStrip();
+    const strip = () => screen.getByRole("group", { name: "Agents in this chat" });
+    const row = () => within(strip()).getAllByRole("button")[0].parentElement!;
+    const keys = () => within(strip()).getAllByRole("button").map((b) => b.getAttribute("data-flip-key"));
+    expect(keys()).toEqual(["agent:writer:aa:c2", "agent:writer:aa:c1"]);
+
+    // The pointer arrives; then c1 starts working, which would move it first.
+    fireEvent.mouseEnter(row());
+    state.group = { ...state.group, members: [member({ key: ROOT_KEY, role: "root", depth: 0 }), { ...c1, status: "running" }, c2] };
+    view.rerender();
+    act(() => {
+      vi.advanceTimersByTime(2 * TIDY_INTERVAL_MS);
+    });
+    expect(keys()).toEqual(["agent:writer:aa:c2", "agent:writer:aa:c1"]);
+
+    fireEvent.mouseLeave(row());
+    expect(keys()).toEqual(["agent:writer:aa:c1", "agent:writer:aa:c2"]);
   });
 
   it("retires a day-old agent to the +N list and stops the tidy clock when the strip empties", () => {
@@ -386,11 +423,13 @@ describe("AgentSlider active-agent spacing", () => {
       }),
     }));
     const out = arrangeStrip(rows, now);
-    // Eight on the bar, in spawn order, the stale one skipped.
-    expect(out.visible.map((r) => r.m.key)).toEqual(["k0", "k1", "k2", "k3", "k4", "k6", "k7", "k8"]);
-    // The list by latest activity: k9 (2 windows ago) before k10 (11) before the stale k5.
-    expect(out.overflow.map((r) => r.m.key)).toEqual(["k9", "k10", "k5"]);
-    expect(out.spaced).toEqual([false, true, false, false, false, false, false, false]);
+    // Eight on the bar by latest activity: the working k1, then k0 (1 window
+    // ago), k9 (2), k2 (3) and so on; the stale k5 skipped.
+    expect(out.visible.map((r) => r.m.key)).toEqual(["k1", "k0", "k9", "k2", "k3", "k4", "k6", "k7"]);
+    // The list continues the same order: k8 (9 windows ago), k10 (11), then the stale k5.
+    expect(out.overflow.map((r) => r.m.key)).toEqual(["k8", "k10", "k5"]);
+    // k0 stopped exactly one window ago: on the boundary, so no longer spaced.
+    expect(out.spaced).toEqual([true, false, false, false, false, false, false, false]);
   });
 
   it("derives staleness from the last activity, never for a working agent", () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   useAgentList,
@@ -90,6 +90,10 @@ export function memberStatusLabel(status: string | undefined): string | undefine
  *   slides out to its own space, clear on both sides; the rest overlap.
  *   Working again resets the window: `running` wins over any old `endedAt`,
  *   and the registry writes a fresh `endedAt` when the agent next stops.
+ * - Order on the bar: by latest activity, nearest the parent first. A working
+ *   agent counts as active now, so it leads whatever its spawn time; then the
+ *   most recently finished; ties by spawn time, newest first. The same order
+ *   as the "+N" list, so a face crossing the cap keeps its neighbours.
  * - Stale: last activity more than STALE_AFTER_MS ago. A stale face leaves
  *   the row for the "+N" list whatever its recency rank; a working face
  *   never does.
@@ -129,12 +133,13 @@ export interface StripArrangement<T> {
 export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T[], now: number): StripArrangement<T> {
   const fresh = children.filter((c) => !isStale(c.m, now));
   const stale = children.filter((c) => isStale(c.m, now));
-  const visible = fresh.slice(0, MAX_VISIBLE);
+  const byLatest = (a: T, b: T) =>
+    lastActiveAt(b.m, now) - lastActiveAt(a.m, now) || (b.m.startedAt ?? 0) - (a.m.startedAt ?? 0);
+  const ranked = [...fresh].sort(byLatest);
+  const visible = ranked.slice(0, MAX_VISIBLE);
   return {
     visible,
-    overflow: [...fresh.slice(MAX_VISIBLE), ...stale].sort(
-      (a, b) => lastActiveAt(b.m, now) - lastActiveAt(a.m, now),
-    ),
+    overflow: [...ranked.slice(MAX_VISIBLE), ...stale].sort(byLatest),
     spaced: visible.map((c) => isRecentlyActive(c.m, now)),
   };
 }
@@ -243,7 +248,7 @@ function MemberDetail({ member, now }: { member: StripMember; now: number }) {
  * face rises above its overlapping neighbours.
  */
 const AVATAR_BUTTON_CLASS =
-  `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50 transition-[margin] duration-300 ease-out motion-reduce:transition-none`;
+  `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50`;
 /** The permanently lifted anchor (the parent chat) stays a layer above. */
 const AVATAR_LIFTED_BUTTON_CLASS = "z-50";
 
@@ -275,6 +280,7 @@ function MemberAvatar({
       <TooltipTrigger asChild>
         <button
           type="button"
+          data-flip-key={m.key}
           onClick={() => onOpen(m.key)}
           className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_BUTTON_CLASS, rowClass)}
         >
@@ -326,6 +332,7 @@ function OverflowAvatars({
       <PopoverTrigger asChild>
         <button
           type="button"
+          data-flip-key="+more"
           className={cn(AVATAR_BUTTON_CLASS, rowClass)}
           aria-label={`${members.length} more agent${members.length === 1 ? "" : "s"}`}
         >
@@ -354,6 +361,65 @@ function OverflowAvatars({
       </PopoverContent>
     </Popover>
   );
+}
+
+/**
+ * Slides the row's anchors from where they were to where they are after a
+ * re-render (FLIP): the layout changes at once -- an agent moving to the
+ * active group, a space opening beside it, a face retiring to the list --
+ * and each anchor that moved is drawn at its old spot with a translate and
+ * eased to its new one. The translate exists only for the 300ms of the move
+ * and is cleared at the end, so no face ever RESTS under a transform (the
+ * blur rule in lib/avatarStack.ts). Anchors are matched by `data-flip-key`;
+ * a new anchor has no old spot and simply appears. Off under reduced motion.
+ *
+ * Positions are layout positions (`offsetLeft`), never bounding rects: a rect
+ * includes an in-flight translate, and a second reorder inside the 300ms
+ * would then measure a half-moved face and jump. A move that interrupts a
+ * slide starts from where the face visibly is, by adding the translate it
+ * still carries.
+ */
+const FLIP_MS = 300;
+function currentTranslateX(el: HTMLElement): number {
+  const t = getComputedStyle(el).transform;
+  if (!t || t === "none") return 0;
+  try {
+    return new DOMMatrixReadOnly(t).m41;
+  } catch {
+    return 0;
+  }
+}
+function useFlipRow(rowRef: React.RefObject<HTMLElement>, deps: unknown[]) {
+  const lastLeft = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const anchors = row.querySelectorAll<HTMLElement>("[data-flip-key]");
+    const next = new Map<string, number>();
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    for (const el of anchors) {
+      const key = el.dataset.flipKey!;
+      const left = el.offsetLeft;
+      next.set(key, left);
+      const before = lastLeft.current.get(key);
+      if (reduce || before === undefined) continue;
+      const dx = before + currentTranslateX(el) - left;
+      if (Math.abs(dx) < 0.5) continue;
+      el.style.transition = "none";
+      el.style.transform = `translateX(${dx}px)`;
+      requestAnimationFrame(() => {
+        el.style.transition = `transform ${FLIP_MS}ms ease-out`;
+        el.style.transform = "";
+        const clear = () => {
+          el.style.transition = "";
+          el.removeEventListener("transitionend", clear);
+        };
+        el.addEventListener("transitionend", clear);
+      });
+    }
+    lastLeft.current = next;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
 }
 
 /**
@@ -430,7 +496,20 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     return () => window.clearInterval(id);
   }, [hasMembers]);
 
-  const { visible, overflow, spaced } = arrangeStrip(children, now);
+  // Hold the order while the pointer or keyboard focus is on the row: an
+  // agent starting or stopping would otherwise shuffle the faces under a
+  // hand that is reaching for one. The arrangement catches up on leave. A
+  // held arrangement is dropped if a member it shows has gone.
+  const [held, setHeld] = useState(false);
+  const fresh = arrangeStrip(children, now);
+  const heldRef = useRef(fresh);
+  const knownKeys = new Set(children.map((c) => c.m.key));
+  const holdable =
+    held && [...heldRef.current.visible, ...heldRef.current.overflow].every((c) => knownKeys.has(c.m.key));
+  if (!holdable) heldRef.current = fresh;
+  const { visible, overflow, spaced } = heldRef.current;
+  const rowRef = useRef<HTMLDivElement>(null);
+  useFlipRow(rowRef, [visible.map((c) => c.m.key).join("|"), spaced.join(","), overflow.length]);
   // An active child slides out to its own space; the rest overlap. The row is
   // reversed, so an item's right margin is the gap to the item drawn before
   // it (its right-hand neighbour): the first item has no neighbour there, and
@@ -477,7 +556,16 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               // it, with room for the lifted avatar's 4px scale overflow.
               <MemberAvatar member={parent} lifted now={now} onOpen={openSession} />
             )}
-            <div className={`flex flex-row-reverse items-center ${parent ? "mr-3" : ""}`}>
+            <div
+              ref={rowRef}
+              className={`flex flex-row-reverse items-center ${parent ? "mr-3" : ""}`}
+              onMouseEnter={() => setHeld(true)}
+              onMouseLeave={() => setHeld(false)}
+              onFocus={() => setHeld(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
+              }}
+            >
               {visible.map((member, i) => (
                 <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} onOpen={openSession} />
               ))}
