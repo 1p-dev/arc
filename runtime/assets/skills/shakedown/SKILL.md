@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 A shakedown cruise runs the new ship hard to see what rattles loose. This does the same to a running Easy instance: it fans probe agents across the big subsystems, gives them real work, then interrupts and contradicts them and watches what breaks.
 
-You are the **driver**. You inventory the instance, run the lanes your policy alone can reach, delegate the rest to probe helpers in waves, tabulate the verdicts, and write the report.
+You are the **driver**: the instance's `main` agent, in a chat of the testing project. You inventory the instance, run the lanes your policy alone can reach, delegate the rest to probe helpers in waves, tabulate the verdicts, and write the report. `coordinator` is a job-specific agent; it is exercised only through the job in the Jobs lane and never drives a test or hosts a probe chat (operator ruling, 2026-09-13).
 
 **Breadth, not depth.** Each lane below proves its subsystem *works at all*. It does not audit every tool in it. When a lane comes back red, or you cannot tell pass from fail, that is when you load the matching `shakedown-*` deep dive and run it on that lane alone. Chasing depth in every lane turns a one-hour sweep into a day and buries the signal.
 
