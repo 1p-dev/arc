@@ -119,27 +119,21 @@ export function FolderPickerPanel({
         type="button"
         aria-pressed={selected}
         onClick={() => choose(option.id)}
-        className={cn(
-          "flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left transition-colors",
-          selected
-            ? "bg-[hsl(var(--brand-950))] text-white"
-            : "text-foreground hover:bg-accent",
-        )}
+        // The chosen folder is marked by its tick alone, not by a filled
+        // row: the navy fill read as a heavy selection in a list of a few
+        // rows (operator, 2026-09-13: "remove the dark background when
+        // selected - on both regular web and mobile menu - just leave the
+        // check mark").
+        className="flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left text-foreground transition-colors hover:bg-accent"
       >
         <span
           className="flex min-w-0 flex-1 items-center gap-2"
           style={{ paddingLeft: option.id === null ? 0 : option.depth * 12 }}
         >
-          <Icon
-            className={cn(
-              "h-4 w-4 shrink-0",
-              selected ? "text-white" : "text-brand-icon",
-            )}
-            aria-hidden="true"
-          />
+          <Icon className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
           <span className="truncate text-[13px] font-medium">{option.name}</span>
         </span>
-        {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+        {selected ? <Check className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" /> : null}
       </button>
     );
   };

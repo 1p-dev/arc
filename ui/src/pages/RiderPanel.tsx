@@ -116,6 +116,20 @@ export default function RiderPanel() {
     };
   }, [presentation.sidebar]);
 
+  // The panel's face, for everything it portals to the body: menus, popovers,
+  // sheets and dialogs sit outside the panel's root and so inherited the
+  // site's font rather than the panel's (operator, 2026-09-13: "it all seems
+  // very webby ... in those pop up panels"). index.css reads the variable
+  // under the same root stamp.
+  useEffect(() => {
+    if (!presentation.sidebar) return;
+    const root = document.documentElement;
+    root.style.setProperty("--rider-font", fontFamily);
+    return () => {
+      root.style.removeProperty("--rider-font");
+    };
+  }, [presentation.sidebar, fontFamily]);
+
   const [panelPinned, setPanelPinned] = useState(() => readRiderPanelState(surfaceKey).pinned);
   const togglePanelPin = useCallback(() => {
     setPanelPinned((previous) => {

@@ -1816,6 +1816,10 @@ html[data-presentation="sidebar"] [role="alertdialog"],
 html[data-presentation="sidebar"] [role="menu"],
 html[data-presentation="sidebar"] [data-radix-popper-content-wrapper] {
   font-size: var(--rider-text-body, 13px);
+  /* And the panel's own face (RiderPanel stamps `--rider-font` on the
+     root): the OS face, or the site's on the header's toggle, the same as
+     the page behind. */
+  font-family: var(--rider-font, inherit);
 }
 
 html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) .text-lg {
