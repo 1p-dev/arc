@@ -1,4 +1,5 @@
 import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
+import { resolveInboundFlowClaim } from "../../flowdown/ingress/inbound-claim.js";
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
@@ -39,6 +40,7 @@ type GatewayHandler = (args: {
 }) => Promise<void> | void;
 
 export function registerFlowTriggerGateway(api: EasyPluginApi): void {
+  registerFlowInboundClaimHook(api);
   registerFlowChannelMessageHook(api);
 
   api.registerGatewayMethod(
@@ -210,6 +212,50 @@ function publishChannelMessageToV4(message: Record<string, unknown>) {
               : undefined,
     },
   });
+}
+
+/**
+ * Flows that OWN an inbound message claim it here.
+ *
+ * `inbound_claim` is the one synchronous point before agent dispatch, so it is
+ * where the ownership question is answered. The answer is a decision only: the
+ * flow is still started by the `message_received` hook below, which is why the
+ * claim keeps the observer fan-out alive. Without `notifyObservers` a claim
+ * would suppress the very flow that claimed.
+ *
+ * Priority 70 puts this AFTER the operator channel's own claim hook (100), so
+ * an operator reply and an active flow conversation lock are still seen and
+ * still win, exactly as before. A subscription that does not say
+ * `handling: "handle"` never reaches a claim, so no existing flow changes.
+ */
+function registerFlowInboundClaimHook(api: EasyPluginApi): void {
+  api.on(
+    "inbound_claim",
+    async (event: unknown, context: unknown) => {
+      try {
+        const message = normaliseMessageReceivedEvent(event, context);
+        if (!message) {
+          return { handled: false };
+        }
+        const claim = await resolveInboundFlowClaim(message);
+        if (!claim) {
+          return { handled: false };
+        }
+        api.logger.info(
+          `[flowdown] evt=inbound-claimed channel=${textFromUnknown(message.channel ?? "?")} account=${textFromUnknown(message.accountId ?? "default")} flow=${claim.flowName} subscription=${claim.subscriptionId}`,
+        );
+        return { handled: true, notifyObservers: true };
+      } catch (err) {
+        // A claim decision that throws must not swallow the message: fall
+        // through to today's behaviour rather than silencing the agent.
+        api.logger.warn(
+          `[flowdown] inbound_claim decision failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return { handled: false };
+      }
+    },
+    { priority: 70 },
+  );
 }
 
 function registerFlowChannelMessageHook(api: EasyPluginApi): void {

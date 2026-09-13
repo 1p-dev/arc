@@ -13,7 +13,11 @@ import {
   resolveTelegramCustomCommands,
 } from "./telegram-custom-commands.js";
 import { ToolPolicySchema } from "./zod-schema.agent-runtime.js";
-import { ChannelHealthMonitorSchema, ChannelSentryVisibilitySchema } from "./zod-schema.channels.js";
+import {
+  ChannelHealthMonitorSchema,
+  ChannelInboundRoutingSchema,
+  ChannelSentryVisibilitySchema,
+} from "./zod-schema.channels.js";
 import {
   BlockStreamingChunkSchema,
   BlockStreamingCoalesceSchema,
@@ -283,6 +287,7 @@ export const TelegramAccountSchemaBase = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     linkPreview: z.boolean().optional(),
     silentErrorReplies: z.boolean().optional(),
     responsePrefix: z.string().optional(),
@@ -525,6 +530,7 @@ export const DiscordAccountSchema = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     execApprovals: z
       .object({
         enabled: z.boolean().optional(),
@@ -792,6 +798,7 @@ export const GoogleChatAccountSchema = z
       .optional(),
     dm: GoogleChatDmSchema.optional(),
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     typingIndicator: z.enum(["none", "message", "reaction"]).optional(),
     responsePrefix: z.string().optional(),
   })
@@ -910,6 +917,7 @@ export const SlackAccountSchema = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
     ackReaction: z.string().optional(),
     typingReaction: z.string().optional(),
@@ -1043,6 +1051,7 @@ export const SignalAccountSchemaBase = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
   })
   .strict();
@@ -1158,6 +1167,7 @@ export const IrcAccountSchemaBase = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
   })
   .strict();
@@ -1283,6 +1293,7 @@ export const IMessageAccountSchemaBase = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
   })
   .strict();
@@ -1395,6 +1406,7 @@ export const BlueBubblesAccountSchemaBase = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
   })
   .strict();
@@ -1512,6 +1524,7 @@ export const MSTeamsConfigSchema = z
     sentry: ChannelSentryVisibilitySchema,
     heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
+    inbound: ChannelInboundRoutingSchema,
     responsePrefix: z.string().optional(),
   })
   .strict()

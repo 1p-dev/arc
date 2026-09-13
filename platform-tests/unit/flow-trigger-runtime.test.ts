@@ -137,6 +137,21 @@ function makeApi() {
         await hook(event, context);
       }
     },
+    /**
+     * Run a CLAIMING hook the way the runtime runs it: in order, stopping at
+     * the first handler that claims. `emit` above is the fire-and-forget
+     * shape and throws the result away, which is exactly what an inbound_claim
+     * assertion needs to see.
+     */
+    async emitClaim(name: string, event: unknown, context?: unknown) {
+      for (const hook of hooks.get(name) ?? []) {
+        const result = (await hook(event, context)) as { handled?: boolean } | undefined;
+        if (result?.handled) {
+          return result;
+        }
+      }
+      return undefined;
+    },
   };
 }
 
@@ -660,6 +675,152 @@ describe("flow trigger runtime", () => {
     });
     expect(stdout?.payload).toMatchObject({
       text: expect.stringContaining('"text":"hello from channel"'),
+    });
+  });
+
+  /**
+   * `handling` decides whether a matching flow OWNS the inbound message. The
+   * decision is made in the inbound_claim step, before dispatch, and it is a
+   * decision only: the flow is still started by the message_received path, so
+   * the claim has to keep the observer fan-out alive or it would suppress the
+   * very flow that claimed.
+   */
+  describe("handling: a flow that owns the inbound message", () => {
+    function writeHandlingFlow(name: string) {
+      return writeFlow(
+        name,
+        [
+          `# Flow: ${name}`,
+          "",
+          "> Test flow.",
+          "",
+          "## Trigger",
+          "When a Telegram message arrives.",
+          "",
+          "## Healing",
+          "### Safe to fix",
+          "- Generated artifact bugs.",
+          "### Warn operator",
+          "- Business rule changes.",
+          "### Notes",
+          "- Keep the behaviour unchanged.",
+          "",
+          "## Steps",
+          "### Reply",
+          "Reply to the message.",
+          "",
+          "## On Flow Error",
+          "Warn the operator and stop.",
+          "",
+        ].join("\n"),
+      );
+    }
+
+    function buildWithHandling(name: string, handling?: "observe" | "handle") {
+      const flowPath = writeHandlingFlow(name);
+      const artifactPath = nodePath.join(tmpDir, `artifact-${name}.mjs`);
+      nodeFs.writeFileSync(artifactPath, "console.log('ok');");
+      return createFlowBuild({
+        workspaceId: "ws_test",
+        flowName: name,
+        flowPath,
+        sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+        artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+        compileReport: {
+          triggerSubscriptions: [
+            {
+              kind: "event",
+              eventType: "channel.message",
+              channel: "telegram",
+              ...(handling ? { handling } : {}),
+              filter: { accountId: "primary", messageType: "text" },
+            },
+          ],
+        },
+      });
+    }
+
+    const inboundEvent = {
+      content: "hello from channel",
+      channel: "telegram",
+      accountId: "primary",
+      conversationId: "123456",
+      senderId: "sender-1",
+      messageId: "telegram-claim-1",
+      isGroup: false,
+    };
+    const inboundContext = { channelId: "telegram", accountId: "primary", conversationId: "123456" };
+
+    async function activate(api: ReturnType<typeof makeApi>, flowName: string) {
+      // reregisterFlow writes the state rows; it revives them staged, which is
+      // the contract activation readiness guards.
+      await api.call("flowdown.triggers.reregisterFlow", { workspaceId: "ws_test", flowName });
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find((entry: any) => entry.flowName === flowName);
+      expect(sub).toBeTruthy();
+      // Activation readiness is a separate contract with its own tests. This
+      // one is about what an ACTIVE handling subscription does to an inbound,
+      // so the state row is moved directly rather than re-testing that gate.
+      const updated = getDb()
+        .prepare("UPDATE flow_trigger_state SET state = 'active' WHERE id = ?")
+        .run(sub.id);
+      expect(updated.changes).toBe(1);
+      const reread = await api.call("flowdown.triggers.list");
+      expect(
+        reread.payload.subscriptions.find((entry: any) => entry.id === sub.id)?.state,
+      ).toBe("active");
+      return sub;
+    }
+
+    it("carries handling from the compiled manifest row into the registered declaration", async () => {
+      buildWithHandling("trigger-handling-declared", "handle");
+      const api = makeApi();
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "trigger-handling-declared",
+      );
+      expect(sub).toMatchObject({ declaration: { handling: "handle" } });
+    });
+
+    it("claims a matching inbound and asks for the observers to still run", async () => {
+      buildWithHandling("trigger-handling-handle", "handle");
+      const api = makeApi();
+      await activate(api, "trigger-handling-handle");
+
+      const claim = await api.emitClaim("inbound_claim", inboundEvent, inboundContext);
+
+      expect(claim).toEqual({ handled: true, notifyObservers: true });
+    });
+
+    it("does not claim when the row says observe, and not when it says nothing at all", async () => {
+      buildWithHandling("trigger-handling-observe", "observe");
+      buildWithHandling("trigger-handling-absent");
+      const api = makeApi();
+      await activate(api, "trigger-handling-observe");
+      await activate(api, "trigger-handling-absent");
+
+      expect(await api.emitClaim("inbound_claim", inboundEvent, inboundContext)).toBeUndefined();
+    });
+
+    it("does not claim an inbound its filter does not match", async () => {
+      buildWithHandling("trigger-handling-other-account", "handle");
+      const api = makeApi();
+      await activate(api, "trigger-handling-other-account");
+
+      const claim = await api.emitClaim(
+        "inbound_claim",
+        { ...inboundEvent, accountId: "somewhere-else" },
+        { ...inboundContext, accountId: "somewhere-else" },
+      );
+
+      expect(claim).toBeUndefined();
+    });
+
+    it("does not claim while the handling subscription is not active", async () => {
+      buildWithHandling("trigger-handling-inactive", "handle");
+      const api = makeApi();
+      // Registered but left disabled, which is where a staged trigger sits.
+      expect(await api.emitClaim("inbound_claim", inboundEvent, inboundContext)).toBeUndefined();
     });
   });
 

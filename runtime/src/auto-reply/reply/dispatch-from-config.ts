@@ -1,6 +1,7 @@
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
+import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
 import { shouldSuppressLocalExecApprovalPrompt } from "../../channels/plugins/exec-approval-local.js";
 import type { EasyConfig } from "../../config/config.js";
 import { parseSessionThreadInfo } from "../../config/sessions/delivery-info.js";
@@ -328,9 +329,44 @@ export async function dispatchReplyFromConfig(params: {
   // answer, then return handled:false so the message remains ordinary chat.
   // A hook may claim only when it genuinely owns the conversation (for
   // example, an active flow lock).
+  // The observer fan-out: the `message_received` plugin hook (which the flow
+  // trigger dispatcher listens on) and the internal message hook. Normally it
+  // runs once, below, on the way to agent dispatch. A claiming hook that asks
+  // for `notifyObservers` runs it too, because the flow claiming the message
+  // is started by that very hook; without it a claim would silence its own
+  // flow. Fire-and-forget on both paths, and never more than once.
+  let firedInboundObservers = false;
+  const fireInboundObservers = (): void => {
+    if (firedInboundObservers) {
+      return;
+    }
+    firedInboundObservers = true;
+    if (hookRunner?.hasHooks("message_received")) {
+      fireAndForgetHook(
+        hookRunner.runMessageReceived(toPluginMessageReceivedEvent(hookContext), toPluginMessageContext(hookContext)),
+        "dispatch-from-config: message_received plugin hook failed",
+      );
+    }
+    // Bridge to internal hooks (HOOK.md discovery system) - refs #8807
+    if (sessionKey) {
+      fireAndForgetHook(
+        triggerInternalHook(
+          createInternalHookEvent("message", "received", sessionKey, {
+            ...toInternalMessageReceivedContext(hookContext),
+            timestamp,
+          }),
+        ),
+        "dispatch-from-config: message_received internal hook failed",
+      );
+    }
+  };
+
   if (!pluginOwnedBinding && hookRunner?.hasHooks("inbound_claim")) {
     const claim = await hookRunner.runInboundClaim(inboundClaimEvent, inboundClaimContext);
     if (claim?.handled) {
+      if (claim.notifyObservers) {
+        fireInboundObservers();
+      }
       markIdle("plugin_inbound_claim");
       recordProcessed("completed", { reason: "plugin-inbound-claimed" });
       return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
@@ -401,25 +437,25 @@ export async function dispatchReplyFromConfig(params: {
     }
   }
 
-  // Trigger plugin hooks (fire-and-forget)
-  if (hookRunner?.hasHooks("message_received")) {
-    fireAndForgetHook(
-      hookRunner.runMessageReceived(toPluginMessageReceivedEvent(hookContext), toPluginMessageContext(hookContext)),
-      "dispatch-from-config: message_received plugin hook failed",
-    );
-  }
+  fireInboundObservers();
 
-  // Bridge to internal hooks (HOOK.md discovery system) - refs #8807
-  if (sessionKey) {
-    fireAndForgetHook(
-      triggerInternalHook(
-        createInternalHookEvent("message", "received", sessionKey, {
-          ...toInternalMessageReceivedContext(hookContext),
-          timestamp,
-        }),
-      ),
-      "dispatch-from-config: message_received internal hook failed",
-    );
+  // A message nobody claimed goes to the agent, unless the account says it
+  // should not. Observers have already been told either way: "none" removes
+  // the agent turn and the chat it would create, not the event.
+  const unclaimedPolicy = resolveInboundUnclaimedPolicy({
+    cfg,
+    channel: hookContext.channelId,
+    accountId: hookContext.accountId,
+  });
+  if (unclaimedPolicy === "none") {
+    logInboundUnclaimedDrop({
+      channel: hookContext.channelId,
+      accountId: hookContext.accountId,
+      messageId: hookContext.messageId,
+    });
+    markIdle("inbound_unclaimed_none");
+    recordProcessed("skipped", { reason: "unclaimed-none" });
+    return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
   }
 
   markProcessing();
