@@ -1,16 +1,15 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import Chat from "@/pages/Index";
 import { RiderHeader } from "@/components/rider/RiderHeader";
 import { RiderAgentBar, RiderChatBar } from "@/components/rider/RiderSubBars";
 import { RiderFooter } from "@/components/rider/RiderFooter";
-import { sessionTitle } from "@/components/session-helpers";
+import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
+import { chatTitleOrDefault } from "@/components/session-helpers";
 import { displayTitle } from "@/components/sidebar/recent-chats/session-rows";
 import { SidebarRecentChats } from "@/components/sidebar/recent-chats/SidebarRecentChats";
-import { GatewayContext } from "@/gateway/store";
-import { patchCachedSessionIndexEntry, useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
-import { errorMessage } from "@/lib/trash-notifications";
+import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
@@ -35,7 +34,6 @@ import {
   type RiderFont,
 } from "@/lib/rider-panel";
 import { useAgentsMonitor } from "@/monitors/hooks";
-import { toast } from "sonner";
 
 const PANEL_ROOT: RiderRoute = { kind: "root" };
 
@@ -142,16 +140,13 @@ export default function RiderPanel() {
   }, [panelPinned, location.pathname, location.search, location.hash]);
 
   // ---------------------------------------------------------------------
-  // The open chat's row: its title for the bar, and its pin
+  // The open chat's row: its title for the bar above it
   // ---------------------------------------------------------------------
   // The list below is the sidebar's own (SidebarRecentChats), so the panel
-  // holds no rows of its own any more; the one row it still needs is the open
-  // chat's, for the bar above it, and that comes from the session index cache
-  // the chat header reads too (ChatHeaderControls).
-  const gw = useContext(GatewayContext);
+  // holds no rows of its own any more; the one it still needs is the open
+  // chat's, and that comes from the session index cache the chat header
+  // reads too (ChatHeaderControls, which the bar carries for the rest).
   const openRow = useSessionIndexEntry(openSessionKey);
-  const openPinned = openRow?.isPinned === true;
-  const [pinBusy, setPinBusy] = useState(false);
 
   // ---------------------------------------------------------------------
   // Navigation, all of it inside the panel
@@ -207,25 +202,7 @@ export default function RiderPanel() {
     [go],
   );
 
-  const openTitle = openRow ? displayTitle(sessionTitle(openRow)) : "New chat";
-  const toggleOpenPin = useCallback(async () => {
-    if (!openSessionKey || pinBusy) return;
-    setPinBusy(true);
-    try {
-      const response = await gw.request(
-        openPinned ? "session_index.unpin" : "session_index.pin",
-        openPinned ? { sessionKey: openSessionKey } : { sessionKey: openSessionKey, label: openTitle },
-      );
-      if (!response.ok) {
-        throw new Error(response.error?.message || `Could not ${openPinned ? "unpin" : "pin"} chat`);
-      }
-      patchCachedSessionIndexEntry(gw, openSessionKey, { isPinned: !openPinned });
-    } catch (error) {
-      toast.error(errorMessage(error, openPinned ? "The chat could not be unpinned." : "The chat could not be pinned."));
-    } finally {
-      setPinBusy(false);
-    }
-  }, [gw, openPinned, openSessionKey, openTitle, pinBusy]);
+  const openTitle = openRow ? displayTitle(chatTitleOrDefault(openRow.title, openRow.pinLabel)) : "New chat";
 
   // `root` shows the list too, empty, for the one render before the redirect.
   const showChat = route.kind === "session" || route.kind === "newChat";
@@ -262,10 +239,8 @@ export default function RiderPanel() {
         ) : (
           <RiderChatBar
             title={openTitle}
-            pinned={openPinned}
-            pinBusy={!openSessionKey || pinBusy}
             onBack={() => go(riderAgentPath(routeAgentId ?? "main"))}
-            onTogglePin={() => { void toggleOpenPin(); }}
+            controls={openSessionKey ? <ChatHeaderControls sessionKey={openSessionKey} flat /> : undefined}
           />
         )}
         <main

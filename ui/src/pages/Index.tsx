@@ -1212,6 +1212,11 @@ export default function Dashboard() {
           // default browser (SIDEBAR.md, "Previews").
           hideRightPanel={presentation.sidebar}
           previewsInWindow={presentation.sidebar}
+          // The panel's chat bar carries the info and menu controls itself
+          // (RiderChatBar), so nothing floats over the transcript there
+          // (operator, 2026-09-13: "we can move the floating chat info to
+          // the header").
+          hideChatHeaderControls={presentation.sidebar}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={readOnlyTranscript ? undefined : panelWorkspaceId}
           entryNavigationTarget={entryNavigationTarget}

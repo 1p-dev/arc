@@ -13,7 +13,6 @@
 
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { createContext } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PresentationProvider } from "@/contexts/PresentationContext";
@@ -131,17 +130,18 @@ vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", () => ({
   ),
 }));
 
-const patchCachedSessionIndexEntry = vi.fn();
 vi.mock("@/gateway/sessionIndexReadCache", () => ({
-  useSessionIndexEntry: (key: string | null) => [...pinnedRows, ...recentRows].find((r) => r.key === key) ?? null,
-  patchCachedSessionIndexEntry: (...args: unknown[]) => patchCachedSessionIndexEntry(...args),
+  useSessionIndexEntry: (key: string | null) => {
+    const row = [...pinnedRows, ...recentRows].find((r) => r.key === key);
+    return row ? { title: row.label, pinLabel: null } : null;
+  },
 }));
 
-const request = vi.fn(() => Promise.resolve({ ok: true, payload: {} }));
-vi.mock("@/gateway/store", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/gateway/store")>();
-  return { ...actual, GatewayContext: createContext({ request }) };
-});
+vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({
+  ChatHeaderControls: ({ sessionKey, flat }: { sessionKey: string; flat?: boolean }) => (
+    <div data-testid="chat-controls" data-flat={flat ? "" : undefined}>{sessionKey}</div>
+  ),
+}));
 
 const { default: RiderPanel } = await import("@/pages/RiderPanel");
 
@@ -169,8 +169,6 @@ function renderPanel(entry: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  request.mockClear();
-  patchCachedSessionIndexEntry.mockClear();
 });
 
 afterEach(() => {
@@ -232,19 +230,20 @@ describe("the side panel, agent selected", () => {
     expect(getByTestId("url").textContent).toBe(`/rider/nora${PANEL_QUERY}`);
   });
 
-  it("tells the list which chat is open, and pins that chat from the bar above it", async () => {
-    const { getByRole, getByTestId, queryByTestId } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
-    // The list is not on screen with a chat open, and the bar names the chat
-    // from the session index.
+  it("names the open chat in the bar above it and carries the site's chat controls there", () => {
+    const { getByText, getByTestId, queryByTestId, container } = renderPanel(`/rider/mai/r1${PANEL_QUERY}`);
+    // The list is off screen with a chat open; the bar names the chat from
+    // the session index, and holds the info and menu controls flat, whose
+    // menu holds the pin (operator, 2026-09-13: "no need for the pin, because
+    // the dropdown has it"). Nothing floats over the transcript.
     expect(queryByTestId("sidebar-list")).toBeNull();
     expect(getByTestId("compact-chat")).toBeTruthy();
-    expect(getByRole("button", { name: "Pin this chat" })).toBeTruthy();
-    fireEvent.click(getByRole("button", { name: "Pin this chat" }));
-    await waitFor(() => expect(request).toHaveBeenCalledWith("session_index.pin", {
-      sessionKey: "agent:mai:aa:r1",
-      label: "Promo pages: what stays live",
-    }));
-    await waitFor(() => expect(patchCachedSessionIndexEntry).toHaveBeenCalled());
+    expect(getByText("Promo pages: what stays live")).toBeTruthy();
+    const controls = getByTestId("chat-controls");
+    expect(controls.textContent).toBe("agent:mai:aa:r1");
+    expect(controls.getAttribute("data-flat")).toBe("");
+    expect(container.querySelector("[data-rider-chat] [data-testid='chat-controls']")).toBeNull();
+    expect(container.querySelector("button[aria-label='Pin this chat']")).toBeNull();
   });
 
   it("opens the ordinary URL of the current chat in a new window", () => {

@@ -1,11 +1,11 @@
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { AgentPicker } from "@/components/AgentPicker";
-import { ChevronLeft, Pin } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
-import { cn } from "@/lib/utils";
 import type { AgentEntry } from "@/monitors/agents";
 
 /** The agent-selected sub-bar, 56 px: avatar, name and one line about it. */
@@ -80,16 +80,17 @@ export function RiderAgentBar({
  */
 export function RiderChatBar({
   title,
-  pinned,
-  pinBusy,
   onBack,
-  onTogglePin,
+  controls,
 }: {
   title: string;
-  pinned: boolean;
-  pinBusy: boolean;
   onBack: () => void;
-  onTogglePin: () => void;
+  /** The site's own chat controls for the open chat (ChatHeaderControls, flat):
+   *  the info popover and the actions menu, whose menu holds the pin. They
+   *  floated over the transcript until the operator asked for them here
+   *  (2026-09-13: "we can move the floating chat info to the header ... no
+   *  need for the pin, because the dropdown has it"). */
+  controls?: ReactNode;
 }) {
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-background pl-1.5 pr-2">
@@ -110,20 +111,7 @@ export function RiderChatBar({
         </TooltipTrigger>
         <TooltipContent>{title}</TooltipContent>
       </Tooltip>
-      <button
-        type="button"
-        onClick={onTogglePin}
-        disabled={pinBusy}
-        title={pinned ? "Unpin this chat" : "Pin this chat"}
-        aria-label={pinned ? "Unpin this chat" : "Pin this chat"}
-        aria-pressed={pinned}
-        className={cn(
-          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent disabled:opacity-50",
-          pinned ? "text-primary" : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        <Pin className={cn("h-4 w-4", pinned && "fill-current")} aria-hidden="true" />
-      </button>
+      {controls}
     </div>
   );
 }

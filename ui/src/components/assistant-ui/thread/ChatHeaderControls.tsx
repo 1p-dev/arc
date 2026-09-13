@@ -82,6 +82,10 @@ interface ChatHeaderControlsProps {
    *  panel used to be openable only by the agent's `workspace_show` tool -- a
    *  person had the thin edge tab on desktop and nothing at all on mobile. */
   onOpenPreview?: () => void;
+  /** No box of its own: the controls sit in a bar that already has one (the
+   *  Easy Rider panel's chat bar, RiderChatBar) rather than floating over the
+   *  transcript. */
+  flat?: boolean;
 }
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -92,7 +96,7 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 /** Floating chat information and action controls. The parent Thread positions
  * this at the top-left without reserving any space in the transcript. */
-export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview }: ChatHeaderControlsProps) {
+export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview, flat = false }: ChatHeaderControlsProps) {
   const navigate = useNavigate();
   const gw = useGateway();
   const now = useContext(NowContext);
@@ -323,7 +327,9 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   return (
     <div
       data-testid="chat-header-controls"
-      className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
+      className={flat
+        ? "pointer-events-auto flex items-center"
+        : "pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"}
     >
       {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
       {onOpenPreview && (
