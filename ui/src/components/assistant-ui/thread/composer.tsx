@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
+import { usePresentation } from "@/contexts/PresentationContext";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
 import { Progress } from "@/components/ui/progress";
@@ -776,6 +777,7 @@ const COMPOSER_FRAME_HANDOFF_CLASS =
   "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
 
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
+  const { sidebar: inRiderPanel } = usePresentation();
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -1671,7 +1673,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           align="end"
                           side="top"
                           arrow
-                          className="w-60 rounded-xl p-1 shadow-lg"
+                          // Portalled to the body, so the panel's own
+                          // [data-presentation] scope cannot reach it; the
+                          // mark travels with it instead (index.css, "The
+                          // composer's more menu in the side panel").
+                          data-rider-dense={inRiderPanel ? "" : undefined}
+                          className={cn("w-60 rounded-xl p-1 shadow-lg", inRiderPanel && "w-56")}
                         >
                           <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
                             <EffortMenu variant="mobile-panel" />

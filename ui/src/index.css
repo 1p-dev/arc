@@ -1621,6 +1621,43 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   width: 1rem;
 }
 
+/* The composer's more menu in the side panel. It is portalled to the body,
+   so the panel's [data-presentation] scope never reaches it; composer.tsx marks
+   the menu itself. The site builds this menu for a thumb (44 px rows, 20 px
+   glyphs, two lines of copy); at 460 px beside 13 px text that reads as a
+   phone sheet (operator, 2026-09-13: "it's still set for mobile, it's too big,
+   too much text"). Desktop density: 13 px, 36 px rows, 16 px glyphs, the
+   secondary line at 11 px. */
+[data-rider-dense] {
+  font-size: var(--rider-text-body, 13px);
+}
+
+[data-rider-dense] [role="menuitem"],
+[data-rider-dense] [role="menuitemcheckbox"],
+[data-rider-dense] [role="menuitemradio"] {
+  min-height: 2.25rem;
+  font-size: var(--rider-text-body, 13px);
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+[data-rider-dense] [role="menuitem"] svg,
+[data-rider-dense] [role="menuitemcheckbox"] svg,
+[data-rider-dense] [role="menuitemradio"] svg {
+  height: 1rem;
+  width: 1rem;
+}
+
+[data-rider-dense] .text-xs {
+  font-size: var(--rider-text-meta, 11px);
+  line-height: 1.3;
+}
+
+[data-rider-dense] .text-sm,
+[data-rider-dense] .text-base {
+  font-size: var(--rider-text-body, 13px);
+}
+
 /* Message bodies and the composer's input. */
 [data-presentation="sidebar"] [data-rider-chat] .text-base {
   font-size: var(--rider-text-body);
