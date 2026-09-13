@@ -22,16 +22,30 @@
  * where a caller needs something else (tailwind-merge drops the loser).
  *
  * Depth: every avatar wears a small soft shadow all round at rest, so the row
- * reads as sitting on the surface; the lifted one grows, rises four pixels
+ * reads as sitting on the surface; the lifted one grows about its own centre
  * and gets a longer, softer shadow, so it reads as further off the surface
- * than its neighbours rather than merely bigger (operator, 2026-09-13).
+ * than its neighbours rather than merely bigger. It does not move: a rise was
+ * tried and rejected, the face must stay centred while it zooms (operator,
+ * 2026-09-13).
+ *
+ * Sizing, and why the box is 40px: a face laid out at 32px and scaled UP is
+ * rasterised by the compositor at 32px and stretched, so the lifted avatar
+ * came out blurred. The button is therefore laid out at its LIFTED size, 40px,
+ * and scaled DOWN to 0.8 at rest, so the lift ends at 1:1 and stays sharp.
+ * `-m-1` pulls the 40px box back to a 32px footprint in the flow, so callers'
+ * layouts see the same 32px they always did. The face inside must fill the
+ * button (`h-full w-full`), not carry its own 32px.
  */
 export const AVATAR_STACK_BUTTON_CLASS =
-  "relative flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:-translate-y-1 hover:scale-125 hover:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:-translate-y-1 focus-visible:scale-125 focus-visible:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:-translate-y-1 data-[state=open]:scale-125 data-[state=open]:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
+  "relative -m-1 flex h-10 w-10 shrink-0 scale-[0.8] items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:scale-100 hover:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:scale-100 focus-visible:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:scale-100 data-[state=open]:shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
 
 /** The lifted state held permanently rather than on hover (the chat strip's
- *  parent-chat avatar): the size and the deeper shadow, but not the rise, so
- *  its centre stays level with its neighbours. Hovering it still raises it.
- *  Add the caller's own layer class beside it. */
+ *  parent-chat avatar). Add the caller's own layer class beside it. */
 export const AVATAR_STACK_LIFTED_CLASS =
-  "scale-125 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
+  "scale-100 shadow-[0_12px_24px_-6px_rgba(13,13,18,0.45)]";
+
+/** The overlap for a row of these: negative gap between neighbours. The value
+ *  accounts for the 40px box (see the sizing note above): 12px back from a
+ *  32px flow footprint leaves each face 24px from the next, the same as the
+ *  old 32px box with an 8px overlap. */
+export const AVATAR_STACK_ROW_CLASS = "-space-x-3";

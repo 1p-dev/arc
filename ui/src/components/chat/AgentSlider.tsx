@@ -10,7 +10,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
-import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_LIFTED_CLASS } from "@/lib/avatarStack";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_LIFTED_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -208,7 +208,9 @@ function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: 
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={`${AVATAR_BUTTON_CLASS} text-[10px] font-semibold text-muted-foreground`}
+          // text-xs, not the tertiary 10px: the button renders at 0.8 scale
+          // at rest, which brings it back to about 10px on screen.
+          className={`${AVATAR_BUTTON_CLASS} text-xs font-semibold text-muted-foreground`}
           aria-label={`${members.length} more agent${members.length === 1 ? "" : "s"}`}
         >
           +{members.length}
@@ -342,7 +344,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                 )}
               </>
             )}
-            <div className="flex flex-row-reverse items-center -space-x-2 space-x-reverse">
+            <div className={`flex flex-row-reverse items-center ${AVATAR_STACK_ROW_CLASS} space-x-reverse`}>
               {visible.map((member) => (
                 <MemberAvatar key={member.m.key} member={member} onOpen={openSession} />
               ))}

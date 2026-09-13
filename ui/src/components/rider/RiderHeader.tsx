@@ -10,7 +10,7 @@ import {
 import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
-import { AVATAR_STACK_BUTTON_CLASS } from "@/lib/avatarStack";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 import { riderAgentChips, type RiderFont } from "@/lib/rider-panel";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,7 @@ function RiderAgentIcon({
             src={getAgentAvatarUrl(agent)}
             onError={handleAvatarError(agent)}
             alt=""
-            className="h-8 w-8 shrink-0 rounded-full object-cover"
+            className="h-full w-full shrink-0 rounded-full object-cover"
           />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold leading-5 text-popover-foreground">
@@ -169,7 +169,7 @@ export function RiderHeader({
         <div
           role="group"
           aria-label="Recent agents"
-          className="flex shrink-0 items-center -space-x-2"
+          className={`flex shrink-0 items-center ${AVATAR_STACK_ROW_CLASS}`}
         >
           {chips.map((agent) => (
             <RiderAgentIcon key={agent.id} agent={agent} current={false} onSelect={onSelectAgent} />

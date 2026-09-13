@@ -141,9 +141,11 @@ describe("AgentSlider avatar strip", () => {
     const strip = screen.getByRole("group", { name: "Agents in this chat" });
     const buttons = within(strip).getAllByRole("button");
     expect(buttons.map((b) => within(b).getByRole("img").getAttribute("alt"))).toEqual(["Mia", "Bay"]);
-    // The parent holds the hover lift permanently; the children only on hover.
-    expect(buttons[0].className).toMatch(/(^|\s)scale-125(\s|$)/);
-    expect(buttons[1].className).not.toMatch(/(^|\s)scale-125(\s|$)/);
+    // The parent holds the lift permanently (full 1:1 size; the box is laid
+    // out at the lifted size and rests at 0.8); the children lift only on hover.
+    expect(buttons[0].className).toMatch(/(^|\s)scale-100(\s|$)/);
+    expect(buttons[1].className).not.toMatch(/(^|\s)scale-100(\s|$)/);
+    expect(buttons[1].className).toMatch(/(^|\s)scale-\[0\.8\](\s|$)/);
 
     fireEvent.focus(buttons[0]);
     await waitFor(() => {
