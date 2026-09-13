@@ -1797,6 +1797,15 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   padding-left: 0.5rem;
 }
 
+/* A sheet slid up inside the panel's column sits square against its edges:
+   the rounded top the phone's sheet has reads as a card floating in a
+   window that is already a narrow card (operator, 2026-09-13: "remove the
+   border rounding on the top of the panel"). The phone keeps it. */
+html[data-presentation="sidebar"] [role="dialog"][data-vaul-drawer] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
 /* Everything the panel portals to the body: dialogs, menus, popovers,
    tooltips. RiderPanel stamps the same [data-presentation] on the document
    root while it is the page, so one block reaches them all (operator,
