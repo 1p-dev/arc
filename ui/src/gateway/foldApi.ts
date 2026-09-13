@@ -377,6 +377,8 @@ export type MemorySystemIndexOutcome = {
     | "indexed"
     | "reindex_queued"
     | "verified"
+    | "waiting"
+    | "indexing"
     | "verify_failed"
     | "error";
   memory_count: number | null;

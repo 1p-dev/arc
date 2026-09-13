@@ -210,6 +210,32 @@ describe("ensureMemorySystemIndexed", () => {
     expect(foldMock.reindexProject).toHaveBeenCalledTimes(1);
   });
 
+  it("reports indexing, with the job, while Fold's pass is still running", async () => {
+    // 0.3.230 shakedown, lane 4 (229's A2 in a new shape): create-time verify
+    // answered `verify_failed` while the job was `running`, and the space was
+    // indexed 35 s later. Work in progress is not a failed verification.
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 0 });
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j-running", status: "queued", message: "" });
+    foldMock.getJob.mockResolvedValue({
+      id: "j-running",
+      job_type: "index_repo",
+      status: "running",
+      processed_items: 3,
+      total_items: 10,
+      error: null,
+    });
+
+    const out = await ensureMemorySystemIndexed("kb-idx", { poll: true, timeoutMs: 60, pollIntervalMs: 10 });
+
+    expect(out.status).toBe("indexing");
+    expect(out.job_id).toBe("j-running");
+    expect(out.error).toBeUndefined();
+    expect(out.job?.phase).toBe("running");
+    expect(out.job?.waiting).toBe(false);
+    expect(foldMock.reindexProject).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps verify_failed when the job simply finished and left the index empty", async () => {
     // CONTROL for the case above: a completed job with per-file failures is a
     // real problem and must not be softened into "waiting".

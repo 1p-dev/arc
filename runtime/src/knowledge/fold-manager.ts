@@ -545,6 +545,9 @@ export interface MemorySystemIndexOutcome {
      *  resumes from by itself, or queued behind other jobs. Not a failure and
      *  never a reason to queue anything again (#681, fold#41). */
     | "waiting"
+    /** Fold reports the job this call queued as still running when the poll
+     *  ends: work in progress, not a verdict on the index. Carries `job`. */
+    | "indexing"
     | "verify_failed"
     | "error";
   /** Fold's own memory count for the project at the last observation (null
@@ -678,6 +681,21 @@ export async function ensureMemorySystemIndexed(
     if (job?.waiting) {
       return {
         status: "waiting",
+        memory_count: memoryCount,
+        source_files,
+        job_id: re.job_id ?? null,
+        job,
+      };
+    }
+    // A job Fold reports as running is work in progress, not a verdict: the
+    // count has not moved because the pass has not finished. The 0.3.230
+    // shakedown read `verify_failed` at create for a job that was `running`
+    // and had the space indexed 35 s later. Say "indexing", with the job, and
+    // leave `verify_failed` for a pass that ended (completed, failed,
+    // cancelled) with nothing indexed, or a job that cannot be read at all.
+    if (job?.phase === "running") {
+      return {
+        status: "indexing",
         memory_count: memoryCount,
         source_files,
         job_id: re.job_id ?? null,

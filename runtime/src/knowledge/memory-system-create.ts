@@ -867,7 +867,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
                 : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the README you passed was NOT applied (existing files win). Edit the files on disk (or the Memories page) to change it.`) +
             (indexingFailed
               ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.`
-              : "") +
+              : foldIndexing?.status === "indexing"
+                ? ` Fold is still indexing this system (job ${foldIndexing.job_id ?? "?"}); search finds its content once the pass completes.`
+                : "") +
             offProjectNote,
         });
       } catch (e: any) {
