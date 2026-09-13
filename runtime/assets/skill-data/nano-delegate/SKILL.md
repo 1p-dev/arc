@@ -30,6 +30,10 @@ When a specialist exists and the work fits their domain, load **`delegate`** and
 
 A notice that the instance was stopped or restarted mid-turn means every helper you had running was cut off too, and one that was mid-command or waiting on an approval does not always come back on its own. Before carrying on, glance at each helper you are still waiting for: `oc_sessions_list({ activeMinutes, messageLimit: 1 })` shows whether it has moved since the restart, and `oc_sessions_history({ sessionKey, limit: 6 })` shows where it stopped. A helper that has not moved gets its last instruction again with `teammate(send)` (say the restart happened, so it re-checks its files and half-done tool calls before continuing). This is for chats you own directly; a job coordinator has its own recovery in `job-coordinator` and does not do this by hand.
 
+## Several helpers at once
+
+**Starting a second helper while the first is still working?** Or two agents about to touch the same files, page, document or system? Load `orchestrating-parallel-agents` before you spawn. Helpers cannot see each other, so unless you hand each one the roster they collide, rebuild decisions already made, or overwrite work they never knew was there. It also covers protecting this thread's context, resuming a warm helper rather than respawning it, and naming one agent to publish. Point each helper at `working-alongside-other-agents` in its brief -- the companion that tells a helper how to behave as one of several.
+
 ## When you are the helper
 
 Hit an approval while working for another agent (exec answers `approval-pending`)? Tell the agent you are working for at once, with `teammate(send)` to the reply route you were given: the exact command, the approval id and that you are waiting. The approval card sits in your background chat, where nobody may be looking; your owner is the one talking to the operator. Then wait for the decision. Do not retry, rephrase the command or work around the approval.
