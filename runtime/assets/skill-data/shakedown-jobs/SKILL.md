@@ -62,6 +62,10 @@ These are the invariants that stop a job lying about its own state.
 | C.3 | State of a revived task that had an approved plan | it comes back `pending`, so the plan is re-approved rather than silently resumed |
 | C.4 | `worker_cancel` a single worker, leaving the job alive | that worker stops cooperatively; the job survives and reassigns |
 | C.5 | `job_workspace_repair` after disturbing the job workspace | the workspace is restored and the job continues |
+| C.6 | A one-task job whose worker fails the task; let the coordinator `run_complete` the failed run, then fire `job.healthCheck` inside the same 30 s tick | exactly one `job-dirty-terminal` tray row and exactly one attention bubble in the caller chat; a second health check adds neither; `job.operatorInbox` holds one row per event |
+| C.7 | A one-task job whose worker calls `task_complete` first and then runs a command that outlives the turn (`sleep 150`, foreground) | the job does not close, park or bail while the worker session is live (`stale-active-worker-alive` in the log, no `needsOperatorAt`); it closes only after the worker's turn ends |
+
+C.6 and C.7 are the #722 clauses (2026-09-13). `team.config.maxResumeAttempts` has no writer on the platform yet, so the cap itself reads as the default 3 and is not a probe; the one-alert clause and the live-worker clause are. On the 230 delta read the job closed the instant its task went done while the worker was still mid-turn: report that shape as red, not as timing.
 
 ## Under provider pressure
 

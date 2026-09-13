@@ -70,6 +70,7 @@ Eligible only when a drive is already attached. Attach a **test folder** of your
 | V.8 | Write through one plugin module graph, read through another | one vault per process, so the value is visible from both |
 | V.9 | `tool_secret_set` / `_list` / `_delete` for an authored tool | round-trips, and the value never appears in a response or log |
 | V.10 | Ask for the delete path | refused: `oc_vault_manage` is hard-excluded from agents, so record the item for the operator instead |
+| V.11 | `exec` with `vaultImport {name: <run-tag>}` whose source command reads a file that does not exist; a second whose source echoes its own material to stderr and exits non-zero | both fail with `source command failed`, the exit status and the stderr text; the second shows `[REDACTED]` where the material was; no item is created. A bare `exit status N` with nothing after it means the vault binary predates PR #726: read `vcs.revision` from the binary before calling it a regression |
 
 V.5 is the persistence invariant: a saved secret stays until the **user** removes it. A save that quietly empties it is worse than a save that fails.
 
@@ -87,6 +88,9 @@ V.10 is that invariant seen from the other side, and it is why the lane has no c
 | S.6 | Delete a probe chat, then `oc_sessions_restore_from_trash` | it comes back intact |
 | S.7 | `oc_session_index_repair` on a stale index | the session is findable again |
 | S.8 | A transcript that diverges from its agent record | surfaced as an error rather than swallowed |
+| S.9 | A probe chat with five short turns, then a manual `/compact` from the composer | the new `compaction` entry in the transcript has `fromHook: true` and `details.operationId`; `chat.reports.list` for the session holds a row whose `operationId` equals the completion marker's; the divider in the chat renders that summary, not "No compaction history is recorded" |
+
+S.9 is the one context-window reading a shakedown does take, because the manual path is a single turn and the fault it catches is silent (2026-09-13: every compaction on ai.host.example.com had been pi's own compactor, `fromHook: false`, because the safeguard default never reached the pinned runtime config). Automatic compaction and overflow stay out of scope.
 
 Reading a whole transcript is expensive and privacy-sensitive. These probes stay on the bounded summary and targeted expansion; a full read needs the operator's explicit say-so for that read.
 

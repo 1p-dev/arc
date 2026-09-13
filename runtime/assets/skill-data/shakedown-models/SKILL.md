@@ -47,6 +47,7 @@ A.2 is the probe that matters most here: an account that lies about its state se
 | R.3 | `taskType` coding / research / general on three workers | each resolves to that role's agentic models, **below** any operator routing rule |
 | R.4 | An operator rule set on a scope, then a scope-based spawn | the operator rule wins |
 | R.5 | Cross-family model switch mid-chat | warned, not blocked |
+| R.6 | Pin a fresh chat to a model whose route entry carries a thinking level different from the global default, read `chat.activity`, then `sessions.patch {thinkingLevel}` and clear it with `null` | `thinkingLevel` equals the route entry's level with `thinkingLevelSource: "entry"` and `thinkingLevelIsOverride: false`; after the patch `"session"` and `true`; after clearing, back to the entry level. The effort chip renders exactly these fields (#721) |
 
 ## Failover and outage
 

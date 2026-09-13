@@ -41,6 +41,7 @@ M.4 exists because a memory system that has silently fallen back to the model's 
 | F.4 | `fold_sources` | every attached source listed with its state |
 | F.5 | `fold_relocate` the test system to a new layout | **the index survives the conversion**, or the re-index cost is stated up front rather than claimed to be free |
 | F.6 | A legacy-shape space put through the modernise procedure | conversion happens in the order that preserves the index |
+| F.7 | `fold_status {scope:"all"}` from a chat in the testing project, and `channels.status {}` over RPC | the `fold_status` reply is under 12,000 characters however many sources the instance has; `channels.status` answers with a block per configured channel and no `TypeError` |
 
 F.5 and F.6 are the same invariant seen from two directions, and it is the one that has actually broken: the conversion order decides whether the Fold index survives. A relocate that quietly drops the index and says nothing is a fail even though search still "works" against the old data.
 
@@ -67,8 +68,11 @@ Search failures come in two shapes, and they need different probes: search that 
 | S.6 | `context_search` for an agent by capability | `[fts5:agent]` hits appear, so agents are findable as entities |
 | S.7 | `context_search` with no `sources`, run as **two agents in the same project** who each own a Memory Space | each agent's own Space comes FIRST, and neither agent's set contains the other's Space |
 | S.8 | The same pair, one of them pinning the other's Space in `sources` | still allowed: automatic fan-out narrows by ownership, an explicit pin does not |
+| S.9 | Write a `SKILL.md` with a distinctive name INSIDE `<agent workspace>/skills/` and a second one at depth 1 outside it, then `skills_search` for the name and `skills_load` both within the same minute (before the five-minute sweep) | search lists both with source `workspace`; both loads return the body; only the outside one carries the "sits outside `skills/`" note, and the path in that note has the same spelling as the source line; a load of a name that exists nowhere lists the paths it read, in order, and offers only other names. Remove both folders after |
 
 S.2 is the security half of this lane. A leak there is more serious than a miss in S.1, so report it that way.
+
+S.9 is the skills half of "does the tool find what the index says" (#711, 2026-09-13): a body outside `skills/` loads on request but is not catalogued, and the note that says so must not appear on the catalogued one. On a host that keeps two names for the config home the note was wrong on every catalogued skill until the compare went through real paths.
 
 S.7 and S.8 are the other half of that boundary, and the one that actually broke (2026-09-03). Membership is the project's inventory, not a search grant: a Space that records owners in `access.json` reaches its owners, an agent holding a named grant, a global connection or a public audience, and nobody else. A legacy engram is a `space_kind: shared` row whose ownership lives only in `access.json` owners, so an ownership reading taken from `owner_agent_id` alone sees nothing and passes.
 

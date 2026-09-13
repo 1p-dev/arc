@@ -65,7 +65,7 @@ I.3 is the highest-value probe in this file. A helper going away and a helper fi
 
 Bound every one of these to a single turn.
 
-Context-window behaviour -- compaction, overflow, mid-compaction rendering -- is deliberately absent. It cannot be arranged inside a probe budget and belongs to unit tests and the deep coding harnesses, which can drive it deterministically.
+Context-window behaviour -- automatic compaction, overflow, mid-compaction rendering -- is deliberately absent here (the Data lane takes the one manual-compaction reading). It cannot be arranged inside a probe budget and belongs to unit tests and the deep coding harnesses, which can drive it deterministically.
 
 | # | Do this | It holds if |
 |---|---|---|
