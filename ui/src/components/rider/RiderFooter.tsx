@@ -4,6 +4,8 @@ import { ChevronUp, Globe, Plus } from "lucide-react";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { RowActionSheet } from "@/components/RowActionsMenu";
+import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
+import { cn } from "@/lib/utils";
 import { useProject } from "@/contexts/ProjectContext";
 
 /**
@@ -44,17 +46,25 @@ export function RiderFooter({ onNewChat }: { onNewChat: () => void }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="flex h-9 min-w-0 max-w-[240px] items-center gap-2 rounded-lg border border-border bg-background pl-3 pr-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
+        // The site's "All projects" red when the scope is every project
+        // (lib/all-projects-tone.ts), as the header's selector wears it
+        // (operator, 2026-09-13: "it should be red when it's all projects").
+        className={cn(
+          "flex h-9 min-w-0 max-w-[240px] items-center gap-2 rounded-lg pl-3 pr-2.5 text-[13px] font-medium transition-colors",
+          allProjects
+            ? ALL_PROJECTS_TRIGGER_CLASS
+            : "border border-border bg-background text-foreground hover:bg-accent",
+        )}
       >
         {allProjects || !selectedProject ? (
-          <Globe className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+          <Globe className={cn("h-4 w-4 shrink-0", allProjects ? "text-white" : "text-brand-icon")} aria-hidden="true" />
         ) : (
           <ProjectAvatar project={selectedProject} size="md" />
         )}
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {/* Up, since the sheet it opens slides up from the bottom (operator,
             2026-09-13). */}
-        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronUp className={cn("h-3.5 w-3.5 shrink-0", allProjects ? "text-white/80" : "text-muted-foreground")} aria-hidden="true" />
       </button>
       <RowActionSheet
         action={open
