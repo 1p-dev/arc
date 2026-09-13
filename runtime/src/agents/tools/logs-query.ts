@@ -9,7 +9,17 @@ import { LogsQueryInput } from "./registry/tool-schemas.js";
 const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
-const RECENT_SOURCE_MAX_BYTES = 2_000_000;
+/**
+ * Byte budget for a recent window (no `until`, at most two hours back). The
+ * reader walks the file backwards from its end, so this is how far into the
+ * past a query can see: at 2 MB a busy tenant's `since: "30m"` by-job query
+ * ended a few minutes back with `rangeStartReached: false` on every call
+ * (0.3.230 shakedown, abnormality 11), while a `since: "3h"` query on the same
+ * file was already allowed the historical 200 MB. The budget is read in 64 KB
+ * chunks with the loop yielded between them; the matching records are what
+ * is kept, so a filtered query costs I/O and parsing, not memory.
+ */
+const RECENT_SOURCE_MAX_BYTES = 32_000_000;
 const HISTORICAL_SOURCE_MAX_BYTES = 200_000_000;
 const SOURCE_MAX_LINES = 20_000;
 const MAX_RESULT_BYTES = 256 * 1024;
@@ -351,7 +361,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
     name: "logs_query",
     label: "Query System Logs",
     description:
-      "Query current or historical ranges from the same bounded Easy runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event.",
+      "Query current or historical ranges from the same bounded Easy runtime and plugin log source shown on the System Logs page. Filter by level or subsystem/component, and narrow tagged plugin records by job, run, task, or event. The scan is bounded: when scan.rangeStartReached is false the read stopped short of since, note says where (scan.reachedBackTo), and setting until there pages further back.",
     parameters: LogsQueryInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const nowMs = resolveNow(dependencies.now);
@@ -378,12 +388,23 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       };
       const limit = clampLimit(params.limit);
       const historicalRange = params.until !== undefined || nowMs - sinceMs > 2 * 60 * 60 * 1_000;
+      const budgetBytes = historicalRange ? HISTORICAL_SOURCE_MAX_BYTES : RECENT_SOURCE_MAX_BYTES;
+      // How far back the scan actually got: the oldest in-window record it
+      // parsed, whether or not the filters kept it. When the budget runs out
+      // before `since`, this is the point the caller pages back from.
+      let reachedBackMs = Number.POSITIVE_INFINITY;
+      const noteReached = (timestamp: number) => {
+        if (timestamp >= sinceMs && timestamp < untilMs && timestamp < reachedBackMs) {
+          reachedBackMs = timestamp;
+        }
+      };
       const selectLine = (item: { time: string; line: string }) => {
         const parsed = parseOuterLine(item.line, item.time);
         if (!parsed) {
           return false;
         }
         const timestamp = Date.parse(parsed.ts);
+        noteReached(timestamp);
         return timestamp >= sinceMs && timestamp < untilMs && applyFilters(parsed, filters);
       };
 
@@ -392,7 +413,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         source = await dependencies.readRecentLines({
           sinceMs,
           untilMs: params.until === undefined ? undefined : untilMs,
-          maxBytes: historicalRange ? HISTORICAL_SOURCE_MAX_BYTES : RECENT_SOURCE_MAX_BYTES,
+          maxBytes: budgetBytes,
           maxLines: SOURCE_MAX_LINES,
           selectLine,
         });
@@ -408,6 +429,9 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       for (const item of source.lines) {
         const parsed = parseOuterLine(item.line, item.time);
         const timestamp = parsed ? Date.parse(parsed.ts) : Number.NaN;
+        if (parsed) {
+          noteReached(timestamp);
+        }
         if (!parsed || timestamp < sinceMs || timestamp >= untilMs || !applyFilters(parsed, filters)) {
           continue;
         }
@@ -419,6 +443,8 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       }
 
       const scanIncomplete = source.scanTruncated || source.readErrors > 0 || !source.rangeStartReached;
+      const since = new Date(sinceMs).toISOString();
+      const reachedBackTo = Number.isFinite(reachedBackMs) ? new Date(reachedBackMs).toISOString() : null;
       const scan = {
         scannedBytes: source.scannedBytes,
         filesScanned: source.filesScanned,
@@ -426,10 +452,20 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         readErrors: source.readErrors,
         truncated: source.scanTruncated,
         rangeStartReached: source.rangeStartReached,
+        budgetBytes,
+        reachedBackTo,
       };
+      // When the scan stopped short of `since`, say so in words and say where,
+      // so the caller pages back from that point rather than reading an empty
+      // tail as "no such records".
+      const note = source.rangeStartReached
+        ? undefined
+        : `The scan stopped ${
+            reachedBackTo ? `at ${reachedBackTo}` : "before any record in the window was parsed"
+          }, short of since=${since}: the ${Math.round(budgetBytes / 1_000_000)} MB read budget or the ${SOURCE_MAX_LINES} record cap ran out first. Records older than that were not read; set until to ${reachedBackTo ?? "the earliest time seen"} to page further back.`;
       const payload = {
         source: "runtime-jsonl",
-        since: new Date(sinceMs).toISOString(),
+        since,
         until: new Date(untilMs).toISOString(),
         filters,
         totalMatched,
@@ -437,6 +473,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         complete: !scanIncomplete && totalMatched === entries.length,
         truncated: scanIncomplete || totalMatched > entries.length,
         scan,
+        ...(note ? { note } : {}),
         entries,
       };
 
