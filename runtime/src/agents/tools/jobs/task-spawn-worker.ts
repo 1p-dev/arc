@@ -558,6 +558,22 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
             message: "Task is blocked on unfinished dependencies; resolve those before spawning a worker.",
           });
         }
+        // A refused claim used to leave no server-side trace at all, while
+        // its authorisation sibling above logs every refusal: a coordinator
+        // reading not_found back had nothing in the pod log to match it to
+        // (#718). Same shape as the sibling, so the two read together.
+        log.warn(
+          {
+            evt: "task-claim-refused",
+            tool: "task_spawn_worker",
+            job: jobId,
+            task: taskId,
+            agent: agentId,
+            session: callerSessionKey,
+            error: claim.error,
+          },
+          claim.message ?? "task claim refused",
+        );
         return err(claim.error, claim.message);
       }
 
