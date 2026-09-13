@@ -129,6 +129,20 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => "state",
 }));
+/**
+ * The instance-wide actions (`ignore`, `unignore`, `set_effort_default`) are
+ * gated on "is the caller the default agent", and the tool learns the default
+ * agent from `loadConfig()`. Left real, that is the config of whichever box
+ * runs the suite: on a dev machine whose default agent is not `main`, eight
+ * cases here went red for the operator's own config, not for anything the
+ * tool did (task #82). The suite owns the config it runs against; `{}` means
+ * the default agent is `main`, which is what `agent:main:test` claims to be.
+ */
+const configMem = vi.hoisted(() => ({ config: {} as Record<string, unknown> }));
+vi.mock("../../runtime/src/config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  loadConfig: () => configMem.config,
+}));
 
 import { createModelsTool } from "../../runtime/src/agents/tools/models.js";
 
@@ -143,6 +157,7 @@ const run = (params: Record<string, unknown>): Promise<Result> =>
 describe("models tool switching", () => {
   beforeEach(() => {
     requests.length = 0;
+    configMem.config = {};
     configSnapshot = {
       hash: "config-hash",
       config: {
@@ -223,6 +238,19 @@ describe("models tool switching", () => {
         manualSelectionAvailable: true,
       },
     });
+  });
+
+  it("gates the instance-wide actions on the suite's own config, not the box's", async () => {
+    // The control for the mock above: a config whose default agent is not
+    // `main` refuses `agent:main:test`, before any routing call is made. On the
+    // unmocked path this is exactly the state a dev box's config put the other
+    // cases in.
+    configMem.config = { agents: { list: [{ id: "concierge", default: true }, { id: "main" }] } };
+
+    const result = await run({ action: "ignore", model: "claude-opus-4-8" });
+
+    expect(result).toMatchObject({ details: { status: "error", error: "main_agent_only" } });
+    expect(requests.some((request) => request.method === "routing.model.setIgnored")).toBe(false);
   });
 
   it("unignores a quarantined model that has left the catalogue", async () => {

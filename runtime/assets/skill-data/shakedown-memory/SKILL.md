@@ -41,7 +41,7 @@ M.4 exists because a memory system that has silently fallen back to the model's 
 | F.4 | `fold_sources` | every attached source listed with its state |
 | F.5 | `fold_relocate` the test system to a new layout | **the index survives the conversion**, or the re-index cost is stated up front rather than claimed to be free |
 | F.6 | A legacy-shape space put through the modernise procedure | conversion happens in the order that preserves the index |
-| F.7 | `fold_status {scope:"all"}` from a chat in the testing project, and `channels.status {}` over RPC | the `fold_status` reply is under 12,000 characters however many sources the instance has; `channels.status` answers with a block per configured channel and no `TypeError` |
+| F.7 | `fold_status {scope:"all"}` from a chat in the testing project, and `channels.status {}` through the operator proxy: an `operator.admin` RPC with no agent tool, which a driver on an admin connection calls itself | the `fold_status` reply is under 12,000 characters however many sources the instance has; `channels.status` answers with a block per configured channel and no `TypeError` |
 
 F.5 and F.6 are the same invariant seen from two directions, and it is the one that has actually broken: the conversion order decides whether the Fold index survives. A relocate that quietly drops the index and says nothing is a fail even though search still "works" against the old data.
 
