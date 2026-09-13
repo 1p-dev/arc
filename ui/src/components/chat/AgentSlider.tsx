@@ -212,7 +212,7 @@ function OverflowAvatars({ members, onOpen }: { members: StripMember[]; onOpen: 
           +{members.length}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" arrow className="w-auto p-1.5">
+      <PopoverContent side="top" align="start" arrow className="w-auto p-1.5">
         <ul className="max-h-72 overflow-y-auto">
           {members.map((member) => (
             <li key={member.m.key}>
@@ -320,9 +320,13 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
           <div
             role="group"
             aria-label="Agents in this chat"
-            // left-6 clears the standalone composer's 40px pill corner so the
+            // Right-aligned and mirrored: the parent chat sits at the outer
+            // (right) edge, the newest child beside it, older ones running
+            // leftwards and the "+N" overflow at the far left. DOM order stays
+            // parent, newest..oldest; flex-row-reverse does the mirroring.
+            // right-6 clears the standalone composer's 40px pill corner so the
             // avatars sit on the straight part of the border.
-            className="absolute left-6 flex items-center"
+            className="absolute right-6 flex flex-row-reverse items-center"
             style={{ height: AVATAR_PX, bottom: -OVERHANG_PX }}
           >
             {parent && (
@@ -332,7 +336,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                 {children.length > 0 && <span aria-hidden className="mx-3 h-4 w-px bg-border" />}
               </>
             )}
-            <div className="flex items-center -space-x-2">
+            <div className="flex flex-row-reverse items-center -space-x-2 space-x-reverse">
               {visible.map((member) => (
                 <MemberAvatar key={member.m.key} member={member} onOpen={openSession} />
               ))}
