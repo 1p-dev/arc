@@ -93,6 +93,12 @@ If the operator asks why their repo will not open on the other machine: a synced
 ## Syncing and monitoring
 
 Syncs also run on a schedule; `workspace_cloud_sync` is for "sync it now".
+A mount's status may say it is now listed folder by folder instead of all at
+once: a sync of it once outgrew the memory ceiling and was stopped before it
+moved a file, so later passes take the slower, lighter route. That is a mark,
+not a failure; a full resync clears it. A pass postponed for lack of memory
+is not a failed sync either and writes no run.
+
 Normal syncs are incremental and typically finish in seconds. `fullResync`
 is different: a slow full re-baseline that runs in the background — only use
 it when a two-way sync looks wrong (missing/stale files that a normal sync
