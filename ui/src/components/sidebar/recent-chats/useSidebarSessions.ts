@@ -18,6 +18,14 @@ export function useSidebarSessions(
   folderMembershipRevision: number,
   folderPrefetchFolders: readonly ChatFolderRef[],
   loadAllPinned: boolean,
+  /**
+   * Fetch the pinned rows even with folder organisation off. The site's
+   * sidebar shows pins as part of its organisation, so it never needed the
+   * two apart; the Easy Rider side panel has no folder tree yet and still
+   * has a Pinned section, which stayed empty until this (operator,
+   * 2026-09-13: "i cant see my pinned chats in web panel").
+   */
+  pinnedWithoutOrganisation = false,
 ) {
   const folderPrefetchKey = JSON.stringify(folderPrefetchFolders);
   const stableFolderPrefetchFolders = useMemo(
@@ -185,7 +193,7 @@ export function useSidebarSessions(
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
         allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
       }),
-      projectOrganisation
+      projectOrganisation || pinnedWithoutOrganisation
         ? fetchPinned()
         : Promise.resolve({ ok: true, payload: { sessions: [] } }),
     ]).then(
@@ -286,6 +294,7 @@ export function useSidebarSessions(
     allProjects,
     allProjectFolders,
     loadAllPinned,
+    pinnedWithoutOrganisation,
     filterAgentId,
     folderMembershipRevision,
     projectId,

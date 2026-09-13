@@ -153,6 +153,8 @@ export default function RiderPanel() {
     0,
     [],
     true,
+    // Pinned chats without the folder tree the site's sidebar ties them to.
+    true,
   );
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
   const availableSessionsRef = useRef(new Map<string, TaggedSessionRow>());
