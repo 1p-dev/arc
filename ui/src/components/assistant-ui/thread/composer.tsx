@@ -1548,6 +1548,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           {/* The bottom slot never changes height. Recording replaces the
               normal controls in place, then reveals leftwards from the mic. */}
           <div
+            data-composer-row
             className={cn(
               "min-w-0 pb-2",
               compact ? "px-1.5" : "px-3",

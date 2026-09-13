@@ -1228,23 +1228,21 @@ const Thread = ({
             // Desktop normally reserves a gutter on both sides so its centred
             // column stays symmetric. Mobile and explicitly chrome-free surfaces
             // remain scrollable without showing or reserving a scrollbar.
-            isMobile || hideScrollbar ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
-            // The side panel is a 460 px column: the desktop's symmetric
-            // gutter (a scrollbar's width reserved on BOTH sides, on top of
-            // the padding) cost it 31 px a side once it stopped counting as
-            // a phone (operator, 2026-09-13: "the spacing on the chat stream
-            // is a bit wide"). The gutter is reserved on the scrollbar's side
-            // only, and the padding is the list rows' 12 px.
+            // The side panel scrolls like the phone: no native scrollbar and
+            // no gutter, with the overlay scrollbar below drawn over the
+            // content instead. The desktop's symmetric gutter (a scrollbar's
+            // width reserved on BOTH sides, on top of the padding) cost the
+            // 460 px column 31 px a side once it stopped counting as a phone
+            // (operator, 2026-09-13: "the spacing on the chat stream is a bit
+            // wide" ... "make the scrollbar intelligent - fade in/out etc, not
+            // taking up space"). The padding is the list rows' 12 px.
+            isMobile || hideScrollbar || riderPanel ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
             centered
-              ? cn(
-                "p-0",
-                !isMobile && !hideScrollbar && !riderPanel && "[scrollbar-gutter:stable_both-edges]",
-                riderPanel && !hideScrollbar && "[scrollbar-gutter:stable]",
-              )
+              ? cn("p-0", !isMobile && !hideScrollbar && !riderPanel && "[scrollbar-gutter:stable_both-edges]")
               : isMobile
                 ? "px-[10px] py-4"
                 : riderPanel
-                ? cn("px-3 py-4", !hideScrollbar && "[scrollbar-gutter:stable]")
+                ? "px-3 py-4"
                 : squeezed
                 ? cn("overflow-x-hidden px-1 py-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
                 : compact
@@ -1314,11 +1312,14 @@ const Thread = ({
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
-        {isMobile && (
+        {/* The phone's overlay scrollbar, always on show there; the side
+            panel's fades in while scrolling and out after, a desktop's
+            width so it can be grabbed (the sidebar's own does the same). */}
+        {(isMobile || riderPanel) && (
           <OverlayScrollbar
             scrollRef={viewportRef}
             size="wide"
-            alwaysVisible
+            alwaysVisible={isMobile}
             onScrollIntent={registerNavigationScrollIntent}
           />
         )}

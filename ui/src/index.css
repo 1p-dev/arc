@@ -1825,6 +1825,21 @@ html[data-presentation="sidebar"] {
   padding-bottom: 0;
 }
 
+/* The composer's inset matches the transcript's 12 px (operator, 2026-09-13:
+   "the chat-input should have the same gap now"): the text box loses its own
+   8 px so the text starts where the messages do, and the bottom row pulls in
+   to 8 px so the avatar's face (a 4 px padded button) and the action icons
+   land on the same line. */
+[data-presentation="sidebar"] [data-rider-chat] .composer-root textarea {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-row] {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
 /* The model and effort chips sit closer to each other and to the context
    gauge than the desktop draws them (operator, 2026-09-13: "reduce their
    horizontal padding a little, and no gap between the compaction button and
