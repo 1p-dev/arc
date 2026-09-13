@@ -1857,7 +1857,10 @@ html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"], [ro
   font-size: var(--rider-text-meta, 11px);
 }
 
-html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) button {
+/* Text buttons only: a checkbox, switch or radio is a square or a pill
+   drawn by its own size, and a minimum height stretched the voice dialog's
+   checkboxes into oblongs (operator, 2026-09-13). */
+html[data-presentation="sidebar"] :is([role="dialog"], [role="alertdialog"]) button:not([role="checkbox"], [role="switch"], [role="radio"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
   min-height: 2rem;
 }
 
