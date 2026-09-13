@@ -127,7 +127,7 @@ export default function RiderPanel() {
   // ---------------------------------------------------------------------
   // This agent's chats: the sidebar's own session-index hooks and its pins
   // ---------------------------------------------------------------------
-  const { lastProjectId, allProjects, ready: projectScopeReady } = useProject();
+  const { lastProjectId, ready: projectScopeReady } = useProject();
   const scopeReady = projectScopeReady && agentsReady && routeAgentId !== null;
   const {
     sessions,
@@ -138,7 +138,12 @@ export default function RiderPanel() {
     agentsReady ? agents : [],
     routeAgentId,
     lastProjectId,
-    allProjects,
+    // Every project, not the one the browser last had open: the panel has
+    // no project picker, and the operator's pinned chats live across projects
+    // (2026-09-13: "i cant see my pinned chats in web panel"). The site's
+    // sidebar scopes by project because it has the picker; here the agent is
+    // the scope.
+    true,
     // No folder organisation in the panel: one agent, Pinned above Recent.
     false,
     false,

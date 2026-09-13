@@ -348,7 +348,9 @@ describe("the side panel's header as the window's title bar", () => {
     // the pin and Open in browser. A face that started a window move instead of
     // switching agent is exactly what this guards.
     const controls = [...(bar?.querySelectorAll("button") ?? [])];
-    expect(controls.length).toBe(8);
+    // Four faces, the chevron on the open one, the "+", the font toggle, the
+    // pin and "Open in browser".
+    expect(controls.length).toBe(9);
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
     }
@@ -423,8 +425,9 @@ describe("the side panel's header agents", () => {
     const { container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     const faces = container.querySelector("[aria-label='Recent agents']") as HTMLElement;
     const controls = [...faces.querySelectorAll("button")];
-    // Four agents plus the "+".
-    expect(controls.length).toBe(5);
+    // Four agents, the chevron on the open one, plus the "+".
+    expect(controls.length).toBe(6);
+    expect(faces.querySelector('button[aria-label="Choose an agent"]')).not.toBeNull();
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
     }
