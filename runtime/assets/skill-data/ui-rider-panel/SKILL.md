@@ -1,0 +1,64 @@
+---
+name: ui-rider-panel
+parent: rider-router
+description: "The Easy Rider side panel and chat windows -- the pages the companion app opens on a paired computer: the panel at the screen edge with its agent chips, the All agents picker, the chat list with Pinned and Recent, the project selector and New chat, the pin, the font toggle and Open in browser; dragging it between displays; a preview opening as its own window; the one chat window per agent. Use when someone chatting from Easy Rider asks about the panel around the chat, where a link or a file opened, or why something is not shown there. The app around it is the ui-rider-app skill; the chat itself is the easy-ui skill."
+tier: deferred
+tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, font, windows, macos]
+metadata:
+  easy:
+    emoji: "🪟"
+disable-model-invocation: true
+---
+
+# The Easy Rider side panel
+
+When a person chats with you from Easy Rider, they are in the **side panel**: a full-height panel at the edge of their screen, above every other window, which their instance draws and the app holds. It opens with a click on the tray or menu bar icon, a global shortcut, or a desktop shortcut for one agent, and it closes when they click elsewhere, press Esc, or click the icon again, unless it is pinned. The chat inside it is the ordinary chat, at a desktop text size, with the same composer, attachments, voice and progress line the `easy-ui` skill describes. Only the frame around it is different, and that frame is what this skill covers.
+
+You do not see the panel and cannot open, close, pin or move it. What you can do is name the control and say where a thing went.
+
+## The header
+
+One bar at the top, which is also how the panel is moved. Left to right:
+
+- The Easy mark, then the three agents they have used most recently as chips (avatar and name, the current one filled). Picking an agent puts it first.
+- **All agents** (the "..." button) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
+- The font toggle: **Use this computer's font** or **Use the Easy font**. The panel wears the operating system's own typeface by default.
+- The pin: **Keep the panel open** or **Let the panel close**. Pinned, the panel stays put when they click elsewhere or another window takes focus; Esc and the icon still hide it.
+- **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the preview pane and the sidebar included.
+
+Dragging the bar moves the whole panel, as a title bar does; the chips and buttons still click. On release the panel snaps to the nearer side of whichever display it was dropped on, and remembers the display and the side. The icon's menu also offers **Move panel to** with a left and a right entry per display, for the keyboard route.
+
+## Choosing a chat
+
+With an agent chosen and no chat open, the panel shows that agent's name and one line about it, then its chats, most recently changed first, **Pinned** above **Recent**, each with a relative time at the right. A pin appears on hover and stays filled on a pinned chat; these are the same pins the web app's sidebar shows. The footer holds the project selector at the left (search, pinned projects first, **All projects** as the first row and the default) and **New chat** at the right, which starts a chat with the chosen agent in the chosen project. The list follows the selected project; All projects shows every chat of the agent.
+
+With a chat open, a thin bar above it carries **Back to chats**, the chat's title and its pin.
+
+The panel remembers the last agent and chat, the font and the pin per computer, in the panel itself, so reopening it shows what was last open. None of that is readable from here.
+
+## Links, files and previews
+
+The panel is allowed one destination, its own page, so:
+
+- **Every link you produce opens in their default browser**, the instance's own pages included. Say so when you hand someone a link from the panel; they will not see the page inside the panel.
+- **A preview opens as its own window.** An image, a PDF, markdown, HTML, CSV, code or an Office file, whether attached, generated, or previewed by you with the `workspace_preview` tool, opens in a native window of the operating system's own, resizable and closable, with the file's name in its title bar and a quiet row above the file with **Download** and **Open in browser**. The panel has no preview pane and no document canvas: a document you generate shows as its card in the message with **View**, and only a click on it opens the window.
+- A kind none of the viewers can show (an archive, an installer, a font) and a hosted page you open with the `preview_url` tool go to the browser instead.
+
+Files dropped onto the panel and the paperclip's file dialog both attach. Downloads go to their Downloads folder. The microphone is asked for once per connection and remembered.
+
+## Chat windows
+
+Besides the panel, the app can open one window per agent: the agent's current conversation, titled with the agent's name and the instance's name, opened from an agent's face in the companion window. It opens the agent's current chat, never a blank one; a new chat starts inside it, as in the browser. A window that could not arrive signed in says "This window did not arrive signed in. Sign in again from the Connection page, then open the chat again." On a Mac, Command-W closes a chat window and Command-Q quits the whole app.
+
+## What you know about them
+
+Your standing line for the computer names it, says what machine it is, and carries the access its owner chose; the `rider-router` skill reads it. The person is not shown any notice about which window they are in, so do not refer to one. Whether they are in the panel, a chat window or the browser changes nothing about what you may do on the computer: that is the access line, and only the app changes it.
+
+## Related places
+
+- The Devices page, the instance's list of paired computers and browsers -- `/admin/devices`
+- The full web app for the same chat is one click away for them: **Open in browser**
+
+Routes are link targets; show a readable label, never a bare path, and the `web-ui-pages` skill is the authority for any other route. A link from the panel opens in their browser.
+
+Coverage is info: you chat here as anywhere; the panel's controls are the person's own, on their computer.

@@ -36,13 +36,17 @@ The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and
 
 Call `oc_nodes` with `devices` before answering. A computer listed but not connected is installed and paired: ask them to open Easy Rider on it and sign in, and carry on when its line appears. Nothing listed means a first install: `easy-rider-setup`. Someone whose computer is merely asleep, sent to download an installer, ends up reinstalling and still not connected.
 
-## The detail lives in three skills
+A person chatting from Easy Rider is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
+
+## The detail lives in five skills
 
 | Need | Load |
 |---|---|
 | Every parameter, the output limits and paging, the Vault rules, what bites per Windows app, the worked examples, managing pairings | `easy-rider-use` |
 | Getting the app from **rider.host.example.com**, installing it, signing in, pairing, and choosing the access and its ticks | `easy-rider-setup` |
 | A refusal, a computer that will not connect or has gone, a missing OS permission, a stale pairing | `easy-rider-troubleshoot` |
+| Where a control is in the app itself: the menu, the Connections and Connection pages, the Access section and its tick boxes, the take control prompt, the setup wizard and the Mac's Permissions card, updates | `ui-rider-app` |
+| The side panel and chat windows the app opens, where a Rider person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-rider-panel` |
 
 ## Related
 

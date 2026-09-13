@@ -14,6 +14,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
+| Easy Rider panel (`/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>`, `/rider/view`) | The side panel and the preview window the Easy Rider app opens on a paired computer, drawn by this instance; an inline chat, so no assist panel | -- | `ui-rider-panel` (the app around it: `ui-rider-app`) |
 | Agents (`/agents`) | The agent gallery in the global project scope, with tag counts using the same scope; Forge creation requires a concrete project. The per-agent detail page (`/agents/:name`) has no dedicated assist panel; chatting with an agent is on the main chat surface | partial | `ui-agents` |
 | Active agents (`/manage/active-agents/by-project`) | Genuinely live agent conversations in the global project scope, with exact chat links, moving latest replies and an operator Stop control; legacy `scope=all` and exact-project URLs seed the global dropdown | partial | `ui-active-agents` |
 | All agents (`/agents/all`) | Site-wide agent instructions: `ALL-AGENTS.md` is loaded into every agent's prompt on this site. Edit it here, keep it short, and consolidate rather than append | full | `ui-agents` |
@@ -28,7 +29,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin > Voice (`/admin/voice`) | Voice defaults and health; per-agent voice is on the agent page | partial | `ui-voice` |
 | Admin > Phone lines (`/admin/phone-lines`) | The telephone lines agents answer and call from, with the provider URLs, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one; a line is registered by asking the assistant | partial | `ui-phone-lines` |
 | Admin > Chat Index (`/admin/search`) | Session and full-text index diagnostics and rebuilds, with a running rebuild followed live while the page is open; behind Advanced | info | `ui-search-index` |
-| Admin > Devices (`/admin/devices`) | Paired devices: pair a new one or revoke access | info | -- |
+| Admin > Devices (`/admin/devices`) | Every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping | partial | `ui-devices` |
 | Workspaces (`/workspaces`, reached from the **Files** menu row) | The file spaces agents read and write: create, browse, upload, attach cloud storage, and link through to their Fold health | partial | `ui-workspaces` |
 | Jobs (`/jobs`) | Background multi-agent work in the global project scope: a coordinator plans, dispatches workers and reports back; list plus a job's team, tasks, plan and files | partial | `ui-jobs` |
 | Automations (`/automations`) | Feed of jobs, flows and scheduled tasks in the global project scope; opens each item, and the work-router skill explains or starts new ones when a concrete project is selected | partial | `ui-automations` |
@@ -47,7 +48,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
 | Search (`/search`) | Manual cross-index search (chats, agents, sessions, files) in the global project scope, including chats hidden from the sidebar; open one and use Unhide to restore its sidebar row. Search's own `scope` query selects result type, not project scope. A zero-result state names the project or agent narrowing the search and offers a one-click widen. The assistant searches the same content with its tool | info | -- |
 | Backups (`/admin/backups`) | Project-aware export/import of project bundles or selected resources, with dependency planning, project and Fold-source connection mapping, merge-by-default apply and an audit log | info | `ui-backups` |
-| Devices (`/admin/devices`) | Devices paired to this installation; pairing/revoking is operator-managed | info | -- |
+| Devices (`/admin/devices`) | Every paired browser and Easy Rider computer; approving, revoking and renaming are the operator's on the page, listing and forgetting Easy Rider computers is the `oc_nodes` tool's | partial | `ui-devices` |
 | Trash (`/trash`) | Deleted chats across projects: preview, restore, counted selection, project-wide actions and permanent deletion with linked-child and generation safety | partial | `ui-trash` |
 
 Not every surface is a page. The chrome that rides every page -- the top bar, the sidebar, the mobile bar -- is covered by the `ui-layout` skill (which leads to the `ui-header` skill for the top bar). Reach for it when the operator asks about something on screen everywhere, not part of the page itself.
