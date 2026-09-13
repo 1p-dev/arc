@@ -16,9 +16,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 /** Avatar diameter (px). */
 const AVATAR_PX = 32;
 /** How far (px) the avatars hang below the strip, behind the composer's top
- *  edge, so they read as tucked into the input. A quarter of the avatar: the
+ *  edge, so they read as tucked into the input. Just under a fifth of the avatar: the
  *  operator judged a half-and-half straddle too low and tuned it by eye. */
-const OVERHANG_PX = 8;
+const OVERHANG_PX = 6;
 /** In-flow strip height (px): the part of the avatar above the composer plus
  *  breathing room. The container animates 0 <-> this so the transcript is
  *  pushed up when agents appear. */
