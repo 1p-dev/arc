@@ -74,7 +74,7 @@ function RiderAgentIcon({
             src={getAgentAvatarUrl(agent)}
             onError={handleAvatarError(agent)}
             alt=""
-            className="h-full w-full shrink-0 rounded-full object-cover"
+            className="h-8 w-8 shrink-0 rounded-full object-cover"
           />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold leading-5 text-popover-foreground">
@@ -186,11 +186,13 @@ export function RiderHeader({
                 aria-label="All agents"
                 className={AVATAR_STACK_BUTTON_CLASS}
               >
-                {/* Dashed and empty: an invitation rather than another face. */}
+                {/* Empty, with a plain border: an invitation rather than
+                    another face. Not dashed: dashes on a squircle read as a
+                    ring of dots (operator, 2026-09-13). */}
                 <span
                   className={cn(
                     AVATAR_STACK_FACE_CLASS,
-                    "border-dashed border-border bg-background text-muted-foreground group-hover:bg-accent group-hover:text-foreground",
+                    "border-border bg-background text-muted-foreground group-hover:bg-accent group-hover:text-foreground",
                   )}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
