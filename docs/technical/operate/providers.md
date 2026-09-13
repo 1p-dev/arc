@@ -88,7 +88,7 @@ Three tags answer "why is this account not working", and they are three differen
 
 A signed-out account also raises an alert row on Dashboard (`/dashboard`), a crossed-out meter in the top bar and a one-off notice in the operator's main chat. No refresh, cache flush or tool revives a dead refresh token.
 
-One state wins the row. While an account is off the cooling tag is suppressed, because the operator's own intent outranks a cooldown as the answer, and Test stays available, because re-checking a credential on an account you deliberately parked is a reasonable thing to do.
+One state wins the row. While an account is off the cooling tag and the red failure badge it earned before it stopped serving are both suppressed, because the operator's own intent outranks either as the answer; the badge returns when the account is switched back on, so nothing is hidden, only postponed. Test stays available, because re-checking a credential on an account you deliberately parked is a reasonable thing to do.
 
 ## Park, switch off or remove an account
 

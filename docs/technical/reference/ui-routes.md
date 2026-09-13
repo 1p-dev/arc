@@ -93,7 +93,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/api-keys` | Admin > Security > API keys | none | The keys external apps authenticate with to reach the LLM endpoints. |
-| `/admin/devices` | Admin > Security > Devices | none | Paired devices: pair a new one or revoke access. |
+| `/admin/devices` | Admin > Security > Devices | none | Every browser and Easy Rider computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
 ### Memory
@@ -142,6 +142,8 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat; three or more segments starting with `agent` are a saved session. |
 | `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer to this installation, then hand the companion back a one-time code. |
+| `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. |
+| `/rider/view` | Opened by the panel in a new window, which the companion turns into a native viewer window; `presentation=viewer`. | One file or image in the site's viewer, full bleed, with Download and Open in browser. |
 | `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job, opened on its run history. |
 | `/cron/:jobId/:runTs` | A run row in a scheduled job's history. | One past run of a scheduled job. |
 | `/debug/sessions` | By URL only. | The conversation inspector: raw sessions as the runtime stores them. |
