@@ -195,16 +195,16 @@ describe("inbound battery: raw fixtures through the whole pipeline", () => {
     expect((await run(context(), raw)).outcome).toBe("accept");
   });
 
-  it("gates a Reply-To on real headers, for both allowFrom and blockFrom", async () => {
+  it("blocks a banned Reply-To on real headers, while allowFrom still admits the mail", async () => {
     const raw = fixture({
       id: "replyto",
       from: "Alice <alice@customer.com>",
       extraHeaders: ["Reply-To: Helpful <banned@spam.example>"],
     });
     expect((await run(context({ blockFrom: ["banned@spam.example"] }), raw)).outcome).toBe("reject");
-    // allowFrom gates every address in the set, so the off-list Reply-To is
-    // enough to reject a mail whose From is allowed.
-    expect((await run(context({ allowFrom: ["@customer.com"] }), raw)).outcome).toBe("reject");
+    // Admission reads From and Sender only, so the off-list Reply-To does not
+    // turn away a mail from an allowlisted sender.
+    expect((await run(context({ allowFrom: ["@customer.com"] }), raw)).outcome).toBe("accept");
     expect((await run(context(), raw)).outcome).toBe("accept");
   });
 

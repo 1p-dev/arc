@@ -289,8 +289,8 @@ Everything here is off or empty unless the operator asks for it, apart from `rej
 
 | Filter | Values | Default | What it does |
 |---|---|---|---|
-| `allowFrom` | string[] | `[]` | Only these senders pass, and EVERY address in the sender set must match. Empty admits every sender, which is why Step 3 always writes the operator's own address |
-| `blockFrom` | string[] | `[]` | Senders rejected outright, checked after `allowFrom`, over the same sender set |
+| `allowFrom` | string[] | `[]` | Only these senders pass, and EVERY address on `From` and `Sender` must match. Empty admits every sender, which is why Step 3 always writes the operator's own address |
+| `blockFrom` | string[] | `[]` | Senders rejected outright, checked after `allowFrom`, over `From`, `Sender` and `Reply-To` |
 | `requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | `"off"` | DMARC verdict the mail must clear |
 | `requireSpf` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | SPF verdict the mail must clear |
 | `requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | DKIM verdict the mail must clear |
@@ -327,9 +327,14 @@ The `stage=` in a `pipeline outcome=reject` log line is that tag, so the log nam
 - a whole domain, `@example.com`
 - a glob, `*@example.com`
 
-Both gates read the whole sender set, not just the visible From: every address in `From`, `Sender` and `Reply-To`, parsed and raw. A From line carrying two addresses, or a clean From with a stranger in `Reply-To`, is the multi-address forgery the gate exists to catch.
+Neither gate reads only the visible From. Both read every address the headers carry, parsed and raw, so a From line carrying two addresses cannot smuggle a stranger past a rule that matched the first one.
 
-That cuts both ways, and it is the thing to warn an operator about. `allowFrom` demands that EVERY address in the set matches, so mail from an allowlisted person whose `Reply-To` points at their helpdesk is rejected at `sender`. When an expected sender is being turned away, run the dry run before touching the rule: the reject reason names the address that failed, and it is often one nobody was looking at.
+The two gates read a different span of headers, on purpose:
+
+- `allowFrom` reads `From` and `Sender`. Every address there must match, so a two-address From is rejected. It does NOT read `Reply-To`, because a great deal of ordinary mail replies via a helpdesk, a ticketing system or a mailing service, and gating admission on that turns away correspondence the operator asked for.
+- `blockFrom` reads `From`, `Sender` AND `Reply-To`. A party the operator has banned cannot slip through by sitting in `Reply-To` behind a clean From.
+
+So a banned `Reply-To` is the case to reach for `blockFrom` with; `allowFrom` will not catch it. When an expected sender is being turned away instead, run the dry run before touching the rule: the reject reason names the address that failed, and on a two-address From it is often one nobody was looking at.
 
 ### Worked examples
 
@@ -388,7 +393,7 @@ channel_inbound({
 })
 ```
 
-It reports every gate in order with `accept`, `reject` or `off`, the option that fired, the reject reason, and all three of `spf`, `dkim` and `dmarc` as the message presents them. It also reports the sender set it resolved, which is the fastest way to see the `Reply-To` address an `allowFrom` rejection is really about. So the example above comes back accepted through `sender`, `blocked-sender` and `dmarc`, `off` at `spf` and `dkim`, then rejected at `bulk` with `rejectBulk: true` on the `List-Id` header. Run it when the operator says a sender never gets through, rather than guessing which gate is to blame.
+It reports every gate in order with `accept`, `reject` or `off`, the option that fired, the reject reason, and all three of `spf`, `dkim` and `dmarc` as the message presents them. It also reports the sender set it resolved, `From` and `Sender` under `senders.all` and `Reply-To` under `senders.replyTo`, which is the fastest way to see which address a rejection is really about. So the example above comes back accepted through `sender`, `blocked-sender` and `dmarc`, `off` at `spf` and `dkim`, then rejected at `bulk` with `rejectBulk: true` on the `List-Id` header. Run it when the operator says a sender never gets through, rather than guessing which gate is to blame.
 
 `channel_inbound({ action: "get", channel: "email", accountId: "support" })` returns the same account's `inbound.unclaimed` and where it was inherited from, alongside its filters.
 

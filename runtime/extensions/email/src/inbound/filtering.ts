@@ -21,7 +21,12 @@
 
 import { extname } from "node:path";
 import { enforceDkim, enforceDmarc, enforceSpf } from "../security/header-auth.js";
-import { canonicaliseSenders, checkAllowList, matchesSenderPattern } from "../security/sender-canonical.js";
+import {
+  blockableAddresses,
+  canonicaliseSenders,
+  checkAllowList,
+  matchesSenderPattern,
+} from "../security/sender-canonical.js";
 import type { EmailFilterConfig, FilterDecision, FilterStage, NormalisedInboundEmail } from "../types.js";
 
 export type RateLimiterSnapshot = Record<string, { count: number; resetAt: number }>;
@@ -149,11 +154,11 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     option: "blockFrom",
     run: ({ cfg, senders }) => {
       if (!cfg.blockFrom?.length) return OFF;
-      // The same canonical sender set allowFrom gates on: every address the
-      // From and Sender headers carry, so a multi-address From cannot smuggle
-      // a blocked party past the gate.
       const blockFrom = cfg.blockFrom ?? [];
-      const blocked = senders.all.filter((address) => matchesSenderPattern(address, blockFrom));
+      // The wider set: From, Sender AND Reply-To. A banned party must not slip
+      // through by sitting in Reply-To behind a clean From, even though
+      // allowFrom deliberately does not read that header.
+      const blocked = blockableAddresses(senders).filter((address) => matchesSenderPattern(address, blockFrom));
       return blocked.length > 0 ? { outcome: "reject", reason: `sender in blockFrom: ${blocked.join(", ")}` } : PASS;
     },
   },
@@ -369,7 +374,12 @@ export type FilterEvaluation = {
   stages: FilterStageReport[];
   /** The parsed Authentication-Results the three auth gates read. */
   authResults: NormalisedInboundEmail["authResults"];
-  senders: { primary: string; all: string[] };
+  /**
+   * The addresses the two sender gates read, reported apart because they read
+   * a different span: `all` is From and Sender, which allowFrom gates, and
+   * `replyTo` joins it only for blockFrom.
+   */
+  senders: { primary: string; all: string[]; replyTo: string[] };
 };
 
 /**
@@ -413,7 +423,7 @@ export function evaluateFilters(msg: NormalisedInboundEmail, cfg: EmailFilterCon
     ...(rejected ? { stage: rejected.stage, reason: rejected.reason } : {}),
     stages,
     authResults: msg.authResults,
-    senders: { primary: senders.primary, all: [...senders.all] },
+    senders: { primary: senders.primary, all: [...senders.all], replyTo: [...senders.replyTo] },
   };
 }
 

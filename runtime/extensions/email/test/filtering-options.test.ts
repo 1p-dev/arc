@@ -115,7 +115,7 @@ describe("blockFrom", () => {
   });
 });
 
-describe("Reply-To is part of the sender set both gates read", () => {
+describe("Reply-To: banned by blockFrom, not gated by allowFrom", () => {
   it("blocks a party sitting in Reply-To behind a clean From", () => {
     expectReject(
       baseMsg({ headers: { "reply-to": "Helpful <banned@spam.example>" } }),
@@ -129,18 +129,39 @@ describe("Reply-To is part of the sender set both gates read", () => {
     );
   });
 
-  it("allows a Reply-To the allowlist covers, and refuses one it does not", () => {
-    // allowFrom gates EVERY address in the sender set, so a mail from an
-    // allowlisted sender whose Reply-To points off the allowlist is rejected.
-    // That is the multi-address defence, not a side effect of it.
-    expect(
-      run(baseMsg({ headers: { "reply-to": "desk@customer.com" } }), baseFilters({ allowFrom: ["@customer.com"] }))
-        .outcome,
-    ).toBe("accept");
+  it("admits an allowlisted sender whose Reply-To points at a helpdesk elsewhere", () => {
+    // allowFrom reads From and Sender only. Ordinary mail from a person the
+    // operator allowlisted routinely replies via a helpdesk or a ticketing
+    // address, and gating admission on that turns away correspondence the
+    // operator asked for.
+    for (const replyTo of ["desk@customer.com", "tickets@helpdesk.example", "noreply@zendesk.example"]) {
+      expect(
+        run(baseMsg({ headers: { "reply-to": replyTo } }), baseFilters({ allowFrom: ["@customer.com"] })).outcome,
+      ).toBe("accept");
+    }
+  });
+
+  it("still refuses an off-allowlist address on From or Sender", () => {
+    // Only Reply-To moved; the multi-address forgery gate is untouched.
     expectReject(
-      baseMsg({ headers: { "reply-to": "desk@elsewhere.example" } }),
+      baseMsg({ headers: { from: "Alice <alice@customer.com>, eve@elsewhere.example" } }),
       baseFilters({ allowFrom: ["@customer.com"] }),
       "sender",
+    );
+    expectReject(
+      baseMsg({ headers: { sender: "eve@elsewhere.example" } }),
+      baseFilters({ allowFrom: ["@customer.com"] }),
+      "sender",
+    );
+  });
+
+  it("blocks a banned Reply-To even on a mail the allowlist admits", () => {
+    // The two gates disagreeing about Reply-To is the point: admission is
+    // generous, banning is not.
+    expectReject(
+      baseMsg({ headers: { "reply-to": "banned@spam.example" } }),
+      baseFilters({ allowFrom: ["@customer.com"], blockFrom: ["banned@spam.example"] }),
+      "blocked-sender",
     );
   });
 

@@ -8,19 +8,27 @@
 // list; we must reject the message rather than pretend only the first
 // entry matters.
 //
-// Defence: canonicalise by extracting EVERY address in From + Sender +
-// Reply-To (plus Return-Path for bounce detection), from the parsed address
-// fields AND from the raw header text of each. If any address is not in the
-// allowlist, the whole message is rejected. Empty is acceptable when no
-// allowlist is configured.
+// Defence: canonicalise by extracting EVERY address in From and Sender, from
+// the parsed address fields AND from the raw header text of both, plus
+// Return-Path for bounce detection. If any of those is not in the allowlist,
+// the whole message is rejected. Empty is acceptable when no allowlist is
+// configured.
 //
-// The same set is what `blockFrom` rejects on, so a blocked party cannot slip
-// past by sitting in Reply-To while a clean address holds the From line.
+// Reply-To is collected too, but SEPARATELY, because the two gates want
+// different answers from it (operator ruling, 2026-09-14):
 //
-// Note what this means for `allowFrom`: it is an EVERY-address gate, so a mail
-// from an allowlisted sender whose Reply-To points somewhere else is rejected.
-// That is the point of the defence rather than a side effect, and it is why
-// the operator surfaces document allowFrom as gating the whole sender set.
+//   allowFrom  reads `all`, so From and Sender only. A great deal of ordinary
+//              mail carries a Reply-To pointing at a helpdesk, a ticketing
+//              system or a mailing service, and gating admission on it locks
+//              the operator out of correspondence they asked for.
+//   blockFrom  reads `all` plus `replyTo`, so a party the operator has banned
+//              cannot slip through by sitting in Reply-To behind a clean From.
+//
+// The asymmetry is safe because Reply-To does not address anything we send:
+// `derivePeer` binds the session to the From address, and `replyToMode` is
+// declared in the account schema but read nowhere. An unauthorised Reply-To
+// misleads a human reading the mail in their own client; it does not redirect
+// the agent's reply.
 
 export type AddressFragment = {
   address: string;
@@ -28,8 +36,10 @@ export type AddressFragment = {
 };
 
 export type CanonicalSenderSet = {
-  /** Every address observed across From/Sender/Reply-To. Lowercased. */
+  /** Every address observed across From and Sender, parsed and raw. Lowercased. */
   all: string[];
+  /** Every address observed across Reply-To, parsed and raw. Lowercased. */
+  replyTo: string[];
   /** Primary From[0] address for display purposes. */
   primary: string;
   /** Return-Path if present — useful for bounce loops. */
@@ -43,35 +53,38 @@ export function canonicaliseSenders(parsed: {
   headers?: Record<string, string>;
 }): CanonicalSenderSet {
   const all = new Set<string>();
+  const replyTo = new Set<string>();
   const primary = firstAddress(parsed.from)?.toLowerCase() ?? "";
   addAll(all, parsed.from);
   addAll(all, parsed.sender);
-  addAll(all, parsed.replyTo);
+  addAll(replyTo, parsed.replyTo);
 
-  // Some MTAs put additional address lists under comma-separated raw From
-  // header values. mailparser already expands those into an array, but we
-  // also pick up the raw header text for each of the three sender headers as
-  // a paranoia backstop.
+  // Some MTAs put additional address lists under comma-separated raw header
+  // values. mailparser already expands those into an array, but we also pick
+  // up the raw header text as a paranoia backstop.
   //
-  // Reply-To is read here as well as from the parsed `replyTo` argument. The
-  // filter pipeline passes only `from` and `headers`, never `replyTo`, so
-  // before this the Reply-To defence existed in the tests and in this file's
-  // own header comment while the live gate never saw the address at all.
-  for (const header of ["from", "sender", "reply-to"] as const) {
-    const raw = parsed.headers?.[header];
-    if (!raw) {
-      continue;
-    }
-    for (const addr of extractRawAddresses(raw)) {
+  // Reply-To is read from the raw header as well as from the parsed `replyTo`
+  // argument, because the filter pipeline passes only `from` and `headers` and
+  // never `replyTo`: without the raw read, nothing downstream ever sees the
+  // address on a live mail.
+  for (const header of ["from", "sender"] as const) {
+    for (const addr of extractRawAddresses(parsed.headers?.[header] ?? "")) {
       all.add(addr);
     }
+  }
+  for (const addr of extractRawAddresses(parsed.headers?.["reply-to"] ?? "")) {
+    replyTo.add(addr);
   }
 
   const returnPathRaw = parsed.headers?.["return-path"] ?? null;
   const returnPath = returnPathRaw ? normaliseAngleBracketAddress(returnPathRaw.toLowerCase()) : null;
 
+  const senderAddresses = Array.from(all).filter((a) => a !== "");
   return {
-    all: Array.from(all).filter((a) => a !== ""),
+    all: senderAddresses,
+    // An address on both headers belongs to the sender set; listing it twice
+    // would only duplicate it in a reject reason.
+    replyTo: Array.from(replyTo).filter((a) => a !== "" && !senderAddresses.includes(a)),
     primary,
     returnPath,
   };
@@ -126,12 +139,24 @@ function normaliseAngleBracketAddress(v: string): string {
   return trimmed;
 }
 
+/**
+ * Every address a BLOCKLIST is checked against: the sender set plus Reply-To.
+ * The allowlist deliberately reads the narrower `senders.all`.
+ */
+export function blockableAddresses(senders: CanonicalSenderSet): string[] {
+  return [...senders.all, ...senders.replyTo];
+}
+
 export type AllowListOutcome = { outcome: "accept" } | { outcome: "reject"; reason: string; badAddresses: string[] };
 
 /**
- * Check every address in the sender set against the allowlist. Uses glob
- * patterns (*@domain.com) or exact matches. If even one address fails the
- * check, the message is rejected.
+ * Check every address in the SENDER set, From and Sender, against the
+ * allowlist. Uses glob patterns (*@domain.com) or exact matches. If even one
+ * address fails the check, the message is rejected.
+ *
+ * Reply-To is not read here. See the note at the top of this file: gating
+ * admission on it turns away ordinary mail that replies via a helpdesk, and
+ * `blockFrom` is the gate that carries the Reply-To defence.
  *
  * An empty allowlist means "allow anything" — the check is skipped.
  */
