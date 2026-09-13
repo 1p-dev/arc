@@ -457,6 +457,7 @@ export function createEasyTools(
     "webhook",
     "connections",
     "channel_pairing",
+    "channel_inbound",
     "summarise_file",
     "timer",
     "teammate",

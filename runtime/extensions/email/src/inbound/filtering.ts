@@ -166,7 +166,7 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
     stage: "dmarc",
     option: "requireDmarc",
     run: ({ msg, cfg }) => {
-      if (cfg.requireDmarc === "off") return OFF;
+      if (!cfg.requireDmarc || cfg.requireDmarc === "off") return OFF;
       const result = enforceDmarc(msg.authResults, cfg.requireDmarc);
       return result.outcome === "reject" ? { outcome: "reject", reason: result.reason } : PASS;
     },
