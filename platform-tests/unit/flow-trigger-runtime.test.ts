@@ -939,6 +939,131 @@ describe("flow trigger runtime", () => {
       expect(await api.emitClaim("inbound_claim", inbound, context)).toBeUndefined();
     });
 
+    it("takes a real shipped example manifest, compiled weeks before any of this, untouched", async () => {
+      // The strongest form of the same proof: not a literal in a test file but
+      // a manifest committed to the repository, in the shape the compiler
+      // emits, last written well before `handling` existed. If anyone ever
+      // edits that example to carry the field, this test says so rather than
+      // quietly losing its meaning.
+      const manifest = JSON.parse(
+        nodeFs.readFileSync(
+          nodePath.join(
+            import.meta.dirname,
+            "../..",
+            "flowdown/runtime/js/lib/examples/approval-request/manifest.json",
+          ),
+          "utf8",
+        ),
+      ) as { triggerSubscriptions: Array<Record<string, unknown>> };
+      const row = manifest.triggerSubscriptions[0];
+      expect(row).not.toHaveProperty("handling");
+      expect(row).toMatchObject({ eventType: "channel.message", channel: "email" });
+      expect(() => assertCompiledTriggerRowsAcceptable(manifest.triggerSubscriptions)).not.toThrow();
+
+      const flowPath = writeFlow(
+        "shipped-example-observe",
+        ["# Flow: shipped-example-observe", "", "> Test flow.", "", "## Trigger", "When an email arrives.", ""].join(
+          "\n",
+        ),
+      );
+      const artifactPath = nodePath.join(tmpDir, "artifact-shipped-example.mjs");
+      nodeFs.writeFileSync(artifactPath, "console.log('ok');");
+      createFlowBuild({
+        workspaceId: "ws_test",
+        flowName: "shipped-example-observe",
+        flowPath,
+        sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+        artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+        compileReport: { triggerSubscriptions: manifest.triggerSubscriptions },
+      });
+
+      const api = makeApi();
+      await api.call("flowdown.triggers.reregisterFlow", {
+        workspaceId: "ws_test",
+        flowName: "shipped-example-observe",
+      });
+      const listed = await api.call("flowdown.triggers.list");
+      const sub = listed.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "shipped-example-observe",
+      );
+      expect(sub.declaration).not.toHaveProperty("handling");
+      expect(sub.lastError).toBeUndefined();
+      getDb().prepare("UPDATE flow_trigger_state SET state = 'active' WHERE id = ?").run(sub.id);
+
+      // Its own filter's sender, so the row genuinely matches, and it is still
+      // not claimed: observe is what a manifest without the field means.
+      expect(
+        await api.emitClaim(
+          "inbound_claim",
+          {
+            content: "please approve",
+            channel: "email",
+            accountId: "default",
+            conversationId: "requester@example.com",
+            senderId: "requester@example.com",
+            messageId: "shipped-example-1",
+            isGroup: false,
+          },
+          { channelId: "email", accountId: "default", conversationId: "requester@example.com" },
+        ),
+      ).toBeUndefined();
+    });
+
+    it("keeps its subscription id, and therefore its state row, across this change", async () => {
+      // The id is a hash over the declaration, and the declaration is the
+      // manifest row spread whole. A row that never carried `handling` hashes
+      // to what it always hashed to, so a roll finds the same row and leaves
+      // it enabled or disabled exactly as the operator left it.
+      buildPreChangeFlow("pre-change-stable-id");
+      const api = makeApi();
+      const first = await api.call("flowdown.triggers.list");
+      const before = first.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "pre-change-stable-id",
+      ).id;
+      await api.call("flowdown.triggers.reregisterFlow", {
+        workspaceId: "ws_test",
+        flowName: "pre-change-stable-id",
+      });
+      const second = await api.call("flowdown.triggers.list");
+      const after = second.payload.subscriptions.find(
+        (entry: any) => entry.flowName === "pre-change-stable-id",
+      ).id;
+      expect(after).toBe(before);
+    });
+
+    it("changes its subscription id when an author adds handling, so the trigger re-stages", async () => {
+      // The other half of the same mechanism, and the operational gotcha:
+      // editing a live flow to add `handling` is a DIFFERENT declaration, so
+      // it registers as a new subscription in the staged state rather than
+      // inheriting the old row's active state. A changed trigger has to be
+      // activated deliberately, which is the contract reregisterFlow states.
+      buildPreChangeFlow("pre-change-id-shift");
+      const api = makeApi();
+      const before = (await api.call("flowdown.triggers.list")).payload.subscriptions.find(
+        (entry: any) => entry.flowName === "pre-change-id-shift",
+      );
+
+      const flowPath = nodePath.join(workspaceDir, "flows", "pre-change-id-shift", "FLOW.md");
+      const artifactPath = nodePath.join(tmpDir, "artifact-pre-change-id-shift.mjs");
+      createFlowBuild({
+        workspaceId: "ws_test",
+        flowName: "pre-change-id-shift",
+        flowPath,
+        sourceText: nodeFs.readFileSync(flowPath, "utf8"),
+        artifact: { command: process.execPath, args: [artifactPath], cwd: tmpDir },
+        compileReport: {
+          triggerSubscriptions: [{ ...PRE_CHANGE_TRIGGER_ROW, handling: "handle" }],
+        },
+      });
+
+      const after = (await api.call("flowdown.triggers.list")).payload.subscriptions.find(
+        (entry: any) => entry.flowName === "pre-change-id-shift",
+      );
+      expect(after.id).not.toBe(before.id);
+      expect(after.declaration).toMatchObject({ handling: "handle" });
+      expect(after.state).toBe("disabled");
+    });
+
     it("still fires on the message_received path, exactly as it did", async () => {
       const build = buildPreChangeFlow("pre-change-fires");
       const api = makeApi();

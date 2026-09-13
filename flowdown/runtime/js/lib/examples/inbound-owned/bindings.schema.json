@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info" },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "reasoningAgentId": { "type": "string", "default": "", "description": "Optional named reasoning agent. Leave empty for passthrough; set one only when its tools, workspace or memory are required." },
+    "readPromptTemplate": { "type": "string", "minLength": 1 },
+    "bookingSubject": { "type": "string", "minLength": 1 },
+    "declineSubject": { "type": "string", "minLength": 1, "description": "Subject used when the mail is not a booking. The flow always answers, because a claimed message gets no agent turn behind it." },
+    "agentTimeoutMs": { "type": "number", "minimum": 1000, "default": 180000 }
+  },
+  "required": [
+    "readPromptTemplate",
+    "bookingSubject",
+    "declineSubject"
+  ]
+}

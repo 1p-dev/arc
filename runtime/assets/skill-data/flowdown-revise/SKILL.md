@@ -29,7 +29,8 @@ The previous review hash protects the previous input snapshot; it is not a reaso
   which re-accepts in seconds with no edit. If the correction is only a config value,
   stop and use `flow_patch`.
 - **NOT structural** — steps added/removed/reordered, a trigger-kind change, the
-  first `RUN SKILL`/`RUN FLOW` in a step, an ask-schema shape change, a template
+  first `RUN SKILL`/`RUN FLOW` in a step, a change to whether the flow owns the
+  messages it triggers on, an ask-schema shape change, a template
   switch: that's a full compile via `flowdown-compile` (it re-derives the plan).
 
 Call `flow_patch` once with the latest accepted build. If it reports that the candidate changed after its acceptance snapshot, do not retry the same patch, edit and restore source files, widen a typed binding with a different identity type, or change the agent's tool policy. The integrity guard detected drift: reload current flow/build state, then use the original job's revise or full-compile route as the correction requires. Keep binding types honest, for example an email-address list contains addresses, not contact ids.

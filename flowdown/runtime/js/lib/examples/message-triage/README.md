@@ -12,6 +12,14 @@ Use this reference for a channel message that is normalised, classified and cond
 
 There is no `ask_human`, `awaitMatch` or resume branch. Do not start from the much heavier approval reference for this shape.
 
+## This flow observes
+
+The manifest's trigger row carries `"handling": "observe"`, a sibling of `filter`. It is the default, and it is what every flow did before the field existed, so it is spelled out here only to name the choice.
+
+Observing means the flow runs on the inbound mail AND the agent still gets the same message, so a person writing to this address is answered in the per-sender chat as usual while the triage flow does its work alongside.
+
+The alternative is `"handling": "handle"`, where the flow claims the message: no agent turn and no per-sender chat. See [`../inbound-owned/`](../inbound-owned/) for that shape. Those two are the only values the field takes, and a build declaring anything else is refused.
+
 ## Ingress boundary
 
 `expectedSenders` and the manifest `from` filter select this flow's business source. They do not replace the channel adapter's security allowlist.

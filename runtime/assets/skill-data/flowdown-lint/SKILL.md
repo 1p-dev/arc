@@ -181,7 +181,8 @@ D2: Description fidelity. The flow has a `## Description` section
     3. **Plain English.** No UPPERCASE keywords (WAIT, ASK OPERATOR,
        GOTO, etc.), no backticked ids (`channel:email`, `skill:foo`),
        no code fences, no JSON, no implementation jargon (no
-       "subscription", "trigger payload", "manifest", "runtime").
+       "subscription", "trigger payload", "manifest", "runtime",
+       "handling", "observe/handle", "claim").
        Sub-headings (###) are fine; sentence case in body.
     4. **Audience.** A non-technical colleague should be able to read
        it and explain back what the flow does and who it helps. If

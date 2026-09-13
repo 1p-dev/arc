@@ -98,6 +98,12 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
    effect asserted. Keep `TESTING.md` current after each case so the loop is
    resumable.
 
+## A flow that owns its inbound
+
+A scenario proves what the flow does, never what happens to the message beside it. A flow whose trigger subscription owns its inbound messages stops the agent replying on that channel, and no scenario run shows that, so prove it once for real with the user watching: send something the flow should own and confirm the agent stayed out of it, then send something it should not and confirm the agent still answers. A filter wider than the user meant is the failure here, and it is silent, because the flow itself runs perfectly.
+
+For email, inject the test mail rather than composing one in a client: a webhook-mode account has an HTTP route that accepts a raw RFC 5322 message, which puts exactly the headers you want in front of the account's filters and the claim with no SMTP round trip. `channel_inbound` with action `test_filters` says beforehand whether that mail survives the account's pre-filters at all, so a "the flow never fired" surprise is answered before it happens.
+
 ## Done — the bar is the user's cases, not the smoke
 
 A flow is ready when the user's real cases behave correctly, grounded, with the side

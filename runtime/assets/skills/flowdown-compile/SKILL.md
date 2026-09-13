@@ -46,6 +46,8 @@ After static readiness passes, ask the operator for permission to send one short
 
 Run this admission inventory before asking the operator to choose ingress scope. For a newly authored flow, write the provisional source implied by the operator's requested outcome, then check it before presenting sender or webhook options. When the requested sender scope is broad or undecided, use `senderIds:["*"]` to inspect the existing adapter policy; this means every sender that policy admits, not unrestricted inbound access. Present true account-level widening as a separate operator action. Re-run readiness against the final scope after the operator decides.
 
+Ownership of the inbound is part of that scope question and belongs to the operator, not the compiler. A channel-message flow runs alongside the agent by default, so both reply; a flow can instead own the messages its filter matches, and then the agent never sees them and no per-sender chat is created. Ask plainly which they want, record the answer in `REVIEW.md`, and read back the exact scope it applies to, because an ownership decision on too broad a filter silences the agent on messages the operator still expects answered.
+
 Resolve safe lookups with existing tools. Missing recipients, rosters, accounts, permissions and business choices require the operator. Execute the source's `## Setup` steps with them interactively and record every answer or completed action in `REVIEW.md` before dispatch. Use the operator-present chat for these questions; do not defer a known question to the job system.
 
 The readiness tool is read-only. With operator approval, use the owning setup surface to correct a denied sender, disconnected account or webhook registration, then re-run readiness. Never widen access silently.

@@ -42,7 +42,9 @@ The operator-present build chat owns prebuild readiness. Before `job_create`, ca
 }
 ```
 
-Derive expected senders, conversations, provider identities, event types and delivery routes from `FLOW.md`, `REVIEW.md`, the contacts directory, real samples and the operator's decisions. A blank contact account is the channel's `default` account; never reuse an account ID from another channel. A channel trigger must narrow the same ingress contract in its manifest with exact `filter.source`, `filter.channel`, `filter.accountId`, non-wildcard `filter.from`, and `filter.messageType` where the readiness expectation declares one. The trigger may be narrower than the ingress contract, never broader.
+Derive expected senders, conversations, provider identities, event types and delivery routes from `FLOW.md`, `REVIEW.md`, the contacts directory, real samples and the operator's decisions. A blank contact account is the channel's `default` account; never reuse an account ID from another channel. A channel trigger must narrow the same ingress contract in its manifest with exact `filter.source`, `filter.channel`, `filter.accountId`, non-wildcard `filter.from`, and `filter.messageType` where the readiness expectation declares one. The trigger may be narrower than the ingress contract, never broader. A row that owns the messages it matches narrows the same way, and it needs the operator's recorded decision as well as the sealed contract, because the scope that goes unanswered by the agent is exactly the scope the filter names.
+
+Changing a trigger row's declaration mints a new subscription id in the staged `disabled` state, so an edit as small as adding message ownership to a live flow puts it back through activation readiness. Expect it and say so; a row whose declaration is untouched keeps its id and its state.
 
 Interpret the typed result:
 

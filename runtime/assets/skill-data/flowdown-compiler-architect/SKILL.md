@@ -43,7 +43,7 @@ Load the domain router or caller skill first. Then load a focused skill only whe
 Examples:
 
 - An email trigger justifies the email contract; it does not justify every channel skill.
-- A persistent webhook justifies trigger-registration detail; a normal channel message does not.
+- A persistent webhook justifies trigger-registration detail, and so does a channel message the flow is meant to own rather than watch; a channel message the agent still answers does not.
 - A roster or named recipient justifies contacts detail; a generic outbound-free flow does not.
 - A pure single-step classifier does not justify race, fanout, subflow or wait/resume detail.
 

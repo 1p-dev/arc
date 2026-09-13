@@ -1,6 +1,6 @@
 ---
 name: trigger-debugging
-description: Diagnose Flowdown triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build.
+description: Diagnose Flowdown triggers and providers when automatic runs do not fire, fire too often, stay in draft, fail approval, emit bad events, or do not start the expected accepted flow build. Also when the agent has gone quiet on a channel or a message vanished without a flow running.
 metadata:
   easy:
     emoji: "\U0001F9ED"
@@ -33,6 +33,8 @@ An automatic run needs every link:
 8. The flow artifact starts and completes or reports a run error.
 
 Debug in that order.
+
+An inbound message has three more gates than the chain above, and all three sit outside the flow's own source: an email account's pre-filters before anything else, then a flow's claim of the message, then the account's `inbound.unclaimed` setting for a message nobody claimed. Two of the symptoms they produce look like nothing at all, so start there when the complaint is "the agent went quiet" or "the flow never fires for this one sender". See "Claimed, unclaimed, and pre-filtered" below.
 
 ## How the runtime fires triggers
 
@@ -113,6 +115,44 @@ matching inbound, run the dispatcher debug:
   `[telegram] [main] starting provider` at boot, then absence of
   errors when the bot polls.
 
+### Claimed, unclaimed, and pre-filtered
+
+A trigger subscription row carries `handling` beside `filter`. `"observe"` is the default and leaves the agent its ordinary turn on the message. `"handle"` claims the message in the `inbound_claim` step: the flow runs exactly as it does under observe, and no agent turn is made and no per-sender chat is created. When two subscriptions match and any one of them handles, the message is claimed and the observing ones still run.
+
+So "the agent has gone quiet on this chat, but the flow looks fine" is the signature of a handling row whose filter is wider than its author meant. Nothing errors and no run fails, because the flow really did run. Grep the claim line, which names the culprit:
+
+```text
+[flowdown] evt=inbound-claimed channel=<channel> account=<accountId> flow=<flowName> subscription=<id>
+```
+
+Take that subscription id to `flow_triggers_list` and compare its filter against the inbound the operator expected the agent to answer.
+
+A message NO flow claimed is the account's business: `channels.<channel>.accounts.<accountId>.inbound.unclaimed` is `agent` (the default) or `none`, with `channels.<channel>.inbound.unclaimed` as the channel-wide fallback and an unrecognised value reading as `agent`. Under `none` there is no agent turn and no chat, while observers still fire, so observing flows still run on a message the operator never sees. Its drop line:
+
+```text
+[inbound] evt=inbound-unclaimed channel=<channel> account=<accountId> message=<messageId> reason="unclaimed, inbound.unclaimed=none"
+```
+
+The owner-only `channel_inbound` tool reads the account's setting and its source with action `get`, and writes it with `set`.
+
+### Email: the pre-filters run before any of this
+
+An email account's `channels.email.accounts.<accountId>.filters` run before any flow and before the claim, so a rejected mail never reaches a flow at all whatever its trigger says. A flow that never fires for one sender and fires happily for another is a filter verdict, not a trigger mismatch.
+
+`channel_inbound` with action `test_filters` is the dry run, and it is the first thing to reach for: give it a sender and a subject and it reports every gate in order as accept, reject or off, plus all three auth verdicts and the resolved sender set, sending nothing. Do that before reading a single trigger log line.
+
+The full gate order belongs to `flowdown-compiler-email-channel`. The two that catch people out: `allowFrom` reads From and Sender, while `blockFrom` reads From, Sender **and** Reply-To, so a mail blocked at `blocked-sender` can have an innocent-looking From.
+
+To reproduce a fault, a webhook-mode email account has an HTTP route that accepts a raw RFC 5322 message. That is how an inbound is injected without SMTP, and the only honest way to reproduce an SPF, DKIM or DMARC failure case.
+
+### A changed declaration is a different trigger
+
+"I added `handling` and now the flow never runs" has one answer: it is staged, activate it.
+
+A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state. `flow_triggers_list` shows a disabled row under an id nobody recognises; activation readiness is what arms it again.
+
+A row that carries no `handling` hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll. Nothing re-stages on its own.
+
 ### Internal event triggers
 
 An event row whose `eventType` is neither `channel.message` nor `webhook.fired` — a flow provider's own `zendesk.ticket.created`, an internal `workspace.file_written` — reaches flows through the provider runtime. `emitProviderEvent` dispatches it only from a provider that is approved and active, matching the row's `eventType`, `eventTypes` or its declaration tokens; nothing else in the runtime publishes onto that path. So provider approval is that trigger's admission gate, and a row nobody emits for simply never fires.
@@ -161,6 +201,8 @@ The claim log: `[flow-conversation-lock] inbound_claim swallowing
 inbound on <channel>/<accountId>/<conversationId> — owned by flow
 <flowName> (run <runId>)`.
 
+A lock and a `handling: "handle"` subscription both claim in `inbound_claim`, and they are different things. A lock is taken at runtime by a running flow against one conversation and expires; a handling subscription is declared in the manifest and claims every message its filter matches, for as long as the trigger is active. The log lines tell them apart, so read the line before deciding which to chase.
+
 ## First Checks
 
 Use these methods before editing files:
@@ -173,6 +215,7 @@ Use these methods before editing files:
 - `flowdown.triggers.testFire`
 - flow build/status methods for the target flow
 - flow run list/detail methods for started runs
+- the owner-only `channel_inbound` tool: `get` an account's `inbound.unclaimed` and, for email, its filters; `test_filters` to dry-run a sender and subject through every gate
 
 If the UI is available, the Triggers tab and provider approval drawer show the same evidence. The UI is not required.
 
