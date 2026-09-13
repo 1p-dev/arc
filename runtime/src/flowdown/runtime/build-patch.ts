@@ -55,7 +55,7 @@ import {
   writeFlowBuildInfo,
 } from "./build-inputs.js";
 import { writeTextFileAtomic } from "./build-inputs.js";
-import { resolveWorkspaceId, withFlowBuildAcceptanceCopy } from "./build-run.js";
+import { resolveWorkspaceId, resolveWorkspaceRoot, withFlowBuildAcceptanceCopy } from "./build-run.js";
 import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
 import {
   collectGroundedAcceptanceWarnings,
@@ -183,7 +183,9 @@ export async function runFlowPatchConfig(params: {
   // Stage the proposed config in the private candidate. The currently accepted
   // artifact remains untouched, while acceptance and promotion seal the same
   // bytes. A rejected patch therefore cannot change live behaviour.
-  const stagedBuildArtifact = stageFlowBuildArtifact(priorArtifact, artifactCwd);
+  const stagedBuildArtifact = stageFlowBuildArtifact(priorArtifact, artifactCwd, {
+    workspaceRoot: resolveWorkspaceRoot(workspaceId),
+  });
   let artifact = stagedBuildArtifact.artifact;
   const next = { ...current, ...set };
   const nextText = `${JSON.stringify(next, null, 2)}\n`;
@@ -575,7 +577,9 @@ export async function runFlowInstantiate(params: {
     if (!expectedSourceHash) {
       throw new Error(`flow_instantiate: copied source is missing or unreadable at ${newFlowPath}.`);
     }
-    stagedBuildArtifact = stageFlowBuildArtifact(copiedArtifact, newDir);
+    stagedBuildArtifact = stageFlowBuildArtifact(copiedArtifact, newDir, {
+      workspaceRoot: resolveWorkspaceRoot(workspaceId),
+    });
     let artifact = stagedBuildArtifact.artifact;
 
     // State-machine validators check the COMPILED artifact (artifact.mjs) — they

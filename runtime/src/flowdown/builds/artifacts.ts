@@ -3,7 +3,9 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { easyStatePath as statePath } from "../../canon/paths.js";
-import { relativeWithin } from "../../canon/paths.js";
+import { isSamePath, isWithin, relativeWithin } from "../../canon/paths.js";
+import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
+import { resolveRequiredHomeDir } from "../../infra/home-dir.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
@@ -41,20 +43,31 @@ export function flowBuildArtifactRoot(): string {
   return artifactRootOverride ?? statePath("flowdown-builds");
 }
 
+export interface StageFlowBuildArtifactOptions {
+  /**
+   * The Workspace the candidate must live in, as the caller resolved it. The
+   * candidate is accepted when it resolves inside this root or inside the
+   * platform's own build store; anything else is an escape and is refused.
+   * Omitted only by callers that cannot name a Workspace, which then have the
+   * identity rule (`artifact.cwd` IS the flow artifact directory) alone.
+   */
+  workspaceRoot?: string;
+}
+
 /**
  * Copy a compiler candidate into a unique private directory before any
  * acceptance code runs. Promotion is an atomic same-filesystem rename; callers
  * retain the final directory only after the build/trigger transaction commits.
  */
-export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: string): StagedFlowBuildArtifact {
+export function stageFlowBuildArtifact(
+  artifact: FlowArtifactSpec,
+  fallbackCwd: string,
+  options: StageFlowBuildArtifactOptions = {},
+): StagedFlowBuildArtifact {
   const sourceCwd = nodePath.resolve(artifact.cwd?.trim() || fallbackCwd);
-  assertSafeCandidateDirectory(sourceCwd, fallbackCwd);
+  assertSafeCandidateDirectory(sourceCwd, fallbackCwd, options.workspaceRoot);
   if (!nodeFs.existsSync(sourceCwd) || !nodeFs.statSync(sourceCwd).isDirectory()) {
     throw new Error(`Flowdown build artifact directory does not exist: ${sourceCwd}`);
-  }
-  const symbolicLinkComponent = findSymbolicLinkComponent(sourceCwd);
-  if (symbolicLinkComponent) {
-    throw new Error(`Flowdown artifact.cwd must not contain symbolic-link components: ${symbolicLinkComponent}`);
   }
   validateArtifactPaths(artifact, sourceCwd);
   inspectCandidateTree(sourceCwd);
@@ -369,19 +382,78 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
   return nodePath.join(targetCwd, relative);
 }
 
-function assertSafeCandidateDirectory(sourceCwd: string, fallbackCwd: string): void {
+/**
+ * WHERE A CANDIDATE MAY LIVE, AND WHY SPELLING IS NOT THE QUESTION.
+ *
+ * This guard used to walk every component of `artifact.cwd` from the
+ * filesystem root and refuse the build if any of them was a symlink. On a
+ * migrated install that refuses every build there is: the Easy-name alias
+ * (`~/.easy` beside `~/.openclaw`, either direction depending on whether the
+ * install was re-homed) is a symlink on the home component of every Workspace
+ * path, and the Workspace's registered `localPath` carries whichever spelling
+ * was current when it was registered. mai, 2026-09-14: "`/home/.../.openclaw`
+ * contains a symlink component", on a flow whose files had never moved.
+ *
+ * The ruled answer (rename-and-cut plan 1.1, and the containment census that
+ * followed deploy 93): a path is acceptable when its REALPATH is inside the
+ * Workspace's realpath, whichever spelling either side carries. An alias link
+ * on the home or config-home component is a naming detail, never a refusal. A
+ * symlink that ESCAPES the Workspace is still an escape and still refused --
+ * which is what the component walk was really there for, and what the
+ * containment check below actually measures.
+ *
+ * The comparison goes through the canon API (`canon/paths.ts`), which is the
+ * one owner of "are these two routes to the same tree": lexical first, then the
+ * config-home spellings, then realpath. The candidate's own subtree keeps its
+ * strict rule -- `inspectCandidateTree` refuses any symlink INSIDE the artifact,
+ * before and after staging, so a link swapped in mid-copy is still caught.
+ */
+function assertSafeCandidateDirectory(sourceCwd: string, fallbackCwd: string, workspaceRoot?: string): void {
   const allowedRoot = nodePath.resolve(fallbackCwd);
-  if (!sameArtifactPath(allowedRoot, sourceCwd)) {
+  if (!isSamePath(allowedRoot, sourceCwd)) {
     throw new Error(`Flowdown artifact.cwd must equal the flow artifact directory: ${allowedRoot}`);
   }
-  const forbidden = new Set([
+  const forbidden = [
     nodePath.parse(sourceCwd).root,
-    nodePath.resolve(nodeOs.homedir()),
+    nodePath.resolve(resolveRequiredHomeDir(process.env, nodeOs.homedir)),
     nodePath.resolve(flowBuildArtifactRoot()),
-  ]);
-  if (forbidden.has(sourceCwd)) {
+  ];
+  if (forbidden.some((root) => isSamePath(root, sourceCwd))) {
     throw new Error(`Flowdown artifact.cwd is too broad to snapshot safely: ${sourceCwd}`);
   }
+  assertCandidateWithinKnownRoot(sourceCwd, workspaceRoot);
+}
+
+/**
+ * The escape rule. A candidate must resolve inside the Workspace the caller
+ * named, or inside the build store this module owns (a patch or an instantiate
+ * stages a previously promoted artifact, which lives there rather than in the
+ * Workspace). Both sides are compared through the canon API, so the answer is
+ * about where the paths POINT, not how they are written.
+ */
+function assertCandidateWithinKnownRoot(sourceCwd: string, workspaceRoot: string | undefined): void {
+  if (!workspaceRoot?.trim()) {
+    return;
+  }
+  // Both sides are canonicalised FIRST, then compared lexically. The canon
+  // API's own realpath step is a last resort that only runs when the lexical
+  // comparison has already failed, which is right for "are these two routes to
+  // one tree" and wrong for "did this input escape": a link sitting inside the
+  // Workspace and pointing out of it is lexically inside, and the question
+  // would never reach the filesystem. Resolving both ends first asks the only
+  // question that matters -- where does this actually land -- and takes the
+  // spelling out of it on the way.
+  const candidate = resolvePathViaExistingAncestorSync(sourceCwd);
+  if (
+    isWithin(resolvePathViaExistingAncestorSync(workspaceRoot), candidate, { realpath: false }) ||
+    isWithin(resolvePathViaExistingAncestorSync(flowBuildArtifactRoot()), candidate, { realpath: false })
+  ) {
+    return;
+  }
+  throw new Error(
+    `Flowdown artifact.cwd resolves outside its Workspace and the flow build store: ${sourceCwd} ` +
+      `(Workspace: ${nodePath.resolve(workspaceRoot)})`,
+  );
 }
 
 function validateArtifactPaths(artifact: FlowArtifactSpec, sourceCwd: string): void {
@@ -573,20 +645,6 @@ function sameArtifactPath(left: string, right: string): boolean {
   return process.platform === "win32"
     ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
     : resolvedLeft === resolvedRight;
-}
-
-function findSymbolicLinkComponent(directory: string): string | null {
-  const resolved = nodePath.resolve(directory);
-  const parsed = nodePath.parse(resolved);
-  let current = parsed.root;
-  const relative = resolved.slice(parsed.root.length);
-  for (const segment of relative.split(nodePath.sep).filter(Boolean)) {
-    current = nodePath.join(current, segment);
-    if (nodeFs.lstatSync(current).isSymbolicLink()) {
-      return current;
-    }
-  }
-  return null;
 }
 
 function chmodBestEffort(path: string, mode: number): void {

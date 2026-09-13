@@ -103,6 +103,30 @@ export function resolveWorkspaceId(input: string): string {
   return input;
 }
 
+/**
+ * The Workspace's registered root, for the guards that must know where a
+ * candidate is allowed to live.
+ *
+ * The row is PERSISTED, so it carries whichever spelling of the config home
+ * was current when the Workspace was registered -- `~/.openclaw/workspaces/...`
+ * on an install registered before the 2026-09-02 resolver flip, `~/.easy/...`
+ * after it, for one and the same directory. It is handed on as it is stored
+ * and compared through the canon API, never rewritten: the comparison knows
+ * about the two spellings, and a stored row that is quietly renormalised is
+ * how a healthy binding starts reading as a root that moved.
+ */
+export function resolveWorkspaceRoot(workspaceId: string): string | undefined {
+  try {
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ? LIMIT 1").get(workspaceId) as
+      | { localPath?: string }
+      | undefined;
+    const localPath = row?.localPath?.trim();
+    return localPath ? localPath : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Accepted-build mutation boundary. The worker-callable `flow_build` tool
 // reaches this only after the server has verified its Flowdown job seal and
 // issued an in-process admission capability. Raw runtime RPC is read-only for
@@ -204,7 +228,9 @@ export async function runFlowBuild(
     if (!expectedSourceHash) {
       throw new Error(`Flowdown build source file does not exist or cannot be read: ${flowPath}`);
     }
-    stagedArtifact = stageFlowBuildArtifact(artifact, dirname(flowPath));
+    stagedArtifact = stageFlowBuildArtifact(artifact, dirname(flowPath), {
+      workspaceRoot: resolveWorkspaceRoot(workspaceId),
+    });
     artifact = stagedArtifact.artifact;
   }
 

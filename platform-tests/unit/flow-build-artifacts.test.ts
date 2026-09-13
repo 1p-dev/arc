@@ -159,28 +159,37 @@ describe("immutable Flowdown build artifacts", () => {
     }, sourceDir)).toThrow(/cwd must equal the flow artifact directory/i);
   });
 
-  it("rejects a symlinked artifact root and child tree", () => {
-    const linkedRoot = nodePath.join(root, "linked-flow");
+  it("accepts a candidate reached through a link that stays in the Workspace, and refuses one that escapes", () => {
+    // A link whose target is inside the Workspace is a naming detail, not an
+    // escape: this is the shape of every path on a migrated install, where the
+    // Easy-name alias sits on the home component (mai, 2026-09-14).
+    const workspaceRoot = nodePath.join(root, "workspace");
+    const linkedRoot = nodePath.join(root, "workspace", "linked-flow");
     nodeFs.symlinkSync(sourceDir, linkedRoot, process.platform === "win32" ? "junction" : "dir");
-    expect(() => stageFlowBuildArtifact({
+    const staged = stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: linkedRoot,
-    }, linkedRoot)).toThrow(/symbolic-link components/i);
+    }, linkedRoot, { workspaceRoot });
+    staged.createAcceptanceCopy().discard();
+    staged.discard();
 
+    // A link that leaves the Workspace is still an escape and still refused.
     const outsideFlows = nodePath.join(root, "outside-flows");
     const ancestorFlow = nodePath.join(outsideFlows, "ancestor-flow");
     nodeFs.mkdirSync(ancestorFlow, { recursive: true });
     nodeFs.writeFileSync(nodePath.join(ancestorFlow, "artifact.mjs"), "console.log('outside');\n");
-    const linkedFlows = nodePath.join(root, "linked-flows");
+    const linkedFlows = nodePath.join(workspaceRoot, "linked-flows");
     nodeFs.symlinkSync(outsideFlows, linkedFlows, process.platform === "win32" ? "junction" : "dir");
     const throughLinkedAncestor = nodePath.join(linkedFlows, "ancestor-flow");
     expect(() => stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: throughLinkedAncestor,
-    }, throughLinkedAncestor)).toThrow(/symbolic-link components/i);
+    }, throughLinkedAncestor, { workspaceRoot })).toThrow(/resolves outside its Workspace/i);
+  });
 
+  it("rejects a symlinked child tree", () => {
     const outsideDirectory = nodePath.join(root, "outside-tree");
     nodeFs.mkdirSync(outsideDirectory);
     nodeFs.writeFileSync(nodePath.join(outsideDirectory, "secret"), "outside\n");
