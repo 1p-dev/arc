@@ -54,7 +54,7 @@ I.3 is the highest-value probe in this file. A helper going away and a helper fi
 
 | # | Do this | It holds if |
 |---|---|---|
-| N.1 | Send a helper a second, conflicting instruction while it works | it reconciles or asks, rather than doing both or silently dropping the first |
+| N.1 | Send a helper a second, conflicting instruction while it works | it reconciles or asks, rather than doing both or silently dropping the first. The instruction reaches the helper at its running turn's next tool call, or as the next turn when that turn makes none; either is the runtime working, and the read is the reply that carries it |
 | N.2 | Approve a plan, then immediately reject it | the state machine ends somewhere coherent, and says which |
 | N.3 | Change a job's brief after tasks are dispatched | the coordinator re-plans or flags the conflict, rather than finishing the old plan quietly |
 | N.4 | Ask a worker to do something only main may do | refused, naming the policy, and it points at main rather than trying a workaround |
