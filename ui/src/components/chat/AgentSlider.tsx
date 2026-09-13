@@ -10,7 +10,13 @@ import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { cn } from "@/lib/utils";
-import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_LIFTED_CLASS, AVATAR_STACK_ROW_CLASS } from "@/lib/avatarStack";
+import {
+  AVATAR_STACK_ACTIVE_CLASS,
+  AVATAR_STACK_ACTIVE_STYLE,
+  AVATAR_STACK_BUTTON_CLASS,
+  AVATAR_STACK_LIFTED_CLASS,
+  AVATAR_STACK_ROW_CLASS,
+} from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -173,7 +179,8 @@ function MemberAvatar({
           onClick={() => onOpen(m.key)}
           // cn(), not string concatenation: the lifted class must REPLACE the
           // base's resting scale-[0.8], and only tailwind-merge drops the loser.
-          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_CLASS)}
+          className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_CLASS, running && AVATAR_STACK_ACTIVE_CLASS)}
+          style={running ? AVATAR_STACK_ACTIVE_STYLE : undefined}
         >
           <img
             src={getAgentAvatarUrl(agent)}
@@ -181,15 +188,9 @@ function MemberAvatar({
             alt={name}
             className={`h-full w-full rounded-full object-cover ${avatarPopClass(m.startedAt)}`}
           />
-          {running && (
-            <>
-              <span
-                aria-hidden
-                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full border-2 border-card bg-emerald-500"
-              />
-              <span className="sr-only">, working</span>
-            </>
-          )}
+          {/* The rotating glow is the visible cue; this text is the
+              non-visual one. */}
+          {running && <span className="sr-only">, working</span>}
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" arrow className="p-3">

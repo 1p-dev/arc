@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 /**
  * The house avatar-stack chrome: a row of overlapping round agent faces that
  * lift on hover, on keyboard focus and while their popup is open.
@@ -58,3 +60,11 @@ export const AVATAR_STACK_LIFTED_CLASS =
  *  32px flow footprint leaves each face 24px from the next, the same as the
  *  old 32px box with an 8px overlap. */
 export const AVATAR_STACK_ROW_CLASS = "-space-x-3";
+
+/** A face whose agent is working right now wears the same rotating glow as
+ *  an active jobs card (`.automation-glow` in index.css), in the job colour:
+ *  add this class and set `--auto-glow` to `var(--job)` on the element, as
+ *  `pages/JobSelector.tsx` does. The ring sits just outside the face's own
+ *  border. The host is already `relative`, which the glow's ::after needs. */
+export const AVATAR_STACK_ACTIVE_CLASS = "automation-glow";
+export const AVATAR_STACK_ACTIVE_STYLE = { ["--auto-glow"]: "var(--job)" } as CSSProperties;
