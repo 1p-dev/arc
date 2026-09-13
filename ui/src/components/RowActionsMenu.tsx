@@ -64,7 +64,7 @@ export type RowAction = {
  * keeps its side-opening submenu. The sheet lives outside the menu, which
  * closes as the row is chosen.
  */
-function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose: () => void }) {
+export function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose: () => void }) {
   return (
     <Drawer open={action !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DrawerContent className="flex max-h-[85vh] flex-col">
@@ -82,7 +82,7 @@ function RowActionSheet({ action, onClose }: { action: RowAction | null; onClose
 }
 
 /** Whether submenus open as bottom sheets here (RowActionSheet). */
-function useSubmenusAsSheets(): boolean {
+export function useSubmenusAsSheets(): boolean {
   const { mobile, riderPanel } = useSurface();
   return mobile || riderPanel;
 }

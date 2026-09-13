@@ -20,6 +20,7 @@ import {
   PanelRight,
   Pencil,
   Pin,
+  ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
+import { RowActionSheet, useSubmenusAsSheets } from "@/components/RowActionsMenu";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import {
   Popover,
@@ -324,6 +326,45 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
 
   const triggerClass = "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
 
+  // The two pickers, as the desktop's side-opening submenus or, on a phone
+  // and in the Easy Rider panel, as bottom sheets (RowActionSheet: a Radix
+  // submenu assumes room beside the menu, and a 460 px column has none).
+  const sheets = useSubmenusAsSheets();
+  const [sheet, setSheet] = useState<"folder" | "project" | null>(null);
+  const canMoveToFolder = projectOrganisation && (!allProjectOrganisation || !!sessionProjectId);
+  const canMoveToProject = projectsEnabled && !projectBusy && destinationProjects.length > 0;
+  const folderPicker = (close: () => void) => (
+    <FolderPickerPanel
+      folders={ownerFolders}
+      value={currentFolderId}
+      onChange={(folderId) => {
+        if (allProjectOrganisation && sessionProjectId) {
+          allProjectFolders.assignScopedChats(
+            [{ sessionKey, projectId: sessionProjectId }],
+            folderId,
+          );
+        } else {
+          folders.assignChat(sessionKey, folderId);
+        }
+      }}
+      onCreate={(name) => allProjectOrganisation && sessionProjectId
+        ? allProjectFolders.createFolderInProject(
+            sessionProjectId,
+            name,
+            sessionKey,
+          )
+        : folders.createFolder(name, sessionKey)}
+      onRequestClose={close}
+    />
+  );
+  const projectPicker = (close: () => void) => (
+    <ProjectPickerPanel
+      projects={destinationProjects}
+      onChange={(projectId) => { void handleProjectMove(projectId); }}
+      onRequestClose={close}
+    />
+  );
+
   return (
     <div
       data-testid="chat-header-controls"
@@ -500,7 +541,14 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             {archived ? "Unhide" : "Hide from sidebar"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          {projectOrganisation && (!allProjectOrganisation || !!sessionProjectId) && (
+          {canMoveToFolder && sheets && (
+            <DropdownMenuItem onClick={() => setSheet("folder")}>
+              <Folder className="mr-2 h-4 w-4" />
+              Move to folder…
+              <ChevronRight className="ml-auto h-4 w-4" />
+            </DropdownMenuItem>
+          )}
+          {canMoveToFolder && !sheets && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Folder className="mr-2 h-4 w-4" />
@@ -510,35 +558,22 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
                 arrow
                 className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
               >
-                <FolderPickerPanel
-                  folders={ownerFolders}
-                  value={currentFolderId}
-                  onChange={(folderId) => {
-                    if (allProjectOrganisation && sessionProjectId) {
-                      allProjectFolders.assignScopedChats(
-                        [{ sessionKey, projectId: sessionProjectId }],
-                        folderId,
-                      );
-                    } else {
-                      folders.assignChat(sessionKey, folderId);
-                    }
-                  }}
-                  onCreate={(name) => allProjectOrganisation && sessionProjectId
-                    ? allProjectFolders.createFolderInProject(
-                        sessionProjectId,
-                        name,
-                        sessionKey,
-                      )
-                    : folders.createFolder(name, sessionKey)}
-                  onRequestClose={() => setActionsOpen(false)}
-                />
+                {folderPicker(() => setActionsOpen(false))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
+          {sheets ? (
+            <DropdownMenuItem disabled={!canMoveToProject} onClick={() => setSheet("project")}>
+              {projectBusy
+                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                : <FolderInput className="mr-2 h-4 w-4" />
+              }
+              Move to project…
+              <ChevronRight className="ml-auto h-4 w-4" />
+            </DropdownMenuItem>
+          ) : (
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger
-              disabled={!projectsEnabled || projectBusy || destinationProjects.length === 0}
-            >
+            <DropdownMenuSubTrigger disabled={!canMoveToProject}>
               {projectBusy
                 ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 : <FolderInput className="mr-2 h-4 w-4" />
@@ -549,13 +584,10 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               arrow
               className="z-[70] w-72 max-w-[calc(100vw-1rem)] p-0"
             >
-              <ProjectPickerPanel
-                projects={destinationProjects}
-                onChange={(projectId) => { void handleProjectMove(projectId); }}
-                onRequestClose={() => setActionsOpen(false)}
-              />
+              {projectPicker(() => setActionsOpen(false))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          )}
           {hasSubagentChats && (
             <>
               <DropdownMenuSeparator />
@@ -621,6 +653,14 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
         </DialogContent>
         </Dialog>
       )}
+      <RowActionSheet
+        action={sheet === "folder"
+          ? { key: "folder", label: "Move to folder…", submenu: folderPicker }
+          : sheet === "project"
+            ? { key: "project", label: "Move to project…", submenu: projectPicker }
+            : null}
+        onClose={() => setSheet(null)}
+      />
     </div>
   );
 }
