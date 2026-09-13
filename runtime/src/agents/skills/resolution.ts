@@ -22,6 +22,17 @@
  * catalog already carries every source; converging this directory walk onto a
  * pure catalog lookup is phase 4 of the skills re-architecture and a deliberate
  * behaviour change, not part of the move that brought this file here.
+ *
+ * The workspace leg is a catalog lookup, and the catalog is `<workspace>/skills/`
+ * only, refreshed at boot and on the five-minute sweep. `skills_search` sees
+ * more than that: it walks the live workspace two levels deep. A skill the
+ * search reports and this resolver misses is the defect in GitHub #711, so
+ * `skills_load` passes `workspaceRescue` and the leg then refreshes the
+ * workspace's catalog source (a skill newer than the sweep) and finally asks
+ * the search's own walk (a SKILL.md outside `skills/`). Nothing on the turn
+ * path passes it: the prompt build resolves every force-loaded name each turn,
+ * and a scan per miss there is the 858 ms defect the catalog was built to
+ * remove (planning/skills-resolution-rearchitecture/README.md).
  */
 
 import * as fs from "node:fs/promises";
@@ -35,7 +46,7 @@ import {
 } from "../../projects/skills-store.js";
 import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentSkillRole } from "./agent-skill-role.js";
-import { catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
+import { catalogRefreshWorkspaceSource, catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
 
 export interface SkillResolutionContext {
   /** Live chat identity. The project is resolved from this on every call. */
@@ -48,9 +59,23 @@ export interface SkillResolutionContext {
   sandbox?: boolean;
 }
 
+/**
+ * The search's workspace walk: every SKILL.md up to two levels under the
+ * workspace, by name. Injected rather than imported because `sync.ts` (which
+ * owns the walk) imports this module.
+ */
+export type WorkspaceSkillWalk = (workspaceDir: string) => Promise<ReadonlyArray<{ name: string; path: string }>>;
+
 export interface SkillResolutionOptions {
   /** Write paths use this so a project resolution fault cannot fall through to shared storage. */
   failClosedOnProjectError?: boolean;
+  /**
+   * On a catalog miss at the workspace leg, refresh that workspace's catalog
+   * source and then consult this walk before giving up. Only for explicit
+   * loads (`skills_load`); see the file header for why the turn path must not
+   * pass it.
+   */
+  workspaceRescue?: WorkspaceSkillWalk;
 }
 
 export interface ResolvedSkill {
@@ -97,18 +122,82 @@ export async function catalogSkillMeta(
   return entry ? { description: entry.description, emoji: entry.emoji, path: entry.skillFile } : null;
 }
 
+async function readSkillBody(skillFile: string | null): Promise<{ dir: string; content: string } | null> {
+  if (skillFile === null) return null;
+  const content = await readIfExists(skillFile);
+  return content ? { dir: path.dirname(skillFile), content } : null;
+}
+
 /**
- * Workspace body resolution: pure catalog lookup, skills/ scope only. A null
- * from the catalog is a real miss; there is no rescue scan.
+ * Workspace body resolution: a catalog lookup, skills/ scope only. Without a
+ * rescue, a null from the catalog is a real miss.
+ *
+ * With one, the miss is checked against the two ways the catalog lags the
+ * search: the workspace source is refreshed in place (one listing of
+ * `<workspace>/skills/`, so a skill written since the last sweep is catalogued
+ * for every later consumer, including the per-turn force-load of a skill this
+ * load pins), and then the search's walk is asked for a body outside
+ * `skills/`, which the catalog will not carry by contract.
  */
 async function resolveWorkspaceSkillBody(
   workspaceDir: string,
   skillName: string,
+  rescue?: WorkspaceSkillWalk,
 ): Promise<{ dir: string; content: string } | null> {
-  const skillFile = await catalogWorkspaceSkillFileByDir(workspaceDir, skillName);
-  if (skillFile === null) return null;
-  const content = await readIfExists(skillFile);
-  return content ? { dir: path.dirname(skillFile), content } : null;
+  const catalogued = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
+  if (catalogued || !rescue) return catalogued;
+
+  if (await catalogRefreshWorkspaceSource(workspaceDir)) {
+    const refreshed = await readSkillBody(await catalogWorkspaceSkillFileByDir(workspaceDir, skillName));
+    if (refreshed) return refreshed;
+  }
+
+  const walked = (await rescue(workspaceDir)).find((skill) => skill.name === skillName);
+  return readSkillBody(walked?.path ?? null);
+}
+
+/**
+ * The shared rungs below the workspace, in precedence order, as directories.
+ * One table feeds both the resolver and the miss report, so the paths a load
+ * failure names are exactly the ones that were read.
+ */
+function sharedSkillLegs(skillName: string, agentRole: string | undefined): Array<{ dir: string; source: string }> {
+  return [
+    ...(agentRole
+      ? [{ dir: easyConfigHomePath(`skills-${agentRole}`, skillName), source: `global/${agentRole}` }]
+      : []),
+    { dir: path.join(resolveEasyCustomSkillsDir(), skillName), source: "custom" },
+    { dir: easyConfigHomePath("skills", skillName), source: "global" },
+    { dir: easyConfigHomePath("skill-data", skillName), source: "child" },
+  ];
+}
+
+/** True when the workspace leg is the last one this context may reach. */
+function jailed(context: SkillResolutionContext): boolean {
+  return context.sandbox === true || context.agentId === PASSTHROUGH_AGENT_ID;
+}
+
+/**
+ * Where a load for this name would look, in order, as text for a miss report.
+ * A miss that names its paths lets the agent (or the operator reading the
+ * transcript) see whether the skill is in the wrong place or under the wrong
+ * name, instead of being offered the same name back (#711).
+ */
+export function describeSkillLookup(skillName: string, context: SkillResolutionContext): string[] {
+  const lines: string[] = [];
+  const projectId = resolveActiveProjectId(context);
+  if (projectId) lines.push(`project ${projectId}: skills/${skillName}/SKILL.md and skill-data/${skillName}/SKILL.md`);
+  if (context.workspaceDir) {
+    lines.push(
+      `${path.join(context.workspaceDir, "skills", skillName, "SKILL.md")} (or a SKILL.md named ${skillName} up to two levels under ${context.workspaceDir})`,
+    );
+  }
+  if (jailed(context)) return lines;
+  const agentRole = context.agentId ? (resolveAgentSkillRole(context.agentId) ?? undefined) : undefined;
+  for (const leg of sharedSkillLegs(skillName, agentRole)) {
+    lines.push(`${path.join(leg.dir, "SKILL.md")} (${leg.source})`);
+  }
+  return lines;
 }
 
 export async function resolveSkill(
@@ -184,7 +273,7 @@ export async function resolveSkillWithContext(
   }
 
   if (workspaceDir) {
-    const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName);
+    const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
     if (hit) {
       return {
         dir: hit.dir,
@@ -194,56 +283,14 @@ export async function resolveSkillWithContext(
       };
     }
   }
-  if (context.sandbox || agentId === PASSTHROUGH_AGENT_ID) return null;
+  if (jailed(context)) return null;
 
+  // The shared rungs. Precedence: workspace-local > role > custom > global/bundled > child.
   const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
-
-  if (agentRole) {
-    const roleDir = easyConfigHomePath(`skills-${agentRole}`, skillName);
-    const content = await readIfExists(path.join(roleDir, "SKILL.md"));
-    if (content) {
-      return {
-        dir: roleDir,
-        skillFile: path.join(roleDir, "SKILL.md"),
-        content,
-        source: `global/${agentRole}`,
-      };
-    }
-  }
-
-  // Instance custom-skills (shared across this instance's agents). Precedence:
-  // workspace-local > role > custom > global/bundled > child.
-  const customDir = path.join(resolveEasyCustomSkillsDir(), skillName);
-  const customContent = await readIfExists(path.join(customDir, "SKILL.md"));
-  if (customContent) {
-    return {
-      dir: customDir,
-      skillFile: path.join(customDir, "SKILL.md"),
-      content: customContent,
-      source: "custom",
-    };
-  }
-
-  const globalDir = easyConfigHomePath("skills", skillName);
-  const globalContent = await readIfExists(path.join(globalDir, "SKILL.md"));
-  if (globalContent) {
-    return {
-      dir: globalDir,
-      skillFile: path.join(globalDir, "SKILL.md"),
-      content: globalContent,
-      source: "global",
-    };
-  }
-
-  const childDir = easyConfigHomePath("skill-data", skillName);
-  const childContent = await readIfExists(path.join(childDir, "SKILL.md"));
-  if (childContent) {
-    return {
-      dir: childDir,
-      skillFile: path.join(childDir, "SKILL.md"),
-      content: childContent,
-      source: "child",
-    };
+  for (const leg of sharedSkillLegs(skillName, agentRole)) {
+    const skillFile = path.join(leg.dir, "SKILL.md");
+    const content = await readIfExists(skillFile);
+    if (content) return { dir: leg.dir, skillFile, content, source: leg.source };
   }
 
   return null;
@@ -257,9 +304,13 @@ export async function resolveSkillWithContext(
  * fs-bridge needed (a jailed agent's pack skills are installed host-side under
  * ~/.openclaw/workspaces/<id>/skills/).
  */
-export async function resolveWorkspaceSkill(skillName: string, workspaceDir?: string): Promise<ResolvedSkill | null> {
+export async function resolveWorkspaceSkill(
+  skillName: string,
+  workspaceDir?: string,
+  options: Pick<SkillResolutionOptions, "workspaceRescue"> = {},
+): Promise<ResolvedSkill | null> {
   if (!workspaceDir) return null;
-  const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName);
+  const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
   if (!hit) return null;
   return {
     dir: hit.dir,
