@@ -1590,7 +1590,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       the harness never reads. */}
                   {!isAcpHarnessSession(composerSessionKey) ? (
                     <ComposerModelControlsReveal ready={modelControlsReady}>
-                      <div className="flex items-center shrink-0 min-w-0">
+                      <div data-composer-model className="flex items-center shrink-0 min-w-0">
                         <ModelMenuPopover
                           currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
                           onCompactRequest={() => setCompactConfirmOpen(true)}
@@ -1599,7 +1599,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             effort zone does -- a model with no controllable effort
                             surface shows the model chip alone, not a dangling
                             separator. */}
-                        {!isMobile ? <EffortMenu /> : null}
+                        {/* The side panel is narrower than the tablet breakpoint but
+                            it is a desktop: with the names gone from its header there
+                            is room for the effort zone again (operator, 2026-09-13). */}
+                        {!isMobile || inRiderPanel ? <EffortMenu /> : null}
                       </div>
                       <div className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator
@@ -1681,7 +1684,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           className={cn("w-60 rounded-xl p-1 shadow-lg", inRiderPanel && "w-56")}
                         >
                           <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
-                            <EffortMenu variant="mobile-panel" />
+                            {!inRiderPanel && <EffortMenu variant="mobile-panel" />}
                             {!hideSpeakBack && (
                               <>
                                 <DropdownMenuCheckboxItem

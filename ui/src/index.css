@@ -1621,6 +1621,26 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   width: 1rem;
 }
 
+/* The composer's model controls in the side panel: the avatar and the model
+   chip on the left, sized like the action buttons on the right (operator,
+   2026-09-13: "the avatar and model selector are now too big, they should be
+   same height as the icons on the right"). */
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] {
+  font-size: var(--rider-text-body, 13px);
+}
+
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] button {
+  height: 2rem;
+  min-height: 2rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+[data-presentation="sidebar"] [data-rider-chat] [data-composer-model] img {
+  height: 1.5rem;
+  width: 1.5rem;
+}
+
 /* The composer's more menu in the side panel. It is portalled to the body,
    so the panel's [data-presentation] scope never reaches it; composer.tsx marks
    the menu itself. The site builds this menu for a thumb (44 px rows, 20 px
