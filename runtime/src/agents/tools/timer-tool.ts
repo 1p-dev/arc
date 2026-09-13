@@ -194,7 +194,11 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           );
         }
         await callGateway("cron.remove", { timeoutMs: 30_000 }, { id: timerId });
-        return jsonResult({ status: "canceled", timerId, name: match.name });
+        // `isError: false` rides the payload the model reads: the shakedown's
+        // Spine lane pins `status: "canceled"` with it, and every reader that
+        // classifies results by that field then sees a cancel as the success
+        // it is rather than guessing from the status word.
+        return jsonResult({ status: "canceled", isError: false, timerId, name: match.name });
       }
 
       const systemMessage = readStringParam(params, "system_message", { required: true });

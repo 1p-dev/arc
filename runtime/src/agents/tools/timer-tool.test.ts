@@ -216,7 +216,18 @@ describe("timer tool", () => {
     });
 
     expect(callGatewayTool).toHaveBeenCalledWith("cron.remove", { timeoutMs: 30_000 }, { id: "timer-1" });
-    expect(result.details).toEqual(expect.objectContaining({ status: "canceled", timerId: "timer-1" }));
+    expect(result.details).toEqual(
+      expect.objectContaining({
+        status: "canceled",
+        isError: false,
+        timerId: "timer-1",
+        name: "Timer: check the deploy",
+      }),
+    );
+    // The field is in the text the model reads, not only in `details`: the
+    // shakedown's Spine lane reads it from the tool result as returned.
+    const text = (result.content as Array<{ type: string; text?: string }>).find((b) => b.type === "text")?.text;
+    expect(JSON.parse(text ?? "{}")).toMatchObject({ status: "canceled", isError: false, timerId: "timer-1" });
   });
 
   it("refuses to cancel jobs that are not this chat's timers", async () => {
@@ -308,7 +319,7 @@ describe("timer tool", () => {
       { timeoutMs: 30_000 },
       expect.objectContaining({ offset: 200 }),
     );
-    expect(result.details).toEqual(expect.objectContaining({ status: "canceled", timerId: "timer-1" }));
+    expect(result.details).toEqual(expect.objectContaining({ status: "canceled", isError: false, timerId: "timer-1" }));
   });
 
   it("rejects unknown actions", async () => {
