@@ -92,6 +92,8 @@ The Flowdown trigger bridge lifts the email adapter's header block into structur
 
 Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload-shape normaliser. It returns the channel, account, transport `senderId`, resolved `contactId` when present, message type, subject, clean text and raw envelope. Compare channel and manifest address rules with `senderId`; use `contactId` for contact ownership and contact-targeted actions. Do not substitute one identity for the other, maintain a flow-specific candidate-path scanner or parse subject headers from `text`; `rawText` exists only for unusual low-level needs.
 
+Reading through it is unconditional, and acceptance refuses a mail flow that walks the payload itself. What the flow does with the result depends on the trigger row's `inbound.routing`: `"conversation"` (the default) means the flow reads what a person wrote and answers it, so it routes on an `AgentConversation` result rather than on the body text; `"deterministic"` means it decides on the normalised fields alone -- filing, forwarding, or filtering a mail nobody will answer -- and acceptance asks for no router. `flowdown-compiler-triggers` owns the declaration.
+
 At trigger entry, require only the guaranteed envelope fields used by the flow: `channel`, `accountId`, `senderId`, `messageType`, and `text` or `rawText`. Business identifiers belong to the handler's routing logic because the first message in a conversation may not contain an identifier the flow has not issued yet.
 
 For an HTML-only message, `text` can be empty. Save an explicit failure such as `{ok:false, code:"no_text_body"}` rather than crashing or returning a completed process with no result.

@@ -1,63 +1,79 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  bookingDedupeKey,
-  bookingReference,
-  formatBookingReply,
-  replySubject,
-  validateBookingRead,
-} from "./business-logic.mjs";
+import { fileReference, filedRecord, inboundDedupeKey } from "./business-logic.mjs";
 
-test("a read must name a known kind, and a booking must carry a summary", () => {
-  assert.equal(validateBookingRead({ kind: "booking_request", summary: "Four, Friday 8pm" }).valid, true);
-  assert.equal(validateBookingRead({ kind: "not_a_booking" }).valid, true);
-  assert.equal(validateBookingRead({ kind: "booking_request", summary: " " }).valid, false);
-  assert.equal(validateBookingRead({ kind: "cancellation" }).valid, false);
+const inboundFor = (message, extra = {}) => ({
+  ok: true,
+  channel: "email",
+  accountId: "receipts",
+  senderId: "billing@supplier.example",
+  contactId: null,
+  messageType: "text",
+  subject: "Invoice 4471",
+  text: "Your invoice for March is attached.",
+  raw: { payload: { message } },
+  ...extra,
 });
 
 test("dedupe prefers the transport message id and falls back to stable content", () => {
-  const withId = { raw: { payload: { message: { messageId: "<bk-1@example.com>" } } } };
-  assert.equal(bookingDedupeKey(withId), "booking:<bk-1@example.com>");
+  assert.equal(
+    inboundDedupeKey(inboundFor({ messageId: "<rcp-1@example.com>" })),
+    "receipt:<rcp-1@example.com>",
+  );
+  assert.equal(inboundDedupeKey(inboundFor({ id: "rcp-2" })), "receipt:rcp-2");
 
-  const input = {
-    accountId: "bookings",
-    senderId: "guest@example.com",
-    subject: "Table for four",
-    text: "Friday at 8pm please.",
-  };
-  assert.equal(bookingDedupeKey(input), bookingDedupeKey({ ...input }));
+  const withoutId = inboundFor({});
+  assert.match(inboundDedupeKey(withoutId), /^receipt-content:[0-9a-f]{24}$/);
+  assert.equal(inboundDedupeKey(withoutId), inboundDedupeKey(inboundFor({})));
+  assert.notEqual(
+    inboundDedupeKey(withoutId),
+    inboundDedupeKey(inboundFor({}, { subject: "Invoice 4472" })),
+  );
+});
+
+test("the filed record is the normalised message, and the arrival time is the transport's", () => {
+  const record = filedRecord(
+    inboundFor({ messageId: "<rcp-1@example.com>", timestamp: 1773532800000 }, { contactId: "contact_7" }),
+    { reference: "RCP-DEADBEEF" },
+  );
+  assert.deepEqual(record, {
+    reference: "RCP-DEADBEEF",
+    channel: "email",
+    accountId: "receipts",
+    senderId: "billing@supplier.example",
+    contactId: "contact_7",
+    subject: "Invoice 4471",
+    messageId: "<rcp-1@example.com>",
+    receivedAt: 1773532800000,
+    hasText: true,
+  });
+});
+
+test("filing the same mail twice writes the same row: nothing in the record reads the clock", () => {
+  const inbound = inboundFor({ messageId: "<rcp-1@example.com>", timestamp: 1773532800000 });
+  const first = filedRecord(inbound, { reference: "RCP-DEADBEEF" });
+  const second = filedRecord(inbound, { reference: "RCP-DEADBEEF" });
+  assert.deepEqual(first, second);
+});
+
+test("a mail with no usable transport fields still files, with the gaps recorded as null", () => {
+  const record = filedRecord(inboundFor({}, { accountId: null, subject: null }), { reference: "RCP-1" });
+  assert.equal(record.messageId, null);
+  assert.equal(record.receivedAt, null);
+  assert.equal(record.accountId, null);
+  assert.equal(record.subject, null);
+});
+
+test("an attachment-only mail is filed and its empty body is recorded, not refused", () => {
+  const record = filedRecord(inboundFor({ messageId: "<html-only@example.com>" }, { text: "   " }), {
+    reference: "RCP-1",
+  });
+  assert.equal(record.hasText, false);
 });
 
 test("the reference is stable for a given dedupe key", () => {
-  const key = "booking:<bk-1@example.com>";
-  assert.equal(bookingReference(key), bookingReference(key));
-  assert.match(bookingReference(key), /^BK-[0-9A-F]{8}$/);
-  assert.notEqual(bookingReference(key), bookingReference("booking:<bk-2@example.com>"));
-});
-
-test("a reply threads on the original subject and does not double the Re: prefix", () => {
-  assert.equal(replySubject("Your booking request", "Table for four"), "Re: Table for four");
-  assert.equal(replySubject("Your booking request", "Re: Table for four"), "Re: Table for four");
-  assert.equal(replySubject("Your booking request", ""), "Your booking request");
-});
-
-test("a booking is acknowledged with its reference and a non-booking is told nobody reads this mailbox", () => {
-  const booking = formatBookingReply({
-    read: { kind: "booking_request", summary: "Four people, Friday 8pm", sourceSubject: "Table for four" },
-    reference: "BK-DEADBEEF",
-    senderId: "guest@example.com",
-    fallbackSubject: "Your booking request",
-  });
-  assert.match(booking.message, /BK-DEADBEEF/);
-  assert.match(booking.message, /Four people, Friday 8pm/);
-
-  const declined = formatBookingReply({
-    read: { kind: "not_a_booking", sourceSubject: "" },
-    reference: "BK-DEADBEEF",
-    senderId: "vendor@example.com",
-    fallbackSubject: "This mailbox takes bookings only",
-  });
-  assert.equal(declined.subject, "This mailbox takes bookings only");
-  assert.match(declined.message, /nobody here will read this message/);
-  assert.doesNotMatch(declined.message, /BK-DEADBEEF/);
+  const key = "receipt:<rcp-1@example.com>";
+  assert.equal(fileReference(key), fileReference(key));
+  assert.match(fileReference(key), /^RCP-[0-9A-F]{8}$/);
+  assert.notEqual(fileReference(key), fileReference("receipt:<rcp-2@example.com>"));
 });
