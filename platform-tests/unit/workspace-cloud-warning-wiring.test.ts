@@ -38,6 +38,11 @@ const CONTEXT: WorkspaceCallerContext = {
 };
 
 beforeEach(() => {
+  // These cases drive the rc daemon path through a fetch stub. The runner
+  // mode is probed at the first sync, which the mount creation below fires
+  // before the stub is installed; unpinned, the probe meets a closed port,
+  // answers "child", and mkdir then wants a real rclone binary.
+  vi.stubEnv("WORKSPACE_SYNC_RCLONE_MODE", "daemon");
   directory = mkdtempSync(join(tmpdir(), "cloud-warning-wiring-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
@@ -45,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
