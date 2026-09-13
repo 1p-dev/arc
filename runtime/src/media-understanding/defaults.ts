@@ -20,7 +20,14 @@ export const DEFAULT_TIMEOUT_SECONDS: Record<MediaUnderstandingCapability, numbe
 };
 export const DEFAULT_PROMPT: Record<MediaUnderstandingCapability, string> = {
   image: "Describe the image.",
-  audio: "Transcribe the audio.",
+  // Empty on purpose. Every audio path here is a transcription endpoint or a
+  // transcription CLI, where `prompt` is not an instruction but a piece of
+  // "previous transcript" the decoder continues, there to seed vocabulary
+  // and style. Seeding it with the instruction "Transcribe the audio." made
+  // Whisper-family models hallucinate polite caption-like filler over the
+  // quiet tail of a voice note (#720: "thank you, thank you"). A configured
+  // prompt (custom vocabulary, names) still passes through unchanged.
+  audio: "",
   video: "Describe the video.",
 };
 export const DEFAULT_VIDEO_MAX_BASE64_BYTES = 70 * MB;

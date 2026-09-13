@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import { resolveEntriesWithActiveFallback, resolveModelEntries } from "./resolve.js";
+import { resolveEntriesWithActiveFallback, resolveModelEntries, resolvePrompt } from "./resolve.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
 const providerRegistry = new Map<string, { capabilities: MediaUnderstandingCapability[] }>([
@@ -153,5 +153,22 @@ describe("resolveEntriesWithActiveFallback", () => {
       config: cfg.tools?.media?.video,
     });
     expect(entries).toHaveLength(0);
+  });
+});
+
+describe("resolvePrompt", () => {
+  it("sends no default prompt for audio, since a transcription prompt is a decoder prefix, not an instruction", () => {
+    expect(resolvePrompt("audio")).toBe("");
+    expect(resolvePrompt("audio", "  ")).toBe("");
+    expect(resolvePrompt("audio", undefined, 400)).toBe("");
+  });
+
+  it("passes a configured audio prompt through untouched", () => {
+    expect(resolvePrompt("audio", "Easy, Fold, Engram, Example Org")).toBe("Easy, Fold, Engram, Example Org");
+  });
+
+  it("keeps the instruction defaults for image and video", () => {
+    expect(resolvePrompt("image")).toBe("Describe the image.");
+    expect(resolvePrompt("video", undefined, 300)).toBe("Describe the video. Respond in at most 300 characters.");
   });
 });
