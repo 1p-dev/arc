@@ -138,6 +138,28 @@ export type StartJobCoordinator = (params: {
   };
 }) => Promise<{ runId: string; childSessionKey: string }>;
 
+export const MAX_RESUME_ATTEMPTS_CEILING = 10;
+
+/**
+ * `config.maxResumeAttempts` as the store will hold it: an integer from 0 to
+ * `MAX_RESUME_ATTEMPTS_CEILING`, or undefined for the platform default. Anything
+ * else is a typed refusal, so a caller passing "3", 2.5 or -1 learns the shape
+ * instead of running on the default it did not ask for.
+ */
+export function resolveMaxResumeAttemptsInput(raw: unknown): { value?: number; error?: string } {
+  if (raw === undefined || raw === null) {
+    return {};
+  }
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > MAX_RESUME_ATTEMPTS_CEILING) {
+    return {
+      error:
+        `\`config.maxResumeAttempts\` must be an integer from 0 to ${MAX_RESUME_ATTEMPTS_CEILING} ` +
+        `(0 = never auto-resume; omit it for the platform default). Got ${JSON.stringify(raw)}. No job was created.`,
+    };
+  }
+  return { value: raw };
+}
+
 export function createJobCreateTool(
   callerAgentId?: string,
   callerSessionKey?: string,
@@ -165,6 +187,7 @@ export function createJobCreateTool(
           maxSpawnDepth?: number;
           maxPingPongTurns?: number;
           requirePlanning?: boolean;
+          maxResumeAttempts?: unknown;
           sandbox?: SandboxConfig;
         };
         workspaces?: WorkspaceRef[];
@@ -191,6 +214,26 @@ export function createJobCreateTool(
                   "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
                   "Pass the full task in `description` (`shortDescription` is only a one-line label for lists, " +
                   "and there is no `instruction` parameter). No job was created.",
+              }),
+            },
+          ],
+        };
+      }
+      // The resume cap is a safety setting the orchestrator enforces
+      // (jobs/model/safety.ts), and until 0.3.231 nothing could set it: the
+      // documented "0 = never auto-resume" was unreachable from any tenant.
+      // Validated here, before any write, because the schema's bounds are
+      // advice to the model and not a guarantee at this boundary.
+      const maxResumeAttempts = resolveMaxResumeAttemptsInput(input.config?.maxResumeAttempts);
+      if (maxResumeAttempts.error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                status: "error",
+                error: "invalid_max_resume_attempts",
+                message: maxResumeAttempts.error,
               }),
             },
           ],
@@ -616,6 +659,7 @@ export function createJobCreateTool(
             maxSpawnDepth: input.config?.maxSpawnDepth,
             maxPingPongTurns: input.config?.maxPingPongTurns,
             requirePlanning: input.config?.requirePlanning ?? false,
+            maxResumeAttempts: maxResumeAttempts.value,
             sandbox: input.config?.sandbox?.enabled ? input.config.sandbox : undefined,
             workflow: verifiedWorkflow,
           },

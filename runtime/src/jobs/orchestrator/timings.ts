@@ -53,6 +53,12 @@ export const TASKLESS_RUN_GRACE_MS = 15 * 60 * 1000;
 // time to inspect, retry or escalate the failure before the watchdog labels it
 // unhandled and queues a second, already-obsolete recovery turn.
 export const UNHANDLED_FAILURE_GRACE_MS = 90_000;
+// A job parked on a dirty terminal board is re-read every tick until the
+// operator acts, and every tick used to log the same warning (fifteen lines in
+// six and a half minutes on the 0.3.230 shakedown). The parking is warned once,
+// when it is first seen; after that the job reminds at info no more often than
+// this, so a job left for a day is still visible in the log without owning it.
+export const DIRTY_TERMINAL_REMINDER_MS = 60 * 60 * 1000;
 /**
  * Server-side agent dispatcher injected at service construction. Mirrors
  * `api.runtime.subagent.run` so the orchestrator can wake a coordinator

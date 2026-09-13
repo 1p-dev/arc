@@ -427,13 +427,33 @@ describe("exec notifyOnExit", () => {
   it.each([
     ["scheduled task", "agent:main:cron:job-1"],
     ["orchestrated worker", "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-run-1-worker-1"],
-  ])("does not register the interactive callback for a %s", async (_label, sessionKey) => {
+  ])("does not register the interactive callback for a %s, and says that is by design", async (_label, sessionKey) => {
     const tool = createNotifyOnExitExecTool({ sessionKey });
 
     const result = await executeExecCommand(tool, echoAfterDelay("notify"), { background: true });
     const sessionId = requireRunningSessionId(result);
+    const text = readTextContent(result.content) ?? "";
 
-    expect(readTextContent(result.content)).toContain("No completion callback was registered");
+    // The C.7 worker on the 0.3.230 shakedown read the old line as a
+    // registration that had failed and went looking for the cause. The run is
+    // callback-free on purpose, and the result says so and what to do instead.
+    expect(text).toContain("by design no completion callback is registered");
+    expect(text).toContain("this run owns its own wait");
+    expect(text).toContain("process tool with a bounded poll");
+    expect(text).not.toContain("No completion callback was registered");
+    expect(text).not.toContain("Completion is registered");
+    await waitForCompletion(sessionId);
+  });
+
+  it("keeps the plain no-callback line for an interactive chat with notifyOnExit off", async () => {
+    const tool = createNotifyOnExitExecTool({ notifyOnExit: false });
+
+    const result = await executeExecCommand(tool, echoAfterDelay("notify"), { background: true });
+    const sessionId = requireRunningSessionId(result);
+    const text = readTextContent(result.content) ?? "";
+
+    expect(text).toContain("No completion callback was registered");
+    expect(text).not.toContain("by design");
     await waitForCompletion(sessionId);
   });
 

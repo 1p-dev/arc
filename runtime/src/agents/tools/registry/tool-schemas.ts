@@ -189,6 +189,13 @@ export const JobCreateInput = {
           description:
             "Request operator consultation before execution. The coordinator will contact the operator to discuss scope and approach before creating tasks.",
         },
+        maxResumeAttempts: {
+          type: "integer",
+          minimum: 0,
+          maximum: 10,
+          description:
+            "Cap on automatic coordinator resumes after an interruption or a stuck-task recovery, 0 to 10. 0 means never auto-resume: a stopped job stays parked until the operator acts. Omit for the platform default (3).",
+        },
         sandbox: {
           type: "object",
           description:
