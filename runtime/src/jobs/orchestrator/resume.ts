@@ -182,11 +182,43 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       cap === 0
         ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
         : `Job "${job.title}" hit its resume limit (${cap}). Paused for your action.`;
-    if (!job.orchestrator?.needsOperatorAt && !job.orchestrator?.operatorAlertedAt) {
+    const nowIso = new Date().toISOString();
+    // The alert and the bubble are each sent at most once per parking, and the
+    // decision is taken under the job lock against the stored row, not against
+    // this caller's in-memory snapshot. Two callers reach here together (the
+    // orchestrator tick and the UI's job.healthCheck poll); each used to read
+    // its own stale snapshot, see no stamp, and send, while the idempotent
+    // write below converged to one stamp and the tray kept two entries and the
+    // caller's chat two prompts (#722). The stamp is claimed first, so only the
+    // claimant sends; a bubble that could not be delivered gives its claim back
+    // so a later pass can try again.
+    const claimed = await withJobLock(job.id, async () => {
+      const latest = await getJob(job.id);
+      if (!latest || latest.status !== "active") {
+        if (latest) {
+          syncJobSnapshot(job, latest);
+        }
+        return { alert: false, bubble: false };
+      }
+      const alert = !latest.orchestrator?.needsOperatorAt && !latest.orchestrator?.operatorAlertedAt;
+      const bubble = !latest.orchestrator?.operatorBubbleAt;
+      if (alert || bubble) {
+        latest.orchestrator = {
+          ...latest.orchestrator,
+          ...(alert ? { operatorAlertedAt: nowIso } : {}),
+          ...(bubble ? { operatorBubbleAt: nowIso } : {}),
+        };
+        latest.updatedAt = nowIso;
+        await saveJob(latest);
+      }
+      syncJobSnapshot(job, latest);
+      return { alert, bubble };
+    });
+    if (claimed.alert) {
       await alertOperator(job, trayMsg);
     }
     let bubbled = false;
-    if (!job.orchestrator?.operatorBubbleAt) {
+    if (claimed.bubble) {
       bubbled = await bubbleAttentionToCaller(
         job,
         subagentRun,
@@ -201,8 +233,18 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
         },
         log,
       );
+      if (!bubbled) {
+        await withJobLock(job.id, async () => {
+          const latest = await getJob(job.id);
+          if (!latest || latest.orchestrator?.operatorBubbleAt !== nowIso) {
+            return;
+          }
+          latest.orchestrator = { ...latest.orchestrator, operatorBubbleAt: undefined };
+          await saveJob(latest);
+          syncJobSnapshot(job, latest);
+        });
+      }
     }
-    const nowIso = new Date().toISOString();
     const parked = await withJobLock(job.id, async () => {
       const latest = await getJob(job.id);
       if (!latest || latest.status !== "active") {
