@@ -15,7 +15,8 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 | Tool | Needs API Key | Best For | Speed |
 |------|:---:|---|:---:|
-| `web_fetch` | No | Fetching a known URL, reading a page | Fast |
+| `web_fetch` | No | Fetching a known URL, reading a page, a quick is-it-there check | Fast |
+| `curl` via `exec` | No | Status, headers, redirects, raw HTML or JSON, non-GET, auth, file downloads | Fast |
 | `web_search` | BRAVE_API_KEY | Quick web search queries | Fast |
 | Keiro `/search` | KEIRO_API_KEY | Web search with content extraction | Medium |
 | Keiro `/research` | KEIRO_API_KEY | Deep multi-source research with summaries | Slow |
@@ -25,14 +26,15 @@ Quick guide to your web search, research, and browsing capabilities. Pick the li
 
 ## Decision Tree
 
-1. **Fetching a known URL?** Use `web_fetch`. Simplest option.
-2. **Quick search, just need results?** Use `web_search` (if BRAVE_API_KEY is set) or Keiro `/search-engine`.
-3. **Search + need page content extracted?** Use Keiro `/search` or `/search-pro`.
-4. **Deep research across multiple sources?** Use Keiro `/research` or `/research-pro`.
-5. **Direct answer to a question?** Use Keiro `/answer`.
-6. **Need to interact with a page (click, fill forms, screenshot)?** Use Playwright.
-7. **JS-rendered page that `web_fetch` cannot read?** Use Keiro `/web-crawler` or Playwright.
-8. **No API keys available?** Use `web_fetch` for known URLs. For search, fall back to Playwright with Brave Search (expect CAPTCHAs).
+1. **Fetching a known URL, or checking whether something is on a page?** Use `web_fetch`. Simplest option.
+2. **Inspecting or interacting rather than reading?** Status code, headers, redirect chain, raw markup or JSON exactly as served, a non-GET, custom headers or auth, a file to disk, or debugging TLS/DNS: `curl -sSL -D - <url> | head -c 20000` via `exec`, and `grep` for the one thing you are checking. Raw HTML of a normal page is around ten times the tokens of the `web_fetch` extract, so only pull it when the markup itself is the question.
+3. **Quick search, just need results?** Use `web_search` (if BRAVE_API_KEY is set) or Keiro `/search-engine`.
+4. **Search + need page content extracted?** Use Keiro `/search` or `/search-pro`.
+5. **Deep research across multiple sources?** Use Keiro `/research` or `/research-pro`.
+6. **Direct answer to a question?** Use Keiro `/answer`.
+7. **Need to interact with a page (click, fill forms, screenshot)?** Use Playwright.
+8. **JS-rendered page that `web_fetch` cannot read?** Use Keiro `/web-crawler` or Playwright.
+9. **No API keys available?** Use `web_fetch` for known URLs. For search, fall back to Playwright with Brave Search (expect CAPTCHAs).
 
 ## Keiro API
 
@@ -71,7 +73,7 @@ For full documentation, read the `playwright` skill.
 
 ## Tips
 
-- **Start cheap.** Try `web_fetch` or `web_search` before reaching for Keiro or Playwright.
+- **Start cheap.** `web_fetch` answers most "what does it say / is it there" questions and `curl` answers the rest; reach for Keiro or Playwright only when they cannot.
 - **Cache searches.** Always pass `cache_search: true` to Keiro.
 - **Close browsers.** Always close Playwright browsers in a `finally` block.
 - **Combine tools.** Use Keiro to find URLs, then `web_fetch` or Playwright to dig deeper.

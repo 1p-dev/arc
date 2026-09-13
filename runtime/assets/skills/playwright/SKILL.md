@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 # Browser Profiles and Playwright
 
+**Quick look at a page? `web_fetch`, not a browser.** Whether a page loads, what it says, or whether a thing is on it is one `web_fetch` call: clean text, a fraction of the tokens of raw HTML, and around 170 ms. A browser costs a Chromium process of roughly 200 MB, and its snapshot is shaped for acting, not reading: every link is wrapped in ref scaffolding and a long page comes back truncated. Open one when the page needs JS to render, a login, a click, a screenshot or a PDF. Headers, status codes or raw markup: see `web-tools`.
+
 ## Managed browser profiles
 
 Use the built-in `oc_browser` tool for persistent authenticated work. Named profiles retain cookies and site state across turns and restarts. Profiles are shared at instance level, while each Project can link several profiles and select one default.
