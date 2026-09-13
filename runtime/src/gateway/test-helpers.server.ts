@@ -268,7 +268,12 @@ async function repairQueueCleanupDeps(): Promise<void> {
   __testing.setDepsForTests({ resolveEmbeddedSessionLane });
 }
 
-async function resetGatewayTestState(options: { uniqueConfigRoot: boolean; minimalGateway: boolean }) {
+async function resetGatewayTestState(options: {
+  uniqueConfigRoot: boolean;
+  minimalGateway: boolean;
+  /** Close the orchestration store and easy.db before the wipe (see below). */
+  closeStores: boolean;
+}) {
   // Some tests intentionally use fake timers; ensure they don't leak into runtime suites.
   vi.useRealTimers();
   setLoggerOverride({ level: "silent", consoleLevel: "silent" });
@@ -289,7 +294,18 @@ async function resetGatewayTestState(options: { uniqueConfigRoot: boolean; minim
     // 0.3.229 batteries; the reason read from an instrumented local run). Close
     // both with the wipe, so each boot starts from the empty registry its
     // empty state dir says it has.
-    closeOrchestrationDb();
+    //
+    // Not on every suite-scoped test, though: the suite scope wipes the state
+    // dir before EVERY test while the suites register their rows once in
+    // beforeAll (a phone line in openai-http, a labelled session in
+    // sessions-send), and those rows only ever survived the per-test wipe
+    // through the leak above. Closing the stores there made every phone turn
+    // answer 401 (the 0.3.231 batteries). A suite that boots a gateway per test
+    // and needs each boot to start from an empty registry opts in with
+    // `freshStoresEachTest`; the suite's first reset always closes.
+    if (options.closeStores) {
+      closeOrchestrationDb();
+    }
     await fs.rm(stateDir, {
       recursive: true,
       force: true,
@@ -404,16 +420,27 @@ async function cleanupGatewayTestHome(options: { restoreEnv: boolean }) {
  *   opts out, one file at a time, so what a full boot is still for stays
  *   readable. Seven files did on 2026-09-04, when the mode started working.
  */
-export function installGatewayTestHooks(options?: { scope?: "test" | "suite"; minimalGateway?: boolean }) {
+export function installGatewayTestHooks(options?: {
+  scope?: "test" | "suite";
+  minimalGateway?: boolean;
+  /**
+   * Suite scope only: close the orchestration store and easy.db before each
+   * test's state-dir wipe, so a gateway booted by the test starts from an
+   * empty registry. Off by default because suite-scoped suites keep rows they
+   * registered in beforeAll across their tests.
+   */
+  freshStoresEachTest?: boolean;
+}) {
   const scope = options?.scope ?? "test";
   const minimalGateway = options?.minimalGateway ?? true;
+  const freshStoresEachTest = options?.freshStoresEachTest ?? false;
   if (scope === "suite") {
     beforeAll(async () => {
       await setupGatewayTestHome();
-      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
+      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway, closeStores: true });
     });
     beforeEach(async () => {
-      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
+      await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway, closeStores: freshStoresEachTest });
     }, 60_000);
     afterEach(async () => {
       await cleanupGatewayTestHome({ restoreEnv: false });
@@ -426,7 +453,7 @@ export function installGatewayTestHooks(options?: { scope?: "test" | "suite"; mi
 
   beforeEach(async () => {
     await setupGatewayTestHome();
-    await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway });
+    await resetGatewayTestState({ uniqueConfigRoot: false, minimalGateway, closeStores: false });
   }, 60_000);
 
   afterEach(async () => {

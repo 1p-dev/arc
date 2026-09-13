@@ -252,6 +252,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_action",
   "invalid_kind",
   "invalid_lesson",
+  "invalid_max_resume_attempts",
   "invalid_notes",
   "invalid_query",
   "invalid_regex",

@@ -19,7 +19,7 @@ import { installGatewayTestHooks } from "./test-helpers.js";
  * reset leaving the handles open, the second case reads the first case's
  * tables through them and fails.
  */
-installGatewayTestHooks({ scope: "suite" });
+installGatewayTestHooks({ scope: "suite", freshStoresEachTest: true });
 
 const SCRATCH_TABLE = "fix_231_hygiene_state_reset_pin";
 

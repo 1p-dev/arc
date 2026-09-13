@@ -207,7 +207,7 @@ vi.mock("./config-reload.js", () => ({
 
 // Full boot: hot reload IS the config reloader, and the minimal boot
 // substitutes a stub for it.
-installGatewayTestHooks({ scope: "suite", minimalGateway: false });
+installGatewayTestHooks({ scope: "suite", minimalGateway: false, freshStoresEachTest: true });
 
 describe("gateway hot reload", () => {
   let prevSkipChannels: string | undefined;
