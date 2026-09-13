@@ -1807,6 +1807,18 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   padding-left: 0.5rem;
 }
 
+/* A sheet's text is drawn sharp once it has arrived. vaul keeps
+   `will-change: transform` on the sheet for its whole life, which holds it
+   on its own compositor layer, and Chromium draws text on such a layer with
+   greyscale antialiasing rather than the ClearType the page around it gets,
+   so the sheet read as softer and blurrier than the chat behind it in the
+   Rider panel on Windows (operator, 2026-09-13: "why is the slide up so much
+   blurrier"). Off once open, back to the browser's own judgement for the
+   slide in and out, which still animate. */
+[data-vaul-drawer][data-state="open"] {
+  will-change: auto;
+}
+
 /* A sheet slid up inside the panel's column sits square against its edges:
    the rounded top the phone's sheet has reads as a card floating in a
    window that is already a narrow card (operator, 2026-09-13: "remove the
