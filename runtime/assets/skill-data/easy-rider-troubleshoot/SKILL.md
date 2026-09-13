@@ -54,6 +54,10 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **Windows warns about the app.** The build is unsigned, so SmartScreen shows "Windows protected your PC" on first run; **More info**, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
 
+**macOS will not open the installer.** The same reason: "Apple could not verify ... is free of malware". **Done**, then System Settings, Privacy & Security, down to Security, **Open Anyway**, password, **Open**. Control-click and Open does not work on macOS 15 and later, and Open Anyway only appears after that first refused attempt. Never suggest turning Gatekeeper off.
+
+**A Mac asks about the keychain after an update.** "EasyRider wants to use your confidential information stored in EasyRider:device-token", once per item: **Allow** is the right answer, and Always Allow lasts until the next update. An unsigned build is a new identity to macOS each time, which is also why its Screen Recording and Accessibility grants come back as Not granted after an update; the Permissions card is where they are given again.
+
 **Duplicate or stale pairings.** A reinstall or a fresh sign-in can leave a second row for the same machine in `oc_nodes devices`. Offer to `forget` entries not seen for a long time. Never forget a connected computer unless the person asks for that computer by name; for a connected one the app asks its owner to confirm.
 
 **Access dropped to Off by itself.** Switching which connection controls the computer puts it at Off on purpose, and the tray's **Pause all access** parks it and says so in the Access line. A restart keeps what each connection was set to. Ask them to choose the access again on the connection's page, or to turn Pause off.

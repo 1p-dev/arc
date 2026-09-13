@@ -220,7 +220,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Easy Rider
 
-> Easy Rider is a small app that pairs a Windows PC (Mac soon) to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Easy may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
+> Easy Rider is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Easy may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *easy rider, screen capture, window list, observe only*
