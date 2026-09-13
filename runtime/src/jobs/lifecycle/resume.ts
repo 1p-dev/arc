@@ -155,6 +155,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     operatorBubbleAt: undefined,
     needsOperatorAt: undefined,
     needsOperatorReason: undefined,
+    dirtyTerminalWarnedAt: undefined,
     // The budget and the bail-out are the operator's to reset, and only the
     // operator's. A job resuming itself keeps whatever it has spent.
     ...(callerIsThisJobsAgent ? {} : { resumeAttempts: 0, bailedOutAt: undefined }),

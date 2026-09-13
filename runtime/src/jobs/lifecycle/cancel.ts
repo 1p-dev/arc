@@ -212,6 +212,7 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
     bailedOutAt: undefined,
     needsOperatorAt: undefined,
     needsOperatorReason: undefined,
+    dirtyTerminalWarnedAt: undefined,
     operatorAlertedAt: undefined,
     operatorBubbleAt: undefined,
     pendingReview: undefined,

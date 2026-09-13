@@ -82,8 +82,16 @@ export function registerDefaultAuthTokenSuite(): void {
       try {
         const ws = await openWs(port);
         const handshakeTimeoutMs = getHandshakeTimeoutMs();
+        const closeFrame = new Promise<{ code: number; reason: string }>((resolve) => {
+          ws.once("close", (code: number, reason: Buffer) => resolve({ code, reason: reason.toString() }));
+        });
         const closed = await waitForWsClose(ws, handshakeTimeoutMs + 500);
         expect(closed).toBe(true);
+        // The close frame carries the cause. A client waiting on its connect
+        // sees only the close, and an empty reason is what turned the 0.3.231
+        // boot's refused connects into a cause-free "gateway connect failed"
+        // at error level (delta-231 abnormality A2).
+        await expect(closeFrame).resolves.toEqual({ code: 1000, reason: "handshake timeout" });
       } finally {
         if (prevHandshakeTimeout === undefined) {
           delete process.env.EASY_TEST_HANDSHAKE_TIMEOUT_MS;

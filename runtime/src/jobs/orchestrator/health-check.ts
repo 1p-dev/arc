@@ -283,12 +283,24 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       const trayMsg = `Job "${job.title}" finished but some runs failed. It needs your review before it can be considered done.`;
       // The tick reaches this block on every pass until the operator acts, so
       // everything in it is keyed on the parking, not on the pass: the tray
-      // alert and the log warning go out when the parking is first seen, the
-      // bubble whenever it has not landed yet, and the stamp that says WHEN
-      // the job was parked is written once and kept. It used to be rewritten
-      // every 30 s (job_status showed raisedAt moving while the bubble carried
-      // the first tick's time) and the warning was logged every 30 s with it.
+      // alert and the log warning go out once per parking, the bubble whenever
+      // it has not landed yet, and the stamp that says WHEN the job was parked
+      // is written once and kept. It used to be rewritten every 30 s
+      // (job_status showed raisedAt moving while the bubble carried the first
+      // tick's time) and the warning was logged every 30 s with it.
+      //
+      // "Once per parking" is not "the pass that stamped it". A board that
+      // closes dirty is parked by `run_complete` itself, so the tick that
+      // follows always finds `needsOperatorAt` already set and, keyed on that,
+      // the warning never fired at all: 0 lines on mai and on the tenant for
+      // the whole life of a parked job (delta-231 abnormality A3). The tray
+      // alert stays keyed on the stamp, because run_complete posts its own
+      // "Job needs review" row and a second tray line would be the duplicate;
+      // the log has no such line, so the warning is keyed on the parking time
+      // it has already reported.
       const firstDetection = !job.orchestrator?.needsOperatorAt;
+      const parkedAt = job.orchestrator?.needsOperatorAt ?? nowIso;
+      const warnNow = job.orchestrator?.dirtyTerminalWarnedAt !== parkedAt;
       if (firstDetection) {
         await alertOperator(job, trayMsg);
       }
@@ -309,23 +321,25 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
           log,
         );
       }
-      const parkedAt = job.orchestrator?.needsOperatorAt ?? nowIso;
       const operatorBubbleAt = job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined);
+      const dirtyTerminalWarnedAt = warnNow ? parkedAt : job.orchestrator?.dirtyTerminalWarnedAt;
       const unchanged =
         job.orchestrator?.needsOperatorAt === parkedAt &&
         job.orchestrator?.needsOperatorReason === reason &&
-        job.orchestrator?.operatorBubbleAt === operatorBubbleAt;
+        job.orchestrator?.operatorBubbleAt === operatorBubbleAt &&
+        job.orchestrator?.dirtyTerminalWarnedAt === dirtyTerminalWarnedAt;
       if (!unchanged) {
         job.orchestrator = {
           ...job.orchestrator,
           needsOperatorAt: parkedAt,
           needsOperatorReason: reason,
           operatorBubbleAt,
+          dirtyTerminalWarnedAt,
         };
         job.updatedAt = nowIso;
         await saveJob(job);
       }
-      if (firstDetection) {
+      if (warnNow) {
         log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);
       } else if (now - new Date(parkedAt).getTime() >= DIRTY_TERMINAL_REMINDER_MS) {
         // The dedup window and the age gate together: the first reminder is

@@ -455,14 +455,48 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         budgetBytes,
         reachedBackTo,
       };
-      // When the scan stopped short of `since`, say so in words and say where,
-      // so the caller pages back from that point rather than reading an empty
-      // tail as "no such records".
-      const note = source.rangeStartReached
-        ? undefined
-        : `The scan stopped ${
-            reachedBackTo ? `at ${reachedBackTo}` : "before any record in the window was parsed"
-          }, short of since=${since}: the ${Math.round(budgetBytes / 1_000_000)} MB read budget or the ${SOURCE_MAX_LINES} record cap ran out first. Records older than that were not read; set until to ${reachedBackTo ?? "the earliest time seen"} to page further back.`;
+      // When the scan stopped short of `since`, say so in words, say WHY, and
+      // say where, so the caller pages back from that point rather than reading
+      // an empty tail as "no such records". The why is the part that has to be
+      // earned: a window reaching before the log's own first record is the
+      // source running out, not a limit cutting the read, and saying "the
+      // budget or the cap ran out" there sent the 0.3.231 tenant read hunting
+      // for a limit that had spent 1.3 MB of 32 and 1,866 records of 20,000
+      // (delta-231 abnormality A1). A limit is named only when it was reached.
+      const budgetMb = Math.round(budgetBytes / 1_000_000);
+      const stoppedAt = reachedBackTo
+        ? `at ${reachedBackTo}`
+        : "before any record in the window was parsed";
+      let note: string | undefined;
+      if (source.rangeStartReached) {
+        note = undefined;
+      } else if (!source.scanTruncated && source.readErrors === 0) {
+        // Every candidate file was read to its start and no record older than
+        // `since` exists: the window simply begins before the log does. On a
+        // rolling log that is the ordinary case after a restart, because the
+        // current file starts at the last boot and the previous process's file
+        // is not a candidate.
+        note = `The scan reached the start of the log source ${stoppedAt}, short of since=${since}: the log begins there, so there are no older records to read (a rolling log file starts at the last boot, and an earlier process's file is not a candidate). The ${budgetMb} MB read budget and the ${SOURCE_MAX_LINES} record cap did not cut this read (${source.scannedBytes} bytes, ${source.lines.length} records scanned). Paging further back with until will not return more.`;
+      } else {
+        const budgetSpent = source.scannedBytes >= budgetBytes;
+        const capSpent = source.lines.length >= SOURCE_MAX_LINES;
+        let cause: string;
+        if (!source.scanTruncated) {
+          cause = `the log source could not be fully read (${source.readErrors} read error${source.readErrors === 1 ? "" : "s"})`;
+        } else if (budgetSpent && capSpent) {
+          cause = `the ${budgetMb} MB read budget and the ${SOURCE_MAX_LINES} record cap were both reached`;
+        } else if (budgetSpent) {
+          cause = `the ${budgetMb} MB read budget ran out first`;
+        } else if (capSpent) {
+          cause = `the ${SOURCE_MAX_LINES} record cap ran out first`;
+        } else {
+          cause = `the ${budgetMb} MB read budget or the ${SOURCE_MAX_LINES} record cap ran out first`;
+        }
+        if (source.scanTruncated && source.readErrors > 0) {
+          cause += `, and ${source.readErrors} file${source.readErrors === 1 ? "" : "s"} could not be read`;
+        }
+        note = `The scan stopped ${stoppedAt}, short of since=${since}: ${cause}. Records older than that were not read; set until to ${reachedBackTo ?? "the earliest time seen"} to page further back.`;
+      }
       const payload = {
         source: "runtime-jsonl",
         since,

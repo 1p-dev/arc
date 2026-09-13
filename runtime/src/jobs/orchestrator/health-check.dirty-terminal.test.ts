@@ -206,4 +206,65 @@ describe("a job parked on a dirty terminal board", () => {
     expect(second.orchestrator?.needsOperatorAt).toBe(T0.toISOString());
     expect(dirtyLines(base.warn)).toHaveLength(1);
   });
+  // 0.3.231 delta read, abnormality A3: the warning fired 0 times on mai and on
+  // the tenant, for the whole life of a parked job. `run_complete` stamps
+  // `needsOperatorAt` itself when the board closes dirty, so the tick that
+  // followed was never the pass that parked the job, and a warning keyed on
+  // "this pass parked it" had no path to the log at all.
+  it("warns once for a parking run_complete stamped before the first tick", async () => {
+    const parkedAt = new Date(T0.getTime() - 5 * POLL_INTERVAL_MS).toISOString();
+    await seed();
+    const parked = (await getJob(JOB_ID))!;
+    parked.orchestrator = {
+      ...parked.orchestrator,
+      needsOperatorAt: parkedAt,
+      needsOperatorReason: "Job finished with failed runs or tasks; awaiting operator review.",
+    };
+    await saveJob(parked);
+
+    const base = makeBase();
+    const log = createTaggedLogger(base, "orch");
+    const subagentRun = vi.fn<SubagentRun>(async () => ({ runId: "bubble" }));
+
+    const first = await tick(log, subagentRun);
+    expect(dirtyLines(base.warn)).toHaveLength(1);
+    // run_complete's parking time is kept, and it is what the warning is keyed on.
+    expect(first.orchestrator?.needsOperatorAt).toBe(parkedAt);
+    expect(first.orchestrator?.dirtyTerminalWarnedAt).toBe(parkedAt);
+    // The tray alert stays keyed on the stamp: run_complete posted its own
+    // "Job needs review" row, so the orchestrator adds no second one.
+    const trayAlerts = (await listMessages(JOB_ID)).filter((message) =>
+      (message.subject ?? "").startsWith("Orchestrator alert"));
+    expect(trayAlerts).toHaveLength(0);
+
+    for (let pass = 1; pass <= 6; pass += 1) {
+      vi.setSystemTime(new Date(T0.getTime() + pass * POLL_INTERVAL_MS));
+      const later = await tick(log, subagentRun);
+      expect(later.orchestrator?.needsOperatorAt).toBe(parkedAt);
+    }
+    expect(dirtyLines(base.warn)).toHaveLength(1);
+    expect(dirtyLines(base.info)).toHaveLength(0);
+    expect(subagentRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns again when the job is parked afresh, because the key is the parking time", async () => {
+    await seed();
+    const base = makeBase();
+    const log = createTaggedLogger(base, "orch");
+    const subagentRun = vi.fn<SubagentRun>(async () => ({ runId: "bubble" }));
+    await tick(log, subagentRun);
+    expect(dirtyLines(base.warn)).toHaveLength(1);
+
+    // A resume clears the attention and the board fails again: a new parking
+    // time, whatever the previous one left behind.
+    const reparkedAt = new Date(T0.getTime() + 10 * POLL_INTERVAL_MS).toISOString();
+    const stored = (await getJob(JOB_ID))!;
+    stored.orchestrator = { ...stored.orchestrator, needsOperatorAt: reparkedAt };
+    await saveJob(stored);
+
+    vi.setSystemTime(new Date(T0.getTime() + 11 * POLL_INTERVAL_MS));
+    const second = await tick(log, subagentRun);
+    expect(dirtyLines(base.warn)).toHaveLength(2);
+    expect(second.orchestrator?.dirtyTerminalWarnedAt).toBe(reparkedAt);
+  });
 });

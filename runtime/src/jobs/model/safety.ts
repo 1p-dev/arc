@@ -57,6 +57,7 @@ export function clearOperatorAttention(orchestrator: Job["orchestrator"]): NonNu
     bailedOutAt: undefined,
     needsOperatorAt: undefined,
     needsOperatorReason: undefined,
+    dirtyTerminalWarnedAt: undefined,
     operatorAlertedAt: undefined,
     operatorBubbleAt: undefined,
     pendingReview: undefined,
