@@ -9,7 +9,7 @@
 // scope, and the sidebar's session-index and pinning hooks. What is under test
 // is the panel's composition and its routing, not a second copy of any of them.
 
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -22,7 +22,13 @@ const agents = [
   { id: "main", name: "Easy", isDefault: true, sessions: { count: 0 } },
   { id: "mai", name: "Mai", isDefault: false, sessions: { count: 0 }, profile: { strengths: "Main assistant" } },
   { id: "dina", name: "Dina", isDefault: false, sessions: { count: 0 } },
-  { id: "nora", name: "Nora", isDefault: false, sessions: { count: 0 } },
+  {
+    id: "nora",
+    name: "Nora",
+    isDefault: false,
+    sessions: { count: 0 },
+    profile: { description: "Writes the weekly note" },
+  },
 ];
 
 function row(key: string, label: string, updatedAt: number) {
@@ -154,13 +160,17 @@ afterEach(() => {
 });
 
 describe("the side panel, agent selected", () => {
-  it("puts the chosen agent first among the chips and marks it as the current one", () => {
+  it("puts the chosen agent first among the faces and marks it as the current one", () => {
     const { getByRole } = renderPanel(`/rider/mai${PANEL_QUERY}`);
-    const chip = getByRole("button", { name: /^Mai$/ });
-    expect(chip.getAttribute("aria-current")).toBe("true");
-    // The other two come from the site's recency ranking, most recent first.
+    const face = getByRole("button", { name: /^Mai$/ });
+    expect(face.getAttribute("aria-current")).toBe("true");
+    // The panel's navy, as a ring: a fill would sit behind the face.
+    expect(face.className).toContain("border-primary");
+    // The rest come from the site's recency ranking, most recent first.
     expect(getByRole("button", { name: /^Easy$/ })).toBeTruthy();
     expect(getByRole("button", { name: /^Nora$/ })).toBeTruthy();
+    expect(getByRole("button", { name: /^Dina$/ })).toBeTruthy();
+    expect(getByRole("button", { name: /^Dina$/ }).getAttribute("aria-current")).toBeNull();
   });
 
   it("shows the agent sub-bar, then Pinned above Recent with relative times", () => {
@@ -198,7 +208,7 @@ describe("the side panel, agent selected", () => {
     expect(getByTestId("url").textContent).toBe(`/rider/mai/new${PANEL_QUERY}`);
   });
 
-  it("switches agent through the chips without leaving the panel", () => {
+  it("switches agent through the faces without leaving the panel", () => {
     const { getByRole, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     fireEvent.click(getByRole("button", { name: /^Nora$/ }));
     expect(getByTestId("url").textContent).toBe(`/rider/nora${PANEL_QUERY}`);
@@ -334,10 +344,11 @@ describe("the side panel's header as the window's title bar", () => {
     expect(mark).toBeTruthy();
     expect(mark?.hasAttribute("data-rider-no-drag")).toBe(false);
 
-    // Everything clickable: the three chips, "...", the font toggle, the pin
-    // and Open in browser.
+    // Everything clickable: the four agent faces, the "+", the font toggle,
+    // the pin and Open in browser. A face that started a window move instead of
+    // switching agent is exactly what this guards.
     const controls = [...(bar?.querySelectorAll("button") ?? [])];
-    expect(controls.length).toBe(7);
+    expect(controls.length).toBe(8);
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
     }
@@ -347,5 +358,75 @@ describe("the side panel's header as the window's title bar", () => {
     const { container } = renderPanel("/rider/mai");
     expect(container.querySelector("[data-rider-drag]")).toBeNull();
     expect(container.querySelector("header")).toBeTruthy();
+  });
+});
+
+// The header's agents are faces and nothing else since 2026-09-13, the site's
+// chat-input treatment brought to the panel (operator: "avatars are listed as
+// just icons, and there's a + for more of them - and when you float over the
+// avatar it shows a popup of details, can we do that for our panel too? ...
+// trying to put the names is too much"). The name lives in the popup, which is
+// what buys the bar room for five agents instead of three.
+describe("the side panel's header agents", () => {
+  it("shows faces with no names on the bar at all", () => {
+    const { container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const bar = container.querySelector("header") as HTMLElement;
+    const faces = within(bar).getByRole("group", { name: "Recent agents" });
+    // One face per recent agent, each named by its avatar rather than by text.
+    expect(within(faces).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
+      "Mai",
+      "Easy",
+      "Nora",
+      "Dina",
+    ]);
+    // Nothing in the bar is spelled out: no agent name, no description.
+    expect(bar.textContent).toBe("");
+  });
+
+  it("opens the details popup on hover, with the name and what the agent does", async () => {
+    const { getByRole, getAllByText } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    expect(() => getAllByText("Writes the weekly note")).toThrow();
+    fireEvent.pointerMove(getByRole("button", { name: /^Nora$/ }), { pointerType: "mouse" });
+    await waitFor(() => {
+      expect(getAllByText("Writes the weekly note").length).toBeGreaterThan(0);
+    });
+    // The name is in the popup, beside the line the rest of the site reads.
+    expect(getAllByText("Nora").length).toBeGreaterThan(0);
+    // The house nub, and it opens below the bar so the panel's top edge and
+    // its 320 px width cannot cut it in half.
+    const popup = document.querySelector("[data-radix-popper-content-wrapper] [data-side]");
+    expect(popup?.getAttribute("data-side")).toBe("bottom");
+    expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
+  });
+
+  it("opens the same popup for the keyboard, not only the pointer", async () => {
+    const { getByRole, getAllByText } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.focus(getByRole("button", { name: /^Nora$/ }));
+    await waitFor(() => {
+      expect(getAllByText("Writes the weekly note").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("opens the site's agent picker from the '+', and picking switches the panel", () => {
+    const { getByRole, getByLabelText, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: "All agents" }));
+    // The site's own picker: a flush search box over avatar + name + line rows.
+    const picker = getByLabelText("Search agents").closest(
+      "[data-radix-popper-content-wrapper]",
+    ) as HTMLElement;
+    expect(picker).toBeTruthy();
+    fireEvent.click(within(picker).getByRole("button", { name: /Dina/ }));
+    expect(getByTestId("url").textContent).toBe(`/rider/dina${PANEL_QUERY}`);
+  });
+
+  it("keeps every face and the '+' out of the window's drag region", () => {
+    const { container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    const faces = container.querySelector("[aria-label='Recent agents']") as HTMLElement;
+    const controls = [...faces.querySelectorAll("button")];
+    // Four agents plus the "+".
+    expect(controls.length).toBe(5);
+    for (const control of controls) {
+      expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
+    }
   });
 });

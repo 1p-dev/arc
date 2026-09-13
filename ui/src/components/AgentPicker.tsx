@@ -4,6 +4,7 @@ import { ChevronDown, Search, Users } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { agentLine } from "@/lib/agentLine";
 import { cn } from "@/lib/utils";
 import type { AgentEntry } from "@/monitors/agents";
 
@@ -21,17 +22,6 @@ export type AgentPickerSpecialOption = {
 
 function displayName(agent: AgentEntry): string {
   return agent.name || agent.id;
-}
-
-function description(agent: AgentEntry): string {
-  return (
-    agent.profile?.strengths ||
-    agent.profile?.description ||
-    agent.profile?.domain ||
-    agent.heartbeat?.model ||
-    agent.model ||
-    agent.id
-  );
 }
 
 /**
@@ -83,7 +73,7 @@ export function AgentPicker({
         !excluded.has(agent.id) &&
         (!needle ||
           displayName(agent).toLowerCase().includes(needle) ||
-          description(agent).toLowerCase().includes(needle)),
+          agentLine(agent).toLowerCase().includes(needle)),
     );
   }, [agents, search, excludeIds]);
 
@@ -260,7 +250,7 @@ export function AgentPicker({
                     <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
                       {agentName}
                     </span>{" "}
-                    {description(agent)}
+                    {agentLine(agent)}
                   </div>
                 </button>
               );

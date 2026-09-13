@@ -2,21 +2,9 @@ import { ChevronLeft, Pin } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { agentLine } from "@/lib/agentLine";
 import { cn } from "@/lib/utils";
 import type { AgentEntry } from "@/monitors/agents";
-
-/** One line about the agent, in the same order the site's agent picker reads
- *  it, so the panel says what every other surface says about that agent. */
-function agentLine(agent: AgentEntry): string {
-  return (
-    agent.profile?.strengths
-    || agent.profile?.description
-    || agent.profile?.domain
-    || agent.heartbeat?.model
-    || agent.model
-    || agent.id
-  );
-}
 
 /** The agent-selected sub-bar, 56 px: avatar, name and one line about it. */
 export function RiderAgentBar({ agent }: { agent: AgentEntry | undefined }) {

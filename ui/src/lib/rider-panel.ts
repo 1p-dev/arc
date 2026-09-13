@@ -162,10 +162,18 @@ export function riderFontStack(os: string | null | undefined, font: RiderFont): 
 // The header's agent chips
 // ---------------------------------------------------------------------------
 
-export const RIDER_AGENT_CHIP_COUNT = 3;
+/**
+ * How many recent agents the header shows. Three while each was a chip with a
+ * name on it; five since the names moved into the hover popup (operator,
+ * 2026-09-13: "trying to put the names is too much"). Five overlapping faces
+ * plus the "+" measure 152 px, and the bar has 160 px for them at the shells'
+ * minimum panel width of 320 px -- the maths is written out in
+ * `components/rider/RiderHeader.tsx`.
+ */
+export const RIDER_AGENT_CHIP_COUNT = 5;
 
 /**
- * The three chips in the header: the site's own recency ranking
+ * The faces in the header: the site's own recency ranking
  * (`rankAgentsByUsage`, most recent first), with the agent currently open
  * pulled to the front.
  *

@@ -10,6 +10,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_LIFTED_CLASS } from "@/lib/avatarStack";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -134,18 +135,18 @@ function MemberDetail({ member }: { member: StripMember }) {
 }
 
 /**
- * Shared avatar-button chrome: the jobs page header stack look, overlapping
- * the composer's top edge. Each avatar carries its own layer because the strip
- * container deliberately forms no stacking context: at rest z-40 sits above
- * the composer root (z-30) and the phone's ribbon band (z-0); hovered, focused
- * or open it goes to z-50 so it rises above its overlapping neighbours, grows
- * and casts a shadow.
+ * The house avatar-stack chrome (`lib/avatarStack.ts`, shared with the Easy
+ * Rider panel's header) plus this surface's own stacking. Each avatar carries
+ * its own layer because the strip container deliberately forms no stacking
+ * context: at rest z-40 sits above the composer root (z-30) and the phone's
+ * ribbon band (z-0); hovered, focused or open it goes to z-50 so it rises
+ * above its overlapping neighbours, grows and casts a shadow.
  */
 const AVATAR_BUTTON_CLASS =
-  "relative z-40 flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:z-50 hover:scale-125 hover:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:z-50 focus-visible:scale-125 focus-visible:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-50 data-[state=open]:scale-125 data-[state=open]:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
+  `${AVATAR_STACK_BUTTON_CLASS} z-40 hover:z-50 focus-visible:z-50 data-[state=open]:z-50`;
 /** The lifted state held permanently: the parent chat's avatar always shows
  *  at full size with the shadow so the chat you came from stays prominent. */
-const AVATAR_LIFTED_CLASS = "z-50 scale-125 shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
+const AVATAR_LIFTED_CLASS = `z-50 ${AVATAR_STACK_LIFTED_CLASS}`;
 
 /**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable

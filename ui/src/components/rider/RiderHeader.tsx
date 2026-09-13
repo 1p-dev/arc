@@ -1,9 +1,16 @@
-import { ArrowUpRight, MoreHorizontal, Pin, Type } from "lucide-react";
+import { ArrowUpRight, Pin, Plus, Type } from "lucide-react";
 
 import { AgentPicker } from "@/components/AgentPicker";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { agentLine } from "@/lib/agentLine";
+import { AVATAR_STACK_BUTTON_CLASS } from "@/lib/avatarStack";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 import { riderAgentChips, type RiderFont } from "@/lib/rider-panel";
 import { cn } from "@/lib/utils";
@@ -15,18 +22,102 @@ function agentName(agent: AgentEntry): string {
 }
 
 /**
- * The panel's one header bar, 52 px (planning/easy-rider/SIDEBAR.md): the Easy
- * mark, the three most recently used agents as chips with the current one
- * filled navy, the site's agent picker behind a "...", then the pin and
- * "Open in browser".
+ * One recent agent, as a face and nothing else. Hovering it or reaching it with
+ * the keyboard opens the house nub popup carrying what the chip used to spell
+ * out along the bar: the agent's name and the one line the rest of the site
+ * says about it. Clicking switches the panel to that agent.
  *
- * Names are truncated to a fixed width with the full name as a tooltip, so a
- * long agent name cannot push the row's controls off a 380 px panel.
+ * The popup opens BELOW the avatar and Radix shifts it to stay inside the
+ * viewport (`collisionPadding` is set on TooltipContent): the panel can be as
+ * narrow as 320 px, so a 224 px popup hanging off an avatar near either end
+ * would otherwise be cut in half by the window edge.
+ */
+function RiderAgentIcon({
+  agent,
+  current,
+  onSelect,
+}: {
+  agent: AgentEntry;
+  current: boolean;
+  onSelect: (agentId: string) => void;
+}) {
+  const name = agentName(agent);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          data-rider-no-drag
+          aria-current={current ? "true" : undefined}
+          onClick={() => onSelect(agent.id)}
+          className={cn(
+            AVATAR_STACK_BUTTON_CLASS,
+            // The current agent wears the panel's navy as a ring rather than a
+            // fill -- a filled background is invisible behind a face -- and
+            // sits a layer above so the overlap cannot eat that ring.
+            current && "z-10 border-primary",
+          )}
+        >
+          {/* The button's accessible name, and the only place the name is
+              rendered: `alt` names the control without spending bar width. */}
+          <img
+            src={getAgentAvatarUrl(agent)}
+            onError={handleAvatarError(agent)}
+            alt={name}
+            className="h-full w-full rounded-full object-cover"
+          />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" arrow className="p-3">
+        <div className="flex w-56 max-w-[calc(100vw-2rem)] items-start gap-3 py-1 text-left">
+          <img
+            src={getAgentAvatarUrl(agent)}
+            onError={handleAvatarError(agent)}
+            alt=""
+            className="h-8 w-8 shrink-0 rounded-full object-cover"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold leading-5 text-popover-foreground">
+              {name}
+            </div>
+            <div className="mt-0.5 line-clamp-3 text-xs leading-4 text-muted-foreground">
+              {agentLine(agent)}
+            </div>
+            {current && (
+              <div className="mt-1 text-xs leading-4 text-primary">Open now</div>
+            )}
+          </div>
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The panel's one header bar, 52 px (planning/easy-rider/SIDEBAR.md): the Easy
+ * mark, the most recently used agents as overlapping faces with the current one
+ * ringed in navy, a "+" opening the site's agent picker, then the font toggle,
+ * the pin and "Open in browser".
+ *
+ * The names went to the popup on the operator's ask of 2026-09-13 ("trying to
+ * put the names is too much"), which is what buys the room for five faces
+ * instead of three chips. The maths at the shells' MINIMUM panel width, 320 px
+ * (windows/EasyRider/Sidebar/SidePanelWindow.xaml.cs `MinimumWidthDips`,
+ * macos/.../SidePanelPanel.swift `minimumWidth`; the default is 460, and the
+ * operator's own Windows setting sits between 444 and 509): 24 px of padding,
+ * a 20 px mark, the three right-hand controls at 32 px with 2 px between them,
+ * and the bar's own two 8 px gaps come to 160 px, which leaves 160 px. Six
+ * overlapping 32 px circles -- five faces and the "+" -- measure 6 x 32 - 5 x 8
+ * = 152, so they fit with 8 px to spare; a seventh would need 176 and does not,
+ * which is why the count is five and not six. That is arithmetic from the
+ * constants, not a browser measurement; at the 460 px default the slack is
+ * 148 px.
  *
  * The bar is also the window's title bar (SIDEBAR.md, "Moving it to another
  * display"): a page cannot start a window drag, so the web view is told which
  * part of the page to treat as one. `data-rider-drag` marks the bar and
- * `data-rider-no-drag` each control in it; index.css turns those into
+ * `data-rider-no-drag` each control in it -- every face and the "+" included,
+ * or a click on an avatar starts a window move. index.css turns those into
  * `app-region` and the move cursor. Marked only where a shell owns the window,
  * because in an ordinary browser tab there is nothing to move.
  */
@@ -66,95 +157,89 @@ export function RiderHeader({
     >
       {/* The mark is a drag handle, not a control: no `no-drag` on it. */}
       <img src={EASY_MARK_DATA_URI} alt="Easy" className="h-5 w-5 shrink-0" />
-      <div className="flex min-w-0 items-center gap-1.5">
-        {chips.map((agent) => {
-          const current = agent.id === currentAgentId;
-          return (
-            <Tooltip key={agent.id}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  data-rider-no-drag
-                  aria-current={current ? "true" : undefined}
-                  onClick={() => onSelectAgent(agent.id)}
-                  className={cn(
-                    // Not shrink-0: the chips are the only part of the bar
-                    // that may give ground, so at 380 px their names
-                    // ellipsise rather than pushing the controls off the end.
-                    "flex h-8 min-w-0 items-center gap-1.5 rounded-full border py-0 pl-1 pr-2.5 text-[13px] font-medium transition-colors",
-                    current
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-card text-foreground hover:bg-accent",
-                  )}
-                >
-                  <img
-                    src={getAgentAvatarUrl(agent)}
-                    onError={handleAvatarError(agent)}
-                    alt=""
-                    className="h-6 w-6 shrink-0 rounded-full object-cover"
-                  />
-                  <span className="max-w-[76px] truncate">{agentName(agent)}</span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{agentName(agent)}</TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-      <AgentPicker
-        agents={agents}
-        value={currentAgentId ?? undefined}
-        onChange={onSelectAgent}
-        trigger={
-          <button
-            type="button"
-            data-rider-no-drag
-            title="All agents"
-            aria-label="All agents"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          </button>
-        }
-      />
-      <div className="flex-1" />
-      <button
-        type="button"
-        data-rider-no-drag
-        onClick={onToggleFont}
-        title={font === "os" ? "Use the Easy font" : "Use this computer's font"}
-        aria-label={font === "os" ? "Use the Easy font" : "Use this computer's font"}
-        aria-pressed={font === "inter"}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <Type className="h-4 w-4" aria-hidden="true" />
-      </button>
-      {onTogglePin && (
+      {/* disableHoverableContent: the popup is read-only, and Radix's hoverable
+          grace area is provider-wide -- a 224 px popup over a 32 px avatar puts
+          the neighbouring faces inside the previous tooltip's transit polygon,
+          so their own hover is refused until the pointer leaves the row
+          (dev-skills/ui-design). */}
+      <TooltipProvider delayDuration={200} disableHoverableContent>
+        <div
+          role="group"
+          aria-label="Recent agents"
+          className="flex shrink-0 items-center -space-x-2"
+        >
+          {chips.map((agent) => (
+            <RiderAgentIcon
+              key={agent.id}
+              agent={agent}
+              current={agent.id === currentAgentId}
+              onSelect={onSelectAgent}
+            />
+          ))}
+          <AgentPicker
+            agents={agents}
+            value={currentAgentId ?? undefined}
+            onChange={onSelectAgent}
+            trigger={
+              <button
+                type="button"
+                data-rider-no-drag
+                title="All agents"
+                aria-label="All agents"
+                className={cn(
+                  AVATAR_STACK_BUTTON_CLASS,
+                  // Dashed and empty: an invitation rather than another face.
+                  "border-dashed border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            }
+          />
+        </div>
+      </TooltipProvider>
+      {/* `ml-auto` is the spacer the bar used to keep as an element: one child
+          fewer is one 8 px gap more for the faces. The gaps inside stay drag
+          region, as every gap in this bar does. */}
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           data-rider-no-drag
-          onClick={onTogglePin}
-          title={pinned ? "Let the panel close" : "Keep the panel open"}
-          aria-label={pinned ? "Let the panel close" : "Keep the panel open"}
-          aria-pressed={pinned ? "true" : "false"}
-          className={cn(
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent hover:text-foreground",
-            pinned ? "text-foreground" : "text-muted-foreground",
-          )}
+          onClick={onToggleFont}
+          title={font === "os" ? "Use the Easy font" : "Use this computer's font"}
+          aria-label={font === "os" ? "Use the Easy font" : "Use this computer's font"}
+          aria-pressed={font === "inter"}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          <Pin className={cn("h-4 w-4", pinned && "fill-current")} aria-hidden="true" />
+          <Type className="h-4 w-4" aria-hidden="true" />
         </button>
-      )}
-      <button
-        type="button"
-        data-rider-no-drag
-        onClick={onOpenInBrowser}
-        title="Open in browser"
-        aria-label="Open in browser"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      >
-        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-      </button>
+        {onTogglePin && (
+          <button
+            type="button"
+            data-rider-no-drag
+            onClick={onTogglePin}
+            title={pinned ? "Let the panel close" : "Keep the panel open"}
+            aria-label={pinned ? "Let the panel close" : "Keep the panel open"}
+            aria-pressed={pinned ? "true" : "false"}
+            className={cn(
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent hover:text-foreground",
+              pinned ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            <Pin className={cn("h-4 w-4", pinned && "fill-current")} aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="button"
+          data-rider-no-drag
+          onClick={onOpenInBrowser}
+          title="Open in browser"
+          aria-label="Open in browser"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
     </header>
   );
 }
