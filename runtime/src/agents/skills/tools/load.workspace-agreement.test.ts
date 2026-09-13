@@ -8,7 +8,7 @@
  * injected dependencies (notes, hints, bundle roots) are inert stubs because
  * none of them decides whether a body resolves.
  */
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -107,6 +107,20 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(out).toContain("# Skill: fresh");
     expect(out).toContain(`Source: workspace (\`${fresh}\`)`);
     // Under skills/ is the catalogued scope: no stray note.
+    expect(out).not.toContain("sits outside");
+  });
+
+  // mai keeps ~/.easy and ~/.openclaw as one directory. The catalogue reports
+  // a body under the name it scanned, the workspace dir arrives under the
+  // other, and a string compare called every catalogued skill stray.
+  it("does not flag a catalogued skill as stray when the workspace arrives under an alias of its home", async () => {
+    place(join(workspace, "skills", "inside"), "inside");
+    expect(await load("inside")).not.toContain("sits outside");
+
+    symlinkSync(join(home, ".openclaw"), join(home, ".easy"), "dir");
+    workspace = join(home, ".easy", "workspaces", "main");
+    const out = await load("inside");
+    expect(out).toContain("# Skill: inside");
     expect(out).not.toContain("sits outside");
   });
 

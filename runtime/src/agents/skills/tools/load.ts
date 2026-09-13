@@ -34,6 +34,7 @@
  * lives in this turn's tool result and may be compacted away).
  */
 
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
@@ -426,9 +427,21 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[], lookedI
  */
 function formatStrayWorkspaceNote(hit: ResolvedSkill, workspaceDir: string | undefined): string {
   if (hit.source !== "workspace" || !workspaceDir) return "";
-  const skillsRoot = path.join(path.resolve(workspaceDir), "skills") + path.sep;
-  if (path.resolve(hit.skillFile).startsWith(skillsRoot)) return "";
+  // Compare real paths: the catalogue reports a body under one name for the
+  // config home (~/.easy) while the workspace dir can arrive under the other
+  // (~/.openclaw), one directory on hosts that keep both names. A string
+  // compare flagged every catalogued workspace skill there as stray.
+  const skillsRoot = path.join(realPathOrResolve(workspaceDir), "skills") + path.sep;
+  if (realPathOrResolve(hit.skillFile).startsWith(skillsRoot)) return "";
   return `\n_This skill sits outside \`${path.join(workspaceDir, "skills")}\`, so it is not catalogued: it loads on request but a \`persistent\` pin will not be rebuilt into the prompt on later turns. Move it under that folder to fix both._`;
+}
+
+function realPathOrResolve(target: string): string {
+  try {
+    return fs.realpathSync.native(target);
+  } catch {
+    return path.resolve(target);
+  }
 }
 
 export function createSkillsLoadTool(
