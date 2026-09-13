@@ -233,7 +233,7 @@ interface ThreadProps {
    *  supplies the wording (and any action, e.g. a link back to the parent
    *  chat); absent, the Engram default keeps existing behaviour unchanged. */
   readOnlyNotice?: ReactNode;
-  /** Rendered in-flow directly above the composer (the agent-card slider). Its
+  /** Rendered in-flow directly above the composer (the agent avatar strip, AgentSlider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
    *  operator is already at the bottom. */
@@ -798,8 +798,8 @@ const Thread = ({
     return () => el.removeEventListener("scroll", sync);
   }, [onScrolledChange]);
 
-  // The agent-card slider (`aboveComposer`) sits in-flow above the composer, so
-  // its height change (0 <-> N when cards appear/disappear) shrinks/grows the
+  // The agent avatar strip (`aboveComposer`) sits in-flow above the composer, so
+  // its height change (0 <-> N when agents appear/disappear) shrinks/grows the
   // viewport's clientHeight. The viewport's own observers watch its content, not
   // this sibling, so we re-pin to the bottom ourselves when the operator is
   // already pinned -- otherwise the newest message slides out of view as the
@@ -1334,10 +1334,8 @@ const Thread = ({
             ref={aboveComposerRef}
             className={cn(
               // The phone's ribbon band lives in this same slot and comes after
-              // the slider in tree order, so on mobile the slider needs a layer
-              // of its own to stay in front of the ribbons. z-40, not z-10: the
-              // layer must keep outranking the composer root's z-30, or the
-              // collapsed count pill loses the overhang it is drawn for.
+              // the agent strip in tree order, so on mobile the strip needs a
+              // layer of its own to stay in front of the ribbons.
               isMobile && "relative z-40",
               sidebarHidden || squeezed || isMobile
                 ? "px-0 w-full"
@@ -1345,8 +1343,8 @@ const Thread = ({
                   ? "px-1 w-full"
                   : "px-3 w-full max-w-[795px] mx-auto",
               // Keep AgentSlider mounted so its shared group request can
-              // resolve in parallel, but hide its cards or collapsed tab until
-              // the transcript overlay has gone.
+              // resolve in parallel, but hide its avatars until the transcript
+              // overlay has gone.
               openedChatPending && "invisible pointer-events-none",
             )}
             aria-hidden={openedChatPending}
