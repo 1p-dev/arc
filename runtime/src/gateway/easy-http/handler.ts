@@ -311,9 +311,24 @@ function buildContentDisposition(fileName: string, kind: "inline" | "attachment"
   return `${kind}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }
 
-function workspaceFileMime(filePath: string): string {
+/**
+ * The MIME type a workspace file is served under. Text types carry an
+ * explicit UTF-8 charset: without it a browser opening a signed link decodes
+ * the body as Windows-1252 and every emoji and dash comes out as mojibake
+ * (a job's cleanup-report.md on mai, 2026-09-13).
+ */
+export function workspaceFileMime(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
-  return WORKSPACE_MIME[ext] ?? "application/octet-stream";
+  const mime = WORKSPACE_MIME[ext] ?? "application/octet-stream";
+  return withUtf8Charset(mime);
+}
+
+function withUtf8Charset(mime: string): string {
+  if (mime.includes(";")) return mime;
+  if (mime.startsWith("text/") || mime === "application/json") {
+    return `${mime}; charset=utf-8`;
+  }
+  return mime;
 }
 
 const CORS_HEADERS = {
