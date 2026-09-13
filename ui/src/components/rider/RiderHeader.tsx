@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Pin, Plus, Type, X } from "lucide-react";
+import { ArrowUpRight, Pin, Plus, Type, X } from "lucide-react";
 
 import { AgentPicker } from "@/components/AgentPicker";
 import {
@@ -171,41 +171,9 @@ export function RiderHeader({
           aria-label="Recent agents"
           className="flex shrink-0 items-center -space-x-2"
         >
-          {chips.map((agent) =>
-            agent.id === currentAgentId ? (
-              // The open agent's face carries a small chevron at its corner, the
-              // web app's own sign that an avatar opens the agent picker
-              // (operator, 2026-09-13: "so people know they can click it").
-              // The face itself still names the agent and stays a no-op press;
-              // the chevron is the picker's trigger.
-              <span key={agent.id} className="relative z-10 shrink-0">
-                <RiderAgentIcon agent={agent} current onSelect={onSelectAgent} />
-                <AgentPicker
-                  agents={agents}
-                  value={currentAgentId ?? undefined}
-                  onChange={onSelectAgent}
-                  trigger={
-                    <button
-                      type="button"
-                      data-rider-no-drag
-                      title="Choose an agent"
-                      aria-label="Choose an agent"
-                      className="absolute -bottom-0.5 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-                    >
-                      <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  }
-                />
-              </span>
-            ) : (
-              <RiderAgentIcon
-                key={agent.id}
-                agent={agent}
-                current={false}
-                onSelect={onSelectAgent}
-              />
-            ),
-          )}
+          {chips.map((agent) => (
+            <RiderAgentIcon key={agent.id} agent={agent} current={false} onSelect={onSelectAgent} />
+          ))}
           <AgentPicker
             agents={agents}
             value={currentAgentId ?? undefined}

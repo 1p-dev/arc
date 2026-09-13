@@ -275,7 +275,13 @@ export default function RiderPanel() {
           onTogglePin={presentation.sidebar ? togglePanelPin : undefined}
           onClose={presentation.sidebar ? riderRequestPanelClose : undefined}
         />
-        {!showChat ? <RiderAgentBar agent={currentAgent} /> : (
+        {!showChat ? (
+          <RiderAgentBar
+            agent={currentAgent}
+            agents={agents}
+            onSelectAgent={(agentId) => go(riderAgentPath(agentId))}
+          />
+        ) : (
           <RiderChatBar
             title={openTitle}
             pinned={openSessionKey ? effectivePinnedKeys.has(openSessionKey) : false}

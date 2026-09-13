@@ -160,17 +160,17 @@ afterEach(() => {
 });
 
 describe("the side panel, agent selected", () => {
-  it("puts the chosen agent first among the faces and marks it as the current one", () => {
-    const { getByRole } = renderPanel(`/rider/mai${PANEL_QUERY}`);
-    const face = getByRole("button", { name: /^Mai$/ });
-    expect(face.getAttribute("aria-current")).toBe("true");
-    // The panel's navy, as a ring: a fill would sit behind the face.
-    expect(face.className).toContain("border-primary");
-    // The rest come from the site's recency ranking, most recent first.
+  it("keeps the chosen agent out of the header's shortcuts and puts it in the bar below", () => {
+    const { queryByRole, getByRole, container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    // No face for the open agent in the header: the row is the others.
+    const faces = container.querySelector("[aria-label='Recent agents']") as HTMLElement;
+    expect(within(faces).queryByRole("button", { name: /^Mai$/ })).toBeNull();
     expect(getByRole("button", { name: /^Easy$/ })).toBeTruthy();
     expect(getByRole("button", { name: /^Nora$/ })).toBeTruthy();
     expect(getByRole("button", { name: /^Dina$/ })).toBeTruthy();
-    expect(getByRole("button", { name: /^Dina$/ }).getAttribute("aria-current")).toBeNull();
+    // The open agent is named in the bar below, with the picker's chevron.
+    expect(container.textContent).toContain("Mai");
+    expect(queryByRole("button", { name: "Choose an agent" })).not.toBeNull();
   });
 
   it("shows the agent sub-bar, then Pinned above Recent with relative times", () => {
@@ -348,9 +348,9 @@ describe("the side panel's header as the window's title bar", () => {
     // the pin and Open in browser. A face that started a window move instead of
     // switching agent is exactly what this guards.
     const controls = [...(bar?.querySelectorAll("button") ?? [])];
-    // Four faces, the chevron on the open one, the "+", the font toggle, the
-    // pin, "Open in browser" and "Close the panel".
-    expect(controls.length).toBe(10);
+    // Three faces, the "+", the font toggle, the pin, "Open in browser" and
+    // "Close the panel".
+    expect(controls.length).toBe(8);
     expect(bar?.querySelector('button[aria-label="Close the panel"]')).not.toBeNull();
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
@@ -376,8 +376,8 @@ describe("the side panel's header agents", () => {
     const bar = container.querySelector("header") as HTMLElement;
     const faces = within(bar).getByRole("group", { name: "Recent agents" });
     // One face per recent agent, each named by its avatar rather than by text.
+    // The open agent (Mai) is not among them: it sits in the bar below.
     expect(within(faces).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual([
-      "Mai",
       "Easy",
       "Nora",
       "Dina",
@@ -422,13 +422,22 @@ describe("the side panel's header agents", () => {
     expect(getByTestId("url").textContent).toBe(`/rider/dina${PANEL_QUERY}`);
   });
 
+  it("hangs the picker off the open agent's avatar in the bar below, with a chevron", () => {
+    const { getByRole, getByLabelText, getByTestId } = renderPanel(`/rider/mai${PANEL_QUERY}`);
+    fireEvent.click(getByRole("button", { name: "Choose an agent" }));
+    const picker = getByLabelText("Search agents").closest(
+      "[data-radix-popper-content-wrapper]",
+    ) as HTMLElement;
+    fireEvent.click(within(picker).getByRole("button", { name: /Nora/ }));
+    expect(getByTestId("url").textContent).toBe(`/rider/nora${PANEL_QUERY}`);
+  });
+
   it("keeps every face and the '+' out of the window's drag region", () => {
     const { container } = renderPanel(`/rider/mai${PANEL_QUERY}`);
     const faces = container.querySelector("[aria-label='Recent agents']") as HTMLElement;
     const controls = [...faces.querySelectorAll("button")];
-    // Four agents, the chevron on the open one, plus the "+".
-    expect(controls.length).toBe(6);
-    expect(faces.querySelector('button[aria-label="Choose an agent"]')).not.toBeNull();
+    // The three other agents plus the "+".
+    expect(controls.length).toBe(4);
     for (const control of controls) {
       expect(control.hasAttribute("data-rider-no-drag")).toBe(true);
     }

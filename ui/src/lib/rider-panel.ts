@@ -229,9 +229,11 @@ export function riderAgentChips<T extends { id: string; name?: string; isDefault
   limit: number = RIDER_AGENT_CHIP_COUNT,
 ): T[] {
   const ranked = rankAgentsByUsage(agents, usage);
-  const current = currentAgentId ? ranked.find((agent) => agent.id === currentAgentId) : undefined;
-  if (!current) return ranked.slice(0, limit);
-  return [current, ...ranked.filter((agent) => agent.id !== current.id)].slice(0, limit);
+  // The open agent is not a shortcut to anywhere: it sits in the bar below
+  // with the picker's chevron, so the row is the OTHER recent agents (operator,
+  // 2026-09-13: "the shortcuts at the top header (the agents) shouldnt show
+  // the currently selected agent").
+  return ranked.filter((agent) => agent.id !== currentAgentId).slice(0, limit);
 }
 
 // ---------------------------------------------------------------------------
