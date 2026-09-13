@@ -779,7 +779,13 @@ const COMPOSER_FRAME_HANDOFF_CLASS =
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   const { sidebar: inRiderPanel } = usePresentation();
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
-  const isMobile = useIsMobile();
+  // The Easy Rider side panel is narrower than the tablet breakpoint and is
+  // not a phone: it is a desktop area with a mouse and a keyboard, so it takes
+  // the desktop composer whole (the effort zone, the context gauge, the
+  // shortcuts, the voice controls in their desktop places) rather than the
+  // phone arrangement (operator, 2026-09-13: "this panel chat-input is a copy
+  // of mobile, that's not correct, it's still a desktop area").
+  const isMobile = useIsMobile() && !inRiderPanel;
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
   // indicator strip) sits behind the keyboard, so reserving for it just leaves a
   // wasted blank row above the keyboard. Drop the composer's bottom padding then
@@ -1599,10 +1605,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                             effort zone does -- a model with no controllable effort
                             surface shows the model chip alone, not a dangling
                             separator. */}
-                        {/* The side panel is narrower than the tablet breakpoint but
-                            it is a desktop: with the names gone from its header there
-                            is room for the effort zone again (operator, 2026-09-13). */}
-                        {!isMobile || inRiderPanel ? <EffortMenu /> : null}
+                        {!isMobile ? <EffortMenu /> : null}
                       </div>
                       <div className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator
