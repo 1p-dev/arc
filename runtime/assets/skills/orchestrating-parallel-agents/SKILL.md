@@ -32,15 +32,13 @@ So delegate the work, and keep the coordination:
 - **Ask for conclusions, not workings.** State what you need back and how short it should be. A helper's full reasoning belongs in its session, not yours.
 - **Resist reading large things yourself.** A verification spot-check is a few lines; reading the whole artefact to be sure is a helper's job.
 - **Do the cheap checks yourself.** One lookup, one measurement. Delegating those costs more context than doing them.
-- **Load skills sparingly, and prefer a preview.** `skills_load({ preview: true })` returns the frontmatter and opening lines, which is usually enough to decide. Some skills run to tens of thousands of characters; pulling one in speculatively costs more than the work it was meant to inform.
+- **Preview a skill before pulling it in.** `skills_load({ preview: true })` returns the frontmatter and the first dozen body lines, and nothing else: no notes, none of the rules further down. Use it to answer one question, whether this is the right skill, then load the full skill before acting on it. Some skills run to tens of thousands of characters, so the preview saves the speculative loads; it never stands in for the real one.
 
 The judgement: you spend context on deciding and on the operator, never on producing. When you notice yourself working rather than directing, that is the signal to delegate.
 
 ## Resume a helper, do not respawn it
 
-When an agent has already done related work, continue its existing session with `teammate(action: "send", sessionKey)` rather than starting a fresh one. Keep each helper's `sessionKey` from the `start` result - the todo list is a good home for it, since it survives compaction.
-
-A warm session already holds the brief, the constraints, the operator's corrections and its own findings. Respawning throws all of that away, costs a full re-brief, and puts a second session of the same agent onto shared work - which is the collision below.
+When an agent has already done related work, continue its existing session rather than starting a fresh one (`delegate` has the mechanics). A warm session holds the brief, the constraints, the operator's corrections and its own findings; respawning throws all of that away and puts a second session of the same agent onto shared work, which is the collision below.
 
 Start a new session only for genuinely unrelated work, or for a different agent.
 
@@ -58,8 +56,6 @@ If a second slice is genuinely parallel, give it to a different agent, or wait.
 Where the work does not share a surface - separate documents, separate systems, research alongside a build - parallelism is free and worth using.
 
 ## Set model and effort at spawn, and ask once
-
-`teammate(action: "start")` takes `model` and `effort`, and the helper's session begins pinned to them. A helper that starts at the right level never has to be told to switch.
 
 Routing decides by default. The moment the operator states a preference - a level, a model, or a kind of work that warrants more thinking - record it and apply it at every relevant spawn from then on. Do not make them repeat it, and do not ask again for each new helper.
 
@@ -82,8 +78,6 @@ Without the roster a helper behaves correctly and still causes damage. With it, 
 
 Helpers do not receive later decisions. The moment something is settled that affects work in flight, send it to every live session with `teammate(action: "send")` - including the ones you think are unaffected.
 
-Also send a stand-down when you take a slice back yourself. A quiet helper wakes later and finishes the original plan over your work.
-
 ## Name one publisher
 
 One agent publishes - deploys, uploads, sends, or whatever "live" means here - and everyone else hands finished work to them. State it in every brief.
@@ -94,17 +88,13 @@ The publisher's job before shipping: confirm what is about to go out contains on
 
 ## Hold the plan in this thread
 
-Keep a todo list in the orchestrator session, not in the helpers'. It is the only place with the whole picture, and it survives compaction while chat history does not.
-
-One item per delegated slice, marked in progress, closed when that helper's result lands. Items the operator must answer stay on it too - an orchestrator that loses track of what it owes the operator is worse than one that loses track of the work.
-
-The `todo` tool holds one ordered list on this session: `view` returns the current revision and items, `edit` replaces the whole list. Keep existing item IDs and pass the last revision as `expectedRevision`. That is the whole contract for this purpose.
+Keep the todo list in the orchestrator session, not in the helpers'. It is the only place with the whole picture, and it survives compaction while chat history does not. Items the operator must answer stay on it too - an orchestrator that loses track of what it owes the operator is worse than one that loses track of the work.
 
 ## Verify a helper's claim against the live artefact
 
 A helper reporting "done and verified" has usually verified something. Whether it verified the right thing is your job.
 
-The recurring failure is not a false claim but a **plausible substitute**: a real document read accurately that was not the one that mattered. Seen in one day - a site's machine-readable variant instead of the page a person sees; a vendor's abandoned old document instead of the current one; a browser tab that silently answered from another session's local server; a cache-busted address returning the correct file while the real one served something stale.
+The recurring failure is not a false claim but a **plausible substitute**: a real document read accurately that was not the one that mattered - a page's machine-readable variant, a vendor's abandoned old copy, a browser tab answering from another session's local server. `working-alongside-other-agents` carries the full list, which is why every helper is pointed at it.
 
 So: check the change is present in the live thing, not that a file transferred or a build succeeded. When a measurement disagrees with a helper's, resolve it rather than accept either - one of you is measuring the wrong artefact, and finding out which is the whole value.
 
@@ -155,11 +145,6 @@ Nothing here is required up front. The essentials are in this skill; load a comp
 |---|---|
 | Starting your first helper, or needing the fuller `teammate` surface - reading a helper's session, taking work back, recovering after a restart | `delegate` |
 | Putting several decisions to the operator as a form, and you need the field types | `user-prompt` |
-| The operator asks about models or effort levels, or you need to know what a level costs | `models-providers` |
 | The right specialist does not exist yet | `agent-router` |
-| The effort taught something durable and reusable | `skill-learning` |
-| You are unsure whether this is inline work, a delegated slice, a job or a flow | `work-router` |
 
-**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`. You do not: it is the contract for a dispatched coordinator session with no operator in it, it is large, and none of it describes what you are doing here. Load `work-router` if you are unsure which shape the work wants.
-
-The `nano-` skills, including delegation basics, are already in your prompt. Do not load them.
+**A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.

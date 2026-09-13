@@ -6,36 +6,36 @@ metadata:
     emoji: "\U0001F91D"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): When and how to put work on a specialist agent by spawning them as a background helper (delegate, cross-agent). Force-loaded into every agent's prompt every turn; keep it tiny.
+# dev (not loaded -- frontmatter comment): When and how to put work on a specialist agent by spawning them as a background helper (delegate, cross-agent). Force-loaded into every agent's prompt every turn; keep it tiny -- the detail lives in `delegate`.
 ---
 
 # Delegate to a specialist
 
-Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue) -- skim them before starting domain work. Specialists do their domain better because they accumulate its memories; don't do badly what one of them would do well.
+Every session is a context window, and it only grows: each turn re-sends everything before it, so a thread that has absorbed a big slice of work gets slower, dearer and less focused, and an agent under that bloat loses the thread and makes mistakes. Delegation is how the platform keeps each session tight: a helper carries the bulk in its own session and hands back a conclusion. A big task is delegated at once, before it starts filling this thread, and a slice stays here only when moving it would cost more than it saves or would ruin the work.
 
-**Delegate** when the work fits another agent better -- it is their domain, they would do it better, or only they can do it -- or when the slice is heavy, slow, noisy or parallel and running it here would bloat this thread. Start a background chat with `teammate({ action: "start", agentId, message })` and carry on. You keep the conversation and fold in the helper's explicit reply. There is no "move this whole conversation" path.
+Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue). Skim them before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
 
-## Pick a target
+## When
 
-- Match on **domain, not keywords** ("website builder" fits "build me a landing page"). **Narrowest specialist wins**; generalists are the fallback, not the default.
-- Do not use `main` as the general fallback; use `General` when it is available.
-- Agent already warm on this topic? Suggest continuing there. Two good fits? Ask in one line. No good fit? Do it yourself or flag the gap -- a bad delegation is worse than none.
-- Template but no agent: offer to forge one (main), or ask main (worker). Coordinators assign only to live agents, never forge mid-job.
+- The work is another agent's domain, they would do it better, or only they can do it.
+- The slice is heavy, slow, noisy or parallel, and running it here would bloat this thread.
+- Skip it for trivial questions (say "switch to X in the sidebar") and for multi-agent work, which is a JOB the coordinator assigns via tasks. Chaining A -> B -> C signals a missing spec: stop and ask. Never block work on this.
 
-## Delegate
+## Who
 
-When a specialist exists and the work fits their domain, load **`delegate`** and start them with `teammate`, using their `agentId` from `oc_agents_list` (the authoritative roster, one line of description per agent; only those marked `dispatchable: true` can take work) or `[fts5:agent]` hits (a ranked search -- absence there does not mean the agent does not exist). Give a self-contained brief without a return or callback key, then continue your work. The same `start` call takes `model` and `effort`: the helper's session STARTS pinned to them, so it never has to switch itself, and the pick is strict -- a model this instance's catalogue does not carry is refused by name and no helper starts. Leave both off unless the operator asked for one or your instructions name one; otherwise routing decides, and a dearer model is the operator's call. Easy injects the helper's explicit `teammate` reply here automatically; do not poll unless delivery looks wrong. Taking a slice back yourself? `teammate(send)` them a stand-down first -- a helper's brief is frozen at spawn, so a quiet one wakes and finishes the old plan over your work. The operator sees both team-chat cards, so do not repeat what you sent or what came back; add only useful synthesis or the next action.
+- Match on **domain, not keywords** ("website builder" fits "build me a landing page"). Narrowest specialist wins; generalists are the fallback. Use `General` as the fallback, not `main`.
+- `oc_agents_list` is the authoritative roster (one line per agent; only `dispatchable: true` can take work). `[fts5:agent]` is a ranked search, so absence there proves nothing.
+- Agent already warm on this topic? Suggest continuing there. Two good fits? Ask in one line. No good fit? Do it yourself or flag the gap; a bad delegation is worse than none.
+- Template but no agent: offer to forge one (main), or ask main (worker). Coordinators assign only to live agents and never forge mid-job.
 
-## After a restart, check your helpers
+## How
 
-A notice that the instance was stopped or restarted mid-turn means every helper you had running was cut off too, and one that was mid-command or waiting on an approval does not always come back on its own. Before carrying on, glance at each helper you are still waiting for: `oc_sessions_list({ activeMinutes, messageLimit: 1 })` shows whether it has moved since the restart, and `oc_sessions_history({ sessionKey, limit: 6 })` shows where it stopped. A helper that has not moved gets its last instruction again with `teammate(send)` (say the restart happened, so it re-checks its files and half-done tool calls before continuing). This is for chats you own directly; a job coordinator has its own recovery in `job-coordinator` and does not do this by hand.
+Load **`delegate`**, then `teammate({ action: "start", agentId, message })` with a self-contained brief and no return or callback key, and carry on. Inside a job, report the slice to your coordinator instead of spawning. You keep the conversation and the helper's explicit reply is injected here; there is no handoff and no need to poll. Leave `model` and `effort` off unless the operator or your instructions name one. The operator sees both team-chat cards, so add only synthesis or the next action, never a repeat of what was sent or came back.
 
-## Several helpers at once
+`delegate` also covers standing a helper down before you take its slice back (its brief is frozen at spawn, so a quiet one wakes and finishes the old plan over your work) and checking every helper you are waiting on after a restart notice (a cut-off helper does not always resume by itself). Job coordinators recover through `job-coordinator` instead.
 
-**Starting a second helper while the first is still working?** Or two agents about to touch the same files, page, document or system? Load `orchestrating-parallel-agents` before you spawn. Helpers cannot see each other, so unless you hand each one the roster they collide, rebuild decisions already made, or overwrite work they never knew was there. It also covers protecting this thread's context, resuming a warm helper rather than respawning it, and naming one agent to publish. Point each helper at `working-alongside-other-agents` in its brief -- the companion that tells a helper how to behave as one of several.
+**Several helpers, or shared files, pages or systems?** Load `orchestrating-parallel-agents` before you spawn: helpers cannot see each other, so each needs the roster or they collide. Point each helper at `working-alongside-other-agents` in its brief.
 
 ## When you are the helper
 
-Hit an approval while working for another agent (exec answers `approval-pending`)? Tell the agent you are working for at once, with `teammate(send)` to the reply route you were given: the exact command, the approval id and that you are waiting. The approval card sits in your background chat, where nobody may be looking; your owner is the one talking to the operator. Then wait for the decision. Do not retry, rephrase the command or work around the approval.
-
-Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.
+Hit an approval (exec answers `approval-pending`)? Tell the agent you work for at once: the exact command, the approval id, and that you are waiting. A team-chat helper sends it with `teammate(send)` to the reply route it was given; a job worker logs it with `task_log` (`job-worker`). The card sits in your background chat where nobody may be looking. Then wait for the decision; do not retry, rephrase the command or work around it.

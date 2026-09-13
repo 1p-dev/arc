@@ -87,7 +87,7 @@ Your orchestrator holds the whole effort in one context window and cannot afford
 
 Leave out the reasoning, the intermediate attempts and the full measurements unless they change a decision. Keep them in your session; they will still be there if asked for.
 
-If something you learned is durable and reusable, save it rather than putting it in the report - a note against this skill if every future helper needs it, a memory otherwise.
+If something you learned is durable and reusable, save it rather than putting it in the report.
 
 ## What to load, and when
 
@@ -99,5 +99,3 @@ Nothing here is required. Load a companion only when you reach the thing it cove
 | Your brief allows you to ask the operator something, and you need the field types | `user-prompt` |
 | The effort taught something durable and reusable | `skill-learning` |
 | You were spawned as a task worker inside a formal job, not as a helper | `job-worker` - the job contract differs from this one, and it is large |
-
-The `nano-` skills are already in your prompt. Do not load them.
