@@ -15,8 +15,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 
 /** Avatar diameter (px). */
 const AVATAR_PX = 32;
-/** How far (px) the avatars hang below the strip, over the composer's top
- *  border, so they read as attached to it. A quarter of the avatar: the
+/** How far (px) the avatars hang below the strip, behind the composer's top
+ *  edge, so they read as tucked into the input. A quarter of the avatar: the
  *  operator judged a half-and-half straddle too low and tuned it by eye. */
 const OVERHANG_PX = 8;
 /** In-flow strip height (px): the part of the avatar above the composer plus
@@ -132,9 +132,16 @@ function MemberDetail({ member }: { member: StripMember }) {
   );
 }
 
-/** Shared avatar-button chrome: the jobs page header stack look. */
+/**
+ * Shared avatar-button chrome: the jobs page header stack look, tucked behind
+ * the composer. Each avatar carries its own layer because the strip container
+ * deliberately forms no stacking context: at rest z-20 sits above the phone's
+ * ribbon band (z-0) and below the composer root (z-30), so the composer's
+ * frame covers the avatar's lower part; hovered, focused or open it lifts to
+ * z-40, grows and casts a shadow so it rises clear of the input.
+ */
 const AVATAR_BUTTON_CLASS =
-  "relative flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-all hover:z-10 hover:ring-2 hover:ring-primary/40 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+  "relative z-20 flex h-8 w-8 shrink-0 items-center justify-center overflow-visible rounded-full border-2 border-card bg-muted transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none hover:z-40 hover:scale-125 hover:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:z-40 focus-visible:scale-125 focus-visible:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-40 data-[state=open]:scale-125 data-[state=open]:shadow-[0_6px_16px_-4px_rgba(13,13,18,0.35)]";
 
 /**
  * One avatar in the strip. Module-scope (NOT inline) so it stays a stable
@@ -279,11 +286,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
 
   return (
-    // z-40 outranks the composer root's z-30 (a later sibling that would
-    // otherwise paint over the overhang). No overflow clipping: the row is
-    // drawn past the strip's bottom edge on purpose.
+    // `relative` with NO z-index: the container must not form a stacking
+    // context, or the avatars' own hover lift (z-40, see AVATAR_BUTTON_CLASS)
+    // could never rise above the composer root's z-30. No overflow clipping:
+    // the row is drawn past the strip's bottom edge on purpose.
     <div
-      className="relative z-40 transition-[height] duration-300 ease-out motion-reduce:transition-none"
+      className="relative transition-[height] duration-300 ease-out motion-reduce:transition-none"
       style={{ height: hasMembers ? STRIP_H : 0 }}
       aria-hidden={!hasMembers}
     >
@@ -298,7 +306,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             aria-label="Agents in this chat"
             // left-6 clears the standalone composer's 40px pill corner so the
             // avatars sit on the straight part of the border.
-            className="absolute left-6 flex items-center animate-in fade-in-0 duration-300 motion-reduce:animate-none"
+            className="absolute left-6 flex items-center"
             style={{ height: AVATAR_PX, bottom: -OVERHANG_PX }}
           >
             {parent && (

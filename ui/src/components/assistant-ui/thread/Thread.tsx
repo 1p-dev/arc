@@ -1333,10 +1333,10 @@ const Thread = ({
           <div
             ref={aboveComposerRef}
             className={cn(
-              // The phone's ribbon band lives in this same slot and comes after
-              // the agent strip in tree order, so on mobile the strip needs a
-              // layer of its own to stay in front of the ribbons.
-              isMobile && "relative z-40",
+              // No layer of its own: the strip's avatars carry their own
+              // z-index (above the phone's ribbon band, below the composer
+              // root, lifting above it on hover), and a stacking context here
+              // would cap that lift.
               sidebarHidden || squeezed || isMobile
                 ? "px-0 w-full"
                 : compact
