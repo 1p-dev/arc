@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-triggers
-description: Declare and register Flowdown trigger subscription rows. Load when a flow uses a generic named webhook, provider-backed webhook, polling, another authenticated event source, or an inbound channel message the flow may observe or own.
+description: Declare and register Flowdown trigger subscription rows. Load when a flow uses a generic named webhook, provider-backed webhook, polling, another authenticated event source, or an inbound channel message the flow may observe or own, and route with a model or on its own.
 color: indigo
 emoji: "🪝"
 disable-model-invocation: true
@@ -38,6 +38,36 @@ The claim uses the same matcher the dispatcher uses (channel, accountId, chatId,
 
 A value that is neither is refused when the build is accepted, naming the two it takes. At dispatch an unrecognised value reads as observe.
 
+## Inbound routing: conversation or deterministic
+
+The same row carries `inbound.routing`, and it answers a different question. `handling` decides who else gets the message; `inbound.routing` decides whether the flow needs a model to route it.
+
+Every inbound flow reads its message through `normaliseInbound`, and build acceptance refuses one that walks the raw payload instead. That is not negotiable and has no declaration: envelope shapes differ per channel and move under a flow that parses them itself.
+
+The router is the separable half.
+
+- `"conversation"` is the default, and what every row written before this field means: the flow reads what a person wrote and answers it, so acceptance requires a schema-constrained `AgentConversation` and refuses if/else or regex over the text.
+- `"deterministic"`: the flow decides on normalised fields alone. Acceptance does not ask for the router, because there is nothing for it to read.
+
+```jsonc
+{
+  "type": "event",
+  "eventType": "channel.message",
+  "channel": "email",
+  "filter": { "source": "channel", "channel": "email", "accountId": "receipts", "messageType": "text" },
+  "handling": "handle",
+  "inbound": { "routing": "deterministic" }
+}
+```
+
+Declare `deterministic` for a flow that records, forwards, files, filters on normalised fields, or claims a message for a machine. Leave it alone the moment a person's words decide what happens next, including a flow that answers only sometimes: the words are exactly what the router exists to read, and a regex over a human sentence is the defect this rule was written for.
+
+A value that is neither is refused when the build is accepted, naming the two it takes. An unrecognised value otherwise reads as `conversation`, so the gate fails towards asking for the router rather than away from it.
+
+A flow with several `channel.message` rows relaxes only when every one of them is deterministic. One conversational row means human sentences arrive whoever else fires.
+
+The reference flows are `inbound-owned` (deterministic: claims a receipts address and files what arrives) and `approval-request` (conversational: reads a human message, classifies it, asks for approval).
+
 The claim logs `[flowdown] evt=inbound-claimed channel=<channel> account=<accountId> flow=<flowName> subscription=<id>`.
 
 ### The failure mode
@@ -46,9 +76,9 @@ A handling subscription whose filter is wider than intended silences the agent f
 
 ### A changed declaration is a different trigger
 
-A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state: the flow stops firing until the trigger is activated again through activation readiness. Say so when adding `handling` to a live flow.
+A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` or `inbound` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state: the flow stops firing until the trigger is activated again through activation readiness. Say so when adding either to a live flow.
 
-A row that carries no `handling` hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll.
+A row that carries neither hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll.
 
 ### What happens to a message no flow claimed
 

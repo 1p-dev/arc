@@ -36,6 +36,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
+import { isChannelMessageTriggerRow, resolveDeclaredInboundRouting } from "../store/inbound-routing.js";
 import {
   FLOWDOWN_VAULT_BINDINGS_ENV,
   type FlowVaultBindingDefinition,
@@ -146,6 +147,25 @@ export function validateDeclaredCredentialsAreUsed(params: {
   }
 }
 
+/**
+ * An inbound flow reads through `normaliseInbound`; whether it also routes
+ * through the model is the flow's own declaration.
+ *
+ * Both halves were mandatory from 2026-05-22 (927496df0), because compiled
+ * flows kept regex-routing human sentences and breaking on the first real one.
+ * The reading half still is: envelope shapes differ per channel and move under
+ * a flow that digs through the raw payload itself, so a hand-rolled parser is
+ * refused here whatever the flow does next.
+ *
+ * The router half asks a question the mandate could not: is there a sentence
+ * to route? A flow that answers a person needs the model, and gets the same
+ * refusal it always did. A flow that records four fields and replies to
+ * nothing has nothing for a router to read, and the mandate refused it anyway
+ * -- which is what it did on 2026-09-14 to a witness flow whose whole point
+ * was to own a message deterministically. The trigger row says which the flow
+ * is, `inbound.routing` defaults to `conversation`, and so a build that
+ * declares nothing is judged exactly as it was before this field existed.
+ */
 export function validatePrimitiveUsage(params: {
   flowPath: string;
   artifactCwd?: string;
@@ -157,28 +177,27 @@ export function validatePrimitiveUsage(params: {
   } // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
 
-  const hasChannelTrigger = params.triggerSubscriptions.some((sub) => {
-    const eventType = (sub as { eventType?: unknown })?.eventType;
-    return typeof eventType === "string" && eventType.includes("channel.message");
-  });
+  const hasChannelTrigger = params.triggerSubscriptions.some((sub) => isChannelMessageTriggerRow(sub));
 
   if (hasChannelTrigger) {
     const importsInbound =
       /from\s+["']flowdown-runtime\/inbound["']/.test(source) || /normaliseInbound\s*\(/.test(source);
+    if (!importsInbound) {
+      throw new Error(
+        `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs never reads the message through normaliseInbound (flowdown-runtime/inbound). ` +
+          `Read every inbound through normaliseInbound — do NOT hand-roll payload parsing or walk the raw envelope yourself; its shape differs per channel and changes under you. ` +
+          `See the reference flows at flowdown/runtime/js/lib/examples/approval-request/ and .../inbound-owned/.`,
+      );
+    }
+    const routing = resolveDeclaredInboundRouting(params.triggerSubscriptions);
     const importsConversation =
       /from\s+["']flowdown-runtime\/conversation["']/.test(source) || /AgentConversation\b/.test(source);
-    const missing: string[] = [];
-    if (!importsInbound) {
-      missing.push("flowdown-runtime/inbound (normaliseInbound)");
-    }
-    if (!importsConversation) {
-      missing.push("flowdown-runtime/conversation (AgentConversation router)");
-    }
-    if (missing.length > 0) {
+    if (routing === "conversation" && !importsConversation) {
       throw new Error(
-        `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs does not use the v5 routing primitives (${missing.join(", ")}). ` +
-          `Route inbound via normaliseInbound + an AgentConversation router — do NOT hand-roll payload parsing or regex routing. ` +
-          `See the reference flow at flowdown/runtime/js/lib/examples/approval-request/.`,
+        `Flowdown build acceptance failed: this flow's channel.message trigger routes as "conversation" (the default) but artifact.mjs never uses AgentConversation (flowdown-runtime/conversation). ` +
+          `A flow that reads what a person wrote and answers it routes on a schema-constrained AgentConversation result, never on if/else or a regex over the text. ` +
+          `If instead it records, forwards, files, filters on normalised fields or claims the message for a machine, say so on the trigger row — "inbound": { "routing": "deterministic" } — and this gate stops asking for the router. ` +
+          `See flowdown/runtime/js/lib/examples/approval-request/ for the conversational shape and .../inbound-owned/ for the deterministic one.`,
       );
     }
   }

@@ -12,7 +12,7 @@ scenarios + manifest + bindings). Pick by the flow's shape, not keywords:
 |---|---|---|
 | `approval-request` | …reads a human message, classifies it, asks a human to approve, then acts (with an external API call + webhook-wait). The default starting point for human-facing flows. | normaliseInbound, AgentConversation (router), HumanConversation, useState, webhook register+await |
 | `message-triage` | …reads one admitted channel message, classifies it, conditionally notifies, and finishes without an ask/resume cycle. The default for service notifications and inbox triage. | normaliseInbound, AgentConversation, HumanConversation.send, useState ledger |
-| `inbound-owned` | …owns an address outright: the trigger row declares `"handling": "handle"`, so the flow claims the message and there is no agent turn and no per-sender chat behind it. Pair with `message-triage`, which spells out the `"observe"` default. | normaliseInbound, AgentConversation, HumanConversation.send, useState ledger |
+| `inbound-owned` | …owns an address outright and files what arrives: the trigger row declares `"handling": "handle"`, so the flow claims the message and there is no agent turn and no per-sender chat behind it, and `"inbound": { "routing": "deterministic" }`, so acceptance does not ask for a model the flow has nothing to give. Pair with `message-triage`, which spells out the `"observe"` default and the conversational one. | normaliseInbound, useState ledger |
 | `batch-report` | …runs on a cron/timer, processes N items with no human in the loop, sends a digest. (Also the **monitoring-a-feed** shape — poll + `useState` diff; see its README.) | Pipeline, AgentConversation, useState |
 | `webhook-triggered` | …runs once per inbound HTTP POST to a stable URL (persistent webhook trigger). | normaliseWebhook, AgentConversation |
 | `sub-flow-compose` (+ `-child`) | …calls another flow via `rt.askFlow` and acts on its typed result; the child is direct-callable. | AgentConversation, rt.askFlow, validateEntryPointInput (child) |
@@ -58,7 +58,7 @@ The recurring compile bug is routing inbound by regex / payload shape.
 The fix is built into the primitives, not a skill rule:
 
 ```js
-// FIRST move on any human-written inbound:
+// FIRST move on any inbound, whatever the flow does next:
 const inbound = normaliseInbound(rt);                       // address bits only
 const router = new AgentConversation(rt, { id: "router", agentId: "main" });
 const route = await router.ask("route", `Given this message and state, what action is the user taking?\n\n${inbound.text}`, {
@@ -71,6 +71,20 @@ const route = await router.ask("route", `Given this message and state, what acti
 
 `normaliseInbound` gives you who+where; `AgentConversation` gives you
 *what they mean*. No `if (text.match(...))` anywhere.
+
+The two halves answer to different rules, and the trigger row says which the
+flow is. Reading through `normaliseInbound` is unconditional: build acceptance
+refuses an inbound flow that walks the raw payload, because envelope shapes
+differ per channel and move under a flow that parses them itself. The router is
+required when the trigger row routes as `"conversation"`, which is the default
+and covers every flow that reads what a person wrote and answers it.
+
+A flow that records, forwards, files, filters on normalised fields or claims a
+message for a machine has no sentence to route. It declares
+`"inbound": { "routing": "deterministic" }` on the trigger row and dispatches on
+the normalised fields; acceptance then does not ask for the router. Only the
+words a person wrote are off limits to `if` and regex -- `inbound-owned` is the
+worked example.
 
 ## Fanout rule kinds (declarative)
 

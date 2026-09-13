@@ -52,7 +52,7 @@ Load other skills only when the source or plan selects the concern:
 | Operator-tunable defaults or several config fields | `flowdown-compiler-config` |
 | Long loop, helper process, batch or detailed observability | `flowdown-compiler-logging` |
 | External authenticated action or `RUN SKILL` | `flowdown-compiler-credentials` |
-| Persistent webhook, polling, or a flow that owns the messages it triggers on | `flowdown-compiler-triggers` |
+| Persistent webhook, polling, a flow that owns the messages it triggers on, or one that routes them without a model | `flowdown-compiler-triggers` |
 | Email inbound or outbound | `flowdown-compiler-email-channel` |
 | Operator, named person or contact list | `flowdown-compiler-contacts` |
 | Provider source or channel-specific contract | `flowdown-compiler-providers` |
@@ -89,11 +89,11 @@ For email, use `HumanConversation.send` or `.ask`, always set an intentional sub
 
 Translate every case in plan section 4 to a separate `manifest.smokeRuns[]` entry. Preserve its `input`, initial trigger fixture and reply tape, and set `expectedResult.code` to the exact successful handled branch. Split cases that contain more than one initial trigger.
 
-The initial trigger fixture must use the real runtime envelope. A channel fixture includes `payload.message.channel`, `accountId`, `senderId`, `messageType` and the fields used by the artifact. Its manifest subscription uses exact `filter.source`, `filter.channel`, `filter.accountId`, `filter.from` and `filter.messageType` constraints that are a subset of the sealed ingress contract. Beside `filter` it carries `handling`, `"observe"` or `"handle"`, which changes nothing about acceptance: a case runs the same either way, so the only proof that a handling row is scoped correctly is its filter. When the artifact also needs direct fields such as `mediatorSessionKey`, put them in the case input; `flow_build` combines them with the derived trigger envelope.
+The initial trigger fixture must use the real runtime envelope. A channel fixture includes `payload.message.channel`, `accountId`, `senderId`, `messageType` and the fields used by the artifact. Its manifest subscription uses exact `filter.source`, `filter.channel`, `filter.accountId`, `filter.from` and `filter.messageType` constraints that are a subset of the sealed ingress contract. Beside `filter` it carries `handling`, `"observe"` or `"handle"`, which changes nothing about acceptance: a case runs the same either way, so the only proof that a handling row is scoped correctly is its filter. It may also carry `inbound.routing`, and that one does change acceptance: `"conversation"` (the default) requires the `AgentConversation` router in the artifact, `"deterministic"` does not. `flowdown-compiler-triggers` owns which one this flow is. When the artifact also needs direct fields such as `mediatorSessionKey`, put them in the case input; `flow_build` combines them with the derived trigger envelope.
 
 When the channel bridge resolves a known person, at least one qualifying case includes both `payload.message.senderId` and `payload.contactId` and asserts the selected branch. This applies to every channel: the transport sender may be an address or opaque peer id, while the contact id is a separate directory identity. An unselected-sender case alone does not prove this boundary.
 
-Add an exact schema-valid tape fixture for every agent call the case reaches. `AgentConversation` uses `call_agent:conversation=<id>:step=<step>`. Modern `smokeRuns` fail before provider dispatch when a fixture is absent. Keep human asks as prose `reply` entries so acceptance still exercises the real suspend/resume path; fixture the separate human-reply parser when the ask schema is structured.
+Add an exact schema-valid tape fixture for every agent call the case reaches. `AgentConversation` uses `call_agent:conversation=<id>:step=<step>`. A deterministic inbound flow reaches no agent call and so carries no tape; its cases prove the branch on the trigger fixture's own fields. Modern `smokeRuns` fail before provider dispatch when a fixture is absent. Keep human asks as prose `reply` entries so acceptance still exercises the real suspend/resume path; fixture the separate human-reply parser when the ask schema is structured.
 
 Each branch saves an explicit success or failure result. Do not rely on process exit alone: `flow_build` rejects completed `ok:false` and failure codes.
 

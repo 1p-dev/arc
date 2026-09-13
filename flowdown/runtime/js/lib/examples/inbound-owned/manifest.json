@@ -9,10 +9,11 @@
       "eventType": "channel.message",
       "channel": "email",
       "handling": "handle",
+      "inbound": { "routing": "deterministic" },
       "filter": {
         "source": "channel",
         "channel": "email",
-        "accountId": "bookings",
+        "accountId": "receipts",
         "messageType": "text"
       }
     }
@@ -20,46 +21,42 @@
   "bindings": { "credentials": [] },
   "smokeRuns": [
     {
-      "name": "booking-request",
-      "expectedResult": { "code": "booking_acknowledged" },
+      "name": "receipt-filed",
+      "expectedResult": { "code": "filed" },
       "trigger": {
         "payload": {
           "message": {
             "channel": "email",
-            "accountId": "bookings",
-            "senderId": "guest@example.com",
-            "chatId": "guest@example.com",
+            "accountId": "receipts",
+            "senderId": "billing@supplier.example",
+            "chatId": "billing@supplier.example",
             "messageType": "text",
-            "messageId": "<smoke-booking@example.com>",
-            "subject": "Table for four",
-            "text": "Could we have a table for four on Friday at 8pm?"
+            "messageId": "<smoke-receipt@example.com>",
+            "subject": "Invoice 4471",
+            "text": "Your invoice for March is attached.",
+            "timestamp": 1773532800000
           }
         }
-      },
-      "tape": [
-        { "for": "call_agent:conversation=booking:step=read", "payload": { "kind": "booking_request", "summary": "Four people, Friday 8pm" } }
-      ]
+      }
     },
     {
-      "name": "not-a-booking",
-      "expectedResult": { "code": "declined_not_a_booking" },
+      "name": "attachment-only-receipt-filed",
+      "expectedResult": { "code": "filed" },
       "trigger": {
         "payload": {
           "message": {
             "channel": "email",
-            "accountId": "bookings",
-            "senderId": "vendor@example.com",
-            "chatId": "vendor@example.com",
+            "accountId": "receipts",
+            "senderId": "noreply@courier.example",
+            "chatId": "noreply@courier.example",
             "messageType": "text",
-            "messageId": "<smoke-vendor@example.com>",
-            "subject": "Partnership opportunity",
-            "text": "We would like to discuss a partnership."
+            "messageId": "<smoke-attachment@example.com>",
+            "subject": "Delivery note",
+            "text": "",
+            "timestamp": 1773533800000
           }
         }
-      },
-      "tape": [
-        { "for": "call_agent:conversation=booking:step=read", "payload": { "kind": "not_a_booking" } }
-      ]
+      }
     }
   ]
 }

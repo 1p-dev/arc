@@ -119,6 +119,8 @@ matching inbound, run the dispatcher debug:
 
 A trigger subscription row carries `handling` beside `filter`. `"observe"` is the default and leaves the agent its ordinary turn on the message. `"handle"` claims the message in the `inbound_claim` step: the flow runs exactly as it does under observe, and no agent turn is made and no per-sender chat is created. When two subscriptions match and any one of them handles, the message is claimed and the observing ones still run.
 
+The row's other inbound field, `inbound.routing`, is read only when a build is accepted and never at dispatch, so it can explain a refused build but never a missing run. `"conversation"` is the default and makes acceptance require the `AgentConversation` router; `"deterministic"` says the flow decides on the normalised fields alone and drops that requirement. `normaliseInbound` is required under both.
+
 So "the agent has gone quiet on this chat, but the flow looks fine" is the signature of a handling row whose filter is wider than its author meant. Nothing errors and no run fails, because the flow really did run. Grep the claim line, which names the culprit:
 
 ```text
@@ -147,11 +149,11 @@ To reproduce a fault, a webhook-mode email account has an HTTP route that accept
 
 ### A changed declaration is a different trigger
 
-"I added `handling` and now the flow never runs" has one answer: it is staged, activate it.
+"I added `handling` (or `inbound.routing`) and now the flow never runs" has one answer: it is staged, activate it.
 
-A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state. `flow_triggers_list` shows a disabled row under an id nobody recognises; activation readiness is what arms it again.
+A subscription id is a hash over its declaration, and the declaration is the manifest trigger row spread whole. A row that gains `handling` or `inbound` therefore hashes to a different id, registers as a new subscription in the staged `disabled` state, and does not inherit the old row's `active` state. `flow_triggers_list` shows a disabled row under an id nobody recognises; activation readiness is what arms it again.
 
-A row that carries no `handling` hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll. Nothing re-stages on its own.
+A row that carries neither hashes to exactly what it always hashed to, so it keeps its id and its enabled or disabled state across a roll. Nothing re-stages on its own.
 
 ### Internal event triggers
 

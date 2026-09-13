@@ -7,6 +7,7 @@ import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js
 import { computeFlowSourceHash, type FlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { inferTriggerType } from "../lib/triggerInference.js";
 import type { TriggerDeclaration } from "../lib/types.js";
+import { parseFlowInboundRouting, readRawInboundRouting } from "./inbound-routing.js";
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 
@@ -146,6 +147,32 @@ function assertTriggerRowHandlingAcceptable(row: Record<string, unknown>, at: st
   }
 }
 
+/**
+ * Refuse an `inbound.routing` value that is not one of the two, by name.
+ *
+ * Same reasoning as `handling` above, pointing the other way. At acceptance an
+ * unrecognised value reads as `conversation`, so a typo makes the build demand
+ * the AgentConversation router and the author reads an error about a primitive
+ * they never meant to argue with. Name the real mistake here instead.
+ */
+function assertTriggerRowInboundRoutingAcceptable(row: Record<string, unknown>, at: string): void {
+  const declaration = isPlainObject(row.declaration) ? row.declaration : row;
+  for (const candidate of new Set([readRawInboundRouting(row), readRawInboundRouting(declaration)])) {
+    if (candidate === undefined || candidate === null) {
+      continue;
+    }
+    if (!parseFlowInboundRouting(candidate)) {
+      throw new Error(
+        `${at} has inbound.routing ${JSON.stringify(candidate)}, which is not a value it takes. ` +
+          'inbound.routing is "conversation" (the default: the flow reads what a person wrote and answers it, ' +
+          'so acceptance requires an AgentConversation router) or "deterministic" (the flow decides on normalised ' +
+          "fields alone -- it records, forwards, files, filters or claims the message for a machine). " +
+          'Omit it for "conversation".',
+      );
+    }
+  }
+}
+
 const CANONICAL_SCHEDULE_ROW =
   'A schedule row is { "kind": "cron", "schedule": "<minute hour day month weekday>", "timezone": "<IANA name>" }.';
 
@@ -166,6 +193,7 @@ export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
       throw new Error(`${at} must be an object. ${CANONICAL_SCHEDULE_ROW}`);
     }
     assertTriggerRowHandlingAcceptable(row, at);
+    assertTriggerRowInboundRoutingAcceptable(row, at);
     if (isFlowScheduleDeclaration(row)) {
       const schedule = flowScheduleFromDeclaration(row);
       if (!schedule) {

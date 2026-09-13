@@ -1,97 +1,90 @@
 import { ScenarioRunner } from "flowdown-runtime/scenario-runner";
-import { HumanConversation } from "flowdown-runtime/conversation";
 import { main } from "./artifact.mjs";
 
 const runner = new ScenarioRunner({ main });
 
-runner.scenario("a booking request is answered by the flow itself", (t) => {
-  t.feedAgent("booking", "read", { kind: "booking_request", summary: "Four people, Friday 8pm" });
-  return {
-    trigger: {
-      channel: "email",
-      accountId: "bookings",
-      senderId: "guest@example.com",
-      messageType: "text",
-      messageId: "<booking-1@example.com>",
-      subject: "Table for four",
-      text: "Could we have a table for four on Friday at 8pm?",
-    },
-    expect: (x) => {
-      x.usedLlmRouter("booking");
-      x.routedVia("booking_request");
-      x.resultContains({ ok: true, code: "booking_acknowledged", answered: true });
-      x.sent("sender", /Four people, Friday 8pm/);
-    },
-  };
-});
+// The flow speaks to nobody: no agent ask, no send. That is the whole claim a
+// deterministic inbound flow makes, so every scenario asserts it.
+const spokeToNobody = (x) =>
+  x.observed((log) => log.length === 0, "no agent ask and no send: this flow answers nobody");
 
-runner.scenario("a message that is not a booking is still this flow's to answer", (t) => {
-  t.feedAgent("booking", "read", { kind: "not_a_booking" });
-  return {
-    trigger: {
+runner.scenario("a receipt is filed on the normalised fields alone", () => ({
+  trigger: {
+    channel: "email",
+    accountId: "receipts",
+    senderId: "billing@supplier.example",
+    messageType: "text",
+    messageId: "<rcp-1@example.com>",
+    subject: "Invoice 4471",
+    text: "Your invoice for March is attached.",
+    timestamp: 1773532800000,
+  },
+  expect: (x) => {
+    x.routedVia("filed");
+    x.resultContains({
+      ok: true,
+      code: "filed",
       channel: "email",
-      accountId: "bookings",
-      senderId: "vendor@example.com",
-      messageType: "text",
-      messageId: "<vendor-1@example.com>",
-      subject: "Partnership opportunity",
-      text: "We would like to discuss a partnership.",
-    },
-    expect: (x) => {
-      x.routedVia("not_a_booking");
-      x.resultContains({ ok: true, code: "declined_not_a_booking", answered: true });
-      // The claim means no agent picks this up behind the flow, so the flow
-      // has to say something rather than finish quietly.
-      x.sent("sender", /nobody here will read this message/);
-    },
-  };
-});
+      accountId: "receipts",
+      senderId: "billing@supplier.example",
+      subject: "Invoice 4471",
+      messageId: "<rcp-1@example.com>",
+      receivedAt: 1773532800000,
+      hasText: true,
+    });
+    spokeToNobody(x);
+  },
+}));
 
-runner.scenario("an unusable read is refused rather than guessed at", (t) => {
-  t.feedAgent("booking", "read", { kind: "booking_request" });
-  return {
-    trigger: {
-      channel: "email",
-      accountId: "bookings",
-      senderId: "guest@example.com",
-      messageType: "text",
-      messageId: "<unreadable-1@example.com>",
-      subject: "Table",
-      text: "asdfgh",
-    },
-    expect: (x) => {
-      x.resultContains({ ok: false, code: "READ_INVALID" });
-      x.notSent(/booking request/);
-    },
-  };
-});
+runner.scenario("an attachment-only mail is filed with its empty body recorded", () => ({
+  trigger: {
+    channel: "email",
+    accountId: "receipts",
+    senderId: "noreply@courier.example",
+    messageType: "text",
+    messageId: "<delivery-note@example.com>",
+    subject: "Delivery note",
+    text: "",
+    timestamp: 1773533800000,
+  },
+  expect: (x) => {
+    x.resultContains({ ok: true, code: "filed", hasText: false });
+    spokeToNobody(x);
+  },
+}));
 
-runner.scenario("a redelivered mail is answered once", (t) => {
-  t.feedAgent("booking", "read", { kind: "booking_request", summary: "Two people, Saturday 7pm" });
+runner.scenario("a redelivered mail is filed once", () => {
   const event = {
     channel: "email",
-    accountId: "bookings",
-    senderId: "guest@example.com",
+    accountId: "receipts",
+    senderId: "billing@supplier.example",
     messageType: "text",
-    messageId: "<booking-2@example.com>",
-    subject: "Table for two",
-    text: "Saturday at 7pm for two, please.",
+    messageId: "<rcp-2@example.com>",
+    subject: "Invoice 4472",
+    text: "April invoice attached.",
+    timestamp: 1773534800000,
   };
   return {
     wakes: [event, event],
     expect: (x) => {
       x.routedVia("duplicate");
-      x.resultContains({ ok: true, code: "already_handled", duplicate: true });
-      x.observed(
-        () => HumanConversation.__test.observe({
-          conversationKind: "human",
-          conversationId: "sender",
-          kind: "send",
-        }).length === 1,
-        "one reply to the sender for a redelivered mail",
-      );
+      x.resultContains({ ok: true, code: "already_filed", duplicate: true });
+      spokeToNobody(x);
     },
   };
 });
+
+runner.scenario("a malformed trigger is refused by code rather than guessed at", () => ({
+  trigger: {
+    accountId: "receipts",
+    messageType: "text",
+    messageId: "<no-channel@example.com>",
+    text: "Who sent this, and down what?",
+  },
+  expect: (x) => {
+    x.resultContains({ ok: false, code: "MALFORMED_TRIGGER" });
+    spokeToNobody(x);
+  },
+}));
 
 await runner.run();
