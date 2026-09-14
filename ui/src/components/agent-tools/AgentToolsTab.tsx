@@ -111,26 +111,38 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     return new Set(groupInfo?.template.alsoAllow ?? []);
   }, [groupInfo]);
 
-  const resolvedAllow = useMemo(() => {
-    const set = new Set(groupBaselineAllow);
-    for (const t of effectiveAllow) set.add(t);
-    for (const t of effectiveDeny) set.delete(t);
-    return Array.from(set).sort();
-  }, [groupBaselineAllow, effectiveAllow, effectiveDeny]);
+  /**
+   * The Easy profile this agent runs on: the group template's, or the
+   * agent's own when it carries a hand-authored policy with no group.
+   */
+  const effectiveProfile: string | null =
+    groupInfo?.template.profile ?? (hasAgentPolicy ? (state?.current?.profile ?? null) : null);
 
-  const resolvedDeny = useMemo(() => {
-    const set = new Set<string>(groupInfo?.template.deny ?? []);
-    for (const t of effectiveDeny) set.add(t);
-    // alsoAllow tools never appear in deny
-    for (const t of effectiveAllow) set.delete(t);
-    return Array.from(set).sort();
-  }, [groupInfo, effectiveAllow, effectiveDeny]);
+  /**
+   * The CORE tools that profile grants, straight from the gateway (#729).
+   *
+   * A group template names many core tools (`exec`, `read`, `write` and the
+   * rest of TOOLS_CODING reach a worker through TOOLS_ANY_ACTIVE) but not all
+   * of them: thirteen a coding agent can call -- memory_search, memory_get,
+   * the sessions_* family, agent_chat, subagents, cron, webhook, image --
+   * appear in no template, and a `full` agent has sixteen. Reading the
+   * template alone told the tab those tools did not exist, so the deny picker
+   * refused to offer them and the chip preview under-reported the agent.
+   *
+   * An older gateway sends no `profiles` key; the tab then behaves exactly as
+   * it did before, rather than failing.
+   */
+  const profileTools = useMemo<Set<string>>(() => {
+    if (!effectiveProfile) return new Set();
+    const match = catalogue?.profiles?.find((p) => p.id === effectiveProfile);
+    return new Set(match?.tools ?? []);
+  }, [catalogue, effectiveProfile]);
 
-  // Live count from the last LLM capture. This is the ground truth for
-  // "what tools did the LLM actually see" -- it includes the Easy
-  // profile's contribution (coding/messaging/full) which the group resolver
-  // above doesn't know about. Null means no capture yet; the UI shows a
-  // "send a message" hint in that case.
+  // Live count from the last LLM capture. It is the ground truth for "what
+  // tools did the LLM actually see" -- and since #729 it is no longer the ONLY
+  // place the profile's contribution shows up, so the preview below is honest
+  // before the agent has ever been messaged. Null means no capture yet; the UI
+  // shows a "send a message" hint in that case.
   const [liveCapture, setLiveCapture] = useState<{
     count: number;
     capturedAt: number;
@@ -201,6 +213,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       }
     };
     for (const n of groupSet) addChip(n, "group");
+    // The profile's core grant, from the catalogue. Group and override win the
+    // label where a name is in both (see `order` above); what this adds is the
+    // dozen core tools no template names (#729).
+    for (const n of profileTools) addChip(n, "profile");
     for (const n of overrideSet) {
       addChip(n, hasAgentPolicy && !pendingGroup ? "agent-config" : "override");
     }
@@ -227,6 +243,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     hasAgentPolicy,
     liveCapture,
     pendingGroup,
+    profileTools,
     toolsByName,
   ]);
 
@@ -325,8 +342,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     );
   }
 
-  const profileLabel =
-    groupInfo?.template.profile ?? (hasAgentPolicy ? (state.current.profile ?? null) : null);
+  const profileLabel = effectiveProfile;
   const canEditOverrides = !hasAgentPolicy || pendingGroup !== null;
 
   return (
@@ -584,7 +600,10 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3">
+        <div
+          data-testid="effective-tool-chips"
+          className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3"
+        >
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
           ) : (
@@ -678,6 +697,8 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
         mode={drawerMode ?? "allow"}
         tools={catalogue.tools}
         groupTools={groupBaselineAllow}
+        profileTools={profileTools}
+        profileLabel={profileLabel}
         addedTools={new Set(effectiveAllow)}
         deniedTools={new Set(effectiveDeny)}
         scopeLabel={agentLabel ?? agentId}

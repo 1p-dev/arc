@@ -299,6 +299,8 @@ export async function updateAgent(
 
 export interface ResolvedToolConfig {
   profile?: string;
+  /** Exclusive allowlist (support/engram groups). Replaces the surface. */
+  allow?: string[];
   alsoAllow?: string[];
   deny?: string[];
 }
@@ -330,8 +332,27 @@ export interface ToolInfo {
   source: "plugin" | "openclaw";
 }
 
+/**
+ * One Easy profile and the CORE tools it grants (#729).
+ *
+ * A group template carries plugin tools; `exec`, `read`, `memory_search` and
+ * the rest of the core surface arrive from the profile the template names, and
+ * a dozen of them appear in no template at all. Without this the Tools tab
+ * cannot tell which tools an agent can actually call, which is why its deny
+ * picker used to refuse to tick them.
+ *
+ * Optional: a gateway older than this UI does not send it, and the tab must
+ * degrade to the pre-#729 group-template view rather than crash.
+ */
+export interface ToolProfileInfo {
+  id: string;
+  label: string;
+  tools: string[];
+}
+
 export interface ToolCatalogue {
   groups: ToolGroupInfo[];
+  profiles?: ToolProfileInfo[];
   tools: ToolInfo[];
 }
 
