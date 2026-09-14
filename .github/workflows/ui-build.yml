@@ -91,7 +91,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Verify the framing headers against a running nginx
-        run: scripts/ci/ui-image-framing-smoke.sh easy-ui:ci
+        run: bash scripts/ci/ui-image-framing-smoke.sh easy-ui:ci
 
       - name: Log in to Container Registry
         if: steps.version.outputs.publish == 'true'
