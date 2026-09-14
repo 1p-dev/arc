@@ -131,13 +131,17 @@ COPY runtime/src/gateway/control-ui-http-utils.ts ./src/gateway/
 COPY runtime/src/gateway/rider-extension-origins.ts ./src/gateway/
 COPY runtime/scripts/generate-ui-nginx-policy.ts ./scripts/
 
+# .mjs, not .js: the bundle is ESM, and a .js file is ESM to node only through
+# the syntax detection that arrived in 22.7. This stage floats on node:22, and
+# the policy is not a thing to leave resting on a version-dependent default --
+# `.mjs` is ESM by definition, whatever node ships.
 RUN ./node_modules/.bin/esbuild scripts/generate-ui-nginx-policy.ts \
         --bundle --platform=node --format=esm --target=node22 \
-        --outfile=generate-ui-nginx-policy.js
+        --outfile=generate-ui-nginx-policy.mjs
 
 # The built index.html, whose inline scripts the CSP pins.
 COPY --from=builder /build/ui/dist/index.html ./index.html
-RUN node generate-ui-nginx-policy.js index.html /out \
+RUN node generate-ui-nginx-policy.mjs index.html /out \
     && echo "---- policy-maps.conf ----" && cat /out/policy-maps.conf
 
 # ============================================
