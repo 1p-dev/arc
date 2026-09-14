@@ -11,7 +11,9 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
  *
  * The resolved tool config (profile/alsoAllow/deny) is written to
  * openclaw.json by the provisioning sweep; this file only holds the
- * inputs (group + operator overrides).
+ * inputs (group + operator overrides). Those inputs are the operator's,
+ * and nothing here throws them away -- see TOOL_CONFIG_VERSION for what a
+ * version bump does and does not do.
  *
  * Load-once pattern: `loadToolConfigCache()` reads plugin-state.json at
  * plugin init. `getAgentToolConfig()` is synchronous and returns the
@@ -22,6 +24,12 @@ import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
 import { PLUGIN_STATE_BASENAME } from "../../registry/preload-skills.js";
 import { isKnownGroup, type ToolGroup } from "../policy/agent-groups.js";
+import {
+  normaliseStaleToolName,
+  RENAMED_TOOL_ALIASES,
+  STORED_POLICY_LISTS,
+  type StoredPolicyList,
+} from "../policy/stale-tool-name.js";
 
 /** Stored per-agent tool configuration. Group is required; overrides default to []. */
 export type AgentToolConfig = {
@@ -92,16 +100,49 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
 }
 
 /**
- * Current tool-config schema version. Bump when the meaning of stored
- * per-agent overrides changes incompatibly (group rename, tool
- * categorisation rewrite, etc.). The version is stored on disk in
- * plugin-state.json's `toolConfigVersion` field.
+ * Current tool-config schema version. Bump when a tool joins a group
+ * template and existing installs have to re-resolve to receive it. The
+ * version is stored on disk in plugin-state.json's `toolConfigVersion`
+ * field.
  *
- * The migration in loadToolConfigCache wipes stale toolConfig entries
- * when the stored version is below this number, falling all agents back
- * to the pure group default on the next provisioning sweep. Operators
- * who want to keep custom per-agent allow/deny lists can re-add them
- * through the UI after the migration.
+ * A bump does NOT cost the operator their overrides. Until 2026-09-14 the
+ * migration wiped the whole `toolConfig` map, so every stored `alsoAllow`
+ * and `deny` on every agent died on the first boot of a release that moved
+ * the number -- mai logged "migrated v13 -> v14: cleared 2 per-agent
+ * override(s)" on 0.3.233 and the operator's deny lists were gone. A deny
+ * lives only in this file, so it vanished outright; an `alsoAllow` of a tool
+ * the group template already granted came back with the template and looked
+ * preserved, which is exactly the "deny discarded, alsoAllow persists"
+ * shape reported in #729. The operator's ruling that day: a version bump
+ * keeps every stored group, `alsoAllow` and `deny`.
+ *
+ * What the bump is actually for is the layer UNDERNEATH: `resolveAgentTools`
+ * rebuilds `agents.list[].tools` from the current group template plus the
+ * stored override on every provisioning sweep, so a tool added to a template
+ * reaches an existing agent without touching the override at all.
+ *
+ * The one thing the migration may take out of a stored list is a name that
+ * no longer exists -- a spelling a finished rename retired
+ * (`RENAMED_TOOL_ALIASES`, the #658 vocabulary). Those entries match no tool,
+ * so removing one changes no agent's access; what it stops is the
+ * unknown-entry warning every agent construction emits for ever. Each drop
+ * is logged by agent and name.
+ *
+ * Deliberately NOT classified against the live catalogue. `listTools()` at
+ * the moment `loadToolConfigCache` runs is incomplete: the boot primes this
+ * cache (easy-registrations/install.ts) BEFORE `registerDynamicToolsOnBoot`,
+ * and a tenant's dynamic tools are named in stored overrides
+ * (`restoredFrom: "dynamic-tool"` in the #658 preview). Reading "absent from
+ * the catalogue" as "stale" at that instant would delete exactly the grants
+ * this change exists to protect.
+ *
+ * No step below changed the MEANING of a stored name, which is why none of
+ * them is handled by name. The v1 -> v2 candidate was checked: dropping
+ * `SUPPORT_DENY_TOOLS` removed a redundant deny list from the support
+ * TEMPLATE (the support allow list contains a core tool, so it is exclusive
+ * and the denies were belt-and-braces). A stored operator `deny` of any of
+ * those names is still unioned into `denySet` by `resolveTools` and still
+ * denies the same tool, so it is kept.
  *
  * v1 → v2 (2026-05-19): post-`TOOLS_ANY_ACTIVE` extraction + dropped
  *   `SUPPORT_DENY_TOOLS`. Old per-agent overrides referenced tools that
@@ -150,39 +191,124 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   dry run in front of an agent that already exists.
  */
 /**
- * Exported so a test pins the CONTRACT (the migration writes the current
- * version, and a stored version below it wipes overrides) rather than the
- * digit. Five suites carried the number as a literal, and the bump to 14 broke
- * eighteen assertions that were only ever restating the constant.
+ * Exported so a test pins the CONTRACT (the migration stamps the current
+ * version and keeps every stored override) rather than the digit. Five suites
+ * carried the number as a literal, and the bump to 14 broke eighteen
+ * assertions that were only ever restating the constant.
  */
 export const TOOL_CONFIG_VERSION = 14;
+
+/**
+ * A name a migration is allowed to take out of a stored override, mapped to
+ * the name the tool answers to now.
+ *
+ * One owner for the fact "this policy entry is the former spelling of a tool
+ * that still exists": `policy/stale-tool-name.ts`, which is also what the
+ * #658 preview and the `agent.tools.staleName.*` RPCs read. A name earns a
+ * place there only when the rename is finished -- the old spelling registers
+ * nothing, no shipped template emits it (`agent-tool-groups-retired-names.test.ts`
+ * enforces that), and the new name registers the same capability -- which is
+ * what makes an unattended removal safe.
+ */
+function retiredToolNames(): Map<string, string> {
+  const retired = new Map<string, string>();
+  for (const [formerName, liveName] of Object.entries(RENAMED_TOOL_ALIASES)) {
+    retired.set(normaliseStaleToolName(formerName), liveName);
+  }
+  return retired;
+}
+
+/** One name a migration took out of one agent's stored override. */
+type RetiredNameDrop = { agentId: string; name: string; list: StoredPolicyList; liveName: string };
+
+/**
+ * Carry the stored `toolConfig` map across a version bump.
+ *
+ * Everything survives: every agent key, every entry key this module does not
+ * know about, and both override lists, in place. Only a retired spelling is
+ * filtered out, and only from `alsoAllow` and `deny`.
+ *
+ * It works on the RAW object rather than on `parseToolConfigMap`'s output on
+ * purpose. An entry this build cannot parse -- an unknown group, say -- is
+ * ignored in memory, but it is still the operator's data and a newer build
+ * may understand it; rewriting the file from the parsed map would delete it
+ * from disk. Same rule as the wipe this replaces, only the other way round.
+ */
+function migrateStoredToolConfig(raw: unknown): { toolConfig: Record<string, unknown>; drops: RetiredNameDrop[] } {
+  const drops: RetiredNameDrop[] = [];
+  if (!raw || typeof raw !== "object") {
+    return { toolConfig: {}, drops };
+  }
+  const retired = retiredToolNames();
+  const out: Record<string, unknown> = {};
+  for (const [agentId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      out[agentId] = value;
+      continue;
+    }
+    const entry: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    for (const list of STORED_POLICY_LISTS) {
+      const current = entry[list];
+      if (!Array.isArray(current)) {
+        continue;
+      }
+      const kept = current.filter((name) => {
+        if (typeof name !== "string") {
+          return true;
+        }
+        const liveName = retired.get(normaliseStaleToolName(name));
+        if (!liveName) {
+          return true;
+        }
+        drops.push({ agentId, name, list, liveName });
+        return false;
+      });
+      if (kept.length !== current.length) {
+        entry[list] = kept;
+      }
+    }
+    out[agentId] = entry;
+  }
+  return { toolConfig: out, drops };
+}
 
 /**
  * Load the tool-config cache from plugin-state.json. Safe to call multiple
  * times -- subsequent calls reload from disk (useful after external edits).
  *
- * Runs the version migration on first call: if the stored
- * `toolConfigVersion` is missing or below TOOL_CONFIG_VERSION, the
- * `toolConfig` map is wiped (one-shot) so every agent picks up the
- * current group defaults on the next provisioning sweep. The version
- * is then bumped on disk so the migration never runs again.
+ * Runs the version migration when the stored `toolConfigVersion` is missing
+ * or below TOOL_CONFIG_VERSION: every stored group, `alsoAllow` and `deny` is
+ * kept, any retired tool spelling is dropped and logged by agent and name,
+ * and the current version is stamped so the migration never runs again. A
+ * store already at the current version is not touched, so a second load on a
+ * migrated file writes nothing.
  */
 export function loadToolConfigCache(): void {
   const state = readPluginStateSync();
   const storedVersion = typeof state.toolConfigVersion === "number" ? state.toolConfigVersion : 0;
   if (storedVersion < TOOL_CONFIG_VERSION) {
-    const previousCount = Object.keys(parseToolConfigMap(state.toolConfig)).length;
-    state.toolConfig = {};
+    const { toolConfig, drops } = migrateStoredToolConfig(state.toolConfig);
+    state.toolConfig = toolConfig;
     state.toolConfigVersion = TOOL_CONFIG_VERSION;
+    const migrated = parseToolConfigMap(toolConfig);
     try {
       fs.writeFileSync(pluginStatePath(), JSON.stringify(state, null, 2) + "\n", "utf-8");
       console.log(
         `[agent-tool-config] migrated v${storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
-          `cleared ${previousCount} per-agent override(s); agents now resolve from pure group defaults`,
+          `kept ${Object.keys(migrated).length} per-agent override(s); ` +
+          `dropped ${drops.length} retired tool name(s)`,
       );
+      for (const drop of drops) {
+        console.log(
+          `[agent-tool-config] migrate: ${drop.agentId} -- removed "${drop.name}" from ${drop.list} ` +
+            `(retired spelling of "${drop.liveName}"; it matched no tool, so nothing is taken away)`,
+        );
+      }
     } catch (err) {
       console.warn(`[agent-tool-config] migration write failed: ${(err as Error).message}`);
     }
+    cacheState.cache = migrated;
+    return;
   }
   cacheState.cache = parseToolConfigMap(state.toolConfig);
 }
