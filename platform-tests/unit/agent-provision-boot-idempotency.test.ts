@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The seam died with the flip; the spy targets the module the subject imports.
 import * as configModule from "../../runtime/src/config/mutate.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../runtime/src/config/mutate.js";
-import { loadToolConfigCache } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { loadToolConfigCache, TOOL_CONFIG_VERSION } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 // Through the canon, never a literal: the fixture's workspaces live wherever
 // `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.
 import { easyWorkspaceDir } from "../../runtime/src/canon/paths.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
+import { getGroupTemplate } from "../../runtime/src/agents/tools/policy/agent-groups.js";
 
 
 
@@ -347,6 +348,50 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     await ensureCoreAgents(log);
     expect(log.lines.some((l) => l.includes("refreshed 'engram' avatar"))).toBe(true);
     expect(fs.readFileSync(avatar, "utf-8")).not.toBe("not the shipped asset");
+  });
+
+  it("converges on an override the version migration KEPT that names a tool the template already grants", async () => {
+    // The other half of the 2026-09-14 ruling. Keeping the operator's
+    // `alsoAllow` across a TOOL_CONFIG_VERSION bump only helps if the sweep
+    // then settles: a name that is in the stored override AND in the current
+    // group template must resolve to one entry, not two, and the second boot
+    // must have nothing to write. `resolveTools` unions both sides into a Set
+    // and sorts, and `sameResolvedConfig` compares order-insensitively, so the
+    // fixed point holds -- this pins it against a future resolver that
+    // concatenates.
+    const template = getGroupTemplate("coordinator");
+    const alreadyGranted = (template.alsoAllow ?? [])[0];
+    expect(alreadyGranted, "coordinator template grants nothing to overlap with").toBeTruthy();
+
+    // A store one version behind, carrying exactly the shape mai lost: an
+    // alsoAllow the template also grants, and a deny that lives nowhere else.
+    fs.writeFileSync(
+      path.join(stateDir, "plugin-state.json"),
+      `${JSON.stringify({
+        toolConfigVersion: TOOL_CONFIG_VERSION - 1,
+        toolConfig: {
+          coordinator: { group: "coordinator", alsoAllow: [alreadyGranted], deny: ["web_search"] },
+        },
+      })}\n`,
+      "utf-8",
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    loadToolConfigCache();
+    log.mockRestore();
+
+    await ensureCoreAgents(makeLogger());
+    const first = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const coordinator = first.agents.list.find((a: { id: string }) => a.id === "coordinator");
+    const granted = (coordinator?.tools?.alsoAllow ?? []) as string[];
+    expect(granted.filter((t) => t === alreadyGranted)).toEqual([alreadyGranted]);
+    expect(coordinator?.tools?.deny).toContain("web_search");
+    expect(granted).not.toContain("web_search");
+
+    const before = backdate();
+    await ensureCoreAgents(makeLogger());
+    const after = snapshot();
+    expect({ rewrote: after.mtimeMs !== before.mtimeMs, contentChanged: after.bytes !== before.bytes })
+      .toEqual({ rewrote: false, contentChanged: false });
   });
 
   it("CONTROL: the same comparison notices a real write to this fixture", async () => {

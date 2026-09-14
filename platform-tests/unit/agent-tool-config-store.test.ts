@@ -14,15 +14,16 @@ import {
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
- * plugin-state.json (`toolConfig[agentId]` + `toolConfigVersion`), pinned
- * before it moves to the runtime.
+ * plugin-state.json (`toolConfig[agentId]` + `toolConfigVersion`).
  *
- * TOOL_CONFIG_VERSION is the destructive one: a stored version below it wipes
- * every operator override on the next load (agent-tool-groups.md, "what a
- * bump actually costs"). What is pinned here is that CONTRACT, not the digit:
- * the migration writes the current version, and anything below it wipes. The
- * number itself is meant to move whenever a tool joins a provisioning group,
- * and a literal copy of it here only ever restated the constant while turning
+ * TOOL_CONFIG_VERSION used to be the destructive one: a stored version below
+ * it wiped every operator override on the next load. The operator ruling of
+ * 2026-09-14 ended that -- a bump re-resolves group defaults underneath the
+ * overrides, it does not throw them away -- so what is pinned here is the new
+ * contract: the migration stamps the current version, KEEPS every stored
+ * group, `alsoAllow` and `deny`, and drops only a name a finished rename
+ * retired. The digit itself is deliberately not restated; it moves whenever a
+ * tool joins a provisioning group, and a literal copy of it only ever turned
  * every bump into a red suite.
  */
 
@@ -61,10 +62,17 @@ afterEach(() => {
 });
 
 describe("TOOL_CONFIG_VERSION migration on load", () => {
-  it("wipes every override and stamps the current version when the stored version is older", () => {
+  it("keeps every stored group, alsoAllow and deny, and stamps the current version", () => {
+    // The defect this closes: mai booted 0.3.233 and logged "migrated v13 ->
+    // v14: cleared 2 per-agent override(s)". The deny lived only in this file,
+    // so it vanished; the alsoAllow of a tool the template already granted
+    // looked preserved because the template put it back. That is the shape
+    // reported in #729.
+    const denied = { group: "worker", alsoAllow: ["oc_cron"], deny: ["exec"], updatedAt: 1000 };
+    const widened = { group: "main", alsoAllow: ["customer_runtime_tool"], deny: [] };
     writeState({
       toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
-      toolConfig: { a: worker, b: worker },
+      toolConfig: { a: denied, b: widened },
       ownerAgent: { a: "main" },
     });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -73,22 +81,86 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
 
     expect(readState()).toEqual({
       toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
-      toolConfig: {},
+      toolConfig: { a: denied, b: widened },
       ownerAgent: { a: "main" },
     });
-    expect(getAgentToolConfig("a")).toBeNull();
+    expect(getAgentToolConfig("a")).toEqual(denied);
+    expect(getAgentToolConfig("b")).toEqual({ ...widened, deny: [] });
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 2 per-agent override(s); agents now resolve from pure group defaults`,
+      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); dropped 0 retired tool name(s)`,
     );
   });
 
-  it("treats a missing version as v0 and migrates the same way", () => {
+  it("drops a retired spelling from the lists that hold it and names each drop", () => {
+    // `host_site` is the one finished rename in RENAMED_TOOL_ALIASES: no tool
+    // registers it, no shipped template emits it, and `hosting` answers to the
+    // same capability. Removing it takes nothing away (#658) -- it is dead
+    // weight that makes every agent construction warn about an unknown entry.
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
+      toolConfig: {
+        a: { group: "worker", alsoAllow: ["host_site", "oc_cron"], deny: ["Host_Site "] },
+        b: { group: "worker", alsoAllow: ["hosting"], deny: [] },
+      },
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(getAgentToolConfig("a")).toEqual({ group: "worker", alsoAllow: ["oc_cron"], deny: [] });
+    // The live name is not a retired one: an agent that already names it keeps it.
+    expect(getAgentToolConfig("b")).toEqual({ group: "worker", alsoAllow: ["hosting"], deny: [] });
+    expect(log).toHaveBeenCalledWith(
+      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); dropped 2 retired tool name(s)`,
+    );
+    expect(log).toHaveBeenCalledWith(
+      '[agent-tool-config] migrate: a -- removed "host_site" from alsoAllow (retired spelling of "hosting"; it matched no tool, so nothing is taken away)',
+    );
+    expect(log).toHaveBeenCalledWith(
+      '[agent-tool-config] migrate: a -- removed "Host_Site " from deny (retired spelling of "hosting"; it matched no tool, so nothing is taken away)',
+    );
+  });
+
+  it("treats a missing version as v0 and still keeps what it finds", () => {
     writeState({ toolConfig: { a: worker } });
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     loadToolConfigCache();
 
-    expect(readState()).toEqual({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: {} });
+    expect(readState()).toEqual({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION, toolConfig: { a: worker } });
+    expect(getAgentToolConfig("a")).toEqual(worker);
+  });
+
+  it("leaves an entry this build cannot parse on disk rather than deleting it", () => {
+    // An unknown group is ignored in memory (parseToolConfigMap), but it is
+    // still the operator's data and a newer build may know the name. The
+    // migration rewrites only the names it drops.
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
+      toolConfig: { odd: { group: "wizard", alsoAllow: ["x"] } },
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    loadToolConfigCache();
+
+    expect(readState()).toEqual({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION,
+      toolConfig: { odd: { group: "wizard", alsoAllow: ["x"] } },
+    });
+    expect(getAllAgentToolConfigs()).toEqual({});
+  });
+
+  it("is idempotent: the store it just migrated is left untouched, byte for byte", () => {
+    writeState({ toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1, toolConfig: { a: worker } });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    loadToolConfigCache();
+    const migrated = readBytes();
+
+    loadToolConfigCache();
+
+    expect(readBytes()).toBe(migrated);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(getAgentToolConfig("a")).toEqual(worker);
   });
 
   it("leaves a file at the current version untouched, byte for byte", () => {
@@ -123,7 +195,7 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
     expect(getAllAgentToolConfigs()).toEqual({});
     expect(readState()).toEqual({ toolConfig: {}, toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION });
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 0 per-agent override(s); agents now resolve from pure group defaults`,
+      `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 0 per-agent override(s); dropped 0 retired tool name(s)`,
     );
   });
 });

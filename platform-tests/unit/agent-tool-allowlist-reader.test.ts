@@ -133,8 +133,11 @@ describe("allowlistFromConfig reader output", () => {
   // group template plus stored overrides and rewrites the resolved policy when
   // it differs (provision.ts, "Main agent (default: true) is resolved like any
   // other"), so a main carrying a pre-grant alsoAllow refreshes itself without a
-  // per-agent override and without a TOOL_CONFIG_VERSION bump -- which would
-  // wipe every operator's own alsoAllow/deny on every agent.
+  // per-agent override and without a TOOL_CONFIG_VERSION bump. (Until
+  // 2026-09-14 a bump would also have wiped every operator's own
+  // alsoAllow/deny on every agent; it now keeps them. The sweep is still the
+  // right mechanism -- a bump is for a stored name read against a template
+  // that predates it, not for a template change.)
   it("makes the boot sweep refresh a main policy that predates the grant", () => {
     const customTool = "customer_runtime_tool";
     const target = resolveTools("main", { alsoAllow: [customTool] });
