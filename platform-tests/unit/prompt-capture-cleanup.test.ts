@@ -16,10 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    and keeps the directory;
  *  - a NESTED `sub/captures/` is customer content and is never touched;
  *  - the two home spellings of one workspace are one directory, visited once;
- *  - a workspace over a ceiling, or one oversized or unparseable candidate,
- *    refuses the WHOLE run: nothing deleted anywhere, no marker written;
- *  - the marker is written only after a pass that could actually run, and a
- *    second boot then does nothing.
+ *  - a workspace over a ceiling, or holding an oversized or unparseable
+ *    candidate, is left exactly as it is while its neighbours are still swept;
+ *  - the INSTANCE past a ceiling still refuses the whole run;
+ *  - either way no marker is written, so a later boot counts again;
+ *  - the marker is written only after a pass that covered every workspace, and
+ *    a second boot then does nothing.
  *
  * The workspace registry is doubled at the runtime module (`workspaces/manager`),
  * which is where the sweep imports it from; everything else -- the filesystem,
@@ -185,6 +187,11 @@ describe("what it removes", () => {
     expect(result.files).toBe(3); // two captures plus the latest copy
     expect(fs.readdirSync(capturesDir).sort()).toEqual(["README.md", "not-a-capture.json", "subdir"]);
     expect(logs.join("\n")).toContain("not ours, kept");
+    // An ordinary skip is a permanent condition, not an unexplained pile: the
+    // pass is complete and the marker goes, or every boot walks the registry
+    // again forever. Only a pre-check skip withholds it.
+    expect(result.precheckSkipped).toEqual([]);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(true);
   });
 
   it("counts the files removed and the bytes freed, per workspace and in total", async () => {
@@ -307,9 +314,11 @@ describe("path spellings", () => {
 });
 
 describe("the read-only pre-check", () => {
-  it("refuses the WHOLE run when one workspace is over the ceiling, deleting nothing anywhere", async () => {
-    // The ceiling is driven from the parameter rather than by seeding twenty
-    // thousand files; the constants it defaults to are pinned below.
+  it("skips the workspace over the ceiling and sweeps the one beside it", async () => {
+    // The ceiling is driven from the parameter rather than by seeding a hundred
+    // thousand files; the constants it defaults to are pinned below. This used
+    // to refuse the whole run, which meant one pile nobody had counted kept
+    // every other workspace's on disk as well.
     const big = path.join(stateDir, "workspaces", "big");
     const small = path.join(stateDir, "workspaces", "small");
     seedWorkspace(big, 4);
@@ -318,18 +327,44 @@ describe("the read-only pre-check", () => {
 
     const { result, logs } = await run({ ceilings: { maxFilesPerWorkspace: 4 } });
 
-    expect(result.ran).toBe(false);
-    expect(result.reason).toBe("refused");
-    expect(logs.join("\n")).toContain("REFUSED");
-    expect(logs.join("\n")).toContain("over the 4 ceiling");
-    // Nothing deleted, in the big workspace or in the innocent one beside it.
+    expect(result.ran).toBe(true);
+    expect(logs.join("\n")).toContain("SKIPPED");
+    expect(logs.join("\n")).toContain("holds 5 capture files, over the 4 ceiling");
+    expect(logs.join("\n")).toContain(big);
+    expect(result.precheckSkipped).toHaveLength(1);
+    // The one over the ceiling is untouched, down to the agent-level copy.
     expect(fs.readdirSync(path.join(big, LEGACY_CAPTURES_DIRNAME))).toHaveLength(4);
-    expect(fs.readdirSync(path.join(small, LEGACY_CAPTURES_DIRNAME))).toHaveLength(2);
-    expect(fs.existsSync(path.join(small, LEGACY_CAPTURE_FILENAME))).toBe(true);
-    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(false);
+    expect(fs.existsSync(path.join(big, LEGACY_CAPTURE_FILENAME))).toBe(true);
+    // Its neighbour is swept, which is the whole point of the change.
+    expect(result.files).toBe(3);
+    expect(fs.existsSync(path.join(small, LEGACY_CAPTURES_DIRNAME))).toBe(false);
+    expect(fs.existsSync(path.join(small, LEGACY_CAPTURE_FILENAME))).toBe(false);
   });
 
-  it("refuses on the instance total even when every single workspace is small", async () => {
+  it("writes no marker while any workspace was skipped, so a later boot counts again", async () => {
+    // The marker is what would stop anyone looking at the skipped pile again.
+    const big = path.join(stateDir, "workspaces", "big");
+    const small = path.join(stateDir, "workspaces", "small");
+    seedWorkspace(big, 4);
+    seedWorkspace(small, 2);
+    registry.workspaceList.mockResolvedValue([{ localPath: big }, { localPath: small }]);
+
+    const first = await run({ ceilings: { maxFilesPerWorkspace: 4 } });
+    expect(first.result.ran).toBe(true);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(false);
+
+    // A later boot, with the ceiling raised where an operator has looked and
+    // decided the pile is genuine: the skipped workspace is reached after all.
+    const second = await run();
+    expect(second.result.reason).not.toBe("already_done");
+    expect(second.result.files).toBe(5);
+    expect(fs.existsSync(path.join(big, LEGACY_CAPTURES_DIRNAME))).toBe(false);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(true);
+  });
+
+  it("refuses the WHOLE run on the instance total even when every workspace is small", async () => {
+    // The instance total is the one fact that is about the instance rather than
+    // about one directory, so it is still all-or-nothing.
     const one = path.join(stateDir, "workspaces", "one");
     const two = path.join(stateDir, "workspaces", "two");
     seedWorkspace(one, 2);
@@ -339,51 +374,70 @@ describe("the read-only pre-check", () => {
     const { result, logs } = await run({ ceilings: { maxFilesTotal: 4 } });
 
     expect(result.ran).toBe(false);
+    expect(result.reason).toBe("refused");
+    expect(logs.join("\n")).toContain("REFUSED");
     expect(logs.join("\n")).toContain("across this instance");
     expect(fs.readdirSync(path.join(one, LEGACY_CAPTURES_DIRNAME))).toHaveLength(2);
     expect(fs.readdirSync(path.join(two, LEGACY_CAPTURES_DIRNAME))).toHaveLength(2);
+    expect(fs.existsSync(path.join(one, LEGACY_CAPTURE_FILENAME))).toBe(true);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(false);
   });
 
   it("keeps the ceilings at the numbers the fleet evidence justifies", () => {
     // Not a style assertion: these are what stand between an unattended sweep
-    // and a pile nobody has explained. The largest workspace seen on
-    // 2026-09-14 held 8,111 files and 143 MB; the fleet held 16,141 and ~1.9 GB.
+    // and a pile nobody has explained. The 2026-09-14 census counted only the
+    // workspaces Fold is attached to and so missed the passthrough ones, where
+    // the real piles are: ai.host.example.com's held 17,992 captures and was growing by
+    // about 24 an hour. The ceilings have to clear that with room to spare.
     expect(DEFAULT_CEILINGS.maxFilesPerWorkspace).toBe(MAX_FILES_PER_WORKSPACE);
-    expect(MAX_FILES_PER_WORKSPACE).toBeGreaterThan(8_111);
-    expect(MAX_FILES_PER_WORKSPACE).toBeLessThanOrEqual(50_000);
-    expect(MAX_FILES_TOTAL).toBeGreaterThan(16_141);
-    expect(MAX_BYTES_PER_WORKSPACE).toBeGreaterThan(143 * 1024 * 1024);
-    expect(MAX_BYTES_TOTAL).toBeGreaterThan(1.9 * 1024 * 1024 * 1024);
+    expect(MAX_FILES_PER_WORKSPACE).toBeGreaterThan(5 * 17_992);
+    expect(MAX_FILES_PER_WORKSPACE).toBeLessThanOrEqual(250_000);
+    expect(MAX_FILES_TOTAL).toBeGreaterThan(MAX_FILES_PER_WORKSPACE);
+    expect(MAX_BYTES_PER_WORKSPACE).toBeGreaterThanOrEqual(2 * 1024 * 1024 * 1024);
+    expect(MAX_BYTES_TOTAL).toBeGreaterThan(MAX_BYTES_PER_WORKSPACE);
     // A capture is 150 to 200 KB. The per-file bound has to be well above that
     // and well below anything that would look like a customer's data file.
     expect(MAX_CANDIDATE_BYTES).toBeGreaterThan(1024 * 1024);
     expect(MAX_CANDIDATE_BYTES).toBeLessThanOrEqual(16 * 1024 * 1024);
   });
 
-  it("refuses when a candidate is far larger than a capture can be", async () => {
-    const workspace = path.join(stateDir, "workspaces", "bay");
-    const capturesDir = seedWorkspace(workspace, 1);
-    fs.writeFileSync(path.join(capturesDir, `${hashName("huge")}.json`), Buffer.alloc(5 * 1024 * 1024, 0x20));
-    registry.workspaceList.mockResolvedValue([{ localPath: workspace }]);
+  it("skips only the workspace holding a candidate far larger than a capture can be", async () => {
+    const odd = path.join(stateDir, "workspaces", "odd");
+    const good = path.join(stateDir, "workspaces", "good");
+    const oddCaptures = seedWorkspace(odd, 1);
+    seedWorkspace(good, 2);
+    fs.writeFileSync(path.join(oddCaptures, `${hashName("huge")}.json`), Buffer.alloc(5 * 1024 * 1024, 0x20));
+    registry.workspaceList.mockResolvedValue([{ localPath: odd }, { localPath: good }]);
 
     const { result, logs } = await run();
 
-    expect(result.ran).toBe(false);
+    expect(result.ran).toBe(true);
     expect(logs.join("\n")).toMatch(/larger than a capture can be/);
-    expect(fs.readdirSync(capturesDir)).toHaveLength(2);
+    expect(fs.readdirSync(oddCaptures)).toHaveLength(2);
+    expect(fs.existsSync(path.join(odd, LEGACY_CAPTURE_FILENAME))).toBe(true);
+    expect(result.files).toBe(3);
+    expect(fs.existsSync(path.join(good, LEGACY_CAPTURES_DIRNAME))).toBe(false);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(false);
   });
 
-  it("refuses when a sampled candidate does not read like a capture", async () => {
-    const workspace = path.join(stateDir, "workspaces", "bay");
-    const capturesDir = seedWorkspace(workspace, 1);
-    fs.writeFileSync(path.join(capturesDir, `${hashName("other")}.json`), JSON.stringify({ rows: [1, 2, 3] }), "utf-8");
-    registry.workspaceList.mockResolvedValue([{ localPath: workspace }]);
+  it("skips only the workspace whose sampled candidate does not read like a capture", async () => {
+    // The sample is drawn per workspace now. Drawn across the instance it could
+    // fail on a file in one workspace with no way to say which one to leave.
+    const odd = path.join(stateDir, "workspaces", "odd");
+    const good = path.join(stateDir, "workspaces", "good");
+    const oddCaptures = seedWorkspace(odd, 1);
+    seedWorkspace(good, 2);
+    fs.writeFileSync(path.join(oddCaptures, `${hashName("other")}.json`), JSON.stringify({ rows: [1, 2, 3] }), "utf-8");
+    registry.workspaceList.mockResolvedValue([{ localPath: odd }, { localPath: good }]);
 
     const { result, logs } = await run();
 
-    expect(result.ran).toBe(false);
+    expect(result.ran).toBe(true);
     expect(logs.join("\n")).toContain("does not read like a prompt capture");
-    expect(fs.readdirSync(capturesDir)).toHaveLength(2);
+    expect(fs.readdirSync(oddCaptures)).toHaveLength(2);
+    expect(result.files).toBe(3);
+    expect(fs.existsSync(path.join(good, LEGACY_CAPTURES_DIRNAME))).toBe(false);
+    expect(fs.existsSync(promptCaptureCleanupMarkerPath(mainWorkspace))).toBe(false);
   });
 
   it("CONTROL: the same workspace without the odd file is swept, so the refusals mean the check", async () => {
