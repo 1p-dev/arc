@@ -78,3 +78,85 @@ describe("normalizeVaultUsePolicy", () => {
     expect(() => normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] })).toThrow(/vault use policy/i);
   });
 });
+
+/**
+ * #731: every injection shape the broker contract accepts, and a named refusal
+ * for each way an agent gets one wrong. The old `switch` had no default, so an
+ * unrecognised or absent `type` returned `undefined` and the next normalisation
+ * pass threw `Cannot read properties of undefined (reading 'type')`.
+ */
+describe("normalizeVaultUsePolicy injection", () => {
+  const withInjection = (injection: unknown) =>
+    normalizeVaultUsePolicy({ ...base, injection } as VaultHttpUsePolicy) as VaultHttpUsePolicy;
+
+  it.each([
+    [{ type: "bearer" }, { type: "bearer", header: undefined }],
+    [
+      { type: "bearer", header: " X-Token " },
+      { type: "bearer", header: "X-Token" },
+    ],
+    [
+      { type: "header", name: " X-API-Key " },
+      { type: "header", name: "X-API-Key" },
+    ],
+    [{ type: "basic" }, { type: "basic", username: undefined }],
+    [
+      { type: "basic", username: " robot " },
+      { type: "basic", username: "robot" },
+    ],
+    [
+      { type: "query", name: "api_key" },
+      { type: "query", name: "api_key" },
+    ],
+    [
+      { type: "path", marker: " __TOKEN__ " },
+      { type: "path", marker: "__TOKEN__" },
+    ],
+    [
+      { type: "json-pointer", pointer: "/auth/token" },
+      { type: "json-pointer", pointer: "/auth/token" },
+    ],
+  ])("normalizes %o", (injection, expected) => {
+    expect(withInjection(injection).injection).toEqual(expected);
+  });
+
+  it("survives a second normalisation pass, as requestUse then addUseBinding do", () => {
+    const once = withInjection({ type: "header", name: "Authorization" });
+    expect(normalizeVaultUsePolicy(once)).toEqual(once);
+  });
+
+  it.each([
+    [undefined, /injection must be an object/i],
+    [null, /injection must be an object/i],
+    ["header", /injection must be an object/i],
+    [[{ type: "header", name: "X" }], /injection must be an object/i],
+    // The reporter's shape: a header injection with the discriminator missing.
+    [{ name: "Authorization" }, /injection\.type is invalid/i],
+    [{ type: "api-key", name: "X-Api-Key" }, /injection\.type is invalid/i],
+    [{ type: "header" }, /injection\.name is required/i],
+    [{ type: "header", name: "  " }, /injection\.name is required/i],
+    [{ type: "header", name: 7 }, /injection\.name is required/i],
+    [{ type: "query" }, /injection\.name is required/i],
+    [{ type: "query", name: "bad name" }, /injection\.name is invalid/i],
+    [{ type: "path" }, /injection\.marker is required/i],
+    [{ type: "path", marker: "a/b" }, /injection\.marker is invalid/i],
+    [{ type: "json-pointer" }, /injection\.pointer is required/i],
+    [{ type: "json-pointer", pointer: "auth/token" }, /injection\.pointer is invalid/i],
+    [{ type: "bearer", header: "Bad Header" }, /injection\.header is invalid/i],
+    [{ type: "bearer", header: 7 }, /injection\.header for a bearer injection must be a string/i],
+  ])("refuses %o by name", (injection, message) => {
+    expect(() => withInjection(injection)).toThrow(message);
+  });
+
+  it("never returns an undefined injection for any refused shape", () => {
+    for (const injection of [undefined, {}, { type: "nope" }, { type: "header" }]) {
+      let normalized: VaultHttpUsePolicy | undefined;
+      try {
+        normalized = withInjection(injection);
+      } catch {
+        continue;
+      }
+      expect(normalized?.injection).toBeDefined();
+    }
+  });
+});

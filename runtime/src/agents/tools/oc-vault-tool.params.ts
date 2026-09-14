@@ -93,6 +93,26 @@ export function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+/**
+ * Name the policy members the caller left out (#731).
+ *
+ * A bare `undefined` from this parser collapses every malformed policy into the
+ * one word "policy" in `missing_request_fields`, which is what the reporter of
+ * #731 met first: the refusal could not say that `pathPrefixes` or `injection`
+ * was the member at fault, so the corrected request was a guess. An unknown
+ * protocol still returns `undefined` -- the caller's own message lists the
+ * protocols -- but a recognised protocol missing its own members throws, and
+ * `oc_vault` surfaces the text.
+ */
+function requireUsePolicyMembers(protocol: string, members: Record<string, boolean>): void {
+  const missing = Object.entries(members)
+    .filter(([, present]) => !present)
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new Error(`Vault use policy for protocol ${protocol} is missing: ${missing.join(", ")}`);
+  }
+}
+
 export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -106,25 +126,24 @@ export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
     const methods = stringArray(policy.methods);
     const pathPrefixes = stringArray(policy.pathPrefixes);
     const injection = policy.injection;
-    if (
-      !host ||
-      !methods?.length ||
-      !pathPrefixes?.length ||
-      !injection ||
-      typeof injection !== "object" ||
-      Array.isArray(injection)
-    ) {
-      return undefined;
-    }
+    requireUsePolicyMembers("http", {
+      host: Boolean(host),
+      methods: Boolean(methods?.length),
+      pathPrefixes: Boolean(pathPrefixes?.length),
+      injection: Boolean(injection) && typeof injection === "object" && !Array.isArray(injection),
+    });
     const scheme = policy.scheme === "http" ? "http" : "https";
     return {
       protocol: "http",
       transport: policy.transport === "proxy" ? "proxy" : "structured",
       scheme,
-      host,
+      host: host as string,
       port: positiveInteger(policy.port, scheme === "https" ? 443 : 80),
-      methods,
-      pathPrefixes,
+      methods: methods as string[],
+      pathPrefixes: pathPrefixes as string[],
+      // Only the outer shape is checked here. What an injection may contain is
+      // owned by `normalizeVaultUsePolicy`, which names the offending member
+      // rather than dropping it (#731).
       injection: injection as VaultHttpInjection,
       envAliases: stringArray(policy.envAliases) ?? [],
       allowPrivateNetwork: boolean(policy.allowPrivateNetwork),
@@ -137,13 +156,14 @@ export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
   if (policy.protocol === "ssh-sign") {
     const hosts = stringArray(policy.hosts);
     const users = stringArray(policy.users);
-    if (!hosts?.length || !users?.length) {
-      return undefined;
-    }
+    requireUsePolicyMembers("ssh-sign", {
+      hosts: Boolean(hosts?.length),
+      users: Boolean(users?.length),
+    });
     return {
       protocol: "ssh-sign",
-      hosts,
-      users,
+      hosts: hosts as string[],
+      users: users as string[],
       hostKeyFingerprints: stringArray(policy.hostKeyFingerprints) ?? [],
     };
   }

@@ -21,7 +21,9 @@ import {
 import { getVaultService } from "../../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchPage } from "../../vault/service.js";
 import {
+  VAULT_HTTP_INJECTION_TYPES,
   VAULT_ITEM_KINDS,
+  VAULT_USE_PROTOCOLS,
   type VaultAccessRequestStatus,
   type VaultItemKind,
   type VaultPrincipalType,
@@ -153,14 +155,33 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           description:
             "Broker policy. Use command for easy-vault argv replacement; HTTP requests name host, methods, pathPrefixes and injection; SSH signing names hosts and users.",
           properties: {
-            protocol: { type: "string", enum: ["command", "http", "ssh-sign"] },
+            protocol: { type: "string", enum: [...VAULT_USE_PROTOCOLS] },
             transport: { type: "string", enum: ["structured", "proxy"] },
             scheme: { type: "string", enum: ["http", "https"] },
             host: { type: "string" },
             port: { type: "integer", minimum: 1, maximum: 65535 },
             methods: { type: "array", items: { type: "string" } },
             pathPrefixes: { type: "array", items: { type: "string" } },
-            injection: { type: "object" },
+            // Named members, not a bare object: the agent that reported #731 had
+            // nothing here to read and guessed the shape, and the gateway used
+            // to answer its guess with a raw TypeError.
+            injection: {
+              type: "object",
+              required: ["type"],
+              description:
+                "HTTP only. How the broker attaches the credential. bearer takes an optional header; header and query take name; path takes marker; json-pointer takes pointer; basic takes an optional username.",
+              properties: {
+                type: { type: "string", enum: [...VAULT_HTTP_INJECTION_TYPES] },
+                name: { type: "string", description: "header and query: the header or parameter name." },
+                header: {
+                  type: "string",
+                  description: "bearer: the header to carry the token. Default Authorization.",
+                },
+                username: { type: "string", description: "basic: the username paired with the stored secret." },
+                marker: { type: "string", description: "path: the literal the broker replaces in the request path." },
+                pointer: { type: "string", description: "json-pointer: where in the JSON body the secret is written." },
+              },
+            },
             envAliases: { type: "array", items: { type: "string" } },
             allowPrivateNetwork: { type: "boolean" },
             allowSameOriginRedirects: { type: "boolean" },
@@ -356,7 +377,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           if (!ref || !consumer || !purpose || !policy) {
             return errorResult("invalid_request", {
               reason: "missing_request_fields",
-              message: `request needs ${[!ref && "ref", !consumer && "consumer", !purpose && "purpose", !policy && "a valid policy"].filter(Boolean).join(", ")}`,
+              message: `request needs ${[!ref && "ref", !consumer && "consumer", !purpose && "purpose", !policy && `policy.protocol to be one of: ${VAULT_USE_PROTOCOLS.join(", ")}`].filter(Boolean).join(", ")}`,
             });
           }
           const authorization = createVaultAgentContext(context, { consumer, purpose });
