@@ -92,8 +92,8 @@ Hidden unless the operator has turned on Advanced or Development. Do not send an
 |-------|------|------------------------------|
 | `/admin/logs` | System Logs | Live-tailing platform log viewer with filters and time ranges (Advanced). |
 | `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). |
-| `/admin/observe` | Observe | Read-only LLM trace viewer: prompts, tools loaded and token counts per turn (Development). |
-| `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics inside Observe (Development). |
+| `/admin/observe` | Observe | Read-only LLM trace viewer: prompts, tools loaded and token counts per turn (Development). A debug surface: it appears only while `diagnostics.promptCapture` is on, which it is not by default. |
+| `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics inside Observe (Development, and `diagnostics.promptCapture`). The same raw-transcript viewer is always at `/debug/sessions`. |
 | `/admin/development-testing` | Development Testing | Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard (Development). |
 
 ## When a page is not here

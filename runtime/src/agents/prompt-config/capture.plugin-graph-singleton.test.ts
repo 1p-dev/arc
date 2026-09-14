@@ -1,9 +1,12 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../config/io.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
-import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture.js";
+import { captureCacheKey, getLlmInputCache, isPromptCaptureEnabled, setLlmInputCapture } from "./capture.js";
 
 /**
  * The capture store's two pieces of process state are ONE across the plugin
@@ -28,11 +31,47 @@ import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture
  * Pooling equal strings is unobservable in JavaScript, so the pool's identity
  * is asserted structurally (one object under the well-known symbol) while the
  * cache -- which IS observable -- is driven from both directions.
+ *
+ * The SWITCH (`diagnostics.promptCapture`, 2026-09-14) is the third piece of
+ * state with this problem, and the worst of the three: the config module is
+ * evaluated twice too, and the plugin graph's copy holds no runtime snapshot,
+ * so a switch read straight off the snapshot answers "off" in the one graph
+ * that does the capturing. Both halves of the answer are pinned here -- the
+ * shared cell, and the config-file fallback the hook graph uses when nothing
+ * has refreshed the cell.
  */
 type PluginSdkCapture = typeof import("./capture.js");
 
 const POOL_SYMBOL = Symbol.for("easy.prompt-capture.interned-system-prompts.v1");
+const SWITCH_SYMBOL = Symbol.for("easy.prompt-capture.switch.v1");
 let pluginGraph: PluginSdkCapture;
+let stateDir: string;
+const savedEnv = new Map<string, string | undefined>();
+
+/**
+ * Forget what either graph last read, so a test starts from a known switch.
+ * The cell is MUTATED rather than deleted: both graphs captured the object at
+ * import, so replacing the global property would leave each holding the old
+ * one -- which is the whole reason the cell is an object and not a boolean.
+ */
+function resetSwitchCell(): void {
+  const cell = (globalThis as Record<PropertyKey, unknown>)[SWITCH_SYMBOL] as
+    | { enabled: boolean; at: number }
+    | undefined;
+  if (cell) {
+    cell.enabled = false;
+    cell.at = 0;
+  }
+}
+
+function writeConfig(promptCapture: boolean | undefined): void {
+  const diagnostics = promptCapture === undefined ? {} : { diagnostics: { promptCapture } };
+  fs.writeFileSync(
+    process.env.EASY_CONFIG_PATH as string,
+    `${JSON.stringify({ agents: { list: [] }, ...diagnostics }, null, 2)}\n`,
+    "utf-8",
+  );
+}
 
 function capture(systemPrompt: string) {
   return {
@@ -50,6 +89,27 @@ function capture(systemPrompt: string) {
   };
 }
 
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "capture-two-graph-"));
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE", "EASY_DISABLE_CONFIG_CACHE"]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.HOME = stateDir;
+  process.env.USERPROFILE = stateDir;
+  // The config layer caches a parsed config for a second by default. Production
+  // wants that; a test that rewrites the file three times in one millisecond
+  // would otherwise be asserting the cache rather than the switch.
+  process.env.EASY_DISABLE_CONFIG_CACHE = "1";
+  writeConfig(true);
+  resetSwitchCell();
+  // Every write below goes through the gated setter, and a gateway-side read is
+  // what publishes the switch to the cell the hook graph reads.
+  setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
+  expect(isPromptCaptureEnabled()).toBe(true);
+});
+
 beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   const jiti = createJiti(import.meta.url, {
@@ -62,10 +122,50 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  clearRuntimeConfigSnapshot();
+  resetSwitchCell();
   getLlmInputCache().clear();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv.clear();
+  fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 describe("the capture store across the plugin loader's second graph", () => {
+  it("reads ONE switch: a gateway-side read is what the hook graph sees", () => {
+    // The switch decides whether the `llm_input` hook captures at all, and the
+    // hook runs in the plugin loader's graph while the config snapshot lives in
+    // the gateway's. Two module instances of the config would leave the hook
+    // reading "off" on an instance the operator had switched on -- the same
+    // split the cache below exists for.
+    expect(pluginGraph.isPromptCaptureEnabled()).toBe(true);
+
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
+    expect(isPromptCaptureEnabled()).toBe(false);
+    expect(pluginGraph.isPromptCaptureEnabled()).toBe(false);
+  });
+
+  it("the hook graph reads the config itself when nothing has published the cell", () => {
+    // The gateway may not have read the switch since the operator moved it, and
+    // a hook that only ever trusted a cell nobody refreshed would capture (or
+    // refuse to) until the next restart. With no cell and no snapshot of its
+    // own, the hook graph answers from the config FILE.
+    resetSwitchCell();
+    clearRuntimeConfigSnapshot();
+    expect(pluginGraph.isPromptCaptureEnabled()).toBe(true);
+
+    resetSwitchCell();
+    writeConfig(false);
+    expect(pluginGraph.isPromptCaptureEnabled()).toBe(false);
+
+    resetSwitchCell();
+    writeConfig(undefined);
+    // Absent means off: the default every tenant runs.
+    expect(pluginGraph.isPromptCaptureEnabled()).toBe(false);
+  });
+
   it("is a genuinely separate module evaluation", () => {
     expect(pluginGraph.setLlmInputCapture).not.toBe(setLlmInputCapture);
     expect(pluginGraph.getLlmInputCache).not.toBe(getLlmInputCache);

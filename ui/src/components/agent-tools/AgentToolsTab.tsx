@@ -149,6 +149,11 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     names: string[];
   } | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
+  // `diagnostics.promptCapture` is off by default, and then the capture RPC
+  // refuses. There is no live count to offer and no message the operator could
+  // send to produce one, so the whole live-count row goes rather than sitting
+  // there inviting them to try (operator, 2026-09-14).
+  const [captureDisabled, setCaptureDisabled] = useState(false);
 
   const fetchLiveCount = useMemo(() => {
     return async () => {
@@ -156,7 +161,13 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       setLiveLoading(true);
       try {
         const res = await gw.request("prompt-config.system-prompt", { agentId });
+        if (!res.ok && (res.payload as { error?: string } | undefined)?.error === "prompt_capture_disabled") {
+          setCaptureDisabled(true);
+          setLiveCapture(null);
+          return;
+        }
         if (res.ok && res.payload) {
+          setCaptureDisabled(false);
           const payload = res.payload as { tools?: Array<{ name?: string }>; capturedAt?: number };
           const tools = payload.tools ?? [];
           if (tools.length > 0 && payload.capturedAt) {
@@ -399,6 +410,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
           )}
         </div>
 
+        {!captureDisabled && (
         <div className="ml-auto flex items-baseline gap-2 whitespace-nowrap text-xs text-muted-foreground">
           {liveCapture ? (
             <>
@@ -425,6 +437,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             />
           </Button>
         </div>
+        )}
       </div>
 
       {/* Group description + notes on separate lines so the relationship

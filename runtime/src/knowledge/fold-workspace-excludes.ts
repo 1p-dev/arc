@@ -1,9 +1,9 @@
 /**
  * Keep prompt captures out of Fold (#730).
  *
- * Every session writes a full LLM input capture -- system prompt plus tool
- * schemas, 150 to 200 KB of it -- to `<workspace>/captures/<hash>.json`, and
- * the agent-level "latest" copy to `<workspace>/.prompt-capture.json`. A
+ * Every session used to write a full LLM input capture -- system prompt plus
+ * tool schemas, 150 to 200 KB of it -- to `<workspace>/captures/<hash>.json`,
+ * and the agent-level "latest" copy to `<workspace>/.prompt-capture.json`. A
  * workspace attached at its ROOT indexes both. Fold's chunker finds no
  * structure to split a capture on, falls back to about a dozen byte cuts and
  * summarises every one of them through its LLM provider, which on Easy is the
@@ -34,12 +34,14 @@
  * page's Rescan / full re-index, `memory_system_rebuild_fold`, `fold.reindex`)
  * and deliberately not something boot does on its own.
  *
- * The patterns are spelled out here rather than imported from
- * `agents/prompt-config/capture.ts`: that module reaches the workspace
- * authority and, through it, the agent config graph, which the Fold layer has
- * no business pulling in. `platform-tests/unit/fold-capture-excludes.test.ts`
- * pins them to `CAPTURES_DIRNAME` and `CAPTURE_FILENAME` so the two cannot
- * drift apart silently.
+ * The patterns are spelled out here and imported from nowhere. They name the
+ * OLD location: since 2026-09-14 captures are written under the agent's state
+ * directory instead of its workspace (`agents/prompt-config/capture.ts`), and
+ * `runPromptCaptureCleanup` deletes what the workspace roots still hold.
+ * The excludes stay anyway, as belt and braces for a tenant that rolls into
+ * this release with the files still on disk and a reindex already queued.
+ * `platform-tests/unit/fold-capture-excludes.test.ts` pins the spelling against
+ * the same two literals.
  */
 
 import * as fs from "node:fs";

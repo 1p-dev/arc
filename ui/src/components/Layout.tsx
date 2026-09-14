@@ -87,6 +87,7 @@ import {
   type ProviderAlertMutes,
   type ProviderAlertStates,
 } from "@/lib/provider-alert-mutes";
+import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -2120,6 +2121,7 @@ function AppShellLayout() {
   const adminTopbarIsDark = isAdminSurface ? resolvedTheme === "dark" : null;
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
+  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   // In Admin the box searches the MENU, not the content indexes: the operator
   // is looking for a page, and the menu is what knows every page.
   const [adminQuery, setAdminQuery] = useState("");
@@ -2130,9 +2132,10 @@ function AppShellLayout() {
           concreteProject: true,
           advanced: devMode,
           development: DEVELOPMENT_ENABLED && developmentMode,
+          promptCapture: promptCaptureEnabled,
         })
       : []),
-    [adminQuery, devMode, developmentMode, isAdminSurface],
+    [adminQuery, devMode, developmentMode, isAdminSurface, promptCaptureEnabled],
   );
   useEffect(() => {
     if (!isAdminSurface) setAdminQuery("");

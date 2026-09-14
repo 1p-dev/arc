@@ -19,6 +19,7 @@ export const FIELD_LABELS: Record<string, string> = {
   diagnostics: "Diagnostics",
   "diagnostics.otel": "OpenTelemetry",
   "diagnostics.cacheTrace": "Cache Trace",
+  "diagnostics.promptCapture": "Prompt Capture",
   logging: "Logging",
   "logging.level": "Log Level",
   "logging.file": "Log File Path",

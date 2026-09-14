@@ -3,45 +3,42 @@
  * against the plugin implementation (`plugin/src/rpc/observe.ts`) and repointed,
  * unchanged, at the core handler map it became.
  *
- * `platform-tests/unit/observe-workspaces.test.ts` covers workspace DISCOVERY -- custom
- * paths, shared workspaces, per-agent attribution. What had no coverage is the
- * contract the /observe page actually reads: the pagination envelope, the
- * agent-level "latest" row, the roster fallback, and all four failure strings.
- * Those are what a move has to preserve, so they are written down before it.
+ * Rewritten on 2026-09-14 for two operator rulings, and it absorbed
+ * `observe-workspaces.test.ts` (workspace discovery) when the first of them
+ * made that file's subject disappear:
+ *
+ *  - captures are read from the agent's own STATE directory
+ *    (`<stateDir>/agents/<id>/prompt-capture/`), not from its workspace, so
+ *    there is no workspace roster to walk, no shared workspace to de-duplicate
+ *    and no directory fallback. What survived from the workspace file is what
+ *    still means something: attribution by session key (a capture names the
+ *    agent it belongs to), the agentId filter, and reading one agent's capture
+ *    back by hash.
+ *  - both methods are behind `diagnostics.promptCapture`, off by default, and
+ *    refuse rather than report an empty instance.
+ *
+ * What is pinned beyond that is the contract the /observe page reads: the
+ * pagination envelope, the agent-level "latest" row, and the failure strings.
  */
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const workspaceMocks = vi.hoisted(() => ({ list: vi.fn(), resolve: vi.fn() }));
-const pathMocks = vi.hoisted(() => ({ resolveEasyWorkspacesDir: vi.fn() }));
-
-vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
-  listConfiguredAgentWorkspaces: workspaceMocks.list,
-  resolveAgentWorkspaceDir: workspaceMocks.resolve,
-}));
-
-// The double names the module the code IMPORTS -- the canon resolver itself.
-// Written first against the plugin, which reached the workspaces root through
-// `easy/plugin-sdk/easy-paths`. That seam exposes `getWorkspacesDir` as a const
-// arrow rather than a re-export, so it captures the resolver at load and a
-// double of `canon/paths.js` was inert against it. The moved handler calls the
-// resolver directly, so the double follows it: left on the old seam it would
-// now be the inert one, and the fallback case below would pass for the wrong
-// reason against the real filesystem.
-vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  resolveEasyWorkspacesDir: pathMocks.resolveEasyWorkspacesDir,
-}));
-
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { promptCaptureDir } from "../../runtime/src/agents/prompt-config/capture.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
 import { observeHandlers } from "../../runtime/src/gateway/server-methods/observe.js";
 
 type RpcHandler = (req: { params?: Record<string, unknown>; respond: Function }) => Promise<void>;
 
-let root: string;
-let workspace: string;
+let stateDir: string;
 let handlers: Record<string, RpcHandler>;
+const savedEnv = new Map<string, string | undefined>();
+
+/** A 32-hex capture file name, the only session shape the writer produces. */
+function hash(seed: string): string {
+  return crypto.createHash("sha256").update(seed).digest("hex").slice(0, 32);
+}
 
 function capture(over: Record<string, unknown> = {}) {
   return {
@@ -53,13 +50,21 @@ function capture(over: Record<string, unknown> = {}) {
     inputTokens: 120,
     outputTokens: 30,
     tools: [{ name: "read" }, { name: "edit" }],
+    systemPrompt: "you are Ada",
     ...over,
   };
 }
 
-function writeCapture(dir: string, name: string, body: Record<string, unknown>) {
-  fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-  fs.writeFileSync(path.join(dir, name), JSON.stringify(body), "utf-8");
+function writeCapture(agentId: string, name: string, body: unknown) {
+  const dir = promptCaptureDir(agentId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), typeof body === "string" ? body : JSON.stringify(body), "utf-8");
+}
+
+function setSwitch(enabled: boolean): void {
+  setRuntimeConfigSnapshot({
+    diagnostics: { promptCapture: enabled },
+  } as never);
 }
 
 async function call(name: string, params: Record<string, unknown> = {}): Promise<any> {
@@ -74,12 +79,16 @@ async function call(name: string, params: Record<string, unknown> = {}): Promise
 }
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "platform-observe-"));
-  workspace = path.join(root, "main");
-  fs.mkdirSync(workspace, { recursive: true });
-  workspaceMocks.list.mockReset().mockResolvedValue([{ agentId: "main", workspaceDir: workspace }]);
-  workspaceMocks.resolve.mockReset().mockResolvedValue(workspace);
-  pathMocks.resolveEasyWorkspacesDir.mockReset().mockReturnValue(path.join(root, "workspaces"));
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "platform-observe-"));
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+    savedEnv.set(key, process.env[key]);
+  }
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.HOME = stateDir;
+  process.env.USERPROFILE = stateDir;
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, `${JSON.stringify({ agents: { list: [] } })}\n`, "utf-8");
+  setSwitch(true);
   handlers = {};
   // The plugin registered these through api.registerGatewayMethod; they are a
   // core handler map now, so the install keeps the registration shape.
@@ -89,8 +98,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
-  vi.restoreAllMocks();
+  clearRuntimeConfigSnapshot();
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  savedEnv.clear();
+  fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
 describe("observe.sessions.list", () => {
@@ -99,21 +113,22 @@ describe("observe.sessions.list", () => {
   });
 
   it("summarises a capture without putting the prompt on the wire", async () => {
-    writeCapture(workspace, "captures/abc123.json", capture());
+    writeCapture("main", `${hash("abc123")}.json`, capture());
     const response = await call("observe.sessions.list");
 
     expect(response.ok).toBe(true);
     expect(response.payload.sessions).toEqual([
       {
         agentId: "main",
-        fileHash: "abc123",
+        fileHash: hash("abc123"),
         sessionKey: "agent:main:web:one",
         capturedAt: 1000,
         provider: "anthropic",
         model: "claude-opus-4-8",
         inputTokens: 120,
         outputTokens: 30,
-        // The tool ARRAY is counted, never sent -- the list is metadata only.
+        // The tool ARRAY is counted, never sent -- the list is metadata only,
+        // and the system prompt never leaves the disk on this call.
         toolCount: 2,
         historyCount: 4,
         isLatest: false,
@@ -122,9 +137,9 @@ describe("observe.sessions.list", () => {
   });
 
   it("answers newest first, with the pagination envelope the page reads", async () => {
-    writeCapture(workspace, "captures/old.json", capture({ capturedAt: 10 }));
-    writeCapture(workspace, "captures/mid.json", capture({ capturedAt: 20 }));
-    writeCapture(workspace, "captures/new.json", capture({ capturedAt: 30 }));
+    writeCapture("main", `${hash("old")}.json`, capture({ capturedAt: 10 }));
+    writeCapture("main", `${hash("mid")}.json`, capture({ capturedAt: 20 }));
+    writeCapture("main", `${hash("new")}.json`, capture({ capturedAt: 30 }));
 
     const page = await call("observe.sessions.list", { limit: 2, offset: 0 });
     expect(page.payload).toMatchObject({ total: 3, limit: 2, offset: 0 });
@@ -137,14 +152,14 @@ describe("observe.sessions.list", () => {
   });
 
   it("defaults to the first fifty when the caller says nothing", async () => {
-    writeCapture(workspace, "captures/one.json", capture());
+    writeCapture("main", `${hash("one")}.json`, capture());
     const response = await call("observe.sessions.list");
     expect(response.payload).toMatchObject({ limit: 50, offset: 0, total: 1 });
   });
 
   it("adds the agent-level latest capture as its own row, tagged", async () => {
-    writeCapture(workspace, "captures/abc.json", capture({ capturedAt: 5 }));
-    writeCapture(workspace, ".prompt-capture.json", capture({ capturedAt: 9 }));
+    writeCapture("main", `${hash("abc")}.json`, capture({ capturedAt: 5 }));
+    writeCapture("main", "latest.json", capture({ capturedAt: 9 }));
 
     const response = await call("observe.sessions.list");
     expect(response.payload.total).toBe(2);
@@ -153,30 +168,48 @@ describe("observe.sessions.list", () => {
     expect(latest).toMatchObject({ fileHash: "__latest__", capturedAt: 9 });
   });
 
-  it("skips a malformed or unparseable capture rather than failing the page", async () => {
-    writeCapture(workspace, "captures/good.json", capture());
-    fs.writeFileSync(path.join(workspace, "captures", "broken.json"), "{ not json", "utf-8");
-    writeCapture(workspace, "captures/no-timestamp.json", capture({ capturedAt: "nope" }));
-    fs.writeFileSync(path.join(workspace, "captures", "ignored.txt"), "x", "utf-8");
+  it("skips a malformed capture, and anything that is not one of our names", async () => {
+    writeCapture("main", `${hash("good")}.json`, capture());
+    writeCapture("main", `${hash("broken")}.json`, "{ not json");
+    writeCapture("main", `${hash("nots")}.json`, capture({ capturedAt: "nope" }));
+    writeCapture("main", "notes.md", "an operator's own note");
+    writeCapture("main", "something-else.json", capture({ capturedAt: 4000 }));
 
     const response = await call("observe.sessions.list");
     expect(response.ok).toBe(true);
     expect(response.payload.total).toBe(1);
   });
 
-  it("falls back to enumerating the workspaces root when the roster is empty", async () => {
-    // The recovery path: registrations unreadable, so directories are scanned.
-    workspaceMocks.list.mockResolvedValue([]);
-    const workspacesRoot = path.join(root, "workspaces");
-    writeCapture(path.join(workspacesRoot, "main"), "captures/x.json", capture());
+  it("walks every agent that has a state directory, and attributes by session key", async () => {
+    // A capture names the agent it belongs to in its session key; the
+    // directory it sits in is only the fallback. This is what the shared
+    // workspace case used to prove, and it still holds per agent directory.
+    writeCapture(
+      "coordinator",
+      `${hash("c1")}.json`,
+      capture({ capturedAt: 30, sessionKey: "agent:coordinator:main" }),
+    );
+    writeCapture("main", `${hash("m1")}.json`, capture({ capturedAt: 20, sessionKey: "agent:main:main" }));
+    writeCapture("main", `${hash("v1")}.json`, capture({ capturedAt: 10, sessionKey: "agent:voice:main" }));
 
     const response = await call("observe.sessions.list");
-    expect(response.ok).toBe(true);
+    expect(response.payload.total).toBe(3);
+    expect(response.payload.sessions.map((s: any) => s.agentId)).toEqual(["coordinator", "main", "voice"]);
+  });
+
+  it("filters to one agent by its session key, not by the file's directory", async () => {
+    writeCapture("main", `${hash("m1")}.json`, capture({ capturedAt: 20, sessionKey: "agent:main:main" }));
+    writeCapture("voice", `${hash("v1")}.json`, capture({ capturedAt: 10, sessionKey: "agent:voice:main" }));
+
+    const response = await call("observe.sessions.list", { agentId: "voice" });
     expect(response.payload.total).toBe(1);
+    expect(response.payload.sessions[0]).toMatchObject({
+      agentId: "voice",
+      fileHash: hash("v1"),
+    });
   });
 
   it("answers an empty page, not an error, when there is nothing to enumerate", async () => {
-    workspaceMocks.list.mockResolvedValue([]);
     const response = await call("observe.sessions.list");
     expect(response).toEqual({
       ok: true,
@@ -184,34 +217,53 @@ describe("observe.sessions.list", () => {
     });
   });
 
-  it("reports a scan failure with its stable code", async () => {
-    workspaceMocks.list.mockRejectedValue(new Error("roster unreadable"));
-    pathMocks.resolveEasyWorkspacesDir.mockImplementation(() => {
-      throw new Error("roster unreadable");
+  it("refuses an agentId that is not one, rather than joining it into a path", async () => {
+    const response = await call("observe.sessions.list", {
+      agentId: "../../etc",
     });
-    const response = await call("observe.sessions.list");
-    expect(response.ok).toBe(false);
-    expect(response.payload).toEqual({
-      error: "observe_list_failed",
-      message: "roster unreadable",
+    expect(response).toEqual({
+      ok: false,
+      payload: {
+        error: "invalid_agent_id",
+        message: "agentId is not an agent id",
+      },
     });
+  });
+
+  it("refuses while prompt capture is off, and answers once it is on", async () => {
+    writeCapture("main", `${hash("one")}.json`, capture());
+    setSwitch(false);
+    expect(await call("observe.sessions.list")).toEqual({
+      ok: false,
+      payload: {
+        error: "prompt_capture_disabled",
+        message: "prompt capture is off (diagnostics.promptCapture)",
+      },
+    });
+    // CONTROL: the same fixture answers with the switch on, so the refusal is
+    // the switch and not an empty directory.
+    setSwitch(true);
+    expect((await call("observe.sessions.list")).payload.total).toBe(1);
   });
 });
 
 describe("observe.session.get", () => {
   it("returns the whole capture, which the list deliberately does not", async () => {
     const body = capture();
-    writeCapture(workspace, "captures/abc123.json", body);
-    const response = await call("observe.session.get", { agentId: "main", fileHash: "abc123" });
+    writeCapture("main", `${hash("abc123")}.json`, body);
+    const response = await call("observe.session.get", {
+      agentId: "main",
+      fileHash: hash("abc123"),
+    });
     expect(response).toEqual({
       ok: true,
-      payload: { capture: body, agentId: "main", fileHash: "abc123" },
+      payload: { capture: body, agentId: "main", fileHash: hash("abc123") },
     });
   });
 
   it("resolves the __latest__ sentinel to the agent-level file", async () => {
     const body = capture({ capturedAt: 77 });
-    writeCapture(workspace, ".prompt-capture.json", body);
+    writeCapture("main", "latest.json", body);
     const response = await call("observe.session.get", {
       agentId: "main",
       fileHash: "__latest__",
@@ -219,10 +271,23 @@ describe("observe.session.get", () => {
     expect(response.payload.capture).toEqual(body);
   });
 
+  it("reads the requested agent's own directory", async () => {
+    writeCapture("coordinator", `${hash("c1")}.json`, capture({ sessionKey: "agent:coordinator:main" }));
+    const response = await call("observe.session.get", {
+      agentId: "coordinator",
+      fileHash: hash("c1"),
+    });
+    expect(response.ok).toBe(true);
+    expect(response.payload.capture.sessionKey).toBe("agent:coordinator:main");
+  });
+
   it("refuses a request missing either parameter with a stable string", async () => {
     const expected = {
       ok: false,
-      payload: { error: "missing_params", message: "agentId and fileHash required" },
+      payload: {
+        error: "missing_params",
+        message: "agentId and fileHash required",
+      },
     };
     expect(await call("observe.session.get", {})).toEqual(expected);
     expect(await call("observe.session.get", { agentId: "main" })).toEqual(expected);
@@ -230,19 +295,60 @@ describe("observe.session.get", () => {
   });
 
   it("names the pair it could not find", async () => {
-    const response = await call("observe.session.get", { agentId: "main", fileHash: "nope" });
+    const missing = hash("nope");
+    const response = await call("observe.session.get", {
+      agentId: "main",
+      fileHash: missing,
+    });
     expect(response).toEqual({
       ok: false,
-      payload: { error: "not_found", message: "no capture for main/nope" },
+      payload: {
+        error: "not_found",
+        message: `no capture for main/${missing}`,
+      },
     });
   });
 
-  it("reports a resolver failure with its own code, distinct from not_found", async () => {
-    workspaceMocks.resolve.mockRejectedValue(new Error("no such agent"));
-    const response = await call("observe.session.get", { agentId: "ghost", fileHash: "abc" });
-    expect(response).toEqual({
-      ok: false,
-      payload: { error: "observe_get_failed", message: "no such agent" },
+  it("takes only the two file shapes this feature writes", async () => {
+    // A path from the wire never reaches join unchecked.
+    for (const fileHash of ["../../../etc/passwd", "nope", "ABC", `${hash("a")}x`.slice(0, 33)]) {
+      const response = await call("observe.session.get", {
+        agentId: "main",
+        fileHash,
+      });
+      expect(response.payload.error).toBe("not_found");
+    }
+    const bad = await call("observe.session.get", {
+      agentId: "../main",
+      fileHash: "__latest__",
     });
+    expect(bad.payload.error).toBe("invalid_agent_id");
+  });
+
+  it("refuses while prompt capture is off, and answers once it is on", async () => {
+    const body = capture();
+    writeCapture("main", `${hash("abc123")}.json`, body);
+    setSwitch(false);
+    expect(
+      await call("observe.session.get", {
+        agentId: "main",
+        fileHash: hash("abc123"),
+      }),
+    ).toEqual({
+      ok: false,
+      payload: {
+        error: "prompt_capture_disabled",
+        message: "prompt capture is off (diagnostics.promptCapture)",
+      },
+    });
+    setSwitch(true);
+    expect(
+      (
+        await call("observe.session.get", {
+          agentId: "main",
+          fileHash: hash("abc123"),
+        })
+      ).payload.capture,
+    ).toEqual(body);
   });
 });

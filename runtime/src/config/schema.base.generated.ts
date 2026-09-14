@@ -178,6 +178,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          promptCapture: {
+            type: "boolean",
+          },
         },
         additionalProperties: false,
       },
@@ -13161,6 +13164,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Cache Trace",
       help: "Cache-trace logging settings for observing cache decisions and payload context in embedded runs. Enable this temporarily for debugging and disable afterward to reduce sensitive log footprint.",
       tags: ["observability", "storage"],
+    },
+    "diagnostics.promptCapture": {
+      label: "Prompt Capture",
+      help: "Prompt capture: when enabled, every model call writes a diagnostic snapshot (system prompt, user message, tool schemas, token counts) under the agent's state directory, and the Observe page and the Prompt tab's captured-prompt panels appear. Default false. Enable it while investigating what an agent actually sends, and disable it afterwards: a snapshot is 150 to 200 KB and only the newest 20 per agent are kept.",
+      tags: ["observability"],
     },
     "logging.level": {
       label: "Log Level",

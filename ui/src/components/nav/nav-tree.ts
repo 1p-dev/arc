@@ -53,7 +53,13 @@ import { PROJECT_ROUTE } from "@/lib/project-routes";
  * navigates, and a chevron zone on its right toggles the section. A group
  * without `to` is a pure toggle (Manage, and every Admin group).
  */
-export type NavGate = "projects" | "concreteProject" | "advanced" | "development";
+/**
+ * `promptCapture` is the runtime switch `diagnostics.promptCapture`, off by
+ * default: the Observe page reads prompt captures and nothing else, so while
+ * nothing is captured the page leaves the navigation entirely rather than
+ * loading empty (operator, 2026-09-14).
+ */
+export type NavGate = "projects" | "concreteProject" | "advanced" | "development" | "promptCapture";
 
 export interface NavNode {
   /** Stable identity for accordion state and the `data-sidebar-navigation-*` hooks. */
@@ -76,6 +82,7 @@ export interface NavGates {
   concreteProject: boolean;
   advanced: boolean;
   development: boolean;
+  promptCapture: boolean;
 }
 
 export const MAIN_NAV: NavNode[] = [
@@ -174,7 +181,7 @@ export const ADMIN_NAV: NavNode[] = [
     icon: FlaskConical,
     children: [
       { key: "admin-logs", to: "/admin/logs", label: "System Logs", description: "Live-tailing platform log viewer with filters and time ranges", icon: FileText, gate: "advanced" },
-      { key: "admin-observe", to: "/admin/observe", label: "Observe", description: "Read-only LLM trace viewer: prompts, tools loaded and token counts per turn", icon: Activity, gate: "development" },
+      { key: "admin-observe", to: "/admin/observe", label: "Observe", description: "Read-only LLM trace viewer: prompts, tools loaded and token counts per turn. Debug surface behind diagnostics.promptCapture", icon: Activity, gate: ["development", "promptCapture"] },
       {
         key: "admin-development-testing",
         to: "/admin/development-testing",

@@ -87,6 +87,11 @@ function usePromptInspect(agentId: string | undefined): {
   sections: InspectSection[];
   basePromptMode: string;
   capturedInput: CapturedLlmInput | null;
+  /** `diagnostics.promptCapture`. Off (the default) the runtime captures
+   *  nothing, so every capture-backed panel here is hidden rather than shown
+   *  empty, and the Capture button -- which sends the agent a probe message --
+   *  goes with them. */
+  promptCaptureEnabled: boolean;
   loading: boolean;
   refetch: () => void;
 } {
@@ -94,6 +99,7 @@ function usePromptInspect(agentId: string | undefined): {
   const [sections, setSections] = useState<InspectSection[]>([]);
   const [basePromptMode, setBasePromptMode] = useState("full");
   const [capturedInput, setCapturedInput] = useState<CapturedLlmInput | null>(null);
+  const [promptCaptureEnabled, setPromptCaptureEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
@@ -112,6 +118,7 @@ function usePromptInspect(agentId: string | undefined): {
           const payload = res.payload as {
             sections?: unknown[];
             basePromptMode?: string;
+            promptCapture?: { enabled?: boolean };
             baseSystemPrompt?: {
               content: string;
               userPrompt?: string;
@@ -128,6 +135,7 @@ function usePromptInspect(agentId: string | undefined): {
           };
           setSections((payload.sections as InspectSection[]) ?? []);
           setBasePromptMode(payload.basePromptMode ?? "full");
+          setPromptCaptureEnabled(payload.promptCapture?.enabled === true);
           const bsp = payload.baseSystemPrompt;
           setCapturedInput(bsp ? {
             content: bsp.content,
@@ -153,7 +161,7 @@ function usePromptInspect(agentId: string | undefined): {
 
   useEffect(() => { doFetch(); }, [doFetch]);
 
-  return { sections, basePromptMode, capturedInput, loading, refetch: doFetch };
+  return { sections, basePromptMode, capturedInput, promptCaptureEnabled, loading, refetch: doFetch };
 }
 
 // ---------------------------------------------------------------------------
@@ -355,6 +363,7 @@ import { Zap } from "lucide-react";
 
 function PromptSummaryCard({
   capturedInput,
+  promptCaptureEnabled,
   capturedChars,
   capturedTokens,
   systemChars,
@@ -368,6 +377,7 @@ function PromptSummaryCard({
   onCopy,
 }: {
   capturedInput: CapturedLlmInput | null;
+  promptCaptureEnabled: boolean;
   capturedChars: number;
   capturedTokens: number;
   systemChars: number;
@@ -429,13 +439,17 @@ function PromptSummaryCard({
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">tokens (est.)</div>
               </div>
               <div className="text-[10px] text-muted-foreground italic">
-                no capture yet -- estimates from config
+                {promptCaptureEnabled
+                  ? "no capture yet -- estimates from config"
+                  : "prompt capture is off -- estimates from config"}
               </div>
             </>
           )}
         </div>
 
-        {/* Capture button */}
+        {/* Capture button. It sends the agent a probe message to make a
+            capture happen, so it exists only while capture is on. */}
+        {promptCaptureEnabled && (
         <button
           onClick={onCapture}
           disabled={capturing}
@@ -445,6 +459,7 @@ function PromptSummaryCard({
           {capturing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
           {capturing ? "Capturing..." : "Capture"}
         </button>
+        )}
       </div>
     </div>
   );
@@ -654,7 +669,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
   const { config: loadedConfig, loading: configLoading, refetch: refetchConfig } = usePromptConfig(agentId);
 
   // Inspect state (for display)
-  const { sections: inspectSections, capturedInput, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
+  const { sections: inspectSections, capturedInput, promptCaptureEnabled, loading: inspectLoading, refetch: refetchInspect } = usePromptInspect(agentId);
 
   // Skills -- tiered visibility
   const allSkills = useSkillList();
@@ -891,6 +906,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       {/* Prompt size summary card */}
       <PromptSummaryCard
         capturedInput={capturedInput}
+        promptCaptureEnabled={promptCaptureEnabled}
         capturedChars={capturedChars}
         capturedTokens={capturedTokens}
         systemChars={systemChars}

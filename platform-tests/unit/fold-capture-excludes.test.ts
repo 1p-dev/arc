@@ -2,8 +2,19 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAPTURES_DIRNAME, CAPTURE_FILENAME } from "../../runtime/src/agents/prompt-config/capture.js";
 import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+
+/**
+ * The two names prompt captures used to occupy at a workspace ROOT. They are
+ * LITERALS here on purpose: since 2026-09-14 nothing writes them (captures live
+ * under the agent's state directory, and `runPromptCaptureCleanup` deletes
+ * what the old location left behind), so there is no module left to import them
+ * from -- and the Fold excludes must keep naming them for as long as a tenant
+ * can roll into this release with the files still on disk. A pin on literals is
+ * what keeps `fold-workspace-excludes.ts` spelling them the same way.
+ */
+const LEGACY_CAPTURES_DIRNAME = "captures";
+const LEGACY_CAPTURE_FILENAME = ".prompt-capture.json";
 
 /**
  * Prompt captures must never be indexed as memories (#730).
@@ -121,18 +132,18 @@ beforeEach(async () => {
 
 describe("workspace-root exclude defaults", () => {
   it("names the capture paths the writer actually uses", async () => {
-    // One owner for the dirname and the filename (`capture.ts`); the patterns
-    // are spelled out in a leaf module so the Fold layer does not import the
-    // agent config graph, and this is the pin that keeps the two in step.
+    // The patterns are spelled out in a leaf module so the Fold layer does not
+    // import the agent config graph, and this is the pin that keeps them
+    // spelled the way the files on existing tenants are actually named.
     const { FOLD_WORKSPACE_ROOT_EXCLUDES } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
-    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(`${CAPTURES_DIRNAME}/**`);
-    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(CAPTURE_FILENAME);
+    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(`${LEGACY_CAPTURES_DIRNAME}/**`);
+    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(LEGACY_CAPTURE_FILENAME);
   });
 
   it("merges with whatever the caller asked for, without duplicating", async () => {
     const { FOLD_WORKSPACE_ROOT_EXCLUDES, mergeWorkspaceRootExcludes } =
       await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
-    const merged = mergeWorkspaceRootExcludes(["*.log", CAPTURE_FILENAME]);
+    const merged = mergeWorkspaceRootExcludes(["*.log", LEGACY_CAPTURE_FILENAME]);
     expect(merged).toContain("*.log");
     for (const pattern of FOLD_WORKSPACE_ROOT_EXCLUDES) {
       expect(merged.filter((p) => p === pattern)).toHaveLength(1);
@@ -148,7 +159,7 @@ describe("workspace-root exclude defaults", () => {
     // as "already done" would silently skip every project that needs it.
     expect(workspaceRootExcludesMissing(undefined)).toBe(true);
     expect(workspaceRootExcludesMissing([])).toBe(true);
-    expect(workspaceRootExcludesMissing([`${CAPTURES_DIRNAME}/**`])).toBe(true);
+    expect(workspaceRootExcludesMissing([`${LEGACY_CAPTURES_DIRNAME}/**`])).toBe(true);
     expect(workspaceRootExcludesMissing([...FOLD_WORKSPACE_ROOT_EXCLUDES])).toBe(false);
     expect(workspaceRootExcludesMissing([...FOLD_WORKSPACE_ROOT_EXCLUDES, "*.log"])).toBe(false);
   });
@@ -178,7 +189,7 @@ describe("foldAttach", () => {
 
     const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
     expect(sent.exclude).toContain("*.log");
-    expect(sent.exclude).toContain(`${CAPTURES_DIRNAME}/**`);
+    expect(sent.exclude).toContain(`${LEGACY_CAPTURES_DIRNAME}/**`);
   });
 
   it("does not claim a `fold/` attachment excludes anything at the root", async () => {
@@ -189,7 +200,7 @@ describe("foldAttach", () => {
     await foldAttach({ workspaceId: "gamma", subdir: "fold" });
 
     const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
-    expect(sent.exclude ?? []).not.toContain(`${CAPTURES_DIRNAME}/**`);
+    expect(sent.exclude ?? []).not.toContain(`${LEGACY_CAPTURES_DIRNAME}/**`);
   });
 });
 

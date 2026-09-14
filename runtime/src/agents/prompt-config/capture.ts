@@ -1,43 +1,131 @@
 import * as crypto from "crypto";
 /**
- * What was actually sent to the model, kept for the operator.
+ * What was actually sent to the model, kept for the operator -- off unless an
+ * operator turns it on.
  *
  * A hot cache in front of disk, never the store: disk holds every capture (a
  * per-session file plus the agent-level "latest"), and the cache is bounded so
  * an evicted entry is simply read back.
  *
+ * Two things changed on 2026-09-14, both operator rulings:
+ *
+ *  - The feature is GATED on `diagnostics.promptCapture`, default false.
+ *    Nothing is captured, cached or written while it is off, and the surfaces
+ *    that read captures say so rather than showing an empty list.
+ *  - Captures no longer live in the agent's WORKSPACE. They sat at
+ *    `<workspace>/captures/` and `<workspace>/.prompt-capture.json`, which is
+ *    customer-visible file tree: Fold indexed them from workspace-root
+ *    attachments (16,141 files, ~1.9 GB on 2026-09-14, one
+ *    workspace holding 8,111), cloud sync uploaded them to the customer's
+ *    drive, and memory search returned Easy's own prompt text. They now live
+ *    beside the other per-agent diagnostics, under the agent's STATE directory
+ *    -- the same neighbourhood as `model-copy/` (`sessions/model-copy-capture.ts`),
+ *    which is on the PVC, is attached to no Fold project, is synced to no drive
+ *    and is nobody's file tree. `workspaces/prompt-capture-cleanup.ts` removes
+ *    what the old location left behind on existing tenants.
+ *
  * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; the seam that
  * carried it (`easy-prompt-capture`) died with chunk 23's cutover, its last
- * plugin consumer. It resolved the workspace
- * through `role-resolvers.ts`'s re-export before the move and now uses the
- * workspace authority directly -- same function, one hop fewer.
+ * plugin consumer.
  */
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { resolveEasyAgentDir } from "../../canon/paths.js";
+import { createConfigIO, getRuntimeConfigSnapshot } from "../../config/io.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 
 /**
- * Latest-LLM-input capture for an agent. One file per agent, overwritten on
- * every LLM call from any session. The `sessionKey` field on the JSON tells
- * you which session that snapshot belonged to -- so callers don't mistake
- * a session's specific tool loadout for "the agent's base prompt".
- */
-export const CAPTURE_FILENAME = ".prompt-capture.json";
-
-/**
- * Per-session capture directory under the agent's workspace. One file per
- * session (hashed sessionKey for filesystem safety), so the user can
- * inspect any specific session's prompt without the per-agent file
- * getting overwritten by whichever session ran most recently.
+ * Per-agent capture directory, under the agent's own state directory:
  *
- *   <agentWorkspaceDir>/captures/<sha256(sessionKey).slice(0,32)>.json
+ *   <stateDir>/agents/<agentId>/prompt-capture/<sha256(sessionKey)[0,32]>.json
+ *   <stateDir>/agents/<agentId>/prompt-capture/latest.json
+ *
+ * One file per session, so an operator can inspect a specific session's prompt
+ * without whichever session ran most recently having overwritten it, plus the
+ * agent-level "latest" copy. The `sessionKey` field on the JSON says which
+ * session a snapshot belonged to -- so a caller does not mistake one session's
+ * tool loadout for "the agent's base prompt".
  */
-export const CAPTURES_DIRNAME = "captures";
+export const PROMPT_CAPTURE_DIRNAME = "prompt-capture";
+
+/** The agent-level "latest" capture, inside that directory. */
+export const PROMPT_CAPTURE_LATEST_FILENAME = "latest.json";
+
+/** What every reader says when the switch is off. One sentence, one spelling. */
+export const PROMPT_CAPTURE_DISABLED_REASON = "prompt capture is off (diagnostics.promptCapture)";
 
 /**
- * How many per-session captures survive in one workspace's `captures/`.
+ * The switch, shared across BOTH module graphs.
+ *
+ * Easy evaluates this module twice: once in the gateway and once in the plugin
+ * loader's graph, where the `llm_input` hook that writes captures actually
+ * runs. The config module is evaluated twice with it, and the plugin graph's
+ * copy holds no runtime snapshot at all -- so a switch read straight off
+ * `getRuntimeConfigSnapshot()` answers "off" in the one graph that does the
+ * capturing, on an instance the operator switched on. The cache below has been
+ * on `globalThis` since 2026-05-18 for the same reason;
+ * `capture.plugin-graph-singleton.test.ts` drives both graphs and pins it.
+ *
+ * So the switch lives in one symbol-keyed cell that both graphs resolve, and
+ * `at` is when it was last read from a config.
+ */
+const promptCaptureSwitch = resolveGlobalSingleton(Symbol.for("easy.prompt-capture.switch.v1"), () => ({
+  enabled: false,
+  at: 0,
+}));
+
+/** How long the plugin graph trusts the cell before reading the config itself. */
+const SWITCH_MAX_AGE_MS = 15_000;
+
+function publishPromptCaptureSwitch(enabled: boolean): boolean {
+  promptCaptureSwitch.enabled = enabled;
+  promptCaptureSwitch.at = Date.now();
+  return enabled;
+}
+
+/**
+ * Is the feature on?
+ *
+ * The gateway graph holds the runtime config snapshot, which a config write
+ * replaces in process (`config/io.ts`'s `setRuntimeConfigSnapshot`), so it
+ * answers from memory and keeps the shared cell current -- an operator flipping
+ * `diagnostics.promptCapture` through the ordinary config RPC needs no restart.
+ * The plugin graph has no snapshot: it takes the cell, and re-reads the config
+ * file itself when nothing has refreshed the cell for 15 seconds. That is the
+ * same shape the workspace lookup in `sessions/llm-capture-hooks.ts` already
+ * uses on this path, for the same reason: a bounded staleness beats either a
+ * config load per turn or a switch only a restart can move.
+ *
+ * Unknown reads as OFF. The feature is opt-in diagnostics; defaulting an
+ * unknown to "write 200 KB per turn into the customer's instance" is exactly
+ * the mistake this ruling corrects.
+ */
+export function isPromptCaptureEnabled(): boolean {
+  const snapshot = getRuntimeConfigSnapshot();
+  if (snapshot) {
+    return publishPromptCaptureSwitch(snapshot.diagnostics?.promptCapture === true);
+  }
+  if (Date.now() - promptCaptureSwitch.at <= SWITCH_MAX_AGE_MS) {
+    return promptCaptureSwitch.enabled;
+  }
+  try {
+    return publishPromptCaptureSwitch(createConfigIO().loadConfig()?.diagnostics?.promptCapture === true);
+  } catch {
+    // An unreadable config is not a reason to start capturing, nor to stop if
+    // the last answer was yes: keep what the cell holds and try again later.
+    promptCaptureSwitch.at = Date.now();
+    return promptCaptureSwitch.enabled;
+  }
+}
+
+/** The directory captures for this agent live in. */
+export function promptCaptureDir(agentId: string): string {
+  return nodePath.join(resolveEasyAgentDir(agentId), PROMPT_CAPTURE_DIRNAME);
+}
+
+/**
+ * How many per-session captures survive in one agent's capture directory.
  *
  * Nothing deleted one until #730: a production tenant carried 589 captures
  * (94 MB) across four workspace-root Fold projects, and 8,111 (143 MB) in a
@@ -48,9 +136,9 @@ export const CAPTURES_DIRNAME = "captures";
 export const CAPTURES_KEEP = 20;
 
 /**
- * Age bound applied alongside the count cap. A workspace that ran twice in
- * August should not still be handing the operator an August prompt dump as if
- * it described the agent today; the agent-level "latest" file is what answers
+ * Age bound applied alongside the count cap. An agent that ran twice in August
+ * should not still be handing the operator an August prompt dump as if it
+ * described the agent today; the agent-level "latest" file is what answers
  * "what does this agent send now".
  */
 export const CAPTURES_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -92,8 +180,12 @@ function hashSessionKey(sessionKey: string): string {
   return crypto.createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
 }
 
-function sessionCapturePath(workspaceDir: string, sessionKey: string): string {
-  return nodePath.join(workspaceDir, CAPTURES_DIRNAME, `${hashSessionKey(sessionKey)}.json`);
+function sessionCapturePath(agentId: string, sessionKey: string): string {
+  return nodePath.join(promptCaptureDir(agentId), `${hashSessionKey(sessionKey)}.json`);
+}
+
+function latestCapturePath(agentId: string): string {
+  return nodePath.join(promptCaptureDir(agentId), PROMPT_CAPTURE_LATEST_FILENAME);
 }
 
 /**
@@ -174,6 +266,13 @@ const internedSystemPromptByAgent = resolveGlobalSingleton(
 );
 
 export function setLlmInputCapture(cacheKey: string, data: CapturedLlmInput): void {
+  // The switch guards the CACHE as well as the disk. Off, a ~200 KB system
+  // prompt per (agent, session) pair must not accumulate in the heap either:
+  // an unbounded version of this Map was one of the three retainers behind the
+  // runtime heap-OOM restarts, and a bounded one still holds 64 of them.
+  if (!isPromptCaptureEnabled()) {
+    return;
+  }
   const agentId = cacheKey.split("::", 1)[0] ?? cacheKey;
   const pooled = internedSystemPromptByAgent.get(agentId);
   if (pooled !== undefined && pooled === data.systemPrompt) {
@@ -221,16 +320,18 @@ function parseCapture(parsed: any): CapturedLlmInput | null {
 }
 
 /**
- * Read persisted capture from disk. When `sessionKey` is supplied, reads
- * the per-session capture file under `<workspaceDir>/captures/`. When omitted,
- * reads the agent-level "latest" file (whichever session most recently fired).
+ * Read a persisted capture. When `sessionKey` is supplied, reads that session's
+ * file under the agent's capture directory; when omitted, the agent-level
+ * "latest" (whichever session most recently fired). Null while the switch is
+ * off -- there is nothing current to read, and the old workspace location is
+ * not consulted: `workspaces/prompt-capture-cleanup.ts` deletes it.
  */
 export async function loadCaptureFromDisk(agentId: string, sessionKey?: string): Promise<CapturedLlmInput | null> {
+  if (!isPromptCaptureEnabled()) {
+    return null;
+  }
   try {
-    const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-    const path = sessionKey
-      ? sessionCapturePath(workspaceDir, sessionKey)
-      : nodePath.join(workspaceDir, CAPTURE_FILENAME);
+    const path = sessionKey ? sessionCapturePath(agentId, sessionKey) : latestCapturePath(agentId);
     const raw = await fs.readFile(path, "utf-8");
     const full = parseCapture(JSON.parse(raw));
     if (full) {
@@ -245,7 +346,7 @@ export async function loadCaptureFromDisk(agentId: string, sessionKey?: string):
 }
 
 /**
- * Keep `<workspaceDir>/captures/` bounded: the newest `keep` files by mtime
+ * Keep the agent's capture directory bounded: the newest `keep` files by mtime
  * survive, anything past `maxAgeMs` does not, and `keepFile` is never taken.
  *
  * Only files this module writes are candidates. Something else in the
@@ -317,33 +418,45 @@ export async function pruneSessionCaptures(
 }
 
 /**
- * Persist capture to disk (fire-and-forget, errors logged). Writes to TWO
- * locations:
- *   1. `<workspaceDir>/captures/<hashedSessionKey>.json` -- per-session,
- *      preserved across other sessions overwriting their own captures.
- *      Use this to inspect a specific session's prompt without the
- *      agent-level file having been overwritten by a different session.
- *   2. `<workspaceDir>/<CAPTURE_FILENAME>` -- agent-level "latest" view
- *      (whichever session fired most recently). Kept for backward compat
- *      with RPC consumers that don't know about per-session captures yet;
- *      now carries `sessionKey` in the JSON so callers can tell which
- *      session it belongs to and know not to read it as "the base".
+ * Persist a capture (fire-and-forget, errors logged). Writes TWO files under
+ * `<stateDir>/agents/<agentId>/prompt-capture/`:
+ *
+ *   1. `<sha256(sessionKey)[0,32]>.json` -- per session, so one session's
+ *      prompt survives every other session writing its own.
+ *   2. `latest.json` -- the agent-level "latest" view (whichever session fired
+ *      most recently). It carries `sessionKey` in the JSON so a caller can tell
+ *      which session it belongs to and not read it as "the base".
+ *
+ * A no-op while `diagnostics.promptCapture` is off, which is the default: the
+ * writer is the whole cost of this feature, so the switch is checked here and
+ * not only at the hook.
  */
 export function saveCapturedToDisk(
   agentId: string,
   data: CapturedLlmInput,
   logger: { warn: (msg: string) => void },
 ): void {
-  resolveAgentWorkspaceDir(agentId)
-    .then(async (workspaceDir) => {
+  if (!isPromptCaptureEnabled()) {
+    return;
+  }
+  const dir = promptCaptureDir(agentId);
+  void (async () => {
+    try {
+      await fs.mkdir(dir, { recursive: true });
+    } catch (err: unknown) {
+      // The directory is the whole feature here: one that cannot be created is
+      // worth a warn line, not a silent pod that captures nothing for the rest
+      // of its life.
+      logger.warn(`[prompt-capture] failed to create the capture directory for ${agentId}: ${textFromUnknown(err)}`);
+      return;
+    }
+    try {
       const payload = JSON.stringify(data) + "\n";
-      const agentLevelPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
-      await fs.writeFile(agentLevelPath, payload, "utf-8").catch((err: unknown) => {
+      await fs.writeFile(latestCapturePath(agentId), payload, "utf-8").catch((err: unknown) => {
         logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${textFromUnknown(err)}`);
       });
       if (data.sessionKey) {
-        const sessionPath = sessionCapturePath(workspaceDir, data.sessionKey);
-        await fs.mkdir(nodePath.dirname(sessionPath), { recursive: true }).catch(() => {});
+        const sessionPath = sessionCapturePath(agentId, data.sessionKey);
         await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
           logger.warn(
             `[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${textFromUnknown(err)}`,
@@ -354,8 +467,10 @@ export function saveCapturedToDisk(
         // prompt dumps in front of Fold's summariser (#730). The file just
         // written is protected explicitly -- it is the newest, but only until
         // two writes share a millisecond.
-        await pruneSessionCaptures(nodePath.dirname(sessionPath), { keepFile: sessionPath });
+        await pruneSessionCaptures(dir, { keepFile: sessionPath });
       }
-    })
-    .catch(() => {});
+    } catch {
+      /* diagnostics must never break a turn */
+    }
+  })();
 }

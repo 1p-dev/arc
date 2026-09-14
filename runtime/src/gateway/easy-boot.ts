@@ -673,6 +673,33 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   })();
 
+  // Old prompt captures out of the customers' workspaces (#730). Until this
+  // release every model call wrote a 150 to 200 KB prompt dump to
+  // `<workspace>/captures/` and `<workspace>/.prompt-capture.json`, and nothing
+  // deleted one: 16,141 files (~1.9 GB) on 2026-09-14. The
+  // writer no longer targets a workspace at all -- captures go under the
+  // agent's state directory now, and only with `diagnostics.promptCapture` on
+  // -- so nothing recreates these behind the sweep, whatever order boot runs
+  // in. It counts before it deletes and refuses the whole run on a number it
+  // cannot explain; own marker, own block.
+  void (async () => {
+    try {
+      await new Promise((r) => setTimeout(r, 45_000));
+      const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
+      const { runPromptCaptureCleanup } = await import("../workspaces/prompt-capture-cleanup.js");
+      const cleanup = await bootTimeLate("prompt-captures:cleanup", () =>
+        runPromptCaptureCleanup({ mainWorkspace: mainWs, logger: log }),
+      );
+      if (cleanup.ran && cleanup.files > 0) {
+        log.info(
+          `[prompt-capture-cleanup] removed ${cleanup.files} old capture files from ${cleanup.workspaces} workspaces`,
+        );
+      }
+    } catch (err) {
+      log.warn(`[prompt-capture-cleanup] sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  })();
+
   // ── Onboarding status cache ─────────────────────────────────────────
   // Check once at startup, cache the result. The onboarding.status RPC
   // re-reads the state file when the cached value is false so completion
