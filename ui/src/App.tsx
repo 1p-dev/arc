@@ -17,6 +17,7 @@ import { UpdateGate } from "./components/setup/UpdateGate";
 import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { RiderRouteGuard } from "./components/rider/RiderRouteGuard";
+import { RiderFrameBridge } from "./components/rider/RiderFrameBridge";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -128,6 +129,9 @@ const App = () => (
             extension side panel, the desktop panel can wear the host's face,
             and the chat can report which surface it is. */}
         <PresentationProvider>
+        {/* The side panel framed by the browser extension asks its host for a
+            sign in from here, above the gate that would show the login form. */}
+        <RiderFrameBridge />
         <ProjectProvider>
         <PageSubtitleProvider>
         <SiteAssistProvider>
