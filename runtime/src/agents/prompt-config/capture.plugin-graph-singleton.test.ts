@@ -126,8 +126,11 @@ afterEach(() => {
   resetSwitchCell();
   getLlmInputCache().clear();
   for (const [key, value] of savedEnv) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   savedEnv.clear();
   fs.rmSync(stateDir, { recursive: true, force: true });
