@@ -15,10 +15,15 @@ import type { Presentation } from "./presentation";
  * the Rider repository; keep the two in step.
  *
  * Who may send what: the page listens to its parent window only, and only when
- * that parent is an extension origin, which is the only kind of parent the
- * gateway's `frame-ancestors` lets frame it. Nothing the page sends carries a
- * secret; the one secret the host sends is the token the page is about to
- * spend, posted to this page's origin alone.
+ * that parent is one of the Rider extensions, by the id its signing key pins
+ * (RIDER_EXTENSION_ORIGINS). The gateway's `frame-ancestors` keeps anything
+ * else from framing the page at all; the pin here is the page's own check, so
+ * the CSP is a second line rather than the only one. A seed may name the
+ * page's own gateway and no other: the client offers its stored device token
+ * to whatever URL the settings hold, so a seed that could move that URL could
+ * collect the token. Nothing the page sends carries a secret; the one secret
+ * the host sends is the token the page is about to spend, posted to this
+ * page's origin alone.
  */
 
 /** Page -> host: no credentials, the login form is what would show. */
@@ -41,9 +46,18 @@ export function isFramedRiderPanel(
   return presentation.sidebar && win.parent !== win.self;
 }
 
-/** A browser extension's own origin, whichever engine minted it. */
-export function isExtensionOrigin(origin: string): boolean {
-  return /^(chrome|moz|safari-web|ms-browser)-extension:\/\/[^/]+$/.test(origin);
+/**
+ * The Rider extensions, by origin. A Chromium extension's id is fixed by the
+ * signing key in its manifest (browser/chromium/src/manifest.config.ts in the
+ * Rider repository), so the origin is stable across installs and updates. A
+ * Firefox or Safari build gets its own entry when it exists.
+ */
+export const RIDER_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb"];
+
+/** One of the Rider extensions, and nothing else: not another extension, not
+ *  a web origin, not the `null` origin an opaque document reports. */
+export function isRiderExtensionOrigin(origin: string): boolean {
+  return RIDER_EXTENSION_ORIGINS.includes(origin);
 }
 
 function isHostMessage(data: unknown): data is RiderFrameHostMessage {
@@ -69,7 +83,7 @@ export function readHostMessage(
   parent: unknown,
 ): RiderFrameHostMessage | null {
   if (event.source !== parent) return null;
-  if (!isExtensionOrigin(event.origin)) return null;
+  if (!isRiderExtensionOrigin(event.origin)) return null;
   return isHostMessage(event.data) ? event.data : null;
 }
 
@@ -83,11 +97,35 @@ export function riderFrameNeedsSignIn(status: ConnectionStatus, configured: bool
 }
 
 /**
- * The stored gateway settings with the host's seed on top. Merged rather than
- * replaced, as the companion's seed script does: a device token the page has
- * already banked stays, and the bootstrap only matters if the gateway refuses
- * it (client.ts presents the device token first).
+ * The gateway a seed may name: the page's own host, over a socket scheme. The
+ * instance names its gateway at sign in and the site is served from the same
+ * host, so a seed from the real host always passes; one that points anywhere
+ * else is refused whole, bootstrap included, rather than taken with the URL
+ * corrected, because a host that sends a foreign gateway is not the host this
+ * page should be pairing for.
  */
-export function seededGatewayConfig(current: GatewayConfig, seed: RiderFrameSeed): GatewayConfig {
+export function isOwnGateway(seedUrl: string, pageHost: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(normaliseUrl(seedUrl));
+  } catch {
+    return false;
+  }
+  return (url.protocol === "wss:" || url.protocol === "ws:") && url.host.toLowerCase() === pageHost.toLowerCase();
+}
+
+/**
+ * The stored gateway settings with the host's seed on top, or null for a seed
+ * that names another gateway. Merged rather than replaced, as the companion's
+ * seed script does: a device token the page has already banked stays, and the
+ * bootstrap only matters if the gateway refuses it (client.ts presents the
+ * device token first).
+ */
+export function seededGatewayConfig(
+  current: GatewayConfig,
+  seed: RiderFrameSeed,
+  pageHost: string,
+): GatewayConfig | null {
+  if (!isOwnGateway(seed.url, pageHost)) return null;
   return { ...current, url: normaliseUrl(seed.url), bootstrapToken: seed.bootstrapToken };
 }

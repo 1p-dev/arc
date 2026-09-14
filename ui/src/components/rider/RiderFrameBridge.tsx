@@ -54,7 +54,12 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
       const message = readHostMessage(event, parent);
       if (!message) return;
       if (message.type === RIDER_FRAME_SIGN_IN) {
-        saveConfig(seededGatewayConfig(loadConfig(), message));
+        const seeded = seededGatewayConfig(loadConfig(), message, window.location.host);
+        // A seed for another gateway is dropped whole (lib/rider-frame.ts,
+        // isOwnGateway); the page stays as it is, and the host sees no
+        // reload and shows its own form in time.
+        if (!seeded) return;
+        saveConfig(seeded);
         // A new document reads the seed the way it reads any stored settings
         // (store.ts, tryInitialConnect); the companion reloads for the same
         // reason.

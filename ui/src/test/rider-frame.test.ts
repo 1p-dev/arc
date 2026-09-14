@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { NO_PRESENTATION, parsePresentation } from "@/lib/presentation";
 import { defaultConfig } from "@/gateway/settings";
 import {
+  RIDER_EXTENSION_ORIGINS,
   RIDER_FRAME_SIGN_IN,
   RIDER_FRAME_SIGN_OUT,
-  isExtensionOrigin,
+  isOwnGateway,
+  isRiderExtensionOrigin,
   isFramedRiderPanel,
   readHostMessage,
   riderFrameNeedsSignIn,
@@ -25,14 +27,15 @@ describe("isFramedRiderPanel", () => {
   });
 });
 
-describe("isExtensionOrigin", () => {
-  it("knows the extension schemes", () => {
-    expect(isExtensionOrigin("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb")).toBe(true);
-    expect(isExtensionOrigin("moz-extension://3f1c2a0e-1234-4c5d-9e8f-0a1b2c3d4e5f")).toBe(true);
-    expect(isExtensionOrigin("safari-web-extension://ABCDEF")).toBe(true);
-    expect(isExtensionOrigin("https://host.example.com")).toBe(false);
-    expect(isExtensionOrigin("chrome-extension://abc/evil")).toBe(false);
-    expect(isExtensionOrigin("null")).toBe(false);
+describe("isRiderExtensionOrigin", () => {
+  it("accepts the Rider extension by its pinned id and no other extension", () => {
+    expect(RIDER_EXTENSION_ORIGINS).toContain("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb");
+    expect(isRiderExtensionOrigin("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb")).toBe(true);
+    expect(isRiderExtensionOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe(false);
+    expect(isRiderExtensionOrigin("moz-extension://3f1c2a0e-1234-4c5d-9e8f-0a1b2c3d4e5f")).toBe(false);
+    expect(isRiderExtensionOrigin("https://host.example.com")).toBe(false);
+    expect(isRiderExtensionOrigin("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb/evil")).toBe(false);
+    expect(isRiderExtensionOrigin("null")).toBe(false);
   });
 });
 
@@ -47,9 +50,12 @@ describe("readHostMessage", () => {
     });
   });
 
-  it("ignores any other window, any web origin and any other shape", () => {
+  it("ignores any other window, any other origin and any other shape", () => {
     expect(readHostMessage({ source: self, origin, data: seed }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin: "https://host.example.com", data: seed }, parent)).toBeNull();
+    expect(
+      readHostMessage({ source: parent, origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", data: seed }, parent),
+    ).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: { type: RIDER_FRAME_SIGN_IN, url: "" } }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: { type: "easy-rider:signed-in" } }, parent)).toBeNull();
     expect(readHostMessage({ source: parent, origin, data: "easy-rider:sign-out" }, parent)).toBeNull();
@@ -66,17 +72,45 @@ describe("riderFrameNeedsSignIn", () => {
   });
 });
 
+describe("isOwnGateway", () => {
+  it("is the page's own host over a socket scheme", () => {
+    expect(isOwnGateway("wss://host.example.com/ws", "host.example.com")).toBe(true);
+    expect(isOwnGateway("https://host.example.com", "host.example.com")).toBe(true);
+    expect(isOwnGateway("host.example.com", "host.example.com")).toBe(true);
+    expect(isOwnGateway("ws://localhost:3248/ws", "localhost:3248")).toBe(true);
+  });
+
+  it("refuses another host, another port and anything that is not a URL", () => {
+    expect(isOwnGateway("wss://evil.example/ws", "host.example.com")).toBe(false);
+    expect(isOwnGateway("wss://host.example.com.evil.example/ws", "host.example.com")).toBe(false);
+    expect(isOwnGateway("wss://host.example.com:8443/ws", "host.example.com")).toBe(false);
+    expect(isOwnGateway("", "host.example.com")).toBe(false);
+    expect(isOwnGateway("wss://", "host.example.com")).toBe(false);
+  });
+});
+
 describe("seededGatewayConfig", () => {
+  const current = { ...defaultConfig, sessionKey: "team-agent-finn", language: "Danish", url: "wss://old/ws" };
+
   it("lays the host's gateway and bootstrap over what is stored, keeping the rest", () => {
-    const current = { ...defaultConfig, sessionKey: "team-agent-finn", language: "Danish", url: "wss://old/ws" };
-    const next = seededGatewayConfig(current, {
-      type: RIDER_FRAME_SIGN_IN,
-      url: "https://host.example.com/ws",
-      bootstrapToken: "one-time",
-    });
-    expect(next.url).toBe("wss://host.example.com/ws");
-    expect(next.bootstrapToken).toBe("one-time");
-    expect(next.sessionKey).toBe("team-agent-finn");
-    expect(next.language).toBe("Danish");
+    const next = seededGatewayConfig(
+      current,
+      { type: RIDER_FRAME_SIGN_IN, url: "https://host.example.com/ws", bootstrapToken: "one-time" },
+      "host.example.com",
+    );
+    expect(next?.url).toBe("wss://host.example.com/ws");
+    expect(next?.bootstrapToken).toBe("one-time");
+    expect(next?.sessionKey).toBe("team-agent-finn");
+    expect(next?.language).toBe("Danish");
+  });
+
+  it("refuses a seed for another gateway whole, bootstrap included", () => {
+    expect(
+      seededGatewayConfig(
+        current,
+        { type: RIDER_FRAME_SIGN_IN, url: "wss://evil.example/ws", bootstrapToken: "one-time" },
+        "host.example.com",
+      ),
+    ).toBeNull();
   });
 });
