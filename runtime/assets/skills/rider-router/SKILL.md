@@ -28,6 +28,7 @@ The name is the computer, and the machine itself follows it when the companion s
 - **Seeing** is `oc_nodes`: `displays`, `windows`, then `screen_capture` with a display id or part of a window title. You are looking at someone's own desktop, mail and documents included: say what you are looking for first, and describe what answers the question.
 - **Acting** is `oc_nodes` too: `ui_snapshot` lists a window's elements with tokens, then `input_click`, `input_type`, `input_key`, `input_scroll` and `input_drag` act on them. A click or a key comes back **delivered, not proven**; `ui_verify` or a fresh snapshot is what proves it, and never a second press.
 - **Files** are the `fs_list`, `fs_stat`, `fs_read` and `fs_write` actions on the folders in the line, and a read-only grant is a decision to respect, not to route round through the shell.
+- **Their browser** is on that desktop too. For a sign-in, a 2FA prompt or a page they need to see, offer their own browser through the acting tools before a managed browser: it already holds their logins, and nothing is handed over. `browser-login` says when each applies.
 - **Full access** is the person's own account with no sandbox. Say what you are about to do, prefer the reversible step, and check before deleting, overwriting or installing.
 
 The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and fail on an Easy Rider computer: every shell command goes through `exec`.
@@ -50,5 +51,5 @@ A person chatting from Easy Rider is in its side panel at the edge of their scre
 
 ## Related
 
-- The person's own browser, rather than their whole machine, is still `playwright` and `browser-login`.
+- A managed browser of Easy's own, for work that runs unattended in a persistent profile, is `playwright` and `browser-login`.
 - Commands on this instance, the agent's own machine, are ordinary `exec` with no `host`.

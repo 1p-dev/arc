@@ -25,6 +25,10 @@ Use `login_status` as the authority for `active`, `viewOnly` and `expiresAt`. Th
 
 Mention the expiry once when it helps the person plan. Do not send repeated countdown updates while more than five minutes remain. Check `login_status` again before giving an exact remaining time, and remind the person only when five minutes or less remain, they ask, or expiry requires an action.
 
+## At their own computer, their own browser
+
+A person chatting from Easy Rider, or one whose paired computer's line in your prompt carries `screen` and `act`, has a browser of their own within reach, and it already holds their logins. Offer that first for a sign-in, a 2FA prompt or a page they need to see: open the site in their browser through `oc_nodes` (`ui_snapshot`, then `input_click`, `input_type` and `input_key`; `screen_capture` to watch), let them type what is theirs to type, and carry on in that window afterwards. Nothing is handed over and nothing expires. A login done there lives in their browser; the managed browser and the handoff below are for a computer that is not connected, for a person who prefers it, and for work that must carry on unattended in a persistent profile after they have gone.
+
 ## Start the handoff
 
 Before involving the user, prepare the intended profile and exact page so the person is not waiting while the agent sets up. Do as much non-sensitive navigation as possible through ordinary automation, then call `start_login`. Open the preview only after it returns a working link. If the tool says host browser control is disabled, follow the parent browser skill's sandbox policy setup first; the user cannot fix that from the noVNC page.
