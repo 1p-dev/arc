@@ -59,6 +59,15 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
   },
   // Stuck-session warning threshold is read by the diagnostics heartbeat loop.
   { prefix: "diagnostics.stuckSessionWarnMs", kind: "none" },
+  // The prompt-capture debug switch (#730). Nothing caches it: the gateway
+  // graph reads `diagnostics.promptCapture` off the runtime snapshot on every
+  // call, and the write that changed it has already replaced that snapshot in
+  // process; the plugin loader's graph, where the `llm_input` hook runs, takes
+  // the shared cell or re-reads the config file within fifteen seconds
+  // (`agents/prompt-config/capture.ts`). So an operator flipping it from the
+  // Settings toggle needs no restart -- and without this rule the path matches
+  // nothing, which defaults to one.
+  { prefix: "diagnostics.promptCapture", kind: "none" },
   { prefix: "hooks.gmail", kind: "hot", actions: ["restart-gmail-watcher"] },
   { prefix: "hooks", kind: "hot", actions: ["reload-hooks"] },
   {

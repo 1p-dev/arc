@@ -197,6 +197,18 @@ describe("buildGatewayReloadPlan", () => {
     expect(plan.noopPaths).toContain("diagnostics.stuckSessionWarnMs");
   });
 
+  it("treats the prompt-capture switch as no-op, so the toggle does not restart the runtime", () => {
+    // The Settings toggle writes this through config.patch, and a patch whose
+    // plan demands a restart re-execs the runtime. Nothing caches the switch --
+    // both graphs re-read it -- so the change is live without one.
+    const plan = buildGatewayReloadPlan(["diagnostics.promptCapture"]);
+    expect(plan.restartGateway).toBe(false);
+    expect(plan.noopPaths).toContain("diagnostics.promptCapture");
+    // CONTROL: the rule is the exact path and not a `diagnostics` catch-all --
+    // an unclassified sibling still restarts, which is what the default does.
+    expect(buildGatewayReloadPlan(["diagnostics.otel"]).restartGateway).toBe(true);
+  });
+
   it("defaults unknown paths to restart", () => {
     const plan = buildGatewayReloadPlan(["unknownField"]);
     expect(plan.restartGateway).toBe(true);
