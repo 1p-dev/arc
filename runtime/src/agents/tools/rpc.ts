@@ -6,7 +6,8 @@ import { resolveEasyConfigPath } from "../../canon/paths.js";
  * Exposes five methods used by the UI Tools tab on AgentDetail:
  * - `agent.tools.get` -- read stored group + overrides + resolved config
  * - `agent.tools.set` -- write group + overrides, resolve, patch openclaw.json
- * - `agent.tools.catalogue` -- list groups + every known tool for the picker
+ * - `agent.tools.catalogue` -- list groups, profiles and every known tool for
+ *   the pickers
  * - `agent.tools.staleName.preview` -- every agent and list carrying one tool
  *   name, for the instance-wide cleanup a rename leaves behind (#658)
  * - `agent.tools.staleName.remove` -- take that name out of every one of them
@@ -27,7 +28,7 @@ import {
   resolveAgentTools,
 } from "../registry/provision.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
-import { isKnownCoreToolId } from "../tool-catalog.js";
+import { isKnownCoreToolId, listToolProfileGrants } from "../tool-catalog.js";
 import { listToolsForAgent } from "./dynamic/catalogue.js";
 import {
   getGroupTemplate,
@@ -224,6 +225,17 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
 
 // ── agent.tools.catalogue ────────────────────────────────────────────
 
+/**
+ * Groups, profiles and every known tool name, for the Tools tab's pickers.
+ *
+ * `profiles` was added for #729. The Tools tab's deny picker offered the group
+ * template and nothing else, so the core tools an agent gets from its Easy
+ * profile but from no template -- `memory_search`, the `sessions_*` family,
+ * `cron`, `webhook`, `image`; thirteen of them on the coding profile -- were
+ * rendered disabled with no message, and could not be blocked at all. The tab
+ * had no way to learn which those were, and guessing is what produced the bug.
+ * The key is additive: an older UI reading this payload ignores it.
+ */
 function handleCatalogue(ctx: GatewayMethodContext): void {
   const groups = listGroups().map((g) => ({
     ...g,
@@ -235,7 +247,7 @@ function handleCatalogue(ctx: GatewayMethodContext): void {
     description: t.description,
     source: t.source,
   }));
-  ctx.respond(true, { groups, tools });
+  ctx.respond(true, { groups, profiles: listToolProfileGrants(), tools });
 }
 
 // ── agent.tools.staleName.* ──────────────────────────────────────────
