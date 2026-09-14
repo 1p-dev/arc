@@ -36,6 +36,28 @@ export const CAPTURE_FILENAME = ".prompt-capture.json";
  */
 export const CAPTURES_DIRNAME = "captures";
 
+/**
+ * How many per-session captures survive in one workspace's `captures/`.
+ *
+ * Nothing deleted one until #730: a production tenant carried 589 captures
+ * (94 MB) across four workspace-root Fold projects, and 8,111 (143 MB) in a
+ * single passthrough workspace. The Observe views list recent sessions, so a
+ * small cap costs nothing anybody asked for, and `model-copy/` has capped
+ * itself the same way (`pruneModelCopyCaptures`) all along.
+ */
+export const CAPTURES_KEEP = 20;
+
+/**
+ * Age bound applied alongside the count cap. A workspace that ran twice in
+ * August should not still be handing the operator an August prompt dump as if
+ * it described the agent today; the agent-level "latest" file is what answers
+ * "what does this agent send now".
+ */
+export const CAPTURES_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The names this module writes: `<sha256(sessionKey)[0,32]>.json`, nothing else. */
+const SESSION_CAPTURE_FILE_RE = /^[0-9a-f]{32}\.json$/;
+
 export interface CapturedTool {
   name: string;
   description: string;
@@ -223,6 +245,78 @@ export async function loadCaptureFromDisk(agentId: string, sessionKey?: string):
 }
 
 /**
+ * Keep `<workspaceDir>/captures/` bounded: the newest `keep` files by mtime
+ * survive, anything past `maxAgeMs` does not, and `keepFile` is never taken.
+ *
+ * Only files this module writes are candidates. Something else in the
+ * directory -- an operator's note, an export, a future sibling format -- is
+ * not ours to delete, which is why the name has to match the hash shape and
+ * not merely end in `.json`.
+ *
+ * `keepFile` is the capture the caller has just written. It is the newest file
+ * in the directory by construction, but only until two writes land in the same
+ * millisecond, and a copied or clock-skewed workspace can hand it an mtime
+ * older than the bound; protecting it by name means a session can always read
+ * back the capture its own turn produced.
+ *
+ * Never throws: this runs behind a fire-and-forget write on the LLM path, and
+ * a directory that cannot be read is simply not pruned.
+ */
+export async function pruneSessionCaptures(
+  capturesDir: string,
+  options: { keep?: number; maxAgeMs?: number; now?: number; keepFile?: string } = {},
+): Promise<string[]> {
+  const keep = options.keep ?? CAPTURES_KEEP;
+  const maxAgeMs = options.maxAgeMs ?? CAPTURES_MAX_AGE_MS;
+  const now = options.now ?? Date.now();
+  const protectedName = options.keepFile ? nodePath.basename(options.keepFile) : null;
+
+  let names: string[];
+  try {
+    names = (await fs.readdir(capturesDir)).filter((name) => SESSION_CAPTURE_FILE_RE.test(name));
+  } catch {
+    return [];
+  }
+
+  const dated = (
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const stat = await fs.stat(nodePath.join(capturesDir, name));
+          return { name, at: stat.mtimeMs };
+        } catch {
+          return undefined;
+        }
+      }),
+    )
+  ).filter((entry): entry is { name: string; at: number } => entry !== undefined);
+
+  // Newest first. The name is the tiebreak so a directory whose captures share
+  // an mtime millisecond prunes the same way every time rather than by
+  // whatever order the filesystem happened to enumerate.
+  dated.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
+
+  const removed: string[] = [];
+  for (const [index, entry] of dated.entries()) {
+    if (entry.name === protectedName) {
+      continue;
+    }
+    const tooMany = index >= keep;
+    const tooOld = maxAgeMs > 0 && now - entry.at > maxAgeMs;
+    if (!tooMany && !tooOld) {
+      continue;
+    }
+    try {
+      await fs.unlink(nodePath.join(capturesDir, entry.name));
+      removed.push(entry.name);
+    } catch {
+      // A capture removed underneath us is exactly what we wanted.
+    }
+  }
+  return removed;
+}
+
+/**
  * Persist capture to disk (fire-and-forget, errors logged). Writes to TWO
  * locations:
  *   1. `<workspaceDir>/captures/<hashedSessionKey>.json` -- per-session,
@@ -255,6 +349,12 @@ export function saveCapturedToDisk(
             `[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${textFromUnknown(err)}`,
           );
         });
+        // Retention rides the write, as `model-copy/` does: one capture per
+        // session forever is what grew a single workspace to 143 MB and put
+        // prompt dumps in front of Fold's summariser (#730). The file just
+        // written is protected explicitly -- it is the newest, but only until
+        // two writes share a millisecond.
+        await pruneSessionCaptures(nodePath.dirname(sessionPath), { keepFile: sessionPath });
       }
     })
     .catch(() => {});
