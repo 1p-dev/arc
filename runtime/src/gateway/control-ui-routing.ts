@@ -67,21 +67,26 @@ export function classifyControlUiRequest(params: {
  * what the page renders; this copy exists because the gateway must answer the
  * document request with the right `frame-ancestors` before any JavaScript runs.
  * Keep the two in step: they are one contract split by the wire.
+ *
+ * The route table is exported because a third reader needs it: the UI image
+ * serves the SPA from nginx on k8s tenants, where no gateway is in the path,
+ * and runtime/scripts/generate-ui-nginx-policy.ts turns this table into the
+ * nginx `map` that image uses. Generated from here rather than transcribed, so
+ * a new presentation route reaches the tenant image by editing this array.
  */
+export const RIDER_PRESENTATION_ROUTES = [
+  { presentation: "compact", base: "/chat" },
+  { presentation: "sidebar", base: "/rider" },
+  { presentation: "viewer", base: "/rider/view" },
+] as const;
+
 export function isCompactPresentationRequest(params: { basePath: string; pathname: string; search: string }): boolean {
   const { basePath, pathname, search } = params;
   const uiPath = basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
   const presentation = new URLSearchParams(search).get("presentation");
-  const base =
-    presentation === "compact"
-      ? "/chat"
-      : presentation === "sidebar"
-        ? "/rider"
-        : presentation === "viewer"
-          ? "/rider/view"
-          : null;
-  if (base === null) {
+  const route = RIDER_PRESENTATION_ROUTES.find((r) => r.presentation === presentation);
+  if (!route) {
     return false;
   }
-  return uiPath === base || uiPath.startsWith(`${base}/`);
+  return uiPath === route.base || uiPath.startsWith(`${route.base}/`);
 }

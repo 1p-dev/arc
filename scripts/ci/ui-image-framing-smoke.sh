@@ -31,12 +31,14 @@ if [ -z "$IMAGE" ] && [ -z "$BASE" ]; then
   exit 2
 fi
 
-# Kept in step with RIDER_EXTENSION_ORIGINS in
-# runtime/src/gateway/rider-extension-origins.ts, which owns the list.
-# platform-tests/unit/ui-image-framing-headers.test.ts fails if this drifts.
-RIDER_ORIGIN="chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb"
-LOCKED="frame-ancestors 'none'"
-RIDER="frame-ancestors ${RIDER_ORIGIN}"
+# The policy is GENERATED into the image at build time from the gateway's own
+# functions (runtime/scripts/generate-ui-nginx-policy.ts), so nothing is
+# hard-coded here: the expected values are read out of the image and the tests
+# assert that nginx actually SERVES what was generated. The other half -- that
+# what was generated equals what the gateway sends -- is asserted against
+# buildControlUiCspHeader in
+# platform-tests/unit/ui-image-security-headers.test.ts. Neither check is
+# circular on its own terms, and together they close the loop.
 
 NAME="easy-ui-framing-smoke-$$"
 cleanup() { [ -n "$IMAGE" ] && docker rm -f "$NAME" >/dev/null 2>&1 || true; }
@@ -71,6 +73,19 @@ fi
 if [ -n "$IMAGE" ]; then
   echo "== nginx -t"
   docker exec "$NAME" nginx -t
+
+  echo "== the generated policy in the image"
+  docker exec "$NAME" cat /etc/nginx/easy/policy-maps.conf
+  # The chart's drop-in directory has to exist and be empty in a stock image,
+  # or a tenant that never sets extra frame ancestors gets a config that will
+  # not load once the chart mounts into a path nginx was not told about.
+  docker exec "$NAME" sh -c 'test -d /etc/nginx/easy/extra.d' \
+    || { echo "FAIL: /etc/nginx/easy/extra.d is missing from the image" >&2; exit 1; }
+
+  GENERATED_LOCKED="$(docker exec "$NAME" sed -n 's/^    default  "\(default-src.*\)";$/\1/p' /etc/nginx/easy/policy-maps.conf)"
+  GENERATED_RIDER="$(docker exec "$NAME" sed -n 's/^    1        "\(default-src.*\)";$/\1/p' /etc/nginx/easy/policy-maps.conf | sed 's/\$easy_tenant_frame_ancestors//')"
+  [ -n "$GENERATED_LOCKED" ] && [ -n "$GENERATED_RIDER" ] \
+    || { echo "FAIL: could not read the generated CSP out of the image" >&2; exit 1; }
 fi
 
 fails=0
@@ -138,30 +153,118 @@ check() {
 }
 
 echo "== the ordinary UI is framed by nobody"
-check "/" "$LOCKED" "DENY"
-check "/chat" "$LOCKED" "DENY"
-check "/admin" "$LOCKED" "DENY"
-check "/chat/main" "$LOCKED" "DENY"
-check "/chat/main?presentation=full" "$LOCKED" "DENY"
+check "/" "$GENERATED_LOCKED" "DENY"
+check "/chat" "$GENERATED_LOCKED" "DENY"
+check "/admin" "$GENERATED_LOCKED" "DENY"
+check "/chat/main" "$GENERATED_LOCKED" "DENY"
+check "/chat/main?presentation=full" "$GENERATED_LOCKED" "DENY"
 # Locations that set a Cache-Control of their own. nginx's add_header is NOT
 # additive across contexts, so these are the routes that lose the policy the
 # moment the `include` goes missing from a location block -- silently, with a
 # 200 and no header. They are the reason this smoke exists.
-check "/manifest.json" "$LOCKED" "DENY"
-check "/assets/deliberately-missing.js" "$LOCKED" "DENY"
-check "/favicon.svg" "$LOCKED" "DENY"
+check "/manifest.json" "$GENERATED_LOCKED" "DENY"
+check "/assets/deliberately-missing.js" "$GENERATED_LOCKED" "DENY"
+check "/favicon.svg" "$GENERATED_LOCKED" "DENY"
 
 echo "== the Rider presentations, and only those, are framed by the extension"
-check "/rider?presentation=sidebar" "$RIDER" "ABSENT"
-check "/chat?presentation=compact" "$RIDER" "ABSENT"
-check "/rider/view?presentation=viewer" "$RIDER" "ABSENT"
-check "/rider/main?presentation=sidebar&surface=rider-browser" "$RIDER" "ABSENT"
+check "/rider?presentation=sidebar" "$GENERATED_RIDER" "ABSENT"
+check "/chat?presentation=compact" "$GENERATED_RIDER" "ABSENT"
+check "/rider/view?presentation=viewer" "$GENERATED_RIDER" "ABSENT"
+check "/rider/main?presentation=sidebar&surface=rider-browser" "$GENERATED_RIDER" "ABSENT"
+# The flag is a whole query parameter, wherever it sits in the query.
+check "/chat/main?surface=rider-browser&presentation=compact" "$GENERATED_RIDER" "ABSENT"
 
 echo "== a dot segment does not dress another page up as a Rider route"
-check "/chat/%2e%2e/admin?presentation=compact" "$LOCKED" "DENY"
-check "/chat/../admin?presentation=compact" "$LOCKED" "DENY"
-check "/chatter?presentation=compact" "$LOCKED" "DENY"
-check "/admin/gateway?presentation=compact" "$LOCKED" "DENY"
+check "/chat/%2e%2e/admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/chat/../admin?presentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/chatter?presentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/admin/gateway?presentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/chat/main?xpresentation=compact" "$GENERATED_LOCKED" "DENY"
+check "/chat/main?presentation=compactly" "$GENERATED_LOCKED" "DENY"
+
+# The check that says the UI still LOADS rather than merely that a header is
+# present. The CSP pins the SHA-256 of each inline <script> in index.html, so
+# if the generator hashed a different document from the one nginx serves, every
+# page dies on a CSP violation with a blank screen and nothing in the response
+# to say why. index.html is served from three files -- the plain one and the
+# .br and .gz copies Vite pre-compresses -- and brotli_static/gzip_static pick
+# between them by Accept-Encoding, so all three have to hash the same.
+echo "== the served document matches the hashes the CSP pins"
+
+# The inline <script> bodies of an HTML document, one SHA-256 per line, in the
+# same way computeInlineScriptHashes does it: scripts without a src attribute.
+inline_script_hashes() {
+  python3 - "$1" <<'PYEOF'
+import base64, hashlib, re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+for m in re.finditer(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.I | re.S):
+    open_tag = m.group(0)[: m.group(0).index(">") + 1]
+    if re.search(r"\bsrc\s*=", open_tag, re.I):
+        continue
+    body = m.group(1)
+    if not body:
+        continue
+    print("sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode())
+PYEOF
+}
+
+csp_of() {
+  curl -sS -D - -o /dev/null --path-as-is "${BASE}$1" | tr -d '\r' \
+    | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/ { sub(/^[^:]*: */, ""); print }'
+}
+
+served_csp="$(csp_of /)"
+prev_body=""
+prev_enc=""
+for enc in identity gzip br; do
+  body="$(mktemp)"
+  hdr="$(mktemp)"
+  # --compressed makes curl decode whatever Content-Encoding comes back.
+  curl -sS --compressed -H "Accept-Encoding: ${enc}" -D "$hdr" -o "$body" "${BASE}/"
+  got_enc="$(tr -d '\r' < "$hdr" | awk 'BEGIN{IGNORECASE=1} /^content-encoding:/ { sub(/^[^:]*: */, ""); print }')"
+  got_enc="${got_enc:-identity}"
+  echo "ok   / as ${enc} -> Content-Encoding: ${got_enc}"
+
+  if [ -n "$prev_body" ] && ! cmp -s "$prev_body" "$body"; then
+    echo "FAIL index.html differs between encodings ${prev_enc} and ${enc}" >&2
+    echo "  the pre-compressed copy is not the document that was hashed" >&2
+    fails=$((fails + 1))
+  fi
+
+  hashes="$(inline_script_hashes "$body")"
+  # An empty list would make this loop vacuous and the CSP's hash pinning
+  # pointless, and a broken extractor looks exactly like a clean pass. It is
+  # the whole check, so treat "nothing to compare" as a failure.
+  if [ -z "$hashes" ]; then
+    echo "FAIL no inline <script> found in the served index.html (${enc})" >&2
+    echo "  the CSP pins hashes, so a document with none means the extractor" >&2
+    echo "  broke or the boot script is gone; either way nothing was verified" >&2
+    fails=$((fails + 1))
+  fi
+
+  while read -r h; do
+    [ -n "$h" ] || continue
+    case "$served_csp" in
+      *"'${h}'"*) echo "ok   inline script ${h} is pinned in the served CSP (${enc})" ;;
+      *)
+        echo "FAIL the served CSP does not pin an inline script of the served index.html" >&2
+        echo "  encoding: ${enc}" >&2
+        echo "  hash:     ${h}" >&2
+        echo "  csp:      ${served_csp}" >&2
+        fails=$((fails + 1))
+        ;;
+    esac
+  done <<EOF
+$hashes
+EOF
+
+  [ -n "$prev_body" ] && rm -f "$prev_body"
+  prev_body="$body"
+  prev_enc="$enc"
+  rm -f "$hdr"
+done
+rm -f "$prev_body"
+
 
 if [ "$fails" -gt 0 ]; then
   echo >&2
