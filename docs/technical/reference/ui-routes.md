@@ -8,12 +8,13 @@ The web UI is a single-page React application. Its route table is `ui/src/App.ts
 
 **Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard, Automations and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Automations row is both a link and a group.
 
-**Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves. A gate decides whether the menu shows the row for it. There are four:
+**Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves -- with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
 
 - `projects`: Projects is enabled on the runtime.
 - `concreteProject`: one project is selected rather than All projects, or Projects is switched off entirely.
 - `advanced`: the Advanced toggle on Admin > Installation > Runtime (`/admin/gateway`), held per browser in the `aa-dev-mode` cookie.
 - `development`: the Development toggle on the same page, held in the `aa-development-mode` cookie. It only appears at all when the UI was built with `VITE_ENABLE_DEVELOPMENT` set to `1` or `true`, so on an ordinary installation these rows are unreachable from the menu.
+- `promptCapture`: `diagnostics.promptCapture` is true on the runtime. It is false by default, and Observe reads prompt captures and nothing else, so with it off that row is absent and the route answers with the not-found page rather than an empty viewer. This is the one gate that hides a route as well as a menu row.
 
 A group whose children are all gated off disappears with them. Two rows, New chat and Dashboard, are marked `hideInDrawer` and so are dropped from the mobile drawer, where the bottom bar carries them instead.
 
@@ -111,7 +112,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 |---|---|---|---|
 | `/admin/development-testing` | Admin > Developer > Development Testing | `development` | Internal test surfaces, including disk-health simulation. |
 | `/admin/logs` | Admin > Developer > System Logs | `advanced` | Live-tailing log viewer with filters and time ranges. |
-| `/admin/observe` | Admin > Developer > Observe | `development` | Read-only trace viewer: prompts, tools loaded and token counts per turn. |
+| `/admin/observe` | Admin > Developer > Observe | `development` and `promptCapture` | Read-only trace viewer: prompts, tools loaded and token counts per turn. A debug surface: it appears when `diagnostics.promptCapture` is on, and there is nothing to view when it is off. |
 | `/admin/voice-harness` | Admin > Developer > Voice Harness | `advanced` | A standalone voice chat page for voice-only use and diagnostics. |
 
 The Admin menu, the Admin overview page and the Admin search box are all rendered from the same tree, so a gated row is absent from all three at once. Vault is declared as `/admin/vault/*`; its tabs and item routes are listed under Routes with no menu row.
@@ -131,7 +132,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
 | `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
 | `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
-| `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. |
+| `/admin/observe/conversations` | A tab on Admin > Developer > Observe. | Conversation-level diagnostics inside Observe. Behind `diagnostics.promptCapture` with the rest of the page; the same raw-transcript viewer is at `/debug/sessions`. |
 | `/admin/search/index` | A tab on Admin > Memory > Chat Index. | What agents can search through, and the rebuild for it. |
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |

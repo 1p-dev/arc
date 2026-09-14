@@ -100,9 +100,9 @@ A temporary experiment switch, `OPENCLAW_HIDE_PROMPT_CATALOGUES`, renders every 
 
 ## Reading a real prompt
 
-Admin > Observe (`/admin/observe`) shows what was actually sent: a read-only trace viewer behind the Development toggle on Admin > Runtime (`/admin/gateway`), with the system prompt, the last user turn, the full tool list and token counts per turn.
+Prompt capture is a debug switch, `diagnostics.promptCapture`, and it is off by default. Turn it on, send the agent a turn, and Admin > Observe (`/admin/observe`) shows what was actually sent: a read-only trace viewer behind the Development toggle on Admin > Runtime (`/admin/gateway`), with the system prompt, the last user turn, the full tool list and token counts per turn. With the switch off the runtime captures nothing, the page is not in the menu or the route table, and `observe.*` and `prompt-config.system-prompt` answer `prompt_capture_disabled`. The switch is read live, so turning it on costs no restart.
 
-Its data comes from the `llm_input` and `llm_output` hooks (`runtime/src/sessions/llm-capture-hooks.ts`), which write `.prompt-capture.json` and one file per session under `captures/` in the agent's workspace, served by `observe.sessions.list` and `observe.session.get`. The Prompt sub-tab on an agent's Advanced tab (`/agents/<name>/advanced`) shows the same capture with per-section estimates. The capture is written twice per turn, so token counts are null on the first write and filled in when the response lands.
+Its data comes from the `llm_input` and `llm_output` hooks (`runtime/src/sessions/llm-capture-hooks.ts`), which write one file per session plus a `latest.json` under `<stateDir>/agents/<agentId>/prompt-capture/`, served by `observe.sessions.list` and `observe.session.get`. That is the agent's state directory, beside `model-copy/`: no workspace, so no Fold indexing and no cloud sync. The newest twenty per agent survive, and anything older than thirty days does not. The Prompt sub-tab on an agent's Advanced tab (`/agents/<name>/advanced`) shows the same capture with per-section estimates, and hides those panels while the switch is off. The capture is written twice per turn, so token counts are null on the first write and filled in when the response lands.
 
 ## When a prompt is wrong
 
