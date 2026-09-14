@@ -51,6 +51,15 @@ export function isFramedRiderPanel(
  * signing key in its manifest (browser/chromium/src/manifest.config.ts in the
  * Rider repository), so the origin is stable across installs and updates. A
  * Firefox or Safari build gets its own entry when it exists.
+ *
+ * A COPY. runtime/src/gateway/rider-extension-origins.ts owns this list, and
+ * ui/nginx/default.conf holds the third copy for the k8s UI pod. Change one
+ * and change all three: the two CSP copies say who may frame the page, this
+ * one says whose messages the page acts on, and a page that trusts a
+ * different set from the one `frame-ancestors` admits cannot sign in and says
+ * nothing about why. Pinned by src/test/rider-extension-origins-parity.test.ts
+ * (this copy) and platform-tests/unit/ui-image-framing-headers.test.ts (the
+ * nginx one), which fail when they diverge.
  */
 export const RIDER_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb"];
 
