@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useProviderUsage } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance } from "@/gateway/providerUsage";
 import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
+import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import type { ModelChoice } from "@/monitors/hooks";
@@ -99,6 +100,7 @@ function ProviderUsageMeters({ provider }: { provider: string }) {
               resetAt={window.resetAt}
             />
           ))}
+          <ExtraUsageRow snapshot={snapshot} />
           {snapshot.balance && (
             <p className="text-[11px] text-muted-foreground">
               {snapshot.balance.label}:{" "}

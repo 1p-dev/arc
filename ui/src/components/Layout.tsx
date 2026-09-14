@@ -12,6 +12,7 @@ import {
 } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
+import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
 import { toast } from "sonner";
@@ -1842,6 +1843,7 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
       {provider.windows.map((w, i) => (
         <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
       ))}
+      <ExtraUsageRow snapshot={provider} />
       {provider.balance ? (
         <div
           className={`${provider.windows.length > 0 ? "border-t border-border pt-2" : ""} flex items-center justify-between gap-3`}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UsageSummary, UsageWindow } from "../../infra/provider-usage.types.js";
+import type { ProviderUsageSnapshot, UsageSummary, UsageWindow } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
@@ -30,6 +30,7 @@ const NOW = 1_700_000_000_000;
 const RESET = NOW + 5 * 60 * 60_000;
 const COOLDOWN = NOW + 7 * 24 * 60 * 60_000;
 const PROFILE_ID = "openai-codex:default";
+const ANTHROPIC_PROFILE_ID = "anthropic:default";
 
 function makeStore(overrides: AuthProfileStore["usageStats"] = {}): AuthProfileStore {
   return {
@@ -37,6 +38,7 @@ function makeStore(overrides: AuthProfileStore["usageStats"] = {}): AuthProfileS
     profiles: {
       [PROFILE_ID]: { type: "token", provider: "openai-codex", token: "token" },
       "openai-codex:work": { type: "token", provider: "openai-codex", token: "token-2" },
+      [ANTHROPIC_PROFILE_ID]: { type: "token", provider: "anthropic", token: "token-3" },
     },
     usageStats: {
       [PROFILE_ID]: {
@@ -56,13 +58,16 @@ function makeSummary(params: {
   updatedAt?: number;
   lastSuccessAt?: number;
   stale?: boolean;
+  provider?: ProviderUsageSnapshot["provider"];
+  extraUsage?: ProviderUsageSnapshot["extraUsage"];
 }): UsageSummary {
   return {
     updatedAt: params.updatedAt ?? NOW,
     providers: [
       {
-        provider: "openai-codex",
-        displayName: "ChatGPT",
+        provider: params.provider ?? "openai-codex",
+        displayName: params.provider === "anthropic" ? "Claude" : "ChatGPT",
+        ...(params.extraUsage ? { extraUsage: params.extraUsage } : {}),
         profileId: params.profileId ?? PROFILE_ID,
         windows: params.windows,
         error: params.error,
@@ -329,5 +334,70 @@ describe("reconcileProviderUsageCooldowns", () => {
     expect(cleared).toEqual([PROFILE_ID]);
     expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(1);
     expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith({ store, profileId: PROFILE_ID });
+  });
+});
+
+/**
+ * The live symptom (2026-09-14): an Anthropic subscription with extra usage on
+ * keeps being served past 100%, but `usage.status` polls this reconciler, which
+ * re-benched the account on every poll. Clearing it once is not enough -- the
+ * next poll carries the same 100% reading and must not put it back.
+ */
+describe("reconcileProviderUsageCooldowns with Anthropic extra usage", () => {
+  const MAXED = [
+    { label: "5h", usedPercent: 100, resetAt: RESET },
+    { label: "Week", usedPercent: 100, resetAt: RESET + 60_000 },
+  ];
+
+  function extraUsageSummary() {
+    return makeSummary({
+      windows: MAXED,
+      provider: "anthropic",
+      profileId: ANTHROPIC_PROFILE_ID,
+      extraUsage: { enabled: true, canServe: true, usedPercent: 42 },
+    });
+  }
+
+  it("clears a usage cooldown on an account extra usage is still serving", async () => {
+    const store = makeStore({
+      [ANTHROPIC_PROFILE_ID]: { usageCooldownUntil: COOLDOWN, usageCooldownReason: "weekly-limit" },
+    });
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((event) => fired.push(event));
+
+    const cleared = await reconcileProviderUsageCooldowns(extraUsageSummary(), NOW);
+
+    expect(cleared).toEqual([ANTHROPIC_PROFILE_ID]);
+    expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(fired).toEqual([{ type: "cleared", profileId: ANTHROPIC_PROFILE_ID, provider: "anthropic" }]);
+  });
+
+  it("does not re-set the cooldown on the next poll of the same reading", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(makeStore({ [ANTHROPIC_PROFILE_ID]: {} }));
+
+    const cleared = await reconcileProviderUsageCooldowns(extraUsageSummary(), NOW);
+
+    expect(cleared).toEqual([]);
+    expect(mocks.markProfileUsageCooldown).not.toHaveBeenCalled();
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
+  });
+
+  it("still benches the account once the extra-usage credits stop paying", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(makeStore({ [ANTHROPIC_PROFILE_ID]: {} }));
+
+    await reconcileProviderUsageCooldowns(
+      makeSummary({
+        windows: MAXED,
+        provider: "anthropic",
+        profileId: ANTHROPIC_PROFILE_ID,
+        extraUsage: { enabled: true, canServe: false, spendLimitReached: true },
+      }),
+      NOW,
+    );
+
+    expect(mocks.markProfileUsageCooldown).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: ANTHROPIC_PROFILE_ID, until: RESET + 60_000, reason: "weekly-limit" }),
+    );
   });
 });
