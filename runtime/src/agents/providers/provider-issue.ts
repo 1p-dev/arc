@@ -143,6 +143,22 @@ function genericProviderIssue(context: ProviderIssueContext): ProviderIssue {
         actionLabel: "Choose another model",
         attention: Boolean(context.activeAccountState),
       };
+    // #732: the account's plan does not carry this model. Not a setup fault --
+    // the generic fallback's "review the provider setup" would send the reader
+    // to fix something that is not broken -- and not `model_not_found`'s
+    // account-or-region wording either, because another connected account of
+    // the same provider may well have the model.
+    case "model_unavailable_on_account":
+      return {
+        reason: context.reason,
+        severity: "warning",
+        title: `${label} plan does not include this model`,
+        message:
+          "This account's plan does not include the model. Another connected account may, or choose another model.",
+        action: "choose_model",
+        actionLabel: "Choose another model",
+        attention: false,
+      };
     case "context_too_small":
       return {
         reason: context.reason,

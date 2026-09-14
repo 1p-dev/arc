@@ -7,6 +7,15 @@ import type { UsageProviderId } from "./provider-usage.types.js";
 
 export const DEFAULT_TIMEOUT_MS = 5000;
 
+/**
+ * What each provider is CALLED on a surface a consumer reads: the usage panels,
+ * the provider cards, and the terminal-credential notices in the transcript.
+ *
+ * `openai-codex` is the ChatGPT subscription and is never "Codex" here
+ * (operator ruling, 2026-09-14, #732): a card that names Codex reads as an unrelated
+ * product failing. The provider ID, the routing refs and the log lines keep the
+ * `openai-codex` spelling -- this table is the human-facing half.
+ */
 export const PROVIDER_LABELS: Record<UsageProviderId, string> = {
   anthropic: "Claude",
   "github-copilot": "Copilot",
@@ -14,7 +23,7 @@ export const PROVIDER_LABELS: Record<UsageProviderId, string> = {
   kimi: "Kimi Code",
   minimax: "MiniMax",
   moonshot: "Kimi API",
-  "openai-codex": "Codex",
+  "openai-codex": "ChatGPT subscription",
   xiaomi: "Xiaomi",
   zai: "z.ai",
 };

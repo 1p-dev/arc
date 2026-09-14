@@ -26,6 +26,7 @@
 // account rotation. Pick by whether the credentials are env vars or profiles.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { profilesRefusingModel } from "../canon/model-account-refusal.js";
 import {
   attemptProviderDispatch,
   type ProviderResultAssessment,
@@ -44,7 +45,7 @@ import {
   classifyProviderAccountFailure,
   createProviderAccountFailureReporter,
 } from "./cooldown/provider-account-failure.js";
-import { describeFailoverError } from "./failover-error.js";
+import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
 
 // Injected rather than imported directly at each call site, matching
@@ -270,7 +271,20 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     return attemptFallback();
   }
 
-  const tried = new Set<string>();
+  // #732: accounts that already refused THIS model are not knocked on again
+  // while the memo stands. Seeded into `tried` so selection passes over them
+  // exactly as it does an account this run has already burned.
+  const tried = new Set<string>(profilesRefusingModel({ provider, modelId: params.model.id, profileIds: candidates }));
+  if (tried.size >= candidates.length) {
+    // Every account has refused: asking again would spend a live request per
+    // account to be told the same thing. Raise the verdict the model chain
+    // reads, so the walk moves to the next model instead of the next account.
+    throw new FailoverError(`${provider}/${params.model.id} is not included in the plan of any connected account.`, {
+      reason: "model_unavailable_on_account",
+      provider,
+      model: params.model.id,
+    });
+  }
   // One-shot, mirroring the runner: three benched accounts should cost one
   // hopeful request, not three guaranteed failures.
   let probeAvailable = params.allowCooldownProbe ?? true;
@@ -342,6 +356,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     const failureReporter = createProviderAccountFailureReporter({
       provider,
       profileId,
+      modelId: params.model.id,
       store,
       cfg: params.cfg,
       agentDir: params.agentDir,

@@ -502,6 +502,31 @@ export function presentTerminalModelFailure(params: {
     };
   }
 
+  // #732: every connected account of the provider refused the model, and the
+  // chain ran out. Deliberately apart from `model_not_found`: the model exists
+  // and nothing is misconfigured -- the accounts' plans simply do not carry it,
+  // so the remedy is a plan or a different model, never "fix the routing".
+  // Never the word Codex: consumers know openai-codex as the ChatGPT
+  // subscription (operator ruling, 2026-09-14).
+  if (reason === "model_unavailable_on_account") {
+    return {
+      reason,
+      provider,
+      title: "No connected account includes this model",
+      message: appendHint(
+        "Every connected account was tried and none of their plans include this model. Choose another model, or connect an account on a plan that includes it.",
+        hint,
+      ),
+      action: { label: "Review model routing", path: "/admin/models" },
+      attempts,
+      availableProviders,
+      trace,
+      why,
+      errors,
+      remedy,
+    };
+  }
+
   if (reason === "model_not_found") {
     return {
       reason,

@@ -166,6 +166,11 @@ export function describeTraceReason(reason: TraceReason | undefined, opts?: { un
       return "session expired on every usable account, needs signing in again";
     case "no_usable_account":
       return "no usable account (switched off or cooling down)";
+    // Ruling 27 again: every connected account was asked, so the plain reading
+    // of one card line is true of all of them. Never "Codex" -- consumers know
+    // openai-codex as the ChatGPT subscription (operator, 2026-09-14).
+    case "model_unavailable_on_account":
+      return "not included in any connected account's plan";
     case "gateway_restarting":
       return "this instance is restarting";
     case "invalid_config":
@@ -230,6 +235,8 @@ function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { u
       return "Selected model's session expired on every usable account";
     case "no_usable_account":
       return "Selected model has no usable account";
+    case "model_unavailable_on_account":
+      return "Selected model is not included in any connected account's plan";
     case "gateway_restarting":
       return "This instance is restarting";
     case "invalid_config":
@@ -307,7 +314,8 @@ type RemedyKey =
   | "compact"
   | "account"
   | "retry_shortly"
-  | "fix_config";
+  | "fix_config"
+  | "plan_includes";
 
 const REMEDY_TEXT: Record<RemedyKey, string> = {
   add_fallback: "add a fallback under Routes so the chat can continue on another model",
@@ -323,6 +331,7 @@ const REMEDY_TEXT: Record<RemedyKey, string> = {
   account: "re-enable or reconnect an account under Settings → Providers",
   retry_shortly: "wait for the restart to finish and send it again",
   fix_config: "ask an operator to fix this instance's configuration — no model or account is at fault",
+  plan_includes: "pick another model, or connect an account whose plan includes this one",
 };
 
 function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
@@ -356,6 +365,8 @@ function remedyFor(reason: TraceReason | undefined): RemedyKey | undefined {
       return "compact";
     case "no_usable_account":
       return "account";
+    case "model_unavailable_on_account":
+      return "plan_includes";
     case "gateway_restarting":
       return "retry_shortly";
     case "invalid_config":

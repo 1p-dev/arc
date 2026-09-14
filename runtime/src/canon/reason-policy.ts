@@ -31,6 +31,16 @@ export type FailoverReason =
   | "billing"
   | "timeout"
   | "model_not_found"
+  /** THIS ACCOUNT's plan does not carry this model, though the model exists
+   * and the credential is fine (#732). A ChatGPT subscription says so by name:
+   * "The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT
+   * account." Support is plan-gated and rolled out per account, so the verdict
+   * is true of one account and says nothing about the next: the walk owes the
+   * tenant's other accounts of the same provider a try before it leaves the
+   * model, and owes none of them a bench. Distinct from `model_not_found`,
+   * which is a MODEL property (the id resolves nowhere) and therefore leaves
+   * the provider at once -- ruling 27's third exception. */
+  | "model_unavailable_on_account"
   | "session_expired"
   | "context_too_small"
   /** Selection found no usable account for the provider: every account is
@@ -62,7 +72,7 @@ export type FailoverReason =
  * re-exports it. */
 export type AuthProfileFailureReason = Exclude<
   FailoverReason,
-  "context_too_small" | "gateway_restarting" | "invalid_config"
+  "context_too_small" | "gateway_restarting" | "invalid_config" | "model_unavailable_on_account"
 >;
 
 export type ReasonPolicy = {
@@ -172,6 +182,21 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
     oauthRefreshRescue: false,
     stopsWalk: false,
   },
+  // One model, one account, no fault. Rotate (a sibling account may well have
+  // the model), bench nothing (the credential is fine and the account's other
+  // models still work), skip nothing provider-wide, probe nothing (a plan does
+  // not change on a timer), and keep walking (the next model may serve). The
+  // per-account, per-model skip memo in canon/model-account-refusal.ts is what
+  // stops the walk knocking on the same door every turn.
+  model_unavailable_on_account: {
+    rotationWorthy: true,
+    benchesProfile: false,
+    persistentProviderSkip: false,
+    probeAllowed: false,
+    probeConsumesSlot: false,
+    oauthRefreshRescue: false,
+    stopsWalk: false,
+  },
   session_expired: {
     rotationWorthy: false,
     benchesProfile: true,
@@ -246,6 +271,21 @@ function reasonsWhere(column: keyof ReasonPolicy): ReadonlySet<FailoverReason> {
 
 /** Failures that move work to a different account of the same provider. */
 export const ROTATE_WORTHY_REASONS: ReadonlySet<FailoverReason> = reasonsWhere("rotationWorthy");
+
+/**
+ * Does this failure move the work to a sibling account WITHOUT blaming the one
+ * it moves off?
+ *
+ * The account walk read its rotation decision off the BENCH reason, which was
+ * sound only while every rotation-worthy reason also benched. #732 is the one
+ * that does not: a plan boundary is nobody's fault, so nothing may be recorded
+ * against the account, yet a sibling is exactly where the work belongs. This
+ * column pair is the honest way to ask, and it also says which failures may
+ * rotate a user's pinned account off its pin without the pin being cooled.
+ */
+export function rotatesWithoutBenching(reason: FailoverReason | null | undefined): boolean {
+  return reason != null && REASON_POLICY[reason].rotationWorthy && !REASON_POLICY[reason].benchesProfile;
+}
 
 /** Would recording this reason bench the profile? (Reason level only; the
  * transient-throttle message exception lives in cooldown/failure-signal.ts.) */

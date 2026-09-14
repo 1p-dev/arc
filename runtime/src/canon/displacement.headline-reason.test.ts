@@ -45,6 +45,10 @@ const ROWS: Row[] = [
     headline: "Selected model's session expired on every usable account",
   },
   { reason: "no_usable_account", headline: "Selected model has no usable account" },
+  {
+    reason: "model_unavailable_on_account",
+    headline: "Selected model is not included in any connected account's plan",
+  },
   { reason: "gateway_restarting", headline: "This instance is restarting" },
   { reason: "billing", headline: "Selected model has a billing problem on the account" },
   { reason: "rate_limit", headline: "Selected model rate-limited" },

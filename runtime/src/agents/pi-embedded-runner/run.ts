@@ -4,7 +4,9 @@ import { formatContextUsageShort, formatTokenCount } from "../../auto-reply/stat
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
+import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
+import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
@@ -674,6 +676,20 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             // Accounts already tried this run -- `selectAuthProfile` excludes these so a
             // failed/rotated-off account is never re-picked within the same run.
             const triedProfiles = new Set<string>();
+            // #732: an account that refused THIS model inside the memo window
+            // starts the run already passed over, so a pinned chat stops
+            // knocking on the same door every turn. When every account has
+            // refused, the walk leaves the model rather than the provider.
+            const profilesRefusingThisModel = profilesRefusingModel({
+              provider,
+              modelId,
+              profileIds: profileCandidates,
+            });
+            for (const refusing of profilesRefusingThisModel) {
+              triedProfiles.add(refusing);
+            }
+            const everyAccountRefusedModel =
+              hasAuthProfiles && profilesRefusingThisModel.length >= profileCandidates.length;
 
             const initialThinkLevel = params.thinkLevel ?? "off";
             let thinkLevel = initialThinkLevel;
@@ -1257,7 +1273,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             // usable one. A genuine rate-limit on the current account therefore moves
             // off it immediately (no same-account retry). Returns false when nothing
             // else is usable, so the caller falls through to model fallback / surface.
-            const advanceAuthProfile = async (): Promise<boolean> => {
+            const advanceAuthProfile = async (reason?: FailoverReason | null): Promise<boolean> => {
               const rotatingOffPin =
                 preferredSource === "user" && typeof lastProfileId === "string" && lastProfileId === preferredProfileId;
               // A user pin is honoured until its OWN account is actually benched (in
@@ -1266,8 +1282,16 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               // bench the account (notably a timeout, which is model/network-specific
               // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
               // sibling, fall through to model fallback. Cooldown/rate-limit yield is
-              // the only case that rotates a pin off its account (operator decision).
-              if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId)) {
+              // the only case that rotates a pin off its account (operator decision)
+              // -- and, since #732, a failure that rotates WITHOUT benching: the
+              // pinned account's plan does not carry this model, so honouring the
+              // pin would displace the user's MODEL in order to keep their
+              // account, which is the larger of the two changes.
+              if (
+                rotatingOffPin &&
+                !rotatesWithoutBenching(reason) &&
+                !isProfileInCooldown(authStore, preferredProfileId)
+              ) {
                 return false;
               }
               if (typeof lastProfileId === "string") {
@@ -1298,6 +1322,15 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             if (!initialSelection) {
               unsubscribeCredentialUpdates();
               stopRuntimeAuthRefreshTimer();
+              if (everyAccountRefusedModel) {
+                // Not "all in cooldown": nothing is cooling and no credential is
+                // at fault. Every connected account's plan simply lacks this
+                // model, which is the model chain's cue to try the next one.
+                throw new FailoverError(
+                  `${provider}/${modelId} is not included in the plan of any connected account.`,
+                  { reason: "model_unavailable_on_account", provider, model: modelId },
+                );
+              }
               // A captured credential-resolution error always wins over the generic
               // "all in cooldown" classification: lastSelectError is only set when
               // applyApiKeyInfo actually threw (incl. the probe path), so a real error
@@ -1438,6 +1471,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                 const attemptFailureReporter = createProviderAccountFailureReporter({
                   provider,
                   profileId: attemptProfileId,
+                  modelId: model.id,
                   store: authStore,
                   cfg: params.config,
                   agentDir,
@@ -2150,7 +2184,11 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     logPromptFailoverDecision("refresh_rescue");
                     continue;
                   }
-                  if (promptFailoverFailure && promptFailoverReason !== "timeout" && (await advanceAuthProfile())) {
+                  if (
+                    promptFailoverFailure &&
+                    promptFailoverReason !== "timeout" &&
+                    (await advanceAuthProfile(promptFailoverReason))
+                  ) {
                     logPromptFailoverDecision("rotate_profile");
                     await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
                     continue;
@@ -2286,7 +2324,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     );
                   }
 
-                  const rotated = await advanceAuthProfile();
+                  const rotated = await advanceAuthProfile(assistantFailoverReason);
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);

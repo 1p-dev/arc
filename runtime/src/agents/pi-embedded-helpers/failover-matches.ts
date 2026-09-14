@@ -11,6 +11,38 @@ const PERIODIC_USAGE_LIMIT_RE =
 const GENUINE_RATE_LIMIT_SPECIFICS_RE =
   /exceed(?:ed|s)?|reached|per[- ](?:minute|second|day|hour)|(?:requests?|tokens?)\s+per|\btpm\b|\brpm\b|\bitpm\b|\botpm\b|limit:\s*\d|retry[-_ ]?after|\bquota\b|\b\d+\s*\/\s*(?:min|sec|day|hour)/i;
 
+/**
+ * The plan noun as the surfaces spell it: "your plan", "your current plan",
+ * "your ChatGPT plan", "your ChatGPT Plus plan", "this account", "the Pro tier".
+ * One optional adjective is allowed between the determiner and the noun, which
+ * covers every plan name seen without swallowing a whole clause.
+ */
+const PLAN_NOUN = String.raw`(?:your|this|the)(?: current)?(?: chatgpt)?(?: [a-z]{2,12})? (?:plan|subscription|account|tier)`;
+
+/**
+ * THIS ACCOUNT's plan does not carry this model (#732).
+ *
+ * The verbatim openai-codex refusal first, as a plain substring, because it is
+ * the message the live incident produced and it must match byte for byte
+ * whatever else changes. Then the two shapes the plan-gated wording takes:
+ * the model is refused AT a plan, or the plan does not INCLUDE the model. Both
+ * insist on the word "model" so that an account-level entitlement refusal
+ * ("your plan does not include Projects") keeps its own class, and both stay
+ * inside one sentence so a long body cannot pair a stray "model" with a stray
+ * "plan" from a paragraph away.
+ */
+const MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS = [
+  "model is not supported when using codex with a chatgpt account",
+  new RegExp(
+    String.raw`\bmodel\b[^.]{0,80}?\bnot (?:supported|available|included|enabled)\b[^.]{0,30}?\b(?:on|with|for|under|in) ${PLAN_NOUN}\b`,
+    "i",
+  ),
+  new RegExp(
+    String.raw`\b${PLAN_NOUN}\b[^.]{0,40}?\bdoes not (?:include|support|cover|have access to)\b[^.]{0,80}?\bmodel\b`,
+    "i",
+  ),
+] as const;
+
 const REVOKED_AUTH_TOKEN_PATTERNS = [
   "token_revoked",
   "token_invalidated",
@@ -214,6 +246,15 @@ export function isBillingErrorMessage(raw: string): boolean {
 
 export function isAuthPermanentErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, ERROR_PATTERNS.authPermanent);
+}
+
+/**
+ * A refusal of ONE model by ONE account: the model exists, the credential is
+ * fine, and this account's plan does not carry it (#732). Rotation-worthy,
+ * benches nothing -- see canon/reason-policy.ts.
+ */
+export function isModelUnavailableOnAccountErrorMessage(raw: string): boolean {
+  return matchesErrorPatterns(raw, MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS);
 }
 
 export function isRevokedAuthTokenErrorMessage(raw: string): boolean {
