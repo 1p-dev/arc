@@ -1486,8 +1486,37 @@ export async function handleWorkspaceOAuthCallback(params: {
  *
  * Deliberately NOT excluded: `.gitignore`, `.gitattributes` and friends are
  * ordinary tracked files the operator edits, and they sync like any other text.
+ *
+ * Prompt captures (#730) are here for a different reason. Until 2026-09-14 the
+ * runtime wrote a 150 to 200 KB dump of its own system prompt to
+ * `<workspace>/captures/` and `<workspace>/.prompt-capture.json` on every model
+ * call, and a synced workspace uploaded every one of them to the customer's
+ * drive: Easy's own debug data, in their Google Drive, at their quota's
+ * expense. The writer is gone (captures live under the agent's state directory
+ * now) and `workspaces/prompt-capture-cleanup.ts` deletes what is left locally,
+ * but the filter has to be here as well, and FIRST. Without it, the sweep's
+ * deletions would read to bisync as deletions to propagate into the customer's
+ * cloud storage, and a pair that later needs a re-baseline would copy the
+ * remote captures back down. Filtered, both stop being possible: bisync treats
+ * a filtered path as out of scope in either direction (verified against rclone
+ * 1.72.1 on 2026-08-17, and no resync is forced for the same reason the git
+ * rules force none). The copies already on the customer's drive stay there --
+ * theirs to delete, not ours to reach into.
+ *
+ * The capture rules are ANCHORED and the git ones are not, and that difference
+ * is the whole point of them. An rclone pattern without a leading `/` matches
+ * at the end of any path element, so `captures/**` would also exclude a
+ * customer's `project/captures/` folder -- their photographs, silently no
+ * longer syncing. A `.git` directory anywhere is always repository metadata; a
+ * directory called `captures` was only ever ours AT THE ROOT.
  */
-const WORKSPACE_SYNC_EXCLUDES: readonly string[] = [".git/**", ".git/", ".git"];
+const WORKSPACE_SYNC_EXCLUDES: readonly string[] = [
+  ".git/**",
+  ".git/",
+  ".git",
+  "/captures/**",
+  "/.prompt-capture.json",
+];
 
 /**
  * Per-job rclone resource caps, applied to every transfer we start. rclone's
