@@ -92,7 +92,7 @@ const SESSION_CAPTURE_FILE_RE = /^[0-9a-f]{32}\.json$/;
  * at it, not every other workspace's as well.
  */
 export const MAX_FILES_PER_WORKSPACE = 100_000;
-export const MAX_BYTES_PER_WORKSPACE = 2 * 1024 * 1024 * 1024;
+export const MAX_BYTES_PER_WORKSPACE = 4 * 1024 * 1024 * 1024;
 export const MAX_FILES_TOTAL = 250_000;
 export const MAX_BYTES_TOTAL = 8 * 1024 * 1024 * 1024;
 

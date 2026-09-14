@@ -680,8 +680,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   // writer no longer targets a workspace at all -- captures go under the
   // agent's state directory now, and only with `diagnostics.promptCapture` on
   // -- so nothing recreates these behind the sweep, whatever order boot runs
-  // in. It counts before it deletes and refuses the whole run on a number it
-  // cannot explain; own marker, own block.
+  // in. It counts before it deletes: an instance-wide total it cannot explain
+  // refuses the whole run, a single workspace over its ceiling is skipped by
+  // name while the rest are swept; own marker, own block.
   void (async () => {
     try {
       await new Promise((r) => setTimeout(r, 45_000));
