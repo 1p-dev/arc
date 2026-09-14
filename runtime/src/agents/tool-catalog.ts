@@ -382,6 +382,40 @@ export function listCoreToolSections(): CoreToolSection[] {
   })).filter((section) => section.tools.length > 0);
 }
 
+/**
+ * The core tool ids a profile actually grants an agent.
+ *
+ * `full` sets no ceiling at all (`CORE_TOOL_PROFILES.full` is `{}`, so
+ * `resolveCoreToolProfilePolicy` returns undefined and the policy filter never
+ * clamps the core surface), which is why its grant cannot be read off
+ * `CORE_TOOL_DEFINITIONS`: no definition lists "full" in its `profiles`.
+ * Reading it as "the empty list" is the mistake that made the operator UI
+ * believe a `full` agent had no profile tools.
+ *
+ * Callers outside this module -- the `agent.tools.catalogue` RPC, and through
+ * it the Tools tab -- need this to know which tools an agent can call but
+ * cannot see in its group template. A profile-granted tool is deniable; before
+ * #729 the picker had no way to learn it existed.
+ */
+export function listCoreToolIdsGrantedByProfile(profile: string): string[] {
+  if (profile === "full") {
+    return CORE_TOOL_DEFINITIONS.map((tool) => tool.id);
+  }
+  if (!(profile in CORE_TOOL_PROFILES)) {
+    return [];
+  }
+  return listCoreToolIdsForProfile(profile as ToolProfileId);
+}
+
+/** Every shipped profile with the core tools it grants, for the operator UI. */
+export function listToolProfileGrants(): Array<{ id: ToolProfileId; label: string; tools: string[] }> {
+  return PROFILE_OPTIONS.map((option) => ({
+    id: option.id,
+    label: option.label,
+    tools: listCoreToolIdsGrantedByProfile(option.id).toSorted(),
+  }));
+}
+
 export function resolveCoreToolProfiles(toolId: string): ToolProfileId[] {
   const tool = CORE_TOOL_BY_ID.get(toolId);
   if (!tool) {

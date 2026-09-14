@@ -21,6 +21,18 @@ type Props = {
   tools: ToolInfo[];
   /** Tools currently in the group template (checked but can't be individually removed -- they're the baseline). */
   groupTools: Set<string>;
+  /**
+   * Tools the agent's Easy profile grants (#729). A template names many of
+   * them (`exec` and the rest of TOOLS_CODING reach a worker through
+   * TOOLS_ANY_ACTIVE) but not all: `memory_search`, `cron`, `webhook`, `image`
+   * and the sessions family appear in no template at all, on any group.
+   * They are every bit as callable, so "deny" must offer
+   * them; before #729 they were rendered at half opacity with the checkbox
+   * disabled and no message, and could not be blocked through this UI at all.
+   */
+  profileTools: Set<string>;
+  /** The profile's name, for the message on a tool that cannot be ticked. */
+  profileLabel?: string | null;
   /** Tools currently explicitly added (operator alsoAllow). */
   addedTools: Set<string>;
   /** Tools currently explicitly denied (operator deny). */
@@ -39,11 +51,19 @@ type Props = {
 /**
  * Side drawer with a searchable, multi-select list of every tool in the
  * system. Operators can add tools on top of the group template (mode:
- * "allow") or remove tools from the group template (mode: "deny").
+ * "allow") or remove tools the agent can currently call (mode: "deny").
  *
  * The two modes are rendered as separate drawer sessions so the UI is
  * narrow and focused -- picking what to add is a different task from
  * picking what to remove.
+ *
+ * The two modes do NOT read the same candidate set, and that asymmetry is the
+ * point (#729). "Allow" adds on top of the group template, so a tool already
+ * in the template is redundant. "Deny" removes from what the agent can CALL,
+ * which is the template PLUS the profile's core grant PLUS whatever the
+ * operator has already added -- a strictly wider set. Reading the template for
+ * both is what made `memory_search`, `cron`, `webhook`, `image` and the
+ * sessions family unblockable through the intended UI.
  */
 export function ToolPickerDrawer(props: Props) {
   const [query, setQuery] = useState("");
@@ -96,7 +116,7 @@ export function ToolPickerDrawer(props: Props) {
   const description =
     props.mode === "allow"
       ? "Add tools on top of the group. These appear as 'Also allow' on the agent."
-      : "Remove tools that are included by the group. These appear as 'Deny' on the agent.";
+      : "Remove tools this agent can currently call, whether they come from its group or its profile. These appear as 'Deny' on the agent.";
 
   const onApply = () => {
     const list = Array.from(selection).sort();
@@ -147,10 +167,23 @@ export function ToolPickerDrawer(props: Props) {
             <ul className="flex flex-col">
               {filtered.map((tool) => {
                 const inGroup = props.groupTools.has(tool.name);
+                const inProfile = props.profileTools.has(tool.name);
+                const alreadyAdded = props.addedTools.has(tool.name);
                 const checked = selection.has(tool.name);
-                // In "allow" mode, tools already in the group are redundant to add; grey them out but keep visible for context.
-                // In "deny" mode, tools NOT in the group are nothing to remove; same treatment.
-                const relevant = props.mode === "allow" ? !inGroup : inGroup;
+                // In "allow" mode, a tool already in the group is redundant to
+                // add; grey it out but keep it visible for context.
+                // In "deny" mode, the candidate set is what the agent can call:
+                // the group template, the profile's core grant, and the
+                // operator's own additions. A tool in none of those is nothing
+                // to remove -- and it now SAYS so, rather than being silently
+                // untickable (#729).
+                const relevant =
+                  props.mode === "allow" ? !inGroup : inGroup || inProfile || alreadyAdded;
+                const reason = relevant
+                  ? null
+                  : props.mode === "allow"
+                    ? "already included by the group"
+                    : "not available to this agent's group or profile";
                 return (
                   <li key={tool.name}>
                     <label
@@ -182,11 +215,20 @@ export function ToolPickerDrawer(props: Props) {
                           </Badge>
                           {inGroup ? (
                             <Badge variant="secondary" className="text-[10px]">in group</Badge>
+                          ) : inProfile ? (
+                            <Badge variant="secondary" className="text-[10px]" title={
+                              props.profileLabel
+                                ? `Granted by the ${props.profileLabel} profile`
+                                : "Granted by this agent's profile"
+                            }>in profile</Badge>
                           ) : null}
                         </div>
                         <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
                           {tool.description || <em>no description</em>}
                         </p>
+                        {reason ? (
+                          <p className="mt-1 text-[11px] italic text-muted-foreground/80">{reason}</p>
+                        ) : null}
                       </div>
                     </label>
                   </li>
