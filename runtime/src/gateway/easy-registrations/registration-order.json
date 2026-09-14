@@ -187,14 +187,8 @@
     "before_compaction",
     "after_compaction"
   ],
-  "routes": [
-    "/webhooks/"
-  ],
-  "services": [
-    "team-orchestration",
-    "<seam-mocked service>",
-    "<seam-mocked service>"
-  ],
+  "routes": ["/webhooks/"],
+  "services": ["team-orchestration", "<seam-mocked service>", "<seam-mocked service>"],
   "commands": [],
   "toolFactories": 31,
   "toolNames": [

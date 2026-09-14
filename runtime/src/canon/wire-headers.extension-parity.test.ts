@@ -34,9 +34,7 @@ describe("synology-chat webhook handler", () => {
   });
 });
 
-const EMAIL_INGRESS = fileURLToPath(
-  new URL("../../extensions/email/src/inbound/webhook-ingress.ts", import.meta.url),
-);
+const EMAIL_INGRESS = fileURLToPath(new URL("../../extensions/email/src/inbound/webhook-ingress.ts", import.meta.url));
 
 describe("email webhook ingress", () => {
   const source = readFileSync(EMAIL_INGRESS, "utf-8");

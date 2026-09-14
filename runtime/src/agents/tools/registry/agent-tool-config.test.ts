@@ -4,7 +4,12 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EASY_STATE_DIR_ENV } from "../../../canon/env-names.js";
-import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "./agent-tool-config.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  setAgentToolConfig,
+  TOOL_CONFIG_VERSION,
+} from "./agent-tool-config.js";
 
 /**
  * The per-agent tool-config store's one path fact: plugin-state.json is
@@ -51,7 +56,7 @@ describe("agent-tool-config resolves plugin-state.json through the canon", () =>
 
     const stored = JSON.parse(fs.readFileSync(path.join(directory, "plugin-state.json"), "utf-8"));
     expect(stored.toolConfig.a.group).toBe("worker");
-    expect(stored.toolConfigVersion).toBe(13);
+    expect(stored.toolConfigVersion).toBe(TOOL_CONFIG_VERSION);
     expect(getAgentToolConfig("a")?.group).toBe("worker");
   });
 

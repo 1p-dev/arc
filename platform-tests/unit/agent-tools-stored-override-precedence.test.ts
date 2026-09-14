@@ -22,7 +22,11 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
 });
 
 import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
-import { getAgentToolConfig, loadToolConfigCache } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import {
+  getAgentToolConfig,
+  loadToolConfigCache,
+  TOOL_CONFIG_VERSION,
+} from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../runtime/src/agents/registry/provision.js";
 import { registerAgentToolsRpc } from "../../runtime/src/agents/tools/rpc.js";
 
@@ -97,7 +101,7 @@ beforeEach(() => {
   fs.writeFileSync(
     path.join(directory, "plugin-state.json"),
     `${JSON.stringify({
-      toolConfigVersion: 13,
+      toolConfigVersion: TOOL_CONFIG_VERSION,
       toolConfig: { [AGENT]: { group: "worker", alsoAllow: [], deny: [], updatedAt: 1755000000000 } },
     })}\n`,
   );
@@ -180,7 +184,7 @@ describe("a stored override beside a hand-authored minimal file", () => {
 function withoutStoredOverride(): void {
   fs.writeFileSync(
     path.join(directory, "plugin-state.json"),
-    `${JSON.stringify({ toolConfigVersion: 13, toolConfig: {} })}\n`,
+    `${JSON.stringify({ toolConfigVersion: TOOL_CONFIG_VERSION, toolConfig: {} })}\n`,
   );
   loadToolConfigCache();
 }

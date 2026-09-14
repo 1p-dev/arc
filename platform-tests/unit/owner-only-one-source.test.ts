@@ -29,7 +29,16 @@ import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools
 
 // The runtime's own declarations (easy-tools.owner-authorization.test.ts
 // pins the constructors) plus the WhatsApp extension's login tool.
-const SEED = ["whatsapp_login", "cron", "gateway", "nodes", "connections", "channel_pairing", "webhook"];
+const SEED = [
+  "whatsapp_login",
+  "cron",
+  "gateway",
+  "nodes",
+  "connections",
+  "channel_pairing",
+  "channel_inbound",
+  "webhook",
+];
 
 // Two managed agents with no policy (a null allowlist), so the owner-only
 // answer is the only gate the classifier and the loader consult.
@@ -67,6 +76,7 @@ const NAMES = [
   "nodes",
   "connections",
   "channel_pairing",
+  "channel_inbound",
   "webhook",
   "whatsapp_login",
   "oc_browser",
@@ -76,7 +86,7 @@ const NAMES = [
 ] as const;
 
 describe("owner-only: one source", () => {
-  it("seeds exactly the seven names the gateway declares", () => {
+  it("seeds exactly the names the gateway declares", () => {
     expect([...OWNER_ONLY_TOOL_NAME_FALLBACKS].sort()).toEqual([...SEED].sort());
   });
 
@@ -91,6 +101,7 @@ describe("owner-only: one source", () => {
       // seeded, so no catalogue is needed to answer.
       ["connections", true],
       ["channel_pairing", true],
+      ["channel_inbound", true],
       ["webhook", true],
       // The former divergence: owner-only everywhere now.
       ["whatsapp_login", true],

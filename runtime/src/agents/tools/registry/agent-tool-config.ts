@@ -149,7 +149,13 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  *   re-resolve is what puts the inbound routing surface and the email filter
  *   dry run in front of an agent that already exists.
  */
-const TOOL_CONFIG_VERSION = 14;
+/**
+ * Exported so a test pins the CONTRACT (the migration writes the current
+ * version, and a stored version below it wipes overrides) rather than the
+ * digit. Five suites carried the number as a literal, and the bump to 14 broke
+ * eighteen assertions that were only ever restating the constant.
+ */
+export const TOOL_CONFIG_VERSION = 14;
 
 /**
  * Load the tool-config cache from plugin-state.json. Safe to call multiple

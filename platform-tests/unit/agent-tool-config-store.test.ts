@@ -3,7 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deleteAgentToolConfig, getAgentToolConfig, getAllAgentToolConfigs, loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import {
+  deleteAgentToolConfig,
+  getAgentToolConfig,
+  getAllAgentToolConfigs,
+  loadToolConfigCache,
+  setAgentToolConfig,
+  TOOL_CONFIG_VERSION,
+} from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
@@ -12,11 +19,14 @@ import { deleteAgentToolConfig, getAgentToolConfig, getAllAgentToolConfigs, load
  *
  * TOOL_CONFIG_VERSION is the destructive one: a stored version below it wipes
  * every operator override on the next load (agent-tool-groups.md, "what a
- * bump actually costs"). The constant is private to the module, so it is
- * pinned by the number the migration WRITES, not by reading it back.
+ * bump actually costs"). What is pinned here is that CONTRACT, not the digit:
+ * the migration writes the current version, and anything below it wipes. The
+ * number itself is meant to move whenever a tool joins a provisioning group,
+ * and a literal copy of it here only ever restated the constant while turning
+ * every bump into a red suite.
  */
 
-const CURRENT_TOOL_CONFIG_VERSION = 13;
+const CURRENT_TOOL_CONFIG_VERSION = TOOL_CONFIG_VERSION;
 
 let directory: string;
 let statePath: string;
@@ -52,7 +62,11 @@ afterEach(() => {
 
 describe("TOOL_CONFIG_VERSION migration on load", () => {
   it("wipes every override and stamps the current version when the stored version is older", () => {
-    writeState({ toolConfigVersion: 12, toolConfig: { a: worker, b: worker }, ownerAgent: { a: "main" } });
+    writeState({
+      toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
+      toolConfig: { a: worker, b: worker },
+      ownerAgent: { a: "main" },
+    });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
     loadToolConfigCache();
@@ -64,7 +78,7 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
     });
     expect(getAgentToolConfig("a")).toBeNull();
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v12 -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 2 per-agent override(s); agents now resolve from pure group defaults`,
+      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: cleared 2 per-agent override(s); agents now resolve from pure group defaults`,
     );
   });
 

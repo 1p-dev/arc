@@ -11,6 +11,7 @@ import {
   getAgentToolConfig,
   loadToolConfigCache,
   setAgentToolConfig,
+  TOOL_CONFIG_VERSION,
 } from "./agent-tool-config.js";
 import { getTool, listTools, recordPluginTool } from "./catalog.js";
 
@@ -75,7 +76,11 @@ beforeEach(() => {
   process.env.EASY_STATE_DIR = directory;
   fs.writeFileSync(
     path.join(directory, "plugin-state.json"),
-    `${JSON.stringify({ toolConfigVersion: 13, toolConfig: { primed: { group: "worker", alsoAllow: [], deny: [] } } })}\n`,
+    // The fixture must claim the CURRENT version: anything below it is a stale
+    // store, and loadToolConfigCache wipes the map it was primed with, so the
+    // graph-sharing assertion below fails for a reason that has nothing to do
+    // with graph sharing. A literal here turned red on every version bump.
+    `${JSON.stringify({ toolConfigVersion: TOOL_CONFIG_VERSION, toolConfig: { primed: { group: "worker", alsoAllow: [], deny: [] } } })}\n`,
   );
   loadToolConfigCache();
 });

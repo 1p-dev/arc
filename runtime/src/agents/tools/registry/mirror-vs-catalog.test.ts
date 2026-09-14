@@ -50,9 +50,9 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 32,
+      mirrorCount: 33,
       coreCount: 33,
-      onlyMirror: ["channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
+      onlyMirror: ["channel_inbound", "channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
       sharedCount: 27,
       sameDescription: ["read", "write"],
