@@ -3882,7 +3882,7 @@
           "exportName": "ProviderUsageSnapshot",
           "kind": "type",
           "source": {
-            "line": 29,
+            "line": 60,
             "path": "src/infra/provider-usage.types.ts"
           }
         },
@@ -3963,7 +3963,7 @@
           "exportName": "UsageProviderId",
           "kind": "type",
           "source": {
-            "line": 73,
+            "line": 110,
             "path": "src/infra/provider-usage.types.ts"
           }
         },
