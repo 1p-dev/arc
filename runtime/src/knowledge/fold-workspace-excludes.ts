@@ -37,7 +37,7 @@
  * The patterns are spelled out here and imported from nowhere. They name the
  * OLD location: since 2026-09-14 captures are written under the agent's state
  * directory instead of its workspace (`agents/prompt-config/capture.ts`), and
- * `runFoldPromptCaptureCleanup` deletes what the workspace roots still hold.
+ * `runPromptCaptureCleanup` deletes what the workspace roots still hold.
  * The excludes stay anyway, as belt and braces for a tenant that rolls into
  * this release with the files still on disk and a reindex already queued.
  * `platform-tests/unit/fold-capture-excludes.test.ts` pins the spelling against

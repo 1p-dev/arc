@@ -7,7 +7,7 @@ import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orche
 /**
  * The two names prompt captures used to occupy at a workspace ROOT. They are
  * LITERALS here on purpose: since 2026-09-14 nothing writes them (captures live
- * under the agent's state directory, and `runFoldPromptCaptureCleanup` deletes
+ * under the agent's state directory, and `runPromptCaptureCleanup` deletes
  * what the old location left behind), so there is no module left to import them
  * from -- and the Fold excludes must keep naming them for as long as a tenant
  * can roll into this release with the files still on disk. A pin on literals is

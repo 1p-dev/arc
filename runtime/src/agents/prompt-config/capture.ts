@@ -21,7 +21,7 @@ import * as crypto from "crypto";
  *    beside the other per-agent diagnostics, under the agent's STATE directory
  *    -- the same neighbourhood as `model-copy/` (`sessions/model-copy-capture.ts`),
  *    which is on the PVC, is attached to no Fold project, is synced to no drive
- *    and is nobody's file tree. `knowledge/prompt-capture-cleanup.ts` removes
+ *    and is nobody's file tree. `workspaces/prompt-capture-cleanup.ts` removes
  *    what the old location left behind on existing tenants.
  *
  * Moved out of `plugin/src/prompt-capture.ts` by chunk 13; the seam that
@@ -324,7 +324,7 @@ function parseCapture(parsed: any): CapturedLlmInput | null {
  * file under the agent's capture directory; when omitted, the agent-level
  * "latest" (whichever session most recently fired). Null while the switch is
  * off -- there is nothing current to read, and the old workspace location is
- * not consulted: `knowledge/prompt-capture-cleanup.ts` deletes it.
+ * not consulted: `workspaces/prompt-capture-cleanup.ts` deletes it.
  */
 export async function loadCaptureFromDisk(agentId: string, sessionKey?: string): Promise<CapturedLlmInput | null> {
   if (!isPromptCaptureEnabled()) {
