@@ -1,15 +1,29 @@
 name: UI (Build)
 
+# Runs on every push to main, not only on a release tag. The image carries the
+# tenant's framing policy (ui/nginx/), and a policy that is only exercised when
+# somebody cuts a tag is a policy nobody finds out about until it ships to every
+# k8s tenant's UI pod (easy-32).
 on:
   push:
+    branches:
+      - 'main'
     tags:
       - 'v*'
       - 'ui-v*'
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'Commit, branch or tag to build (default: the ref this was dispatched on)'
+        required: false
       tag:
-        description: 'Image tag (e.g., v1.0.0 or v1.0.0-dev)'
-        required: true
+        description: 'Image tag to publish (e.g. v1.0.0 or v1.0.0-dev). Leave empty to build and verify without publishing.'
+        required: false
+
+concurrency:
+  group: ui-build-${{ github.ref }}
+  # Never cancel a release build; superseding a main build is fine.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   REGISTRY: ghcr.io
@@ -25,23 +39,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # github.sha, not github.ref: on a push the ref is a branch name, so
+          # a commit landing mid-run would be built and published under the
+          # tag of the commit that triggered this. The dispatch input is how
+          # an arbitrary sha gets built.
+          ref: ${{ github.event.inputs.ref || github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve version tag
         id: version
         run: |
           TAG="${{ github.event.inputs.tag }}"
-          if [[ -z "$TAG" ]]; then
+          if [[ -z "$TAG" && "${{ github.event_name }}" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
+          fi
+          # Publish only for a real release tag. A push to main, or a dispatch
+          # with no tag, builds and verifies and stops there.
+          if [[ -n "$TAG" ]]; then
+            PUBLISH=true
+          else
+            PUBLISH=false
           fi
           CLEAN_TAG="${TAG#ui-}"
           VERSION="${CLEAN_TAG#v}"
@@ -51,9 +71,39 @@ jobs:
           esac
           echo "version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
           echo "stable=$STABLE" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+      # Build into the runner's Docker first and prove the image, THEN publish.
+      # The verification below is the only thing that runs a real nginx against
+      # ui/nginx/: the dev sandbox has no Docker, and no unit test can settle
+      # what nginx does with an `include` or an empty header value.
+      - name: Build image for verification
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile.ui
+          load: true
+          push: false
+          tags: easy-ui:ci
+          build-args: |
+            BUILD_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify the framing headers against a running nginx
+        run: scripts/ci/ui-image-framing-smoke.sh easy-ui:ci
+
+      - name: Log in to Container Registry
+        if: steps.version.outputs.publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
+        if: steps.version.outputs.publish == 'true'
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
@@ -63,7 +113,10 @@ jobs:
             type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
             type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
 
+      # Same context, same Dockerfile, same cache as the build above, so this
+      # is a cache hit that pushes the layers the verification just passed.
       - name: Build and push Docker image
+        if: steps.version.outputs.publish == 'true'
         uses: docker/build-push-action@v5
         with:
           context: .
