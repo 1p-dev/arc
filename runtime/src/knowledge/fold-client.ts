@@ -990,11 +990,19 @@ export class FoldClient {
     });
   }
 
+  /**
+   * Fold routes the project update as `PUT /projects/:id` (fold-core
+   * `api/projects.rs`, `.route("/:id", put(update_project))`), and every field
+   * of its request is optional, so a PUT carrying one field is a partial
+   * update. This client sent PATCH, which the route table answers with 405;
+   * nothing called it until the capture-exclude sweep (#730), whose first run
+   * on mai failed on all ten projects.
+   */
   async updateProject(
     idOrSlug: string,
     params: Partial<Pick<FoldProject, "name" | "description" | "include" | "exclude">>,
   ): Promise<FoldProject> {
-    return this.request("PATCH", `/projects/${encodeURIComponent(idOrSlug)}`, params);
+    return this.request("PUT", `/projects/${encodeURIComponent(idOrSlug)}`, params);
   }
 
   async deleteProject(idOrSlug: string): Promise<void> {
