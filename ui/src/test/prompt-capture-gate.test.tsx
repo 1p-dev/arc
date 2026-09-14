@@ -17,10 +17,25 @@ const state = vi.hoisted(() => ({
     ok: true,
     payload: {} as Record<string, unknown>,
   })),
+  listeners: new Map<string, Set<(payload: unknown) => void>>(),
 }));
 
+const gateway = {
+  request: state.request,
+  on: (event: string, listener: (payload: unknown) => void) => {
+    const listeners = state.listeners.get(event) ?? new Set();
+    listeners.add(listener);
+    state.listeners.set(event, listeners);
+    return () => listeners.delete(listener);
+  },
+};
+
+function emit(event: string): void {
+  for (const listener of state.listeners.get(event) ?? []) listener({});
+}
+
 vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({ request: state.request }),
+  useGateway: () => gateway,
   useGatewayStatus: () => ({ status: state.status, error: null }),
 }));
 
@@ -56,6 +71,7 @@ function routes(tree: ReturnType<typeof filterNavTree>): string[] {
 
 beforeEach(() => {
   clearPromptCaptureCache();
+  state.listeners.clear();
   state.status = "connected";
   state.request.mockReset();
 });
@@ -134,5 +150,33 @@ describe("usePromptCaptureEnabled", () => {
     // The sidebar, the admin overview, the search index and the route table all
     // read this on the same render.
     expect(state.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows a config change under a live page, on one re-read for every caller", async () => {
+    // The switch DOES move under a live page now: the Settings toggle writes
+    // it, and the runtime answers the write with a `config.changed` broadcast
+    // to every connected client. Without this the operator turns capture on
+    // and the Observe entry stays missing until they reload.
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { config: { diagnostics: { promptCapture: false } } },
+    });
+    const first = renderHook(() => usePromptCaptureEnabled());
+    const second = renderHook(() => usePromptCaptureEnabled());
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+    expect(first.result.current.enabled).toBe(false);
+
+    state.request.mockResolvedValue({
+      ok: true,
+      payload: { config: { diagnostics: { promptCapture: true } } },
+    });
+    emit("config.changed");
+
+    await waitFor(() => expect(first.result.current.enabled).toBe(true));
+    expect(second.result.current.enabled).toBe(true);
+    // One read on mount and one for the change -- not one per caller either
+    // time, however many surfaces read the gate.
+    expect(state.request).toHaveBeenCalledTimes(2);
   });
 });

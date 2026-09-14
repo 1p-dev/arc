@@ -21,6 +21,7 @@ import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import { DevelopmentTestingSection } from "@/components/settings/DevelopmentTestingSection";
+import { PromptCaptureToggle } from "@/components/settings/PromptCaptureToggle";
 import {
   settingsTabLabel,
   type SettingsTab,
@@ -640,6 +641,11 @@ function AdvancedControls({
           <span className="truncate">{restarting ? "Restarting…" : "Restart Runtime"}</span>
         </button>
       </div>
+
+      {/* Debug switches, shown only while Advanced is on. The toggle hides
+          itself when it is off, and leaves `diagnostics.promptCapture` exactly
+          as it found it -- hiding the control is not switching it off. */}
+      <PromptCaptureToggle />
     </div>
     {showRestartModal && (
       <div
