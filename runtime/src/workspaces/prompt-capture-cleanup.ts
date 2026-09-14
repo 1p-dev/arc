@@ -35,16 +35,21 @@
  *     legacy `.openclaw`) that resolve to one directory are visited once. A
  *     registered path that no longer exists is skipped and logged, never
  *     guessed at.
- *  4. READ-ONLY PRE-CHECK WITH CEILINGS. A first pass only counts. If any
- *     workspace or the instance as a whole is past a ceiling, or a candidate is
- *     larger than a capture can be, or a sampled candidate does not parse as
- *     one, the WHOLE RUN refuses: nothing is deleted anywhere, no marker is
- *     written, and one warn line names the numbers. The ceilings come from the
- *     fleet evidence above.
+ *  4. READ-ONLY PRE-CHECK WITH CEILINGS. A first pass only counts, and what it
+ *     refuses is scoped to what the evidence is about. A WORKSPACE past a
+ *     ceiling, holding a candidate larger than a capture can be, or whose
+ *     sample does not parse as a capture, is taken out of this pass: that
+ *     workspace is left exactly as it was, a warn line names its numbers, and
+ *     every other workspace is still swept. The INSTANCE past a ceiling still
+ *     refuses the whole run, because that is a fact about the instance rather
+ *     than about one directory. In the first version of this sweep every one of
+ *     these refused the whole run, which meant one unexplained pile anywhere
+ *     left every other workspace's pile on disk as well.
  *  5. ONCE, AND ONLY AFTER A COMPLETE PASS. A persisted marker beside the Fold
- *     exclude sweep's, written only when a pass finished without an error, so a
- *     refused or half-finished run is retried on the next boot rather than
- *     recorded as done.
+ *     exclude sweep's, written only when a pass finished without an error and
+ *     with no workspace left out by the pre-check, so a refused, skipped or
+ *     half-finished run is retried on the next boot rather than recorded as
+ *     done.
  *
  * `dryRun` (a parameter, or `EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN`) logs exactly
  * what a real run would remove and touches nothing -- for an operator who wants
@@ -67,16 +72,29 @@ export const LEGACY_CAPTURE_FILENAME = ".prompt-capture.json";
 const SESSION_CAPTURE_FILE_RE = /^[0-9a-f]{32}\.json$/;
 
 /**
- * Ceilings, from the 2026-09-14 fleet sweep: the largest single workspace held
- * 8,111 files and 143 MB, and the whole exposed fleet held 16,141 files and
- * about 1.9 GB. These sit roughly twice above the worst thing
- * anyone has actually seen, so a genuine pile is cleaned and a number nobody
- * has an explanation for stops the run instead of deleting into the dark.
+ * Ceilings: where a pile stops being a pile and becomes a number nobody has an
+ * explanation for.
+ *
+ * The first set (20,000 files and 512 MB per workspace, 50,000 and 2 GB per
+ * instance) came from the 2026-09-14 fleet sweep, and that census counted only
+ * the workspaces Fold holds an attachment on. It therefore missed the
+ * passthrough workspaces, which is where the largest piles actually are:
+ * ai.host.example.com's holds 17,992 hash-named captures and was still growing by about
+ * 24 an hour when it was counted. A busier tenant than that one would have
+ * walked straight into the old 20,000 ceiling.
+ *
+ * So the per-workspace ceilings are raised to roughly five times the worst
+ * thing now measured, and the instance ceilings with them. The byte ceiling is
+ * the tighter of the two at this file count -- across the fleet a capture
+ * averaged anywhere from 18 KB to 123 KB, so 100,000 captures could be well
+ * past 2 GB -- and that is acceptable now in a way it was not before: a
+ * workspace over a ceiling costs that workspace's pile until an operator looks
+ * at it, not every other workspace's as well.
  */
-export const MAX_FILES_PER_WORKSPACE = 20_000;
-export const MAX_BYTES_PER_WORKSPACE = 512 * 1024 * 1024;
-export const MAX_FILES_TOTAL = 50_000;
-export const MAX_BYTES_TOTAL = 2 * 1024 * 1024 * 1024;
+export const MAX_FILES_PER_WORKSPACE = 100_000;
+export const MAX_BYTES_PER_WORKSPACE = 2 * 1024 * 1024 * 1024;
+export const MAX_FILES_TOTAL = 250_000;
+export const MAX_BYTES_TOTAL = 8 * 1024 * 1024 * 1024;
 
 /**
  * A capture is a system prompt plus tool schemas: 150 to 200 KB, and the
@@ -178,6 +196,13 @@ export interface PromptCaptureCleanupResult {
   bytes: number;
   /** Workspaces visited but left alone, with the reason. */
   skipped: string[];
+  /**
+   * The subset of `skipped` the read-only pre-check took out of this pass: a
+   * workspace over a ceiling, or holding something that does not read like our
+   * files. While this is non-empty no marker is written, so a later boot counts
+   * those workspaces again rather than recording them as done.
+   */
+  precheckSkipped: string[];
 }
 
 interface Logger {
@@ -319,58 +344,61 @@ export function planWorkspace(root: string): WorkspacePlan {
   return plan;
 }
 
+/** A workspace the read-only pass took out of this run, and why. */
+export interface WorkspaceRefusal {
+  root: string;
+  /** Names the workspace or the offending file itself: it stands on its own. */
+  reason: string;
+}
+
+/** What the read-only pass decided, before anything was deleted. */
+export interface PreCheck {
+  /** Set when the INSTANCE is past a ceiling: the whole run refuses. */
+  instanceRefusal: string | null;
+  /** Workspaces left out of this pass. Every other one is still swept. */
+  refusals: WorkspaceRefusal[];
+}
+
 /**
- * The sanity check between counting and deleting. Returns the reason to refuse,
- * or null to go ahead. Refusal is all-or-nothing on purpose: a number nobody
- * can explain in one workspace is a reason to look at the instance, not to
- * delete everywhere else and mention it afterwards.
+ * One workspace's own evidence. Returns the reason to leave it alone, or null.
+ *
+ * Everything here is a fact about this directory -- its count, its size, a file
+ * in it that is not shaped like one of ours -- so the answer is about this
+ * directory too. The sample is this workspace's own first few and its own
+ * largest, not a sample drawn across the instance: a sample that fails has to
+ * name the workspace it came from, otherwise it cannot be scoped to one.
  */
-export function refuseReason(plans: WorkspacePlan[], ceilings: CleanupCeilings = DEFAULT_CEILINGS): string | null {
-  let totalFiles = 0;
-  let totalBytes = 0;
-  for (const plan of plans) {
-    totalFiles += plan.files.length;
-    totalBytes += plan.bytes;
-    if (plan.files.length > ceilings.maxFilesPerWorkspace) {
-      return `${plan.root} holds ${plan.files.length} capture files, over the ${ceilings.maxFilesPerWorkspace} ceiling`;
-    }
-    if (plan.bytes > ceilings.maxBytesPerWorkspace) {
-      return `${plan.root} holds ${megabytes(plan.bytes)} of captures, over the ${megabytes(ceilings.maxBytesPerWorkspace)} ceiling`;
-    }
+function workspaceRefusal(plan: WorkspacePlan, ceilings: CleanupCeilings): string | null {
+  if (plan.files.length > ceilings.maxFilesPerWorkspace) {
+    return `${plan.root} holds ${plan.files.length} capture files, over the ${ceilings.maxFilesPerWorkspace} ceiling`;
   }
-  if (totalFiles > ceilings.maxFilesTotal) {
-    return `${totalFiles} capture files across this instance, over the ${ceilings.maxFilesTotal} ceiling`;
-  }
-  if (totalBytes > ceilings.maxBytesTotal) {
-    return `${megabytes(totalBytes)} of captures across this instance, over the ${megabytes(ceilings.maxBytesTotal)} ceiling`;
+  if (plan.bytes > ceilings.maxBytesPerWorkspace) {
+    return `${plan.root} holds ${megabytes(plan.bytes)} of captures, over the ${megabytes(ceilings.maxBytesPerWorkspace)} ceiling`;
   }
 
-  for (const plan of plans) {
-    for (const file of plan.files) {
-      let size = 0;
-      try {
-        size = fs.lstatSync(file).size;
-      } catch {
-        continue;
-      }
-      if (size > ceilings.maxCandidateBytes) {
-        return `${file} is ${megabytes(size)}, larger than a capture can be`;
-      }
+  for (const file of plan.files) {
+    let size = 0;
+    try {
+      size = fs.lstatSync(file).size;
+    } catch {
+      continue;
+    }
+    if (size > ceilings.maxCandidateBytes) {
+      return `${file} is ${megabytes(size)}, larger than a capture can be`;
     }
   }
 
   // Shape: the first few and the largest, never every file. One that does not
   // parse as a capture means these are not the files this sweep is for.
-  const candidates = plans.flatMap((plan) => plan.files);
-  if (candidates.length > 0) {
-    const largest = candidates.reduce((biggest, file) => {
+  if (plan.files.length > 0) {
+    const largest = plan.files.reduce((biggest, file) => {
       try {
         return fs.lstatSync(file).size > fs.lstatSync(biggest).size ? file : biggest;
       } catch {
         return biggest;
       }
-    }, candidates[0]);
-    const sample = new Set([...candidates.slice(0, SHAPE_SAMPLE_SIZE), largest]);
+    }, plan.files[0]);
+    const sample = new Set([...plan.files.slice(0, SHAPE_SAMPLE_SIZE), largest]);
     for (const file of sample) {
       if (!looksLikeCapture(file)) {
         return `${file} does not read like a prompt capture`;
@@ -379,6 +407,49 @@ export function refuseReason(plans: WorkspacePlan[], ceilings: CleanupCeilings =
   }
 
   return null;
+}
+
+/**
+ * The sanity check between counting and deleting.
+ *
+ * A workspace past a ceiling is one workspace's problem: it is left exactly as
+ * it is, with its numbers in the log, and the rest of the instance is still
+ * swept. Refusing everything -- which is what the first version of this did --
+ * meant one workspace nobody had counted kept every other workspace's prompt
+ * dumps on disk indefinitely, which is the opposite of careful.
+ *
+ * The INSTANCE totals are the exception, and they are counted across every
+ * workspace including the ones being left out: a total nobody can explain is a
+ * reason to look at the instance before deleting anything anywhere on it.
+ */
+export function preCheckPlans(plans: WorkspacePlan[], ceilings: CleanupCeilings = DEFAULT_CEILINGS): PreCheck {
+  let totalFiles = 0;
+  let totalBytes = 0;
+  for (const plan of plans) {
+    totalFiles += plan.files.length;
+    totalBytes += plan.bytes;
+  }
+  if (totalFiles > ceilings.maxFilesTotal) {
+    return {
+      instanceRefusal: `${totalFiles} capture files across this instance, over the ${ceilings.maxFilesTotal} ceiling`,
+      refusals: [],
+    };
+  }
+  if (totalBytes > ceilings.maxBytesTotal) {
+    return {
+      instanceRefusal: `${megabytes(totalBytes)} of captures across this instance, over the ${megabytes(ceilings.maxBytesTotal)} ceiling`,
+      refusals: [],
+    };
+  }
+
+  const refusals: WorkspaceRefusal[] = [];
+  for (const plan of plans) {
+    const reason = workspaceRefusal(plan, ceilings);
+    if (reason) {
+      refusals.push({ root: plan.root, reason });
+    }
+  }
+  return { instanceRefusal: null, refusals };
 }
 
 /**
@@ -401,7 +472,14 @@ export async function runPromptCaptureCleanup(params: {
 }): Promise<PromptCaptureCleanupResult> {
   const dryRun = params.dryRun ?? Boolean(process.env.EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN?.trim());
   const logger = params.logger;
-  const empty = { dryRun, workspaces: 0, files: 0, bytes: 0, skipped: [] as string[] };
+  const empty = {
+    dryRun,
+    workspaces: 0,
+    files: 0,
+    bytes: 0,
+    skipped: [] as string[],
+    precheckSkipped: [] as string[],
+  };
 
   const marker = readMarker(params.mainWorkspace);
   if (marker && marker.promptCaptureCleanupVersion >= PROMPT_CAPTURE_CLEANUP_VERSION && !dryRun) {
@@ -417,20 +495,35 @@ export async function runPromptCaptureCleanup(params: {
   const plans = roots
     .map((root) => planWorkspace(root))
     .filter((plan) => plan.files.length > 0 || plan.skipped.length > 0);
-  const refusal = refuseReason(plans, { ...DEFAULT_CEILINGS, ...params.ceilings });
-  if (refusal) {
+  const check = preCheckPlans(plans, { ...DEFAULT_CEILINGS, ...params.ceilings });
+  if (check.instanceRefusal) {
     logger?.warn?.(
-      `[prompt-capture-cleanup] REFUSED, nothing deleted and no marker written: ${refusal}. Set EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
+      `[prompt-capture-cleanup] REFUSED, nothing deleted and no marker written: ${check.instanceRefusal}. Set EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
     );
-    return { ...empty, ran: false, reason: "refused", skipped: [...skipped, refusal] };
+    return { ...empty, ran: false, reason: "refused", skipped: [...skipped, check.instanceRefusal] };
+  }
+
+  // A workspace the check took out is left exactly as it was, and the marker is
+  // withheld so a later boot counts it again; its neighbours are still swept.
+  const precheckSkipped: string[] = [];
+  const refusedRoots = new Set<string>();
+  for (const refusal of check.refusals) {
+    refusedRoots.add(refusal.root);
+    precheckSkipped.push(refusal.reason);
+    logger?.warn?.(
+      `[prompt-capture-cleanup] SKIPPED ${refusal.reason}. Nothing deleted there and no marker written, so the next boot counts it again. Set EASY_PROMPT_CAPTURE_CLEANUP_DRY_RUN=1 and look before raising a ceiling.`,
+    );
   }
 
   // Pass two: delete, one unlink at a time.
   let files = 0;
   let bytes = 0;
   let workspaces = 0;
-  const allSkipped = [...skipped];
+  const allSkipped = [...skipped, ...precheckSkipped];
   for (const plan of plans) {
+    if (refusedRoots.has(plan.root)) {
+      continue;
+    }
     let removedHere = 0;
     let freedHere = 0;
     for (const file of plan.files) {
@@ -480,11 +573,13 @@ export async function runPromptCaptureCleanup(params: {
     );
   }
 
-  if (!dryRun) {
-    // Only a completed pass is recorded. A refused one returned above without
-    // coming near this.
+  if (!dryRun && precheckSkipped.length === 0) {
+    // Only a pass that covered every workspace is recorded. An instance refusal
+    // returned above without coming near this; a workspace the check took out
+    // still holds its pile, and the marker is what would stop anyone looking
+    // again, so it is withheld until a boot gets through them all.
     writeMarker(params.mainWorkspace, { workspaces, files, bytes, skipped: allSkipped.length });
   }
 
-  return { ran: true, dryRun, workspaces, files, bytes, skipped: allSkipped };
+  return { ran: true, dryRun, workspaces, files, bytes, skipped: allSkipped, precheckSkipped };
 }
