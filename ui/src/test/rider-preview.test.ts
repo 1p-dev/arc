@@ -6,6 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  riderAgentPreview,
+  riderPageTitle,
   riderPreviewDestination,
   riderPreviewFileName,
   riderPreviewKind,
@@ -101,6 +103,120 @@ describe("riderPreviewDestination", () => {
     expect(riderPreviewDestination({ kind: "image", url: "https://example.com/cat.png" })).toBe(
       "viewer",
     );
+  });
+});
+
+describe("riderPreviewDestination, for a page", () => {
+  it("gives a page a viewer window: it is the URL pane, one window out", () => {
+    expect(
+      riderPreviewDestination({
+        kind: "url",
+        url: "https://mai.example/v1/browser-login/abc/vnc.html",
+      }),
+    ).toBe("viewer");
+    expect(riderPreviewDestination({ kind: "url", url: "https://sites.example/" })).toBe("viewer");
+  });
+
+  it("sends a page the runtime found cannot be framed to the browser", () => {
+    expect(
+      riderPreviewDestination({ kind: "url", url: "https://bank.example/", blocked: true }),
+    ).toBe("browser");
+  });
+});
+
+describe("riderPageTitle", () => {
+  it("calls a managed browser session what the person was told to expect", () => {
+    expect(riderPageTitle("https://mai.example/v1/browser-login/abc-123/vnc.html?x=1")).toBe(
+      "Browser",
+    );
+    expect(riderPageTitle("/v1/browser-login/abc-123/")).toBe("Browser");
+  });
+
+  it("names any other page by its host, which is what a URL says at a glance", () => {
+    expect(riderPageTitle("https://sites.example/preview/index.html")).toBe("sites.example");
+  });
+
+  it("falls back to a plain word rather than a route or nothing", () => {
+    expect(riderPageTitle("/__files__/site/")).toBe("Preview");
+    expect(riderPageTitle("not a url")).toBe("Preview");
+  });
+});
+
+describe("riderAgentPreview", () => {
+  it("is nothing while the pane shows something other than a preview", () => {
+    expect(
+      riderAgentPreview({ tool: null, previewTarget: null, previewUrl: null, previewUrlBlock: null }),
+    ).toBeNull();
+    expect(
+      riderAgentPreview({
+        tool: "workspace",
+        previewTarget: { workspaceId: "ws-1", path: "a.pdf" },
+        previewUrl: "https://x.example/",
+        previewUrlBlock: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("reduces a file preview to its file, keyed so the same file opens once", () => {
+    const one = riderAgentPreview({
+      tool: "preview",
+      previewTarget: { workspaceId: "ws-1", path: "docs/a.pdf" },
+      previewUrl: null,
+      previewUrlBlock: null,
+    })!;
+    expect(one.source).toEqual({ kind: "workspace", workspaceId: "ws-1", path: "docs/a.pdf" });
+    const again = riderAgentPreview({
+      tool: "preview",
+      previewTarget: { workspaceId: "ws-1", path: "docs/a.pdf" },
+      previewUrl: null,
+      previewUrlBlock: null,
+    })!;
+    expect(again.key).toBe(one.key);
+    const other = riderAgentPreview({
+      tool: "preview",
+      previewTarget: { workspaceId: "ws-1", path: "docs/b.pdf" },
+      previewUrl: null,
+      previewUrlBlock: null,
+    })!;
+    expect(other.key).not.toBe(one.key);
+  });
+
+  it("reduces a URL preview to its page, carrying the runtime's framing verdict", () => {
+    const open = riderAgentPreview({
+      tool: "url-preview",
+      previewTarget: null,
+      previewUrl: "https://mai.example/v1/browser-login/abc/vnc.html",
+      previewUrlBlock: null,
+    })!;
+    expect(open.source).toEqual({
+      kind: "url",
+      url: "https://mai.example/v1/browser-login/abc/vnc.html",
+      blocked: false,
+    });
+    const blocked = riderAgentPreview({
+      tool: "url-preview",
+      previewTarget: null,
+      previewUrl: "https://bank.example/",
+      previewUrlBlock: { reason: "X-Frame-Options" },
+    })!;
+    expect(blocked.source).toEqual({ kind: "url", url: "https://bank.example/", blocked: true });
+    expect(blocked.key).not.toBe(open.key);
+  });
+
+  it("keys a file and a page apart even when their words collide", () => {
+    const file = riderAgentPreview({
+      tool: "preview",
+      previewTarget: { workspaceId: "x", path: "y" },
+      previewUrl: null,
+      previewUrlBlock: null,
+    })!;
+    const page = riderAgentPreview({
+      tool: "url-preview",
+      previewTarget: null,
+      previewUrl: "x\u0000y",
+      previewUrlBlock: null,
+    })!;
+    expect(file.key).not.toBe(page.key);
   });
 });
 

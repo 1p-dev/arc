@@ -54,11 +54,13 @@ import { appendSiteMarker } from "@/site-assist/site-marker";
 import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
 import {
+  riderAgentPreview,
   riderPreviewDestination,
   riderWorkspaceFileUrl,
   type RiderPreviewSource,
 } from "@/lib/rider-preview";
 import { buildRiderViewerUrl } from "@/lib/rider-viewer";
+import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import { artifactWorkspaceFile } from "./artifact-file";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
@@ -422,7 +424,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlBlock, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -1136,11 +1138,29 @@ function ChatArtifactWorkspaceView({
     });
   }, [gw]);
 
-  // The agent's own `workspace_preview` has no click behind it: it sets the
-  // right-panel preview state, which in the panel draws nothing because there
-  // is no pane. So the panel watches that state and opens the same viewer
-  // window the person's own click would have -- the agent asking "look at this"
-  // is the panel's equivalent of the pane opening beside the chat.
+  // Where one preview goes in the panel: the viewer window for anything it
+  // can show, the default browser for the rest (`riderPreviewDestination`
+  // owns the rule). Every way a preview opens in the panel comes through
+  // here -- a click on a file, a `workspace://` or `preview-url://` link, the
+  // agent's own `workspace_preview` or `preview_url` -- so the surface that
+  // draws it is decided once.
+  const openRiderPreview = useCallback((source: RiderPreviewSource) => {
+    if (riderPreviewDestination(source) === "viewer") {
+      openRiderViewer(source);
+    } else if (source.kind === "workspace") {
+      openWorkspaceFileInBrowser(source.workspaceId, source.path);
+    } else if (source.kind === "url") {
+      window.open(source.url, "_blank");
+    }
+  }, [openRiderViewer, openWorkspaceFileInBrowser]);
+
+  // The agent's own `workspace_preview` and `preview_url` have no click behind
+  // them: they set the right-panel preview state, which in the panel draws
+  // nothing because there is no pane. So the panel watches that state and
+  // opens the same viewer window the person's own click would have -- the
+  // agent asking "look at this" is the panel's equivalent of the pane opening
+  // beside the chat. The URL kind is how a managed browser session (the noVNC
+  // view a login handoff opens) reaches the person at all in the panel.
   //
   // Only a CHANGE opens a window. The state this effect finds on mount is
   // recorded and left alone, so restoring a chat that had a preview open does
@@ -1149,20 +1169,19 @@ function ChatArtifactWorkspaceView({
   const agentPreviewRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!previewsInWindow) return;
-    const target = state.mode === "active" && state.tool === "preview" ? previewTarget : null;
-    const key = target ? `${target.workspaceId}\u0000${target.path}` : null;
+    const wanted = riderAgentPreview({
+      tool: state.mode === "active" ? state.tool : null,
+      previewTarget,
+      previewUrl,
+      previewUrlBlock,
+    });
+    const key = wanted?.key ?? null;
     const firstLook = agentPreviewRef.current === undefined;
     if (key === agentPreviewRef.current) return;
     agentPreviewRef.current = key;
-    if (firstLook || !target) return;
-    const source: RiderPreviewSource = {
-      kind: "workspace",
-      workspaceId: target.workspaceId,
-      path: target.path,
-    };
-    if (riderPreviewDestination(source) === "viewer") openRiderViewer(source);
-    else openWorkspaceFileInBrowser(target.workspaceId, target.path);
-  }, [previewsInWindow, state, previewTarget, openRiderViewer, openWorkspaceFileInBrowser]);
+    if (firstLook || !wanted) return;
+    openRiderPreview(wanted.source);
+  }, [previewsInWindow, state, previewTarget, previewUrl, previewUrlBlock, openRiderPreview]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -1177,16 +1196,7 @@ function ChatArtifactWorkspaceView({
     // can show has no preview to give, so it leaves for the default browser as
     // it always did (SIDEBAR.md, "Previews").
     if (previewsInWindow && target.workspaceId && target.path) {
-      const source: RiderPreviewSource = {
-        kind: "workspace",
-        workspaceId: target.workspaceId,
-        path: target.path,
-      };
-      if (riderPreviewDestination(source) === "viewer") {
-        openRiderViewer(source);
-      } else {
-        openWorkspaceFileInBrowser(target.workspaceId, target.path);
-      }
+      openRiderPreview({ kind: "workspace", workspaceId: target.workspaceId, path: target.path });
       return;
     }
 
@@ -1204,7 +1214,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInWindow, openRiderViewer, openWorkspaceFileInBrowser]);
+  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInWindow, openRiderPreview]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -1215,12 +1225,16 @@ function ChatArtifactWorkspaceView({
   // file changes in that workspace.
   const handlePreviewUrlOpen = useCallback(
     (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string; cacheBust?: boolean }) => {
-      // A hosted page is not a file the site's viewer can render, and the
-      // operator's navigation ruling already sends every agent-produced link to
-      // the regular browser -- so the panel hands it straight over rather than
-      // mounting it in a pane nobody can see.
+      // The panel has no pane to mount it in, so the page gets a viewer window
+      // of its own, exactly as a file does -- the same URL pane, floating
+      // controls included, which is what a managed browser session needs.
+      // Cache-busted the same way the pane would be, so a reopened noVNC view
+      // is a fresh one rather than a stale frame.
       if (previewsInWindow) {
-        window.open(target.url, "_blank");
+        openRiderPreview({
+          kind: "url",
+          url: target.cacheBust ? withPreviewCacheBuster(target.url) : target.url,
+        });
         return;
       }
       openUrlPreview(
@@ -1233,7 +1247,7 @@ function ChatArtifactWorkspaceView({
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
     },
-    [openUrlPreview, isMobile, previewsInWindow],
+    [openUrlPreview, isMobile, previewsInWindow, openRiderPreview],
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {

@@ -28,10 +28,11 @@ import {
 } from "./presentation";
 import { riderPreviewFileName, type RiderPreviewSource } from "./rider-preview";
 
-/** `kind` in the query. The same two shapes a preview has ever had: a file the
- *  chat can name, and a picture it already holds a URL for. */
+/** `kind` in the query. The three shapes a preview has: a file the chat can
+ *  name, a picture it already holds a URL for, and a page. */
 const WORKSPACE_KIND = "workspace";
 const IMAGE_KIND = "image";
+const URL_KIND = "url";
 
 export const RIDER_VIEWER_KIND_PARAM = "kind";
 export const RIDER_VIEWER_NAME_PARAM = "name";
@@ -62,9 +63,16 @@ export function buildRiderViewerUrl(source: RiderPreviewSource, carry = ""): str
     params.set("workspaceId", source.workspaceId);
     params.set("path", source.path);
     if (source.mimeType) params.set("mime", source.mimeType);
-  } else {
+  } else if (source.kind === "image") {
     if (!source.url) return null;
     params.set(RIDER_VIEWER_KIND_PARAM, IMAGE_KIND);
+    params.set("src", source.url);
+  } else {
+    // A page the runtime said cannot be framed never gets this far: the
+    // destination rule sends it to the browser, so the viewer never opens
+    // onto a card that says "open this in a new tab".
+    if (!source.url || source.blocked) return null;
+    params.set(RIDER_VIEWER_KIND_PARAM, URL_KIND);
     params.set("src", source.url);
   }
 
@@ -109,6 +117,13 @@ export function parseRiderViewerQuery(search: string): RiderViewerItem | null {
     const url = params.get("src")?.trim() ?? "";
     if (!url) return null;
     const source: RiderPreviewSource = { kind: "image", url, fileName: name || undefined };
+    return { source, name: name || riderPreviewFileName(source) };
+  }
+
+  if (kind === URL_KIND) {
+    const url = params.get("src")?.trim() ?? "";
+    if (!url) return null;
+    const source: RiderPreviewSource = { kind: "url", url, title: name || undefined };
     return { source, name: name || riderPreviewFileName(source) };
   }
 

@@ -28,6 +28,11 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => mocks.gateway }));
 vi.mock("@/gateway/jobsApi", () => ({ useJobsApi: () => mocks.jobsApi }));
+vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
+  default: ({ url, onClose }: { url: string; onClose?: () => void }) => (
+    <div data-testid="url-pane" data-url={url} data-closable={onClose ? "yes" : "no"} />
+  ),
+}));
 vi.mock("@/components/workspace/FileViewer", () => ({
   default: ({
     directUrl,
@@ -136,6 +141,28 @@ describe("RiderView", () => {
     await renderViewer({ kind: "workspace", workspaceId: "ws-1", path: "notes/gone.md" });
     expect(screen.getByText("File not found")).toBeTruthy();
     expect(screen.queryByTestId("file-viewer")).toBeNull();
+  });
+
+  it("shows a page in the URL pane itself, with no pane to close and nothing to download", async () => {
+    const url = "https://gateway.example/v1/browser-login/abc123/vnc.html?autoconnect=1";
+    await renderViewer({ kind: "url", url });
+    const pane = screen.getByTestId("url-pane");
+    expect(pane.getAttribute("data-url")).toBe(url);
+    expect(pane.getAttribute("data-closable")).toBe("no");
+    expect(document.title).toBe("Browser");
+    expect(screen.queryByLabelText("Download")).toBeNull();
+    // Nothing is fetched or signed for a page: the pane loads it itself.
+    expect(mocks.signedUrl).not.toHaveBeenCalled();
+    expect(mocks.downloadNamedWorkspaceFile).not.toHaveBeenCalled();
+  });
+
+  it("hands a page to the browser as it is, since it carries its own access", async () => {
+    const url = "https://gateway.example/v1/browser-login/abc123/vnc.html";
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    await renderViewer({ kind: "url", url });
+    fireEvent.click(screen.getByLabelText("Open in browser"));
+    expect(open).toHaveBeenCalledWith(url, "_blank");
+    open.mockRestore();
   });
 
   it("hands the browser a signed URL, since that window carries no token", async () => {

@@ -180,7 +180,12 @@ async function writeSystemClipboard(text: string): Promise<void> {
 
 interface UrlPreviewPaneProps {
   url: string;
-  onClose: () => void;
+  /**
+   * Close the pane. Absent where there is no pane to close: the Easy Rider
+   * viewer window shows this same view on its own, and closing it is the
+   * operating system's, so the pill carries no close button there.
+   */
+  onClose?: () => void;
   refreshNonce?: number;
   /**
    * Set when the runtime's pre-check detected that the target site blocks
@@ -315,7 +320,7 @@ export default function UrlPreviewPane({
       if (doc && doc.contentType === "text/plain") {
         const text = (doc.body?.textContent ?? "").trim();
         if (/^file not found/i.test(text)) {
-          onClose();
+          onClose?.();
         }
       } else if (doc) {
         // Same-origin (host_site) previews of agent-written HTML. iOS Safari
@@ -517,7 +522,7 @@ export default function UrlPreviewPane({
           signal: controller.signal,
         });
         if (!cancelled && response.status === 410) {
-          onCloseRef.current();
+          onCloseRef.current?.();
           return;
         }
         if (!cancelled && response.status === 200) {
@@ -832,15 +837,17 @@ export default function UrlPreviewPane({
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
-            title="Close preview"
-            aria-label="Close preview"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+              title="Close preview"
+              aria-label="Close preview"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
       {isMobile && browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (

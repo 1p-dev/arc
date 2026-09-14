@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { ArrowUpRight, Download, Loader2 } from "lucide-react";
 
 import FileViewer from "@/components/workspace/FileViewer";
+import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
 import { useRiderPreviewFile } from "@/components/rider/useRiderPreviewFile";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { readRiderPanelState, riderFontStack } from "@/lib/rider-panel";
@@ -34,6 +35,14 @@ import { parseRiderViewerQuery } from "@/lib/rider-viewer";
  * of that, because the native title bar is the only chrome a viewer window has
  * and it should never read "Easy" while the file loads.
  *
+ * A page (`kind=url`) is the other thing the chat previews: what `preview_url`
+ * puts in the URL pane beside the chat on the site -- a hosted site, a form,
+ * the noVNC view of a managed browser session. The window shows that same pane,
+ * `UrlPreviewPane`, full-bleed under the quiet row, so Take control, Hand back
+ * and the clipboard bridge work here exactly as they do in the pane; only the
+ * pane's own close button is gone, because closing this window is the
+ * operating system's.
+ *
  * In a plain browser with no companion the same URL simply opens a tab and this
  * page renders identically, so the panel needs no second path.
  */
@@ -41,7 +50,8 @@ export default function RiderView() {
   const location = useLocation();
   const presentation = usePresentation();
   const item = useMemo(() => parseRiderViewerQuery(location.search), [location.search]);
-  const file = useRiderPreviewFile(item?.source ?? null);
+  const page = item?.source.kind === "url" ? item.source : null;
+  const file = useRiderPreviewFile(page ? null : (item?.source ?? null));
 
   const title = item?.name || file.fileName || "Preview";
   useEffect(() => {
@@ -92,10 +102,10 @@ export default function RiderView() {
             <Download className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
-        {file.browserUrl && (
+        {(page?.url ?? file.browserUrl) && (
           <button
             type="button"
-            onClick={() => window.open(file.browserUrl!, "_blank")}
+            onClick={() => window.open((page?.url ?? file.browserUrl)!, "_blank")}
             title="Open in browser"
             aria-label="Open in browser"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -110,6 +120,8 @@ export default function RiderView() {
           <div className="flex flex-1 items-center justify-center px-6 text-center">
             <p className="text-sm text-muted-foreground">This window has no file to show.</p>
           </div>
+        ) : page ? (
+          <UrlPreviewPane url={page.url} />
         ) : file.loading ? (
           <div className="flex flex-1 items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />

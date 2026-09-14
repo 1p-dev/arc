@@ -57,6 +57,29 @@ describe("buildRiderViewerUrl", () => {
     expect(params.get("name")).toBe("cat.png");
   });
 
+  it("puts a page in `src` too, titled for the window before it has loaded", () => {
+    const url = buildRiderViewerUrl({
+      kind: "url",
+      url: "https://instance.example/v1/browser-login/abc123/vnc.html?autoconnect=1",
+    })!;
+    const params = query(url);
+    expect(params.get("kind")).toBe("url");
+    expect(params.get("src")).toBe(
+      "https://instance.example/v1/browser-login/abc123/vnc.html?autoconnect=1",
+    );
+    // A managed browser session is "Browser"; the noVNC route's own last
+    // segment would title the window "vnc.html".
+    expect(params.get("name")).toBe("Browser");
+    expect(params.get("presentation")).toBe("viewer");
+  });
+
+  it("never opens a window onto a page the runtime said cannot be framed", () => {
+    expect(
+      buildRiderViewerUrl({ kind: "url", url: "https://blocked.example/", blocked: true }),
+    ).toBeNull();
+    expect(buildRiderViewerUrl({ kind: "url", url: "" })).toBeNull();
+  });
+
   it("never carries a signed URL -- only identifiers the window can sign itself", () => {
     // This is the whole reason the panel can open the window synchronously
     // from the click: signing would be an awaited round trip in between, which
@@ -119,6 +142,18 @@ describe("parseRiderViewerQuery", () => {
       },
       name: "Sales Q3",
     });
+  });
+
+  it("reads back exactly what the panel wrote, for a page", () => {
+    const item = roundTrip(
+      buildRiderViewerUrl({ kind: "url", url: "https://sites.example/preview/?x=1#top" })!,
+    )!;
+    expect(item.source).toEqual({
+      kind: "url",
+      url: "https://sites.example/preview/?x=1#top",
+      title: "sites.example",
+    });
+    expect(item.name).toBe("sites.example");
   });
 
   it("names an unnamed workspace file from its own path", () => {
