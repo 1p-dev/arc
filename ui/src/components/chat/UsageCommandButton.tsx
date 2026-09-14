@@ -8,6 +8,7 @@ import {
   providerUsageAccountIssue,
 } from "@/gateway/providerUsage";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
+import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 
 // ---------------------------------------------------------------------------
@@ -281,6 +282,7 @@ function ProviderUsageBars() {
               ))}
             </div>
           ) : null}
+          <ExtraUsageRow snapshot={p} className={p.windows.length > 0 ? "mt-2" : ""} />
           {p.balance ? (
             <div className={`${p.windows.length > 0 ? "mt-2 border-t border-border pt-2" : ""} flex items-center justify-between gap-3`}>
               <span className="text-xs font-medium text-foreground">{p.balance.label}</span>

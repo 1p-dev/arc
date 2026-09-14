@@ -114,6 +114,14 @@ const ERROR_PATTERNS = {
     /\b(?:add|buy|purchase|top up)\s+(?:more\s+)?credits\b/i,
     /\bneeds?\s+(?:a|an|the)?\s*[\w.-]{0,20}\s*subscription\b/i,
     /\bsubscription\s+required\b/i,
+    // Anthropic extra usage (usage credits) exhausted: HTTP 429 `rate_limit_error`
+    // carrying code `enforced_spend_limit_reached`. The 429 branch of the status
+    // classifier consults billing before rate_limit, so matching it here is what
+    // turns "retry this account forever" into rotation plus a bench. A subscription
+    // window at 100% with credits still paying never produces this message -- it
+    // produces no error at all, which is the other half of this change.
+    /enforced[_ ]spend[_ ]limit[_ ]reached/i,
+    /\bspend limit (?:reached|exceeded)\b/i,
   ],
   authPermanent: [
     ...REVOKED_AUTH_TOKEN_PATTERNS,

@@ -16,6 +16,37 @@ export type ProviderUsageBalance = {
   currency: string;
 };
 
+/**
+ * Anthropic "extra usage" (usage credits): the account keeps serving after a
+ * five-hour or weekly window reads 100%, billed against credits. `canServe` is
+ * the single derived fact the cooldown consumes -- everything else is for
+ * display and logs. Absent when the provider reports no extra-usage block.
+ */
+export type ProviderUsageExtraUsage = {
+  /** The provider says extra usage is switched on for this account. */
+  enabled: boolean;
+  /** Extra usage is on AND able to pay: a maxed window is not a block. */
+  canServe: boolean;
+  /** Percentage of the extra-usage allowance consumed, when reported. */
+  usedPercent?: number;
+  /** The account has reached its own extra-usage spend limit. */
+  spendLimitReached?: boolean;
+  /** Provider-supplied reason extra usage is unavailable, when reported. */
+  disabledReason?: string;
+  /**
+   * Monthly extra-usage ceiling as a MAJOR-unit amount (1.00, not 100). The
+   * provider reports minor units; the fetcher divides by `decimal_places` once
+   * so no reader has to know that.
+   */
+  monthlyLimit?: number;
+  /** Credits consumed so far, as a major-unit amount. */
+  usedCredits?: number;
+  /** ISO 4217 currency code for `monthlyLimit` / `usedCredits`. */
+  currency?: string;
+  /** Fraction digits the provider uses for this currency, for display. */
+  decimalPlaces?: number;
+};
+
 export type ProviderUsageRefreshIssue = {
   message: string;
   /** Time the failed refresh completed. */
@@ -60,6 +91,12 @@ export type ProviderUsageSnapshot = {
   stale?: boolean;
   /** Failure from the latest refresh while a last-good snapshot remains available. */
   refreshIssue?: ProviderUsageRefreshIssue;
+  /**
+   * Extra usage / usage credits, when the provider reports them (Anthropic
+   * subscriptions). `extraUsage.canServe` overrides a maxed window: the account
+   * is still being served, so the usage cooldown must not bench it.
+   */
+  extraUsage?: ProviderUsageExtraUsage;
   // Per-account cooldown is NOT carried here: it is owned by the cooldown
   // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
   // The chip joins cooldown to this snapshot by `profileId`.

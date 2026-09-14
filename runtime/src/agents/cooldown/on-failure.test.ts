@@ -31,6 +31,11 @@ const underLimit: ProviderUsageSnapshot = {
   displayName: "Claude",
   windows: [{ label: "Week", usedPercent: 40, resetAt: WEEK }],
 };
+/** Maxed windows, but Anthropic is still serving the account on usage credits. */
+const maxedOnExtraUsage: ProviderUsageSnapshot = {
+  ...maxed,
+  extraUsage: { enabled: true, canServe: true, usedPercent: 42 },
+};
 
 function makeStore(): AuthProfileStore {
   return {
@@ -167,6 +172,41 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
     });
     expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(true);
     expect(isProfileInCooldown(store, "anthropic:default", NOW)).toBe(false);
+  });
+
+  it("does not cool a maxed meter account that extra usage is still serving", async () => {
+    // Anthropic returns no 429 at 100% while credits pay, so this path is not
+    // the live symptom -- but a 429 from anywhere else must not bench an account
+    // the provider is happily serving either.
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => ({ getUsageNow: async () => maxedOnExtraUsage }));
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(false);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBeUndefined();
+  });
+
+  it("cools a maxed meter account once its extra usage stops paying", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => ({
+      getUsageNow: async () => ({
+        ...maxed,
+        extraUsage: { enabled: true, canServe: false, spendLimitReached: true },
+      }),
+    }));
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("weekly-limit");
   });
 
   // ---- concurrency: the operator's core requirement ----

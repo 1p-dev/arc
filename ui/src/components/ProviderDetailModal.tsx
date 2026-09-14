@@ -10,6 +10,7 @@ import {
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { useProviderUsage, type ProviderAccount } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance } from "@/gateway/providerUsage";
+import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { Input } from "@/components/ui/input";
 
@@ -256,6 +257,7 @@ function AccountUsageSection({ profileId }: { profileId: string }) {
         {windows.map((w, i) => (
           <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
         ))}
+        <ExtraUsageRow snapshot={snapshot} />
         {balance && (
           <div
             className={`flex items-center justify-between gap-3 ${

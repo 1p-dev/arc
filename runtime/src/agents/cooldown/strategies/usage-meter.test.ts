@@ -7,10 +7,24 @@ const NOW = 1_700_000_000_000;
 const FIVE_H = NOW + 4 * 60 * 60_000;
 const WEEK = NOW + 5 * 24 * 60 * 60_000;
 
-function ctx(provider: ProviderUsageSnapshot["provider"], windows: UsageWindow[]): CooldownContext {
-  const usage: ProviderUsageSnapshot = { provider, displayName: provider, windows };
+function ctx(
+  provider: ProviderUsageSnapshot["provider"],
+  windows: UsageWindow[],
+  extraUsage?: ProviderUsageSnapshot["extraUsage"],
+): CooldownContext {
+  const usage: ProviderUsageSnapshot = {
+    provider,
+    displayName: provider,
+    windows,
+    ...(extraUsage ? { extraUsage } : {}),
+  };
   return { providerId: provider, providerType: provider, now: NOW, usage };
 }
+
+const MAXED_WINDOWS: UsageWindow[] = [
+  { label: "5h", usedPercent: 100, resetAt: FIVE_H },
+  { label: "Week", usedPercent: 100, resetAt: WEEK },
+];
 
 describe("usageMeterStrategy", () => {
   it("does not cool down while every window is below 100%", () => {
@@ -91,5 +105,54 @@ describe("usageMeterStrategy", () => {
         usage: null,
       }),
     ).toBeNull();
+  });
+});
+
+/**
+ * An Anthropic subscription with extra usage (usage credits) keeps being served
+ * past 100%: Claude Code's own banner says so ("You're now using usage
+ * credits"), and the windows still read 100% the whole time. Benching that
+ * account is the live defect this guards -- the meter must read the credits,
+ * not just the windows.
+ */
+describe("usageMeterStrategy with Anthropic extra usage", () => {
+  it("does not cool a maxed account whose extra usage can serve", () => {
+    expect(usageMeterStrategy.evaluate(ctx("anthropic", MAXED_WINDOWS, { enabled: true, canServe: true }))).toBeNull();
+  });
+
+  it("still cools a maxed account when extra usage cannot pay", () => {
+    expect(
+      usageMeterStrategy.evaluate(
+        ctx("anthropic", MAXED_WINDOWS, { enabled: true, canServe: false, spendLimitReached: true }),
+      ),
+    ).toEqual({ until: WEEK, reason: "weekly-limit" });
+  });
+
+  it("still cools a maxed account when extra usage is switched off", () => {
+    expect(usageMeterStrategy.evaluate(ctx("anthropic", MAXED_WINDOWS, { enabled: false, canServe: false }))).toEqual({
+      until: WEEK,
+      reason: "weekly-limit",
+    });
+  });
+
+  it("reads capacity as available while extra usage serves a maxed account", () => {
+    const usage = ctx("anthropic", MAXED_WINDOWS, { enabled: true, canServe: true }).usage!;
+
+    expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(true);
+  });
+
+  it("reads no capacity from a maxed account whose extra usage cannot serve", () => {
+    const usage = ctx("anthropic", MAXED_WINDOWS, { enabled: true, canServe: false }).usage!;
+
+    expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(false);
+  });
+
+  it("needs a readable bounded window even when extra usage can serve", () => {
+    const usage = ctx("anthropic", [{ label: "Week", usedPercent: 100 }], {
+      enabled: true,
+      canServe: true,
+    }).usage!;
+
+    expect(usageSnapshotShowsAvailableCapacity(usage, NOW)).toBe(false);
   });
 });

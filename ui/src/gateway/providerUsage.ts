@@ -6,6 +6,8 @@ export type ProviderUsageWindow = {
   label: string;
   usedPercent: number;
   resetAt?: number;
+  /** False for a model or feature meter that does not block the account. */
+  accountWide?: boolean;
 };
 
 export type ProviderUsageBalance = {
@@ -54,6 +56,23 @@ export type ProviderUsageRefreshIssue = {
   issue?: ProviderIssue;
 };
 
+/** Anthropic "extra usage" (usage credits), when the account reports it. */
+export type ProviderUsageExtraUsage = {
+  enabled: boolean;
+  /** Extra usage is on and able to pay, so a maxed window is not a block. */
+  canServe: boolean;
+  usedPercent?: number;
+  spendLimitReached?: boolean;
+  disabledReason?: string;
+  /** Major-unit amount (1.00, not 100); the runtime converts from minor units. */
+  monthlyLimit?: number;
+  /** Major-unit amount consumed so far. */
+  usedCredits?: number;
+  currency?: string;
+  /** Fraction digits to render the amounts with. */
+  decimalPlaces?: number;
+};
+
 export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
@@ -83,6 +102,8 @@ export type ProviderUsageSnapshot = {
   accountLabel?: string;
   /** Provider account id, when known. */
   accountId?: string;
+  /** Extra usage / usage credits. Absent unless the provider reports the block. */
+  extraUsage?: ProviderUsageExtraUsage;
 };
 
 /** One ACCOUNT currently on cooldown, from the per-account `cooldowns.list` RPC.
@@ -123,6 +144,71 @@ export function formatProviderUsageBalance(
   } catch {
     return `${amount.toFixed(2)} ${currency}`;
   }
+}
+
+/**
+ * What to tell the user about extra usage (Anthropic usage credits), or null
+ * when there is nothing to say.
+ *
+ * Three states, decided here rather than in each panel so every surface that
+ * shows an account's usage says the same thing:
+ *   - `error`: the spend limit is reached, so the account has stopped serving;
+ *   - `warning`: a window reads 100% and credits are paying for the overflow --
+ *     the user is spending real money and must be told, with the amber glyph;
+ *   - `quiet`: credits are on but nothing is drawing on them yet.
+ *
+ * "On extra usage credits" is deliberately `enabled` AND an account-wide window
+ * at 100%: that is the exact state Claude Code's own banner announces, and the
+ * state in which our meter no longer benches the account.
+ */
+export type ExtraUsageNotice = {
+  tone: "error" | "warning" | "quiet";
+  text: string;
+};
+
+function formatExtraUsageAmount(value: number, decimalPlaces?: number): string {
+  const digits = Number.isInteger(decimalPlaces) && decimalPlaces! >= 0 && decimalPlaces! <= 6 ? decimalPlaces! : 2;
+  return value.toFixed(digits);
+}
+
+function formatExtraUsagePercent(usedPercent?: number): string | null {
+  return typeof usedPercent === "number" && Number.isFinite(usedPercent)
+    ? `${Math.round(Math.max(0, usedPercent))}%`
+    : null;
+}
+
+export function describeExtraUsage(
+  snapshot: Pick<ProviderUsageSnapshot, "windows" | "extraUsage"> | undefined | null,
+): ExtraUsageNotice | null {
+  const extraUsage = snapshot?.extraUsage;
+  if (!extraUsage?.enabled) return null;
+  if (extraUsage.spendLimitReached) {
+    return { tone: "error", text: "Extra usage spend limit reached" };
+  }
+
+  const percent = formatExtraUsagePercent(extraUsage.usedPercent);
+  const onCredits = (snapshot?.windows ?? []).some(
+    (w) => w.accountWide !== false && w.usedPercent >= 100,
+  );
+  if (!onCredits) {
+    return {
+      tone: "quiet",
+      text: percent ? `Extra usage enabled (${percent} of monthly limit used)` : "Extra usage enabled",
+    };
+  }
+
+  const { usedCredits, monthlyLimit, currency, decimalPlaces } = extraUsage;
+  const amounts =
+    typeof usedCredits === "number" && typeof monthlyLimit === "number"
+      ? `${formatExtraUsageAmount(usedCredits, decimalPlaces)} of ${formatExtraUsageAmount(monthlyLimit, decimalPlaces)}${
+          currency ? ` ${currency.trim().toUpperCase()}` : ""
+        } this month`
+      : null;
+  const detail = [amounts, percent ? `(${percent})` : null].filter(Boolean).join(" ");
+  return {
+    tone: "warning",
+    text: detail ? `On extra usage credits: ${detail}` : "On extra usage credits",
+  };
 }
 
 export type ProviderAccountIssue = ProviderIssue & {
