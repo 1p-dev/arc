@@ -641,6 +641,38 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   })();
 
+  // Prompt captures out of Fold (#730). Legacy attachments index a workspace
+  // ROOT with an empty exclude list, so every session's 150-200 KB prompt dump
+  // is chunked by byte cuts and summarised through the gateway -- on one
+  // tenant, 589 captures across four projects. New attachments carry the
+  // excludes from birth (`foldAttach`); this is the one-time pass for the ones
+  // that predate them. It CHANGES each project's exclude list, which is a
+  // source change Fold acts on as it sees fit, and reads no status, stats or
+  // health of its own (#681). Own marker, own block: nothing here alters what
+  // the fold-heal sweep above does or when.
+  // Already-indexed captures stay until an operator rebuilds the project.
+  void (async () => {
+    try {
+      await new Promise((r) => setTimeout(r, 30_000));
+      const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
+      const { waitForFold } = await import("../knowledge/fold-heal.js");
+      if (!(await waitForFold({ logger: log }))) {
+        return;
+      }
+      const { runFoldCaptureExcludeSweep } = await import("../knowledge/fold-workspace-excludes.js");
+      const sweep = await bootTimeLate("fold-captures:exclude-sweep", () =>
+        runFoldCaptureExcludeSweep({ mainWorkspace: mainWs, logger: log }),
+      );
+      if (sweep.ran && (sweep.updated > 0 || sweep.failed > 0)) {
+        log.info(
+          `[fold-captures] exclude sweep: ${sweep.updated} updated, ${sweep.unchanged} already set, ${sweep.missing} missing, ${sweep.failed} failed`,
+        );
+      }
+    } catch (err) {
+      log.warn(`[fold-captures] exclude sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  })();
+
   // ── Onboarding status cache ─────────────────────────────────────────
   // Check once at startup, cache the result. The onboarding.status RPC
   // re-reads the state file when the cached value is false so completion

@@ -1,0 +1,285 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CAPTURES_DIRNAME, CAPTURE_FILENAME } from "../../runtime/src/agents/prompt-config/capture.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+
+/**
+ * Prompt captures must never be indexed as memories (#730).
+ *
+ * Eight legacy attachments on one production tenant index a workspace ROOT
+ * with an include-everything pattern and an empty exclude list, and four of
+ * those roots hold a `captures/` directory. Each capture is a 150-200 KB JSON of system prompt
+ * and tool schemas that Fold's chunker cannot split, so it falls back to a
+ * dozen byte cuts and summarises every one of them through the gateway -- the
+ * same model capacity users are queuing for. In one workspace 183 of 292
+ * indexed files were captures.
+ *
+ * Two halves are covered here:
+ *   - new root attachments carry the capture excludes from birth, and a
+ *     `fold/` subdir attachment does not (captures sit at the root; a pattern
+ *     there would be a lie about what that project indexes);
+ *   - existing attachments are migrated ONCE, by CHANGING the project's
+ *     exclude list. Fold queues its own reindex off a pattern change, which is
+ *     a source change and exactly what the 2026-09-03 ruling on #681 allows.
+ *     The sweep itself reads no status, no stats and no health, and queues no
+ *     indexing: a reading must never buy indexing work.
+ */
+
+let stateDir: string;
+let mainWorkspace: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+beforeAll(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fix730-fold-"));
+  mainWorkspace = path.join(stateDir, "workspaces", "main");
+  fs.mkdirSync(mainWorkspace, { recursive: true });
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_TOKEN", "FOLD_WORKSPACE_PREFIX"]) {
+    savedEnv[k] = process.env[k];
+  }
+  process.env.EASY_STATE_DIR = stateDir;
+  delete process.env.EASY_CONFIG_PATH;
+  delete process.env.FOLD_WORKSPACE_PREFIX;
+  process.env.FOLD_URL = "http://fold.test.invalid:3030";
+  process.env.FOLD_TOKEN = "test-token";
+});
+
+afterAll(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  closeDb();
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+const foldMock = {
+  getProject: vi.fn(),
+  updateProject: vi.fn(),
+  createProject: vi.fn(),
+  relocateProject: vi.fn(),
+  getProjectStats: vi.fn(),
+  getProjectStatus: vi.fn(),
+  getProjectHealth: vi.fn(),
+  reindexProject: vi.fn(),
+  listProjects: vi.fn(),
+  deleteProject: vi.fn(),
+  health: vi.fn(),
+};
+
+vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-client.js")>()),
+  isFoldConfigured: () => true,
+  getFoldClient: () => foldMock,
+  getFoldBaseUrl: () => "http://fold.test.invalid:3030",
+}));
+
+function project(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    slug: id,
+    name: id,
+    provider: "local",
+    root_path: `/data/workspaces/${id}`,
+    memory_count: 10,
+    include: ["**/*"],
+    exclude: [],
+    created_at: "2026-08-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+async function seedWorkspace(id: string, foldProjectId: string | null, foldSubdir?: string): Promise<void> {
+  const { getOrchestrationDb: getDb, sqlParams } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    "INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+  ).run(...sqlParams(id, id, id, "", path.join(stateDir, "workspaces", id), now, now));
+  db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ? WHERE id = ?").run(
+    ...sqlParams(foldProjectId, foldSubdir ?? null, id),
+  );
+}
+
+async function wipeWorkspaces(): Promise<void> {
+  const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+  getDb().prepare("DELETE FROM workspaces").run();
+}
+
+async function clearMarker(): Promise<void> {
+  const { captureExcludeMarkerPath } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+  fs.rmSync(captureExcludeMarkerPath(mainWorkspace), { force: true });
+}
+
+beforeEach(async () => {
+  for (const fn of Object.values(foldMock)) fn.mockReset();
+  await wipeWorkspaces();
+  await clearMarker();
+});
+
+describe("workspace-root exclude defaults", () => {
+  it("names the capture paths the writer actually uses", async () => {
+    // One owner for the dirname and the filename (`capture.ts`); the patterns
+    // are spelled out in a leaf module so the Fold layer does not import the
+    // agent config graph, and this is the pin that keeps the two in step.
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(`${CAPTURES_DIRNAME}/**`);
+    expect(FOLD_WORKSPACE_ROOT_EXCLUDES).toContain(CAPTURE_FILENAME);
+  });
+
+  it("merges with whatever the caller asked for, without duplicating", async () => {
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES, mergeWorkspaceRootExcludes } =
+      await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    const merged = mergeWorkspaceRootExcludes(["*.log", CAPTURE_FILENAME]);
+    expect(merged).toContain("*.log");
+    for (const pattern of FOLD_WORKSPACE_ROOT_EXCLUDES) {
+      expect(merged.filter((p) => p === pattern)).toHaveLength(1);
+    }
+    expect(mergeWorkspaceRootExcludes(undefined)).toEqual([...FOLD_WORKSPACE_ROOT_EXCLUDES]);
+  });
+
+  it("reads a partial or absent list as one that still needs the defaults", async () => {
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES, workspaceRootExcludesMissing } =
+      await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    // Fold's ProjectResponse does not echo the patterns back on every server,
+    // so "undefined" is the shape a live attachment shows up as. Treating it
+    // as "already done" would silently skip every project that needs it.
+    expect(workspaceRootExcludesMissing(undefined)).toBe(true);
+    expect(workspaceRootExcludesMissing([])).toBe(true);
+    expect(workspaceRootExcludesMissing([`${CAPTURES_DIRNAME}/**`])).toBe(true);
+    expect(workspaceRootExcludesMissing([...FOLD_WORKSPACE_ROOT_EXCLUDES])).toBe(false);
+    expect(workspaceRootExcludesMissing([...FOLD_WORKSPACE_ROOT_EXCLUDES, "*.log"])).toBe(false);
+  });
+});
+
+describe("foldAttach", () => {
+  it("excludes captures when it attaches a workspace ROOT", async () => {
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("alpha", null);
+    foldMock.createProject.mockResolvedValue(project("alpha"));
+
+    await foldAttach({ workspaceId: "alpha" });
+
+    const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
+    for (const pattern of FOLD_WORKSPACE_ROOT_EXCLUDES) {
+      expect(sent.exclude).toContain(pattern);
+    }
+  });
+
+  it("keeps the caller's own excludes alongside the defaults", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("beta", null);
+    foldMock.createProject.mockResolvedValue(project("beta"));
+
+    await foldAttach({ workspaceId: "beta", exclude: ["*.log"] });
+
+    const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
+    expect(sent.exclude).toContain("*.log");
+    expect(sent.exclude).toContain(`${CAPTURES_DIRNAME}/**`);
+  });
+
+  it("does not claim a `fold/` attachment excludes anything at the root", async () => {
+    const { foldAttach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await seedWorkspace("gamma", null);
+    foldMock.createProject.mockResolvedValue(project("gamma"));
+
+    await foldAttach({ workspaceId: "gamma", subdir: "fold" });
+
+    const sent = foldMock.createProject.mock.calls[0][0] as { exclude?: string[] };
+    expect(sent.exclude ?? []).not.toContain(`${CAPTURES_DIRNAME}/**`);
+  });
+});
+
+describe("runFoldCaptureExcludeSweep", () => {
+  it("changes the exclude list of every workspace-root attachment, once", async () => {
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES, runFoldCaptureExcludeSweep } =
+      await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    await seedWorkspace("root-a", "proj-a");
+    await seedWorkspace("root-b", "proj-b");
+    await seedWorkspace("sub-c", "proj-c", "fold");
+    await seedWorkspace("loose-d", null);
+    foldMock.getProject.mockImplementation(async (id: string) => project(id));
+    foldMock.updateProject.mockImplementation(async (id: string) => project(id));
+
+    const first = await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    expect(first.ran).toBe(true);
+    expect(first.updated).toBe(2);
+    const patched = foldMock.updateProject.mock.calls.map((call) => call[0] as string).sort();
+    expect(patched).toEqual(["proj-a", "proj-b"]);
+    for (const call of foldMock.updateProject.mock.calls) {
+      const body = call[1] as { exclude?: string[] };
+      for (const pattern of FOLD_WORKSPACE_ROOT_EXCLUDES) {
+        expect(body.exclude).toContain(pattern);
+      }
+    }
+
+    // Once per instance: the marker is what stops a roll re-patching (and
+    // re-triggering Fold's own reindex) on every boot forever.
+    foldMock.updateProject.mockClear();
+    const second = await runFoldCaptureExcludeSweep({ mainWorkspace });
+    expect(second.ran).toBe(false);
+    expect(second.reason).toBe("already_done");
+    expect(foldMock.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("never reads index state and never queues indexing itself (#681)", async () => {
+    const { runFoldCaptureExcludeSweep } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    await seedWorkspace("root-a", "proj-a");
+    foldMock.getProject.mockImplementation(async (id: string) => project(id));
+    foldMock.updateProject.mockImplementation(async (id: string) => project(id));
+
+    await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    // The pattern change is the source change; Fold decides what that costs.
+    expect(foldMock.reindexProject).not.toHaveBeenCalled();
+    expect(foldMock.getProjectStatus).not.toHaveBeenCalled();
+    expect(foldMock.getProjectStats).not.toHaveBeenCalled();
+    expect(foldMock.getProjectHealth).not.toHaveBeenCalled();
+  });
+
+  it("leaves a project that already carries the patterns alone", async () => {
+    const { FOLD_WORKSPACE_ROOT_EXCLUDES, runFoldCaptureExcludeSweep } =
+      await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    await seedWorkspace("root-a", "proj-a");
+    foldMock.getProject.mockResolvedValue(project("proj-a", { exclude: [...FOLD_WORKSPACE_ROOT_EXCLUDES] }));
+
+    const result = await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    expect(result.unchanged).toBe(1);
+    expect(foldMock.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("skips a dead binding instead of failing the sweep", async () => {
+    const { runFoldCaptureExcludeSweep } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    await seedWorkspace("root-a", "proj-gone");
+    foldMock.getProject.mockRejectedValue(new Error("fold_api_error: not found (404)"));
+
+    const result = await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    // A project deleted out from under its row is fold-heal's business, not
+    // this sweep's; it must not hold the marker back forever either.
+    expect(result.ran).toBe(true);
+    expect(result.missing).toBe(1);
+    expect(foldMock.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("leaves the marker unwritten when Fold could not answer, so the next boot retries", async () => {
+    const { runFoldCaptureExcludeSweep } = await import("../../runtime/src/knowledge/fold-workspace-excludes.js");
+    await seedWorkspace("root-a", "proj-a");
+    foldMock.getProject.mockRejectedValue(new Error("connect ECONNREFUSED"));
+
+    const first = await runFoldCaptureExcludeSweep({ mainWorkspace });
+    expect(first.failed).toBe(1);
+
+    foldMock.getProject.mockImplementation(async (id: string) => project(id));
+    foldMock.updateProject.mockImplementation(async (id: string) => project(id));
+    const second = await runFoldCaptureExcludeSweep({ mainWorkspace });
+
+    expect(second.ran).toBe(true);
+    expect(second.updated).toBe(1);
+  });
+});

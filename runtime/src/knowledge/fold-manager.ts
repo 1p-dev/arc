@@ -22,6 +22,7 @@ import {
 } from "./fold-client.js";
 import { readFoldJob, type FoldJobReading } from "./fold-job-status.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime/reindex.js";
+import { mergeWorkspaceRootExcludes } from "./fold-workspace-excludes.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
@@ -177,7 +178,11 @@ export async function foldAttach(params: {
         provider: "local",
         root_path: toFoldPath(indexedRoot),
         include: params.include ?? ["**/*"],
-        exclude: params.exclude,
+        // A ROOT attachment indexes the workspace's prompt captures unless it
+        // is told not to (#730): 150-200 KB of system prompt and tool schemas
+        // per session, byte-cut and summarised through the gateway. A `fold/`
+        // attachment needs nothing here -- captures are written at the root.
+        exclude: subdir ? params.exclude : mergeWorkspaceRootExcludes(params.exclude),
       });
       break;
     } catch (err) {
