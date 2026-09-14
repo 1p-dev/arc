@@ -216,6 +216,18 @@ export type VaultHttpTransport = (typeof VAULT_HTTP_TRANSPORTS)[number];
 export const VAULT_HTTP_RESPONSE_MODES = ["full", "metadata", "none"] as const;
 export type VaultHttpResponseMode = (typeof VAULT_HTTP_RESPONSE_MODES)[number];
 
+/**
+ * How the broker attaches the credential to an outbound HTTP request.
+ *
+ * The vocabulary mirrors the broker's own constant block
+ * (`services/vault/internal/contract/types.go`, `HTTPInjection*`), which
+ * refuses any other value outright. Keep the two lists together: a shape the
+ * gateway accepts and the broker does not is a binding that mints here and
+ * fails at the first request.
+ */
+export const VAULT_HTTP_INJECTION_TYPES = ["bearer", "header", "basic", "query", "path", "json-pointer"] as const;
+export type VaultHttpInjectionType = (typeof VAULT_HTTP_INJECTION_TYPES)[number];
+
 export type VaultHttpInjection =
   | { type: "bearer"; header?: string }
   | { type: "header"; name: string }

@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import {
+  VAULT_HTTP_INJECTION_TYPES,
   VAULT_HTTP_RESPONSE_MODES,
   VAULT_HTTP_TRANSPORTS,
   type VaultCommandUsePolicy,
@@ -74,47 +75,95 @@ function normalizeHost(value: string): string {
   return ascii;
 }
 
-function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
-  switch (value.type) {
+const INJECTION_TYPE_LIST = VAULT_HTTP_INJECTION_TYPES.join(", ");
+
+/** One required member of an injection, named in the refusal when it is absent. */
+function injectionMember(injection: Record<string, unknown>, member: string, type: string): string {
+  const raw = injection[member];
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new Error(`Vault use policy injection.${member} is required for a ${type} injection and must be a string`);
+  }
+  return raw.trim();
+}
+
+/** One optional member of an injection; present and non-string is a refusal, absent is not. */
+function optionalInjectionMember(injection: Record<string, unknown>, member: string, type: string): string | undefined {
+  const raw = injection[member];
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== "string") {
+    throw new Error(`Vault use policy injection.${member} for a ${type} injection must be a string`);
+  }
+  return raw.trim() || undefined;
+}
+
+/**
+ * Validate the injection rather than trust the caller's cast (#731).
+ *
+ * This used to be a bare `switch` over the union with no default, so at runtime
+ * an injection whose `type` was missing or unrecognised matched no case and the
+ * function returned `undefined`. Nothing noticed: the policy was stored with
+ * `injection: undefined`, and the *second* normalisation pass -- `requestUse`
+ * normalises, then `addUseBinding` normalises again -- read `.type` off that
+ * undefined and threw. `oc_vault`'s catch turns any throw on the `request`
+ * action into `invalid_request`, so a compiling agent saw
+ * `TypeError: Cannot read properties of undefined (reading 'type')` and had no
+ * way to learn which field was wrong. The broker has always refused an unknown
+ * injection type outright (`services/vault/internal/contract/types.go`), so the
+ * silent drop was also gateway-side drift away from the contract.
+ *
+ * Every refusal now names the exact field and what it accepts.
+ */
+function normalizeInjection(value: unknown): VaultHttpInjection {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(
+      `Vault use policy injection must be an object naming injection.type as one of: ${INJECTION_TYPE_LIST}`,
+    );
+  }
+  const injection = value as Record<string, unknown>;
+  switch (injection.type) {
     case "bearer": {
-      const header = value.header?.trim() || undefined;
+      const header = optionalInjectionMember(injection, "header", "bearer");
       if (header && !HTTP_TOKEN.test(header)) {
-        throw new Error("Vault use policy bearer header is invalid");
+        throw new Error("Vault use policy injection.header is invalid: it must be one HTTP header token");
       }
       return { type: "bearer", header };
     }
     case "header": {
-      const name = value.name.trim();
+      const name = injectionMember(injection, "name", "header");
       if (!HTTP_TOKEN.test(name)) {
-        throw new Error("Vault use policy header name is invalid");
+        throw new Error("Vault use policy injection.name is invalid: it must be one HTTP header token");
       }
       return { type: "header", name };
     }
     case "basic":
-      return { type: "basic", username: value.username?.trim() || undefined };
+      return { type: "basic", username: optionalInjectionMember(injection, "username", "basic") };
     case "query": {
-      const name = value.name.trim();
+      const name = injectionMember(injection, "name", "query");
       if (!HTTP_TOKEN.test(name)) {
-        throw new Error("Vault use policy query name is invalid");
+        throw new Error("Vault use policy injection.name is invalid: it must be one query-parameter token");
       }
       return { type: "query", name };
     }
     case "path": {
-      const marker = value.marker.trim();
+      const marker = injectionMember(injection, "marker", "path");
       // oxlint-disable-next-line no-control-regex -- a NUL or newline in a policy value is what this rejects.
-      if (!marker || marker.length > 200 || /[\r\n\0/]/u.test(marker)) {
-        throw new Error("Vault use policy path marker is invalid");
+      if (marker.length > 200 || /[\r\n\0/]/u.test(marker)) {
+        throw new Error("Vault use policy injection.marker is invalid: at most 200 characters and no slash or newline");
       }
       return { type: "path", marker };
     }
     case "json-pointer": {
-      const pointer = value.pointer.trim();
+      const pointer = injectionMember(injection, "pointer", "json-pointer");
       // oxlint-disable-next-line no-control-regex -- a NUL or newline in a policy value is what this rejects.
       if (!pointer.startsWith("/") || pointer.length > 1000 || /[\r\n\0]/u.test(pointer)) {
-        throw new Error("Vault use policy JSON pointer is invalid");
+        throw new Error("Vault use policy injection.pointer is invalid: it must be a JSON pointer starting with /");
       }
       return { type: "json-pointer", pointer };
     }
+    default:
+      throw new Error(`Vault use policy injection.type is invalid: it must be one of ${INJECTION_TYPE_LIST}`);
   }
 }
 
