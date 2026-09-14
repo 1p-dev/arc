@@ -1,4 +1,3 @@
-import nodePath from "node:path";
 /**
  * Trigger matching: does an inbound channel event match a flow's declared
  * trigger, is a subscription covered by an issued ingress contract, and what
@@ -16,6 +15,7 @@ import nodePath from "node:path";
  * flow_triggers_fire tool all canonicalise through it, so a flow's validator
  * sees one shape whatever fired it.
  */
+import { isSamePath } from "../../canon/paths.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyIssuedFlowActivationReadinessReport } from "../builds/readiness-registry.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
@@ -334,12 +334,18 @@ function optionalConstraintIsSubset(
   return normalise(actualValue) === normalise(expectedValue);
 }
 
+/**
+ * One accepted build's path against one trigger row's path.
+ *
+ * Both are PERSISTED and they are written by different writers at different
+ * times: since 2026-09-14 the build row stores the flow's real location, while
+ * a trigger row registered earlier still carries the spelling it was given. On
+ * an alias-rooted host a byte comparison reads those as two flows, and
+ * `flow_triggers_set_state {state:"active"}` refuses an entirely healthy build
+ * with activation_readiness_stale. The canon API answers where the paths land.
+ */
 function samePath(left: string, right: string): boolean {
-  const leftResolved = nodePath.resolve(left);
-  const rightResolved = nodePath.resolve(right);
-  return process.platform === "win32"
-    ? leftResolved.toLowerCase() === rightResolved.toLowerCase()
-    : leftResolved === rightResolved;
+  return isSamePath(left, right);
 }
 
 // Exported for unit tests (platform-tests/unit/flowdown-channel-jid-match.test.ts).

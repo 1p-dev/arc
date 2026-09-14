@@ -1,4 +1,4 @@
-import path from "node:path";
+import { isSamePath } from "../../canon/paths.js";
 import type { Job } from "../../orchestration/types.js";
 import { getFlowBuild, getLatestSuccessfulFlowBuild, type FlowBuild } from "./registry.js";
 
@@ -35,7 +35,7 @@ export function findFlowdownRevisionResumeTarget(input: {
     !build ||
     !build.artifactAvailable ||
     build.shape !== "state-machine" ||
-    path.resolve(build.flowPath) !== path.resolve(input.flowPath)
+    !isSamePath(build.flowPath, input.flowPath)
   ) {
     return null;
   }
@@ -48,7 +48,7 @@ export function findFlowdownRevisionResumeTarget(input: {
         job.runs.length > 0 &&
         workflow?.kind === "flowdown-compile" &&
         workflow.verification.workspaceId === input.workspaceId &&
-        path.resolve(workflow.verification.flowPath) === path.resolve(input.flowPath)
+        isSamePath(workflow.verification.flowPath, input.flowPath)
       );
     })
     .toSorted((left, right) => {
@@ -79,7 +79,7 @@ export function verifyFlowdownRevisionBase(input: {
   if (
     build.workspaceId !== input.workspaceId ||
     build.flowName !== input.flowName ||
-    path.resolve(build.flowPath) !== path.resolve(input.flowPath) ||
+    !isSamePath(build.flowPath, input.flowPath) ||
     build.shape !== "state-machine"
   ) {
     return {

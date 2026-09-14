@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import path from "node:path";
+import { isSamePath } from "../../../canon/paths.js";
 import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 import { replaceFlowdownJobWorkflow } from "../../../jobs/flowdown/workflow-replacement.js";
 import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
@@ -134,7 +134,7 @@ export function createJobRunTool(
           };
         }
         if (
-          path.resolve(currentWorkflow.flowPath) !== path.resolve(verification.workflow.flowPath) ||
+          !isSamePath(currentWorkflow.flowPath, verification.workflow.flowPath) ||
           (currentWorkflow.workspaceId ?? "") !== (verification.workflow.workspaceId ?? "")
         ) {
           return {

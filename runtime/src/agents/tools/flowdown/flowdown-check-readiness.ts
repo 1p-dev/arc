@@ -831,11 +831,19 @@ function parseLogLine(line: string): { text: string; at?: number } {
   }
 }
 
+/**
+ * Is this subscription a trigger of the flow at `resolved`?
+ *
+ * `subscription.flowPath` is PERSISTED -- written when the trigger registered,
+ * under whichever spelling of the config home was current then -- and
+ * `resolved` is derived now. `path.resolve` normalises separators and `..` and
+ * never touches a symlink, so on an alias-rooted host the two strings differ
+ * for one file: activation readiness reported `flow_trigger_exists: block`
+ * with triggerCount 0 while `flow_triggers_list` returned 1 for the same flow
+ * (mai, 2026-09-14). The canon API knows the two spellings name one file.
+ */
 function sameFlow(subscription: FlowTriggerSubscription, resolved: string): boolean {
-  const left = nodePath.resolve(subscription.flowPath);
-  const right = nodePath.resolve(resolved);
-  const pathMatches = process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
-  return pathMatches;
+  return isSamePath(subscription.flowPath, resolved);
 }
 
 function channelProviderId(expectation: ChannelIngressExpectation): string {

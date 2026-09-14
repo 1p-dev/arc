@@ -336,6 +336,9 @@ export function isImmutableFlowBuildArtifactDirectory(value: string | undefined)
 }
 
 function shouldCopyCandidatePath(sourceRoot: string, source: string): boolean {
+  // path-comparison-allow: the root this walk was started from against a path
+  // the same walk just built onto it -- one string, one call, never a second
+  // route to the same tree.
   if (nodePath.resolve(source) === nodePath.resolve(sourceRoot)) {
     return true;
   }
@@ -489,7 +492,7 @@ function validateArtifactPaths(artifact: FlowArtifactSpec, sourceCwd: string): v
       commandIsAbsolute ? nodePath.resolve(command) : nodePath.resolve(sourceCwd, command),
     );
   const trustedNodeCommand = commandIsAbsolute
-    ? sameArtifactPath(command, process.execPath)
+    ? isSamePath(command, process.execPath)
     : ["node", "node.exe"].includes(command.toLowerCase());
   if (!commandInsideArtifact && !trustedNodeCommand) {
     throw new Error(`Flowdown artifact command escapes artifact.cwd: ${artifact.command}`);
@@ -637,14 +640,6 @@ function isPathLikeValue(value: string): boolean {
 
 function compareArtifactPath(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function sameArtifactPath(left: string, right: string): boolean {
-  const resolvedLeft = nodePath.resolve(left);
-  const resolvedRight = nodePath.resolve(right);
-  return process.platform === "win32"
-    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
-    : resolvedLeft === resolvedRight;
 }
 
 function chmodBestEffort(path: string, mode: number): void {
