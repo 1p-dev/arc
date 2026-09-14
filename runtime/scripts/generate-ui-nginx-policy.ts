@@ -117,7 +117,7 @@ ${routes}
 #
 # The chart must render origins only: a value carrying a \`;\` or whitespace-
 # separated junk ends up in the header verbatim, because nginx cannot run
-# sanitizeFrameAncestors. Same trust level as openclaw.json, and the same duty
+# sanitizeFrameAncestors. Same trust level as the tenant config file, and the same duty
 # on whoever writes it.
 map $host ${TENANT_ANCESTORS_VAR} {
     default  "";
