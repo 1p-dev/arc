@@ -22,6 +22,7 @@ import {
   normalizeControlUiBasePath,
   resolveAssistantAvatarUrl,
 } from "./control-ui-shared.js";
+import { RIDER_EXTENSION_ORIGINS } from "./rider-extension-origins.js";
 
 const ROOT_PREFIX = "/";
 const CONTROL_UI_ASSETS_MISSING_MESSAGE =
@@ -117,15 +118,18 @@ function applyControlUiSecurityHeaders(res: ServerResponse, frameAncestors: read
 }
 
 /**
- * `ui.frameAncestors`, and only for the compact presentation route. Empty
- * everywhere else, so the rest of the Control UI keeps `frame-ancestors 'none'`
- * whatever an operator configures (planning/easy-rider/EXTENSION.md).
+ * Who may frame a Rider presentation (`?presentation=compact|sidebar|viewer`
+ * on its own route): the Easy Rider extensions, built in, plus whatever
+ * `ui.frameAncestors` adds. Empty everywhere else, so the rest of the Control
+ * UI keeps `frame-ancestors 'none'` whatever an operator configures
+ * (planning/easy-rider/EXTENSION.md).
  */
 function resolveControlUiFrameAncestors(params: { config: EasyConfig | undefined; compact: boolean }): string[] {
   if (!params.compact) {
     return [];
   }
-  return sanitizeFrameAncestors(params.config?.ui?.frameAncestors);
+  const configured = sanitizeFrameAncestors(params.config?.ui?.frameAncestors);
+  return [...new Set([...RIDER_EXTENSION_ORIGINS, ...configured])];
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {

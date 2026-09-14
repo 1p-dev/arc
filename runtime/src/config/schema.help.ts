@@ -913,7 +913,7 @@ export const FIELD_HELP: Record<string, string> = {
   "ui.seamColor":
     "Primary accent color used by UI surfaces for emphasis, badges, and visual identity cues. Use high-contrast values that remain readable across light/dark themes.",
   "ui.frameAncestors":
-    "Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response; every other route stays unframeable whatever is listed here.",
+    "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
   "ui.assistant":
     "Assistant display identity settings for name and avatar shown in UI surfaces. Keep these values aligned with your operator-facing persona and support expectations.",
   "ui.assistant.name":

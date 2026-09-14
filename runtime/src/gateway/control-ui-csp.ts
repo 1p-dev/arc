@@ -24,12 +24,12 @@ export function computeInlineScriptHashes(html: string): string[] {
 }
 
 /**
- * Frame ancestors an operator has pinned for the compact presentation
- * (`ui.frameAncestors`, empty by default, which keeps `'none'`). Values are
- * origins the Control UI may be framed by -- an Easy Rider extension's
- * `chrome-extension://<id>`, say. Anything carrying a separator or whitespace
- * is dropped rather than escaped: a source with a `;` in it would end the
- * directive and start another one, and no legitimate origin contains one.
+ * Frame ancestors an operator has added for the Rider presentations
+ * (`ui.frameAncestors`, empty by default; the Easy Rider extensions are built
+ * in beside it, rider-extension-origins.ts). Values are origins the Control
+ * UI may be framed by. Anything carrying a separator or whitespace is dropped
+ * rather than escaped: a source with a `;` in it would end the directive and
+ * start another one, and no legitimate origin contains one.
  */
 export function sanitizeFrameAncestors(values: readonly string[] | undefined): string[] {
   if (!values?.length) {
@@ -60,9 +60,10 @@ export function buildControlUiCspHeader(opts?: {
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
-    // Default is 'none': nothing may frame the Control UI. An operator opens a
-    // specific origin only for the compact presentation route, which is where
-    // the caller passes frameAncestors (control-ui.ts).
+    // Default is 'none': nothing may frame the Control UI. Only the Rider
+    // presentation routes are framed at all, by the Rider extensions and any
+    // origin an operator adds, which is where the caller passes
+    // frameAncestors (control-ui.ts).
     frameAncestors.length ? `frame-ancestors ${frameAncestors.join(" ")}` : "frame-ancestors 'none'",
     // blob: AudioWorklet processors are loaded with
     // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on

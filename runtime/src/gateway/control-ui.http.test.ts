@@ -134,57 +134,70 @@ describe("handleControlUiHttpRequest", () => {
     });
   });
 
-  describe("the compact presentation's frame ancestors", () => {
-    // ui.frameAncestors, and only on /chat/...?presentation=compact, so a
-    // pinned extension can frame that one route while everything else keeps
-    // frame-ancestors 'none' (planning/easy-rider/EXTENSION.md).
+  describe("the Rider presentations' frame ancestors", () => {
+    // The Rider extensions may frame the Rider presentation routes on every
+    // instance, with no configuration; ui.frameAncestors adds to that; and
+    // everything else keeps frame-ancestors 'none' whatever is configured
+    // (planning/easy-rider/EXTENSION.md).
     const inlineHtml = "<html><head><script>var x=1;</script></head><body></body></html>\n";
+    const ADDED_ORIGIN = "https://rider.example.com";
 
-    it("lists the configured origin on the compact chat route", async () => {
+    it("lists the Rider extension on the Rider routes with nothing configured", async () => {
       await withControlUiRoot({
         indexHtml: inlineHtml,
         fn: async (tmp) => {
-          const { handled, csp, frameOptions } = requestHeaders({
-            url: "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-browser",
-            rootPath: tmp,
-            frameAncestors: [RIDER_EXTENSION_ORIGIN],
-          });
-          expect(handled).toBe(true);
-          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN}`);
-          // The hashed branch keeps its script pinning while framing is open.
-          expect(csp).toMatch(/script-src 'self' 'sha256-/u);
-          // X-Frame-Options has no origin-list form, so it is not sent here.
-          expect(frameOptions).toEqual([]);
+          for (const url of [
+            "/chat/agent/main/aa/1f2e?presentation=compact&surface=rider-browser",
+            "/rider?presentation=sidebar&surface=rider-browser",
+            "/rider/main/abc?presentation=sidebar",
+            "/rider/view?presentation=viewer",
+          ]) {
+            const { handled, csp, frameOptions } = requestHeaders({ url, rootPath: tmp });
+            expect(handled, url).toBe(true);
+            expect(csp, url).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN}`);
+            expect(csp, url).not.toContain("frame-ancestors 'none'");
+            // The hashed branch keeps its script pinning while framing is open.
+            expect(csp, url).toMatch(/script-src 'self' 'sha256-/u);
+            // X-Frame-Options has no origin-list form, so it is not sent here.
+            expect(frameOptions, url).toEqual([]);
+          }
         },
       });
     });
 
-    it("keeps 'none' on the same route when nothing is configured", async () => {
+    it("adds a configured origin beside the extension, once", async () => {
       await withControlUiRoot({
         indexHtml: inlineHtml,
         fn: async (tmp) => {
-          const { csp, frameOptions } = requestHeaders({
-            url: "/chat/main?presentation=compact",
+          const { csp } = requestHeaders({
+            url: "/rider?presentation=sidebar",
             rootPath: tmp,
+            frameAncestors: [ADDED_ORIGIN, RIDER_EXTENSION_ORIGIN],
           });
-          expect(csp).toContain("frame-ancestors 'none'");
-          expect(frameOptions).toEqual([["X-Frame-Options", "DENY"]]);
+          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN} ${ADDED_ORIGIN}`);
+          expect(csp.split(RIDER_EXTENSION_ORIGIN).length - 1).toBe(1);
         },
       });
     });
 
-    it("keeps 'none' everywhere but the compact route, whatever is configured", async () => {
+    it("keeps 'none' everywhere but the Rider routes, whatever is configured", async () => {
       await withControlUiRoot({
         indexHtml: inlineHtml,
         fn: async (tmp) => {
-          for (const url of ["/", "/chat/main", "/admin/gateway?presentation=compact"]) {
+          for (const url of [
+            "/",
+            "/chat/main",
+            "/admin/gateway?presentation=compact",
+            "/chat/main?presentation=sidebar",
+          ]) {
             const { csp, frameOptions } = requestHeaders({
               url,
               rootPath: tmp,
-              frameAncestors: [RIDER_EXTENSION_ORIGIN],
+              frameAncestors: [ADDED_ORIGIN],
             });
             expect(csp, url).toContain("frame-ancestors 'none'");
             expect(csp, url).not.toContain(RIDER_EXTENSION_ORIGIN);
+            expect(csp, url).not.toContain(ADDED_ORIGIN);
             expect(frameOptions, url).toEqual([["X-Frame-Options", "DENY"]]);
           }
         },
