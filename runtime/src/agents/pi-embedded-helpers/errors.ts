@@ -21,6 +21,7 @@ import {
   isAuthErrorMessage,
   isAuthPermanentErrorMessage,
   isBillingErrorMessage,
+  isModelUnavailableOnAccountErrorMessage,
   isOverloadedErrorMessage,
   isPeriodicUsageLimitErrorMessage,
   isRateLimitErrorMessage,
@@ -35,6 +36,7 @@ export {
   isAuthErrorMessage,
   isAuthPermanentErrorMessage,
   isBillingErrorMessage,
+  isModelUnavailableOnAccountErrorMessage,
   isOverloadedErrorMessage,
   isRateLimitErrorMessage,
   isRevokedAuthTokenErrorMessage,
@@ -121,6 +123,21 @@ export function formatRevokedAuthTokenErrorMessage(provider?: string): string {
     return "ChatGPT sign-in is no longer valid because its OAuth token was revoked. Reconnect this ChatGPT account under Settings → Providers.";
   }
   return "The provider sign-in is no longer valid because its OAuth token was revoked. Reconnect this account under Settings → Providers.";
+}
+
+/**
+ * The model exists, the sign-in is fine, and this account's plan does not carry
+ * it (#732). Consumers know `openai-codex` as the ChatGPT subscription and have
+ * never heard of Codex, so the copy names the subscription (operator ruling,
+ * 2026-09-14). The remedy is not the reader's to apply -- the platform is
+ * already trying the other accounts and then the next model -- so the sentence
+ * reports rather than instructs.
+ */
+export function formatModelUnavailableOnAccountMessage(provider?: string, model?: string): string {
+  const subject = model?.trim() || "This model";
+  const plan =
+    provider?.trim().toLowerCase() === "openai-codex" ? "this ChatGPT subscription account" : "this account's plan";
+  return `${subject} is not included in ${plan}. Trying the other connected accounts, then the next model in the chain.`;
 }
 
 export function formatAuthenticationErrorMessage(provider?: string): string {
@@ -581,6 +598,17 @@ export function classifyFailoverReasonFromHttpStatus(
     return null;
   }
 
+  // Body before status, above every arm: a body that names the model and says
+  // this ACCOUNT's plan does not carry it has stated the verdict, and no status
+  // can improve on it. The chatgpt.com backend has hung that body on 400 (which
+  // reads as `format` and benches the account) and 403 (`auth`, which spends an
+  // OAuth refresh on a credential that is fine); both mislabel one model's plan
+  // boundary as the account's fault (#732). The same rule the 429 and 400/422
+  // billing arms already follow, one class up.
+  if (message && isModelUnavailableOnAccountErrorMessage(message)) {
+    return "model_unavailable_on_account";
+  }
+
   if (status === 402) {
     return message ? classify402Message(message) : "billing";
   }
@@ -803,6 +831,12 @@ export function formatAssistantErrorText(
 
   if (isRevokedAuthTokenErrorMessage(raw)) {
     return formatRevokedAuthTokenErrorMessage(opts?.provider ?? msg.provider);
+  }
+
+  // Above the model-not-found copy, which would tell the reader to pick another
+  // model when a sibling account most likely has this one (#732).
+  if (isModelUnavailableOnAccountErrorMessage(raw)) {
+    return formatModelUnavailableOnAccountMessage(opts?.provider ?? msg.provider, opts?.model ?? msg.model);
   }
 
   if (isModelNotFoundErrorMessage(raw)) {
@@ -1138,6 +1172,14 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   // read the bare phrase as something else.
   if (isBareNotFoundErrorMessage(raw)) {
     return "model_not_found";
+  }
+  // Below the model-property rungs on purpose: a body that says the model does
+  // not exist keeps `model_not_found`, whose walk leaves the provider at once.
+  // This rung is for the narrower verdict -- the model exists and THIS account's
+  // plan does not carry it -- which the tenant's other accounts may not share,
+  // so it must not be read as a provider-wide or a credential fault (#732).
+  if (isModelUnavailableOnAccountErrorMessage(raw)) {
+    return "model_unavailable_on_account";
   }
   const reasonFrom402Text = classifyFailoverReasonFrom402Text(raw);
   if (reasonFrom402Text) {

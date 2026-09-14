@@ -7,6 +7,7 @@ import {
   isPersistentProviderAuthReason,
   REASON_POLICY,
   ROTATE_WORTHY_REASONS,
+  rotatesWithoutBenching,
   shouldAllowCooldownProbeForReason,
   shouldUseTransientCooldownProbeSlot,
 } from "./reason-policy.js";
@@ -25,7 +26,16 @@ function reasonsPassing(predicate: (reason: FailoverReason) => boolean): string[
 // sets from failover-policy.ts (all pre-canon, at d0ce74166).
 describe("canon reason policy derived views", () => {
   it("rotates on exactly the account-specific reasons", () => {
-    expect([...ROTATE_WORTHY_REASONS].toSorted()).toEqual(["auth", "auth_permanent", "billing", "rate_limit"]);
+    expect([...ROTATE_WORTHY_REASONS].toSorted()).toEqual([
+      "auth",
+      "auth_permanent",
+      "billing",
+      // #732: the account's plan does not carry this model. Account-specific
+      // by construction -- support is plan-gated and rolled out per account --
+      // so the walk owes the tenant's other accounts a try.
+      "model_unavailable_on_account",
+      "rate_limit",
+    ]);
   });
 
   it("never benches a profile for provider-side or pre-flight reasons", () => {
@@ -37,6 +47,10 @@ describe("canon reason policy derived views", () => {
       // account that did nothing (#715).
       "invalid_config",
       "model_not_found",
+      // model_unavailable_on_account: the credential is fine and the account's
+      // OTHER models still work. Benching it would punish an account for a
+      // plan boundary and poison the provider's whole family (#732).
+      "model_unavailable_on_account",
       "no_usable_account",
       "overloaded",
       "timeout",
@@ -86,9 +100,34 @@ describe("canon reason policy derived views", () => {
     expect(isOAuthRefreshRescueReason(undefined)).toBe(false);
   });
 
-  it("keeps every rotation-worthy reason benchable, so rotation can record why it moved", () => {
-    for (const reason of ROTATE_WORTHY_REASONS) {
-      expect(isBenchableFailureReason(reason), `rotation-worthy but not benchable: ${reason}`).toBe(true);
-    }
+  // Until #732 every rotation-worthy reason was also benchable, and the
+  // rotation decision was READ off the bench reason -- so a reason that moves
+  // the work without blaming the account could not be expressed at all. It
+  // exists now, and it is the only one: rotation still records why it moved
+  // for everything that IS the account's fault.
+  it("benches every rotation-worthy reason except the one that blames no account", () => {
+    expect(reasonsPassing((reason) => ROTATE_WORTHY_REASONS.has(reason) && !isBenchableFailureReason(reason))).toEqual([
+      "model_unavailable_on_account",
+    ]);
+  });
+
+  it("names the rotate-without-benching set, which the account walk reads directly", () => {
+    expect(reasonsPassing(rotatesWithoutBenching)).toEqual(["model_unavailable_on_account"]);
+    expect(rotatesWithoutBenching(null)).toBe(false);
+    expect(rotatesWithoutBenching(undefined)).toBe(false);
+    // A benching rotation reason is NOT in this set: its rotation is already
+    // carried by the bench reason, and double-counting it would change the
+    // transient-throttle exception's answer.
+    expect(rotatesWithoutBenching("rate_limit")).toBe(false);
+  });
+
+  it("keeps the plan-gated refusal out of the provider-wide skips and the probe sets", () => {
+    // One model on one account. The provider's other models and the tenant's
+    // other accounts are untouched, and there is nothing to probe for: the
+    // plan does not change on a timer.
+    expect(isPersistentProviderAuthReason("model_unavailable_on_account")).toBe(false);
+    expect(shouldAllowCooldownProbeForReason("model_unavailable_on_account")).toBe(false);
+    expect(doesReasonStopWalk("model_unavailable_on_account")).toBe(false);
+    expect(isOAuthRefreshRescueReason("model_unavailable_on_account")).toBe(false);
   });
 });

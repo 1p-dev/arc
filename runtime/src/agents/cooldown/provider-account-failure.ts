@@ -1,6 +1,7 @@
 // Canon fact 2: the rotation whitelist is a derived view of the canon reason
 // policy; the rationale lives on the table's rotationWorthy column.
-import { ROTATE_WORTHY_REASONS } from "../../canon/reason-policy.js";
+import { noteModelRefusedByAccount } from "../../canon/model-account-refusal.js";
+import { ROTATE_WORTHY_REASONS, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
@@ -28,6 +29,9 @@ export type ProviderAccountFailureVerdict = {
 export type ProviderAccountFailureReporterParams = {
   provider: string;
   profileId?: string;
+  /** The model this attempt was for. Needed only by the per-account,
+   * per-model refusal memo (#732); every other write is model-agnostic. */
+  modelId?: string;
   store: AuthProfileStore;
   cfg?: EasyConfig;
   agentDir?: string;
@@ -97,7 +101,16 @@ export function classifyProviderAccountFailure(error: unknown): ProviderAccountF
     profileFailureReason,
     shouldRotate:
       accountScopedRefreshDeferral ||
-      (profileFailureReason !== null && ROTATE_WORTHY_REASONS.has(profileFailureReason)),
+      (profileFailureReason !== null && ROTATE_WORTHY_REASONS.has(profileFailureReason)) ||
+      // A reason can be rotation-worthy WITHOUT benching the account: this
+      // account's plan does not carry the model, which is no fault of the
+      // credential (#732). Reading rotation off the BENCH reason alone made
+      // that case unrotatable -- `resolveAuthProfileFailureReason` returns null
+      // for anything that does not bench -- so the tenant's other accounts were
+      // never asked. Deliberately keyed on the canon column pair and not on the
+      // failover reason outright, so the transient-throttle exception (a
+      // `rate_limit` whose message is a provider throttle) keeps its answer.
+      rotatesWithoutBenching(failoverReason),
     genuineRateLimit,
     message,
   };
@@ -116,6 +129,18 @@ async function recordProviderAccountFailure(
   const profileId = params.profileId;
   if (!profileId) {
     return verdict;
+  }
+
+  // The plan boundary, remembered per account and per model so the walk stops
+  // knocking on the same door every turn (#732). Not a bench: nothing else
+  // about this account changes.
+  if (verdict.failoverReason === "model_unavailable_on_account" && params.modelId) {
+    noteModelRefusedByAccount({
+      provider: params.provider,
+      modelId: params.modelId,
+      profileId,
+      ...(params.now ? { now: params.now() } : {}),
+    });
   }
 
   if (verdict.profileFailureReason) {
