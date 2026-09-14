@@ -1,38 +1,39 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../../agents/prompt-config/capture.js";
-import { listConfiguredAgentWorkspaces, resolveAgentWorkspaceDir } from "../../agents/registry/agent-workspace.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import {
+  PROMPT_CAPTURE_DISABLED_REASON,
+  PROMPT_CAPTURE_LATEST_FILENAME,
+  type CapturedLlmInput,
+  isPromptCaptureEnabled,
+  promptCaptureDir,
+} from "../../agents/prompt-config/capture.js";
+import { resolveEasyAgentsDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
- * observe.* — trace viewer surface over our existing prompt-capture data.
+ * observe.* — trace viewer over the prompt-capture data.
  *
- * Every LLM input/output is already captured to disk by `hooks/llm-capture.ts`
- * — one file per session under `<agentWorkspaceDir>/captures/<hash>.json`,
- * plus a "latest" view at `<agentWorkspaceDir>/.prompt-capture.json`. The
- * data has been there all along; we just never built a UI to browse it.
+ * Both methods are a debug surface behind `diagnostics.promptCapture`, which is
+ * off by default (operator, 2026-09-14): with the switch off nothing is being
+ * written, so they refuse with `prompt_capture_disabled` rather than report an
+ * empty instance, and the UI drops the Observe page from its navigation and its
+ * routes entirely.
  *
- * Two RPCs power the new `/observe` page:
- *   - observe.sessions.list({ limit?, offset? }) — paginated session list
- *     across every agent, sorted by capturedAt desc. Returns metadata
- *     only (model, provider, tokens, capturedAt) — full prompts on demand.
- *   - observe.session.get({ agentId, fileHash }) — full CapturedLlmInput
- *     for one specific session capture file. The fileHash is the 32-char
- *     SHA-256 prefix already used as the on-disk filename.
+ * Captures live under the agent's own STATE directory
+ * (`<stateDir>/agents/<agentId>/prompt-capture/`, see
+ * `agents/prompt-config/capture.ts`), beside `model-copy/`. They used to live at
+ * the agent's WORKSPACE root, where Fold indexed them and cloud sync uploaded
+ * them; that is why these handlers no longer walk the workspace roster.
  *
- * Agent registrations provide the workspace paths. Shared workspaces are
- * scanned once, and the session key attributes each capture to its agent.
- * Directory enumeration remains only as a recovery fallback when the
- * registration roster cannot be read.
+ *   - observe.sessions.list({ limit?, offset?, agentId? }) — paginated session
+ *     list across every agent, sorted by capturedAt desc. Metadata only
+ *     (model, provider, tokens, capturedAt); full prompts on demand.
+ *   - observe.session.get({ agentId, fileHash }) — the full CapturedLlmInput
+ *     for one capture file. The fileHash is the 32-char SHA-256 prefix already
+ *     used as the on-disk filename, or `__latest__` for the agent-level copy.
  *
  * Moved from the plugin in plugin-migration chunk 14 (`src/rpc/observe.ts`);
- * the bodies are the plugin's, and both methods keep their WRITE scope
- * (`method-scopes.ts`). The capture constants, the workspace roster and the
- * workspaces root are direct imports now -- the plugin reached them through
- * `easy-prompt-capture`, `easy-agent-workspace` and `easy-paths`. The last of
- * those exposed `getWorkspacesDir`, a const arrow wrapping
- * `resolveEasyWorkspacesDir`; the canon resolver is called directly here.
+ * both methods keep their WRITE scope (`method-scopes.ts`).
  */
 
 interface SessionSummary {
@@ -46,7 +47,7 @@ interface SessionSummary {
   outputTokens: number | null;
   toolCount: number;
   historyCount: number;
-  isLatest: boolean; // true if this file is the agent-level .prompt-capture.json
+  isLatest: boolean; // true if this file is the agent-level latest.json
 }
 
 async function safeReadJson<T = any>(path: string): Promise<T | null> {
@@ -74,58 +75,60 @@ function summarise(agentId: string, fileHash: string, isLatest: boolean, data: C
   };
 }
 
+/**
+ * An agent id is a directory name here, and it arrives from the wire, so it is
+ * checked before it is joined: no separators, no `..`, nothing but the
+ * characters an agent id is made of.
+ */
+function usableAgentId(agentId: string): boolean {
+  return /^[A-Za-z0-9._-]{1,128}$/.test(agentId) && agentId !== "." && agentId !== "..";
+}
+
 function capturedAgentId(data: CapturedLlmInput, fallbackAgentId: string): string {
   const match = /^agent:([^:]+):/.exec(data.sessionKey ?? "");
   return match?.[1] || fallbackAgentId;
 }
 
-async function listAgentWorkspaces(): Promise<Array<{ agentId: string; workspaceDir: string }>> {
-  const configured = await listConfiguredAgentWorkspaces();
-  if (configured.length > 0) {
-    return configured;
-  }
-
-  const workspacesRoot = resolveEasyWorkspacesDir();
+/**
+ * Every agent that has a state directory. One directory per agent id, created
+ * by the runtime itself, so this is the roster without a config read: an agent
+ * that has never run has nothing to observe anyway.
+ */
+async function listCaptureAgents(): Promise<string[]> {
   try {
-    const entries = await fs.readdir(workspacesRoot, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => ({
-        agentId: entry.name,
-        workspaceDir: nodePath.join(workspacesRoot, entry.name),
-      }));
+    const entries = await fs.readdir(resolveEasyAgentsDir(), {
+      withFileTypes: true,
+    });
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
     return [];
   }
 }
 
-async function scanAgentSessions(fallbackAgentId: string, workspaceDir: string): Promise<SessionSummary[]> {
+async function scanAgentSessions(fallbackAgentId: string): Promise<SessionSummary[]> {
   const summaries: SessionSummary[] = [];
+  const dir = promptCaptureDir(fallbackAgentId);
 
-  // Per-session captures under <workspaceDir>/captures/
-  const capturesDir = nodePath.join(workspaceDir, CAPTURES_DIRNAME);
+  let files: string[];
   try {
-    const files = await fs.readdir(capturesDir);
-    for (const file of files) {
-      if (!file.endsWith(".json")) {
-        continue;
-      }
-      const fileHash = file.replace(/\.json$/, "");
-      const data = await safeReadJson<CapturedLlmInput>(nodePath.join(capturesDir, file));
-      if (!data || typeof data.capturedAt !== "number") {
-        continue;
-      }
-      summaries.push(summarise(capturedAgentId(data, fallbackAgentId), fileHash, false, data));
-    }
+    files = await fs.readdir(dir);
   } catch {
-    /* no captures dir for this agent — skip silently */
+    return summaries; // no captures for this agent
   }
 
-  // Agent-level "latest" capture (separate row tagged isLatest:true)
-  const latestPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
-  const latest = await safeReadJson<CapturedLlmInput>(latestPath);
-  if (latest && typeof latest.capturedAt === "number") {
-    summaries.push(summarise(capturedAgentId(latest, fallbackAgentId), "__latest__", true, latest));
+  for (const file of files) {
+    // Only the two names the writer produces. Anything else in the directory
+    // belongs to somebody else and is not this page's to read.
+    const isLatest = file === PROMPT_CAPTURE_LATEST_FILENAME;
+    if (!isLatest && !/^[0-9a-f]{32}\.json$/.test(file)) {
+      continue;
+    }
+    const data = await safeReadJson<CapturedLlmInput>(nodePath.join(dir, file));
+    if (!data || typeof data.capturedAt !== "number") {
+      continue;
+    }
+    const fileHash = isLatest ? "__latest__" : file.replace(/\.json$/, "");
+    summaries.push(summarise(capturedAgentId(data, fallbackAgentId), fileHash, isLatest, data));
   }
 
   return summaries;
@@ -134,6 +137,13 @@ async function scanAgentSessions(fallbackAgentId: string, workspaceDir: string):
 export const observeHandlers: GatewayRequestHandlers = {
   "observe.sessions.list": async ({ params, respond }) => {
     try {
+      if (!isPromptCaptureEnabled()) {
+        respond(false, {
+          error: "prompt_capture_disabled",
+          message: PROMPT_CAPTURE_DISABLED_REASON,
+        });
+        return;
+      }
       const {
         limit = 50,
         offset = 0,
@@ -144,24 +154,22 @@ export const observeHandlers: GatewayRequestHandlers = {
         agentId?: string;
       };
 
-      const workspaces = filterAgent
-        ? [{ agentId: filterAgent, workspaceDir: await resolveAgentWorkspaceDir(filterAgent) }]
-        : await listAgentWorkspaces();
-      const uniqueWorkspaces = new Map<string, { agentId: string; workspaceDir: string }>();
-      for (const workspace of workspaces) {
-        const key = nodePath.resolve(workspace.workspaceDir);
-        if (!uniqueWorkspaces.has(key)) {
-          uniqueWorkspaces.set(key, workspace);
-        }
+      if (filterAgent !== undefined && !usableAgentId(filterAgent)) {
+        respond(false, {
+          error: "invalid_agent_id",
+          message: "agentId is not an agent id",
+        });
+        return;
       }
+      const agentIds = filterAgent ? [filterAgent] : await listCaptureAgents();
       const all: SessionSummary[] = [];
-      for (const workspace of uniqueWorkspaces.values()) {
-        all.push(...(await scanAgentSessions(workspace.agentId, workspace.workspaceDir)));
+      for (const agentId of agentIds) {
+        all.push(...(await scanAgentSessions(agentId)));
       }
 
       const visible = filterAgent ? all.filter((summary) => summary.agentId === filterAgent) : all;
 
-      // Newest first. Latest-per-agent rows usually duplicate one of the
+      // Newest first. The latest-per-agent row usually duplicates one of the
       // per-session rows (same capturedAt); ordering is stable enough that
       // the UI can render both and let the operator pick the per-session.
       visible.sort((a, b) => b.capturedAt - a.capturedAt);
@@ -170,30 +178,68 @@ export const observeHandlers: GatewayRequestHandlers = {
       const page = visible.slice(offset, offset + limit);
       respond(true, { sessions: page, total, limit, offset });
     } catch (err: any) {
-      respond(false, { error: "observe_list_failed", message: err?.message ?? String(err) });
+      respond(false, {
+        error: "observe_list_failed",
+        message: err?.message ?? String(err),
+      });
     }
   },
 
   "observe.session.get": async ({ params, respond }) => {
     try {
-      const { agentId, fileHash } = (params ?? {}) as { agentId?: string; fileHash?: string };
-      if (!agentId || !fileHash) {
-        respond(false, { error: "missing_params", message: "agentId and fileHash required" });
+      if (!isPromptCaptureEnabled()) {
+        respond(false, {
+          error: "prompt_capture_disabled",
+          message: PROMPT_CAPTURE_DISABLED_REASON,
+        });
         return;
       }
-      const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-      const path =
-        fileHash === "__latest__"
-          ? nodePath.join(workspaceDir, CAPTURE_FILENAME)
-          : nodePath.join(workspaceDir, CAPTURES_DIRNAME, `${fileHash}.json`);
+      const { agentId, fileHash } = (params ?? {}) as {
+        agentId?: string;
+        fileHash?: string;
+      };
+      if (!agentId || !fileHash) {
+        respond(false, {
+          error: "missing_params",
+          message: "agentId and fileHash required",
+        });
+        return;
+      }
+      // Only the two shapes this feature writes are openable: the agent-level
+      // latest, or a 32-hex session hash. A path from the wire never reaches
+      // `join` unchecked.
+      if (!usableAgentId(agentId)) {
+        respond(false, {
+          error: "invalid_agent_id",
+          message: "agentId is not an agent id",
+        });
+        return;
+      }
+      if (fileHash !== "__latest__" && !/^[0-9a-f]{32}$/.test(fileHash)) {
+        respond(false, {
+          error: "not_found",
+          message: `no capture for ${agentId}/${fileHash}`,
+        });
+        return;
+      }
+      const path = nodePath.join(
+        promptCaptureDir(agentId),
+        fileHash === "__latest__" ? PROMPT_CAPTURE_LATEST_FILENAME : `${fileHash}.json`,
+      );
       const data = await safeReadJson<CapturedLlmInput>(path);
       if (!data) {
-        respond(false, { error: "not_found", message: `no capture for ${agentId}/${fileHash}` });
+        respond(false, {
+          error: "not_found",
+          message: `no capture for ${agentId}/${fileHash}`,
+        });
         return;
       }
       respond(true, { capture: data, agentId, fileHash });
     } catch (err: any) {
-      respond(false, { error: "observe_get_failed", message: err?.message ?? String(err) });
+      respond(false, {
+        error: "observe_get_failed",
+        message: err?.message ?? String(err),
+      });
     }
   },
 };

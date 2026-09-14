@@ -295,6 +295,7 @@ export const EasySchema = z
           })
           .strict()
           .optional(),
+        promptCapture: z.boolean().optional(),
       })
       .strict()
       .optional(),

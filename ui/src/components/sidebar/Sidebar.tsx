@@ -32,6 +32,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 
 import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsForPresentation } from "./nav-items";
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
+import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 export interface SidebarProps {
   presentation?: "desktop" | "drawer";
   onNavigate?: () => void;
@@ -87,6 +88,7 @@ export default function Sidebar({
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
+  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   const routeOpenMenu = sidebarMenuStateForPath(location.pathname).openMenu;
   // Accordion: only one top-level section is open at a time. The mobile
   // drawer ignores desktop persistence and starts from the active route.
@@ -386,8 +388,9 @@ export default function Sidebar({
       concreteProject: concreteProjectAvailable,
       advanced: devMode,
       development: showDevelopmentMenu,
+      promptCapture: promptCaptureEnabled,
     }).filter((node) => collapsed || node.to !== "/"),
-    [collapsed, concreteProjectAvailable, devMode, projectsEnabled, showDevelopmentMenu, visibleNavItems],
+    [collapsed, concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
   );
 
   const navBadgeCounts = useMemo(

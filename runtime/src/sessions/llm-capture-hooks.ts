@@ -10,6 +10,7 @@ import {
   type CapturedLlmInput,
   captureCacheKey,
   getLlmInputCache,
+  isPromptCaptureEnabled,
   saveCapturedToDisk,
   setLlmInputCapture,
   summariseTools,
@@ -39,7 +40,8 @@ const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
  *     next prompt build can remind the agent to save the fix to a skill)
  *     AND fires `workspace.files.updated` events when the built-in
  *     write/edit tools modify a known workspace's contents.
- *   - `llm_input` — capture the latest system prompt + user prompt +
+ *   - `llm_input` — while `diagnostics.promptCapture` is on, capture the
+ *     latest system prompt + user prompt +
  *     summarised tools list for the agent into `prompt-capture`'s Map
  *     (plus disk persistence). Token counts are reset to null here and
  *     filled in by the `llm_output` hook when the provider response
@@ -163,6 +165,13 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
     // provider", before the capture guards below — timing must record even
     // when there is nothing to capture.
     recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
+    // `diagnostics.promptCapture`, default off (operator, 2026-09-14). Checked
+    // here as well as inside the store so that nothing is summarised, copied or
+    // allocated on a turn nobody asked to capture: `summariseTools` walks every
+    // tool schema, and the object below holds the whole system prompt.
+    if (!isPromptCaptureEnabled()) {
+      return;
+    }
     const systemPrompt = event?.systemPrompt;
     if (!agentId || typeof systemPrompt !== "string") {
       return;
@@ -205,7 +214,7 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
     // response (full stream) has landed. Before the usage guards — a
     // response with no usage payload still ends the provider span.
     recordLlmOutput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
-    if (!agentId) {
+    if (!agentId || !isPromptCaptureEnabled()) {
       return;
     }
     const usage = event?.usage;

@@ -20,6 +20,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
 
@@ -54,6 +55,7 @@ export default function AdminSidebar({
   });
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
+  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
   const { enabled: projectsEnabled, allProjects } = useProject();
 
   const tree = useMemo(
@@ -62,8 +64,9 @@ export default function AdminSidebar({
       concreteProject: true,
       advanced: devMode,
       development: DEVELOPMENT_ENABLED && developmentMode,
+      promptCapture: promptCaptureEnabled,
     }),
-    [devMode, developmentMode, projectsEnabled],
+    [devMode, developmentMode, projectsEnabled, promptCaptureEnabled],
   );
 
   // Admin shows every group expanded: 23 pages across six groups is a short

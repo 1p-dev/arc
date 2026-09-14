@@ -5,23 +5,35 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  CAPTURES_DIRNAME,
-  CAPTURE_FILENAME,
+  PROMPT_CAPTURE_LATEST_FILENAME,
   captureCacheKey,
   getLlmInputCache,
+  isPromptCaptureEnabled,
   loadCaptureFromDisk,
+  promptCaptureDir,
   saveCapturedToDisk,
   setLlmInputCapture,
   summariseTool,
   summariseTools,
   type CapturedLlmInput,
 } from "../../runtime/src/agents/prompt-config/capture.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
 
 /**
  * CHUNK 13 PIN -- the prompt-capture store, which had NO unit coverage at all
- * before this file. Three plugin consumers read it (the `llm_input` hook, the
- * Observe RPCs and `prompt-config.system-prompt`), and everything it holds is
+ * before this file. Three consumers read it (the `llm_input` hook, the Observe
+ * RPCs and `prompt-config.system-prompt`), and everything it holds is
  * operator-facing diagnostics: "what was actually sent to the model".
+ *
+ * Two properties this file now owns, both from the operator rulings of
+ * 2026-09-14:
+ *
+ *  - the whole feature is OFF unless `diagnostics.promptCapture` is true. Off,
+ *    nothing is written, nothing is cached and nothing is read back.
+ *  - captures live under the AGENT'S STATE DIRECTORY
+ *    (`<stateDir>/agents/<id>/prompt-capture/`), never in the workspace. The
+ *    workspace is customer-visible file tree: Fold indexed the old location and
+ *    cloud sync uploaded it.
  *
  * Two things here are load-bearing beyond the obvious round-trip:
  *
@@ -44,6 +56,7 @@ import {
 
 let stateDir: string;
 let workspace: string;
+let captureDir: string;
 const AGENT = "ada";
 const savedEnv = new Map<string, string | undefined>();
 
@@ -66,7 +79,16 @@ function capture(overrides: Partial<CapturedLlmInput> = {}): CapturedLlmInput {
 
 function sessionFilePath(sessionKey: string): string {
   const hashed = crypto.createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
-  return path.join(workspace, CAPTURES_DIRNAME, `${hashed}.json`);
+  return path.join(captureDir, `${hashed}.json`);
+}
+
+function latestFilePath(): string {
+  return path.join(captureDir, PROMPT_CAPTURE_LATEST_FILENAME);
+}
+
+/** Turn the feature on (or off) the way the runtime sees it: the config snapshot. */
+function setSwitch(enabled: boolean): void {
+  setRuntimeConfigSnapshot({ diagnostics: { promptCapture: enabled } } as never);
 }
 
 /**
@@ -116,10 +138,14 @@ beforeEach(() => {
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );
+  captureDir = promptCaptureDir(AGENT);
+  fs.mkdirSync(captureDir, { recursive: true });
+  setSwitch(true);
   getLlmInputCache().clear();
 });
 
 afterEach(() => {
+  clearRuntimeConfigSnapshot();
   getLlmInputCache().clear();
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
@@ -245,7 +271,7 @@ describe("the in-memory cache", () => {
 
 describe("saveCapturedToDisk", () => {
   it("writes the agent-level latest file", async () => {
-    const agentLevel = path.join(workspace, CAPTURE_FILENAME);
+    const agentLevel = latestFilePath();
     saveCapturedToDisk(AGENT, capture(), { warn: vi.fn() });
     await settled(() => parses(agentLevel));
     const written = JSON.parse(fs.readFileSync(agentLevel, "utf-8"));
@@ -262,11 +288,12 @@ describe("saveCapturedToDisk", () => {
   });
 
   it("writes only the agent-level file when there is no session", async () => {
-    const agentLevel = path.join(workspace, CAPTURE_FILENAME);
+    const agentLevel = latestFilePath();
     saveCapturedToDisk(AGENT, capture({ sessionKey: null }), { warn: vi.fn() });
     await settled(() => parses(agentLevel));
     expect(fs.existsSync(agentLevel)).toBe(true);
-    expect(fs.existsSync(path.join(workspace, CAPTURES_DIRNAME))).toBe(false);
+    // The directory holds the latest file and nothing else: no session file.
+    expect(fs.readdirSync(captureDir)).toEqual([PROMPT_CAPTURE_LATEST_FILENAME]);
   });
 
   it("a later session does not take the earlier session's own file with it", async () => {
@@ -276,19 +303,19 @@ describe("saveCapturedToDisk", () => {
     saveCapturedToDisk(AGENT, capture({ sessionKey: "first", userPrompt: "one" }), { warn: vi.fn() });
     await settled(() => parses(sessionFilePath("first")));
     saveCapturedToDisk(AGENT, capture({ sessionKey: "second", userPrompt: "two" }), { warn: vi.fn() });
-    await settled(() => parses(sessionFilePath("second")) && parses(path.join(workspace, CAPTURE_FILENAME)));
+    await settled(() => parses(sessionFilePath("second")) && parses(latestFilePath()));
 
     expect(JSON.parse(fs.readFileSync(sessionFilePath("first"), "utf-8")).userPrompt).toBe("one");
     expect(JSON.parse(fs.readFileSync(sessionFilePath("second"), "utf-8")).userPrompt).toBe("two");
     expect(
-      JSON.parse(fs.readFileSync(path.join(workspace, CAPTURE_FILENAME), "utf-8")).userPrompt,
+      JSON.parse(fs.readFileSync(latestFilePath(), "utf-8")).userPrompt,
     ).toBe("two");
   });
 
-  it("warns rather than throwing when the workspace cannot be written", async () => {
+  it("warns rather than throwing when the capture directory cannot be written", async () => {
     // Fire-and-forget: a capture failure must never take the LLM call with it.
-    fs.rmSync(workspace, { recursive: true, force: true });
-    fs.writeFileSync(workspace, "not a directory", "utf-8");
+    fs.rmSync(captureDir, { recursive: true, force: true });
+    fs.writeFileSync(captureDir, "not a directory", "utf-8");
     const warn = vi.fn();
     expect(() => saveCapturedToDisk(AGENT, capture({ sessionKey: "s" }), { warn })).not.toThrow();
     await settled(() => warn.mock.calls.length > 0);
@@ -300,7 +327,7 @@ describe("saveCapturedToDisk", () => {
 describe("loadCaptureFromDisk", () => {
   it("reads the agent-level file and fills the optional fields", async () => {
     fs.writeFileSync(
-      path.join(workspace, CAPTURE_FILENAME),
+      latestFilePath(),
       JSON.stringify({ systemPrompt: "sp", capturedAt: 42 }),
       "utf-8",
     );
@@ -320,14 +347,13 @@ describe("loadCaptureFromDisk", () => {
   });
 
   it("reads the per-session file when a session is named", async () => {
-    fs.mkdirSync(path.join(workspace, CAPTURES_DIRNAME), { recursive: true });
     fs.writeFileSync(
       sessionFilePath("sess-1"),
       JSON.stringify(capture({ sessionKey: "sess-1", userPrompt: "session one" })),
       "utf-8",
     );
     fs.writeFileSync(
-      path.join(workspace, CAPTURE_FILENAME),
+      latestFilePath(),
       JSON.stringify(capture({ userPrompt: "agent level" })),
       "utf-8",
     );
@@ -338,7 +364,7 @@ describe("loadCaptureFromDisk", () => {
   it("primes the cache, so an evicted entry comes back from disk", async () => {
     // The eviction above is only safe because of this: disk is the store.
     fs.writeFileSync(
-      path.join(workspace, CAPTURE_FILENAME),
+      latestFilePath(),
       JSON.stringify(capture({ sessionKey: "sess-1" })),
       "utf-8",
     );
@@ -352,7 +378,7 @@ describe("loadCaptureFromDisk", () => {
   it("returns null for a missing, unparseable or incomplete capture", async () => {
     expect(await loadCaptureFromDisk(AGENT)).toBeNull();
 
-    const file = path.join(workspace, CAPTURE_FILENAME);
+    const file = latestFilePath();
     fs.writeFileSync(file, "{not json", "utf-8");
     expect(await loadCaptureFromDisk(AGENT)).toBeNull();
 
@@ -366,10 +392,62 @@ describe("loadCaptureFromDisk", () => {
 
   it("CONTROL: the same fixture IS readable, so the null cases mean something", async () => {
     fs.writeFileSync(
-      path.join(workspace, CAPTURE_FILENAME),
+      latestFilePath(),
       JSON.stringify(capture()),
       "utf-8",
     );
     expect((await loadCaptureFromDisk(AGENT))?.systemPrompt).toBe("you are a helpful agent");
+  });
+});
+
+describe("the diagnostics.promptCapture switch", () => {
+  it("is what isPromptCaptureEnabled reports, and OFF is the answer with no config at all", () => {
+    setSwitch(false);
+    expect(isPromptCaptureEnabled()).toBe(false);
+    setSwitch(true);
+    expect(isPromptCaptureEnabled()).toBe(true);
+  });
+
+  it("off, writes nothing at all -- and the same call with it ON does write", async () => {
+    setSwitch(false);
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
+    await settled(() => false); // give the fire-and-forget write every chance
+    expect(fs.readdirSync(captureDir)).toEqual([]);
+
+    // CONTROL: the same fixture, the same call, switch on. Without this the
+    // assertion above would pass just as well against a broken path.
+    setSwitch(true);
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
+    await settled(() => parses(sessionFilePath("sess-1")));
+    expect(fs.readdirSync(captureDir).sort()).toEqual(
+      [PROMPT_CAPTURE_LATEST_FILENAME, path.basename(sessionFilePath("sess-1"))].sort(),
+    );
+  });
+
+  it("off, caches nothing -- the heap must not fill either", () => {
+    setSwitch(false);
+    setLlmInputCapture(captureCacheKey(AGENT, "sess-1"), capture());
+    expect(getLlmInputCache().size).toBe(0);
+
+    setSwitch(true);
+    setLlmInputCapture(captureCacheKey(AGENT, "sess-1"), capture());
+    expect(getLlmInputCache().size).toBe(1);
+  });
+
+  it("off, reads nothing back even when a capture file is sitting there", async () => {
+    fs.writeFileSync(latestFilePath(), JSON.stringify(capture()), "utf-8");
+    setSwitch(false);
+    expect(await loadCaptureFromDisk(AGENT)).toBeNull();
+    setSwitch(true);
+    expect((await loadCaptureFromDisk(AGENT))?.systemPrompt).toBe("you are a helpful agent");
+  });
+
+  it("never writes into the agent's workspace, on or off", async () => {
+    // The old location (`<workspace>/captures/`, `<workspace>/.prompt-capture.json`)
+    // is what Fold indexed and cloud sync uploaded. Nothing may go back there.
+    setSwitch(true);
+    saveCapturedToDisk(AGENT, capture({ sessionKey: "sess-1" }), { warn: vi.fn() });
+    await settled(() => parses(sessionFilePath("sess-1")));
+    expect(fs.readdirSync(workspace)).toEqual([]);
   });
 });

@@ -15,7 +15,7 @@ import { ADMIN_NAV, filterNavTree } from "@/components/nav/nav-tree";
  */
 describe("site assist Admin area", () => {
   it("covers every page the Admin menu can reach", () => {
-    const routes = filterNavTree(ADMIN_NAV, { projects: true, concreteProject: true, advanced: true, development: true })
+    const routes = filterNavTree(ADMIN_NAV, { projects: true, concreteProject: true, advanced: true, development: true, promptCapture: true })
       .flatMap((node) => [node, ...(node.children ?? [])])
       .map((node) => node.to)
       .filter((to): to is string => Boolean(to));

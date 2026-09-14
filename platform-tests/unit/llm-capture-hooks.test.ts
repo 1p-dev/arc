@@ -19,8 +19,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    function -- the real thing proves what the next prompt build will see.
  *  - the prompt-capture store (`agents/prompt-config/capture.ts`) is REAL, under
  *    a temporary state dir and a real agent registration, so the disk half of
- *    the capture is exercised through the same workspace authority production
- *    uses. Recipe borrowed from `prompt-capture.test.ts` (chunk 13).
+ *    the capture is exercised exactly as production does. Recipe borrowed from
+ *    `prompt-capture.test.ts` (chunk 13). The store is gated on
+ *    `diagnostics.promptCapture`, so these tests pin the runtime config
+ *    snapshot on -- and one describe block below pins what happens with it off,
+ *    which is the default every tenant runs.
  *  - `workspaceList`, `emitWorkspaceFilesUpdated` and the turn-timing marks are
  *    doubled AT THE RUNTIME MODULE, not at the seam: the seam re-exports them
  *    with live bindings, so the same double bites before and after the move.
@@ -59,7 +62,9 @@ import {
   captureCacheKey,
   getLlmInputCache,
   loadCaptureFromDisk,
+  promptCaptureDir,
 } from "../../runtime/src/agents/prompt-config/capture.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
 import {
   clearFailures,
   getRecentFailures,
@@ -123,6 +128,7 @@ beforeEach(() => {
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );
+  setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
   getLlmInputCache().clear();
   clearFailures(SESSION);
   mocks.workspaceList.mockReset();
@@ -134,6 +140,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  clearRuntimeConfigSnapshot();
   getLlmInputCache().clear();
   clearFailures(SESSION);
   for (const [key, value] of savedEnv) {
@@ -482,5 +489,53 @@ describe("llm_output", () => {
     llmOutput({ usage: { input: 3, cacheRead: 4 } }, { agentId: AGENT, sessionKey: SESSION });
     await settled(async () => (await loadCaptureFromDisk(AGENT, SESSION))?.inputTokens === 7);
     expect(await loadCaptureFromDisk(AGENT, SESSION)).toMatchObject({ inputTokens: 7 });
+  });
+});
+
+describe("the diagnostics.promptCapture switch on the hook path", () => {
+  const event = {
+    systemPrompt: "you are Ada",
+    prompt: "hello",
+    historyMessages: [{}],
+    provider: "anthropic",
+    model: "claude-opus-4-8",
+    tools: [{ name: "read", description: "read a file", inputSchema: { type: "object" } }],
+  };
+
+  it("off, llm_input still marks turn timing but captures nothing anywhere", async () => {
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
+    const { llmInput } = install();
+    await llmInput(event, { agentId: AGENT, sessionKey: SESSION });
+
+    // Timing is not part of the capture feature and must survive the switch.
+    expect(mocks.recordLlmInput).toHaveBeenCalledWith(AGENT, SESSION);
+    expect(getLlmInputCache().size).toBe(0);
+    await settled(async () => false);
+    expect(fs.existsSync(promptCaptureDir(AGENT))).toBe(false);
+    expect(fs.readdirSync(workspace)).toEqual([]);
+  });
+
+  it("CONTROL: the same event with the switch ON captures, so the above is the switch", async () => {
+    const { llmInput } = install();
+    await llmInput(event, { agentId: AGENT, sessionKey: SESSION });
+    expect(getLlmInputCache().size).toBe(1);
+    await settled(async () => (await loadCaptureFromDisk(AGENT, SESSION)) !== null);
+    expect(await loadCaptureFromDisk(AGENT, SESSION)).toMatchObject({ systemPrompt: "you are Ada" });
+  });
+
+  it("off, llm_output marks timing and patches nothing", async () => {
+    // Capture the turn with the switch on, then turn it off mid-flight: the
+    // operator can flip the config between the request and the response, and
+    // the patch must not be what re-creates a file the sweep just deleted.
+    const hooks = install();
+    await hooks.llmInput(event, { agentId: AGENT, sessionKey: SESSION });
+    await settled(async () => (await loadCaptureFromDisk(AGENT, SESSION)) !== null);
+    fs.rmSync(promptCaptureDir(AGENT), { recursive: true, force: true });
+
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
+    hooks.llmOutput({ usage: { input: 3, cacheRead: 4 } }, { agentId: AGENT, sessionKey: SESSION });
+    expect(mocks.recordLlmOutput).toHaveBeenCalledWith(AGENT, SESSION);
+    await settled(async () => false);
+    expect(fs.existsSync(promptCaptureDir(AGENT))).toBe(false);
   });
 });

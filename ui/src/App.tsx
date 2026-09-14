@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { EasyLoader } from "./components/EasyLoader";
+import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -112,6 +113,26 @@ function LegacyRouteRedirect() {
   const target = adminRouteForLegacyPath(location.pathname);
   if (!target) return <NotFound />;
   return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+}
+
+/**
+ * `/admin/observe` reads prompt captures and nothing else, and prompt capture
+ * is off unless an operator turns `diagnostics.promptCapture` on (2026-09-14).
+ * Off, the page is not part of the site: the route answers with the same
+ * not-found page any other unknown path gets, and the nav entry is gated the
+ * same way (`nav-tree.ts`). The raw-transcript viewer that shares the page's
+ * Conversations tab keeps its own route at `/debug/sessions`.
+ */
+function ObserveRoute() {
+  const { enabled, loading } = usePromptCaptureEnabled();
+  if (loading) {
+    return (
+      <div className="flex h-full w-full items-center justify-center py-16">
+        <EasyLoader size="3rem" label="Loading" />
+      </div>
+    );
+  }
+  return enabled ? <Observe /> : <NotFound />;
 }
 
 const App = () => (
@@ -279,8 +300,8 @@ const App = () => (
                     <Route path="/admin/search/index" element={<AdminSearch />} />
                     <Route path="/admin/search/runs" element={<AdminSearch />} />
                     <Route path="/admin/logs" element={<LogViewer />} />
-                    <Route path="/admin/observe" element={<Observe />} />
-                    <Route path="/admin/observe/conversations" element={<Observe />} />
+                    <Route path="/admin/observe" element={<ObserveRoute />} />
+                    <Route path="/admin/observe/conversations" element={<ObserveRoute />} />
                     <Route path="/admin/development-testing" element={<AdminDevelopmentTesting />} />
                     <Route path="/admin/voice-harness" element={<Voice />} />
                     {/* Legacy paths. Permanent: agents have written these into

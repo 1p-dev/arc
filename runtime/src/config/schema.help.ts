@@ -37,6 +37,8 @@ export const FIELD_HELP: Record<string, string> = {
     "OpenTelemetry export settings for traces, metrics, and logs emitted by gateway components. Use this when integrating with centralized observability backends and distributed tracing pipelines.",
   "diagnostics.cacheTrace":
     "Cache-trace logging settings for observing cache decisions and payload context in embedded runs. Enable this temporarily for debugging and disable afterward to reduce sensitive log footprint.",
+  "diagnostics.promptCapture":
+    "Prompt capture: when enabled, every model call writes a diagnostic snapshot (system prompt, user message, tool schemas, token counts) under the agent's state directory, and the Observe page and the Prompt tab's captured-prompt panels appear. Default false. Enable it while investigating what an agent actually sends, and disable it afterwards: a snapshot is 150 to 200 KB and only the newest 20 per agent are kept.",
   logging:
     "Logging behavior controls for severity, output destinations, formatting, and sensitive-data redaction. Keep levels and redaction strict enough for production while preserving useful diagnostics.",
   "logging.level":

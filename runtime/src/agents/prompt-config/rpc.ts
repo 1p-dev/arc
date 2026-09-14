@@ -26,7 +26,13 @@ import * as nodePath from "path";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
-import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
+import {
+  PROMPT_CAPTURE_DISABLED_REASON,
+  captureCacheKey,
+  getLlmInputCache,
+  isPromptCaptureEnabled,
+  loadCaptureFromDisk,
+} from "./capture.js";
 import {
   type PromptConfig,
   DEFAULT_CONFIGS,
@@ -57,7 +63,13 @@ import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
  *     in-memory cache, falling back to the on-disk .prompt-capture.json)
  *
  * The last two read from the prompt-capture machinery (shared with the
- * llm_input hooks) via `getLlmInputCache()` + `loadCaptureFromDisk`.
+ * llm_input hooks) via `getLlmInputCache()` + `loadCaptureFromDisk`, and both
+ * answer "prompt capture is off" while `diagnostics.promptCapture` is false,
+ * which is the default (operator, 2026-09-14). `inspect` still serves its other
+ * half -- the bootstrap files, the custom files and the plugin toggles are
+ * prompt CONFIG, not capture, and the Prompt tab edits them whether or not
+ * anything is being captured; only `baseSystemPrompt` goes null, with a reason
+ * beside it. `system-prompt` is capture and nothing else, so it refuses.
  */
 /**
  * Core handlers since plugin-migration chunk 23 (cutover batch 1); the bodies
@@ -79,6 +91,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     // "latest" capture (whichever session most recently fired). The JSON
     // payload now always carries `sessionKey` so callers can tell which
     // session's view they got back.
+    if (!isPromptCaptureEnabled()) {
+      return respond(false, { error: "prompt_capture_disabled", message: PROMPT_CAPTURE_DISABLED_REASON });
+    }
     const sessionKey = typeof params?.sessionKey === "string" && params.sessionKey ? params.sessionKey : undefined;
     const cache = getLlmInputCache();
     let cached = sessionKey ? cache.get(captureCacheKey(agentId, sessionKey)) : undefined;
@@ -395,20 +410,25 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       });
     }
 
-    // Include cached system prompt if available (latest across any session
-    // of this agent; in-memory first, then disk fallback).
+    // Include the cached system prompt when the feature is on (latest across
+    // any session of this agent; in-memory first, then disk fallback). Off, the
+    // panel that renders it is hidden rather than shown empty, so the payload
+    // says which it is instead of leaving the UI to guess.
+    const promptCaptureEnabled = isPromptCaptureEnabled();
     const cache = getLlmInputCache();
     let cached: ReturnType<typeof cache.get> = undefined;
-    for (const [k, v] of cache) {
-      if (!k.startsWith(`${agentId}::`)) {
-        continue;
+    if (promptCaptureEnabled) {
+      for (const [k, v] of cache) {
+        if (!k.startsWith(`${agentId}::`)) {
+          continue;
+        }
+        if (!cached || v.capturedAt > cached.capturedAt) {
+          cached = v;
+        }
       }
-      if (!cached || v.capturedAt > cached.capturedAt) {
-        cached = v;
+      if (!cached) {
+        cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
       }
-    }
-    if (!cached) {
-      cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
     }
     const baseSystemPrompt = cached
       ? {
@@ -425,6 +445,15 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
         }
       : null;
 
-    respond(true, { agentId, sections, config, basePromptMode: config.basePrompt.mode, baseSystemPrompt });
+    respond(true, {
+      agentId,
+      sections,
+      config,
+      basePromptMode: config.basePrompt.mode,
+      baseSystemPrompt,
+      promptCapture: promptCaptureEnabled
+        ? { enabled: true }
+        : { enabled: false, reason: PROMPT_CAPTURE_DISABLED_REASON },
+    });
   },
 };

@@ -36,6 +36,7 @@ describe("sidebar presentation navigation", () => {
       concreteProject: false,
       advanced: false,
       development: false,
+      promptCapture: false,
     }));
     expect(allRoutes).not.toContain("/");
     expect(allRoutes).not.toContain("/project");
@@ -45,6 +46,7 @@ describe("sidebar presentation navigation", () => {
       concreteProject: true,
       advanced: false,
       development: false,
+      promptCapture: false,
     }));
     expect(projectRoutes).toEqual(expect.arrayContaining(["/", "/project"]));
 
@@ -53,6 +55,7 @@ describe("sidebar presentation navigation", () => {
       concreteProject: true,
       advanced: false,
       development: false,
+      promptCapture: false,
     }));
     expect(legacyRoutes).toContain("/");
     expect(legacyRoutes).not.toContain("/project");

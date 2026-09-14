@@ -10,6 +10,7 @@ import {
   setLlmInputCapture,
 } from "../../runtime/src/agents/prompt-config/capture.js";
 import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
 
 /**
  * CHUNK 13 PIN -- the nine `prompt-config.*` runtime methods, the surface the
@@ -25,6 +26,14 @@ import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc
  *
  * `get` and `preview` both filter to files that EXIST: the UI renders a toggle
  * per returned name, so a phantom file is a control that cannot work.
+ *
+ * Since 2026-09-14 the two capture-backed answers sit behind
+ * `diagnostics.promptCapture`, off by default. `system-prompt` is capture and
+ * nothing else, so it refuses outright; `inspect` keeps serving the prompt
+ * CONFIG half (the bootstrap files and the plugin toggles the Prompt tab edits)
+ * and reports the switch so the UI can hide the capture panels rather than show
+ * them empty. These tests turn the switch on, and one block pins each answer
+ * with it off.
  */
 
 type Handler = (ctx: { params: unknown; respond: (ok: boolean, body: unknown) => void }) => unknown;
@@ -56,6 +65,7 @@ beforeEach(() => {
   process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
+  setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
   for (const id of [AGENT, "bob", "engram"]) fs.mkdirSync(workspaceOf(id), { recursive: true });
   fs.writeFileSync(
     process.env.EASY_CONFIG_PATH,
@@ -73,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearRuntimeConfigSnapshot();
   getLlmInputCache().clear();
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
@@ -302,7 +313,32 @@ describe("prompt-config.inspect", () => {
   });
 
   it("reports a null base prompt when nothing has been captured", async () => {
-    expect((await call("prompt-config.inspect", { agentId: AGENT })).body.baseSystemPrompt).toBeNull();
+    const res = await call("prompt-config.inspect", { agentId: AGENT });
+    expect(res.body.baseSystemPrompt).toBeNull();
+    expect(res.body.promptCapture).toEqual({ enabled: true });
+  });
+
+  it("keeps the prompt-config half and drops only the capture half when the switch is off", async () => {
+    // The Prompt tab edits bootstrap files and plugin toggles whether or not
+    // anything is being captured, so this answer must not become a refusal.
+    fs.writeFileSync(path.join(workspaceOf(AGENT), "AGENTS.md"), "body text", "utf-8");
+    setLlmInputCapture(captureCacheKey(AGENT, "s1"), {
+      systemPrompt: "cached prompt", userPrompt: "", historyCount: 0, provider: "p", model: "m",
+      imagesCount: 0, tools: [], capturedAt: 5, sessionKey: "s1",
+      inputTokens: null, outputTokens: null,
+    });
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
+
+    const res = await call("prompt-config.inspect", { agentId: AGENT });
+    expect(res.ok).toBe(true);
+    expect(res.body.sections.find((s: { name: string }) => s.name === "AGENTS.md")).toMatchObject({
+      content: "body text",
+    });
+    expect(res.body.baseSystemPrompt).toBeNull();
+    expect(res.body.promptCapture).toEqual({
+      enabled: false,
+      reason: "prompt capture is off (diagnostics.promptCapture)",
+    });
   });
 });
 
@@ -316,5 +352,25 @@ describe("prompt-config.system-prompt", () => {
     const res = await call("prompt-config.system-prompt", { agentId: AGENT });
     expect(res.ok).toBe(true);
     expect(JSON.stringify(res.body)).toContain("cached prompt");
+  });
+
+  it("refuses while the switch is off, with the one spelling every reader uses", async () => {
+    setLlmInputCapture(captureCacheKey(AGENT, "s1"), {
+      systemPrompt: "cached prompt", userPrompt: "u", historyCount: 2, provider: "p", model: "m",
+      imagesCount: 0, tools: [], capturedAt: 5, sessionKey: "s1",
+      inputTokens: null, outputTokens: null,
+    });
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: false } } as never);
+
+    const res = await call("prompt-config.system-prompt", { agentId: AGENT });
+    expect(res.ok).toBe(false);
+    expect(res.body).toEqual({
+      error: "prompt_capture_disabled",
+      message: "prompt capture is off (diagnostics.promptCapture)",
+    });
+    // CONTROL: switched back on, the same fixture answers -- so the refusal is
+    // the switch and not an empty cache.
+    setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
+    expect((await call("prompt-config.system-prompt", { agentId: AGENT })).ok).toBe(true);
   });
 });

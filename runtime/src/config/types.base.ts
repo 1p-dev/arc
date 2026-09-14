@@ -215,6 +215,13 @@ export type DiagnosticsConfig = {
   stuckSessionWarnMs?: number;
   otel?: DiagnosticsOtelConfig;
   cacheTrace?: DiagnosticsCacheTraceConfig;
+  /**
+   * Write a diagnostic snapshot of every model call (system prompt, user
+   * message, tool schemas, token counts) under the agent's state directory,
+   * and show the surfaces that read them. Off by default: a snapshot is 150
+   * to 200 KB and the feature exists for debugging, not for running.
+   */
+  promptCapture?: boolean;
 };
 
 export type WebReconnectConfig = {

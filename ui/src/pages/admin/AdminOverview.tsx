@@ -11,6 +11,7 @@ import { useJobsApi } from "@/gateway/jobsApi";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
 const OVERVIEW_ASSIST = defineAssist({
   id: "admin-overview",
@@ -51,12 +52,14 @@ export default function AdminOverview() {
     void jobsApi.getComponentVersions().then((v) => setGatewayVersion(v.gateway)).catch(() => {});
   }, [jobsApi, status]);
   const { settings } = useSiteSettings();
+  const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
 
   const groups = filterNavTree(ADMIN_NAV, {
     projects: true,
     concreteProject: true,
     advanced: devMode,
     development: DEVELOPMENT_ENABLED && developmentMode,
+    promptCapture: promptCaptureEnabled,
   }).filter((node) => node.children?.length);
 
   const connected = status === "connected";

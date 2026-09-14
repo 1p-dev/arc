@@ -4,18 +4,19 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CAPTURES_DIRNAME,
   CAPTURES_KEEP,
   CAPTURES_MAX_AGE_MS,
-  CAPTURE_FILENAME,
+  PROMPT_CAPTURE_LATEST_FILENAME,
   getLlmInputCache,
+  promptCaptureDir,
   pruneSessionCaptures,
   saveCapturedToDisk,
   type CapturedLlmInput,
 } from "../../runtime/src/agents/prompt-config/capture.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../runtime/src/config/io.js";
 
 /**
- * Retention for `<workspaceDir>/captures/` (#730).
+ * Retention for the agent's capture directory (#730).
  *
  * One capture per session was written and nothing ever deleted one: a
  * production tenant carried 8,111 files (143 MB) in a single agent workspace,
@@ -33,10 +34,11 @@ import {
  *     mtime millisecond, so the write protects its own file by name rather
  *     than by trusting the sort.
  *
- * The agent-level `.prompt-capture.json` lives beside `captures/`, not in it,
- * and is asserted untouched: the Observe list's "latest" row reads it, and a
- * prune that swept the workspace root would take the file every RPC consumer
- * still depends on.
+ * The agent-level "latest" file shares the directory with the session captures
+ * since the 2026-09-14 move out of the workspace, and is asserted untouched: a
+ * prune that matched on ".json" rather than on the hashed name this module
+ * writes would take the file every RPC consumer still depends on. Only
+ * `<32 hex>.json` is ours to delete.
  */
 
 const AGENT = "ada";
@@ -88,6 +90,11 @@ function names(): string[] {
   return fs.readdirSync(capturesDir).sort();
 }
 
+/** Only the files retention owns: `<32 hex>.json`, never the latest copy. */
+function sessionNames(): string[] {
+  return names().filter((name) => /^[0-9a-f]{32}\.json$/.test(name));
+}
+
 /** `saveCapturedToDisk` is fire-and-forget real I/O; poll for the condition. */
 async function settled(until: () => boolean): Promise<void> {
   for (let i = 0; i < 400; i += 1) {
@@ -99,7 +106,6 @@ async function settled(until: () => boolean): Promise<void> {
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fix730-captures-"));
   workspace = path.join(stateDir, "workspaces", AGENT);
-  capturesDir = path.join(workspace, CAPTURES_DIRNAME);
   fs.mkdirSync(workspace, { recursive: true });
   for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
@@ -115,10 +121,16 @@ beforeEach(() => {
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );
+  capturesDir = promptCaptureDir(AGENT);
+  fs.mkdirSync(capturesDir, { recursive: true });
+  // Retention only ever runs behind a write, and a write only happens with the
+  // switch on (`diagnostics.promptCapture`, off by default since 2026-09-14).
+  setRuntimeConfigSnapshot({ diagnostics: { promptCapture: true } } as never);
   getLlmInputCache().clear();
 });
 
 afterEach(() => {
+  clearRuntimeConfigSnapshot();
   getLlmInputCache().clear();
   for (const [key, value] of savedEnv) {
     if (value === undefined) delete process.env[key];
@@ -177,7 +189,7 @@ describe("pruneSessionCaptures", () => {
   });
 
   it("is a no-op on a missing directory", async () => {
-    await expect(pruneSessionCaptures(path.join(workspace, "nope"), { keep: 1 })).resolves.toEqual([]);
+    await expect(pruneSessionCaptures(path.join(stateDir, "nope"), { keep: 1 })).resolves.toEqual([]);
   });
 });
 
@@ -189,9 +201,9 @@ describe("saveCapturedToDisk retention", () => {
     const own = sessionFilePath("fresh");
 
     saveCapturedToDisk(AGENT, capture({ sessionKey: "fresh" }), { warn: vi.fn() });
-    await settled(() => fs.existsSync(own) && names().length <= CAPTURES_KEEP);
+    await settled(() => fs.existsSync(own) && sessionNames().length <= CAPTURES_KEEP);
 
-    const after = names();
+    const after = sessionNames();
     expect(after).toHaveLength(CAPTURES_KEEP);
     expect(after).toContain(path.basename(own));
     // The oldest seeded capture is the one that goes.
@@ -199,13 +211,13 @@ describe("saveCapturedToDisk retention", () => {
   });
 
   it("leaves the agent-level latest file alone", async () => {
-    const agentLevel = path.join(workspace, CAPTURE_FILENAME);
+    const agentLevel = path.join(capturesDir, PROMPT_CAPTURE_LATEST_FILENAME);
     for (let i = 0; i < CAPTURES_KEEP + 3; i += 1) {
       seedSessionCapture(i, (i + 1) * 60_000);
     }
 
     saveCapturedToDisk(AGENT, capture({ sessionKey: "fresh", userPrompt: "latest" }), { warn: vi.fn() });
-    await settled(() => fs.existsSync(agentLevel) && names().length <= CAPTURES_KEEP);
+    await settled(() => fs.existsSync(agentLevel) && sessionNames().length <= CAPTURES_KEEP);
 
     expect(fs.existsSync(agentLevel)).toBe(true);
     expect(JSON.parse(fs.readFileSync(agentLevel, "utf-8")).userPrompt).toBe("latest");
