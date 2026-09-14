@@ -93,6 +93,8 @@ describe("Google Workspace Drive rclone bridge", () => {
         "--exclude=.git/**",
         "--exclude=.git/",
         "--exclude=.git",
+        "--exclude=/captures/**",
+        "--exclude=/.prompt-capture.json",
         "/workspace",
         `${connection}Folder A`,
       ],

@@ -15587,7 +15587,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "ui.frameAncestors": {
       label: "Compact Presentation Frame Ancestors",
-      help: "Origins allowed to embed the compact presentation route (/chat/...?presentation=compact) in a frame, such as a pinned browser-extension origin. Empty by default, which keeps frame-ancestors 'none' on every Control UI response; every other route stays unframeable whatever is listed here.",
+      help: "Extra origins allowed to embed the Rider presentation routes (/chat/...?presentation=compact, /rider?presentation=sidebar) in a frame. The Easy Rider browser extensions are allowed on those routes by default and need no entry here; every other route stays unframeable whatever is listed.",
       tags: ["advanced"],
     },
     "ui.assistant": {
