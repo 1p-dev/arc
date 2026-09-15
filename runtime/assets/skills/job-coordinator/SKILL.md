@@ -318,7 +318,7 @@ you see the failure response, read `job_status` -- the task is already
 claimed (by the worker you just spawned, give it 5-30 seconds to call
 `task_link_session`).
 
-For a non-task helper, use `teammate(action: "start", agentId, message)`. Task-board work always uses `task_spawn_worker` so claim and worker creation remain atomic.
+For a non-task helper, use `teammate(action: "start", agentId, title, message)` (`title` required: a few words naming the job). Task-board work always uses `task_spawn_worker` so claim and worker creation remain atomic.
 
 After any task spawn, `worker_list({jobId, runId})` is the restart-safe
 ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
@@ -367,7 +367,7 @@ When the operator (via your calling thread, via main, or via a worker's
   -> { runId, status: "planned" }
   run_start({ jobId, runId })
   -> { coordinatorAgentId, sessionKey, suggestedTask }
-  teammate({ action: "start", agentId: coordinatorAgentId, sessionKey, message: suggestedTask })
+  teammate({ action: "start", agentId: coordinatorAgentId, sessionKey, title: "<a few words naming the job>", message: suggestedTask })
   ```
 
   The new run gets its **own** coordinator session (different sessionKey).

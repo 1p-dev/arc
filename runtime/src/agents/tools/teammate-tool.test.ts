@@ -43,12 +43,12 @@ describe("teammate tool", () => {
   it("requires agentId for start and a sessionKey or label for send", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
-    await expect(tool.execute("start-1", { action: "start", message: "Hello" })).resolves.toMatchObject({
+    await expect(tool.execute("start-1", { action: "start", title: "Test job", message: "Hello" })).resolves.toMatchObject({
       details: { status: "error", error: "agentId is required for start." },
     });
     await expect(
       tool.execute("start-2", {
-        action: "start",
+        action: "start", title: "Test job",
         agentId: "researcher",
         label: "some-label",
         message: "Hello",
@@ -117,7 +117,7 @@ describe("teammate tool", () => {
       const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
 
       const startWithLabel = await tool.execute("parity-start", {
-        action: "start",
+        action: "start", title: "Test job",
         agentId: "researcher",
         label: "some-label",
         message: "Hello",

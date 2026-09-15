@@ -32,7 +32,7 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       description:
-        'action=start only. Always give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+        'action=start only. Required. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
     }),
   ),
   description: Type.Optional(
@@ -95,6 +95,14 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       if (action === "start") {
         if (typeof input.agentId !== "string" || !input.agentId.trim()) {
           return jsonResult({ status: "error", error: "agentId is required for start." });
+        }
+        if (typeof input.title !== "string" || !input.title.trim()) {
+          // Not optional (operator ruling 2026-09-16): the chat is named by the
+          // agent that starts it, and a model asked nicely still skipped it.
+          return jsonResult({
+            status: "error",
+            error: 'title is required for start: a few words naming the job, like "Working on UI", under 48 characters.',
+          });
         }
         if (input.label !== undefined) {
           // A refusal that names the alternative: label looks like a plausible

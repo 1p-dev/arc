@@ -30,7 +30,7 @@ Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_t
 
 ## How
 
-Load **`delegate`**, then `teammate({ action: "start", agentId, message })` with a self-contained brief and no return or callback key, and carry on. Inside a job, report the slice to your coordinator instead of spawning. You keep the conversation and the helper's explicit reply is injected here; there is no handoff and no need to poll. Leave `model` and `effort` off unless the operator or your instructions name one. The operator sees both team-chat cards, so add only synthesis or the next action, never a repeat of what was sent or came back.
+Load **`delegate`**, then `teammate({ action: "start", agentId, title, message })` -- `title` is required, a few words naming the job, and `description` (one sentence) is welcome -- with a self-contained brief and no return or callback key, and carry on. Inside a job, report the slice to your coordinator instead of spawning. You keep the conversation and the helper's explicit reply is injected here; there is no handoff and no need to poll. Leave `model` and `effort` off unless the operator or your instructions name one. The operator sees both team-chat cards, so add only synthesis or the next action, never a repeat of what was sent or came back.
 
 `delegate` also covers standing a helper down before you take its slice back (its brief is frozen at spawn, so a quiet one wakes and finishes the old plan over your work) and checking every helper you are waiting on after a restart notice (a cut-off helper does not always resume by itself). Job coordinators recover through `job-coordinator` instead.
 

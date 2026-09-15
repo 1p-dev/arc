@@ -58,7 +58,7 @@ const SessionsSpawnToolSchema = Type.Object({
   title: Type.Optional(
     Type.String({
       description:
-        'Always give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+        'Give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
     }),
   ),
   description: Type.Optional(

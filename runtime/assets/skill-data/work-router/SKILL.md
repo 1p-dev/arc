@@ -47,7 +47,7 @@ If this is an older session and previous tool results contain loaded skill text,
    Frame it as a suggestion, not a redirect: "There is an existing session on [agent] from [time] that was working on [topic] -- would you like to continue there? It already has [context] loaded." Let the operator decide.
 
 4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team) and `[forge_templates:template]` hits (catalogue templates that can be created). Read them. Follow `nano-delegate`:
-   - If a specialist agent exists and the work fits their domain, delegate it -- load `delegate`, then call `teammate(action: "start")` with their `agentId`; you stay in the conversation and fold in their explicit reply.
+   - If a specialist agent exists and the work fits their domain, delegate it -- load `delegate`, then call `teammate(action: "start", title)` with their `agentId`; you stay in the conversation and fold in their explicit reply.
    - If a specialist exists but the slice is trivial, suggest the operator swaps via the sidebar.
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.
    - If the work needs coordination across multiple agents, that is a JOB -- do not delegate piecemeal, classify it in Step 1.
@@ -453,7 +453,7 @@ Operator says "do X"
 | META path (agents) | `agent-ops` |
 | META path (memory) | `memory-router` |
 | META path (credentials) | `vault-router` |
-| DELEGATE path (offload a slice to a background helper) | `delegate`, then `teammate(action: "start")` |
+| DELEGATE path (offload a slice to a background helper) | `delegate`, then `teammate(action: "start", title)` |
 | CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |

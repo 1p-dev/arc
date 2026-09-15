@@ -17,7 +17,7 @@ When work is too big for a single turn — spans multiple agents, takes minutes 
 - **Run** — an execution phase inside a job. Runs can depend on each other so you get sequential phases with parallel tasks inside.
 - **Task** — a unit of work inside a run, assigned to a specific agent.
 - **Activity** — the audit trail. Every state change leaves a row.
-- **Message**: typed agent chat. Use `teammate(action: "start")` for a new chat and `teammate(action: "send")` with the exact existing `sessionKey` for follow-up. The central queue steers an active recipient or starts a turn when idle. Send separately to each recipient for a broadcast.
+- **Message**: typed agent chat. Use `teammate(action: "start", title)` for a new chat (`title`: a few words naming the job, required; `description`: one sentence, optional) and `teammate(action: "send")` with the exact existing `sessionKey` for follow-up. The central queue steers an active recipient or starts a turn when idle. Send separately to each recipient for a broadcast.
 
 Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
@@ -60,7 +60,7 @@ Use a quick chat handoff or a Flowdown flow when the work is smaller or more rep
 | A written, repeatable, auditable process that runs on a schedule or event, especially if it is used a lot, loops, or needs ordering / approvals / multi-party steps | **Flow** (Flowdown) |
 | A one-off piece of coordinated multi-agent work with planning and approval gates | **Job** |
 | A short linear sequence you can do once in chat | Inline work in the current session |
-| A small hand-off from one agent to another | `teammate(action: "start")` — no job overhead |
+| A small hand-off from one agent to another | `teammate(action: "start", title)` — no job overhead |
 
 Jobs and flows compose: a flow can call `**RUN JOB:**` to hand off a chunk to a coordinator-run job, then continue.
 
