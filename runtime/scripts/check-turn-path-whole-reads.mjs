@@ -158,8 +158,14 @@ export const STORE_OWNERS = [
  * How many `KNOWN` markers may stand. Today's count, chosen from the reads this
  * check found on main when it was written. Raising it is a decision to be
  * argued; lowering it is what fixing one looks like.
+ *
+ * 7 -> 6 on 2026-09-15 (#735): `subagent-capabilities` was the one KNOWN that
+ * only ever wanted a single entry, and it sat on the tool-policy path, so every
+ * turn paid a whole-store read to answer a point lookup. Its by-sessionId arm
+ * was the reason the read survived the first pass; #727's v5
+ * `idx_sessions_session_id_json` gave it an index to follow.
  */
-export const KNOWN_OPEN_BUDGET = 7;
+export const KNOWN_OPEN_BUDGET = 6;
 
 const ALLOWED_MARKER = /turn-path:\s*whole-read allowed because\s+\S/;
 const KNOWN_MARKER = /turn-path:\s*whole-read KNOWN\s+\S/;

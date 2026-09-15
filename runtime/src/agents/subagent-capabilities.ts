@@ -1,6 +1,10 @@
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import type { EasyConfig } from "../config/config.js";
-import { loadSessionStore, resolveStorePath } from "../config/sessions.js";
+import {
+  findSessionEntriesBySessionId,
+  resolveSessionEntryByKey,
+  resolveStorePath,
+} from "../config/sessions.js";
 import {
   isSubagentSessionKey,
   parseAgentSessionKey,
@@ -48,19 +52,39 @@ function normalizeSubagentControlScope(
   return SUBAGENT_CONTROL_SCOPES.find((entry) => entry === trimmed);
 }
 
-function readSessionStore(
+/**
+ * Resolve one capability entry without materialising the store (#735).
+ *
+ * `pi-tools.policy.ts` calls this while building the tool policy for a turn, so
+ * it used to cost a whole-store read and a JSON.parse of every row on every
+ * turn: 250 ms per call at 22k sessions (2026-06-14). It only ever wanted one
+ * entry.
+ *
+ * The key arm is a point query. The by-sessionId arm was the reason the whole
+ * read survived the first pass -- there was no index to follow -- and #727's v5
+ * `idx_sessions_session_id_json` is that index, so it follows now.
+ */
+function readSessionCapabilityEntry(
   storePath: string,
-): Record<string, SessionCapabilityEntry> {
+  agentId: string,
+  sessionKey: string,
+): SessionCapabilityEntry | undefined {
   try {
-    // turn-path: whole-read KNOWN subagent-capabilities -- materialises the
-    // whole store to answer a point lookup (`store[sessionKey]`, then a scan by
-    // sessionId), and `pi-tools.policy.ts` calls it while building the tool
-    // policy for a turn. 250 ms per call at 22k sessions (2026-06-14).
-    // `resolveSessionEntryByKey` is the point query; the by-sessionId fallback
-    // needs an index before it can follow.
-    return loadSessionStore(storePath, "subagent:capabilities");
+    const byKey = resolveSessionEntryByKey(storePath, sessionKey);
+    if (byKey?.entry) {
+      return byKey.entry as SessionCapabilityEntry;
+    }
+    const normalizedSessionId = normalizeSessionKey(sessionKey);
+    if (!normalizedSessionId) {
+      return undefined;
+    }
+    const matches = findSessionEntriesBySessionId(
+      [{ agentId, storePath }],
+      normalizedSessionId,
+    );
+    return matches[0]?.entry as SessionCapabilityEntry | undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 
@@ -102,9 +126,10 @@ function resolveSessionCapabilityEntry(params: {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: parsed.agentId,
   });
-  const store = readSessionStore(storePath);
-  return (
-    store[params.sessionKey] ?? findEntryBySessionId(store, params.sessionKey)
+  return readSessionCapabilityEntry(
+    storePath,
+    parsed.agentId,
+    params.sessionKey,
   );
 }
 

@@ -1,7 +1,13 @@
 import type { EasyConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
-import { forEachSessionEntry, resolveSessionEntryByKey } from "../config/sessions/store.js";
-import { getSubagentDepth, parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import {
+  forEachSessionEntry,
+  resolveSessionEntryByKey,
+} from "../config/sessions/store.js";
+import {
+  getSubagentDepth,
+  parseAgentSessionKey,
+} from "../sessions/session-key-utils.js";
 import { resolveDefaultAgentId } from "./agent-scope.js";
 
 type SessionDepthEntry = {
@@ -51,7 +57,9 @@ function findEntryBySessionIdInStore(
   let found: SessionDepthEntry | undefined;
   try {
     forEachSessionEntry(storePath, (row) => {
-      const candidate = normalizeSessionKey((row.entry as SessionDepthEntry)?.sessionId);
+      const candidate = normalizeSessionKey(
+        (row.entry as SessionDepthEntry)?.sessionId,
+      );
       if (candidate && candidate === sessionId) {
         found = row.entry as SessionDepthEntry;
         return false;
@@ -130,7 +138,9 @@ function resolveEntryForSessionKey(params: {
     if (!parsed?.agentId) {
       continue;
     }
-    const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed.agentId });
+    const storePath = resolveStorePath(params.cfg.session?.store, {
+      agentId: parsed.agentId,
+    });
     if (!storePaths.includes(storePath)) {
       storePaths.push(storePath);
     }
@@ -146,7 +156,11 @@ function resolveEntryForSessionKey(params: {
 
   // Key candidates missed everywhere: the caller may have passed a sessionId.
   for (const storePath of storePaths) {
-    const entry = findEntryBySessionIdInStore(storePath, params.sessionKey, params.cache);
+    const entry = findEntryBySessionIdInStore(
+      storePath,
+      params.sessionKey,
+      params.cache,
+    );
     if (entry) {
       return entry;
     }
