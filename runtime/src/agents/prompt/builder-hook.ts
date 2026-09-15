@@ -46,7 +46,15 @@ import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safegu
 // directory comes from the runtime fact (update-gate/shipped-updates-dir.ts, ruling R2) and
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
 // Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
-import { joinPromptFileBlocks } from "./file-blocks.js";
+import {
+  endsWithPromptFileRun,
+  joinPromptFileBlocks,
+  joinPromptSections,
+  PROMPT_FILE_SEPARATOR,
+  type PromptSection,
+  promptFileRun,
+  startsWithPromptFileRun,
+} from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { buildSkillSections } from "./skill-injections.js";
@@ -320,7 +328,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     subStages.push(`skills=${Date.now() - tSkills}ms`);
     const legacyFinalSystemContext =
-      [agentSpecificSkillsPrompt, primaryMemoryReadSection].filter(Boolean).join("\n\n") || undefined;
+      joinPromptSections([promptFileRun(agentSpecificSkillsPrompt), promptFileRun(primaryMemoryReadSection)]) ||
+      undefined;
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -483,20 +492,31 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       // thing to the model's next token is where an interrupt belongs.
       [volatileModelContext, jobContextText, notFoundWarning].filter(Boolean).join("\n\n") || undefined;
 
+    // The skills blocks are runs of file blocks; the directives and the
+
+    // version table between them are prose. joinPromptSections puts the file
+
+    // separator where two runs meet.
+
+    const sharedPrefixSections: PromptSection[] = [
+      diskSafeguardDirective, // final-capacity interrupt for the default agent
+
+      promptFileRun(diskSafeguardSkillPrompt),
+
+      promptFileRun(sharedSkillsPrompt),
+
+      sandboxed ? promptFileRun(roleSpecificSkillsPrompt) : "", // preserve the sandbox kernel before host guidance
+
+      systemPathSections.shared,
+
+      componentVersionsSection,
+    ];
+
     const buildSharedSystemPrompt = (): string => {
       // The runtime turns appendFinalSystemContext into a separate provider
       // system block. Keep only the guaranteed cache prefix here so Anthropic
       // receives an explicit breakpoint before role and agent-specific text.
-      return [
-        diskSafeguardDirective, // final-capacity interrupt for the default agent
-        diskSafeguardSkillPrompt,
-        sharedSkillsPrompt,
-        sandboxed ? roleSpecificSkillsPrompt : "", // preserve the sandbox kernel before host guidance
-        systemPathSections.shared,
-        componentVersionsSection,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      return joinPromptSections(sharedPrefixSections);
     };
 
     // NB: job context, the surfaces, the Easy Rider lines, the conversation
@@ -507,8 +527,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // `appendTrailingModelContext` instead -- the model-bound message tail,
     // after the cache breakpoint. #631, and the ruling of 2026-09-11.
     const buildFinalSystemContext = (extraStaticContext?: string): string | undefined => {
-      const sections = [
-        sandboxed ? "" : roleSpecificSkillsPrompt,
+      const sections: PromptSection[] = [
+        sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
         largeUploadSection, // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
@@ -516,20 +536,30 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         forgeSessionDirective,
         flowEditorDirective,
         toolsPrompt, // ## Available Tools (hinted tier)
-        // Two runs of file blocks: the instruction scopes end with AGENTS.md
+        // One run of file blocks: the instruction scopes end with AGENTS.md
         // and the bootstrap block opens with ROLE.md, so they join through the
         // file separator like the files inside each of them.
-        joinPromptFileBlocks([instructionsBlock, bootstrapBlock]), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md, then ROLE.md, USER.md, memory dumps
+        promptFileRun(joinPromptFileBlocks([instructionsBlock, bootstrapBlock])), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md, then ROLE.md, USER.md, memory dumps
         systemPathSections.agentSpecific,
         updatesDirective,
         preloadDirective,
         extraStaticContext,
         runtimeFooter,
         customAppend,
-        agentSpecificSkillsPrompt,
-        primaryMemoryReadSection,
+        promptFileRun(agentSpecificSkillsPrompt),
+        promptFileRun(primaryMemoryReadSection),
       ];
-      return sections.filter(Boolean).join("\n\n") || undefined;
+      const joined = joinPromptSections(sections);
+      if (!joined) {
+        return undefined;
+      }
+      // The runner puts a blank line between the shared prefix and this block.
+      // When the prefix ends with a file (the last shared skill) and this block
+      // opens with one (the first role skill), that blank line is the only
+      // thing between two files, so the separator opens the block. The prefix
+      // itself stays byte-identical: it is the cache key.
+      const meetsAcrossFiles = endsWithPromptFileRun(sharedPrefixSections) && startsWithPromptFileRun(sections);
+      return meetsAcrossFiles ? `${PROMPT_FILE_SEPARATOR}\n\n${joined}` : joined;
     };
 
     // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
@@ -567,28 +597,21 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
           ...trailing,
         };
       }
-      const combined = [
-        diskSafeguardDirective,
-        diskSafeguardSkillPrompt,
-        sharedSkillsPrompt,
-        sandboxed ? roleSpecificSkillsPrompt : "",
-        systemPathSections.shared,
-        componentVersionsSection,
-        sandboxed ? "" : roleSpecificSkillsPrompt,
+      const combined = joinPromptSections([
+        ...sharedPrefixSections,
+        sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
         pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
         largeUploadSection,
         updateGateDirective,
         customPrepend,
         updatesDirective,
         toolsPrompt,
-        instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
+        promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
         systemPathSections.agentSpecific,
         preloadDirective,
         sandboxKnowledge,
         customAppend,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      ]);
       return combined || legacyFinalSystemContext
         ? {
             appendSystemContext: combined || undefined,
@@ -620,27 +643,22 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
 
     // Legacy fallback: preserve the same cache-first section order as custom mode.
-    const parts = [
-      diskSafeguardDirective,
-      diskSafeguardSkillPrompt,
-      sharedSkillsPrompt,
-      sandboxed ? roleSpecificSkillsPrompt : "",
-      systemPathSections.shared,
-      componentVersionsSection,
-      sandboxed ? "" : roleSpecificSkillsPrompt,
+    const legacyParts = joinPromptSections([
+      ...sharedPrefixSections,
+      sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
       customPrepend,
       updatesDirective,
-      instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
+      promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
       systemPathSections.agentSpecific,
       preloadDirective,
       sandboxKnowledge,
       customAppend,
-    ].filter(Boolean);
+    ]);
     const legacyTrailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
     const legacyTrailing = legacyTrailingModelContext ? { appendTrailingModelContext: legacyTrailingModelContext } : {};
-    if (parts.length > 0) {
+    if (legacyParts) {
       return {
-        appendSystemContext: parts.join("\n\n"),
+        appendSystemContext: legacyParts,
         appendFinalSystemContext: legacyFinalSystemContext,
         ...legacyTrailing,
       };

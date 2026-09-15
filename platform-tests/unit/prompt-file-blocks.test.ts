@@ -4,7 +4,13 @@ import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildBootstrapBlock } from "../../runtime/src/agents/prompt/bootstrap-section.js";
-import { PROMPT_FILE_SEPARATOR } from "../../runtime/src/agents/prompt/file-blocks.js";
+import {
+  endsWithPromptFileRun,
+  joinPromptSections,
+  PROMPT_FILE_SEPARATOR,
+  promptFileRun,
+  startsWithPromptFileRun,
+} from "../../runtime/src/agents/prompt/file-blocks.js";
 import { buildForceLoadedSection } from "../../runtime/src/agents/prompt/skills-sections.js";
 import { getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
 
@@ -153,5 +159,42 @@ describe("bootstrap block: one named file per workspace file", () => {
     const boundary = `\n\n${PROMPT_FILE_SEPARATOR}\n\n## `;
     expect(bootstrap).toContain(boundary);
     expect(forceLoaded).toContain(boundary);
+  });
+});
+
+/**
+ * The sections of the system prompt are joined by one function so a file
+ * boundary is ruled wherever two runs of files meet, even when every prose
+ * section between them is empty on the host (mai's second read of 0.3.238
+ * found three such joins: the last shared skill to the first role skill, the
+ * last role skill to ALL-AGENTS.md, and USER.md to the primary memory READ.md).
+ */
+describe("joinPromptSections", () => {
+  const RULE = `\n\n${PROMPT_FILE_SEPARATOR}\n\n`;
+  const files = (label: string) => promptFileRun(`## ${label}\n\nbody of ${label}`);
+
+  it("rules the join between two runs of files, and only there", () => {
+    expect(joinPromptSections([files("a/SKILL.md"), files("AGENTS.md")])).toBe(
+      `## a/SKILL.md\n\nbody of a/SKILL.md${RULE}## AGENTS.md\n\nbody of AGENTS.md`,
+    );
+    expect(joinPromptSections([files("a/SKILL.md"), "## Available Tools\n\n| t |", files("AGENTS.md")])).toBe(
+      `## a/SKILL.md\n\nbody of a/SKILL.md\n\n## Available Tools\n\n| t |\n\n## AGENTS.md\n\nbody of AGENTS.md`,
+    );
+    expect(joinPromptSections(["Prepend.", "Append."])).toBe("Prepend.\n\nAppend.");
+  });
+
+  it("drops empty sections before deciding who the neighbours are", () => {
+    expect(joinPromptSections([files("a/SKILL.md"), "", undefined, null, promptFileRun(""), files("USER.md")])).toBe(
+      `## a/SKILL.md\n\nbody of a/SKILL.md${RULE}## USER.md\n\nbody of USER.md`,
+    );
+    expect(joinPromptSections(["", promptFileRun("")])).toBe("");
+  });
+
+  it("names whether a section list opens or closes on a run of files", () => {
+    expect(endsWithPromptFileRun(["Directive.", files("nano-x/SKILL.md"), "", promptFileRun("")])).toBe(true);
+    expect(endsWithPromptFileRun([files("nano-x/SKILL.md"), "## Component versions"])).toBe(false);
+    expect(endsWithPromptFileRun([])).toBe(false);
+    expect(startsWithPromptFileRun(["", files("nano-main-identity/SKILL.md"), "Prepend."])).toBe(true);
+    expect(startsWithPromptFileRun(["Prepend.", files("nano-main-identity/SKILL.md")])).toBe(false);
   });
 });

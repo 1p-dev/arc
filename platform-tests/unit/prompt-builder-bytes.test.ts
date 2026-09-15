@@ -861,7 +861,8 @@ describe("custom mode: every section, in order, byte for byte", () => {
 
     expect(warns).toEqual([]);
     expect(result.systemPrompt).toBe(
-      [DISK_DIRECTIVE, HEAL_BLOCK, SHARED_SKILLS, SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+      // The heal skill and the shared skills are neighbouring files.
+      [DISK_DIRECTIVE, [HEAL_BLOCK, SHARED_SKILLS].join(FILE_RULE), SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
     );
     expect(result.appendFinalSystemContext).toBe(
       [
@@ -879,8 +880,8 @@ describe("custom mode: every section, in order, byte for byte", () => {
         agentWorkspaceSection(ASSISTANT_WS),
         runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }),
         "Append text.",
-        AGENT_SKILLS,
-        PRIMARY_MEMORY,
+        // The agent's skills and its primary READ.md are both runs of files.
+        [AGENT_SKILLS, PRIMARY_MEMORY].join(FILE_RULE),
       ].join("\n\n"),
     );
     // The volatile members ride the model-bound tail, after the cache
@@ -1035,13 +1036,20 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.systemPrompt).toBe(
       [
         DISK_DIRECTIVE,
-        HEAL_BLOCK,
-        joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
+        joinFiles(
+          HEAL_BLOCK,
+          skillBlock("nano-loop", "# Shared Worker Loop"),
+          skillBlock("nano-saving-memory", "# Direct Save Memory"),
+        ),
         SYSTEM_PATHS_SHARED,
         COMPONENT_VERSIONS,
       ].join("\n\n"),
     );
-    expect(result.appendFinalSystemContext).toContain(`${skillBlock("assistant-core", "# Assistant-specific Core")}\n\n${PRIMARY_MEMORY}`);
+    // With the tables gone the agent skill and the READ.md are neighbouring
+    // files, so the file rule divides them.
+    expect(result.appendFinalSystemContext).toContain(
+      `${skillBlock("assistant-core", "# Assistant-specific Core")}${FILE_RULE}${PRIMARY_MEMORY}`,
+    );
   });
 
   it("drops the persistence note off /data and behind EASY_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
@@ -1417,8 +1425,7 @@ describe("the legacy (non-custom) builder", () => {
     expect(result.appendSystemContext).toBe(
       [
         DISK_DIRECTIVE,
-        HEAL_BLOCK,
-        SHARED_SKILLS,
+        [HEAL_BLOCK, SHARED_SKILLS].join(FILE_RULE),
         SYSTEM_PATHS_SHARED,
         COMPONENT_VERSIONS,
         ROLE_SKILLS,
@@ -1432,7 +1439,7 @@ describe("the legacy (non-custom) builder", () => {
         "Append text.",
       ].join("\n\n"),
     );
-    expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join("\n\n"));
+    expect(result.appendFinalSystemContext).toBe([AGENT_SKILLS, PRIMARY_MEMORY].join(FILE_RULE));
     // The legacy `parts` array is a different array from `sections`; the tail
     // has to ride it too, or it silently drops for every agent served here.
     expect(result.appendTrailingModelContext).toBe(
