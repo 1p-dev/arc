@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it } from "vitest";
+import { APPENDED_WITHOUT_RUN_FIELD } from "../../../sessions/appended-without-run.js";
 import { makeAgentAssistantMessage } from "../../test-helpers/agent-message-fixtures.js";
 import { closeInterruptedTurnIfNeeded, INTERRUPTED_TURN_CLOSER_TEXT } from "./interrupted-turn.js";
 
@@ -38,6 +39,28 @@ function appendSystemEntryMessage(sm: SessionManager, text: string, timestamp: n
       forwardToModel: true,
     },
   } as unknown as Parameters<SessionManager["appendMessage"]>[0]);
+}
+
+/**
+ * A voice chunk as `chat.appendMessage` with `startTurn=false` writes it: an
+ * ordinary user row carrying the appended-without-run mark. The field name
+ * comes from the shared constant, so the two sides cannot drift.
+ */
+function appendVoiceChunkMessage(sm: SessionManager, text: string, timestamp: number) {
+  sm.appendMessage({
+    role: "user",
+    content: text,
+    timestamp,
+    [APPENDED_WITHOUT_RUN_FIELD]: true,
+  } as unknown as Parameters<SessionManager["appendMessage"]>[0]);
+}
+
+function userTexts(sm: SessionManager): string[] {
+  const messages = sm.buildSessionContext().messages as Array<{
+    role?: string;
+    content?: unknown;
+  }>;
+  return messages.filter((m) => m.role === "user").map((m) => JSON.stringify(m.content));
 }
 
 async function createCompletedTurnSession(): Promise<SessionManager> {
@@ -116,6 +139,67 @@ describe("closeInterruptedTurnIfNeeded", () => {
     ).toBeTruthy();
     expect(tail[2].type === "message" && tail[2].message.role).toBe("assistant");
     expect(leafText(sm)).toBe(INTERRUPTED_TURN_CLOSER_TEXT);
+  });
+
+  it("leaves streamed voice chunks alone: appended-without-run messages are not a dangling turn", async () => {
+    const sm = await createCompletedTurnSession();
+    appendVoiceChunkMessage(sm, "chunk-0000 text", 3);
+    appendVoiceChunkMessage(sm, "chunk-0001 text", 4);
+    appendVoiceChunkMessage(sm, "chunk-0002 text", 5);
+    const leafBefore = sm.getLeafId();
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    expect(sm.getLeafId()).toBe(leafBefore);
+
+    // The final chunk starts the run, so the runner appends it as an ordinary
+    // user message. The model must see one unbroken dictated sentence.
+    sm.appendMessage({ role: "user", content: "chunk-0003-final text", timestamp: 6 });
+    const contextMessages = sm.buildSessionContext().messages as Array<{ role?: string }>;
+    expect(contextMessages.map((m) => m.role)).toEqual(["user", "assistant", "user", "user", "user", "user"]);
+    expect(userTexts(sm).slice(1)).toEqual([
+      JSON.stringify("chunk-0000 text"),
+      JSON.stringify("chunk-0001 text"),
+      JSON.stringify("chunk-0002 text"),
+      JSON.stringify("chunk-0003-final text"),
+    ]);
+    expect(JSON.stringify(contextMessages)).not.toContain(INTERRUPTED_TURN_CLOSER_TEXT);
+  });
+
+  it("still closes a genuinely interrupted turn that streamed voice chunks were appended on top of", async () => {
+    const sm = await createCompletedTurnSession();
+    // A real run input that no reply ever answered (the gateway restarted).
+    sm.appendMessage({ role: "user", content: "do it", timestamp: 3 });
+    appendVoiceChunkMessage(sm, "chunk-0000 text", 4);
+    appendVoiceChunkMessage(sm, "chunk-0001 text", 5);
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+
+    // The session tree is append-only and appendMessage only ever writes a
+    // child of the leaf, so the closer lands at the end. Branching back to slot
+    // it in behind "do it" would drop the chunks from the chain, which is the
+    // defect this module was written to stop (see its header).
+    expect(leafText(sm)).toBe(INTERRUPTED_TURN_CLOSER_TEXT);
+    const contextMessages = sm.buildSessionContext().messages as Array<{ role?: string }>;
+    expect(contextMessages.map((m) => m.role)).toEqual(["user", "assistant", "user", "user", "user", "assistant"]);
+    expect(userTexts(sm).slice(1)).toEqual([
+      JSON.stringify("do it"),
+      JSON.stringify("chunk-0000 text"),
+      JSON.stringify("chunk-0001 text"),
+    ]);
+  });
+
+  it("closes a dangling turn that only appended-without-run rows follow, once, not once per chunk", async () => {
+    const sm = await createCompletedTurnSession();
+    sm.appendMessage({ role: "user", content: "do it", timestamp: 3 });
+    appendVoiceChunkMessage(sm, "chunk-0000 text", 4);
+
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(true);
+    // Second call at the next run start: the closer now answers the chain.
+    expect(closeInterruptedTurnIfNeeded(sm)).toBe(false);
+    const closers = (sm.buildSessionContext().messages as Array<{ content?: unknown }>).filter((m) =>
+      JSON.stringify(m.content).includes(INTERRUPTED_TURN_CLOSER_TEXT),
+    );
+    expect(closers).toHaveLength(1);
   });
 
   it("is a no-op when the previous turn has an assistant reply", async () => {
