@@ -75,18 +75,15 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
   const harness = acpHarnessAgentLike(row.key);
   const agent = agents.find((candidate) => candidate.id === row.agentId)
     ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
-  // The chat's own title first (operator, 2026-09-15: the popup named only
-  // the agent), then the strip's line: the spawn label or the task.
-  const base = summarise(row, isParent);
-  const title = row.displayName?.trim() || undefined;
   return {
-    // The team row IS a group member row, so the popup body reads it directly.
+    // The team row IS a group member row, so the popup body reads it directly,
+    // and its lines come from the SAME `summarise` the strip uses: the chat's
+    // own title, then its description, then the task.
     m: row,
     agent,
     name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
     isParent,
-    summary: title ?? base.summary,
-    task: isParent ? undefined : (base.task ?? (title && base.summary !== title ? base.summary : undefined)),
+    ...summarise(row, isParent),
   };
 }
 

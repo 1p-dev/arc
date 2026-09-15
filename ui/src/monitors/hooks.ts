@@ -1044,6 +1044,9 @@ export interface SessionGroupMemberRow {
   depth: number;
   label?: string;
   displayName?: string;
+  /** One sentence saying what this chat is for, from the agent that spawned
+   * it. Shown under the title on the strip popup, the tree and the sidebar. */
+  description?: string;
   task?: string;
   status?: string;
   startedAt?: number;
