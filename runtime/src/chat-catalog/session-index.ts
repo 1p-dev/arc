@@ -594,6 +594,23 @@ export function sessionIndexOnStart(params: {
   return initialTitle;
 }
 
+/** What `sessionIndexOnMessage` hands back to the hook that called it. */
+export type SessionIndexMessageResult = {
+  /** A title derived from user text while the current title is still bad. */
+  titleCandidate: string | null;
+  /**
+   * The row's lineage, from the point read the title decision already makes.
+   * The hook puts it on the change event it publishes, which is how the UI
+   * tells a helper that has just been spawned for the open chat from every
+   * other chat's traffic. Null when this path took no read (an internal
+   * entry) or the row carries no lineage.
+   */
+  leadKey: string | null;
+  rootKey: string | null;
+};
+
+const NO_MESSAGE_RESULT: SessionIndexMessageResult = { titleCandidate: null, leadKey: null, rootKey: null };
+
 /** Called on before_message_write -- updates first/last text and timestamps. */
 export function sessionIndexOnMessage(params: {
   sessionKey: string;
@@ -607,10 +624,10 @@ export function sessionIndexOnMessage(params: {
    *  the current state; true increments the unattended-item count; false
    *  keeps a thread with an active webchat viewer read and resets the count. */
   unread?: boolean;
-}): string | null {
+}): SessionIndexMessageResult {
   const { sessionKey, text } = params;
   if (!sessionKey || !text.trim()) {
-    return null;
+    return NO_MESSAGE_RESULT;
   }
 
   const db = getDb();
@@ -634,17 +651,25 @@ export function sessionIndexOnMessage(params: {
     db.prepare(`UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`).run(
       ...sqlParams(ts, sessionKey),
     );
-    return null;
+    return NO_MESSAGE_RESULT;
   }
 
   // Derive from the readable part only. The attachment manifest is transport
   // and must never surface as a chat's name.
   const snippet = takeLines(titleTextFromMessage(text), 4);
 
+  // Lineage rides the read the title decision already makes, so the change
+  // event can name the chat's lead without a second statement on this path.
   const existing = db
-    .prepare("SELECT firstText, title, titleSource FROM session_index WHERE sessionKey = ?")
+    .prepare("SELECT firstText, title, titleSource, leadKey, rootKey FROM session_index WHERE sessionKey = ?")
     .get(...sqlParams(sessionKey)) as
-    | { firstText: string | null; title: string | null; titleSource: string | null }
+    | {
+        firstText: string | null;
+        title: string | null;
+        titleSource: string | null;
+        leadKey: unknown;
+        rootKey: unknown;
+      }
     | undefined;
 
   const isFirst = !existing?.firstText;
@@ -698,7 +723,11 @@ export function sessionIndexOnMessage(params: {
        WHERE sessionKey = ?`,
     ).run(...sqlParams(snippet, ts, unread, unread, ts, sessionKey));
   }
-  return titleCandidate;
+  return {
+    titleCandidate,
+    leadKey: existing?.leadKey != null ? textFromUnknown(existing.leadKey) : null,
+    rootKey: existing?.rootKey != null ? textFromUnknown(existing.rootKey) : null,
+  };
 }
 
 /** Mark one session read without changing its activity timestamp or ordering. */
