@@ -23,7 +23,10 @@ import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnosti
 import { generateSecureUuid } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { defaultRuntime } from "../../runtime.js";
-import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  applyModelOverrideToSessionEntry,
+  dropThinkingLevelDisplacedByPromotion,
+} from "../../sessions/model-overrides.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import {
   buildFallbackClearedNotice,
@@ -657,6 +660,11 @@ export async function runReplyAgent(params: {
         profileOverrideSource: "auto",
       });
       if (promoted.updated) {
+        // `attemptThinking.explicit` is the level typed on THIS turn -- the
+        // `/think` directive or the leading shorthand -- as opposed to the
+        // chat's stored level in `session`; the rule itself lives with the
+        // override write (sessions/model-overrides.ts).
+        dropThinkingLevelDisplacedByPromotion(fallbackStateEntry, followupRun.run.attemptThinking?.explicit);
         fallbackPromoted = true;
         activeSessionEntry = fallbackStateEntry;
         if (sessionKey && activeSessionStore) {
@@ -669,6 +677,9 @@ export async function runReplyAgent(params: {
             update: async () => ({
               providerOverride: fallbackStateEntry.providerOverride,
               modelOverride: fallbackStateEntry.modelOverride,
+              // Present in the patch even when undefined, so the drop above
+              // reaches the row rather than leaving the old level on disk.
+              thinkingLevel: fallbackStateEntry.thinkingLevel,
               model: fallbackStateEntry.model,
               modelProvider: fallbackStateEntry.modelProvider,
               contextTokens: fallbackStateEntry.contextTokens,

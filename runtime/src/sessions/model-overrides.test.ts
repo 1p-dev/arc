@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../config/sessions.js";
-import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
+import { applyModelOverrideToSessionEntry, dropThinkingLevelDisplacedByPromotion } from "./model-overrides.js";
 
 function applyOpenAiSelection(entry: SessionEntry) {
   return applyModelOverrideToSessionEntry({
@@ -194,5 +194,38 @@ describe("model switch attribution (#331)", () => {
     });
     expect(result.updated).toBe(true);
     expect(entry.modelInitiatedBy).toBe("agent");
+  });
+});
+
+describe("dropThinkingLevelDisplacedByPromotion", () => {
+  // ai.host.example.com 0.3.238, shakedown item 12: the level was typed into the same
+  // sessions.patch that set the pin (so it reads back with source "session"),
+  // the pinned provider was not connected, and after the promotion wrote the
+  // substitute into the selection the level stayed put -- every later turn ran
+  // the substitute at a level chosen for the model the chat had left.
+  it("drops a level the chat was carrying for the model it is leaving", () => {
+    const entry = { sessionId: "s", updatedAt: 1, thinkingLevel: "low" } as SessionEntry;
+    expect(dropThinkingLevelDisplacedByPromotion(entry, undefined)).toBe(true);
+    expect(entry.thinkingLevel).toBeUndefined();
+  });
+
+  it("keeps a level the operator typed on this turn", () => {
+    const entry = { sessionId: "s", updatedAt: 1, thinkingLevel: "low" } as SessionEntry;
+    expect(dropThinkingLevelDisplacedByPromotion(entry, "low")).toBe(false);
+    expect(entry.thinkingLevel).toBe("low");
+  });
+
+  it("drops a stored level even when the turn typed a different one", () => {
+    // The turn's own level is what the walk already dispatched; the stored one
+    // still belongs to the model being left, so it does not become the pin.
+    const entry = { sessionId: "s", updatedAt: 1, thinkingLevel: "low" } as SessionEntry;
+    expect(dropThinkingLevelDisplacedByPromotion(entry, "high")).toBe(true);
+    expect(entry.thinkingLevel).toBeUndefined();
+  });
+
+  it("does nothing for a chat that never pinned a level", () => {
+    const entry = { sessionId: "s", updatedAt: 1 } as SessionEntry;
+    expect(dropThinkingLevelDisplacedByPromotion(entry, undefined)).toBe(false);
+    expect(entry.thinkingLevel).toBeUndefined();
   });
 });
