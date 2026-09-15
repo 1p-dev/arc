@@ -153,7 +153,7 @@ export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T
 export const TIDY_INTERVAL_MS = 5_000;
 
 /** What one avatar stands for: the member row plus its resolved display facts. */
-interface StripMember {
+export interface StripMember {
   m: SessionGroupMemberRow;
   agent: AgentEntry;
   name: string;
@@ -198,7 +198,7 @@ export function memberTimeline(m: SessionGroupMemberRow, now: number): string[] 
  * The popup body shared by the hover tooltip and the overflow list: name, the
  * job it is doing, then when, how long, and the message count.
  */
-function MemberDetail({ member, now }: { member: StripMember; now: number }) {
+export function MemberDetail({ member, now }: { member: StripMember; now: number }) {
   const { m, agent, name, isParent, summary, task } = member;
   const count = memberMessageCount(m);
   const meta = [

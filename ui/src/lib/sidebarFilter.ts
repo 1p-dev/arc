@@ -153,6 +153,25 @@ export function sidebarFilterRequest(filter: SidebarFilter): SidebarFilterReques
   return request;
 }
 
+/**
+ * The same two axes in the shape `sidebar.chats.list` takes.
+ *
+ * That RPC predates the Read option and spells its status axis differently, so
+ * the mapping lives here beside the other one rather than being open-coded in
+ * the paging hook. `session_index.list` uses `sidebarFilterRequest` above.
+ */
+export function sidebarChatsListFilter(filter: SidebarFilter): {
+  kinds?: string[];
+  unreadState?: "unread" | "read";
+} {
+  const request = sidebarFilterRequest(filter);
+  return {
+    ...(request.kinds ? { kinds: request.kinds } : {}),
+    ...(request.unread === true ? { unreadState: "unread" as const } : {}),
+    ...(request.unread === false ? { unreadState: "read" as const } : {}),
+  };
+}
+
 /** Empty-state wording, which differs per axis and should not be invented twice. */
 export function sidebarEmptyStateText(filter: SidebarFilter): string {
   const effective = effectiveSidebarFilter(filter);

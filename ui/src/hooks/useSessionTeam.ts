@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext } from "react";
 import { GatewayContext } from "@/gateway/store";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 
 /**
  * A chat's team: its lead chain above it and its helper chats below it.
@@ -28,6 +29,12 @@ export type SessionTeamRow = {
   rootKey: string | null;
   lastActiveAt: string | null;
   messageCount: number;
+  /** Live-run detail, absent for a chat that never ran as a helper. */
+  status?: string;
+  task?: string;
+  startedAt?: number;
+  endedAt?: number;
+  runtimeMs?: number;
 };
 
 export type SessionTeam = {
@@ -90,6 +97,25 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
       refetchType: "active",
     });
   }, [queryClient, sessionKey]);
+
+  // A team changes when a chat in it is spawned, renamed, trashed or restored,
+  // and every one of those already reaches the browser as a session-index
+  // event. Invalidating on them is what makes the cache safe to keep: without
+  // it a second selection would show a team that no longer exists.
+  useOrchestrationEvents(
+    useCallback(
+      (event: any) => {
+        if (!sessionKey) return;
+        const type = typeof event?.type === "string" ? event.type : "";
+        if (!type.startsWith("session_index")) return;
+        // Not scoped to this chat's keys on purpose: a helper that has just
+        // been spawned is not in the cached team yet, so the event that
+        // announces it names a key this hook has never seen.
+        invalidate();
+      },
+      [invalidate, sessionKey],
+    ),
+  );
 
   return { team: data ?? null, loading: isFetching, invalidate };
 }

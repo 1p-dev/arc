@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { createElement, type ReactNode } from "react";
+import { DEFAULT_SIDEBAR_FILTER, type SidebarFilter } from "@/lib/sidebarFilter";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,7 +62,7 @@ type ScopeProps = {
   allProjectFolders: boolean;
   projectOrganisation: boolean;
   agentId: string | null;
-  unreadOnly: boolean;
+  filter: SidebarFilter;
   ready: boolean;
 };
 
@@ -71,7 +72,7 @@ const projectScope: ScopeProps = {
   allProjectFolders: false,
   projectOrganisation: true,
   agentId: null,
-  unreadOnly: false,
+  filter: DEFAULT_SIDEBAR_FILTER,
   ready: true,
 };
 
@@ -83,7 +84,7 @@ function useScope(props: ScopeProps) {
     props.allProjects,
     props.allProjectFolders,
     props.projectOrganisation,
-    props.unreadOnly,
+    props.filter,
     props.ready,
     0,
     [{ projectId: props.projectId, folderId: "folder-a" }],
@@ -304,7 +305,7 @@ describe("all-projects sidebar scope", () => {
       allProjectFolders: true,
       projectOrganisation: true,
       agentId: "support",
-      unreadOnly: true,
+      filter: { chats: "lead", status: "unread" },
     }), { wrapper });
 
     await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual(["global-row"]));
@@ -315,7 +316,9 @@ describe("all-projects sidebar scope", () => {
       allProjects: true,
       allProjectFolders: true,
       agentId: "support",
-      unreadOnly: true,
+      // The boolean became two axes: Lead sends kinds, Unread sends a state.
+      kinds: ["chat"],
+      unreadState: "unread",
     }));
     expect(sidebarCall?.[1]).toEqual(expect.objectContaining({
       folder: null,

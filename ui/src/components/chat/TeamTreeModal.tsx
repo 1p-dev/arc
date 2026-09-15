@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { acpHarnessAgentLike } from "@/lib/acp-harness";
+import { MemberDetail, type StripMember } from "./AgentSlider";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { AgentEntry } from "@/monitors/agents";
 import { AVATAR_STACK_ACTIVE_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
 import { cn } from "@/lib/utils";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
@@ -25,6 +30,34 @@ const PAN_MAX_PX = 14;
 
 function keyToPath(key: string): string {
   return `/chat/${key.replaceAll(":", "/")}`;
+}
+
+/**
+ * A team row in the shape the strip's popup body already reads.
+ *
+ * The same component renders the hover detail on the strip, in the overflow
+ * list and here, which is only possible because session_team.get carries the
+ * live-run fields (status, task, the two stamps) beside the catalogue columns.
+ * Two row shapes would have meant two popups, and they would have drifted.
+ */
+function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: boolean): StripMember {
+  const harness = acpHarnessAgentLike(row.key);
+  const agent = agents.find((candidate) => candidate.id === row.agentId)
+    ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
+  return {
+    m: {
+      key: row.key,
+      agentId: row.agentId,
+      count: row.messageCount,
+      status: row.status,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+    } as StripMember["m"],
+    agent,
+    name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
+    isParent,
+    task: row.task,
+  };
 }
 
 type Node = SessionTeamRow & { x: number; y: number };
@@ -67,6 +100,8 @@ export function TeamTreeModal({
   onOpenChange: (open: boolean) => void;
 }) {
   const navigate = useNavigate();
+  const agents = useAgentList();
+  const now = Date.now();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const panRef = useRef({ x: 0, y: 0 });
   const [layout, setLayout] = useState<{ nodes: Node[]; width: number; height: number } | null>(null);
@@ -152,30 +187,48 @@ export function TeamTreeModal({
               })}
             </svg>
             {(layout?.nodes ?? []).map((node) => (
-              <button
-                key={node.key}
-                type="button"
-                data-testid="team-tree-node"
-                data-current={node.key === currentKey ? "true" : undefined}
-                title={node.title ?? node.key}
-                onClick={() => {
-                  navigate(keyToPath(node.key));
-                  onOpenChange(false);
-                }}
-                className={cn(
-                  "absolute -translate-x-1/2 -translate-y-1/2 rounded-full",
-                  node.key === currentKey && AVATAR_STACK_ACTIVE_CLASS,
-                )}
-                style={{ left: node.x, top: node.y, width: AVATAR_PX, height: AVATAR_PX }}
-              >
-                <img
-                  src={getAgentAvatarUrl(node.agentId)}
-                  onError={handleAvatarError(node.agentId)}
-                  alt=""
-                  className={cn(AVATAR_STACK_FACE_CLASS, "h-full w-full rounded-full object-cover")}
-                  draggable={false}
-                />
-              </button>
+              <Popover key={node.key}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid="team-tree-node"
+                    data-current={node.key === currentKey ? "true" : undefined}
+                    aria-label={node.title ?? node.key}
+                    onDoubleClick={() => {
+                      navigate(keyToPath(node.key));
+                      onOpenChange(false);
+                    }}
+                    className={cn(
+                      "absolute -translate-x-1/2 -translate-y-1/2 rounded-full",
+                      node.key === currentKey && AVATAR_STACK_ACTIVE_CLASS,
+                    )}
+                    style={{ left: node.x, top: node.y, width: AVATAR_PX, height: AVATAR_PX }}
+                  >
+                    <img
+                      src={getAgentAvatarUrl(node.agentId)}
+                      onError={handleAvatarError(node.agentId)}
+                      alt=""
+                      className={cn(AVATAR_STACK_FACE_CLASS, "h-full w-full rounded-full object-cover")}
+                      draggable={false}
+                    />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent side="top" align="start" arrow className="w-auto p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(keyToPath(node.key));
+                      onOpenChange(false);
+                    }}
+                    className="w-full rounded-lg px-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  >
+                    <MemberDetail
+                      member={toStripMember(node, agents, node.depth < (team?.current?.depth ?? 0))}
+                      now={now}
+                    />
+                  </button>
+                </PopoverContent>
+              </Popover>
             ))}
           </div>
         </div>
