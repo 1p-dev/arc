@@ -63,9 +63,18 @@ const MIN_SWEEP_INTERVAL_MS = 4 * 60_000 + 30_000; // 4m30s
  * not depend on somebody else's schedule, so it now keeps its own: first pass at
  * boot + FIRST_SWEEP_DELAY_MS (off the boot path, like the lineage sweep), then
  * one every SWEEP_CADENCE_MS whether or not a job fired.
+ *
+ * The cadence is twice a day, not every five minutes (operator ruling
+ * 2026-09-15): the sweep prunes run sessions a day or more old, so a pass every
+ * few minutes only re-reads the store for nothing. Both numbers are primes, 61
+ * seconds and 719 minutes, so the sweep drifts away from every other
+ * "boot + a minute" and "every N hours" task on the instance instead of
+ * landing on the same tick as all of them for ever. A restart runs the first
+ * pass again a minute in, which is what makes the dry-run line readable on a
+ * fresh deploy.
  */
-export const FIRST_SWEEP_DELAY_MS = 60_000;
-export const SWEEP_CADENCE_MS = 5 * 60_000;
+export const FIRST_SWEEP_DELAY_MS = 61_000;
+export const SWEEP_CADENCE_MS = 719 * 60_000;
 
 /**
  * Fences on a deletion path (#735, operator ruling 2026-09-15).
