@@ -45,6 +45,12 @@ export type SessionIndexRow = {
   deletedAt: string | null;
   handoffFromSessionKey: string | null;
   handoffFromAgentId: string | null;
+  /** The chat that spawned this one; null for a lead chat. */
+  leadKey: string | null;
+  /** Top of this chat's spawn chain; its own key for a root lead. */
+  rootKey: string | null;
+  /** 0 for a lead chat, 1 for its helpers, and so on. */
+  depth: number;
   /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
@@ -153,6 +159,9 @@ const SLIM_COLUMNS = [
   "lastTextAt",
   "updatedAt",
   "createdAt",
+  "leadKey",
+  "rootKey",
+  "depth",
 ] as const;
 
 // The recent-chats sidebar renders only the title (sessionTitle uses
@@ -170,6 +179,11 @@ export const MICRO_COLUMNS = [
   "kind",
   "lastTextAt",
   "updatedAt",
+  // The sidebar filters leads from helpers and renders the team slide-open off
+  // these, so they travel even in the tightest payload. Three small columns.
+  "leadKey",
+  "rootKey",
+  "depth",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -460,6 +474,9 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     createdAt: textFromUnknown(row.createdAt ?? ""),
     updatedAt: textFromUnknown(row.updatedAt ?? ""),
     deletedAt: row.deletedAt != null ? textFromUnknown(row.deletedAt) : null,
+    leadKey: row.leadKey != null ? textFromUnknown(row.leadKey) : null,
+    rootKey: row.rootKey != null ? textFromUnknown(row.rootKey) : null,
+    depth: Math.max(0, Number(row.depth ?? 0)),
     handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
