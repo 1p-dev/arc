@@ -18,16 +18,22 @@ import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadEasyPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
+import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
 import { startGatewayMemoryBackend } from "./server-startup-memory.js";
+
+/** The lineage sweep waits this long after the gateway is up, past the boot tail. */
+const LINEAGE_BACKFILL_BOOT_DELAY_MS = 60_000;
 
 const SESSION_LOCK_STALE_MS = 30 * 60 * 1000;
 
@@ -255,6 +261,34 @@ export async function startGatewaySidecars(params: {
       void scheduleRestartSentinelWake({ deps: params.deps });
     }, 750);
   }
+
+  // The helper-chat lineage sweep fills rootKey, leadKey, depth and chatKind on
+  // the projection rows that predate them, in bounded chunks with a yield
+  // between chunks, well after the boot tail. A finished sweep writes a done
+  // marker, so every later boot is one meta read; a reindex re-arms it. The
+  // session store is one database per state dir, so the default agent's path
+  // addresses every agent's rows.
+  const lineageTimer = setTimeout(() => {
+    let storePath: string;
+    try {
+      storePath = resolveStorePath(params.cfg.session?.store, { agentId: DEFAULT_AGENT_ID });
+    } catch (err) {
+      params.log.warn(`lineage backfill skipped: ${String(err)}`);
+      return;
+    }
+    void runLineageBackfill({ storePath })
+      .then((summary) => {
+        if (summary.chunks > 0) {
+          (params.log.info ?? params.log.warn)(
+            `lineage backfill: ${summary.projected} row(s) projected from ${summary.scanned} in ${summary.chunks} chunk(s), ${summary.elapsedMs}ms`,
+          );
+        }
+      })
+      .catch((err) => {
+        params.log.warn(`lineage backfill failed: ${String(err)}`);
+      });
+  }, LINEAGE_BACKFILL_BOOT_DELAY_MS);
+  if (typeof lineageTimer.unref === "function") lineageTimer.unref();
 
   return { browserControl, pluginServices };
 }
