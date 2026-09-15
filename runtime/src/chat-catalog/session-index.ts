@@ -1779,6 +1779,17 @@ export type SessionIndexBulkEntry = {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
+  /**
+   * Helper-chat lineage, when the caller knows it.
+   *
+   * A rebuild that recreates a row must carry lineage or the chat silently
+   * becomes a lead again: depth defaults to 0, and every helper a tenant has
+   * would reappear in the sidebar's default view. Existing rows keep what they
+   * have; this only ever fills a newly inserted row.
+   */
+  leadKey?: string | null;
+  rootKey?: string | null;
+  depth?: number;
   title?: string | null;
   /** Provenance for a seed title on a newly imported row. Existing rows keep
    *  their current title and provenance. */
@@ -1822,11 +1833,17 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   }
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, leadKey, rootKey, depth, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
+       -- Lineage fills a gap, never overwrites: an existing row's projection is
+       -- either already right or is the backfill's job, and a rebuild that
+       -- knows less than the row does must not win.
+       leadKey      = COALESCE(session_index.leadKey, excluded.leadKey),
+       rootKey      = COALESCE(session_index.rootKey, excluded.rootKey),
+       depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
@@ -1858,6 +1875,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
         entry.lastText ?? null,
         entry.lastText ? (entry.updatedAt ?? ts) : null,
         entry.messageCount ?? 0,
+        entry.leadKey ?? null,
+        entry.rootKey ?? null,
+        Math.max(0, Number(entry.depth ?? 0)),
         createdAt,
         entry.updatedAt ?? ts,
       ),

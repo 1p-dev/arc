@@ -33,6 +33,7 @@ import {
   type SessionIndexRow,
 } from "../../chat-catalog/session-index.js";
 import { readSessionTeam } from "../../chat-catalog/session-team.js";
+import { resetLineageBackfill } from "../../sessions/session-lineage-backfill.js";
 import {
   emitSessionIndexRead,
   emitSessionIndexReadScope,
@@ -838,6 +839,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         .filter((e) => e.sessionKey && e.sessionId);
 
       const result = sessionIndexBulkUpsert(entries);
+      // A rebuild carries only the lineage it was handed, and a recreated row
+      // handed none defaults to depth 0, which reads as a lead chat: every
+      // helper the tenant has would reappear in the sidebar's default view.
+      // Re-arm the bounded sweep to refill from the spawnedBy chain, which is
+      // the authority, rather than trusting the payload to know.
+      resetLineageBackfill();
       const stats = sessionIndexStats();
       emitSessionIndexUpdated("*", { action: "reindex", ...result });
       respond(true, { ok: true, ...result, stats });

@@ -10,10 +10,12 @@ import {
 import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { sessionIndexBulkUpsert } from "../chat-catalog/session-index.js";
 import {
   backfillLineageChunk,
   isLineageBackfillDone,
   readLineageBackfillCursor,
+  resetLineageBackfill,
   runLineageBackfill,
 } from "./session-lineage-backfill.js";
 
@@ -233,6 +235,63 @@ describe("lineage backfill", () => {
       `[lineage-backfill] 10k fixture: ${summary.scanned} rows, ${summary.projected} projected, ` +
         `${summary.chunks} chunks, ${elapsedMs.toFixed(0)}ms total, ${perChunkMs.toFixed(1)}ms/chunk\n`,
     );
+  });
+
+  it("survives a projection rebuild that recreates the row", async () => {
+    // The failure this guards: a reindex recreates a row, the new row defaults
+    // to depth 0, and every helper the tenant has reappears as a lead in the
+    // sidebar's default view. Two defences, both asserted here -- the rebuild
+    // carries lineage when it knows it, and re-arming the sweep refills it from
+    // the spawnedBy chain when it does not.
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:subagent:a": entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
+    });
+    await runLineageBackfill({ storePath: storePath() });
+    const before = projectionOf("agent:main:subagent:a");
+    expect(before.depth).toBe(1);
+
+    // A rebuild that recreates the row knowing nothing about lineage.
+    getChatCatalogDb().prepare("DELETE FROM session_index WHERE sessionKey = ?").run("agent:main:subagent:a");
+    sessionIndexBulkUpsert([{ sessionKey: "agent:main:subagent:a", sessionId: "sid-a" }]);
+    expect(projectionOf("agent:main:subagent:a").depth).toBe(0);
+
+    // Re-armed and swept: the lineage comes back, identical.
+    resetLineageBackfill();
+    await runLineageBackfill({ storePath: storePath() });
+    expect(projectionOf("agent:main:subagent:a")).toEqual(before);
+  });
+
+  it("lets a rebuild carry lineage straight onto a recreated row", () => {
+    seed({ "agent:main:subagent:a": entry({ spawnedBy: "agent:main:chat:lead" }) });
+    getChatCatalogDb().prepare("DELETE FROM session_index WHERE sessionKey = ?").run("agent:main:subagent:a");
+    sessionIndexBulkUpsert([
+      {
+        sessionKey: "agent:main:subagent:a",
+        sessionId: "sid-a",
+        leadKey: "agent:main:chat:lead",
+        rootKey: "agent:main:chat:lead",
+        depth: 1,
+      },
+    ]);
+    expect(projectionOf("agent:main:subagent:a")).toEqual({
+      leadKey: "agent:main:chat:lead",
+      rootKey: "agent:main:chat:lead",
+      depth: 1,
+    });
+  });
+
+  it("never lets a rebuild that knows less overwrite a row that knows more", () => {
+    seed({ "agent:main:subagent:a": entry({ spawnedBy: "agent:main:chat:lead" }) });
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET leadKey = ?, rootKey = ?, depth = 2 WHERE sessionKey = ?")
+      .run("agent:main:subagent:x", "agent:main:chat:root", "agent:main:subagent:a");
+    sessionIndexBulkUpsert([{ sessionKey: "agent:main:subagent:a", sessionId: "sid-a" }]);
+    expect(projectionOf("agent:main:subagent:a")).toEqual({
+      leadKey: "agent:main:subagent:x",
+      rootKey: "agent:main:chat:root",
+      depth: 2,
+    });
   });
 
   it("reports a chunk's own progress so a driver can pace itself", () => {

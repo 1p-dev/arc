@@ -79,6 +79,27 @@ export function isLineageBackfillDone(): boolean {
   return readMeta(DONE_KEY) !== undefined;
 }
 
+/**
+ * Arm the sweep again from the start.
+ *
+ * A projection rebuild -- Settings "reindex sessions", orphan repair, anything
+ * that recreates rows -- can only carry the lineage it was handed, and a
+ * recreated row that is handed none defaults to depth 0, which reads as a lead
+ * chat. That would silently put every helper a tenant has back in the default
+ * sidebar view. Rather than trust each rebuild path to know lineage, a rebuild
+ * re-arms this sweep: it is bounded, yields, and refills anything dropped from
+ * the spawnedBy chain, which is the authority.
+ */
+export function resetLineageBackfill(): void {
+  try {
+    getChatCatalogDb()
+      .prepare("DELETE FROM easy_meta WHERE key IN (?, ?)")
+      .run(CURSOR_KEY, DONE_KEY);
+  } catch (err) {
+    log.warn(`lineage backfill not re-armed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export function readLineageBackfillCursor(): number {
   const raw = readMeta(CURSOR_KEY);
   const parsed = raw != null ? Number(raw) : Number.NaN;
