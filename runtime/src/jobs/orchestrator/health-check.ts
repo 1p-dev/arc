@@ -18,7 +18,7 @@ import {
   resumeBudgetExhausted,
 } from "../model/safety.js";
 import { appendActivity, buildActivity, listActivities } from "../store/activities.js";
-import { getJob, saveJob } from "../store/jobs.js";
+import { getJob, jobExists, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns, updateRun } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
@@ -157,7 +157,9 @@ async function reapZombieRuns(
     // the job; the operator's choice is to either let it close or
     // recreate from chat.
     const callingSession = resolveJobOperatorSession(job);
-    if (subagentRun && callingSession) {
+    // Same rule as `bubbleAttentionToCaller`: this snapshot may be older than a
+    // delete, and once dispatched the bubble cannot be recalled.
+    if (subagentRun && callingSession && jobExists(job.id)) {
       const body =
         `[[e:job-needs-input]] {"jobId":"${job.id}"}\n\n` +
         `**Job "${job.title}" could not start.**\n\n` +

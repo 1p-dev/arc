@@ -11,7 +11,7 @@ import type { Job } from "../../orchestration/types.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
 import { classifyTerminal, clearOperatorAttention, resumeBudgetExhausted } from "../model/safety.js";
 import { listActivities } from "../store/activities.js";
-import { getJob, saveJob } from "../store/jobs.js";
+import { getJob, jobExists, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
@@ -197,6 +197,17 @@ export async function bubbleAttentionToCaller(
   log: TaggedLogger,
 ): Promise<boolean> {
   const callingSession = resolveJobOperatorSession(job);
+  // The tick holds this job from a snapshot taken up to a whole sweep ago. A
+  // bubble is a prompt offering job_resume / job_close / job_cancel, so sending
+  // one for a job that has since been deleted hands the operator a card whose
+  // every option fails (planning/job-stale-events.md, the 0.3.212 abnormality).
+  // This dispatch has no durable queue behind it -- once accepted the run waits
+  // as an opaque task in the target chat's lane, and `deleteJob` cannot reach
+  // it -- so not sending it is the only point at which it can be stopped.
+  if (!jobExists(job.id)) {
+    log.info({ evt: "attention-bubble-skipped-deleted", job: job.id }, "job no longer exists; not bubbling");
+    return false;
+  }
   if (!subagentRun) {
     log.warn({ evt: "attention-bubble-no-subagent-run", job: job.id }, "subagent runtime not wired");
     return false;
