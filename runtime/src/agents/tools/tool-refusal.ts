@@ -310,6 +310,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // must be given first, a reference that will not resolve.
   "coordinator_spawn_depth_unavailable",
   "description_required",
+  // The jobs store refusing to write a job that was deleted: a save from a
+  // snapshot older than the delete would re-create the row. Deliberate, and the
+  // sentence says what to do instead (drop the snapshot).
+  "job_deleted",
   "job_exists",
   "job_requires_single_project",
   "job_workspace_agent_manage_access_required",

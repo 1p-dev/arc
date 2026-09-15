@@ -12,6 +12,8 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { dropQueuedSessionInputsForJob } from "../../agents/session-input/store.js";
+import { getEasyDb } from "../../easy-db/database.js";
 import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
 import {
   emitJobDeleted,
@@ -23,6 +25,7 @@ import { logWarn } from "../../logger.js";
 import type { Job, JobSummary, OrchestratorState, TeamMember } from "../../orchestration/types.js";
 import { deleteLinksForEntity, projectMembershipSet } from "../../projects/store.js";
 import { jobCallbackIdempotencyKey } from "../orchestrator/completion-turn.js";
+import { JobDeletedError } from "./job-deleted.js";
 import { normaliseJobTeam, rowToJob, sql } from "./rows.js";
 
 // ---------------------------------------------------------------------------
@@ -255,10 +258,54 @@ export function getJobIdForSession(sessionKeyValue: string): string | null {
   return null;
 }
 
+/**
+ * Is this job id still a job? A point read on the PK, for a caller holding a
+ * snapshot older than its own next write.
+ */
+export function jobExists(jobId: string): boolean {
+  const db = getOrchestrationDb();
+  return db.prepare("SELECT 1 AS present FROM jobs WHERE id = ?").get(jobId) !== undefined;
+}
+
+/**
+ * When this job was deleted, or undefined if it never was.
+ *
+ * The tombstone outlives the row precisely so this question has an answer: a
+ * deleted job is absent from `jobs`, and absence alone cannot tell "never
+ * existed" from "the operator deleted it while you were holding it".
+ */
+export function jobDeletedAt(jobId: string): string | undefined {
+  const db = getOrchestrationDb();
+  const row = db.prepare("SELECT deletedAt FROM job_tombstones WHERE jobId = ?").get(jobId) as
+    | { deletedAt?: string }
+    | undefined;
+  return row?.deletedAt;
+}
+
 /** Persist a Job row without publishing an update event. Transactional callers
- * use this so the event is emitted only after their wider commit succeeds. */
+ * use this so the event is emitted only after their wider commit succeeds.
+ *
+ * REFUSES a deleted job by code (`job_deleted`). The statement below is an
+ * upsert, so without this a save from a snapshot taken before the delete does
+ * not fail -- it re-creates the job, which is a delete that quietly comes back
+ * and is far harder to diagnose than the stale announcement it travels with. */
 export function persistJobRecord(job: Job): void {
   const db = getOrchestrationDb();
+  // Read both halves in one statement: a tombstone WITHOUT a row is the
+  // resurrection, because the upsert would INSERT it. A tombstone WITH a row is
+  // a job that was deliberately re-created at that id -- the backup restore
+  // upserts the `jobs` row directly (backup/apply-entities.ts) -- and such a
+  // job must stay writable, so the tombstone is not allowed to poison the id
+  // for ever.
+  const state = db
+    .prepare(
+      `SELECT (SELECT 1 FROM jobs WHERE id = ?) AS present,
+              (SELECT deletedAt FROM job_tombstones WHERE jobId = ?) AS deletedAt`,
+    )
+    .get(job.id, job.id) as { present?: number | null; deletedAt?: string | null } | undefined;
+  if (!state?.present && state?.deletedAt) {
+    throw new JobDeletedError(job.id, state.deletedAt);
+  }
   // `runs` is insert-only here. Existing-job membership is owned by the
   // narrow appendJobRunId/deleteRun operations, so a full save from an older
   // Job snapshot cannot erase a run appended in the meantime.
@@ -481,15 +528,19 @@ async function settleJobWorkspaces(
  * The 0.3.212 shakedown of ai.host.example.com (abnormality 4) watched three lifecycle
  * events arrive for a job across the two minutes AFTER `job_delete` removed it,
  * one of them re-announcing success with links into a workspace that had been
- * settled. The delete is genuine -- `job_status` answers `not_found` -- and this
- * function does not fix that: the announcements live in queues this layer does
- * not own (the durable session-input queue for completion and cancellation, the
- * subagent-run dispatch for the `[[e:job-needs-input]]` bubbles), and neither is
- * reachable from the jobs store. See `planning/job-stale-events.md`.
+ * settled. The delete is genuine -- `job_status` answers `not_found`.
  *
- * What it does is make the next occurrence readable: the delete states, once, which
- * callbacks had already been handed to a queue and which chat they were
- * addressed to. An operator holding a stale card for job X now has the delete
+ * Two of those three now die with the job: the announcements are rows in the
+ * durable session-input queue, and `dropJobSessionInputs` drops them by job id
+ * immediately after the row delete. The third does not. The
+ * `[[e:job-needs-input]]` bubbles go out through the subagent-run dispatch,
+ * which has no durable queue to purge -- the run is accepted and then waits as
+ * an opaque task in the target chat's in-process lane -- so a bubble already
+ * dispatched cannot be recalled from here. See `planning/job-stale-events.md`.
+ *
+ * What this function does is make that remainder readable: the delete states,
+ * once, which callbacks had already been handed to a queue and which chat they
+ * were addressed to. An operator holding a stale card for job X has the delete
  * that orphaned it, the exact idempotency keys to look for, and the session they
  * were queued against.
  *
@@ -518,6 +569,29 @@ function outstandingJobCallbacks(orchestrator: OrchestratorState | undefined, jo
     keys.push(`job-attention:${jobId}:*`);
   }
   return keys;
+}
+
+/**
+ * Cancel the job's queued announcements, in the queue that actually holds them.
+ *
+ * `job-completion`, `job-cancelled` and the workers' `job-cancelled-stop`
+ * interrupts are rows in `session_input_queue` (easy.db), not in this store, so
+ * the delete reaches them through the queue's own by-job operation rather than
+ * by reconstructing idempotency keys it can only guess the generation of.
+ *
+ * Never throws. The rows are already gone by the time this runs; a failure to
+ * reach the other database is a line in the log, not a delete that reports
+ * failure after committing.
+ */
+function dropJobSessionInputs(jobId: string): { dropped: number; leased: number } {
+  try {
+    return dropQueuedSessionInputsForJob(getEasyDb(), jobId);
+  } catch (error) {
+    logWarn(
+      `jobs: deleted job ${jobId} but could not drain its queued announcements: ${(error as Error)?.message ?? String(error)}`,
+    );
+    return { dropped: 0, leased: 0 };
+  }
 }
 
 /**
@@ -575,8 +649,16 @@ export async function deleteJob(jobId: string): Promise<{ deleted: boolean; work
     db.prepare("DELETE FROM job_worker_runs WHERE jobId = ?").run(jobId);
     deleteLinksForEntity("job", jobId);
     const result = db.prepare("DELETE FROM jobs WHERE id = ?").run(jobId) as { changes?: number };
-    db.exec("COMMIT");
     committed = (result.changes ?? 0) > 0;
+    if (committed) {
+      // In the SAME transaction as the row delete: the id must not be
+      // deletable without the tombstone that stops it being written back.
+      db.prepare("INSERT OR REPLACE INTO job_tombstones (jobId, deletedAt) VALUES (?, ?)").run(
+        jobId,
+        new Date().toISOString(),
+      );
+    }
+    db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
@@ -584,16 +666,32 @@ export async function deleteJob(jobId: string): Promise<{ deleted: boolean; work
   if (!committed) {
     return { deleted: false };
   }
+  // The queue the job's announcements live in is a different database, so this
+  // cannot join the transaction above; it runs immediately after it instead,
+  // and never throws into a delete that has already committed.
+  const drained = dropJobSessionInputs(jobId);
   emitJobDeleted(
     jobId,
-    outstanding.length > 0 ? { outstandingCallbacks: outstanding, ...(announcedTo ? { announcedTo } : {}) } : undefined,
+    outstanding.length > 0
+      ? {
+          outstandingCallbacks: outstanding,
+          ...(announcedTo ? { announcedTo } : {}),
+          droppedSessionInputs: drained.dropped,
+          leasedSessionInputs: drained.leased,
+        }
+      : undefined,
   );
-  if (outstanding.length > 0) {
-    // Warn, not info: a deleted job whose callbacks are still queued is the
-    // shape of a stale announcement, and this is the only line that can name
-    // both halves of it.
+  if (outstanding.length > 0 || drained.dropped > 0 || drained.leased > 0) {
+    // Warn, not info: a deleted job whose callbacks were queued is the shape of
+    // a stale announcement, and this is the only line that can name every half
+    // of it -- what was dropped, what could not be, and what was never in a
+    // queue this layer can reach.
     logWarn(
-      `jobs: deleted job ${jobId} with ${outstanding.length} lifecycle callback(s) already queued for ${announcedTo ?? "(no operator session)"}: ${outstanding.join(", ")}`,
+      `jobs: deleted job ${jobId} addressed to ${announcedTo ?? "(no operator session)"}: ` +
+        `dropped ${drained.dropped} queued session-input announcement(s), ` +
+        `left ${drained.leased} already handed to a running turn, ` +
+        `${outstanding.length} lifecycle callback(s) on record (${outstanding.join(", ") || "none"}). ` +
+        "Attention prompts dispatched through the subagent runtime are not queued here and cannot be recalled.",
     );
   }
   // The disk is touched only after the rows are actually gone, and OUTSIDE the

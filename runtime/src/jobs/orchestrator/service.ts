@@ -20,7 +20,8 @@ import type { PluginLogger } from "../../plugins/types.js";
 import { pollRunningSyncOperations } from "../../workspaces/sync.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
 import { resumeBudgetExhausted } from "../model/safety.js";
-import { listJobs, saveJob } from "../store/jobs.js";
+import { isJobDeletedError } from "../store/job-deleted.js";
+import { jobExists, listJobs, saveJob } from "../store/jobs.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { canSetNeedsResume, clearCompletedResumeAttention } from "./attention.js";
@@ -111,7 +112,39 @@ export interface OrchestrationServiceDeps {
   sessionInputDeliver?: SessionInputDeliver;
 }
 
+/**
+ * Write a job the tick is holding from a snapshot, unless it has been deleted
+ * since that snapshot was taken.
+ *
+ * `runPoll` reads `listJobs()` once and then iterates, awaiting delivery, health
+ * checks and resumes for each job in turn. A `job_delete` landing anywhere in
+ * that window leaves live in-memory `Job` objects behind it, and the store's
+ * upsert would write one of them back as a NEW row -- the job the operator
+ * deleted, resurrected by the sweep that was announcing it
+ * (planning/job-stale-events.md). The store refuses that outright; this check
+ * is the cheap read that keeps the refusal off the normal path, and it is why
+ * the sweep's own writes are re-checked rather than assumed.
+ */
+async function saveJobFromTickSnapshot(job: Job, log: TaggedLogger): Promise<boolean> {
+  if (!jobExists(job.id)) {
+    log.info(
+      { evt: "job-write-skipped-deleted", job: job.id },
+      "job was deleted during this tick; dropping the pending write",
+    );
+    return false;
+  }
+  await saveJob(job);
+  return true;
+}
+
 async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
+  if (!jobExists(job.id)) {
+    log.info(
+      { evt: "job-completion-turn-skipped-deleted", job: job.id },
+      "job was deleted during this tick; not announcing it",
+    );
+    return;
+  }
   const runs = await listRuns(job.id);
   const summary = [...runs].toReversed().find((run) => run.status === "done")?.summary ?? "Job completed.";
   try {
@@ -134,11 +167,11 @@ async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, l
     });
     if (result === "queued") {
       job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      await saveJobFromTickSnapshot(job, log);
       log.info({ evt: "job-completion-turn-queued", job: job.id, session: resolveJobOperatorSession(job) }, job.title);
     } else if (result === "abandoned") {
       job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      await saveJobFromTickSnapshot(job, log);
       log.warn(
         {
           evt: "job-completion-turn-abandoned",
@@ -167,6 +200,13 @@ async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, l
 }
 
 async function deliverCancelledJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
+  if (!jobExists(job.id)) {
+    log.info(
+      { evt: "job-cancellation-turn-skipped-deleted", job: job.id },
+      "job was deleted during this tick; not announcing it",
+    );
+    return;
+  }
   const runs = await listRuns(job.id);
   const runReason = [...runs]
     .toReversed()
@@ -194,14 +234,14 @@ async function deliverCancelledJobTurn(job: Job, deliver: SessionInputDeliver, l
     });
     if (result === "queued") {
       job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      await saveJobFromTickSnapshot(job, log);
       log.info(
         { evt: "job-cancellation-turn-queued", job: job.id, session: resolveJobOperatorSession(job) },
         job.title,
       );
     } else if (result === "abandoned") {
       job.updatedAt = new Date().toISOString();
-      await saveJob(job);
+      await saveJobFromTickSnapshot(job, log);
       log.warn(
         {
           evt: "job-cancellation-turn-abandoned",
@@ -256,49 +296,71 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           }
           const jobs = await listJobs();
           for (const job of jobs) {
-            if (
-              job.status === "completed" &&
-              resolveJobOperatorSession(job) &&
-              !job.orchestrator?.completionNotifiedAt &&
-              !job.orchestrator?.completionNotifyAbandonedAt &&
-              deps.sessionInputDeliver
-            ) {
-              await deliverCompletedJobTurn(job, deps.sessionInputDeliver, log);
-            }
-
-            if (
-              job.status === "cancelled" &&
-              resolveJobOperatorSession(job) &&
-              !job.orchestrator?.cancellationNotifiedAt &&
-              !job.orchestrator?.cancellationNotifyAbandonedAt &&
-              deps.sessionInputDeliver
-            ) {
-              await deliverCancelledJobTurn(job, deps.sessionInputDeliver, log);
-            }
-
-            if (job.status !== "active") {
+            // A delete that landed EARLIER IN THIS TICK leaves this snapshot
+            // behind it: the job object is live in memory and its row is gone.
+            // Re-read before touching it, so the sweep neither announces nor
+            // writes a job the operator has removed.
+            if (!jobExists(job.id)) {
+              log.info({ evt: "job-skipped-deleted", job: job.id }, "job was deleted during this tick; skipping it");
               continue;
             }
-            if (recoveryHeld) {
-              continue;
-            }
-            await checkJob(job, log, deps.subagentRun);
+            try {
+              if (
+                job.status === "completed" &&
+                resolveJobOperatorSession(job) &&
+                !job.orchestrator?.completionNotifiedAt &&
+                !job.orchestrator?.completionNotifyAbandonedAt &&
+                deps.sessionInputDeliver
+              ) {
+                await deliverCompletedJobTurn(job, deps.sessionInputDeliver, log);
+              }
 
-            // Server-side resume: as soon as a check flagged needsResume
-            // and the cooldown allows, dispatch the resume in-process.
-            // Without this the coordinator sits idle until a browser tab
-            // opens and polls job.healthCheck -- which is exactly what
-            // wedged job 474d0ec4 for ~25 minutes.
-            // Route to resumeJob when the cooldown allows OR the budget is
-            // exhausted -- in the latter case resumeJob's guard parks the job
-            // (alert + needsOperatorAt) instead of resuming, so a cap-hit job
-            // doesn't sit in limbo with needsResume stuck on (#29).
-            if (
-              deps.subagentRun &&
-              job.orchestrator?.needsResume &&
-              (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canSetNeedsResume(job))
-            ) {
-              await resumeJob(job, deps.subagentRun, log);
+              if (
+                job.status === "cancelled" &&
+                resolveJobOperatorSession(job) &&
+                !job.orchestrator?.cancellationNotifiedAt &&
+                !job.orchestrator?.cancellationNotifyAbandonedAt &&
+                deps.sessionInputDeliver
+              ) {
+                await deliverCancelledJobTurn(job, deps.sessionInputDeliver, log);
+              }
+
+              if (job.status !== "active") {
+                continue;
+              }
+              if (recoveryHeld) {
+                continue;
+              }
+              await checkJob(job, log, deps.subagentRun);
+
+              // Server-side resume: as soon as a check flagged needsResume
+              // and the cooldown allows, dispatch the resume in-process.
+              // Without this the coordinator sits idle until a browser tab
+              // opens and polls job.healthCheck -- which is exactly what
+              // wedged job 474d0ec4 for ~25 minutes.
+              // Route to resumeJob when the cooldown allows OR the budget is
+              // exhausted -- in the latter case resumeJob's guard parks the job
+              // (alert + needsOperatorAt) instead of resuming, so a cap-hit job
+              // doesn't sit in limbo with needsResume stuck on (#29).
+              if (
+                deps.subagentRun &&
+                job.orchestrator?.needsResume &&
+                (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canSetNeedsResume(job))
+              ) {
+                await resumeJob(job, deps.subagentRun, log);
+              }
+            } catch (err) {
+              // The store's refusal for a delete that landed mid-iteration,
+              // contained to the job it belongs to: one deleted job must not
+              // cost every job after it in this tick its sweep. Anything else
+              // still reaches the poll-error handler unchanged.
+              if (!isJobDeletedError(err)) {
+                throw err;
+              }
+              log.info(
+                { evt: "job-deleted-mid-tick", job: job.id },
+                "job was deleted mid-iteration; the store refused the pending write",
+              );
             }
           }
         } catch (err) {

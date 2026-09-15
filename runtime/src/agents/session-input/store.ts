@@ -83,6 +83,90 @@ function rollback(db: DatabaseSync, error: unknown): never {
   throw error;
 }
 
+export type DropQueuedSessionInputsForJobResult = {
+  /** Rows removed, each with a durable `dropped` receipt. */
+  dropped: number;
+  /** Rows left alone because a drainer holds a live lease on them. */
+  leased: number;
+};
+
+/**
+ * Drop every queued delivery this job owns, by job id.
+ *
+ * The job's lifecycle callbacks (`job-completion`, `job-cancelled`, and the
+ * `job-cancelled-stop` interrupts sent to its workers) all carry `data.jobId`
+ * on the stored input, so the queue can be asked for a job's rows without the
+ * caller reconstructing every idempotency key it might have used. That matters
+ * because the keys are lifecycle-scoped (`job-completion:<id>:g2`) and a caller
+ * working from a row it is about to delete can only guess at generations it has
+ * already passed through.
+ *
+ * `deleteJob` is the caller: the 0.3.212 shakedown watched a deleted job's
+ * completion and cancellation announcements arrive two minutes after the row
+ * was gone, re-announcing success with `workspace://` links into a directory
+ * that had been settled (planning/job-stale-events.md).
+ *
+ * A LEASED row is left alone. The lease means a drainer has taken the delivery
+ * and is running it; deleting it from under the drainer makes its settle throw
+ * ("lost its claim"), and a message already handed to a running turn is not
+ * recallable anyway. They are counted so the caller can say so.
+ *
+ * Receipts are written exactly as `cancel` writes them, so a producer that
+ * retries the same key after the drop is told `dropped` rather than being
+ * allowed to enqueue the announcement a second time.
+ */
+export function dropQueuedSessionInputsForJob(
+  db: DatabaseSync,
+  jobId: string,
+  options: { now?: number } = {},
+): DropQueuedSessionInputsForJobResult {
+  const now = options.now ?? Date.now();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // `json_valid` first so a row this module did not write cannot make
+    // `json_extract` raise "malformed JSON" and fail the whole delete. Every
+    // payload here is `JSON.stringify` output from `enqueue`, so the guard is
+    // belt and braces rather than a known case.
+    const rows = db
+      .prepare(
+        `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+           FROM session_input_queue
+          WHERE json_valid(payload_json)
+            AND json_extract(payload_json, '$.input.data.jobId') = ?`,
+      )
+      .all(jobId) as Array<{
+      delivery_id: string;
+      session_key: string;
+      idempotency_key: string;
+      lease_expires_at: number | null;
+    }>;
+    const upsertReceipt = db.prepare(
+      `INSERT INTO session_input_receipts (
+         session_key, idempotency_key, delivery_id, outcome, completed_at
+       ) VALUES (?, ?, ?, 'dropped', ?)
+       ON CONFLICT(session_key, idempotency_key) DO UPDATE SET
+         delivery_id = excluded.delivery_id,
+         outcome = excluded.outcome,
+         completed_at = excluded.completed_at`,
+    );
+    const deleteRow = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?");
+    let dropped = 0;
+    let leased = 0;
+    for (const row of rows) {
+      if (row.lease_expires_at !== null && row.lease_expires_at > now) {
+        leased += 1;
+        continue;
+      }
+      upsertReceipt.run(row.session_key, row.idempotency_key, row.delivery_id, now);
+      dropped += Number(deleteRow.run(row.delivery_id).changes ?? 0);
+    }
+    db.exec("COMMIT");
+    return { dropped, leased };
+  } catch (error) {
+    rollback(db, error);
+  }
+}
+
 export function createSessionInputQueueStore(db: DatabaseSync) {
   const findReceipt = db.prepare(
     `SELECT delivery_id, outcome

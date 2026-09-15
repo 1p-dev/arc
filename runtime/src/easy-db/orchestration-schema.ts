@@ -50,6 +50,18 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_jobs_createdAt ON jobs(createdAt);
     CREATE INDEX IF NOT EXISTS idx_jobs_updatedAt ON jobs(updatedAt);
 
+    -- One row per deleted job, for ever. A delete removes the job row, but the
+    -- tick that is mid-iteration still holds live in-memory Job objects from a
+    -- snapshot taken before it, and persistJobRecord is an upsert: writing one
+    -- back RE-CREATES the job (planning/job-stale-events.md). The id is
+    -- what the upsert keys on, so the id is what has to outlive the row.
+    -- Deliberately not pruned: a tombstone is ~50 bytes against a job row's
+    -- kilobytes, and pruning one re-opens the window it exists to close.
+    CREATE TABLE IF NOT EXISTS job_tombstones (
+      jobId     TEXT PRIMARY KEY,
+      deletedAt TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS runs (
       id          TEXT PRIMARY KEY,
       jobId       TEXT NOT NULL,
