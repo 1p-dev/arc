@@ -555,7 +555,9 @@ describe("session title derivation", () => {
       text: "[Team Chat Message]: Review the customer evidence",
     });
 
-    expect(titleCandidate).toBe("Review the customer evidence");
+    // The message hook answers the title beside the lineage it stamps on the
+    // index event (1732ea2c4).
+    expect(titleCandidate).toEqual({ titleCandidate: "Review the customer evidence", leadKey: null, rootKey: null });
 
     expect(sessionIndexList({ agentId: "bay" })).toMatchObject([
       {

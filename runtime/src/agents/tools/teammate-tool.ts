@@ -101,7 +101,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           // agent that starts it, and a model asked nicely still skipped it.
           return jsonResult({
             status: "error",
-            error: 'title is required for start: a few words naming the job, like "Working on UI", under 48 characters.',
+            error:
+              'title is required for start: a few words naming the job, like "Working on UI", under 48 characters.',
           });
         }
         if (input.label !== undefined) {

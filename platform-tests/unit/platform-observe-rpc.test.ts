@@ -108,8 +108,10 @@ afterEach(() => {
 });
 
 describe("observe.sessions.list", () => {
-  it("registers exactly the two observe methods", () => {
-    expect(Object.keys(handlers).sort()).toEqual(["observe.session.get", "observe.sessions.list"]);
+  it("registers exactly the three observe methods", () => {
+    // observe.enabled answers the prompt-capture flag so the UI stops
+    // pulling the whole config for it (876cc079f).
+    expect(Object.keys(handlers).sort()).toEqual(["observe.enabled", "observe.session.get", "observe.sessions.list"]);
   });
 
   it("summarises a capture without putting the prompt on the wire", async () => {

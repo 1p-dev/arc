@@ -349,7 +349,7 @@ describe("session-index usage hooks", () => {
 
   it("keeps before_message_write synchronous and contains title write failures", async () => {
     const handlers = installHooks();
-    mocks.sessionIndexOnMessage.mockReturnValueOnce("A useful title");
+    mocks.sessionIndexOnMessage.mockReturnValueOnce({ titleCandidate: "A useful title", leadKey: null, rootKey: null });
     mocks.setAuthoritativeSessionTitle.mockRejectedValueOnce(new Error("title store unavailable"));
 
     const result = handlers.before_message_write(
@@ -369,6 +369,8 @@ describe("session-index usage hooks", () => {
     expect(mocks.emitSessionIndexUpdated).toHaveBeenCalledWith("agent:main:aa:sync-title", {
       action: "message",
       agentId: "main",
+      leadKey: null,
+      rootKey: null,
     });
     await vi.waitFor(() => {
       expect(mocks.loggerWarn).toHaveBeenCalledWith(

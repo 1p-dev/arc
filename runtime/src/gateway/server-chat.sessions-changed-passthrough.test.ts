@@ -152,8 +152,22 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
       sessionEventSubscribers,
     });
     const helper = "agent:general:subagent:a2a-helper";
-    handler({ runId: "run-helper", seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: helper, data: { phase: "start" } });
-    handler({ runId: "run-helper", seq: 2, stream: "lifecycle", ts: Date.now(), sessionKey: helper, data: { phase: "end" } });
+    handler({
+      runId: "run-helper",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: helper,
+      data: { phase: "start" },
+    });
+    handler({
+      runId: "run-helper",
+      seq: 2,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: helper,
+      data: { phase: "end" },
+    });
     const frames = broadcastToConnIds.mock.calls
       .filter(([event]) => event === "sessions.changed")
       .map(([, payload]) => payload as { sessionKey?: string; phase?: string; parentSessionKey?: string });
@@ -164,9 +178,19 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
     // A team-chat helper never enters the registry: its store entry's
     // spawner is the parent (mai probe 2026-09-16, round two).
     const teammate = "agent:general:subagent:a2a-teammate";
-    handler({ runId: "run-a2a", seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: teammate, data: { phase: "start" } });
+    handler({
+      runId: "run-a2a",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: teammate,
+      data: { phase: "start" },
+    });
     const a2aStart = broadcastToConnIds.mock.calls
-      .filter(([event, payload]) => event === "sessions.changed" && (payload as { sessionKey?: string }).sessionKey === teammate)
+      .filter(
+        ([event, payload]) =>
+          event === "sessions.changed" && (payload as { sessionKey?: string }).sessionKey === teammate,
+      )
       .map(([, payload]) => (payload as { parentSessionKey?: string }).parentSessionKey);
     expect(a2aStart).toEqual(["agent:main:aa:lead-two"]);
   });
