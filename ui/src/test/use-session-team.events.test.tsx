@@ -29,6 +29,9 @@ vi.mock("@/gateway/orchestrationEvents", async (importOriginal) => ({
   }),
 }));
 
+/** The websocket's lifecycle events, the registry's starts and stops. */
+const lifecycle = { handlers: new Set<(event: unknown) => void>(), emit(event: unknown) { for (const h of [...this.handlers]) h(event); } };
+
 const LEAD = "agent:main:aa:lead";
 const HELPER = "agent:general:subagent:helper-1";
 
@@ -79,7 +82,15 @@ async function elapse(ms: number) {
 /** Open the lead chat and wait for its one team request. */
 async function openLead() {
   const request = vi.fn(async () => ({ ok: true, payload: { team } }));
-  const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
+  const gw = {
+    status: "connected",
+    request,
+    on(type: string, handler: (event: unknown) => void) {
+      if (type !== "sessions.changed") return () => {};
+      lifecycle.handlers.add(handler);
+      return () => lifecycle.handlers.delete(handler);
+    },
+  } as unknown as React.ContextType<typeof GatewayContext>;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
@@ -99,6 +110,7 @@ beforeEach(() => {
 
 afterEach(() => {
   bus.handlers.clear();
+  lifecycle.handlers.clear();
   vi.useRealTimers();
 });
 
@@ -134,7 +146,7 @@ describe("useSessionTeam turns session-index events into requests", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("a burst of structural events about members is one request when the window closes, and an unchanged answer is the same team object", async () => {
+  it("a burst of structural events about members is one request at once and one when the window closes, and an unchanged answer is the same team object", async () => {
     const { request, result } = await openLead();
     const before = result.current.team;
     await act(async () => {
@@ -142,15 +154,37 @@ describe("useSessionTeam turns session-index events into requests", () => {
         bus.emit(updated(HELPER, { action: i % 2 ? "session_end" : "session_start", agentId: "general" }));
       }
     });
+    // Leading edge: the first event refetched at once; the other nineteen are
+    // owed to the trailing edge.
+    await elapse(0);
+    expect(request).toHaveBeenCalledTimes(2);
     await elapse(TEAM_REFRESH_WINDOW_MS - 1);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
     await elapse(1);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     await elapse(TEAM_REFRESH_WINDOW_MS * 3);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     // react-query's structural sharing: the same answer is the same object, so
     // the strip's memos do not re-run for it.
     expect(result.current.team).toBe(before);
+  });
+
+  it("a helper's run starting or stopping is a request through the same throttle, and another chat's is not", async () => {
+    const { request } = await openLead();
+    await act(async () => {
+      lifecycle.emit({ sessionKey: "agent:other:subagent:x", reason: "subagent-status", parentSessionKey: "agent:other:aa:y" });
+    });
+    await elapse(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) {
+        lifecycle.emit({ sessionKey: HELPER, reason: "subagent-status", parentSessionKey: LEAD });
+      }
+    });
+    await elapse(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    await elapse(TEAM_REFRESH_WINDOW_MS);
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it("a helper the cached team has never seen is a request when its start names this chat as its lead", async () => {
@@ -160,8 +194,11 @@ describe("useSessionTeam turns session-index events into requests", () => {
         updated("agent:general:subagent:brand-new", { action: "session_start", agentId: "general", leadKey: LEAD, rootKey: LEAD }),
       );
     });
-    await elapse(TEAM_REFRESH_WINDOW_MS);
+    // At once: the first structural event is the leading edge.
+    await elapse(0);
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith("session_team.get", { sessionKey: LEAD });
+    await elapse(TEAM_REFRESH_WINDOW_MS * 2);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });

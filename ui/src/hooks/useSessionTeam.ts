@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useContext, useMemo, useRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import type { GatewayClient } from "@/gateway/client";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { GatewayContext } from "@/gateway/store";
@@ -54,14 +54,14 @@ export type SessionTeam = {
 const TEAM_STALE_MS = 30_000;
 
 /**
- * Structural events inside this window collapse into ONE refetch per open
- * chat, made when the window closes (operator ruling 2026-09-15: structural
- * events only, three seconds).
+ * The throttle on structural refetches, per open chat (operator ruling
+ * 2026-09-15: throttle, not debounce, three seconds).
  *
- * The browser learns of session-index changes from a tail polled every 2.5 s,
- * so a turn's events land as one batch; three seconds folds a batch and its
- * neighbour into one request. A helper that has just been spawned shows within
- * three seconds of its event, and so does a finish.
+ * The first structural event refetches at once, so a spawned helper shows on
+ * the next poll rather than a window later. Events inside the following three
+ * seconds are absorbed into one trailing refetch when the window closes, so a
+ * fan-out spawn or a batch of finishes costs at most two requests however
+ * many events it produces. Idle chats and streaming helpers cost nothing.
  */
 export const TEAM_REFRESH_WINDOW_MS = 3_000;
 
@@ -104,29 +104,52 @@ export function hasTeam(team: SessionTeam | null | undefined): boolean {
 }
 
 /**
- * One timer per chat per gateway, mirroring scheduleSessionGroupRefresh in
- * monitors/hooks.ts: the first event arms it, later events inside the window
- * are absorbed, and the refetch happens once when it fires. `cancelRefetch:
- * false` reuses a fetch already in flight rather than starting a second one.
+ * One throttle per chat per gateway (a leading and a trailing edge): the first
+ * event refetches now and stamps the time; an event inside the window marks a
+ * refetch owed and, if none is armed, arms one for the window's end; the timer
+ * pays the owed refetch and stamps the time again. `cancelRefetch: false`
+ * reuses a fetch already in flight rather than starting a second one.
  */
-const teamRefreshTimers = new WeakMap<GatewayClient, Map<string, ReturnType<typeof setTimeout>>>();
+type TeamRefreshState = { lastRunAt: number; timer: ReturnType<typeof setTimeout> | null; owed: boolean };
+const teamRefreshStates = new WeakMap<GatewayClient, Map<string, TeamRefreshState>>();
+
+function refetchSessionTeam(queryClient: QueryClient, sessionKey: string): void {
+  void queryClient.invalidateQueries(
+    { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
+    { cancelRefetch: false },
+  );
+}
 
 function scheduleSessionTeamRefresh(gw: GatewayClient, queryClient: QueryClient, sessionKey: string): void {
-  let timers = teamRefreshTimers.get(gw);
-  if (!timers) {
-    timers = new Map();
-    teamRefreshTimers.set(gw, timers);
+  let states = teamRefreshStates.get(gw);
+  if (!states) {
+    states = new Map();
+    teamRefreshStates.set(gw, states);
   }
-  if (timers.has(sessionKey)) return;
-  timers.set(
-    sessionKey,
-    setTimeout(() => {
-      timers.delete(sessionKey);
-      void queryClient.invalidateQueries(
-        { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
-        { cancelRefetch: false },
-      );
-    }, TEAM_REFRESH_WINDOW_MS),
+  const now = Date.now();
+  let state = states.get(sessionKey);
+  if (!state) {
+    state = { lastRunAt: 0, timer: null, owed: false };
+    states.set(sessionKey, state);
+  }
+  const sinceLast = now - state.lastRunAt;
+  if (!state.timer && sinceLast >= TEAM_REFRESH_WINDOW_MS) {
+    state.lastRunAt = now;
+    refetchSessionTeam(queryClient, sessionKey);
+    return;
+  }
+  state.owed = true;
+  if (state.timer) return;
+  const current = state;
+  current.timer = setTimeout(
+    () => {
+      current.timer = null;
+      if (!current.owed) return;
+      current.owed = false;
+      current.lastRunAt = Date.now();
+      refetchSessionTeam(queryClient, sessionKey);
+    },
+    Math.max(0, TEAM_REFRESH_WINDOW_MS - sinceLast),
   );
 }
 
@@ -165,6 +188,23 @@ function concernsTeam(event: OrchestrationEvent, sessionKey: string, memberKeys:
   const rootKey = typeof payload.rootKey === "string" ? payload.rootKey : "";
   if (leadKey && (leadKey === sessionKey || memberKeys.has(leadKey))) return true;
   return rootKey !== "" && rootKey === sessionKey;
+}
+
+/**
+ * A helper starting or stopping a run reaches the browser as a session
+ * lifecycle event (`sessions.changed`, reason `subagent-status`, carrying the
+ * helper's key and its parent), not as an index event: the registry stamps
+ * the running or finished status the strip shows (operator ruling
+ * 2026-09-15: activity events matter). One about the open chat, a member, or
+ * a chat whose parent is one of those goes through the same throttle.
+ */
+function concernsTeamLifecycle(raw: unknown, sessionKey: string, memberKeys: ReadonlySet<string>): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const event = raw as { sessionKey?: unknown; parentSessionKey?: unknown };
+  const key = typeof event.sessionKey === "string" ? event.sessionKey : "";
+  const parent = typeof event.parentSessionKey === "string" ? event.parentSessionKey : "";
+  if (key && (key === sessionKey || memberKeys.has(key))) return true;
+  return parent !== "" && (parent === sessionKey || memberKeys.has(parent));
 }
 
 export function useSessionTeam(selectedSessionKey: string | null | undefined): {
@@ -227,6 +267,16 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
       [gw, queryClient, sessionKey],
     ),
   );
+
+  // Starts and stops of a run come over the websocket as lifecycle events,
+  // straight from the registry, without waiting for the polled tail.
+  useEffect(() => {
+    if (!sessionKey || typeof gw.on !== "function") return;
+    return gw.on("sessions.changed", (event: unknown) => {
+      if (!concernsTeamLifecycle(event, sessionKey, memberKeysRef.current)) return;
+      scheduleSessionTeamRefresh(gw, queryClient, sessionKey);
+    });
+  }, [gw, queryClient, sessionKey]);
 
   return { team: data ?? null, loading: isFetching, invalidate };
 }
