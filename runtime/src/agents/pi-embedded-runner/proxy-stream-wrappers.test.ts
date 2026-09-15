@@ -133,7 +133,9 @@ describe("proxy stream wrappers", () => {
         { messages: [] },
         '[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]',
       );
-      const trailingText = '[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
+      // The payload text, as `finalizeSystemMessagesForModel` re-labels it on
+      // the way out -- NOT the `[system] ...` text the entry was built with.
+      const trailingText = '[System message]\n\n[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
       const observed = runDirectAnthropic(context, payloadWithTrailingEntry(trailingText));
 
       // The volatile entry must carry no breakpoint at all...
@@ -144,7 +146,7 @@ describe("proxy stream wrappers", () => {
 
     it("hands the released TTL to the stable message rather than re-deriving a default", () => {
       const context = withTrailingModelContext({ messages: [] }, "counters");
-      const payload = payloadWithTrailingEntry("[system] counters");
+      const payload = payloadWithTrailingEntry("[System message]\n\ncounters");
       (payload.messages[2] as any).content[0].cache_control = { type: "ephemeral", ttl: "1h" };
       const observed = runDirectAnthropic(context, payload);
 
@@ -172,7 +174,7 @@ describe("proxy stream wrappers", () => {
         messages: [
           {
             role: "user",
-            content: [{ type: "text", text: "[system] counters", cache_control: { type: "ephemeral" } }],
+            content: [{ type: "text", text: "[System message]\n\ncounters", cache_control: { type: "ephemeral" } }],
           },
         ],
         tools: [{ name: "tool_a" }],
@@ -183,7 +185,7 @@ describe("proxy stream wrappers", () => {
 
     it("applies the same rule on the OpenRouter Anthropic path", () => {
       const context = withTrailingModelContext({ messages: [] }, "counters");
-      const payload = payloadWithTrailingEntry("[system] counters");
+      const payload = payloadWithTrailingEntry("[System message]\n\ncounters");
       let observed: unknown;
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(payload, {} as Model<"openai-completions">);

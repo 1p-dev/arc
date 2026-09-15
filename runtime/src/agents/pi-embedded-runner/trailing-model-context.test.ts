@@ -42,16 +42,30 @@ describe("trailing model context", () => {
     expect(next.messages).not.toBe(before);
   });
 
-  it("registers the entry's exact wire text as ephemeral", () => {
+  // The BODY, not the `[system] ...` text `buildSystemEntryMessage` produced.
+  // The per-call sanitiser re-labels every typed entry on the way out, so the
+  // payload carries `[System message]\n\n<body>` and a registration of the
+  // framed text matches nothing -- which is how the relocation silently became
+  // a no-op and the message cache was lost on every step of a turn.
+  it("registers the context body as ephemeral, not the framed entry text", () => {
     const next = withTrailingModelContext(baseContext(), "counters");
-    expect(getEphemeralModelContent(next)).toEqual(["[system] counters"]);
+    expect(getEphemeralModelContent(next)).toEqual(["counters"]);
+  });
+
+  it("registers a body the re-labelled payload text still contains", () => {
+    const next = withTrailingModelContext(baseContext(), "counters");
+    const registered = getEphemeralModelContent(next) ?? [];
+    const relabelled = "[System message]\n\ncounters";
+
+    expect(registered).not.toHaveLength(0);
+    expect(registered.every((text) => relabelled.includes(text))).toBe(true);
   });
 
   it("accumulates registrations so a later injection cannot erase an earlier one", () => {
     const once = withTrailingModelContext(baseContext(), "first");
     const twice = withTrailingModelContext(once, "second");
 
-    expect(getEphemeralModelContent(twice)).toEqual(["[system] first", "[system] second"]);
+    expect(getEphemeralModelContent(twice)).toEqual(["first", "second"]);
     expect(twice.messages).toHaveLength(4);
   });
 
