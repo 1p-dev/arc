@@ -52,6 +52,7 @@ import {
   dbReadEntriesBySessionId,
   dbReadEntriesBySessionIds,
   dbReadEntriesByKeys,
+  dbReadEntriesByKeysCaseInsensitive,
   dbReadEntry,
   dbReadEntryStrict,
   dbReadEntryCaseInsensitive,
@@ -1191,6 +1192,37 @@ export function listCombinedSessionEntriesPage(params: {
  * from inside a write-locked section (e.g. the patch updater) for the check to be
  * race-free against a concurrent claim of the same label.
  */
+/**
+ * The rows of one namespace whose keys match any of `sessionKeys` ignoring case.
+ *
+ * Built for the gateway's legacy-key cleanup (#735): it needs every case variant
+ * of a bounded set of candidate keys, which is the one lookup `getSessionEntry`
+ * and `getManySessionEntries` could not answer and the reason a whole-store read
+ * survived in `resolveGatewaySessionStoreLookup`.
+ */
+export function getSessionEntriesIgnoringCase(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  try {
+    if (!dbActiveFor(storePath)) {
+      // File backend (degraded fail-open; removed in the no-degraded-mode phase).
+      const store = loadSessionStore(storePath, "store:degraded:ignore-case");
+      const wanted = new Set(sessionKeys.map((key) => key.trim().toLowerCase()).filter(Boolean));
+      const out = new Map<string, SessionEntry>();
+      for (const [key, entry] of Object.entries(store)) {
+        if (entry && wanted.has(key.trim().toLowerCase())) {
+          out.set(key, entry);
+        }
+      }
+      return out;
+    }
+    return dbReadEntriesByKeysCaseInsensitive(storePath, sessionKeys);
+  } catch {
+    return new Map();
+  }
+}
+
 export function isSessionLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
   try {
     if (dbActiveFor(storePath)) {

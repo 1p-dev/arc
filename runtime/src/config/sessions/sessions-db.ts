@@ -1097,6 +1097,50 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
  * Used only after an exact point query misses, so the cost is paid on rare lookups
  * (genuinely-absent or legacy-cased sessions), never on the normal hot path.
  */
+/**
+ * Read every row of one namespace whose key matches ANY of `sessionKeys`
+ * case-insensitively, in one statement (#735).
+ *
+ * The scale-safe replacement for `loadSessionStore` + `findStoreKeysIgnoreCase`,
+ * which is how the gateway's legacy-key cleanup found mixed-case variants
+ * ("agent:ops:MAIN" beside "agent:ops:main"). That needed ALL matches, not the
+ * first, so `dbReadEntryCaseInsensitive`'s `LIMIT 1` could not serve it and the
+ * whole-map read survived here after every other caller had moved off it.
+ *
+ * `COLLATE NOCASE` on the column makes SQLite compare the key column itself, so
+ * no row's `data_json` is parsed unless it matched. Ordered by `session_key` so
+ * a caller that has to pick among several variants picks the same one on every
+ * instance -- the map this replaces was iterated in whatever order the query
+ * planner returned, which was never a defined answer.
+ */
+export function dbReadEntriesByKeysCaseInsensitive(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  const out = new Map<string, SessionEntry>();
+  const s = open();
+  const wanted = [...new Set(sessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || wanted.length === 0) {
+    return out;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const placeholders = wanted.map(() => "?").join(", ");
+  const rows = stmt(
+    s,
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE agent_id = ? AND session_key COLLATE NOCASE IN (${placeholders})
+      ORDER BY session_key ASC`,
+  ).all(ns, ...(wanted as SQLInputValue[])) as Array<RawSessionDataRow & { session_key: string }>;
+  for (const row of rows) {
+    const entry = deserializeSessionRow(row);
+    if (entry) {
+      out.set(row.session_key, entry);
+    }
+  }
+  return out;
+}
+
 export function dbReadEntryCaseInsensitive(
   storePath: string,
   sessionKey: string,
