@@ -1,8 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import LoginLogo from "@/components/setup/LoginLogo";
-import NavMenu from "@/components/nav/NavMenu";
+import NavMenu, { INACTIVE, RAIL_ROW, ROW_BASE, TOP_ROW } from "@/components/nav/NavMenu";
 import {
   ADMIN_NAV,
   filterNavTree,
@@ -19,7 +18,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { EasySwoosh } from "@/components/EasySwoosh";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
 const ADMIN_OPEN_MENU_KEY = "aa:openMenu:admin";
@@ -135,17 +134,19 @@ export default function AdminSidebar({
 
   const content = (
     <>
-      {/* The mark is the way back to the main site. No label: a logo in the
-          top-left corner is universally understood as "home", and the row it
-          replaces spent a line of the menu saying so. */}
+      {/* The way back to the main site, laid out as the first menu row: the
+          swoosh sits in the icon column and "Back to site" in the label
+          column, in the rows' own colour, so the head reads as part of the
+          menu rather than a badge above it (operator, 2026-09-15). The rail
+          keeps the swoosh only, with the label as the link's accessible name. */}
       {/* The band is the sub-tab strip's height plus the clearance under the
-          mark, and it holds BOTH. That clearance used to be pt-5 on the <nav>,
+          row, and it holds BOTH. That clearance used to be pt-5 on the <nav>,
           which lives inside the scroll container -- so it scrolled away and the
-          first menu row ended up against the mark. Space that must not move
+          first menu row ended up against the head. Space that must not move
           belongs outside the thing that scrolls. */}
       <div
         className={`shrink-0 h-[calc(var(--subtab-height)+20px)] flex items-center ${
-          railed ? "justify-center px-0" : "pl-6 pr-4"
+          railed ? "justify-center px-0" : "pl-3"
         }`}
       >
         <Link
@@ -153,23 +154,20 @@ export default function AdminSidebar({
           // operator out of All projects on the way back from Admin.
           to={projectsEnabled && allProjects ? "/dashboard" : "/"}
           onClick={() => onNavigate?.()}
-          aria-label="Back to Easy"
-          title="Back to Easy"
-          className="flex items-center rounded-lg opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          aria-label={railed ? "Back to site" : undefined}
+          title={railed ? "Back to site" : undefined}
+          className={`${railed ? RAIL_ROW : `${TOP_ROW} w-full`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
         >
-          {/* The rail has no room for the wordmark, so it wears the mark --
-              the bracket and the three brand bars, same asset the launcher
-              and the assist greeter use. */}
-          {railed
-            ? (
-              <img
-                src={EASY_MARK_DATA_URI}
-                alt="easy"
-                draggable={false}
-                className="h-7 w-7 select-none"
-              />
-            )
-            : <LoginLogo className="h-5 !self-center mt-1" />}
+          {/* The three swooshes alone, no bracket (operator ruling). Drawn a
+              size up from the row icons and pulled in by the difference, so
+              it centres on the icon column without widening it. */}
+          <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+          {!railed && (
+            <span className="flex flex-1 items-center gap-1">
+              <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Back to site
+            </span>
+          )}
         </Link>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">

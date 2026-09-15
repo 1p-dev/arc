@@ -32,11 +32,13 @@ export interface NavMenuProps {
   badgeCounts?: Record<string, number>;
 }
 
-const ROW_BASE = "flex items-center text-sm font-normal";
-const TOP_ROW = "px-2.5 py-1.5 gap-2 rounded-l-full";
-const RAIL_ROW = "w-11 h-11 mx-auto justify-center rounded-full";
+// Exported so a row that lives outside the tree (the Admin menu's "Back to
+// site" head) lines its icon and label up with the rows below it.
+export const ROW_BASE = "flex items-center text-sm font-normal";
+export const TOP_ROW = "px-2.5 py-1.5 gap-2 rounded-l-full";
+export const RAIL_ROW = "w-11 h-11 mx-auto justify-center rounded-full";
 const CHILD_ROW = "flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal";
-const INACTIVE = "text-sidebar-foreground hover:bg-sidebar-accent";
+export const INACTIVE = "text-sidebar-foreground hover:bg-sidebar-accent";
 const LEAF_ACTIVE = "bg-sidebar-primary text-sidebar-primary-foreground";
 // The open section's parent row is marked by its background only. Its label
 // keeps the same colour as every other row, so the one row that reads

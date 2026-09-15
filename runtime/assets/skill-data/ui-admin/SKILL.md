@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Admin (web UI) -- router
 
-Admin is the second menu: everything the operator configures or supervises about the installation. It replaces the sidebar with its own dark menu while they are in it, and a **Back to Easy** row returns. Like the main sidebar, it resizes by the draggable seam on its right edge and collapses to an icon rail from its edge tab -- both remembered in this browser, independently of the main menu; the rail shows the brand mark. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
+Admin is the second menu: everything the operator configures or supervises about the installation. It replaces the sidebar with its own dark menu while they are in it, and a **Back to site** row at its head returns. Like the main sidebar, it resizes by the draggable seam on its right edge and collapses to an icon rail from its edge tab -- both remembered in this browser, independently of the main menu; the rail shows the brand mark. The main menu keeps the work surfaces (chat, agents, projects, memories, workspaces, contacts, messages, automations).
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
