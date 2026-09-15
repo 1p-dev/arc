@@ -181,6 +181,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
       : "";
   const { team: activeTeam } = useSessionTeam(activeTeamKey || null);
+  // While a helper is open, its root lead's team as well: the root's helper
+  // list is what stays open under the root's row, with the open helper
+  // highlighted in it. The key is empty for a root chat, so this asks for
+  // nothing then; for a helper it is usually the team fetched a moment ago
+  // when the root was open, served from the cache.
+  const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
+  const { team: activeRootTeam } = useSessionTeam(activeRootKey || null);
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -409,6 +416,42 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
   const rowsByFolder = organisedSessions.rowsByFolder;
   const groups = useMemo(() => groupByDay(organisedSessions.recent), [organisedSessions.recent]);
+  // Where the open chat's team slides open. On the open chat's own row,
+  // unless the open chat is a helper whose root lead has a row in the list:
+  // then on the root's row, which stays marked as the parent, so selecting a
+  // helper from the strip, the map or the list itself lands in the same
+  // place and the list does not go blank (operator, 2026-09-16). Under the
+  // Helpers filter the root has no row, and the helper's own row keeps its
+  // chain above and helpers below.
+  const activeRootKeyLower = activeRootKey.toLowerCase();
+  const rootRowVisible = useMemo(
+    () => !!activeRootKeyLower
+      && [...sessions, ...pinnedSessions].some((session) => session.key.toLowerCase() === activeRootKeyLower),
+    [activeRootKeyLower, pinnedSessions, sessions],
+  );
+  const teamAnchorKey = rootRowVisible ? activeRootKeyLower : activeKey;
+  const teamParentKey = rootRowVisible && teamAnchorKey !== activeKey ? teamAnchorKey : null;
+  const showAllHelpers = useCallback(
+    () => setChatFilter({ ...chatFilter, chats: "helpers" }),
+    [chatFilter, setChatFilter],
+  );
+  const teamRowsFor = useCallback(
+    (sessionKey: string, position: "above" | "below"): ReactNode => {
+      if (!activeTeam || !teamAnchorKey || sessionKey.toLowerCase() !== teamAnchorKey) return null;
+      return (
+        <SidebarTeamRows
+          team={activeTeam}
+          rootTeam={teamParentKey ? activeRootTeam : undefined}
+          currentKey={teamParentKey ? activeKey ?? undefined : undefined}
+          position={position}
+          onNavigate={onNavigate}
+          onShowAllHelpers={position === "below" ? showAllHelpers : undefined}
+        />
+      );
+    },
+    [activeTeam, activeRootTeam, activeKey, teamAnchorKey, teamParentKey, onNavigate, showAllHelpers],
+  );
+
   const activeFolderId = useMemo(() => {
     if (!activeKey) return null;
     const activeRow = [...sessions, ...pinnedSessions].find(
@@ -1222,7 +1265,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // indents a row nested inside a folder; day-group rows pass nothing.
   // Built once per render and handed to every row (see ChatRow).
   const chatRowContext: ChatRowContext = {
-    activeKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
+    activeKey, parentKey: teamParentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
@@ -1235,24 +1278,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // that had just begun on that row lost its source mid-drag: Chrome then
   // stayed in drag mode, no pointer events, no hover, until a reload
   // (operator, 2026-09-16: "if I slip it a little and try and drag").
-  const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
-    const row = chatRow(s, chatRowContext, padLeft);
-    const team = activeTeam && activeKey && s.key.toLowerCase() === activeKey ? activeTeam : null;
-    return (
-      <Fragment key={s.key}>
-        {team ? <SidebarTeamRows team={team} position="above" onNavigate={onNavigate} /> : null}
-        {row}
-        {team ? (
-          <SidebarTeamRows
-            team={team}
-            position="below"
-            onNavigate={onNavigate}
-            onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
-          />
-        ) : null}
-      </Fragment>
-    );
-  };
+  const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => (
+    <Fragment key={s.key}>
+      {teamRowsFor(s.key, "above")}
+      {chatRow(s, chatRowContext, padLeft)}
+      {teamRowsFor(s.key, "below")}
+    </Fragment>
+  );
 
   return (
     <div data-sidebar-chat-list data-rider-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
@@ -1359,8 +1391,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         clearSelection={clearSelection}
         selectionBusyAction={selectionBusyAction}
         onNavigate={onNavigate}
-        activeTeam={activeTeam}
-        onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
+        teamRowsFor={teamRowsFor}
+        parentKey={teamParentKey}
       /> : null}
 
       {/* Foldered chats stay visible in selection mode. Management controls do

@@ -1,16 +1,28 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { Bot, ChevronUp } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 
 /**
- * The team of the selected chat, slid open in place around its row.
+ * The team of the selected chat, slid open in place around a row.
  *
- * Lead chain above (up triangles), helper chats below (down triangles). The
- * leads always show, however long the chain; the helpers show those active in
- * the last 24 hours and then a "More helpers" row for the rest, which the
- * gateway counts in SQL rather than returning.
+ * Anchored on the selected chat's own row: lead chain above (up triangles),
+ * helper chats below (agent icons). The leads always show, however long the
+ * chain; the helpers show those active in the last 24 hours and then a "More
+ * helpers" row for the rest, which the gateway counts in SQL rather than
+ * returning.
+ *
+ * Anchored on the ROOT's row while a helper is selected (`rootTeam` given):
+ * the root's helper list stays open under the root, as it was when the root
+ * was selected, the selected helper is highlighted in it, and the list is
+ * expanded along the path to the selection: a deeper selection shows its own
+ * chain under the level-one helper it hangs off, and its own helpers under
+ * itself (operator, 2026-09-16: "the row of the sub helper selected and the
+ * parent chat too, so it stays visible"). The siblings come from the root's
+ * team, the path and the selection's helpers from the selection's own team:
+ * two `session_team.get` answers, both cached and event-refreshed, no tree
+ * request.
  *
  * Same rows, same words and same data as the chat-input strip and the tree
  * modal, because all three read one hook.
@@ -28,31 +40,38 @@ function teamRowTitle(row: SessionTeamRow): string {
 function TeamRow({
   row,
   direction,
+  current = false,
   onNavigate,
 }: {
   row: SessionTeamRow;
   direction: "lead" | "helper";
+  /** The open chat: highlighted like the list's active row. */
+  current?: boolean;
   onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
-  const Triangle = direction === "lead" ? ChevronUp : ChevronDown;
+  const Mark = direction === "lead" ? ChevronUp : Bot;
   const description = row.description?.trim() || undefined;
   return (
     <button
       type="button"
       data-testid={`team-row-${direction}`}
+      data-team-row-current={current ? "true" : undefined}
+      aria-current={current ? "page" : undefined}
       onClick={() => {
         navigate(keyToPath(row.key));
         onNavigate?.();
       }}
       className={cn(
-        "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left transition-colors",
-        "text-[12px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+        "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[12px] transition-colors",
+        current
+          ? "bg-sidebar-primary text-sidebar-primary-foreground"
+          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
       )}
       // Indent by level so a three-deep team reads as a shape rather than a list.
       style={{ paddingLeft: `${8 + Math.min(row.depth, 4) * 8}px` }}
     >
-      <Triangle className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+      <Mark className={cn("h-3 w-3 shrink-0", current ? "opacity-90" : "opacity-60")} aria-hidden="true" />
       <img
         src={getAgentAvatarUrl({ id: row.agentId })}
         onError={handleAvatarError({ id: row.agentId })}
@@ -65,26 +84,109 @@ function TeamRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{teamRowTitle(row)}</span>
         {description ? (
-          <span className="block truncate text-[11px] leading-4 opacity-70">{description}</span>
+          <span className={cn("block truncate text-[11px] leading-4", current ? "opacity-80" : "opacity-70")}>
+            {description}
+          </span>
         ) : null}
       </span>
     </button>
   );
 }
 
+function MoreHelpers({ count, onClick }: { count: number; onClick?: () => void }) {
+  if (count <= 0) return null;
+  return (
+    <button
+      type="button"
+      data-testid="sidebar-team-more-helpers"
+      onClick={onClick}
+      className="py-1 pl-4 pr-2 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+    >
+      {`More helpers (${count})`}
+    </button>
+  );
+}
+
+/**
+ * The rows under the root while a helper is selected: the root's active
+ * helpers with the path to the selection expanded, in list order. Exported
+ * for the test; the row keys and which one is current are what matter.
+ */
+export function rootAnchoredRows(
+  team: SessionTeam,
+  rootTeam: SessionTeam | null,
+  currentKey: string,
+): { rows: Array<{ row: SessionTeamRow; current: boolean }>; moreCount: number } {
+  const wanted = currentKey.toLowerCase();
+  const isCurrent = (row: SessionTeamRow) => row.key.toLowerCase() === wanted;
+  // The path below the root: the leads between root and selection, then the
+  // selection itself. `leads` is root first, so drop the root.
+  const path: SessionTeamRow[] = [...team.leads.slice(1), ...(team.current ? [team.current] : [])];
+  const pathTop = path[0];
+  const below = path.slice(1);
+  const own = team.helpers.active;
+  const siblings = rootTeam?.helpers.active ?? [];
+  const rows: Array<{ row: SessionTeamRow; current: boolean }> = [];
+  let moreCount = rootTeam?.helpers.moreCount ?? 0;
+  let placed = false;
+  const expand = () => {
+    for (const row of below) rows.push({ row, current: isCurrent(row) });
+    for (const row of own) rows.push({ row, current: false });
+  };
+  for (const row of siblings) {
+    rows.push({ row, current: isCurrent(row) });
+    if (pathTop && row.key === pathTop.key) {
+      placed = true;
+      expand();
+    }
+  }
+  if (pathTop && !placed) {
+    // The path's first step is not in the root's active list: it went quiet
+    // more than a day ago and is one of the "more". Show it anyway, after
+    // the active ones, and take it out of the count.
+    rows.push({ row: pathTop, current: isCurrent(pathTop) });
+    expand();
+    moreCount = Math.max(0, moreCount - 1);
+  }
+  return { rows, moreCount };
+}
+
 export function SidebarTeamRows({
   team,
+  rootTeam,
+  currentKey,
   position,
   onShowAllHelpers,
   onNavigate,
 }: {
   team: SessionTeam | null;
+  /** The root's team, given when these rows hang off the root's row while a
+   *  helper is selected. Null while it loads: the path still shows. */
+  rootTeam?: SessionTeam | null;
+  /** The selected chat's key (any case), highlighted when it appears here. */
+  currentKey?: string;
   /** "above" renders the lead chain, "below" the helpers. */
   position: "above" | "below";
   onShowAllHelpers?: () => void;
   onNavigate?: () => void;
 }) {
   if (!team) return null;
+
+  const anchoredOnRoot = rootTeam !== undefined && !!currentKey && team.leads.length > 0;
+  if (anchoredOnRoot) {
+    // The root has nothing above it, and everything below it is one list.
+    if (position === "above") return null;
+    const { rows, moreCount } = rootAnchoredRows(team, rootTeam ?? null, currentKey);
+    if (rows.length === 0 && moreCount === 0) return null;
+    return (
+      <div className="flex flex-col" data-testid="sidebar-team-helpers">
+        {rows.map(({ row, current }) => (
+          <TeamRow key={row.key} row={row} direction="helper" current={current} onNavigate={onNavigate} />
+        ))}
+        <MoreHelpers count={moreCount} onClick={onShowAllHelpers} />
+      </div>
+    );
+  }
 
   if (position === "above") {
     if (team.leads.length === 0) return null;
@@ -103,16 +205,7 @@ export function SidebarTeamRows({
       {team.helpers.active.map((row) => (
         <TeamRow key={row.key} row={row} direction="helper" onNavigate={onNavigate} />
       ))}
-      {team.helpers.moreCount > 0 ? (
-        <button
-          type="button"
-          data-testid="sidebar-team-more-helpers"
-          onClick={onShowAllHelpers}
-          className="py-1 pl-4 pr-2 text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-        >
-          {`More helpers (${team.helpers.moreCount})`}
-        </button>
-      ) : null}
+      <MoreHelpers count={team.helpers.moreCount} onClick={onShowAllHelpers} />
     </div>
   );
 }

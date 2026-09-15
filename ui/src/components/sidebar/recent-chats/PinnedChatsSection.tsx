@@ -1,7 +1,5 @@
 import { ChevronDown, ChevronUp, Loader2, MoreHorizontal, Pin } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import type { SessionTeam } from "@/hooks/useSessionTeam";
-import { SidebarTeamRows } from "./SidebarTeamRows";
 import { useNavigate } from "react-router-dom";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
@@ -44,11 +42,13 @@ export interface PinnedChatsSectionProps {
   clearSelection: () => void;
   selectionBusyAction: SidebarSelectionBusyAction;
   onNavigate?: () => void;
-  /** The active chat's team, so a pinned active chat shows its lead chain
-   *  above and its helpers below, as the recent list does (operator,
-   *  2026-09-16). */
-  activeTeam?: SessionTeam | null;
-  onShowAllHelpers?: () => void;
+  /** The team rows to slide open around a pinned row, the same function the
+   *  recent list uses, so a pinned chat shows its team exactly as a recent
+   *  one does (operator, 2026-09-16). Null when the row has none. */
+  teamRowsFor?: (sessionKey: string, position: "above" | "below") => ReactNode;
+  /** Lower-cased key of the open chat's root lead, when the open chat is one
+   *  of its helpers: that pin is marked as the parent of the selection. */
+  parentKey?: string | null;
 }
 
 export function PinnedChatsSection({
@@ -67,8 +67,8 @@ export function PinnedChatsSection({
   clearSelection,
   selectionBusyAction,
   onNavigate,
-  activeTeam,
-  onShowAllHelpers,
+  teamRowsFor,
+  parentKey,
 }: PinnedChatsSectionProps): ReactNode {
   const navigate = useNavigate();
   const {
@@ -136,6 +136,7 @@ export function PinnedChatsSection({
             {visiblePins.map((s) => {
               const title = displayTitle(sessionTitle(s));
               const isActive = s.key.toLowerCase() === activeKey;
+              const isParent = !isActive && !!parentKey && s.key.toLowerCase() === parentKey;
               const isUnread = s.unread && !isActive;
               const unreadCount = s.unreadAgentCount;
               const protectedSession = isEngramSession(s.key, s.agentId);
@@ -175,10 +176,9 @@ export function PinnedChatsSection({
               const contextActions = selectionMode
                 ? (isSelected ? selectionActions : [])
                 : actions;
-              const teamRows = activeTeam && isActive ? activeTeam : null;
               return (
                 <Fragment key={s.key}>
-                {teamRows ? <SidebarTeamRows team={teamRows} position="above" onNavigate={onNavigate} /> : null}
+                {teamRowsFor ? teamRowsFor(s.key, "above") : null}
                 <RowActionsContextMenu
                   items={busyKeys.has(s.key) ? [] : contextActions}
                   arrow={selectionMode && isSelected}
@@ -188,6 +188,7 @@ export function PinnedChatsSection({
                 <div
                   data-sidebar-navigation-row
                   data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
+                  data-sidebar-navigation-parent={!selectionMode && isParent ? "true" : undefined}
                   data-sidebar-chat-unread={isUnread ? "true" : "false"}
                   draggable={canDragChat(s.key, isSelected)}
                   onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
@@ -246,7 +247,9 @@ export function PinnedChatsSection({
                         : "hover:bg-sidebar-accent"
                     : isActive
                       ? "bg-sidebar-primary"
-                      : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
+                      : isParent
+                        ? "bg-sidebar-accent"
+                        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
                 } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
                 >
                   {pinnedOrderPosition ? (
@@ -334,9 +337,7 @@ export function PinnedChatsSection({
                   ) : null}
                 </div>
                 </RowActionsContextMenu>
-                {teamRows ? (
-                  <SidebarTeamRows team={teamRows} position="below" onNavigate={onNavigate} onShowAllHelpers={onShowAllHelpers} />
-                ) : null}
+                {teamRowsFor ? teamRowsFor(s.key, "below") : null}
                 </Fragment>
               );
             })}

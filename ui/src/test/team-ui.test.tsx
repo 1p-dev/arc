@@ -5,7 +5,7 @@ import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersB
 import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
-import { SidebarTeamRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
+import { SidebarTeamRows, rootAnchoredRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -111,6 +111,85 @@ describe("the sidebar slide-open", () => {
     );
     expect(screen.getAllByTestId("team-row-helper")).toHaveLength(1);
     expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toContain("7");
+  });
+
+  it("marks helper rows with the agent icon, not a chevron", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <SidebarTeamRows team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })} position="below" />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector(".lucide-bot")).not.toBeNull();
+    expect(container.querySelector(".lucide-chevron-down")).toBeNull();
+  });
+
+  describe("anchored on the root while a helper is open", () => {
+    const ROOT = row();
+    const SIBLING = row({ key: "agent:main:subagent:b", displayName: "Helper B", depth: 1, role: "child", parentKey: ROOT.key });
+    const GRANDCHILD = row({ key: "agent:main:subagent:a:1", displayName: "Deep", depth: 2, role: "child", parentKey: HELPER.key });
+    const rootTeam = team({ depthMax: 1, helpers: { active: [HELPER, SIBLING], moreCount: 3 }, totalHelpers: 5 });
+
+    it("keeps the root's helper list open with the open helper highlighted, and its helpers under it", () => {
+      const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [GRANDCHILD], moreCount: 0 }, totalHelpers: 1 });
+      const { rows, moreCount } = rootAnchoredRows(helperTeam, rootTeam, HELPER.key.toUpperCase());
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [HELPER.key, true],
+        [GRANDCHILD.key, false],
+        [SIBLING.key, false],
+      ]);
+      expect(moreCount).toBe(3);
+    });
+
+    it("expands the path to a deeper helper under the level-one helper it hangs off", () => {
+      const deepTeam = team({ leads: [ROOT, HELPER], current: GRANDCHILD, helpers: { active: [], moreCount: 0 } });
+      const { rows } = rootAnchoredRows(deepTeam, rootTeam, GRANDCHILD.key);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [HELPER.key, false],
+        [GRANDCHILD.key, true],
+        [SIBLING.key, false],
+      ]);
+    });
+
+    it("shows a quiet path step after the active ones and takes it out of the count", () => {
+      const quiet = row({ key: "agent:main:subagent:old", displayName: "Old", depth: 1, role: "child", parentKey: ROOT.key });
+      const quietTeam = team({ leads: [ROOT], current: quiet, helpers: { active: [], moreCount: 0 } });
+      const { rows, moreCount } = rootAnchoredRows(quietTeam, rootTeam, quiet.key);
+      expect(rows.map((r) => r.row.key)).toEqual([HELPER.key, SIBLING.key, quiet.key]);
+      expect(rows[2]?.current).toBe(true);
+      expect(moreCount).toBe(2);
+    });
+
+    it("renders nothing above the root and the current row with aria-current below it", () => {
+      const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [], moreCount: 0 } });
+      const { rerender } = render(
+        <MemoryRouter>
+          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={HELPER.key} position="above" />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("sidebar-team-leads")).toBeNull();
+      rerender(
+        <MemoryRouter>
+          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={HELPER.key} position="below" />
+        </MemoryRouter>,
+      );
+      const current = screen.getAllByTestId("team-row-helper").filter((el) => el.getAttribute("aria-current") === "page");
+      expect(current).toHaveLength(1);
+      expect(current[0]?.textContent).toContain("Helper A");
+      expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toContain("3");
+    });
+
+    it("shows the path alone while the root's team is still loading", () => {
+      const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [GRANDCHILD], moreCount: 0 } });
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={helperTeam} rootTeam={null} currentKey={HELPER.key} position="below" />
+        </MemoryRouter>,
+      );
+      expect(screen.getAllByTestId("team-row-helper").map((el) => el.textContent)).toEqual(
+        expect.arrayContaining([expect.stringContaining("Helper A"), expect.stringContaining("Deep")]),
+      );
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
   });
 
   it("omits More helpers when nothing is behind it", () => {

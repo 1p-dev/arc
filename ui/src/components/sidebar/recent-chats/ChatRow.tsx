@@ -18,6 +18,10 @@ import { type SessionMenuAction, displayTitle, sessionRowActions } from "./sessi
 export interface ChatRowContext {
   /** Lower-cased key of the chat currently open, or null. */
   activeKey: string | null;
+  /** Lower-cased key of the open chat's root lead when that root's row is in
+   *  the list and the open chat is one of its helpers: the row is marked as
+   *  the parent of the selection, and the selection shows under it. */
+  parentKey?: string | null;
   /** Lower-cased keys of chats mid-turn; these cannot be selected. */
   activeKeyLookup: Set<string>;
   /** Lower-cased keys of chats with a live telephone call (lib/telephony-call-store). */
@@ -59,7 +63,7 @@ export function renderChatRow(
   padLeft = 0,
 ): ReactNode {
   const {
-    activeKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
+    activeKey, parentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
@@ -70,6 +74,7 @@ export function renderChatRow(
     const title = displayTitle(raw);
     const isPinned = effectivePinnedKeys.has(s.key);
     const isActive = s.key.toLowerCase() === activeKey;
+    const isParent = !isActive && !!parentKey && s.key.toLowerCase() === parentKey;
     const isUnread = s.unread && !isActive;
     const unreadCount = s.unreadAgentCount;
     const protectedSession = isEngramSession(s.key, s.agentId);
@@ -117,6 +122,7 @@ export function renderChatRow(
       <div
         data-sidebar-navigation-row
         data-sidebar-navigation-current={!selectionMode && isActive ? "true" : undefined}
+        data-sidebar-navigation-parent={!selectionMode && isParent ? "true" : undefined}
         data-sidebar-chat-unread={isUnread ? "true" : "false"}
         data-sidebar-chat-live-call={hasLiveCall ? "true" : undefined}
         data-sidebar-chat-row
@@ -132,7 +138,9 @@ export function renderChatRow(
                 : "hover:bg-sidebar-accent"
             : isActive
               ? "bg-sidebar-primary"
-              : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
+              : isParent
+                ? "bg-sidebar-accent"
+                : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
         } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
       >
