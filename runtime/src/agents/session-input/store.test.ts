@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import { createSessionInputQueueStore, hasQueuedSessionInput } from "./store.js";
+import { createSessionInputQueueStore, dropQueuedSessionInputsForJob, hasQueuedSessionInput } from "./store.js";
 
 function createStore() {
   const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
@@ -413,5 +413,76 @@ describe("session input queue store", () => {
       deliveryId: "delivery-cleanup",
       status: "processed",
     });
+  });
+});
+
+describe("dropping a job's queued deliveries", () => {
+  /** A lifecycle announcement, in the shape `jobs/orchestrator/completion-turn.ts` writes. */
+  function announcement(jobId: string, sessionKey: string, type: "job-completion" | "job-cancelled-stop") {
+    return {
+      sessionKey,
+      idempotencyKey: `${type}:${jobId}`,
+      input: {
+        kind: "system" as const,
+        type,
+        text: `job ${jobId}`,
+        severity: "info" as const,
+        data: { jobId, source: "job-orchestrator" },
+      },
+    };
+  }
+
+  it("removes every delivery that names the job, and nothing else", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(announcement("job-a", "agent:main:op", "job-completion"), { now: 1 });
+    store.enqueue(announcement("job-a", "agent:worker:job-a:t1", "job-cancelled-stop"), { now: 2 });
+    store.enqueue(announcement("job-b", "agent:main:op", "job-completion"), { now: 3 });
+    // A delivery with no job at all: the queue is shared, and a by-job drop
+    // must not read "everything queued for that chat".
+    store.enqueue(
+      { sessionKey: "agent:main:op", idempotencyKey: "voice-1", input: { kind: "user", text: "hello" } },
+      { now: 4 },
+    );
+
+    expect(dropQueuedSessionInputsForJob(db, "job-a", { now: 5 })).toEqual({ dropped: 2, leased: 0 });
+
+    expect(
+      (
+        db.prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
+          idempotency_key: string;
+        }>
+      ).map((row) => row.idempotency_key),
+    ).toEqual(["job-completion:job-b", "voice-1"]);
+    // A dropped receipt, so a producer retrying the same key is told the
+    // delivery was dropped rather than being allowed to enqueue it again.
+    expect(
+      store.deliveryStatus({ sessionKey: "agent:main:op", idempotencyKey: "job-completion:job-a" }, { now: 6 }),
+    ).toMatchObject({ status: "dropped" });
+  });
+
+  it("leaves a delivery a drainer holds a live lease on", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(announcement("job-c", "agent:main:op", "job-completion"), { now: 1, deliveryId: "d-held" });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 });
+
+    // Deleting a row from under its drainer makes that drainer's settle throw,
+    // and a message already handed to a running turn is not recallable anyway.
+    expect(dropQueuedSessionInputsForJob(db, "job-c", { now: 50 })).toEqual({ dropped: 0, leased: 1 });
+    expect(store.countQueued()).toBe(1);
+
+    // Once the lease has expired the row is nobody's, and the drop takes it.
+    expect(dropQueuedSessionInputsForJob(db, "job-c", { now: 500 })).toEqual({ dropped: 1, leased: 0 });
+    expect(store.countQueued()).toBe(0);
+  });
+
+  it("is a no-op for a job with nothing queued", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue(announcement("job-d", "agent:main:op", "job-completion"), { now: 1 });
+
+    expect(dropQueuedSessionInputsForJob(db, "job-e", { now: 2 })).toEqual({ dropped: 0, leased: 0 });
+    expect(store.countQueued()).toBe(1);
   });
 });

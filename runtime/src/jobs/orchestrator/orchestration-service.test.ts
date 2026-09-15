@@ -41,12 +41,13 @@ vi.mock("../../workspaces/sync.js", async (importOriginal) => ({
   pollRunningSyncOperations: mocks.pollRunningSyncOperations,
 }));
 
+import { closeEasyDb } from "../../easy-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
-import { getJob } from "../store/jobs.js";
+import { deleteJob, getJob } from "../store/jobs.js";
 import { createOrchestrationService } from "./orchestrator.js";
 
 const POLL_MS = 30_000;
@@ -114,6 +115,9 @@ afterEach(async () => {
   vi.useRealTimers();
   closeDb();
   setDbPathForTests(null);
+  // `deleteJob` reaches the session-input queue in easy.db; under vitest that
+  // is an in-memory connection, and it is this file's to close.
+  closeEasyDb();
 });
 
 describe("startup recovery, before the first tick", () => {
@@ -314,6 +318,75 @@ describe("the resource-governor hold", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
 
     expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("skipping job recovery this tick"));
+    await service.stop();
+  });
+});
+
+describe("a delete that lands during the tick", () => {
+  /** listJobs orders by updatedAt DESC, so this fixes who the sweep reaches first. */
+  function touch(id: string, updatedAt: string): void {
+    getDb().prepare("UPDATE jobs SET updatedAt = ? WHERE id = ?").run(updatedAt, id);
+  }
+
+  it("skips a job deleted earlier in the same tick, and finishes the rest of it", async () => {
+    // The tick reads `listJobs()` once and then awaits its way down the list.
+    // A delete landing anywhere in that window leaves a live Job object behind
+    // it -- which is how a deleted job got announced two minutes later, and how
+    // the store's upsert could have written it back (planning/job-stale-events.md).
+    seedJob("job-first", "completed");
+    seedJob("job-second", "completed");
+    seedRun("job-first", "run-1", "done", "First finished.");
+    seedRun("job-second", "run-2", "done", "Second finished.");
+    touch("job-first", "2026-09-15T10:00:01.000Z");
+    touch("job-second", "2026-09-15T10:00:00.000Z");
+    const calls: string[] = [];
+    const deliver = vi.fn(async (params: { input: { data?: { jobId?: string } } }) => {
+      const jobId = String(params.input.data?.jobId);
+      calls.push(jobId);
+      if (jobId === "job-first") {
+        // The operator deletes the second job while the first is being announced.
+        await deleteJob("job-second");
+      }
+      return { deliveryId: "d", status: "queued" as const };
+    });
+    const service = createOrchestrationService({ sessionInputDeliver: deliver as never });
+
+    await service.start(ctx);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+
+    // Nothing was delivered for the deleted job, and nothing was written for it.
+    expect(calls).toEqual(["job-first"]);
+    expect(await getJob("job-second")).toBeNull();
+    // The control: the live job in the same sweep got its announcement AND its
+    // stamp, so "nothing for the deleted one" is about that job, not a tick
+    // that gave up.
+    expect((await getJob("job-first"))?.orchestrator?.completionNotifiedAt).toBeTruthy();
+    expect(logger.error).not.toHaveBeenCalled();
+    await service.stop();
+  });
+
+  it("does not write back a job deleted between its enqueue and its stamp", async () => {
+    // The narrower window, and the one the store's upsert made dangerous: the
+    // queue has already taken the announcement when the delete lands, and the
+    // sweep's next act is `saveJob` on the snapshot it is holding.
+    seedJob("job-vanish", "completed");
+    seedRun("job-vanish", "run-1", "done", "Done, then deleted.");
+    const deliver = vi.fn(async () => {
+      await deleteJob("job-vanish");
+      return { deliveryId: "d", status: "queued" as const };
+    });
+    const service = createOrchestrationService({ sessionInputDeliver: deliver as never });
+
+    await service.start(ctx);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(await getJob("job-vanish")).toBeNull();
+    expect(logger.error).not.toHaveBeenCalled();
+
+    // And it stays gone across the next tick.
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(await getJob("job-vanish")).toBeNull();
     await service.stop();
   });
 });
