@@ -28,7 +28,12 @@ import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
  * to aim at.
  */
 
-const AVATAR_PX = 32;
+/** A node's face: half again the strip's 32 px, so faces read on a wide map
+ *  (operator, 2026-09-15). */
+const AVATAR_PX = 48;
+/** The face's resting shadow on the map, deeper than the strip's so the faces
+ *  sit off the board grid behind them (operator, 2026-09-15). */
+const MAP_FACE_SHADOW_CLASS = "shadow-[0_8px_18px_-4px_rgba(13,13,18,0.45)]";
 export const LEVEL_GAP_PX = 96;
 export const NODE_GAP_PX = 72;
 /** The map's padding on every side, which the dialog's size includes. */
@@ -413,11 +418,12 @@ export function TeamTreeModal({
                       // icons we already have): the anchor, the framed face
                       // and the image inside it, only placed absolutely.
                       className={cn(AVATAR_STACK_BUTTON_CLASS, "absolute -translate-x-1/2 -translate-y-1/2")}
-                      style={{ left: node.x, top: node.y }}
+                      style={{ left: node.x, top: node.y, width: AVATAR_PX, height: AVATAR_PX }}
                     >
                       <span
                         className={cn(
                           AVATAR_STACK_FACE_CLASS,
+                          MAP_FACE_SHADOW_CLASS,
                           // The open chat: a ring in the primary colour.
                           isCurrent && "ring-2 ring-primary ring-offset-2 ring-offset-background",
                         )}
