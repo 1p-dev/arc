@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
@@ -38,18 +38,33 @@ const AGENTS = ["main", "codex", "claude"] as const;
 const SESSION_COUNT = 10_002;
 const PER_AGENT = SESSION_COUNT / AGENTS.length;
 /**
- * Ceiling for the STORE work behind one served request, on this box under the
- * usual test-runner contention.
+ * How every wall-clock assertion in this file is made runner-safe.
  *
- * It is deliberately a budget on the page query rather than on the whole
- * handler: what #727 owns is that the store is paged instead of materialised
- * (measured at 3.5 ms here, against 35 ms for the first cut that let SQLite sort
- * the whole store, and ~600 ms at 7,000 sessions for the whole-map read on
- * ai.host.example.com). What remains in the handler is the per-row transcript probe in
- * `buildGatewaySessionRow`, unchanged by this lane and now bounded by the page;
- * the test below pins that bound rather than folding it into this number.
+ * A single sample against a fixed millisecond ceiling measures the RUNNER, not
+ * the code: the first CI run of this suite failed `expected 23.78 to be less
+ * than 20` on a box doing other work. So each timing assertion takes the MEDIAN
+ * of `TIMING_REPS` runs after a warm-up, and checks two things:
+ *
+ *  - a RATIO against the implementation this change replaced, measured in the
+ *    same process on the same fixture, which cancels the box out entirely; and
+ *  - a generous absolute ceiling, far above any healthy result, that only trips
+ *    on a real regression rather than on a busy runner.
+ *
+ * The precise, deterministic guards live elsewhere and are the ones to trust
+ * for correctness of shape: the query-plan assertion (the page must scan
+ * `idx_sessions_recency` and never sort), the registry call-count assertion,
+ * and the `loadSessionStore` spy.
  */
-const WALL_TIME_BUDGET_MS = 20;
+const TIMING_REPS = 5;
+
+/** A point query is bounded by its index, never by the store's size. */
+const POINT_QUERY_CEILING_MS = 200;
+
+/** One page of rows, however big the store behind it. */
+const PAGE_CEILING_MS = 500;
+
+/** Runs in the registry while the listing suite runs. See `beforeEach`. */
+const SUBAGENT_RUNS = 300;
 
 let tempRoot: string;
 let stateDir: string;
@@ -109,6 +124,30 @@ function seedStore(): void {
   }
 }
 
+/** Median wall time over `TIMING_REPS` runs, after one warm-up run. */
+async function medianMs(run: () => unknown, reps = TIMING_REPS): Promise<number> {
+  await run();
+  const samples: number[] = [];
+  for (let i = 0; i < reps; i++) {
+    const started = performance.now();
+    await run();
+    samples.push(performance.now() - started);
+  }
+  return samples.toSorted((left, right) => left - right)[Math.floor(samples.length / 2)];
+}
+
+/**
+ * The implementation these RPCs replaced, on this fixture, in this process: a
+ * whole-store read plus the map listing. Every ratio below is against this, so
+ * a slow box slows both sides and the assertion still means what it says.
+ */
+async function wholeMapListMs(): Promise<number> {
+  return await medianMs(async () => {
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+    await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: {} });
+  });
+}
+
 beforeEach(() => {
   previousStateDir = process.env.EASY_STATE_DIR;
   tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-rpc-scale-"));
@@ -117,6 +156,28 @@ beforeEach(() => {
   process.env.EASY_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   resetSubagentRegistryForTests();
+  // A live gateway's runs registry is not empty, and the per-row registry scans
+  // this suite guards against cost `rows x runs`: with no runs they are free and
+  // the regression is invisible.
+  for (let i = 0; i < SUBAGENT_RUNS; i++) {
+    addSubagentRunForTests({
+      runId: `run-${i}`,
+      childSessionKey: `agent:main:sess-${i * 7}`,
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: `task ${i}`,
+      cleanup: "keep",
+      createdAt: 1_700_000_000_000 + i,
+      startedAt: 1_700_000_000_000 + i,
+      // ENDED, deliberately. A run still going has its `runtimeMs` computed from
+      // `Date.now()` at render time, so the same row read twice a millisecond
+      // apart is not the same row, and the equivalence comparisons below would
+      // be measuring the clock. Ending them changes nothing about the cost these
+      // runs exist to guard: the per-row lookups scanned every run regardless.
+      endedAt: 1_700_000_100_000 + i,
+      outcome: { status: "ok" },
+    } as Parameters<typeof addSubagentRunForTests>[0]);
+  }
   clearConfigCache();
   seedStore();
   cfg = {
@@ -222,28 +283,31 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
     expect(first.total).toBe(second.total);
   });
 
-  test("the store work is a page, not a scan, and it stays inside the budget", async () => {
+  test("the store work is a page, not a scan, and it stays well inside a page's budget", async () => {
     const sessions = await import("../config/sessions.js");
+    const targets = resolveGatewaySessionStoreTargets(cfg);
+    const readPage = () =>
+      sessions.listCombinedSessionEntriesPage({
+        targets,
+        filter: { includeGlobal: false, includeUnknown: false },
+        page: { limit: 20, offset: 0 },
+      });
+
+    // Deterministic half: the page is a page, and no whole read happens.
     const wholeRead = vi.spyOn(sessions, "loadSessionStore");
-    // Warm the migration and the statement cache: the budget is about serving a
-    // request, not about the one-time legacy import.
     await listSessionsPageCooperatively({ cfg, opts: { limit: 20 } });
     wholeRead.mockClear();
-
-    const targets = resolveGatewaySessionStoreTargets(cfg);
-    const started = performance.now();
-    const page = sessions.listCombinedSessionEntriesPage({
-      targets,
-      filter: { includeGlobal: false, includeUnknown: false },
-      page: { limit: 20, offset: 0 },
-    });
-    const elapsed = performance.now() - started;
-
+    const page = readPage();
     expect(page.rows).toHaveLength(20);
     expect(page.total).toBeGreaterThan(SESSION_COUNT);
     expect(wholeRead).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(WALL_TIME_BUDGET_MS);
     wholeRead.mockRestore();
+
+    // Timing half: a ratio against the whole-map read, plus a loose ceiling.
+    const median = await medianMs(readPage);
+    const baseline = await wholeMapListMs();
+    expect(median).toBeLessThan(baseline / 5);
+    expect(median).toBeLessThan(PAGE_CEILING_MS);
   });
 
   test("the transcript probes are bounded by the page, not by the store", async () => {
@@ -273,34 +337,180 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   });
 });
 
+describe("an unbounded listing costs no more per row than the whole-map read did", () => {
+  /**
+   * The regression this guards, found on mai at 6,149 rows: `sessions.list {}`
+   * went from 791 ms to 3,959 ms, about 0.65 ms per returned row against 0.13
+   * before. It was not the SQL. `listSubagentRunsForController` and
+   * `getSubagentRunByChildSessionKey` each take a fresh copy of the runs map and
+   * scan it, and the first cut of #727 called them once per row instead of using
+   * the registry's bulk view -- `2 x rows x runs`, which a CPU profile put at
+   * 3.85 s of a 14.06 s listing.
+   *
+   * The assertion is a RATIO against the implementation this replaced, measured
+   * on the same fixture in the same process, because an absolute millisecond
+   * ceiling on a shared box measures the box.
+   */
+  async function perRowMs(run: () => Promise<{ count: number }>): Promise<number> {
+    let count = 1;
+    const median = await medianMs(async () => {
+      count = (await run()).count;
+    });
+    return median / Math.max(1, count);
+  }
+
+  test("per-row cost is at most the whole-map implementation's", async () => {
+    const after = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    const before = await perRowMs(async () => {
+      const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+      return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: {} });
+    });
+    // The defect was 5x. 1.2x leaves room for scheduling noise between two
+    // medians taken back to back on the same fixture, and nothing more.
+    expect(after).toBeLessThanOrEqual(before * 1.2);
+  });
+
+  test("per-row cost does not grow with page size", async () => {
+    const small = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: { limit: 200 } }));
+    const large = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    expect(large).toBeLessThanOrEqual(small * 2);
+  });
+
+  test("the registry is consulted once per listing, not once per row", async () => {
+    const registry = await import("../agents/subagent-registry.js");
+    const perController = vi.spyOn(registry, "listSubagentRunsForController");
+    const perChild = vi.spyOn(registry, "getSubagentRunByChildSessionKey");
+    await listSessionsPageCooperatively({ cfg, opts: { limit: 500 } });
+    expect(perController).not.toHaveBeenCalled();
+    expect(perChild).not.toHaveBeenCalled();
+    perController.mockRestore();
+    perChild.mockRestore();
+  });
+
+  test("an unbounded listing yields, so no single stretch blocks the loop", async () => {
+    // The longest gap between macrotask turns while the listing runs. A
+    // synchronous page materialisation shows up here as one long stretch even
+    // though the total is unchanged.
+    //
+    // The assertion that carries the meaning is the RATIO: if the listing never
+    // yielded, its longest gap would be the whole call, so a gap that is a small
+    // fraction of the total proves the yields happen. The absolute ceiling is
+    // only a backstop, and deliberately loose.
+    async function measure(): Promise<{ longestGapMs: number; totalMs: number }> {
+      let longestGapMs = 0;
+      let last = performance.now();
+      let stop = false;
+      const tick = () => {
+        const nowMs = performance.now();
+        longestGapMs = Math.max(longestGapMs, nowMs - last);
+        last = nowMs;
+        if (!stop) {
+          setTimeout(tick, 0);
+        }
+      };
+      setTimeout(tick, 0);
+      const started = performance.now();
+      await listSessionsPageCooperatively({ cfg, opts: {} });
+      const totalMs = performance.now() - started;
+      stop = true;
+      return { longestGapMs, totalMs };
+    }
+
+    await measure(); // warm
+    const runs = [];
+    for (let i = 0; i < TIMING_REPS; i++) {
+      runs.push(await measure());
+    }
+    const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+    const gap = median(runs.map((run) => run.longestGapMs));
+    const total = median(runs.map((run) => run.totalMs));
+
+    expect(gap).toBeLessThan(total / 3);
+    expect(gap).toBeLessThan(PAGE_CEILING_MS);
+  });
+
+  for (const limit of [undefined, 200, 1000] as const) {
+    test(`limit ${limit ?? "absent"} returns a consistent page and total`, async () => {
+      const result = await listSessionsPageCooperatively({ cfg, opts: limit === undefined ? {} : { limit } });
+      expect(result.total).toBeGreaterThan(SESSION_COUNT);
+      expect(result.count).toBe(result.sessions.length);
+      expect(result.count).toBe(limit === undefined ? result.total : Math.min(limit, result.total));
+      expect(new Set(result.sessions.map((session) => session.key)).size).toBe(result.count);
+      for (let i = 1; i < result.sessions.length; i++) {
+        expect(result.sessions[i - 1].updatedAt ?? 0).toBeGreaterThanOrEqual(result.sessions[i].updatedAt ?? 0);
+      }
+    });
+  }
+
+  test("limit 0 clamps to one row, exactly as the map version clamped it", async () => {
+    // Both implementations clamp with `Math.max(1, ...)`, so a zero limit asks
+    // for one row, never for none. Pinned because a SQL `LIMIT 0` would silently
+    // mean "no rows" instead, and the RPC schema (`minimum: 1`) rejects zero
+    // before it ever reaches here, so only a direct caller would find out.
+    const zero = await listSessionsPageCooperatively({ cfg, opts: { limit: 0 } });
+    const one = await listSessionsPageCooperatively({ cfg, opts: { limit: 1 } });
+    expect(zero.sessions.map((s) => s.key)).toEqual(one.sessions.map((s) => s.key));
+  });
+
+  test("a row's childSessions are ordered by key, deterministically (the second ordering change)", async () => {
+    // The map version left `childSessions` in store-iteration order; the indexed
+    // reverse lookup returns them ordered by (agent, key). Deterministic where
+    // the old order was incidental, and pinned here alongside the updatedAt
+    // tie-break it sits beside.
+    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 400, spawnedBy: "agent:main:main" } });
+    const parent = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    const children = parent.sessions[0]?.childSessions ?? [];
+    expect(children.length).toBeGreaterThan(1);
+    // One rule for the whole array, registry runs and store children alike.
+    expect(children).toEqual(children.toSorted());
+    // The bare-alias child is in there, and sorts by its CANONICAL key: it is
+    // stored as `alias-child`, which orders differently from `agent:main:...`.
+    expect(children).toContain("agent:main:alias-child");
+    expect(result.sessions.length).toBeGreaterThan(0);
+
+    const again = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    expect(again.sessions[0]?.childSessions).toEqual(children);
+  });
+});
+
 describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
   test("resolves by label with a point query, not a scan", async () => {
     const utils = await import("../config/sessions.js");
+    const resolve = () => resolveSessionKeyFromResolveParams({ cfg, p: { label: "label-14" } });
+
+    // Deterministic half.
     const spy = vi.spyOn(utils, "loadSessionStore");
-    const first = await resolveSessionKeyFromResolveParams({ cfg, p: { label: "label-14" } });
+    const first = await resolve();
     spy.mockClear();
-    const started = performance.now();
-    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { label: "label-14" } });
-    const elapsed = performance.now() - started;
+    const result = await resolve();
     expect(result).toEqual(first);
     expect(result).toEqual({ ok: true, key: "agent:main:sess-14" });
     expect(spy).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(WALL_TIME_BUDGET_MS);
     spy.mockRestore();
+
+    // Timing half: a point query against the whole-map read it replaced.
+    const median = await medianMs(resolve);
+    const baseline = await wholeMapListMs();
+    expect(median).toBeLessThan(baseline / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
 
   test("resolves by sessionId with a point query, not a scan", async () => {
     const utils = await import("../config/sessions.js");
     const target = "00004242-0000-4000-8000-000000000000";
-    await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: target } });
+    const resolve = () => resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: target } });
+
+    await resolve();
     const spy = vi.spyOn(utils, "loadSessionStore");
-    const started = performance.now();
-    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: target } });
-    const elapsed = performance.now() - started;
+    const result = await resolve();
     expect(result).toEqual({ ok: true, key: "agent:codex:sess-4242" });
     expect(spy).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(WALL_TIME_BUDGET_MS);
     spy.mockRestore();
+
+    const median = await medianMs(resolve);
+    const baseline = await wholeMapListMs();
+    expect(median).toBeLessThan(baseline / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
 
   test("resolves by a canonical key given in the sessionId slot", async () => {
@@ -390,16 +600,24 @@ describe("what sessions.list search matches", () => {
 describe("the key point filter", () => {
   test("returns exactly that row without a page or a count", async () => {
     const utils = await import("../config/sessions.js");
-    await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:sess-3" } });
+    const lookup = () => listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:sess-3" } });
+
+    // Deterministic half: the right row, and no whole read. This is the part
+    // that would catch a real regression; the CI failure that prompted the
+    // rewrite was the wall-clock half tripping at 23.78 ms against a fixed 20.
+    await lookup();
     const spy = vi.spyOn(utils, "loadSessionStore");
-    const started = performance.now();
-    const result = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:sess-3" } });
-    const elapsed = performance.now() - started;
+    const result = await lookup();
     expect(result.sessions.map((s) => s.key)).toEqual(["agent:main:sess-3"]);
     expect(result.total).toBe(1);
     expect(spy).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(WALL_TIME_BUDGET_MS);
     spy.mockRestore();
+
+    // Timing half: one keyed lookup against the whole-map read it replaced.
+    const median = await medianMs(lookup);
+    const baseline = await wholeMapListMs();
+    expect(median).toBeLessThan(baseline / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
   });
 
   test("an unknown key is an empty result, not an error", async () => {

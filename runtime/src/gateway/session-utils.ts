@@ -30,8 +30,10 @@ import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
   canListCombinedSessionEntries,
-  findSessionEntriesByParents,
-  listCombinedSessionEntriesPage,
+  countCombinedSessionEntries,
+  findChildKeysByParents,
+  listCombinedSessionEntriesChunk,
+  type SessionCombinedCursor,
   loadSessionStore,
   resolveAllAgentSessionStoreTargetsSync,
   resolveFreshSessionTotalTokens,
@@ -349,7 +351,10 @@ function resolveChildSessionKeys(
       }
     }
   }
-  const childSessions = Array.from(childSessionKeys);
+  // One rule for the whole array: ascending by key. The registry's runs used to
+  // land in front of the store's children and the store's children in
+  // store-iteration order, so the result was two incidental orders concatenated.
+  const childSessions = Array.from(childSessionKeys).toSorted();
   return childSessions.length > 0 ? childSessions : undefined;
 }
 
@@ -836,12 +841,6 @@ export function buildGatewaySessionRow(params: {
   includeTranscriptUsageFallback?: boolean;
   /** Bulk callers pass this to avoid per-row store and runs-snapshot scans. */
   relationshipIndex?: SessionRelationshipIndex;
-  /**
-   * Children already resolved by the caller, for a paged listing whose `store`
-   * is deliberately empty: the page holds the rows being returned, not a row's
-   * children, so they come from the indexed reverse lookup instead of a scan.
-   */
-  childSessionKeys?: string[];
 }): GatewaySessionRow {
   const { cfg, storePath, store, key, entry } = params;
   const now = params.now ?? Date.now();
@@ -910,9 +909,7 @@ export function buildGatewaySessionRow(params: {
       ? true
       : transcriptUsage?.totalTokensFresh === true;
   const childSessions =
-    params.includeRelationships === false
-      ? undefined
-      : (params.childSessionKeys ?? resolveChildSessionKeys(key, store, params.relationshipIndex));
+    params.includeRelationships === false ? undefined : resolveChildSessionKeys(key, store, params.relationshipIndex);
   const estimatedCostUsd =
     resolveEstimatedSessionCostUsd({
       cfg,
@@ -1350,6 +1347,20 @@ type ListSessionsFromStoreParams = {
 const LIST_SESSIONS_ROWS_PER_YIELD = 64;
 
 /**
+ * Rows read from SQLite between yields while materialising a page.
+ *
+ * Larger than the row-building batch because a chunk is one statement plus a
+ * `JSON.parse` per row, far cheaper than building a row; small enough that an
+ * unbounded listing over a large store never holds the loop for long. Each
+ * chunk is a complete statement resumed by cursor, so nothing is left open
+ * across the yield.
+ */
+const LIST_SESSIONS_CHUNK_ROWS = 512;
+
+/** Parents per indexed child-key statement, and per yield while gathering them. */
+const CHILD_LOOKUP_PARENTS_PER_CHUNK = 500;
+
+/**
  * Shared core for the sync and cooperative listings, following the
  * loadSessionGroup / loadSessionGroupCooperatively pattern above: the generator
  * yields between row batches, and the driver decides whether control returns
@@ -1545,13 +1556,22 @@ export async function listSessionsFromStoreCooperatively(
  *     and target order across agents -- incidental, and not reproducible from
  *     SQL. The order is now `updated_at DESC, agent_id DESC, session_key DESC`,
  *     which is `idx_sessions_recency`'s own order and is stable across calls.
- *  2. **`search`.** It matches the stored fields (canonical key, the `title`
+ *  2. **`childSessions` order.** A row's children used to come back in
+ *     store-iteration order; they now come from the indexed reverse lookup, so
+ *     they are ordered by `(agent, key)`. Deterministic where the old order was
+ *     incidental, same as the tie-break above, and pinned by its own test.
+ *  3. **`search`.** It matches the stored fields (canonical key, the `title`
  *     authority column, `label`, `subject`, `sessionId`, `displayName`,
  *     `groupChannel`, `space`, `origin.label`) rather than the JavaScript-built
  *     `displayName` and the transcript-derived `derivedTitle`. Matching a
  *     derived title meant reading every session's transcript from disk on a
  *     path an agent hits mid-turn. A session with no stored title is no longer
  *     matched on its title; `sessions_list`'s description says so.
+ *
+ * Cost shape: the page is counted once in SQL, then materialised in chunks with
+ * a yield between them, and the relationship index is built ONCE for the page.
+ * Per-row registry lookups are the thing to never reintroduce here -- see
+ * `buildPageRelationshipIndex`.
  */
 export async function listSessionsPageCooperatively(params: {
   cfg: EasyConfig;
@@ -1597,7 +1617,7 @@ export async function listSessionsPageCooperatively(params: {
             now,
             includeDerivedTitles: opts.includeDerivedTitles === true,
             includeLastMessage: opts.includeLastMessage === true,
-            childSessionKeys: resolveChildSessionKeysForPage(cfg, targets, [pointKey]).get(pointKey),
+            relationshipIndex: await buildPageRelationshipIndex(cfg, targets, [pointKey]),
           }),
         ]
       : [];
@@ -1629,43 +1649,69 @@ export async function listSessionsPageCooperatively(params: {
   const limit =
     typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.max(1, Math.floor(opts.limit)) : undefined;
 
-  const page = listCombinedSessionEntriesPage({
-    targets,
-    filter: {
-      includeGlobal: opts.includeGlobal === true,
-      includeUnknown: opts.includeUnknown === true,
-      agentId: typeof opts.agentId === "string" && opts.agentId.trim() ? normalizeAgentId(opts.agentId) : undefined,
-      spawnedBy: resolveSpawnedByCandidates(cfg, opts.spawnedBy),
-      label: typeof opts.label === "string" && opts.label.trim() ? opts.label.trim() : undefined,
-      updatedAfter,
-      updatedBefore:
-        typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined,
-      search: typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined,
-      regex: opts.regex === true,
-    },
-    page: { limit, offset: skip },
-  });
+  const filter = {
+    includeGlobal: opts.includeGlobal === true,
+    includeUnknown: opts.includeUnknown === true,
+    agentId: typeof opts.agentId === "string" && opts.agentId.trim() ? normalizeAgentId(opts.agentId) : undefined,
+    spawnedBy: resolveSpawnedByCandidates(cfg, opts.spawnedBy),
+    label: typeof opts.label === "string" && opts.label.trim() ? opts.label.trim() : undefined,
+    updatedAfter,
+    updatedBefore:
+      typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined,
+    search: typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined,
+    regex: opts.regex === true,
+  };
 
-  // Canonicalise the page's rows the way the combined map did, and collapse the
-  // one case where two namespaces produce the same canonical key (a row stored
-  // under agent A whose key already spells `agent:b:`): newer `updatedAt` wins,
-  // exactly as `mergeSessionEntryIntoCombined` decides it.
+  const total = countCombinedSessionEntries({ targets, filter });
+
+  // Materialise the page in chunks, yielding between them. An unfiltered
+  // listing is every session the tenant has (6,119 on mai), and deserialising
+  // all of them in one synchronous call is a block of the shared event loop
+  // whatever the per-row cost is: the cooperative yield has to cover the page
+  // read, not just the row building after it.
   const combined: Record<string, SessionEntry> = {};
   const order: string[] = [];
-  for (const row of page.rows) {
-    const target = page.targetByNamespace.get(row.namespace);
-    const agentId = target?.agentId ?? resolveDefaultStoreAgentId(cfg);
-    const canonicalKey = canonicalizeSessionKeyForAgent(agentId, row.sessionKey);
-    if (!combined[canonicalKey]) {
-      order.push(canonicalKey);
+  let cursor: SessionCombinedCursor | undefined;
+  let skipRemaining = skip;
+  for (;;) {
+    const remaining = limit === undefined ? LIST_SESSIONS_CHUNK_ROWS : limit - order.length;
+    if (remaining <= 0) {
+      break;
     }
-    mergeSessionEntryIntoCombined({ cfg, combined, entry: row.entry, agentId, canonicalKey });
+    const chunk = listCombinedSessionEntriesChunk({
+      targets,
+      filter,
+      page: {
+        limit: Math.min(LIST_SESSIONS_CHUNK_ROWS, remaining),
+        offset: skipRemaining,
+        after: cursor,
+      },
+    });
+    skipRemaining = 0;
+    // Canonicalise the chunk's rows the way the combined map did, and collapse
+    // the one case where two namespaces produce the same canonical key (a row
+    // stored under agent A whose key already spells `agent:b:`): newer
+    // `updatedAt` wins, exactly as `mergeSessionEntryIntoCombined` decides it.
+    for (const row of chunk.rows) {
+      const target = chunk.targetByNamespace.get(row.namespace);
+      const agentId = target?.agentId ?? resolveDefaultStoreAgentId(cfg);
+      const canonicalKey = canonicalizeSessionKeyForAgent(agentId, row.sessionKey);
+      if (!combined[canonicalKey]) {
+        order.push(canonicalKey);
+      }
+      mergeSessionEntryIntoCombined({ cfg, combined, entry: row.entry, agentId, canonicalKey });
+    }
+    cursor = chunk.nextCursor;
+    if (!cursor) {
+      break;
+    }
+    await setImmediatePromise();
   }
 
-  // The page is not the store: a row's children are NOT in it. One batched
-  // indexed reverse lookup for the whole page replaces the single pass over the
-  // whole map that `buildSessionRelationshipIndex` used to make.
-  const childrenByParent = resolveChildSessionKeysForPage(cfg, targets, order);
+  // ONE relationship index for the whole page, not a lookup per row. The runs
+  // half comes from the registry's own bulk view; the store half is the indexed
+  // reverse lookup that replaces the pass over the whole map.
+  const relationshipIndex = await buildPageRelationshipIndex(cfg, targets, order);
 
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
@@ -1674,13 +1720,15 @@ export async function listSessionsPageCooperatively(params: {
       buildGatewaySessionRow({
         cfg,
         storePath,
+        // The page is not the store: a row's children are NOT in it, so the
+        // relationship index carries them instead.
         store: {},
         key,
         entry: combined[key],
         now,
         includeDerivedTitles: opts.includeDerivedTitles === true,
         includeLastMessage: opts.includeLastMessage === true,
-        childSessionKeys: childrenByParent.get(key),
+        relationshipIndex,
       }),
     );
     rowsSinceYield += 1;
@@ -1693,7 +1741,7 @@ export async function listSessionsPageCooperatively(params: {
   return {
     ts: now,
     path: storePath,
-    total: page.total,
+    total,
     count: rows.length,
     defaults: getSessionDefaults(cfg),
     sessions: rows,
@@ -1764,7 +1812,20 @@ export function findSessionEntriesByCanonicalKey(
 }
 
 /**
- * Every page row's child sessions, without the store map.
+ * ONE relationship index for a whole page.
+ *
+ * This is the shape `buildSessionRelationshipIndex` has always had; only its
+ * store half changes. The runs half MUST come from the registry's bulk view:
+ * `listSubagentRunsForController` and `getSubagentRunByChildSessionKey` each
+ * take a fresh copy of the runs map and scan it, so calling them per row costs
+ * `2 x rows x runs` plus `2 x rows` full map copies. The registry's own doc
+ * comment says exactly that, and the first cut of #727 did it anyway: at 10,012
+ * sessions those two lookups were 3.85 s of a 14.06 s listing (27%), the whole
+ * of the per-row regression this fixes.
+ *
+ * The store half is the indexed reverse lookup, and it reads KEYS only -- a
+ * child's entry is never needed, just its key, and on an unbounded listing the
+ * page's children are most of the store.
  *
  * Three things have to line up with what `buildStoreChildrenByParent` did over
  * the merged map, and they are not the same rule for the two relationships:
@@ -1777,26 +1838,23 @@ export function findSessionEntriesByCanonicalKey(
  *    answer is bucketed by running the real canonicaliser on each row.
  *  - `parentSessionKey` was NOT canonicalised on merge, so it matches the stored
  *    value exactly, as it always did.
- *  - The subagent registry's runs for each controller come first, as before.
+ *  - Child keys come back in indexed order, so a row's `childSessions` is
+ *    ordered by `(agent, key)` rather than by store-iteration order. That is
+ *    the second deliberate ordering change of #727, alongside the `updatedAt`
+ *    tie-break, and a test pins it.
  */
-function resolveChildSessionKeysForPage(
+async function buildPageRelationshipIndex(
   cfg: EasyConfig,
   targets: readonly SessionStoreTarget[],
   keys: readonly string[],
-): Map<string, string[]> {
-  const byParent = new Map<string, Set<string>>();
-  const pageKeys = new Set(keys);
-  for (const key of keys) {
-    byParent.set(
-      key,
-      new Set(
-        listSubagentRunsForController(key)
-          .map((run) => run.childSessionKey)
-          .filter((value): value is string => typeof value === "string" && value.trim().length > 0),
-      ),
-    );
+): Promise<SessionRelationshipIndex> {
+  const runs = getSubagentRunRelationshipIndex();
+  const storeChildrenByParent = new Map<string, string[]>();
+  if (keys.length === 0) {
+    return { ...runs, storeChildrenByParent };
   }
 
+  const pageKeys = new Set(keys);
   // Every stored spelling that could canonicalise to one of the page's keys:
   // the key itself, its bare suffix, and the `agent:<id>:main` / `main` aliases.
   const aliases = new Set<string>(keys);
@@ -1810,23 +1868,39 @@ function resolveChildSessionKeysForPage(
     aliases.add("main");
   }
 
-  for (const row of findSessionEntriesByParents(targets, [...aliases])) {
-    const parentKey =
-      row.relation === "spawnedBy" ? canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey) : row.parentKey;
-    if (!parentKey || !pageKeys.has(parentKey)) {
-      continue;
+  const aliasList = [...aliases];
+  const buckets = new Map<string, Set<string>>();
+  for (let offset = 0; offset < aliasList.length; offset += CHILD_LOOKUP_PARENTS_PER_CHUNK) {
+    const slice = aliasList.slice(offset, offset + CHILD_LOOKUP_PARENTS_PER_CHUNK);
+    for (const row of findChildKeysByParents(targets, slice)) {
+      const parentKey =
+        row.relation === "spawnedBy" ? canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey) : row.parentKey;
+      if (!parentKey || !pageKeys.has(parentKey)) {
+        continue;
+      }
+      const canonicalKey = canonicalizeSessionKeyForAgent(row.agentId, row.sessionKey);
+      if (canonicalKey === parentKey) {
+        continue;
+      }
+      const bucket = buckets.get(parentKey);
+      if (bucket) {
+        bucket.add(canonicalKey);
+      } else {
+        buckets.set(parentKey, new Set([canonicalKey]));
+      }
     }
-    const canonicalKey = canonicalizeSessionKeyForAgent(row.agentId, row.sessionKey);
-    if (canonicalKey !== parentKey) {
-      byParent.get(parentKey)?.add(canonicalKey);
+    if (offset + CHILD_LOOKUP_PARENTS_PER_CHUNK < aliasList.length) {
+      await setImmediatePromise();
     }
   }
 
-  const out = new Map<string, string[]>();
-  for (const [key, bucket] of byParent) {
-    if (bucket.size > 0) {
-      out.set(key, [...bucket]);
-    }
+  // Left in the order the index returned (by STORED key, which differs from
+  // canonical order whenever a row is stored bare), exactly like the map-built
+  // index: `resolveChildSessionKeys` is the one place a row's children become an
+  // array, and it is where the ordering rule lives, so both index shapes stay
+  // the same kind of thing.
+  for (const [key, bucket] of buckets) {
+    storeChildrenByParent.set(key, [...bucket]);
   }
-  return out;
+  return { ...runs, storeChildrenByParent };
 }
