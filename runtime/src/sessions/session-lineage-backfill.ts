@@ -1,8 +1,12 @@
 import { getChatCatalogDb } from "../chat-catalog/store.js";
-import { listSessionEntriesPage } from "../config/sessions/store.js";
+import type { EasyConfig } from "../config/config.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
+import { sessionStoreNamespace } from "../config/sessions/sessions-db.js";
+import { listSessionEntriesPage, listSessionStoreNamespaces } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { sqlParams } from "../easy-db/orchestration-store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { chatKindSqlCase } from "./session-kind.js";
 import { isTeamExcludedSessionKey, MAX_LINEAGE_DEPTH, leadKeyOf } from "./session-lineage.js";
 
@@ -37,8 +41,19 @@ const log = createSubsystemLogger("session-lineage-backfill");
 /** `easy_meta` keys. Deliberately not the `easy_migration:` prefix: this is a
  *  sweep cursor, which that runner's own comment carves out, and this work is
  *  chunked and yielding rather than one transaction. */
-const CURSOR_KEY = "session_lineage_backfill:cursor";
-const DONE_KEY = "session_lineage_backfill:done";
+// v2: the sweep walks every namespace of the shared store, one cursor per
+// namespace. v1 (0.3.238) walked the default agent's namespace only and wrote
+// its done marker, so on a multi-agent install every helper spawned by another
+// agent stayed a depth-0 chat and the strip showed no team (ai.host.example.com: 26 of
+// a chat's 27 helpers, across 9 namespaces). The versioned key makes every
+// install sweep once more; the second pass writes nothing.
+const META_PREFIX = "session_lineage_backfill";
+const CURSOR_KEY = `${META_PREFIX}:v2:cursor`;
+const DONE_KEY = `${META_PREFIX}:v2:done`;
+
+function cursorKeyFor(storePath: string): string {
+  return `${CURSOR_KEY}:${sessionStoreNamespace(storePath)}`;
+}
 
 /** Rows read per chunk. Small enough that one chunk is well under a frame even
  *  on a slow disk, large enough that 10k rows is a low tens of chunks. */
@@ -103,14 +118,14 @@ export function isLineageBackfillDone(): boolean {
  */
 export function resetLineageBackfill(): void {
   try {
-    getChatCatalogDb().prepare("DELETE FROM easy_meta WHERE key IN (?, ?)").run(CURSOR_KEY, DONE_KEY);
+    getChatCatalogDb().prepare("DELETE FROM easy_meta WHERE key LIKE ?").run(`${META_PREFIX}:%`);
   } catch (err) {
     log.warn(`lineage backfill not re-armed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-export function readLineageBackfillCursor(): number {
-  const raw = readMeta(CURSOR_KEY);
+export function readLineageBackfillCursor(storePath: string): number {
+  const raw = readMeta(cursorKeyFor(storePath));
   const parsed = raw != null ? Number(raw) : Number.NaN;
   return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 0;
 }
@@ -291,52 +306,97 @@ function yieldToLoop(): Promise<void> {
   });
 }
 
+/**
+ * The store paths a whole-install sweep must walk: one per namespace the
+ * shared store holds rows for, the default agent's first. A namespace that is
+ * not an agent id (a directory fallback, tests only) is left out.
+ */
+export function resolveLineageBackfillStorePaths(cfg: EasyConfig | undefined): string[] {
+  const store = cfg?.session?.store;
+  const ids = new Set<string>([DEFAULT_AGENT_ID]);
+  for (const ns of listSessionStoreNamespaces()) {
+    if (ns && !ns.includes("/") && !ns.includes("\\")) {
+      ids.add(ns);
+    }
+  }
+  const paths: string[] = [];
+  for (const agentId of ids) {
+    try {
+      paths.push(resolveStorePath(store, { agentId }));
+    } catch (err) {
+      log.warn(`lineage backfill: namespace ${agentId} skipped: ${String(err)}`);
+    }
+  }
+  return paths;
+}
+
 export async function runLineageBackfill(params: {
-  storePath: string;
+  /** One namespace; the shape callers and tests that sweep a single store use. */
+  storePath?: string;
+  /** Every namespace of the install, from resolveLineageBackfillStorePaths. */
+  storePaths?: string[];
   chunkSize?: number;
-  /** Stop after this many chunks; the cursor keeps the rest for the next run. */
+  /** Stop after this many chunks in total; the cursors keep the rest for the next run. */
   maxChunks?: number;
 }): Promise<LineageBackfillSummary> {
   const startedAt = Date.now();
-  const resumedFrom = readLineageBackfillCursor();
+  const storePaths = params.storePaths ?? (params.storePath ? [params.storePath] : []);
   const memo = new Map<string, { rootKey: string; depth: number }>();
-  let offset = resumedFrom;
+  const resumedFrom = storePaths.length > 0 ? readLineageBackfillCursor(storePaths[0]) : 0;
   let scanned = 0;
   let projected = 0;
   let chunks = 0;
 
-  if (isLineageBackfillDone()) {
+  if (isLineageBackfillDone() || storePaths.length === 0) {
     return { scanned: 0, projected: 0, chunks: 0, elapsedMs: 0, resumedFrom };
   }
 
-  for (;;) {
-    const chunk = backfillLineageChunk({
-      storePath: params.storePath,
-      offset,
-      chunkSize: params.chunkSize,
-      memo,
-    });
-    scanned += chunk.scanned;
-    projected += chunk.projected;
-    chunks += 1;
-    offset = chunk.nextOffset;
-    writeMeta(CURSOR_KEY, String(offset));
-    if (chunk.done) {
-      // Kinds last: `helper` is `depth > 0`, so the depths have to be settled.
-      const kinds = backfillChatKinds();
-      log.info(`lineage backfill: reclassified ${kinds.reclassified} row kind(s) in ${kinds.elapsedMs}ms`);
-      writeMeta(DONE_KEY, new Date().toISOString());
-      break;
+  let stoppedEarly = false;
+  for (const storePath of storePaths) {
+    const cursorKey = cursorKeyFor(storePath);
+    if (readMeta(`${cursorKey}:done`) !== undefined) {
+      continue;
     }
-    if (params.maxChunks != null && chunks >= params.maxChunks) {
+    let offset = readLineageBackfillCursor(storePath);
+    for (;;) {
+      const chunk = backfillLineageChunk({
+        storePath,
+        offset,
+        chunkSize: params.chunkSize,
+        memo,
+      });
+      scanned += chunk.scanned;
+      projected += chunk.projected;
+      chunks += 1;
+      offset = chunk.nextOffset;
+      writeMeta(cursorKey, String(offset));
+      if (chunk.done) {
+        writeMeta(`${cursorKey}:done`, "1");
+        break;
+      }
+      if (params.maxChunks != null && chunks >= params.maxChunks) {
+        stoppedEarly = true;
+        break;
+      }
+      await yieldToLoop();
+    }
+    if (stoppedEarly) {
       break;
     }
     await yieldToLoop();
   }
 
+  if (!stoppedEarly) {
+    // Kinds last: `helper` is `depth > 0`, so every namespace's depths have to
+    // be settled before the one classification pass.
+    const kinds = backfillChatKinds();
+    log.info(`lineage backfill: reclassified ${kinds.reclassified} row kind(s) in ${kinds.elapsedMs}ms`);
+    writeMeta(DONE_KEY, new Date().toISOString());
+  }
+
   const elapsedMs = Date.now() - startedAt;
   log.info(
-    `lineage backfill: scanned ${scanned}, projected ${projected}, ${chunks} chunk(s) in ${elapsedMs}ms` +
+    `lineage backfill: scanned ${scanned}, projected ${projected}, ${chunks} chunk(s) across ${storePaths.length} namespace(s) in ${elapsedMs}ms` +
       (resumedFrom > 0 ? ` (resumed from ${resumedFrom})` : ""),
   );
   return { scanned, projected, chunks, elapsedMs, resumedFrom };

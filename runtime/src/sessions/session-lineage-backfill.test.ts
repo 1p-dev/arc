@@ -6,6 +6,7 @@ import { sessionIndexBulkUpsert } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { listSessionEntriesPage } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import {
   backfillChatKinds,
@@ -13,6 +14,7 @@ import {
   isLineageBackfillDone,
   readLineageBackfillCursor,
   resetLineageBackfill,
+  resolveLineageBackfillStorePaths,
   runLineageBackfill,
 } from "./session-lineage-backfill.js";
 
@@ -172,7 +174,7 @@ describe("lineage backfill", () => {
 
     const first = await runLineageBackfill({ storePath: storePath(), chunkSize: 10, maxChunks: 1 });
     expect(first.scanned).toBe(10);
-    expect(readLineageBackfillCursor()).toBe(10);
+    expect(readLineageBackfillCursor(storePath())).toBe(10);
     expect(isLineageBackfillDone()).toBe(false);
 
     const second = await runLineageBackfill({ storePath: storePath(), chunkSize: 10 });
@@ -411,5 +413,58 @@ describe("lineage backfill", () => {
     seed(entries);
     const chunk = backfillLineageChunk({ storePath: storePath(), offset: 0, chunkSize: 2 });
     expect(chunk).toMatchObject({ scanned: 2, nextOffset: 2, done: false });
+  });
+});
+
+describe("every namespace of the shared store", () => {
+  const OTHER_AGENT = "designer";
+  const OTHER_HELPER_KEY = `agent:${OTHER_AGENT}:subagent:a2a-27d393f1-0000-4000-8000-000000000002`;
+  const LEAD_KEY = `agent:${AGENT}:aa:27d393f1-lead`;
+  function otherStorePath(): string {
+    return path.join(stateDir, "agents", OTHER_AGENT, "sessions", "sessions.json");
+  }
+
+  it("projects a helper another agent owns, whose lead lives in the main namespace (ai.host.example.com, 0.3.238)", async () => {
+    seed({ [LEAD_KEY]: entry() });
+    fs.mkdirSync(path.dirname(otherStorePath()), { recursive: true });
+    fs.writeFileSync(otherStorePath(), JSON.stringify({ [OTHER_HELPER_KEY]: entry({ spawnedBy: LEAD_KEY }) }), "utf8");
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(OTHER_HELPER_KEY, "sid-other", OTHER_AGENT, 1, 1);
+
+    // The 0.3.238 shape: only the main namespace swept, marker written.
+    await runLineageBackfill({ storePath: storePath() });
+    expect(projectionOf(OTHER_HELPER_KEY)).toMatchObject({ leadKey: null, depth: 0 });
+
+    // The fix: a fresh marker generation walks every namespace the store holds.
+    // (The fixture seeds namespaces as legacy sessions.json files; production
+    // rows are already in the shared store, so touch the second store once to
+    // import it the way its first read would.)
+    listSessionEntriesPage(otherStorePath(), { limit: 1, offset: 0, order: "oldest" });
+    resetLineageBackfill();
+    const paths = resolveLineageBackfillStorePaths(undefined);
+    expect(paths).toEqual(expect.arrayContaining([storePath(), otherStorePath()]));
+    const summary = await runLineageBackfill({ storePaths: paths });
+    expect(summary.chunks).toBeGreaterThanOrEqual(2);
+    expect(projectionOf(OTHER_HELPER_KEY)).toMatchObject({ leadKey: LEAD_KEY, rootKey: LEAD_KEY, depth: 1 });
+    expect(kindOf(OTHER_HELPER_KEY)).toBe("helper");
+    expect(isLineageBackfillDone()).toBe(true);
+
+    // Second pass: nothing to do.
+    const again = await runLineageBackfill({ storePaths: paths });
+    expect(again.chunks).toBe(0);
+  });
+
+  it("the v1 marker of 0.3.238 does not stop the v2 sweep", async () => {
+    getChatCatalogDb()
+      .prepare(`INSERT INTO easy_meta (key, value) VALUES (?, ?)`)
+      .run("session_lineage_backfill:done", "2026-09-15T14:59:39.304Z");
+    seed({ [LEAD_KEY]: entry() });
+    expect(isLineageBackfillDone()).toBe(false);
+    const summary = await runLineageBackfill({ storePaths: resolveLineageBackfillStorePaths(undefined) });
+    expect(summary.chunks).toBeGreaterThan(0);
+    expect(isLineageBackfillDone()).toBe(true);
   });
 });

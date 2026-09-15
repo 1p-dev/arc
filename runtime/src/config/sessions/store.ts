@@ -29,6 +29,7 @@ import {
   closeSessionsDb,
   dbCountEntries,
   dbCountEntriesNewerThan,
+  dbListNamespaces,
   dbDeleteCorruptEntryExact,
   dbDeleteKeys,
   dbForEachEntry,
@@ -1307,6 +1308,11 @@ export function forEachSessionEntry(
 }
 
 /** Count entries for an agent without materialising any of them. */
+/** Every namespace the shared store holds rows for; see dbListNamespaces. */
+export function listSessionStoreNamespaces(): string[] {
+  return dbListNamespaces();
+}
+
 export function countSessionEntries(storePath: string): number {
   if (dbActiveFor(storePath)) {
     return dbCountEntries(storePath);

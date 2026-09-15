@@ -34,19 +34,18 @@ import {
 } from "../../chat-catalog/session-index.js";
 import { readSessionTeam } from "../../chat-catalog/session-team.js";
 import { loadConfig } from "../../config/config.js";
-import { resolveStorePath } from "../../config/sessions/paths.js";
 import {
   emitSessionIndexRead,
   emitSessionIndexReadScope,
   emitSessionIndexUpdated,
 } from "../../infra/domain-events/publishers.js";
-import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
 import {
   backfillChatKinds,
   resetLineageBackfill,
+  resolveLineageBackfillStorePaths,
   runLineageBackfill,
 } from "../../sessions/session-lineage-backfill.js";
 import {
@@ -867,9 +866,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // And run the re-armed sweep now, off this request: without it the
       // helpers a reindex just flattened to depth 0 would stay hidden until
       // the next boot ran the sweep.
-      void runLineageBackfill({
-        storePath: resolveStorePath(loadConfig().session?.store, { agentId: DEFAULT_AGENT_ID }),
-      }).catch((err) => {
+      void runLineageBackfill({ storePaths: resolveLineageBackfillStorePaths(loadConfig()) }).catch((err) => {
         console.warn(`[session-index] lineage backfill after reindex failed: ${String(err)}`);
       });
       const stats = sessionIndexStats();

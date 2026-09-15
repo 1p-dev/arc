@@ -18,15 +18,13 @@ import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolveStorePath } from "../config/sessions/paths.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import type { loadEasyPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
-import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import { runLineageBackfill } from "../sessions/session-lineage-backfill.js";
+import { resolveLineageBackfillStorePaths, runLineageBackfill } from "../sessions/session-lineage-backfill.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { scheduleRestartSentinelWake, shouldWakeFromRestartSentinel } from "./server-restart-sentinel.js";
@@ -275,14 +273,14 @@ export async function startGatewaySidecars(params: {
     if (skipChannels) {
       return;
     }
-    let storePath: string;
+    let storePaths: string[];
     try {
-      storePath = resolveStorePath(params.cfg.session?.store, { agentId: DEFAULT_AGENT_ID });
+      storePaths = resolveLineageBackfillStorePaths(params.cfg);
     } catch (err) {
       params.log.warn(`lineage backfill skipped: ${String(err)}`);
       return;
     }
-    void runLineageBackfill({ storePath })
+    void runLineageBackfill({ storePaths })
       .then((summary) => {
         if (summary.chunks > 0) {
           (params.log.info ?? params.log.warn)(

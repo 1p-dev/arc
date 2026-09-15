@@ -1216,6 +1216,24 @@ export function dbReadUpdatedAt(storePath: string, sessionKey: string): number |
   return row ? row.updated_at : undefined;
 }
 
+/**
+ * Every namespace the store holds rows for. A sweep that must address every
+ * agent's rows (the lineage backfill) asks this rather than the config: the
+ * store carries namespaces no config names (passthrough, engram, retired
+ * agents), and on ai.host.example.com at 0.3.238 the main namespace was 2,268 rows of
+ * 7,951 across 23.
+ */
+export function dbListNamespaces(): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = stmt(s, `SELECT DISTINCT agent_id FROM sessions ORDER BY agent_id ASC`).all() as Array<{
+    agent_id: string;
+  }>;
+  return rows.map((row) => row.agent_id);
+}
+
 export function dbCountEntries(storePath: string): number {
   const s = open();
   if (!s) {
