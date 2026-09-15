@@ -1,0 +1,217 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { layoutTeam } from "@/components/chat/TeamTreeModal";
+import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
+import { SidebarTeamRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
+import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
+import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
+
+function row(over: Partial<SessionTeamRow> = {}): SessionTeamRow {
+  return {
+    key: "agent:main:chat:lead",
+    agentId: "main",
+    title: "Lead chat",
+    depth: 0,
+    leadKey: null,
+    rootKey: "agent:main:chat:lead",
+    lastActiveAt: "2026-09-15T11:00:00.000Z",
+    messageCount: 3,
+    ...over,
+  };
+}
+
+function team(over: Partial<SessionTeam> = {}): SessionTeam {
+  return {
+    rootKey: "agent:main:chat:lead",
+    depthMax: 0,
+    leads: [],
+    current: row(),
+    helpers: { active: [], moreCount: 0 },
+    totalHelpers: 0,
+    ...over,
+  };
+}
+
+const HELPER = row({
+  key: "agent:main:subagent:a",
+  title: "Helper A",
+  depth: 1,
+  leadKey: "agent:main:chat:lead",
+});
+
+describe("the Show helpers icon", () => {
+  it("is hidden for a chat with no team", () => {
+    // An icon that opens an empty modal is worse than no icon.
+    render(<ShowHelpersButton team={team()} onOpen={() => {}} />);
+    expect(screen.queryByTestId("show-helpers-button")).toBeNull();
+  });
+
+  it("is shown for a lead that has helpers", () => {
+    render(
+      <ShowHelpersButton
+        team={team({ totalHelpers: 1, depthMax: 1, helpers: { active: [HELPER], moreCount: 0 } })}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
+  });
+
+  it("is shown for a chat that is itself a helper", () => {
+    render(
+      <ShowHelpersButton team={team({ leads: [row()], current: HELPER, depthMax: 1 })} onOpen={() => {}} />,
+    );
+    expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
+  });
+
+  it("hasTeam agrees with what the icon does", () => {
+    expect(hasTeam(team())).toBe(false);
+    expect(hasTeam(null)).toBe(false);
+    expect(hasTeam(team({ totalHelpers: 2 }))).toBe(true);
+    expect(hasTeam(team({ leads: [row()] }))).toBe(true);
+  });
+});
+
+describe("the sidebar slide-open", () => {
+  it("renders nothing above a chat with no leads", () => {
+    render(
+      <MemoryRouter>
+        <SidebarTeamRows team={team()} position="above" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("sidebar-team-leads")).toBeNull();
+  });
+
+  it("renders the whole lead chain above, root first", () => {
+    const rootLead = row({ key: "agent:main:chat:root", title: "Root" });
+    const midLead = row({ key: "agent:main:subagent:mid", title: "Mid", depth: 1 });
+    render(
+      <MemoryRouter>
+        <SidebarTeamRows team={team({ leads: [rootLead, midLead] })} position="above" />
+      </MemoryRouter>,
+    );
+    const rows = screen.getAllByTestId("team-row-lead");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Root");
+    expect(rows[1]?.textContent).toContain("Mid");
+  });
+
+  it("renders active helpers below and counts the rest behind More helpers", () => {
+    render(
+      <MemoryRouter>
+        <SidebarTeamRows
+          team={team({ helpers: { active: [HELPER], moreCount: 7 }, totalHelpers: 8 })}
+          position="below"
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByTestId("team-row-helper")).toHaveLength(1);
+    expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toContain("7");
+  });
+
+  it("omits More helpers when nothing is behind it", () => {
+    render(
+      <MemoryRouter>
+        <SidebarTeamRows
+          team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
+          position="below"
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+  });
+});
+
+describe("the tree modal layout", () => {
+  it("places the current chat between its leads and its helpers", () => {
+    const layout = layoutTeam(
+      team({
+        leads: [row({ key: "agent:main:chat:root" })],
+        current: HELPER,
+        helpers: { active: [row({ key: "agent:main:subagent:deep", depth: 2 })], moreCount: 0 },
+      }),
+    );
+    const at = (key: string) => layout.nodes.find((node) => node.key === key)!;
+    expect(at("agent:main:chat:root").y).toBeLessThan(at(HELPER.key).y);
+    expect(at(HELPER.key).y).toBeLessThan(at("agent:main:subagent:deep").y);
+  });
+
+  it("centres each level, so a wide level does not push a lone parent off-axis", () => {
+    const layout = layoutTeam(
+      team({
+        current: row(),
+        helpers: {
+          active: [
+            row({ key: "a", depth: 1 }),
+            row({ key: "b", depth: 1 }),
+            row({ key: "c", depth: 1 }),
+          ],
+          moreCount: 0,
+        },
+      }),
+    );
+    const current = layout.nodes.find((node) => node.key === "agent:main:chat:lead")!;
+    expect(current.x).toBeCloseTo(layout.width / 2, 5);
+  });
+});
+
+describe("the sidebar cog menu", () => {
+  it("shows no badge on the default selection, and one when off default", () => {
+    const { rerender } = render(
+      <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    expect(screen.queryByTestId("sidebar-filter-badge")).toBeNull();
+    rerender(
+      <SidebarFilterMenu
+        filter={{ chats: "helpers", status: "any" }}
+        onChange={() => {}}
+        onMarkAllRead={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("sidebar-filter-badge")).toBeTruthy();
+  });
+
+  it("states the active selection in words on the trigger", () => {
+    render(
+      <SidebarFilterMenu
+        filter={{ chats: "lead", status: "unread" }}
+        onChange={() => {}}
+        onMarkAllRead={() => {}}
+      />,
+    );
+    expect(screen.getByLabelText("Filter chats (Lead · Unread)")).toBeTruthy();
+  });
+
+  it("offers every chat option, greys Status under All, and resets to default", async () => {
+    const onChange = vi.fn();
+    render(
+      <SidebarFilterMenu
+        filter={{ chats: "all", status: "unread" }}
+        onChange={onChange}
+        onMarkAllRead={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    await screen.findByRole("radio", { name: "Lead" });
+
+    for (const label of ["Lead", "Helpers", "Scheduled runs", "Flow runs", "API chats", "All"]) {
+      expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+    }
+    // All means no filtering at all, so the Status axis is inert, not hidden.
+    expect(screen.getByRole("radio", { name: "Unread" }).hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByText("Reset"));
+    expect(onChange).toHaveBeenCalledWith(DEFAULT_SIDEBAR_FILTER);
+  });
+
+  it("hides Reset on the default selection", async () => {
+    render(
+      <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    await screen.findByText("Mark all read");
+    expect(screen.queryByText("Reset")).toBeNull();
+    expect(screen.getByText("Mark all read")).toBeTruthy();
+  });
+});
