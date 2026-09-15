@@ -465,6 +465,16 @@ export function sessionIndexOnStart(params: {
   sessionId: string;
   agentId?: string;
   easySessionVersion?: number;
+  /**
+   * Helper-chat lineage, projected from the authoritative session row.
+   *
+   * Supplied by the `session_start` hook, which has already point-read that row
+   * for its own reasons, so the projection costs no extra read on a turn path.
+   * Omitted by callers that do not hold the row (chat.appendMessage creating a
+   * provisional row): the insert then leaves the columns alone rather than
+   * guessing, and the first call that does carry lineage fills them.
+   */
+  lineage?: { leadKey: string | null; rootKey: string; depth: number };
 }): string | null {
   const db = getDb();
   const ts = now();
@@ -486,13 +496,20 @@ export function sessionIndexOnStart(params: {
   // chat.appendMessage also calls this helper for an existing generation.
   // Preserve its usage segment unless the session id changes; an explicit v1
   // may only promote a same-generation provisional row that missed session_start.
+  // `rootKey IS NOT NULL` is the signal that the caller supplied lineage: a
+  // real root is never null (a root lead chat roots at its own key), so the
+  // three columns move together and a caller without the row cannot half-write
+  // them. Lineage never changes for a session, so this fills and never clears.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, usageSchemaVersion, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
+       leadKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.leadKey ELSE session_index.leadKey END,
+       rootKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.rootKey ELSE session_index.rootKey END,
+       depth     = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END,
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -507,7 +524,19 @@ export function sessionIndexOnStart(params: {
        sinceCompactionTurnCount = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionTurnCount END,
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
-  ).run(...sqlParams(params.sessionKey, params.sessionId, agentId, usageSchemaVersion, ts, ts));
+  ).run(
+    ...sqlParams(
+      params.sessionKey,
+      params.sessionId,
+      agentId,
+      usageSchemaVersion,
+      params.lineage?.leadKey ?? null,
+      params.lineage?.rootKey ?? null,
+      params.lineage?.depth ?? 0,
+      ts,
+      ts,
+    ),
+  );
   return initialTitle;
 }
 

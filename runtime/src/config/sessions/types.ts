@@ -135,6 +135,21 @@ export type SessionEntry = {
   forkedFromParent?: boolean;
   /** Subagent spawn depth (0 = main, 1 = sub-agent, 2 = sub-sub-agent). */
   spawnDepth?: number;
+  /**
+   * Root of this chat's team: the key of the topmost lead chat in the spawn
+   * chain, or this session's own key when it is itself a root lead.
+   *
+   * Written at creation by every spawner path alongside `spawnedBy` and
+   * `spawnDepth`, so a whole team is one indexed `WHERE root = ?` instead of a
+   * walk up and back down the parent chain. Never null on a row written after
+   * schema v7; older rows are filled by the bounded lineage backfill.
+   *
+   * It is a cache of a fact the chain already holds, so it is authoritative for
+   * reads and rebuildable from `spawnedBy` / `parentSessionKey` if it is ever
+   * wrong. The lead itself is NOT duplicated here: that stays
+   * `spawnedBy ?? parentSessionKey`, which schema v3 already indexes.
+   */
+  rootSessionKey?: string;
   /** Explicit role assigned at spawn time for subagent tool policy/control decisions. */
   subagentRole?: "orchestrator" | "leaf";
   /** Explicit control scope assigned at spawn time for subagent control decisions. */

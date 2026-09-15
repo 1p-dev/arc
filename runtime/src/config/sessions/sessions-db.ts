@@ -356,6 +356,62 @@ function migrate(db: DatabaseSync): void {
       );
     }
   }
+  // Lineage index for the helper-chat surfaces. A chat spawned by another chat
+  // is a helper chat; the chat it was spawned from is its lead.
+  //
+  // Schema v3 already indexes `spawnedBy` and `parentSessionKey`, so ONE hop in
+  // either direction is indexed -- but a whole team (a root lead, its helpers,
+  // their helpers) still needed a walk up the chain and a breadth-first walk
+  // back down, one indexed query per node. `rootSessionKey` makes the whole
+  // team a single `WHERE root = ?`.
+  //
+  // Composite, in this order deliberately: `rootSessionKey` leads because it is
+  // the only selective predicate -- the team query -- and `spawnDepth` follows
+  // so reading a team level by level is index-only rather than a sort.
+  // `spawnDepth` gets no index of its own: on its own it selects most of the
+  // store, and the sidebar's helper/lead filter runs against the easy.db
+  // session_index projection, not this table.
+  //
+  // Absence-gated for the same reason the #735 block above is, and the two
+  // landing in either order without either being skipped is the proof that the
+  // gate was the right call: a shared version counter would have let whichever
+  // merged second number its step below a store already past it.
+  //
+  // Index only: no column added, no row rewritten, nothing backfilled here.
+  // Rows written before this carry no `rootSessionKey` and are filled by the
+  // bounded lineage backfill, off the boot path.
+  //
+  // Quarantine-and-retry, like v3 and v5 and unlike the block above: this is an
+  // expression index, so `json_extract` runs over every existing row and one
+  // malformed blob would throw here and, unguarded, fail open() for the whole
+  // session store on every boot.
+  const lineageIndexPresent = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_root_key'`)
+    .get() as { 1: number } | undefined;
+  if (!lineageIndexPresent) {
+    const createLineageIndexes = () =>
+      db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_sessions_root_key
+        ON sessions(
+          NULLIF(TRIM(json_extract(data_json, '$.rootSessionKey')), ''),
+          json_extract(data_json, '$.spawnDepth'),
+          agent_id
+        );
+    `);
+    try {
+      createLineageIndexes();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        throw err;
+      }
+      log.warn(
+        `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+          `preserved in sessions_quarantine`,
+      );
+      createLineageIndexes();
+    }
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)

@@ -19,6 +19,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
+import { lineageFromEntry } from "./session-lineage.js";
 import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
 import { hasDynamicSurface } from "./surface-presence.js";
 
@@ -98,7 +99,8 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       return;
     }
     try {
-      if (loadSessionMetaPoint(sessionKey, ctx.agentId)?.sessionId !== sessionId) {
+      const meta = loadSessionMetaPoint(sessionKey, ctx.agentId);
+      if (meta?.sessionId !== sessionId) {
         return;
       }
       unsupportedUsageSessions.delete(sessionKey);
@@ -107,6 +109,10 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         sessionId,
         agentId: ctx.agentId,
         easySessionVersion: typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
+        // Projected from the entry the guard above has already point-read, so
+        // the sidebar can filter helper chats in SQL without this hook adding a
+        // read to a turn path.
+        lineage: lineageFromEntry(sessionKey, meta),
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
       if (titleCandidate && !reconciled.current?.title) {

@@ -112,6 +112,40 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       "ALTER TABLE session_index ADD COLUMN contextProjectionSource TEXT CHECK (contextProjectionSource IS NULL OR contextProjectionSource IN ('transcript-path', 'compaction'))",
     );
   }
+  // Helper-chat lineage, projected from sessions.db so the sidebar filters
+  // helpers out in SQL instead of by matching substrings of the session key.
+  //
+  // sessions.db stays the authority; these three are a disposable mirror,
+  // written by sessionIndexOnStart from the entry the session_start hook has
+  // already point-read, and rebuildable by reindex/reconcile.
+  //
+  // `isHelper` is NOT a column: it is `depth > 0`. Storing both would let the
+  // two disagree, and a boolean that contradicts the depth beside it is worse
+  // than a comparison.
+  if (!columns.some((column) => column.name === "leadKey")) {
+    db.exec("ALTER TABLE session_index ADD COLUMN leadKey TEXT");
+  }
+  if (!columns.some((column) => column.name === "rootKey")) {
+    db.exec("ALTER TABLE session_index ADD COLUMN rootKey TEXT");
+  }
+  if (!columns.some((column) => column.name === "depth")) {
+    // Default 0 so every pre-existing row reads as a lead chat: the sidebar's
+    // default view is unchanged until the projection is filled, rather than
+    // every historic chat vanishing into Helpers on the deploy that adds the
+    // column.
+    db.exec("ALTER TABLE session_index ADD COLUMN depth INTEGER NOT NULL DEFAULT 0 CHECK (depth >= 0)");
+  }
+  // Created here rather than in the CREATE TABLE block above, because they
+  // index columns that block does not declare on an existing tenant until the
+  // ALTERs above have run.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_session_index_leads_recency
+      ON session_index(lastTextAt DESC, sessionKey) WHERE depth = 0;
+    CREATE INDEX IF NOT EXISTS idx_session_index_helpers_recency
+      ON session_index(lastTextAt DESC, sessionKey) WHERE depth > 0;
+    CREATE INDEX IF NOT EXISTS idx_session_index_root_depth_recency
+      ON session_index(rootKey, depth, lastTextAt DESC);
+  `);
 }
 
 /**
@@ -961,6 +995,13 @@ export function migrateEasyDb(db: DatabaseSync): void {
       sinceCompactionTurnCount INTEGER NOT NULL DEFAULT 0 CHECK (sinceCompactionTurnCount >= 0),
       handoffFromSessionKey TEXT,
       handoffFromAgentId TEXT,
+      -- Helper-chat lineage, projected from sessions.db. leadKey is the chat
+      -- that spawned this one, rootKey the top of that chain (its own key for
+      -- a root lead), depth 0 for a root lead and 1 for its helpers. A helper
+      -- chat is depth > 0; there is deliberately no isHelper column.
+      leadKey       TEXT,
+      rootKey       TEXT,
+      depth         INTEGER NOT NULL DEFAULT 0 CHECK (depth >= 0),
       currentPreview TEXT CHECK (currentPreview IS NULL OR json_valid(currentPreview)),
       titleSource TEXT CHECK (
         titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')
