@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
@@ -50,6 +50,9 @@ const PER_AGENT = SESSION_COUNT / AGENTS.length;
  * the test below pins that bound rather than folding it into this number.
  */
 const WALL_TIME_BUDGET_MS = 20;
+
+/** Runs in the registry while the listing suite runs. See `beforeEach`. */
+const SUBAGENT_RUNS = 300;
 
 let tempRoot: string;
 let stateDir: string;
@@ -117,6 +120,28 @@ beforeEach(() => {
   process.env.EASY_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
   resetSubagentRegistryForTests();
+  // A live gateway's runs registry is not empty, and the per-row registry scans
+  // this suite guards against cost `rows x runs`: with no runs they are free and
+  // the regression is invisible.
+  for (let i = 0; i < SUBAGENT_RUNS; i++) {
+    addSubagentRunForTests({
+      runId: `run-${i}`,
+      childSessionKey: `agent:main:sess-${i * 7}`,
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: `task ${i}`,
+      cleanup: "keep",
+      createdAt: 1_700_000_000_000 + i,
+      startedAt: 1_700_000_000_000 + i,
+      // ENDED, deliberately. A run still going has its `runtimeMs` computed from
+      // `Date.now()` at render time, so the same row read twice a millisecond
+      // apart is not the same row, and the equivalence comparisons below would
+      // be measuring the clock. Ending them changes nothing about the cost these
+      // runs exist to guard: the per-row lookups scanned every run regardless.
+      endedAt: 1_700_000_100_000 + i,
+      outcome: { status: "ok" },
+    } as Parameters<typeof addSubagentRunForTests>[0]);
+  }
   clearConfigCache();
   seedStore();
   cfg = {
@@ -270,6 +295,119 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
     await listSessionsPageCooperatively({ cfg, opts: { limit: 20 } });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("an unbounded listing costs no more per row than the whole-map read did", () => {
+  /**
+   * The regression this guards, found on mai at 6,149 rows: `sessions.list {}`
+   * went from 791 ms to 3,959 ms, about 0.65 ms per returned row against 0.13
+   * before. It was not the SQL. `listSubagentRunsForController` and
+   * `getSubagentRunByChildSessionKey` each take a fresh copy of the runs map and
+   * scan it, and the first cut of #727 called them once per row instead of using
+   * the registry's bulk view -- `2 x rows x runs`, which a CPU profile put at
+   * 3.85 s of a 14.06 s listing.
+   *
+   * The assertion is a RATIO against the implementation this replaced, measured
+   * on the same fixture in the same process, because an absolute millisecond
+   * ceiling on a shared box measures the box.
+   */
+  async function perRowMs(run: () => Promise<{ count: number }>): Promise<number> {
+    await run(); // warm
+    const started = performance.now();
+    const result = await run();
+    return (performance.now() - started) / Math.max(1, result.count);
+  }
+
+  test("per-row cost is at most the whole-map implementation's", async () => {
+    const after = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    const before = await perRowMs(async () => {
+      const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+      return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: {} });
+    });
+    // Generous headroom for scheduling noise; the defect was 5x, not 1.5x.
+    expect(after).toBeLessThanOrEqual(before * 1.5);
+  });
+
+  test("per-row cost does not grow with page size", async () => {
+    const small = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: { limit: 200 } }));
+    const large = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
+    expect(large).toBeLessThanOrEqual(small * 2);
+  });
+
+  test("the registry is consulted once per listing, not once per row", async () => {
+    const registry = await import("../agents/subagent-registry.js");
+    const perController = vi.spyOn(registry, "listSubagentRunsForController");
+    const perChild = vi.spyOn(registry, "getSubagentRunByChildSessionKey");
+    await listSessionsPageCooperatively({ cfg, opts: { limit: 500 } });
+    expect(perController).not.toHaveBeenCalled();
+    expect(perChild).not.toHaveBeenCalled();
+    perController.mockRestore();
+    perChild.mockRestore();
+  });
+
+  test("an unbounded listing yields, so no single stretch blocks the loop", async () => {
+    // Measure the longest gap between macrotask turns while the listing runs: a
+    // synchronous page materialisation shows up here as one long stretch even
+    // though the total stays the same.
+    let longestGapMs = 0;
+    let last = performance.now();
+    let stop = false;
+    const tick = () => {
+      const nowMs = performance.now();
+      longestGapMs = Math.max(longestGapMs, nowMs - last);
+      last = nowMs;
+      if (!stop) {
+        setTimeout(tick, 0);
+      }
+    };
+    setTimeout(tick, 0);
+    await listSessionsPageCooperatively({ cfg, opts: {} });
+    stop = true;
+    expect(longestGapMs).toBeLessThan(250);
+  });
+
+  for (const limit of [undefined, 200, 1000] as const) {
+    test(`limit ${limit ?? "absent"} returns a consistent page and total`, async () => {
+      const result = await listSessionsPageCooperatively({ cfg, opts: limit === undefined ? {} : { limit } });
+      expect(result.total).toBeGreaterThan(SESSION_COUNT);
+      expect(result.count).toBe(result.sessions.length);
+      expect(result.count).toBe(limit === undefined ? result.total : Math.min(limit, result.total));
+      expect(new Set(result.sessions.map((session) => session.key)).size).toBe(result.count);
+      for (let i = 1; i < result.sessions.length; i++) {
+        expect(result.sessions[i - 1].updatedAt ?? 0).toBeGreaterThanOrEqual(result.sessions[i].updatedAt ?? 0);
+      }
+    });
+  }
+
+  test("limit 0 clamps to one row, exactly as the map version clamped it", async () => {
+    // Both implementations clamp with `Math.max(1, ...)`, so a zero limit asks
+    // for one row, never for none. Pinned because a SQL `LIMIT 0` would silently
+    // mean "no rows" instead, and the RPC schema (`minimum: 1`) rejects zero
+    // before it ever reaches here, so only a direct caller would find out.
+    const zero = await listSessionsPageCooperatively({ cfg, opts: { limit: 0 } });
+    const one = await listSessionsPageCooperatively({ cfg, opts: { limit: 1 } });
+    expect(zero.sessions.map((s) => s.key)).toEqual(one.sessions.map((s) => s.key));
+  });
+
+  test("a row's childSessions are ordered by key, deterministically (the second ordering change)", async () => {
+    // The map version left `childSessions` in store-iteration order; the indexed
+    // reverse lookup returns them ordered by (agent, key). Deterministic where
+    // the old order was incidental, and pinned here alongside the updatedAt
+    // tie-break it sits beside.
+    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 400, spawnedBy: "agent:main:main" } });
+    const parent = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    const children = parent.sessions[0]?.childSessions ?? [];
+    expect(children.length).toBeGreaterThan(1);
+    // One rule for the whole array, registry runs and store children alike.
+    expect(children).toEqual(children.toSorted());
+    // The bare-alias child is in there, and sorts by its CANONICAL key: it is
+    // stored as `alias-child`, which orders differently from `agent:main:...`.
+    expect(children).toContain("agent:main:alias-child");
+    expect(result.sessions.length).toBeGreaterThan(0);
+
+    const again = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    expect(again.sessions[0]?.childSessions).toEqual(children);
   });
 });
 

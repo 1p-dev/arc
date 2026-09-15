@@ -40,9 +40,12 @@ import {
   dbListKeys,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
+  dbCountCombinedEntries,
+  dbListCombinedEntriesChunk,
   dbListCombinedEntriesPage,
   dbReadEntriesByLabel,
   dbReadEntriesByParent,
+  dbReadChildKeysByParents,
   dbReadEntriesByParents,
   dbReadEntriesBySessionId,
   dbReadEntriesBySessionIds,
@@ -61,6 +64,8 @@ import {
   runSessionsDbWrite,
   dbSupportsCombinedListing,
   sessionStoreNamespace,
+  type SessionCombinedChunk,
+  type SessionCombinedCursor,
   type SessionCombinedListFilter,
   type SessionCombinedListPage,
   type SessionDbNamespacedRow,
@@ -980,6 +985,97 @@ export function findSessionEntriesByParents(
         ]
       : [];
   });
+}
+
+export type { SessionCombinedChunk, SessionCombinedCursor } from "./sessions-db.js";
+
+export type SessionChildKeyLookupEntry = {
+  agentId: string;
+  storePath: string;
+  sessionKey: string;
+  parentKey: string;
+  relation: SessionParentRelation;
+};
+
+/**
+ * The KEYS of many parents' children, with no blob deserialised.
+ *
+ * A listing's `childSessions` is a list of keys, so reading and JSON-parsing
+ * each child's entry to discard it is waste -- and on an unbounded listing the
+ * page's children ARE most of the store, so it parses a large part of it twice.
+ */
+export function findChildKeysByParents(
+  targets: readonly SessionParentLookupTarget[],
+  parentSessionKeys: readonly string[],
+): SessionChildKeyLookupEntry[] {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return dbReadChildKeysByParents(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    parentSessionKeys,
+  ).flatMap((row) => {
+    const target = targetByNamespace.get(row.namespace);
+    return target
+      ? [
+          {
+            agentId: target.agentId,
+            storePath: target.storePath,
+            sessionKey: row.sessionKey,
+            parentKey: row.parentKey,
+            relation: row.relation,
+          },
+        ]
+      : [];
+  });
+}
+
+/** Namespace descriptors for a combined read, with migration ensured. */
+function resolveCombinedNamespaces(targets: readonly SessionParentLookupTarget[]): {
+  namespaces: Array<{ namespace: string; agentPrefix: string }>;
+  targetByNamespace: Map<string, SessionParentLookupTarget>;
+} {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return {
+    namespaces: [...targetByNamespace.entries()].map(([namespace, target]) => ({
+      namespace,
+      agentPrefix: target.agentId,
+    })),
+    targetByNamespace,
+  };
+}
+
+/** How many rows a combined listing matches, counted in SQL, no blob touched. */
+export function countCombinedSessionEntries(params: {
+  targets: readonly SessionParentLookupTarget[];
+  filter: Omit<SessionCombinedListFilter, "namespaces">;
+}): number {
+  const { namespaces } = resolveCombinedNamespaces(params.targets);
+  return dbCountCombinedEntries({ ...params.filter, namespaces });
+}
+
+export type SessionCombinedChunkResult = SessionCombinedChunk & {
+  targetByNamespace: Map<string, SessionParentLookupTarget>;
+};
+
+/**
+ * One resumable CHUNK of the combined listing. The cooperative caller counts
+ * once, then walks chunks, yielding to the event loop between them.
+ */
+export function listCombinedSessionEntriesChunk(params: {
+  targets: readonly SessionParentLookupTarget[];
+  filter: Omit<SessionCombinedListFilter, "namespaces">;
+  page?: { limit?: number; offset?: number; after?: SessionCombinedCursor };
+}): SessionCombinedChunkResult {
+  const { namespaces, targetByNamespace } = resolveCombinedNamespaces(params.targets);
+  const chunk = dbListCombinedEntriesChunk({ ...params.filter, namespaces }, params.page ?? {});
+  return { ...chunk, targetByNamespace };
 }
 
 export type SessionCombinedPageResult = SessionCombinedListPage & {

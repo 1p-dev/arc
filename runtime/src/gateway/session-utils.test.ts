@@ -1324,7 +1324,12 @@ describe("listSessionsFromStore subagent metadata", () => {
     });
 
     const main = result.sessions.find((session) => session.key === "agent:main:main");
-    expect(main?.childSessions).toEqual(["agent:main:subagent:parent", "agent:main:subagent:failed"]);
+    // Ascending by key. It used to be registry-run order (run-parent was added
+    // before run-failed) followed by store-iteration order, which was two
+    // incidental orders concatenated; #727 settled it on one rule, applied in
+    // `resolveChildSessionKeys` so both the SQL page and the whole-map fallback
+    // answer the same way.
+    expect(main?.childSessions).toEqual(["agent:main:subagent:failed", "agent:main:subagent:parent"]);
     expect(main?.status).toBeUndefined();
 
     const parent = result.sessions.find((session) => session.key === "agent:main:subagent:parent");
@@ -1412,10 +1417,11 @@ describe("listSessionsFromStore subagent metadata", () => {
     // And the relationship content itself stays correct through the index.
     const result = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} });
     const main = result.sessions.find((session) => session.key === "agent:main:main");
+    // Ascending by key, registry children and store children alike (see above).
     expect(main?.childSessions).toEqual([
+      "agent:main:subagent:adopted",
       "agent:main:subagent:registry-only",
       "agent:main:subagent:spawned",
-      "agent:main:subagent:adopted",
     ]);
     const spawned = result.sessions.find((session) => session.key === "agent:main:subagent:spawned");
     expect(spawned?.childSessions).toEqual(["agent:main:subagent:both"]);

@@ -1721,38 +1721,72 @@ export function dbSupportsCombinedListing(): boolean {
   }
 }
 
+/** Where a chunked read left off, in the listing's own sort order. */
+export type SessionCombinedCursor = { updatedAt: number; namespace: string; sessionKey: string };
+
+export type SessionCombinedChunk = {
+  rows: SessionDbNamespacedRow[];
+  corruptRows: SessionDbCorruptRow[];
+  /** Resume point for the next chunk; absent when the scan is exhausted. */
+  nextCursor?: SessionCombinedCursor;
+};
+
 /**
- * One page of the combined gateway listing, filtered, counted and ordered in
- * SQL across every agent namespace at once.
+ * How many rows match, without touching a single blob.
  *
- * This is what replaces `loadCombinedSessionStoreForGateway` on `sessions.list`:
- * the only rows whose `data_json` is parsed are the ones being returned. `total`
- * comes from a COUNT over the same predicates, which touches no blob at all.
- * Ordering is `idx_sessions_recency`'s own, so the scan stops as soon as the
- * page is full instead of sorting the store.
+ * Split out from the row read so a caller that pages cooperatively counts once
+ * and then materialises in chunks, instead of doing both in one synchronous
+ * call.
  */
-export function dbListCombinedEntriesPage(
-  filter: SessionCombinedListFilter,
-  page: { limit?: number; offset?: number } = {},
-): SessionCombinedListPage {
+export function dbCountCombinedEntries(filter: SessionCombinedListFilter): number {
   const s = open();
   if (!s || filter.namespaces.length === 0) {
-    return { rows: [], corruptRows: [], total: 0 };
+    return 0;
   }
   const where = combinedListWhere(filter);
-  const totalRow = stmt(s, `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`).get(...where.params) as
+  const row = stmt(s, `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`).get(...where.params) as
     | { n?: number | bigint }
     | undefined;
-  const total = Number(totalRow?.n ?? 0);
+  return Number(row?.n ?? 0);
+}
 
+/**
+ * One CHUNK of the combined listing, resumable by cursor.
+ *
+ * Why a cursor and not `OFFSET`: the caller yields to the event loop between
+ * chunks, so each chunk has to be a complete statement. Holding one `iterate()`
+ * cursor open across an `await` would keep a read running over a table the
+ * runtime writes to on every turn, and `OFFSET n` re-walks n index entries per
+ * chunk, which is quadratic in the page. The row-value comparison
+ * `(updated_at, agent_id, session_key) < (...)` is exactly `idx_sessions_recency`'s
+ * order, so SQLite seeks straight to the resume point: the plan stays
+ * `SEARCH ... USING INDEX idx_sessions_recency`, and a test pins that.
+ *
+ * `offset` is honoured only on the first chunk, since it is the caller's `skip`.
+ */
+export function dbListCombinedEntriesChunk(
+  filter: SessionCombinedListFilter,
+  page: { limit?: number; offset?: number; after?: SessionCombinedCursor } = {},
+): SessionCombinedChunk {
+  const s = open();
+  if (!s || filter.namespaces.length === 0) {
+    return { rows: [], corruptRows: [] };
+  }
+  const where = combinedListWhere(filter);
+  const params: SQLInputValue[] = [...where.params];
+  let cursorClause = "";
+  if (page.after) {
+    cursorClause = " AND (updated_at, agent_id, session_key) < (?, ?, ?)";
+    params.push(page.after.updatedAt, page.after.namespace, page.after.sessionKey);
+  }
   const limit = page.limit != null && page.limit >= 0 ? page.limit : -1;
   const offset = page.offset != null && page.offset > 0 ? page.offset : 0;
   const rawRows = stmt(
     s,
     `SELECT agent_id, session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
-       FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}
+       FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}${cursorClause}
      ORDER BY updated_at DESC, agent_id DESC, session_key DESC LIMIT ? OFFSET ?`,
-  ).all(...where.params, limit, offset) as Array<
+  ).all(...params, limit, offset) as Array<
     RawSessionDataRow & { agent_id: string; session_key: string; updated_at: number }
   >;
 
@@ -1770,7 +1804,31 @@ export function dbListCombinedEntriesPage(
       });
     }
   }
-  return { rows, corruptRows, total };
+  // A corrupt row still advances the cursor: it was scanned, and resuming from
+  // the last row DESERIALISED would read it again for ever.
+  const last = rawRows.at(-1);
+  const exhausted = limit >= 0 && rawRows.length < limit;
+  return {
+    rows,
+    corruptRows,
+    nextCursor:
+      last && !exhausted
+        ? { updatedAt: last.updated_at, namespace: last.agent_id, sessionKey: last.session_key }
+        : undefined,
+  };
+}
+
+/**
+ * One page of the combined gateway listing in a single call: the count and the
+ * rows together. The non-cooperative form, for callers that want a bounded page
+ * and are not on a path where a long synchronous stretch matters.
+ */
+export function dbListCombinedEntriesPage(
+  filter: SessionCombinedListFilter,
+  page: { limit?: number; offset?: number } = {},
+): SessionCombinedListPage {
+  const chunk = dbListCombinedEntriesChunk(filter, page);
+  return { rows: chunk.rows, corruptRows: chunk.corruptRows, total: dbCountCombinedEntries(filter) };
 }
 
 /**
@@ -1811,6 +1869,94 @@ function dbReadEntriesByIndexedPath(
   }
   out.sort(
     (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
+}
+
+/** A child row's identity and the parent it names. No blob, by design. */
+export type SessionDbChildKeyRow = {
+  namespace: string;
+  sessionKey: string;
+  /** The stored `spawnedBy` / `parentSessionKey` value, NOT canonicalised. */
+  parentKey: string;
+  relation: SessionParentRelation;
+};
+
+/**
+ * The KEYS of the children of many parents, without deserialising a single blob.
+ *
+ * A listing needs each returned row's `childSessions`, which is a list of keys
+ * and nothing else. Reading `data_json` for every child and JSON-parsing it to
+ * then throw the entry away is pure waste, and on an unbounded listing the
+ * children of the page ARE most of the store, so it means parsing a large part
+ * of it a second time (every child row is also a page row). Both relationship
+ * indexes cover `(<the json value>, agent_id)`, and `session_key` comes off the
+ * table row, so this stays an index-driven read.
+ *
+ * Chunked at 500 parents, which is one statement per 500 parents rather than one
+ * per parent: a 6,000-row page is 12 statements per relationship, not 6,000.
+ */
+export function dbReadChildKeysByParents(
+  storePaths: readonly string[],
+  parentSessionKeys: readonly string[],
+): SessionDbChildKeyRow[] {
+  const s = open();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || parents.length === 0 || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const nsPlaceholders = namespaces.map(() => "?").join(", ");
+  const out: SessionDbChildKeyRow[] = [];
+  const seen = new Set<string>();
+  const parentChunkSize = 500;
+  for (let offset = 0; offset < parents.length; offset += parentChunkSize) {
+    const chunk = parents.slice(offset, offset + parentChunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const queries: Array<{ relation: SessionParentRelation; sql: string }> = [
+      {
+        relation: "spawnedBy",
+        sql: `SELECT agent_id, session_key,
+                     NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') AS parent_key
+                FROM sessions INDEXED BY idx_sessions_spawned_by
+               WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') IN (${placeholders})
+                 AND agent_id IN (${nsPlaceholders})`,
+      },
+      {
+        relation: "parentSessionKey",
+        sql: `SELECT agent_id, session_key,
+                     NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') AS parent_key
+                FROM sessions INDEXED BY idx_sessions_parent_session_key
+               WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') IN (${placeholders})
+                 AND agent_id IN (${nsPlaceholders})`,
+      },
+    ];
+    for (const { relation, sql } of queries) {
+      const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<{
+        agent_id: string;
+        session_key: string;
+        parent_key: string;
+      }>;
+      for (const row of rows) {
+        const identity = `${relation}\u0000${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+        if (seen.has(identity)) {
+          continue;
+        }
+        seen.add(identity);
+        out.push({
+          namespace: row.agent_id,
+          sessionKey: row.session_key,
+          parentKey: row.parent_key,
+          relation,
+        });
+      }
+    }
+  }
+  out.sort(
+    (left, right) =>
+      left.parentKey.localeCompare(right.parentKey) ||
+      left.namespace.localeCompare(right.namespace) ||
+      left.sessionKey.localeCompare(right.sessionKey),
   );
   return out;
 }
