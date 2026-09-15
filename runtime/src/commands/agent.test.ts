@@ -2871,6 +2871,56 @@ describe("agentCommand", () => {
       });
     });
 
+    it("resolves the substitute's OWN effort, not the level typed alongside the refused pin", async () => {
+      // ai.host.example.com 0.3.238, shakedown item 12: a chat pinned to xai/grok-4.6
+      // with `low` set in the same sessions.patch -- xai not connected on that
+      // tenant -- was substituted BEFORE the run and served
+      // anthropic/claude-opus-5 at low, while the sibling chat pinned to Opus 5
+      // with no level ran Opus 5's own default. The pre-dispatch substitution
+      // has to answer exactly as the mid-run walk does: the chat's level
+      // belongs to the model it was typed against, so the model that actually
+      // serves resolves its own.
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const pinnedKey = "agent:main:subagent:provider-off-effort-pinned";
+        const siblingKey = "agent:main:subagent:provider-off-effort-sibling";
+        writeSessionStoreSeed(store, {
+          [pinnedKey]: {
+            sessionId: "session-provider-off-effort-pinned",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+            // Typed into the same patch that set the pin.
+            thinkingLevel: "low",
+          },
+          [siblingKey]: {
+            sessionId: "session-provider-off-effort-sibling",
+            updatedAt: Date.now(),
+          },
+        });
+        mockConfig(home, store, { models: {} });
+        vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
+        switchOff(home, "openai", false);
+
+        await agentCommand({ message: "hello", sessionKey: pinnedKey }, runtime);
+        const substituted = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(substituted?.provider).toBe("anthropic");
+        expect(substituted?.thinkLevel).not.toBe("low");
+
+        // The truthful property: the substitute runs at the level it would
+        // have run at had nothing been pinned at all.
+        vi.mocked(runEmbeddedPiAgent).mockClear();
+        await agentCommand({ message: "hello", sessionKey: siblingKey }, runtime);
+        const sibling = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
+        expect(substituted?.thinkLevel).toBe(sibling?.thinkLevel);
+
+        // And the pin's own level is untouched on disk: the chat keeps it for
+        // the day its provider comes back.
+        const saved = readSessionStore<{ thinkingLevel?: string }>(store)[pinnedKey];
+        expect(saved?.thinkingLevel).toBe("low");
+      });
+    });
+
     it("leaves an ENABLED provider's explicit pick untouched through the same gate", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");

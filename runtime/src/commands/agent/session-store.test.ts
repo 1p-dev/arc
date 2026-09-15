@@ -710,6 +710,47 @@ describe("promoteSessionFallbackModel", () => {
     expect(onDisk?.thinkingLevel).toBeUndefined();
   });
 
+  it("keeps a level the operator typed on the turn and drops one that belonged to the pin", async () => {
+    // ai.host.example.com 0.3.238, shakedown item 12: the level was typed into the
+    // same sessions.patch that set the pin, so it reads back with source
+    // "session" and used to survive the promotion untouched. Only a level
+    // typed on THIS turn is a live instruction and travels.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promote-turn-effort-"));
+    const storePath = path.join(dir, "sessions.json");
+    const droppedKey = `agent:legal:main:${randomUUID()}`;
+    const keptKey = `agent:legal:main:${randomUUID()}`;
+    const seed = (): SessionEntry => ({ sessionId: randomUUID(), updatedAt: 100, thinkingLevel: "low" });
+    const sessionStore = { [droppedKey]: seed(), [keptKey]: seed() };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const dropped = await promoteSessionFallbackModel({
+      sessionKey: droppedKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(sessionStore[droppedKey]),
+      provider: "anthropic",
+      model: "claude-opus-5",
+    });
+    expect(dropped.promoted).toBe(true);
+    expect(dropped.entry?.thinkingLevel).toBeUndefined();
+
+    const kept = await promoteSessionFallbackModel({
+      sessionKey: keptKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(sessionStore[keptKey]),
+      provider: "anthropic",
+      model: "claude-opus-5",
+      turnThinkingLevel: "low",
+    });
+    expect(kept.promoted).toBe(true);
+    expect(kept.entry?.thinkingLevel).toBe("low");
+
+    const onDisk = loadSessionStore(storePath, "test", { skipCache: true });
+    expect(onDisk[droppedKey]?.thinkingLevel).toBeUndefined();
+    expect(onDisk[keptKey]?.thinkingLevel).toBe("low");
+  });
+
   it("still promotes a session nobody pinned", async () => {
     // The case automatic promotion was built for: the chain's own head is not
     // a choice anyone made, so moving off a durably dead model is a service.

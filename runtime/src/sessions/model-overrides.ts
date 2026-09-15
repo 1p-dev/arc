@@ -125,3 +125,42 @@ export function applyModelOverrideToSessionEntry(params: {
 
   return { updated };
 }
+
+/**
+ * The effort level follows the model, not the chat.
+ *
+ * When a fallback candidate is PROMOTED into the session's own selection, the
+ * level sitting on the entry was chosen against the model the chat is leaving:
+ * on the mai thread of 2026-09-15 it was that model's configured default, and
+ * on the ai.host.example.com read of 0.3.238 it was typed into the very
+ * `sessions.patch` that set the pin, which is why it reads back with source
+ * `session`. Providers do not share an effort vocabulary (operator,
+ * 2026-09-15), so carrying it onto the substitute makes every later turn run
+ * the promoted model at a level nothing configured for it -- the sibling chat
+ * pinned to the same served model with no level ran its own default instead.
+ *
+ * The one exception is a level the operator typed on THIS turn (a `/think`
+ * directive, the leading shorthand, `--think`): that is a live instruction
+ * about the turn, not a property of the model it was aimed at, and it is the
+ * same level the walk already carries to whichever candidate answers
+ * (`agents/thinking-resolution.ts`).
+ *
+ * Ruling O3 (2026-09-04, "the effort level follows the default") says the same
+ * thing for the picker's manual switch, which `gateway/sessions-patch.ts`
+ * already honours; the automatic move is the same event. One owner for the
+ * rule because two writers promote: the agent command
+ * (`agents/command/session-store.ts`) and the auto-reply runner
+ * (`auto-reply/reply/agent-runner.ts`).
+ *
+ * Returns whether the level was dropped.
+ */
+export function dropThinkingLevelDisplacedByPromotion(
+  entry: SessionEntry,
+  turnThinkingLevel: string | undefined,
+): boolean {
+  if (entry.thinkingLevel === undefined || entry.thinkingLevel === turnThinkingLevel) {
+    return false;
+  }
+  delete entry.thinkingLevel;
+  return true;
+}

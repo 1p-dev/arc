@@ -1851,6 +1851,19 @@ async function agentCommandInternalAdmitted(
       modelCatalog = await loadModelCatalog({ config: cfg });
       catalogForThinking = modelCatalog;
     }
+    // The model this turn ASKED for, which is not always the one it is about
+    // to run. A pin whose provider is not connected (or is switched off,
+    // ignored, or outside the agent's allowlist) is passed over BEFORE
+    // dispatch and the chain's next candidate takes its place; the chat's own
+    // effort level was typed against the pin, so the substitute resolves its
+    // own -- exactly what the mid-run walk does for a candidate replacing the
+    // primary. Live on ai.host.example.com 0.3.238: a chat pinned to an unconnected
+    // xai/grok-4.6 at `low` served anthropic/claude-opus-5 and ran it at low,
+    // while the sibling chat pinned to Opus 5 with no level ran its own
+    // default.
+    const requestedModel = preDispatchFallbackTransition
+      ? { provider: preDispatchFallbackTransition.fromProvider, model: preDispatchFallbackTransition.fromModel }
+      : { provider, model };
     const thinkingFor = (attemptProvider: string, attemptModel: string) =>
       resolveAttemptThinking({
         cfg,
@@ -1865,7 +1878,7 @@ async function agentCommandInternalAdmitted(
         // The chat's own level was pinned against the model the turn asked
         // for; a candidate serving in its place resolves from its own entry
         // and defaults instead (operator, 2026-09-15).
-        requestedModel: { provider, model },
+        requestedModel,
       });
     const primaryThinking = thinkingFor(provider, model);
     if (primaryThinking.requested !== undefined) {
@@ -2185,6 +2198,8 @@ async function agentCommandInternalAdmitted(
           expectedSelection: fallbackPromotionExpectedSelection,
           provider: fallbackProvider,
           model: fallbackModel,
+          // Only a level typed on THIS turn survives the move.
+          turnThinkingLevel: thinkOnce ?? thinkOverride,
         });
         fallbackPromoted = promotion.promoted;
         if (promotion.entry) {

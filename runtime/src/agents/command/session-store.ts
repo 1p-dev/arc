@@ -1,6 +1,9 @@
 import type { EasyConfig } from "../../config/config.js";
 import { mutateSessionStoreEntry, setSessionRuntimeModel, type SessionEntry } from "../../config/sessions.js";
-import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  applyModelOverrideToSessionEntry,
+  dropThinkingLevelDisplacedByPromotion,
+} from "../../sessions/model-overrides.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { setCliSessionId } from "../cli-session.js";
 import { resolveContextTokensForModel } from "../context.js";
@@ -52,6 +55,12 @@ export async function promoteSessionFallbackModel(params: {
   expectedSelection: SessionSelectionSnapshot;
   provider: string;
   model: string;
+  /**
+   * The effort level the operator typed on THIS turn, if any. It is the only
+   * level that survives the move -- the rule, and why, live with the override
+   * write (`sessions/model-overrides.ts`).
+   */
+  turnThinkingLevel?: string;
 }): Promise<{ promoted: boolean; entry?: SessionEntry }> {
   let promoted = false;
   const persisted = await mutateSessionStoreEntry({
@@ -89,20 +98,9 @@ export async function promoteSessionFallbackModel(params: {
       if (!result.updated) {
         return existing;
       }
-      // The effort level follows the model, not the chat (operator ruling O3,
-      // 2026-09-04, already honoured on the picker's switch in
-      // gateway/sessions-patch.ts). A level sitting on the entry was chosen
-      // against the model the chat is LEAVING -- on the mai thread of
-      // 2026-09-15 it was that model's own configured default -- and providers
-      // do not share an effort vocabulary, so carrying it onto the substitute
-      // makes every later turn run the promoted model at a level nothing
-      // configured for it. Dropping it here lets the next turn resolve the
-      // promoted model's own entry and defaults
-      // (agents/thinking-resolution.ts), which is the same rule the walk
-      // already applies within a turn.
-      if (next.thinkingLevel !== undefined) {
-        delete next.thinkingLevel;
-      }
+      // The rule and its whole story live in one place, because two writers
+      // promote a fallback into the session's selection.
+      dropThinkingLevelDisplacedByPromotion(next, params.turnThinkingLevel);
       promoted = true;
       return next;
     },
