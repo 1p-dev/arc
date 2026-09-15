@@ -103,6 +103,20 @@ export type SessionIndexListOptions = {
   isPinned?: boolean;
   isArchived?: boolean;
   unread?: boolean;
+  /**
+   * Which side of the helper/lead split to return.
+   *
+   * A helper chat is one that was spawned by another chat, which the projected
+   * `depth` column makes structural: `depth = 0` is a lead chat, `depth > 0` a
+   * helper. "exclude" is the sidebar's default view and the reason the column
+   * exists; "include" is the unfiltered store.
+   *
+   * This is NOT the same axis as the key-fragment hides beside it. A
+   * passthrough or flowdown row is infrastructure with no spawner, so it is not
+   * a helper, and folding the two together would drag infrastructure chats into
+   * the Helpers view.
+   */
+  helpers?: "exclude" | "only" | "include";
   includeDeleted?: boolean;
   /** Return only rows currently in the trash. Takes precedence over includeDeleted. */
   onlyDeleted?: boolean;
@@ -1375,6 +1389,11 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
   }
+  if (opts?.helpers === "exclude") {
+    conditions.push("depth = 0");
+  } else if (opts?.helpers === "only") {
+    conditions.push("depth > 0");
+  }
   if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
     conditions.push("messageCount >= ?");
     bindings.push(opts.minMessages);
@@ -1543,6 +1562,11 @@ export function sessionIndexCount(
   }
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
+  }
+  if (opts?.helpers === "exclude") {
+    conditions.push("depth = 0");
+  } else if (opts?.helpers === "only") {
+    conditions.push("depth > 0");
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

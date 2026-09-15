@@ -12,6 +12,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
@@ -851,6 +852,11 @@ export async function spawnSubagentDirect(
   });
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
+    // The team this chat belongs to, stamped at creation so the helper-chat
+    // surfaces read a whole team with one indexed query instead of walking the
+    // spawn chain. The lead's own row usually carries a root already, in which
+    // case this is one point query rather than a climb.
+    rootSessionKey: resolveRootSessionKey(spawnedByKey) ?? spawnedByKey,
     ...(spawnedMetadata.workspaceDir ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir } : {}),
   });
   if (spawnLineagePatchError) {

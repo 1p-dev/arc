@@ -165,6 +165,7 @@ export const SessionsPatchParamsSchema = Type.Object(
     appendChildSessionKey: Type.Optional(NonEmptyString),
     spawnedWorkspaceDir: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
+    rootSessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),
     subagentControlScope: Type.Optional(Type.Union([Type.Literal("children"), Type.Literal("none"), Type.Null()])),
     subagentRoutingScope: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),

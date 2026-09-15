@@ -212,6 +212,31 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  if ("rootSessionKey" in patch) {
+    // The team a helper chat belongs to, stamped once at spawn. Immutable for
+    // the same reason spawnedBy is: a chat cannot change which team it was
+    // spawned into, and letting it would silently move a chat between trees
+    // in every surface that groups by root.
+    const raw = patch.rootSessionKey;
+    if (raw === null) {
+      if (existing?.rootSessionKey) {
+        return invalid("rootSessionKey cannot be cleared once set");
+      }
+    } else if (raw !== undefined) {
+      if (!supportsSpawnLineage(storeKey)) {
+        return invalid("rootSessionKey is only supported for subagent:* or acp:* sessions");
+      }
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        return invalid("invalid rootSessionKey: empty");
+      }
+      if (existing?.rootSessionKey && existing.rootSessionKey !== trimmed) {
+        return invalid("rootSessionKey cannot be changed once set");
+      }
+      next.rootSessionKey = trimmed;
+    }
+  }
+
   if ("subagentRole" in patch) {
     const raw = patch.subagentRole;
     if (raw === null) {
