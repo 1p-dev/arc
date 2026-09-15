@@ -19,7 +19,17 @@ import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronServiceState } from "./state.js";
 import { ensureLoaded, persist, warnIfDisabled } from "./store.js";
-import { applyJobResult, armTimer, emit, executeJobCoreWithTimeout, runMissedJobs, stopTimer, wake } from "./timer.js";
+import {
+  applyJobResult,
+  armTimer,
+  emit,
+  executeJobCoreWithTimeout,
+  runMissedJobs,
+  startSessionReaper,
+  stopSessionReaper,
+  stopTimer,
+  wake,
+} from "./timer.js";
 
 type CronJobsEnabledFilter = "all" | "enabled" | "disabled";
 type CronJobsSortBy = "nextRunAtMs" | "updatedAtMs" | "name";
@@ -98,6 +108,10 @@ export async function start(state: CronServiceState) {
     return;
   }
 
+  // Before the catch-up, not after: the reaper's cadence must not wait on a
+  // startup replay of missed jobs, and its first pass is a minute out anyway.
+  startSessionReaper(state);
+
   const startupInterruptedJobIds = new Set<string>();
   await locked(state, async () => {
     await ensureLoaded(state, { skipRecompute: true });
@@ -162,6 +176,7 @@ export async function start(state: CronServiceState) {
 
 export function stop(state: CronServiceState) {
   stopTimer(state);
+  stopSessionReaper(state);
 }
 
 export async function status(state: CronServiceState) {
