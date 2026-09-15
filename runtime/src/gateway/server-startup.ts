@@ -268,7 +268,13 @@ export async function startGatewaySidecars(params: {
   // marker, so every later boot is one meta read; a reindex re-arms it. The
   // session store is one database per state dir, so the default agent's path
   // addresses every agent's rows.
+  // Harness gateways opt out with the channels switch: the sweep is a
+  // production refill, and a turn measured against a quiet loop must not meet
+  // it.
   const lineageTimer = setTimeout(() => {
+    if (skipChannels) {
+      return;
+    }
     let storePath: string;
     try {
       storePath = resolveStorePath(params.cfg.session?.store, { agentId: DEFAULT_AGENT_ID });
