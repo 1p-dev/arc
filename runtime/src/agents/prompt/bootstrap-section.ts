@@ -13,13 +13,16 @@ import {
   isBootstrapFileEnabled,
   type PromptConfig,
 } from "../prompt-config/config.js";
+import { joinPromptFileBlocks, renderPromptFileBlock } from "./file-blocks.js";
 
 // --- Bootstrap files (rendered ourselves under custom mode) ----------
-// Read each enabled bootstrap file from the workspace and concatenate
-// them with simple `## <filename>` headers. No `# Project Context`
-// wrapper, no `## Workspace Files (injected)` preamble. Force-disabled
-// files (SOUL.md / IDENTITY.md / TOOLS.md) are skipped regardless of
-// config, matching the legacy bootstrap-strip patches.
+// Read each enabled bootstrap file from the workspace and concatenate them
+// as named file blocks: a `## <filename>` header and a `---` rule between
+// files. file-blocks.ts owns both shapes, shared with the force-loaded
+// skills block, so every whole file in the prompt is bounded the same way.
+// No `# Project Context` wrapper, no `## Workspace Files (injected)`
+// preamble. Force-disabled files (SOUL.md / IDENTITY.md / TOOLS.md) are
+// skipped regardless of config, matching the legacy bootstrap-strip patches.
 // Strip HTML comments + the leading H1-that-matches-filename so we can
 // detect "content-empty" files (templates that are only dev comments).
 function hasMeaningfulContent(filename: string, raw: string): boolean {
@@ -61,15 +64,15 @@ export async function buildBootstrapBlock(params: {
     const content = await readFileCached(nodePath.join(workspaceDir, filename));
     const trimmed = content?.trim();
     if (trimmed && hasMeaningfulContent(filename, trimmed)) {
-      parts.push(`## ${filename}\n\n${trimmed}`);
+      parts.push(renderPromptFileBlock(filename, trimmed));
     }
   }
   for (const custom of getEnabledCustomFiles(promptConfig)) {
     const content = await readFileCached(nodePath.join(workspaceDir, custom));
     const trimmed = content?.trim();
     if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
-      parts.push(`## ${custom}\n\n${trimmed}`);
+      parts.push(renderPromptFileBlock(custom, trimmed));
     }
   }
-  return parts.join("\n\n");
+  return joinPromptFileBlocks(parts);
 }

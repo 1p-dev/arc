@@ -407,6 +407,19 @@ function promptConfig(overrides: Partial<PromptConfigShape> = {}): PromptConfigS
 }
 
 const HEAL_BODY = "# Heal Disk Space\n\nOPERATOR-GATED RECOVERY BODY";
+
+/**
+ * The file-block shape every whole file in the prompt carries since
+ * 2026-09-15: a header naming the file, a blank line, the body, and a `---`
+ * rule between consecutive files (`runtime/src/agents/prompt/file-blocks.ts`).
+ * Spelled out here rather than imported -- this suite pins the bytes the model
+ * receives, so the expectation must not be able to move with the renderer.
+ */
+const skillBlock = (name: string, body: string) => `## ${name}/SKILL.md\n\n${body}`;
+const FILE_RULE = "\n\n---\n\n";
+const joinFiles = (...blocks: string[]) => blocks.join(FILE_RULE);
+
+const HEAL_BLOCK = skillBlock("heal-diskspace", HEAL_BODY);
 const LOOP_WARNING = "## Tool loop detected\n\nStop calling `oc_cron`; load it with `tools_load` first.";
 
 function fullFixture(): void {
@@ -615,22 +628,23 @@ const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: 
 const SYSTEM_KNOWLEDGE_ROW = "| system-knowledge | Platform facts |";
 
 const SHARED_SKILLS = [
-  "# Shared Worker Loop",
-  "# Direct Save Memory",
+  joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
   ...(SYSTEM_KNOWLEDGE_SHARED
     ? [["## Available Skills", "", "| Skill | Description |", "|-------|-------------|", SYSTEM_KNOWLEDGE_ROW].join("\n")]
     : []),
 ].join("\n\n");
 
 const ROLE_SKILLS = [
-  "# Worker Responsibilities",
-  "# Agent Router",
-  "# Forge",
-  "# Flow Router",
-  "# Flowdown",
-  "# Webchat Guidance",
-  "# Site Assistant Guidance",
-  "# Attachment Skill",
+  joinFiles(
+    skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+    skillBlock("agent-router", "# Agent Router"),
+    skillBlock("forge", "# Forge"),
+    skillBlock("flow-router", "# Flow Router"),
+    skillBlock("flowdown", "# Flowdown"),
+    skillBlock("channel-webchat", "# Webchat Guidance"),
+    skillBlock("ui-assistant", "# Site Assistant Guidance"),
+    skillBlock("attachment", "# Attachment Skill"),
+  ),
   [
     "## Additional Skills",
     "",
@@ -642,7 +656,7 @@ const ROLE_SKILLS = [
 ].join("\n\n");
 
 const AGENT_SKILLS = [
-  "# Assistant-specific Core",
+  skillBlock("assistant-core", "# Assistant-specific Core"),
   ["## Agent Skills", "", "| Skill | Description |", "|-------|-------------|", "| agent-skill | Agent only |"].join("\n"),
 ].join("\n\n");
 
@@ -741,7 +755,7 @@ const BOOTSTRAP_BLOCK = [
   "## ROLE.md\n\n# ROLE.md\n\nYou are Helper.",
   "## MEMORY.md\n\nRemember X.",
   "## notes/EXTRA.md\n\nExtra notes.",
-].join("\n\n");
+].join(FILE_RULE);
 
 const PRIMARY_MEMORY = [
   "## Primary memory READ.md",
@@ -847,7 +861,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
 
     expect(warns).toEqual([]);
     expect(result.systemPrompt).toBe(
-      [DISK_DIRECTIVE, HEAL_BODY, SHARED_SKILLS, SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+      [DISK_DIRECTIVE, HEAL_BLOCK, SHARED_SKILLS, SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
     );
     expect(result.appendFinalSystemContext).toBe(
       [
@@ -1018,9 +1032,15 @@ describe("custom mode: every section, in order, byte for byte", () => {
       expect(whole, heading).not.toContain(heading);
     }
     expect(result.systemPrompt).toBe(
-      [DISK_DIRECTIVE, HEAL_BODY, "# Shared Worker Loop\n\n# Direct Save Memory", SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+      [
+        DISK_DIRECTIVE,
+        HEAL_BLOCK,
+        joinFiles(skillBlock("nano-loop", "# Shared Worker Loop"), skillBlock("nano-saving-memory", "# Direct Save Memory")),
+        SYSTEM_PATHS_SHARED,
+        COMPONENT_VERSIONS,
+      ].join("\n\n"),
     );
-    expect(result.appendFinalSystemContext).toContain("# Assistant-specific Core\n\n" + PRIMARY_MEMORY);
+    expect(result.appendFinalSystemContext).toContain(`${skillBlock("assistant-core", "# Assistant-specific Core")}\n\n${PRIMARY_MEMORY}`);
   });
 
   it("drops the persistence note off /data and behind EASY_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
@@ -1070,7 +1090,7 @@ describe("custom base, suppressed base and the legacy preload directive", () => 
     expect(result).toEqual({
       systemPrompt: [
         DISK_DIRECTIVE,
-        HEAL_BODY,
+        HEAL_BLOCK,
         "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
         "# Operator Custom Base",
       ].join("\n\n"),
@@ -1138,7 +1158,13 @@ describe("channels and voice", () => {
     const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
 
     expect(state.skillResolveCalls.map(([name]) => name)).toEqual(["heal-diskspace", "channel-telegram", "attachment"]);
-    expect(result.appendFinalSystemContext).toContain("# Worker Responsibilities\n\n# Telegram Guidance\n\n# Attachment Skill\n\n## Additional Skills");
+    expect(result.appendFinalSystemContext).toContain(
+      `${joinFiles(
+        skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+        skillBlock("channel-telegram", "# Telegram Guidance"),
+        skillBlock("attachment", "# Attachment Skill"),
+      )}\n\n## Additional Skills`,
+    );
     expect(result.appendFinalSystemContext).toContain(
       runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "channel", channel: "telegram" }),
     );
@@ -1153,7 +1179,12 @@ describe("channels and voice", () => {
 
     expect(warns).toEqual([]);
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-discord");
-    expect(result.appendFinalSystemContext).toContain("# Worker Responsibilities\n\n# Attachment Skill");
+    expect(result.appendFinalSystemContext).toContain(
+      joinFiles(
+        skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
+        skillBlock("attachment", "# Attachment Skill"),
+      ),
+    );
   });
 
   it("voice-call: no channel skill is inferred (the call registry owns channel-voice) and the footer says voice", async () => {
@@ -1218,7 +1249,11 @@ describe("a sandboxed agent", () => {
     // The webchat channel skill lands in the role bucket, which a sandboxed
     // agent keeps in its shared prefix.
     expect(result.systemPrompt).toBe(
-      ["# Sandbox Kernel\n\n# Webchat Guidance", SYSTEM_PATHS_SHARED, COMPONENT_VERSIONS].join("\n\n"),
+      [
+        joinFiles(skillBlock("sandbox-agent-core", "# Sandbox Kernel"), skillBlock("channel-webchat", "# Webchat Guidance")),
+        SYSTEM_PATHS_SHARED,
+        COMPONENT_VERSIONS,
+      ].join("\n\n"),
     );
     // The KNOWLEDGE block rides the static slot before the footer. Until
     // chunk 22's F5 fix the builder returned for every non-orchestration agent
@@ -1227,12 +1262,12 @@ describe("a sandboxed agent", () => {
     expect(result.appendFinalSystemContext).toBe(
       [
         "Prepend text.",
-        "## AGENTS.md\n\njail rules\n\n## ROLE.md\n\n# ROLE.md\n\nYou are Jailbot.",
+        `## AGENTS.md\n\njail rules${FILE_RULE}## ROLE.md\n\n# ROLE.md\n\nYou are Jailbot.`,
         agentWorkspaceSection("/workspaces/jailbot"),
         "## KNOWLEDGE/facts.md\n\nThe sky is blue.",
         runtimeFooter({ name: "jailbot", agent: "jailbot", ws: "/workspaces/jailbot", source: "webchat", channel: "webchat" }),
         "Append text.",
-        "# Jail Skill",
+        skillBlock("jail-skill", "# Jail Skill"),
       ].join("\n\n"),
     );
     // A jailed agent gets the same tail as everyone else -- it is still on a
@@ -1356,7 +1391,7 @@ describe("a sandboxed agent", () => {
     expect(result.systemPrompt).toBeUndefined();
     expect(result.appendSystemContext).toBe(
       [
-        "# Webchat Guidance", // the channel skill: role bucket, first for a sandboxed agent
+        skillBlock("channel-webchat", "# Webchat Guidance"), // the channel skill: role bucket, first for a sandboxed agent
         SYSTEM_PATHS_SHARED,
         COMPONENT_VERSIONS,
         "Prepend text.",
@@ -1381,7 +1416,7 @@ describe("the legacy (non-custom) builder", () => {
     expect(result.appendSystemContext).toBe(
       [
         DISK_DIRECTIVE,
-        HEAL_BODY,
+        HEAL_BLOCK,
         SHARED_SKILLS,
         SYSTEM_PATHS_SHARED,
         COMPONENT_VERSIONS,
