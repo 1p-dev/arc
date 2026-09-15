@@ -154,6 +154,99 @@ describe("resolveAttemptThinking", () => {
     }
   });
 
+  it("leaves the chat's own level out of a candidate serving in place of the requested model", () => {
+    // The live fault of 2026-09-15: the requested model was rate-limited every
+    // turn, and the model that answered ran at the requested model's effort
+    // instead of its own configured default. Ruling: the model default is
+    // followed, the session pin is not, because providers do not share an
+    // effort vocabulary.
+    const cfg = {
+      agents: { defaults: { models: { [OTHER]: { params: { thinking: "high" } } } } },
+    } as unknown as EasyConfig;
+    const route = { source: "rule", thinking: { [KEY]: "medium" } } as const;
+    const requestedModel = { provider: PROVIDER, model: MODEL };
+
+    // The requested model itself is untouched: entry, pin and all.
+    expect(resolveAttemptThinking({ ...base, cfg, route, requestedModel })).toMatchObject({
+      level: "medium",
+      source: "entry",
+    });
+    expect(resolveAttemptThinking({ ...base, cfg, route, session: "low", requestedModel })).toMatchObject({
+      level: "low",
+      source: "session",
+    });
+    expect(
+      resolveAttemptThinking({ ...base, cfg, route, session: "low", requestedModel }).displacedFromRequested,
+    ).toBeUndefined();
+
+    // The candidate that answers resolves from its OWN row: never the
+    // requested model's entry, never the pin chosen against it.
+    const served = resolveAttemptThinking({
+      ...base,
+      cfg,
+      route,
+      session: "low",
+      requestedModel,
+      model: "echo-64k",
+    });
+    expect(served).toMatchObject({ level: "high", source: "model-default", displacedFromRequested: true });
+  });
+
+  it("gives a displaced candidate the route's own entry for it when the chain names one", () => {
+    // Rule 1: the route's default effort for the SERVED model wins over its
+    // configured default, exactly as it would had it been the requested model.
+    const cfg = {
+      agents: { defaults: { models: { [OTHER]: { params: { thinking: "high" } } } } },
+    } as unknown as EasyConfig;
+    const route = { source: "rule", thinking: { [KEY]: "medium", [OTHER]: "minimal" } } as const;
+    expect(
+      resolveAttemptThinking({
+        ...base,
+        cfg,
+        route,
+        session: "low",
+        requestedModel: { provider: PROVIDER, model: MODEL },
+        model: "echo-64k",
+      }),
+    ).toMatchObject({ level: "minimal", source: "entry", displacedFromRequested: true });
+  });
+
+  it("honours the pin when the served model IS the pinned provider and model id", () => {
+    // Same provider is not enough: the rule is the same provider AND model id.
+    const requestedModel = { provider: PROVIDER, model: MODEL };
+    expect(resolveAttemptThinking({ ...base, session: "high", requestedModel })).toMatchObject({
+      level: "high",
+      source: "session",
+    });
+    expect(resolveAttemptThinking({ ...base, session: "high", requestedModel, model: "echo-64k" }).source).not.toBe(
+      "session",
+    );
+  });
+
+  it("carries a level typed on this turn to whichever candidate answers", () => {
+    // `once` and `explicit` are live instructions for this turn, not a pin, so
+    // they ride along and are clamped to what the served model supports.
+    const requestedModel = { provider: PROVIDER, model: MODEL };
+    expect(resolveAttemptThinking({ ...base, once: "medium", requestedModel, model: "echo-64k" })).toMatchObject({
+      level: "medium",
+      source: "once",
+    });
+    expect(resolveAttemptThinking({ ...base, explicit: "low", requestedModel, model: "echo-64k" })).toMatchObject({
+      level: "low",
+      source: "explicit",
+    });
+  });
+
+  it("applies the pin unchanged when the caller names no requested model", () => {
+    // The composer chip's read-back and the routing simulator never fall back:
+    // the attempt IS the request, so they leave `requestedModel` out and see
+    // exactly the behaviour they saw before the gate existed.
+    expect(resolveAttemptThinking({ ...base, session: "high", model: "echo-64k" })).toMatchObject({
+      level: "high",
+      source: "session",
+    });
+  });
+
   it("ignores a configured level outside the vocabulary", () => {
     const cfg = {
       agents: { defaults: { thinkingDefault: "loud", models: { [KEY]: { params: { thinking: 42 } } } } },

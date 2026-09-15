@@ -54,10 +54,51 @@ describe("resolveRunAttemptThinkLevel", () => {
     expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-128k")).toBe("off");
   });
 
-  it("lets the chat's own level win over every entry", () => {
+  it("lets the chat's own level win over every entry it is pinned against", () => {
     const run = makeRun({ attemptThinking: { route, session: "minimal" } });
     expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-32k")).toBe("minimal");
     expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-64k")).toBe("minimal");
+  });
+
+  it("resolves a candidate serving in place of the requested model from its own defaults", () => {
+    // The live fault of 2026-09-15: the requested model's entry said medium,
+    // every turn fell back, and the model that answered ran at medium instead
+    // of the high its own configured default names.
+    const cfg = {
+      agents: { defaults: { models: { [B]: { params: { thinking: "high" } } } } },
+    } as unknown as EasyConfig;
+    const run = makeRun({
+      config: cfg,
+      attemptThinking: {
+        route: { source: "rule", thinking: { [A]: "medium" } },
+        session: "medium",
+        requestedModel: { provider: PROVIDER, model: "echo-32k" },
+      },
+    });
+    expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-32k")).toBe("medium");
+    expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-64k")).toBe("high");
+  });
+
+  it("keeps a same-provider pin only for the pinned model id", () => {
+    const run = makeRun({
+      attemptThinking: {
+        route,
+        session: "minimal",
+        requestedModel: { provider: PROVIDER, model: "echo-32k" },
+      },
+    });
+    expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-32k")).toBe("minimal");
+    // Same provider, different model id: the pin does not travel.
+    expect(resolveRunAttemptThinkLevel(run, PROVIDER, "echo-64k")).toBe("high");
+  });
+
+  it("changes nothing for a turn that never falls back", () => {
+    const pinned = { provider: PROVIDER, model: "echo-32k" };
+    const withGate = makeRun({ attemptThinking: { route, session: "minimal", requestedModel: pinned } });
+    const withoutGate = makeRun({ attemptThinking: { route, session: "minimal" } });
+    expect(resolveRunAttemptThinkLevel(withGate, PROVIDER, "echo-32k")).toBe(
+      resolveRunAttemptThinkLevel(withoutGate, PROVIDER, "echo-32k"),
+    );
   });
 
   it("feeds the embedded run params per candidate", () => {
