@@ -216,6 +216,7 @@ const ADVERTISED = [
   "memory_systems.trash_purge",
   "memory_systems.update_access",
   "node.rename",
+  "observe.enabled",
   "observe.session.get",
   "observe.sessions.list",
   // The domain-event tail and the search-indexer surface below, core handlers

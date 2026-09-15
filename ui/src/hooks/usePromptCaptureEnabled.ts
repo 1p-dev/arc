@@ -41,13 +41,14 @@ export function clearPromptCaptureCache(): void {
 }
 
 function read(gw: CaptureGateway): Promise<boolean> {
+  // One boolean from the gateway, not the whole config file: `config.get`
+  // carries the parsed config and its raw text (129 KB on a busy install) and
+  // this hook ran it on every app load and every config.changed broadcast.
   cached ??= gw
-    .request("config.get", {})
+    .request("observe.enabled", {})
     .then((res) => {
-      const payload = res.payload as
-        | { config?: { diagnostics?: { promptCapture?: boolean } } }
-        | undefined;
-      return res.ok && payload?.config?.diagnostics?.promptCapture === true;
+      const payload = res.payload as { enabled?: boolean } | undefined;
+      return res.ok && payload?.enabled === true;
     })
     .catch(() => false);
   return cached;

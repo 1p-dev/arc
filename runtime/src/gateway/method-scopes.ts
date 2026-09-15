@@ -620,6 +620,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "fold.search",
     "fold.stats",
     "fold.status",
+    "observe.enabled",
     "observe.sessions.list",
     "observe.session.get",
     "site.settings.get",

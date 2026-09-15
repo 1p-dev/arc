@@ -97,15 +97,15 @@ describe("the Observe page's navigation gate", () => {
 });
 
 describe("usePromptCaptureEnabled", () => {
-  it("reads diagnostics.promptCapture from the runtime config", async () => {
+  it("reads the flag through observe.enabled, one boolean rather than the whole config", async () => {
     state.request.mockResolvedValue({
       ok: true,
-      payload: { config: { diagnostics: { promptCapture: true } } },
+      payload: { enabled: true },
     });
     const { result } = renderHook(() => usePromptCaptureEnabled());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.enabled).toBe(true);
-    expect(state.request).toHaveBeenCalledWith("config.get", {});
+    expect(state.request).toHaveBeenCalledWith("observe.enabled", {});
   });
 
   it("reads a config without the key, a refusal and a disconnected gateway as OFF", async () => {
@@ -130,7 +130,7 @@ describe("usePromptCaptureEnabled", () => {
     state.status = "connecting";
     state.request.mockResolvedValue({
       ok: true,
-      payload: { config: { diagnostics: { promptCapture: true } } },
+      payload: { enabled: true },
     });
     const offline = renderHook(() => usePromptCaptureEnabled());
     // Nothing is asked of a gateway that is not there, and unknown is off.
@@ -141,7 +141,7 @@ describe("usePromptCaptureEnabled", () => {
   it("asks the gateway once, however many callers there are", async () => {
     state.request.mockResolvedValue({
       ok: true,
-      payload: { config: { diagnostics: { promptCapture: true } } },
+      payload: { enabled: true },
     });
     const first = renderHook(() => usePromptCaptureEnabled());
     const second = renderHook(() => usePromptCaptureEnabled());
@@ -159,7 +159,7 @@ describe("usePromptCaptureEnabled", () => {
     // and the Observe entry stays missing until they reload.
     state.request.mockResolvedValue({
       ok: true,
-      payload: { config: { diagnostics: { promptCapture: false } } },
+      payload: { enabled: false },
     });
     const first = renderHook(() => usePromptCaptureEnabled());
     const second = renderHook(() => usePromptCaptureEnabled());
@@ -169,7 +169,7 @@ describe("usePromptCaptureEnabled", () => {
 
     state.request.mockResolvedValue({
       ok: true,
-      payload: { config: { diagnostics: { promptCapture: true } } },
+      payload: { enabled: true },
     });
     emit("config.changed");
 

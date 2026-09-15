@@ -135,6 +135,13 @@ async function scanAgentSessions(fallbackAgentId: string): Promise<SessionSummar
 }
 
 export const observeHandlers: GatewayRequestHandlers = {
+  // One boolean, for the UI to decide whether to show the Observe entries.
+  // Until 2026-09-15 the UI read it out of `config.get`, which ships the whole
+  // config file (129 KB on a busy install) on every app load and every
+  // config.changed broadcast, for one flag.
+  "observe.enabled": ({ respond }) => {
+    respond(true, { enabled: isPromptCaptureEnabled() }, undefined);
+  },
   "observe.sessions.list": async ({ params, respond }) => {
     try {
       if (!isPromptCaptureEnabled()) {

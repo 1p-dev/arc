@@ -95,6 +95,10 @@ beforeEach(() => {
   setAdvanced(true);
   state.config = { hash: "config-hash-1", config: { diagnostics: { promptCapture: false } } };
   state.request.mockReset().mockImplementation(async (method: string) => {
+    if (method === "observe.enabled") {
+      const cfg = state.config.config as { diagnostics?: { promptCapture?: boolean } } | undefined;
+      return { ok: true, payload: { enabled: cfg?.diagnostics?.promptCapture === true } };
+    }
     if (method === "config.get") return { ok: true, payload: state.config };
     if (method === "config.patch") return { ok: true, payload: { ok: true } };
     return { ok: false, error: { message: `Unexpected method: ${method}` } };
@@ -126,7 +130,7 @@ describe("the Prompt capture toggle", () => {
     state.config = { hash: "config-hash-1", config: { diagnostics: { promptCapture: true } } };
     renderToggle();
     await waitFor(() => expect(captureSwitch()).toHaveAttribute("aria-checked", "true"));
-    expect(state.request).toHaveBeenCalledWith("config.get", {});
+    expect(state.request).toHaveBeenCalledWith("observe.enabled", {});
   });
 
   it("writes through config.patch, pinned to the hash it just read", async () => {
@@ -176,7 +180,11 @@ describe("the Prompt capture toggle", () => {
 
   it("leaves the switch where it was when the runtime refuses the patch", async () => {
     state.request.mockImplementation(async (method: string) => {
-      if (method === "config.get") return { ok: true, payload: state.config };
+      if (method === "observe.enabled") {
+      const cfg = state.config.config as { diagnostics?: { promptCapture?: boolean } } | undefined;
+      return { ok: true, payload: { enabled: cfg?.diagnostics?.promptCapture === true } };
+    }
+    if (method === "config.get") return { ok: true, payload: state.config };
       return { ok: false, error: { message: "config changed under you" } };
     });
     renderToggle(<GatedSurface />);
