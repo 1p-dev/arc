@@ -1,6 +1,7 @@
 import { Network } from "lucide-react";
-import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SessionTeam } from "@/hooks/useSessionTeam";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,13 +15,14 @@ export function hasTeamLevels(team: SessionTeam | null | undefined): boolean {
 }
 
 /**
- * Opens the team tree, from the composer's action row (operator ruling
- * 2026-09-15: after the attach button, same height, same layer, its own
- * tooltip like the others).
+ * The map icon on the avatar strip (operator rulings 2026-09-15): at the
+ * strip's left end, past the "+N" fold, in its own container like the faces
+ * (the same ring, shadow and hover lift, nothing painted behind the icon),
+ * with its own tooltip. Rendered inside the strip's TooltipProvider.
  *
  * Shown ONLY when the team has more than two levels. A plain parent and child
- * is already the whole story on the avatar strip; a tree of two nodes is not
- * worth a modal.
+ * is already the whole story on the strip; a tree of two nodes is not worth a
+ * modal. `depthMax` is the team's, so every chat in a deep team shows it.
  */
 export function ShowHelpersButton({
   team,
@@ -29,27 +31,34 @@ export function ShowHelpersButton({
 }: {
   team: SessionTeam | null;
   onOpen: () => void;
+  /** The anchor's place in the row: its gap to the fold beside it. */
   className?: string;
 }) {
   if (!hasTeamLevels(team)) return null;
   return (
-    <ComposerActionTooltip
-      icon={<Network className="h-4 w-4" />}
-      title="Helpers"
-      description="Show every level of the team working on this chat."
-    >
-      <button
-        type="button"
-        data-testid="show-helpers-button"
-        aria-label="Show helpers"
-        onClick={onOpen}
-        className={cn(
-          "flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:h-8 md:w-8",
-          className,
-        )}
-      >
-        <Network className="h-5 w-5 md:h-4 md:w-4" aria-hidden="true" />
-      </button>
-    </ComposerActionTooltip>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          data-testid="show-helpers-button"
+          aria-label="Show helpers"
+          onClick={onOpen}
+          // The same layers as a face (see AVATAR_BUTTON_CLASS in AgentSlider).
+          className={cn(AVATAR_STACK_BUTTON_CLASS, "z-40 hover:z-50 focus-visible:z-50", className)}
+        >
+          <span className={cn(AVATAR_STACK_FACE_CLASS, "bg-transparent text-muted-foreground group-hover:text-foreground")}>
+            <Network className="h-4 w-4" aria-hidden="true" />
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" arrow className="p-3">
+        <div className="w-48 text-left">
+          <div className="text-sm font-semibold leading-5 text-popover-foreground">Helpers</div>
+          <div className="mt-0.5 text-xs leading-4 text-muted-foreground">
+            Show every level of the team working on this chat.
+          </div>
+        </div>
+      </TooltipContent>
+    </Tooltip>
   );
 }

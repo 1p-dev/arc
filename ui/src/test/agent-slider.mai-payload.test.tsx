@@ -32,5 +32,16 @@ describe("the strip with the payloads mai returned on 2026-09-15", () => {
     render(<MemoryRouter><AgentSlider sessionKey={LEAD} /></MemoryRouter>);
     const group = screen.getByRole("group", { name: "Agents in this chat" });
     expect(group.querySelectorAll("button").length).toBeGreaterThan(0);
+    // Two levels: no map icon on the strip.
+    expect(screen.queryByTestId("show-helpers-button")).toBeNull();
+  });
+  it("three levels: the map icon is on the strip, last in DOM order (the far left of the mirrored row)", () => {
+    state.team = { rootKey: LEAD, depthMax: 3, leads: [], current: { ...leadRow, childKeys: [HELPER] }, helpers: { active: [helperRow], moreCount: 0 }, totalHelpers: 1 };
+    render(<MemoryRouter><AgentSlider sessionKey={LEAD} /></MemoryRouter>);
+    const group = screen.getByRole("group", { name: "Agents in this chat" });
+    const buttons = [...group.querySelectorAll("button")];
+    const icon = screen.getByTestId("show-helpers-button");
+    expect(buttons[buttons.length - 1]).toBe(icon);
+    expect(icon.getAttribute("aria-label")).toBe("Show helpers");
   });
 });

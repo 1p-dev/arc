@@ -8,6 +8,7 @@ import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilt
 import { SidebarTeamRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 function row(over: Partial<SessionTeamRow> = {}): SessionTeamRow {
   return {
@@ -47,24 +48,20 @@ const HELPER = row({
 describe("the Show helpers icon", () => {
   it("is hidden for a chat with no team", () => {
     // An icon that opens an empty modal is worse than no icon.
-    render(<ShowHelpersButton team={team()} onOpen={() => {}} />);
+    render(<TooltipProvider><ShowHelpersButton team={team()} onOpen={() => {}} /></TooltipProvider>);
     expect(screen.queryByTestId("show-helpers-button")).toBeNull();
   });
 
   it("is hidden for a plain parent and child: two levels are the strip's job", () => {
-    render(
-      <ShowHelpersButton
+    render(<TooltipProvider><ShowHelpersButton
         team={team({ totalHelpers: 1, depthMax: 1, helpers: { active: [HELPER], moreCount: 0 } })}
         onOpen={() => {}}
-      />,
-    );
+      /></TooltipProvider>);
     expect(screen.queryByTestId("show-helpers-button")).toBeNull();
   });
 
   it("is shown once the team has three or more levels, from any chat in it", () => {
-    render(
-      <ShowHelpersButton team={team({ leads: [row()], current: HELPER, depthMax: 2 })} onOpen={() => {}} />,
-    );
+    render(<TooltipProvider><ShowHelpersButton team={team({ leads: [row()], current: HELPER, depthMax: 2 })} onOpen={() => {}} /></TooltipProvider>);
     expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
     expect(hasTeamLevels(team({ depthMax: 1 }))).toBe(false);
     expect(hasTeamLevels(team({ depthMax: 2 }))).toBe(true);

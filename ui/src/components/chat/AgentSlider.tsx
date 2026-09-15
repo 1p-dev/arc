@@ -18,6 +18,8 @@ import {
   AVATAR_STACK_FACE_CLASS,
   AVATAR_STACK_LIFTED_FACE_CLASS,
 } from "@/lib/avatarStack";
+import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -468,6 +470,8 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 5 : 0);
   const navigate = useNavigate();
   const hoverDelayMs = useFreshHoverDelay(300);
+  // The tree modal the map icon opens; the icon sits on the strip itself.
+  const [treeOpen, setTreeOpen] = useState(false);
 
   const members = useMemo(() => teamMembers(team), [team]);
   const byKey = useMemo(() => {
@@ -605,10 +609,20 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               {overflow.length > 0 && (
                 <OverflowAvatars members={overflow} rowClass={rowClassAt(visible.length, false)} now={now} onOpen={openSession} />
               )}
+              {/* Last in DOM order, so the far left of the mirrored row: past
+                  the "+N" fold, in its own space (operator, 2026-09-15). */}
+              <ShowHelpersButton
+                team={team}
+                onOpen={() => setTreeOpen(true)}
+                className={rowClassAt(visible.length + (overflow.length > 0 ? 1 : 0), true)}
+              />
             </div>
           </div>
         </TooltipProvider>
       )}
+      {sessionKey ? (
+        <TeamTreeModal team={team} currentKey={sessionKey} open={treeOpen} onOpenChange={setTreeOpen} />
+      ) : null}
     </div>
   );
 }
