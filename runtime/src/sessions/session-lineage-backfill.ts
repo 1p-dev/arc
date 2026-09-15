@@ -175,7 +175,7 @@ function resolveLineage(
   let depth = resolved.depth;
   for (let i = chain.length - 1; i >= 0; i -= 1) {
     depth = Math.min(depth + 1, MAX_LINEAGE_DEPTH);
-    memo.set(chain[i]!, { rootKey: resolved.rootKey, depth });
+    memo.set(chain[i], { rootKey: resolved.rootKey, depth });
   }
   const answer = memo.get(key) ?? resolved;
   memo.set(key, answer);
@@ -201,7 +201,7 @@ export function backfillLineageChunk(params: {
 
   const seenEntries = new Map<string, SessionEntry>();
   for (const row of page.rows) {
-    seenEntries.set(row.sessionKey, row.entry as SessionEntry);
+    seenEntries.set(row.sessionKey, row.entry);
   }
   // Deliberately not a store read per hop: the sweep resolves within the chunk
   // it already holds. A lead outside the chunk resolves to itself as root,

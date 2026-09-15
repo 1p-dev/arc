@@ -70,13 +70,23 @@ type CatalogueRow = {
   messageCount: number;
 };
 
+function cell(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
+}
+
 function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
   return {
-    key: String(row.sessionKey ?? ""),
+    key: cell(row.sessionKey) ?? "",
     depth: Math.max(0, Number(row.depth ?? 0)),
-    leadKey: row.leadKey != null ? String(row.leadKey) : null,
-    rootKey: row.rootKey != null ? String(row.rootKey) : null,
-    lastActiveAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
+    leadKey: cell(row.leadKey),
+    rootKey: cell(row.rootKey),
+    lastActiveAt: cell(row.lastTextAt),
     messageCount: Number(row.messageCount ?? 0),
   };
 }
@@ -91,10 +101,15 @@ function loadEntriesFor(keys: readonly string[], cfg: EasyConfig): Record<string
   const byAgent = new Map<string, string[]>();
   for (const key of keys) {
     const agentId = parseAgentSessionKey(key)?.agentId;
-    if (!agentId) continue;
+    if (!agentId) {
+      continue;
+    }
     const list = byAgent.get(agentId);
-    if (list) list.push(key);
-    else byAgent.set(agentId, [key]);
+    if (list) {
+      list.push(key);
+    } else {
+      byAgent.set(agentId, [key]);
+    }
   }
   const store: Record<string, SessionEntry> = {};
   for (const [agentId, agentKeys] of byAgent) {
@@ -165,7 +180,7 @@ function readLeadChainRows(startLeadKey: string | null, ownDepth: number): Catal
     cursor = lead.leadKey;
   }
   // Collected nearest-first; the caller wants root first.
-  return chain.reverse();
+  return chain.toReversed();
 }
 
 export function readSessionTeam(params: {

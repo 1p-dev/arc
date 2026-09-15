@@ -13,6 +13,17 @@ vi.mock("../../config/sessions.js", async () => {
     ...actual,
     loadSessionStore: mocks.loadSessionStore,
     resolveStorePath: mocks.resolveStorePath,
+    // The reader is on point queries now (#735); serve them from the same
+    // per-path fixtures the tests describe, so a fixture still means "this
+    // store holds these rows" and the store-path assertions keep their sense.
+    getSessionEntry: (storePath: string, key: string) =>
+      (mocks.loadSessionStore(storePath) as Record<string, unknown> | undefined)?.[key],
+    findSessionEntriesBySessionId: (targets: Array<{ agentId: string; storePath: string }>, sessionId: string) =>
+      targets.flatMap((target) =>
+        Object.entries((mocks.loadSessionStore(target.storePath) as Record<string, { sessionId?: string }>) ?? {})
+          .filter(([, entry]) => entry?.sessionId === sessionId)
+          .map(([sessionKey, entry]) => ({ agentId: target.agentId, storePath: target.storePath, sessionKey, entry })),
+      ),
   };
 });
 
