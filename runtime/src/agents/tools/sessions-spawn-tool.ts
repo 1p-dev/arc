@@ -51,6 +51,21 @@ const SessionsSpawnToolSchema = Type.Object({
     description:
       'REQUIRED. The kind of work the worker will do, so its model is routed to match: "coding" = build / write / test / debug / refactor / review code; "research" = research, analysis, or deep reasoning; "general" = everything else (writing, planning, design, ops, comms, mixed). Pick the closest; use "general" when unsure. coding/research get a model graded for that capability; general uses the agent default.',
   }),
+  // What the new chat is called and what it is for, in the spawner's own
+  // words. Optional in the schema so an older caller still spawns, but the
+  // descriptions ask for a title every time: without one the chat is named
+  // after the first line of its task.
+  title: Type.Optional(
+    Type.String({
+      description:
+        'Always give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+    }),
+  ),
+  description: Type.Optional(
+    Type.String({
+      description: "Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
+    }),
+  ),
   label: Type.Optional(Type.String()),
   runtime: optionalStringEnum(SESSIONS_SPAWN_RUNTIMES),
   agentId: Type.Optional(Type.String()),
@@ -127,6 +142,8 @@ export function createSessionsSpawnTool(
         );
       }
       const task = readStringParam(params, "task", { required: true });
+      const title = readStringParam(params, "title");
+      const description = readStringParam(params, "description");
       const label = typeof params.label === "string" ? params.label.trim() : "";
       const runtime = params.runtime === "acp" ? "acp" : "subagent";
       const deprecationWarning =
@@ -193,6 +210,8 @@ export function createSessionsSpawnTool(
           {
             task,
             label: label || undefined,
+            title,
+            description,
             agentId: requestedAgentId,
             resumeSessionId,
             cwd,
@@ -217,6 +236,8 @@ export function createSessionsSpawnTool(
         {
           task,
           label: label || undefined,
+          title,
+          description,
           agentId: requestedAgentId,
           sessionKey: customSessionKey,
           model: modelOverride,

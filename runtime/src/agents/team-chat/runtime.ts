@@ -4,6 +4,7 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
   normalizeTeamChatCausalChain,
@@ -30,6 +31,23 @@ import {
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
+
+/**
+ * Fields only `action=start` accepts, refused elsewhere with the alternative in
+ * the sentence. A flat schema invites an agent to reach for them on every
+ * action; a refusal that names the next step is paid once, a silent drop for
+ * ever.
+ */
+const NON_START_FIELD_REFUSALS: Record<"model" | "effort" | "title" | "description", (action: string) => string> = {
+  model: (action) =>
+    `${action} does not accept model. A model is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  effort: (action) =>
+    `${action} does not accept effort. An effort level is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+  title: (action) =>
+    `${action} does not accept title. A title names the chat action=start creates; rename an existing chat from the dashboard.`,
+  description: (action) =>
+    `${action} does not accept description. A description says what the chat action=start creates is for.`,
+};
 
 // Resolved on first use, never at module scope. `plugins/runtime/index.ts` reaches this
 // module through its own imports, so calling createPluginRuntime() while this module is
@@ -285,7 +303,7 @@ export function createAgentChatRuntime(
     // `start` creates a session, so only `start` can carry a pin.
     let pin: TeamChatSessionPin | undefined;
     if (action !== "start") {
-      for (const key of ["model", "effort"] as const) {
+      for (const key of ["model", "effort", "title", "description"] as const) {
         if (args[key] !== undefined) {
           // Named where it cannot apply. Refuse with the alternative in the
           // sentence, the same shape as the `label` refusal on the tool: only
@@ -293,7 +311,7 @@ export function createAgentChatRuntime(
           // session's own to change.
           return jsonResult({
             status: "error",
-            error: `${action} does not accept ${key}. ${key === "model" ? "A model" : "An effort level"} is chosen by action=start, on the session it creates; a running session changes its own with models(action=switch).`,
+            error: NON_START_FIELD_REFUSALS[key](action),
           });
         }
       }
@@ -319,6 +337,19 @@ export function createAgentChatRuntime(
     }
     const chain = nextWakeChain(parentChain);
     const started = await startTeamChatExchange({
+      // What the new chat is called and what it is for, in the starter's own
+      // words. Only `start` creates a session, so only `start` carries them;
+      // the message's first line names a chat nobody titled.
+      identity:
+        action === "start"
+          ? {
+              title: spawnChatTitle({
+                title: typeof args.title === "string" ? args.title : undefined,
+                task: message,
+              }),
+              description: spawnChatDescription(typeof args.description === "string" ? args.description : undefined),
+            }
+          : undefined,
       oriented,
       message,
       context,

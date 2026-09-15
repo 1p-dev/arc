@@ -283,3 +283,45 @@ describe("sessions_spawn tool", () => {
     expect(contentSchema?.maxLength).toBeUndefined();
   });
 });
+
+describe("sessions_spawn passes the spawner's title and description to both runtimes", () => {
+  beforeEach(() => {
+    hoisted.spawnSubagentDirectMock.mockReset().mockResolvedValue({ status: "accepted" });
+    hoisted.spawnAcpDirectMock.mockReset().mockResolvedValue({ status: "accepted" });
+  });
+
+  it("hands them to the subagent spawn, which resolves and writes them", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    await tool.execute("call-title", {
+      task: "Rewrite the settings page",
+      taskType: "coding",
+      title: "Working on UI",
+      description: "Rebuilding the settings page so it loads without a flash.",
+    });
+    expect(hoisted.spawnSubagentDirectMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Working on UI",
+        description: "Rebuilding the settings page so it loads without a flash.",
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("hands them to the ACP spawn too", async () => {
+    const tool = createSessionsSpawnTool({ agentSessionKey: "agent:main:main" });
+    await tool.execute("call-title-acp", {
+      task: "Rewrite the settings page",
+      taskType: "coding",
+      runtime: "acp",
+      title: "Working on UI",
+      description: "Rebuilding the settings page so it loads without a flash.",
+    });
+    expect(hoisted.spawnAcpDirectMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Working on UI",
+        description: "Rebuilding the settings page so it loads without a flash.",
+      }),
+      expect.anything(),
+    );
+  });
+});

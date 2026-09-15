@@ -3,9 +3,11 @@ import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { redactSensitiveText } from "../../logging/redact.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { jsonResult } from "../tools/common.js";
@@ -20,6 +22,8 @@ import {
   type TeamChatThread,
   withTeamChatThreadLock,
 } from "./thread-store.js";
+
+const log = createSubsystemLogger("agents/team-chat");
 
 export type TeamChatRuntimeDeps = {
   callGateway: typeof callGateway;
@@ -309,6 +313,8 @@ async function createTeamChatSession(params: {
   deps: TeamChatRuntimeDeps;
   /** The model and effort `action=start` named for this new session, already checked. */
   pin?: TeamChatSessionPin;
+  /** What the starter called this chat and what it said it is for, already trimmed. */
+  identity?: TeamChatSessionIdentity;
 }): Promise<void> {
   const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
   await params.deps.callGateway({
@@ -338,6 +344,9 @@ async function createTeamChatSession(params: {
         // leaving a teammate running on a model nobody picked.
         ...(params.pin?.model ? { model: params.pin.model, initiatedBy: "agent" } : {}),
         ...(params.pin?.effort ? { thinkingLevel: params.pin.effort, initiatedBy: "agent" } : {}),
+        // What this chat is for, on the same call that records the parentage,
+        // so it is unwound with the session if anything here is refused.
+        ...(params.identity?.description ? { description: params.identity.description } : {}),
       },
       timeoutMs: 10_000,
     })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
@@ -349,6 +358,15 @@ async function createTeamChatSession(params: {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
     params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
+    // The chat's name, once the row exists and best effort: a title that did
+    // not land is a worse name, not a start to unwind (mirrors the spawns).
+    await writeSpawnChatTitle({
+      sessionKey: params.oriented.recipientSessionKey,
+      title: params.identity?.title,
+      callGateway: params.deps.callGateway,
+      onError: (message) =>
+        log.warn(`team chat: title not written for ${params.oriented.recipientSessionKey}: ${message}`),
+    });
   } catch (error) {
     try {
       await params.deps.callGateway({
@@ -386,6 +404,18 @@ export type TeamChatSessionPin = {
   effort?: string;
 };
 
+/**
+ * What `teammate action=start` calls the session it creates.
+ *
+ * Both already resolved and trimmed by `sessions/spawn-chat-identity.ts`, the
+ * same module the subagent and ACP spawns use, so a chat started by a teammate
+ * is named exactly as a chat spawned any other way.
+ */
+export type TeamChatSessionIdentity = {
+  title?: string;
+  description?: string;
+};
+
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
   message: string;
@@ -399,6 +429,8 @@ export async function startTeamChatExchange(params: {
   taskId?: string;
   /** Only read on first contact, which is the call that creates the session. */
   pin?: TeamChatSessionPin;
+  /** Only read on first contact, for the same reason as `pin`. */
+  identity?: TeamChatSessionIdentity;
 }): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
@@ -448,7 +480,7 @@ export async function startTeamChatExchange(params: {
 
     try {
       if (shouldCreateSession) {
-        await createTeamChatSession({ oriented, deps: params.deps, pin: params.pin });
+        await createTeamChatSession({ oriented, deps: params.deps, pin: params.pin, identity: params.identity });
       }
       const delivery = await params.deps.deliverSessionInput({
         sessionKey: oriented.recipientSessionKey,

@@ -324,7 +324,15 @@ describe("agent chat runtime", () => {
     });
     expect(getTeamChatThread(threadId)).not.toHaveProperty("state");
     expect(getTeamChatThread(threadId)).not.toHaveProperty("turnsUsed");
-    expect(gateway).toHaveBeenCalledTimes(3);
+    // create, the child's patch, the starter's forward index, and the chat's
+    // title -- the fourth since a started chat is named by its starter
+    // (operator ruling 2026-09-15), from the message when no title is given.
+    expect(gateway).toHaveBeenCalledTimes(4);
+    expect(
+      gateway.mock.calls
+        .map(([request]) => request as { method: string; params?: Record<string, unknown> })
+        .find((request) => request.method === "sessions.title.set")?.params,
+    ).toMatchObject({ title: "Find the answer" });
   });
 
   it.each(["all", "non-main"] as const)("rejects first contact with a %s sandboxed target", async (mode) => {

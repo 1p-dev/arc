@@ -34,6 +34,7 @@ import { inheritSessionProjectId } from "../projects/store.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
+import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import {
   deliveryContextFromSession,
   formatConversationTarget,
@@ -63,6 +64,14 @@ export type SpawnAcpStreamTarget = (typeof ACP_SPAWN_STREAM_TARGETS)[number];
 export type SpawnAcpParams = {
   task: string;
   label?: string;
+  /**
+   * A few words naming the job, from the spawning agent. Becomes the child
+   * chat's title; the first line of `task` is used when none is given. See
+   * sessions/spawn-chat-identity.ts.
+   */
+  title?: string;
+  /** One sentence saying what the child chat is for, from the spawner. */
+  description?: string;
   agentId?: string;
   resumeSessionId?: string;
   cwd?: string;
@@ -849,6 +858,11 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     }
   }
 
+  // The chat's name and its one-line description, resolved the same way the
+  // subagent spawn resolves them so the two kinds of helper chat read alike.
+  const chatTitle = spawnChatTitle({ title: params.title, task: params.task });
+  const chatDescription = spawnChatDescription(params.description);
+
   const sessionKey = `agent:${targetAgentId}:acp:${crypto.randomUUID()}`;
   const runtimeMode = resolveAcpSessionMode(spawnMode);
 
@@ -884,10 +898,20 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         // instead of walking the spawn chain (mirrors subagent-spawn).
         rootSessionKey: resolveRootSessionKey(requesterInternalKey) ?? requesterInternalKey,
         ...(params.label ? { label: params.label } : {}),
+        // Rides the patch that creates the row (mirrors subagent-spawn).
+        ...(chatDescription ? { description: chatDescription } : {}),
       },
       timeoutMs: 10_000,
     });
     sessionCreated = true;
+    // The chat's name, once the row exists and best effort: a title that did
+    // not land is a worse name, not a spawn to unwind (mirrors subagent-spawn).
+    await writeSpawnChatTitle({
+      sessionKey,
+      title: chatTitle,
+      callGateway,
+      onError: (message) => log.warn(`acp spawn: title not written for ${sessionKey}: ${message}`),
+    });
     // The child lives in the spawner's Project so project-scoped surfaces
     // (sidebar, Workspaces, Memory) show it next to its parent instead of
     // falling back to Default Project (mirrors subagent-spawn).

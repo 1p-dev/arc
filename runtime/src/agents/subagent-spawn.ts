@@ -8,6 +8,7 @@ import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
 import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
@@ -15,6 +16,7 @@ import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKe
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
@@ -45,6 +47,8 @@ import {
   resolveMainSessionAlias,
 } from "./tools/sessions-helpers.js";
 
+const log = createSubsystemLogger("agents/subagent-spawn");
+
 export const SUBAGENT_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnSubagentMode = (typeof SUBAGENT_SPAWN_MODES)[number];
 export const SUBAGENT_SPAWN_SANDBOX_MODES = ["inherit", "require"] as const;
@@ -55,6 +59,14 @@ export { decodeStrictBase64 };
 export type SpawnSubagentParams = {
   task: string;
   label?: string;
+  /**
+   * A few words naming the job, from the spawning agent. Becomes the child
+   * chat's title; the first line of `task` is used when none is given, so a
+   * helper chat is never untitled. See sessions/spawn-chat-identity.ts.
+   */
+  title?: string;
+  /** One sentence saying what the child chat is for, from the spawner. */
+  description?: string;
   agentId?: string;
   /** Override the child session key instead of generating a random one.
    *  Must follow the canonical format: agent:<agentId>:subagent:<suffix>.
@@ -377,6 +389,12 @@ export async function spawnSubagentDirect(
 ): Promise<SpawnSubagentResult> {
   const task = params.task;
   const label = params.label?.trim() || "";
+  // The chat's name and its one-line description, resolved once here rather
+  // than in each caller: the tool, the `/subagents spawn` command and the
+  // plugin RPC all land on this function, and all three should produce a
+  // titled helper chat.
+  const chatTitle = spawnChatTitle({ title: params.title, task });
+  const chatDescription = spawnChatDescription(params.description);
   const requestedAgentId = params.agentId?.trim();
 
   // Reject malformed agentId before normalizeAgentId can mangle it.
@@ -683,6 +701,9 @@ export async function spawnSubagentDirect(
 
   const initialChildSessionPatch: Record<string, unknown> = {
     spawnDepth: childDepth,
+    // Rides the patch that creates the row, so a description never needs a
+    // round trip of its own and is unwound with the row if the patch fails.
+    ...(chatDescription ? { description: chatDescription } : {}),
     subagentRole: childCapabilities.role === "main" ? null : childCapabilities.role,
     subagentControlScope: childCapabilities.controlScope,
     ...(routingScope ? { subagentRoutingScope: routingScope } : {}),
@@ -881,6 +902,16 @@ export async function spawnSubagentDirect(
       childSessionKey,
     };
   }
+
+  // The chat's name, written once the row exists (the title authority answers
+  // "session not found" before that) and best effort: a chat whose title did
+  // not land is a chat with a worse name, not a spawn to unwind.
+  await writeSpawnChatTitle({
+    sessionKey: childSessionKey,
+    title: chatTitle,
+    callGateway,
+    onError: (message) => log.warn(`subagent spawn: title not written for ${childSessionKey}: ${message}`),
+  });
 
   // A child conversation is born in its requester's authoritative Project.
   // Persist that before starting the agent so its first tool call receives the

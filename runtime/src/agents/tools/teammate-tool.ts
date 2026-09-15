@@ -28,6 +28,20 @@ const TeammateToolSchema = Type.Object({
         "action=send only. Targets an EXISTING session by its unique label (e.g. an ACP coding-harness session spawned with a label) when the exact sessionKey is not at hand. It does not name a session: start returns the new sessionKey, and set-label names one.",
     }),
   ),
+  title: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        'action=start only. Always give one. A few words naming the job, like "Working on UI" or "Chasing the login bug" -- what you would call this chat in a list. Under 48 characters; longer titles are trimmed at a word boundary.',
+    }),
+  ),
+  description: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "action=start only. Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
+    }),
+  ),
   message: Type.String({
     minLength: 1,
     description:
