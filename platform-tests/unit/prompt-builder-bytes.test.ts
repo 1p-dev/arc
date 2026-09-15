@@ -873,8 +873,9 @@ describe("custom mode: every section, in order, byte for byte", () => {
         FORGE_DIRECTIVE,
         FLOW_EDITOR_DIRECTIVE,
         TOOLS_PROMPT,
-        state.instructionsText,
-        BOOTSTRAP_BLOCK,
+        // The instruction scopes and the bootstrap block are two runs of file
+        // blocks, so AGENTS.md and ROLE.md meet through the file rule.
+        [state.instructionsText, BOOTSTRAP_BLOCK].join(FILE_RULE),
         agentWorkspaceSection(ASSISTANT_WS),
         runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }),
         "Append text.",

@@ -1,9 +1,3 @@
-// Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
-// every `easy/plugin-sdk/*` seam import became the runtime module the seam re-exported, the
-// plugin's own relative imports became this directory's siblings, the shipped release-notes
-// directory comes from the runtime fact (update-gate/shipped-updates-dir.ts, ruling R2) and
-// the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
-// Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
 import * as nodePath from "path";
 import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
@@ -46,6 +40,13 @@ import { resolveToolVisibility } from "../tools/policy/turn-visibility.js";
 import { isOrchestrationAgent } from "../tools/registry/tool-schemas.js";
 import { buildBootstrapBlock } from "./bootstrap-section.js";
 import { DISK_SAFEGUARD_SKILL, buildDiskSafeguardDirective } from "./disk-safeguard-section.js";
+// Moved out of `plugin/src/hooks/prompt-builder.ts` by plugin-migration chunk 22, body verbatim:
+// every `easy/plugin-sdk/*` seam import became the runtime module the seam re-exported, the
+// plugin's own relative imports became this directory's siblings, the shipped release-notes
+// directory comes from the runtime fact (update-gate/shipped-updates-dir.ts, ruling R2) and
+// the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
+// Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
+import { joinPromptFileBlocks } from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { buildSkillSections } from "./skill-injections.js";
@@ -515,8 +516,10 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         forgeSessionDirective,
         flowEditorDirective,
         toolsPrompt, // ## Available Tools (hinted tier)
-        instructionsBlock, // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
-        bootstrapBlock, // ROLE.md, USER.md, memory dumps
+        // Two runs of file blocks: the instruction scopes end with AGENTS.md
+        // and the bootstrap block opens with ROLE.md, so they join through the
+        // file separator like the files inside each of them.
+        joinPromptFileBlocks([instructionsBlock, bootstrapBlock]), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md, then ROLE.md, USER.md, memory dumps
         systemPathSections.agentSpecific,
         updatesDirective,
         preloadDirective,
