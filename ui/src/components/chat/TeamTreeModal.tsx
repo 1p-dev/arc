@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAgentList } from "@/monitors/hooks";
@@ -192,6 +192,15 @@ export function TeamTreeModal({
   const gw = useContext(GatewayContext);
   const now = Date.now();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The viewport as state too: the dialog's content lives in a portal that
+  // mounts a commit after the dialog opens, so an effect keyed on `visible`
+  // alone ran before the viewport existed and never centred the map
+  // (operator, 2026-09-15: "you are here" must be in view on open).
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const setViewportRef = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewport(node);
+  }, []);
   const panRef = useRef({ x: 0, y: 0 });
   const [tree, setTree] = useState<TreeState>({ status: "idle" });
   // How far the title bar has dragged the dialog from its centred place
@@ -282,10 +291,10 @@ export function TeamTreeModal({
   // Centre on the current chat when the map exceeds the cap, not on the
   // tree's middle: a team of forty helpers would otherwise open somewhere the
   // operator is not. Re-runs when the full tree replaces the slice.
+  // Centred on the open chat both ways, where the axis has room (operator,
+  // 2026-09-15: centred horizontally and vertically, if the axis permits).
   useLayoutEffect(() => {
-    if (!visible) return;
-    const viewport = viewportRef.current;
-    if (!viewport) return;
+    if (!visible || !viewport) return;
     const current = layout.nodes.find((node) => node.key === currentKey) ?? layout.nodes[0];
     if (!current) return;
     if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) {
@@ -294,7 +303,7 @@ export function TeamTreeModal({
     if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) {
       viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX - viewport.clientHeight / 2);
     }
-  }, [visible, layout, currentKey]);
+  }, [visible, viewport, layout, currentKey]);
 
   // Edge panning. Rate is proportional to how far into the edge band the
   // pointer is, so it eases in rather than lurching at the boundary.
@@ -380,7 +389,7 @@ export function TeamTreeModal({
           ) : null}
         </DialogTitle>
         <div
-          ref={viewportRef}
+          ref={setViewportRef}
           data-testid="team-tree-viewport"
           onPointerMove={onPointerMove}
           onPointerLeave={() => {
