@@ -124,3 +124,72 @@ export const PI_OAUTH_REFRESH_TERMINAL_CODES: ReadonlySet<string> = intersection
   OAUTH_REFRESH_TERMINAL_CODES,
   PI_OAUTH_REFRESH_RECOGNIZED_CODES,
 );
+
+/**
+ * The same vocabulary in CONSUMER words.
+ *
+ * A notice that shows a raw code ("invalid_grant") or a raw provider error
+ * teaches the operator to ignore notices. The sense is the four things an
+ * operator can actually distinguish -- it expired, it was revoked, the provider
+ * refused it, nobody said -- plus the one structural case where retrying was
+ * never possible. Owned here because a code's meaning and a code's wording are
+ * the same fact; a surface that needs different phrasing composes the sense,
+ * it does not re-map the codes.
+ */
+export type OAuthRefreshFailureSense = "not_supported" | "expired" | "revoked" | "refused" | "unknown";
+
+const EXPIRED_CODES: ReadonlySet<string> = new Set(["token_expired", "refresh_token_expired"]);
+
+const REVOKED_CODES: ReadonlySet<string> = new Set([
+  "access_denied",
+  "refresh_token_invalidated",
+  "refresh_token_revoked",
+]);
+
+/**
+ * `whenUnknown` is what an ABSENT or unrecognised code means to the caller, and
+ * it is not always "unknown": a state already classified terminal knows the
+ * provider refused the credential even when no structured code survived the
+ * exchange. Today most of them do not survive it -- the persisted
+ * `OAuthRefreshFailureState["code"]` is narrowed to `refresh_not_supported`
+ * (agents/auth-profiles/types.ts), so "expired" and "revoked" are reachable
+ * from this vocabulary and not yet from the store.
+ */
+export function oauthRefreshFailureSense(
+  code?: string,
+  whenUnknown: OAuthRefreshFailureSense = "unknown",
+): OAuthRefreshFailureSense {
+  const normalized = code?.trim();
+  if (!normalized || !OAUTH_REFRESH_RECOGNIZED_CODES.has(normalized)) {
+    return whenUnknown;
+  }
+  if (normalized === "refresh_not_supported") {
+    return "not_supported";
+  }
+  if (EXPIRED_CODES.has(normalized)) {
+    return "expired";
+  }
+  if (REVOKED_CODES.has(normalized)) {
+    return "revoked";
+  }
+  return "refused";
+}
+
+/**
+ * A sentence FRAGMENT, so callers compose it after their own subject:
+ * "xAI (FRANK) can no longer sign in: <this>."
+ */
+export function describeOAuthRefreshFailure(code?: string, whenUnknown: OAuthRefreshFailureSense = "unknown"): string {
+  switch (oauthRefreshFailureSense(code, whenUnknown)) {
+    case "not_supported":
+      return "this sign-in cannot refresh itself";
+    case "expired":
+      return "its sign-in expired";
+    case "revoked":
+      return "the provider revoked it";
+    case "refused":
+      return "the provider refused its stored sign-in";
+    default:
+      return "the provider stopped accepting it and gave no reason";
+  }
+}

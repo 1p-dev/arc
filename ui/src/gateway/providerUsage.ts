@@ -215,6 +215,15 @@ export type ProviderAccountIssue = ProviderIssue & {
   profileId: string;
   provider: string;
   label: string;
+  /** The account named in full by the runtime: "xAI (FRANK)". `label` is the
+   *  ACCOUNT half alone, and a surface that shows only that told the operator
+   *  "default" could no longer log in (2026-09-15). Optional here because this
+   *  is an unvalidated wire payload, not because an older runtime can send a
+   *  payload without it -- runtime and UI ship from one commit. */
+  accountSubject?: string;
+  /** Why the sign-in died, in consumer words ("its sign-in expired"). A
+   *  sentence fragment the surface composes after its own subject. */
+  refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
   source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh";
   until?: number;

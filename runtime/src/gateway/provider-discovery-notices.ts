@@ -1,5 +1,5 @@
 import { setProviderCredentialRefusedSink, type ProviderCredentialRefusedEvent } from "../agents/providers/events.js";
-import { providerDisplayName } from "../agents/providers/provider-issue.js";
+import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { appendBootSystemEntry } from "./system-entry.js";
@@ -21,13 +21,14 @@ const log = createSubsystemLogger("providers-discovery");
 // Lives runtime-side so agents/providers stays free of runtime imports; wired
 // from server.impl.ts next to the provider-terminal notices.
 
-/** "Moonshot Kimi API (default)" when the account is known, else the provider. */
+/** "Kimi API (default)" when the account is known, else the provider. The
+ *  provider label, the account precedence and the no-stutter rule are the
+ *  canon's, shared with the terminal-credential card and the dashboard row. */
 export function describeRefusedProviderAccount(event: ProviderCredentialRefusedEvent): string {
-  const label = providerDisplayName(event.providerId);
-  // A profile id is `<provider>:<label>`; the operator names the half after the
-  // colon, and repeating the provider on both sides reads as a stutter.
-  const account = event.profileId?.includes(":") ? event.profileId.slice(event.profileId.indexOf(":") + 1) : undefined;
-  return account ? `${label} (${account})` : label;
+  return describeProviderAccount({
+    provider: event.providerId,
+    ...(event.profileId ? { profileId: event.profileId } : {}),
+  }).subject;
 }
 
 export function formatProviderCredentialRefusedNotice(event: ProviderCredentialRefusedEvent): string {
@@ -64,6 +65,8 @@ export function installProviderDiscoveryNotices(deps?: {
         data: {
           source: "provider-discovery",
           status: "refused",
+          // The headline subject; `providerId`/`profileId` below stay separate
+          // so an action targets ids rather than parsing the headline back.
           provider: describeRefusedProviderAccount(event),
           providerId: event.providerId,
           ...(event.profileId ? { profileId: event.profileId } : {}),

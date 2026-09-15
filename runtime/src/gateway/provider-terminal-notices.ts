@@ -2,8 +2,9 @@ import {
   onOAuthTerminalCredential,
   type OAuthTerminalCredentialEvent,
 } from "../agents/auth-profiles/oauth-terminal-events.js";
+import { describeOAuthRefreshFailure } from "../canon/oauth-refresh-codes.js";
+import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
-import { PROVIDER_LABELS } from "../infra/provider-usage.shared.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { appendBootSystemEntry } from "./system-entry.js";
 
@@ -18,28 +19,27 @@ const log = createSubsystemLogger("agents/auth");
 // Lives runtime-side so auth-profiles stays free of runtime imports; wired
 // from server.impl.ts next to the credential-degradation notices.
 
-function providerLabel(provider: string): string {
-  const label = (PROVIDER_LABELS as Record<string, string>)[provider];
-  if (label) {
-    return label;
-  }
-  return provider.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/** "Claude (FRANK)" when the operator named or signed the account, else "Claude". */
+/**
+ * "Claude (FRANK)" when the operator named or signed the account, else
+ * "Claude" -- and never the bare profile id, which is what the dashboard row
+ * showed the operator as "default" on 2026-09-15. The rule is the canon's; the
+ * event already carries the operator name or the sign-in email as
+ * `accountLabel`, and the profile id is the canon's own last resort.
+ */
 export function describeTerminalAccount(event: OAuthTerminalCredentialEvent): string {
-  const provider = providerLabel(event.provider);
-  return event.accountLabel ? `${provider} (${event.accountLabel})` : provider;
+  return describeProviderAccount({
+    provider: event.provider,
+    profileId: event.profileId,
+    ...(event.accountLabel ? { accountName: event.accountLabel } : {}),
+  }).subject;
 }
 
 export function formatProviderTerminalNotice(event: OAuthTerminalCredentialEvent): string {
-  const label = describeTerminalAccount(event);
-  const why =
-    event.code === "refresh_not_supported"
-      ? "this sign-in cannot refresh itself"
-      : "the provider rejected its stored sign-in";
   return (
-    `${label} can no longer refresh: ${why}. ` +
+    // "refused" rather than "unknown" when no code survived the exchange: this
+    // event only fires on a state already classified TERMINAL, which is the
+    // provider having rejected the credential.
+    `${describeTerminalAccount(event)} can no longer sign in: ${describeOAuthRefreshFailure(event.code, "refused")}. ` +
     "Automatic retries have stopped; the account keeps working until its " +
     "current session expires, then shows Signed out. Reconnect it under " +
     "Settings -> Providers."
@@ -71,7 +71,11 @@ export function installProviderTerminalNotices(deps?: {
         data: {
           source: "provider-auth",
           status: "expired",
+          // `provider` is what the card's headline reads, so it carries the
+          // whole subject; `providerId` and `profileId` are what an action has
+          // to target, kept separate so no consumer parses the headline back.
           provider: describeTerminalAccount(event),
+          providerId: event.provider,
           profileId: event.profileId,
           ...(event.code ? { code: event.code } : {}),
         },
