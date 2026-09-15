@@ -31,6 +31,8 @@ import type { EasyConfig } from "../config/config.js";
 import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions.js";
 import {
   isAcpSessionKey,
+  isCronSessionKey,
+  isFlowdownSessionKey,
   isSubagentSessionKey,
   normalizeAgentId,
   parseAgentSessionKey,
@@ -73,6 +75,21 @@ function normalizeExecAsk(raw: string): "off" | "on-miss" | "always" | undefined
 
 function supportsSpawnLineage(storeKey: string): boolean {
   return isSubagentSessionKey(storeKey) || isAcpSessionKey(storeKey);
+}
+
+/**
+ * Which chats may carry a team root.
+ *
+ * Wider than `supportsSpawnLineage` on purpose. Cron runs and Flow Runtime
+ * children are spawned by a chat, so they are helper chats and belong in their
+ * lead's team; the sidebar only ever hid them by matching a fragment of the
+ * key. `rootSessionKey` is a new fact with new rules, so it gets its own
+ * predicate rather than widening the one guarding `spawnedBy`,
+ * `spawnedWorkspaceDir` and `spawnDepth`: loosening those for cron sessions
+ * would change validation nobody asked to change.
+ */
+function supportsTeamLineage(storeKey: string): boolean {
+  return supportsSpawnLineage(storeKey) || isCronSessionKey(storeKey) || isFlowdownSessionKey(storeKey);
 }
 
 function normalizeSubagentRole(raw: string): "orchestrator" | "leaf" | undefined {
@@ -223,8 +240,8 @@ export async function applySessionsPatchToStore(params: {
         return invalid("rootSessionKey cannot be cleared once set");
       }
     } else if (raw !== undefined) {
-      if (!supportsSpawnLineage(storeKey)) {
-        return invalid("rootSessionKey is only supported for subagent:* or acp:* sessions");
+      if (!supportsTeamLineage(storeKey)) {
+        return invalid("rootSessionKey is only supported for spawned sessions");
       }
       const trimmed = raw.trim();
       if (!trimmed) {

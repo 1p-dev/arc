@@ -6,6 +6,7 @@ export {
   extractCronJobIdFromSessionKey,
   getSubagentDepth,
   isCronSessionKey,
+  isFlowdownSessionKey,
   isAcpSessionKey,
   isSubagentSessionKey,
   parseAgentSessionKey,

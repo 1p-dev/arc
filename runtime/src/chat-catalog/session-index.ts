@@ -1527,6 +1527,7 @@ export function sessionIndexCount(
     | "isPinned"
     | "isArchived"
     | "unread"
+    | "helpers"
     | "includeDeleted"
     | "onlyDeleted"
   >,
