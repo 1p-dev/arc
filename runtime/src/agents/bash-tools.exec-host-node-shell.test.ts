@@ -19,6 +19,7 @@ vi.mock("./tools/gateway.js", () => ({
 }));
 
 import { deliverNodeShellExit, deliverNodeShellOutput, resetNodeShellRunsForTests } from "../infra/node-shell-runs.js";
+import { withRiderAccessCaps } from "../infra/rider-mode.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   registerAgentExecVaultReferenceSecretsHandler,
@@ -265,6 +266,24 @@ describe("the access mode the computer declares", () => {
     mocks.callGatewayTool.mockResolvedValue(runResult());
     await executeNodeShellCommand(
       baseParams({ node: { ...RIDER, caps: ["vault.substitute", "rider.mode:control", "rider.tool:shell"] } }),
+    );
+    expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
+  });
+
+  it("follows a tick change the gateway recorded while the computer stayed connected", async () => {
+    // #740: the caps `rider.mode.changed` writes back are exactly what this
+    // pre-check reads, so the two halves are pinned together here. Neither the
+    // mode word nor the connection changes across these two calls.
+    const connected = ["vault.substitute", "rider.mode:control", "rider.tool:screen", "rider.tool:shell"];
+    const unticked = withRiderAccessCaps(connected, "control", ["screen"]);
+    await expect(executeNodeShellCommand(baseParams({ node: { ...RIDER, caps: unticked } }))).rejects.toThrow(
+      "Easy Rider on Frank's PC is in Change things; shell commands need Run commands ticked or Full access",
+    );
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+
+    mocks.callGatewayTool.mockResolvedValue(runResult());
+    await executeNodeShellCommand(
+      baseParams({ node: { ...RIDER, caps: withRiderAccessCaps(unticked, "control", ["screen", "shell"]) } }),
     );
     expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
   });

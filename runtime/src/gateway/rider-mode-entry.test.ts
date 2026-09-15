@@ -42,7 +42,14 @@ import {
   recordNodeUse,
   resetNodeUsageForTests,
 } from "../infra/node-usage.js";
-import { riderModeLabel, withRiderModeCap } from "../infra/rider-mode.js";
+import {
+  readRiderFileGrantsFromCaps,
+  readRiderModeFromCaps,
+  readRiderToolsFromCaps,
+  riderCapsAdmitShell,
+  riderModeLabel,
+  withRiderModeCap,
+} from "../infra/rider-mode.js";
 import { buildRiderNodeContext, setRiderPromptNodeSource, type RiderPromptNode } from "../infra/rider-node-prompt.js";
 import { announceRiderConnectionChange, announceRiderModeChange, riderModeRollupKey } from "./rider-mode-entry.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
@@ -223,6 +230,190 @@ describe("rider.mode.changed node event", () => {
 
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
     expect(listRecentNodeSessions({ nodeId: NODE_ID })).toEqual(["agent:main:main"]);
+  });
+});
+
+// The customer's timeline in #740: five `mode is now control (was control)`
+// lines, each one a tick change, none of them recorded. The gateway then
+// refused a shell the person had ticked and forwarded one they had unticked,
+// both from the connect frame's set, until the next reconnect.
+describe("rider.mode.changed tick changes", () => {
+  const COMPUTER = "Thomas's MacBook Air";
+  /** Change things, See the screen and Run commands ticked, one granted folder. */
+  const CONNECTED_CAPS = [
+    "vault.substitute",
+    "rider.files:rw:Documents",
+    "rider.mode:control",
+    "rider.tool:screen",
+    "rider.tool:shell",
+  ];
+
+  beforeEach(() => {
+    resetNodeUsageForTests();
+    setRiderPromptNodeSource(null);
+    appendSystemEntryMock.mockClear();
+  });
+
+  /** The node as it connected, plus the warn lines the handler writes about it. */
+  function installTickedNode(caps: string[] = CONNECTED_CAPS): {
+    nodes: RiderPromptNode[];
+    ctx: NodeEventContext;
+    warnings: string[];
+  } {
+    const { nodes } = installNode({ nodeId: NODE_ID, displayName: COMPUTER, caps: [...caps] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
+    const warnings: string[] = [];
+    const ctx: NodeEventContext = {
+      ...buildCtx(nodes),
+      logGateway: { warn: (msg: string) => void warnings.push(msg) },
+    };
+    return { nodes, ctx, warnings };
+  }
+
+  function tickEvent(payload: Record<string, unknown>) {
+    return {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ computer: COMPUTER, ...payload }),
+    };
+  }
+
+  it("records the ticks a change moved when the mode word stays the same", async () => {
+    const { nodes, ctx } = installTickedNode();
+    expect(riderCapsAdmitShell(nodes[0]?.caps)).toBe(true);
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({
+        mode: "control",
+        tools: ["screen", "files"],
+        previousMode: "control",
+        previousTools: ["screen", "shell"],
+        closedShellSessions: 1,
+      }),
+    );
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(caps).toContain("rider.mode:control");
+    expect(caps).toContain("rider.tool:files");
+    expect(caps).not.toContain("rider.tool:shell");
+    expect(readRiderToolsFromCaps(caps)).toEqual(["screen", "files"]);
+    // The exec pre-check and the standing line read the registry, so both
+    // follow the tick without knowing anything about this event.
+    expect(riderCapsAdmitShell(caps)).toBe(false);
+    expect(buildRiderNodeContext()).toBe(`[Easy Rider on ${COMPUTER}: Change things: screen, files (Documents rw)]`);
+  });
+
+  it("admits the shell again the moment Run commands is re-ticked", async () => {
+    // 17:58:46 in the timeline: the box went back on and the refusal stayed,
+    // because the registry still held the set from the reconnect.
+    const { nodes, ctx } = installTickedNode(["rider.mode:control", "rider.tool:screen"]);
+    expect(riderCapsAdmitShell(nodes[0]?.caps)).toBe(false);
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({ mode: "control", tools: ["screen", "shell"], previousMode: "control", previousTools: ["screen"] }),
+    );
+
+    expect(readRiderToolsFromCaps(nodes[0]?.caps)).toEqual(["screen", "shell"]);
+    expect(riderCapsAdmitShell(nodes[0]?.caps)).toBe(true);
+  });
+
+  it("leaves no tool cap when the event says nothing is ticked", async () => {
+    const { nodes, ctx } = installTickedNode();
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({ mode: "control", tools: [], previousMode: "control", previousTools: ["screen", "shell"] }),
+    );
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(caps.filter((cap) => cap.startsWith("rider.tool:"))).toEqual([]);
+    expect(readRiderToolsFromCaps(caps)).toEqual([]);
+    expect(riderCapsAdmitShell(caps)).toBe(false);
+    expect(caps).toContain("rider.mode:control");
+  });
+
+  it("keeps the connect frame's ticks when an older companion sends no tools field", async () => {
+    // Nothing said is not nothing ticked: clearing here would refuse a shell
+    // that no one had unticked.
+    const { nodes, ctx } = installTickedNode();
+
+    await handleNodeEvent(ctx, NODE_ID, tickEvent({ mode: "observe", previousMode: "control" }));
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(readRiderToolsFromCaps(caps)).toEqual(["screen", "shell"]);
+    expect(readRiderModeFromCaps(caps)).toBe("observe");
+  });
+
+  it("names the ticks that moved in the log line and in the chat", async () => {
+    const { ctx, warnings } = installTickedNode();
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({
+        mode: "control",
+        tools: ["screen", "files"],
+        previousMode: "control",
+        previousTools: ["screen", "shell"],
+        closedShellSessions: 1,
+      }),
+    );
+
+    expect(warnings).toEqual([
+      `node ${NODE_ID} Easy Rider mode is now control (was control); ticks now screen, files (was screen, shell); 1 shell session(s) closed`,
+    ]);
+    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(
+      `Easy Rider on ${COMPUTER} is still in Change things; Files is now ticked, Run commands is now unticked; shell sessions closed`,
+    );
+  });
+
+  it("keeps the mode wording, and says nothing, when the ticks did not move", async () => {
+    const { ctx, warnings } = installTickedNode();
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({ mode: "observe", tools: ["screen"], previousMode: "control", previousTools: ["screen", "shell"] }),
+    );
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({ mode: "observe", tools: ["screen"], previousMode: "observe", previousTools: ["screen"] }),
+    );
+
+    expect(warnings).toEqual([
+      `node ${NODE_ID} Easy Rider mode is now observe (was control)`,
+      `node ${NODE_ID} Easy Rider mode is now observe (was observe)`,
+    ]);
+    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(`Easy Rider on ${COMPUTER} switched to Observe only`);
+  });
+
+  it("leaves the granted folders alone: this event carries none", async () => {
+    const { nodes, ctx } = installTickedNode();
+    const grantsBefore = readRiderFileGrantsFromCaps(nodes[0]?.caps);
+
+    await handleNodeEvent(
+      ctx,
+      NODE_ID,
+      tickEvent({
+        mode: "control",
+        tools: ["screen", "files"],
+        previousMode: "control",
+        previousTools: ["screen", "shell"],
+      }),
+    );
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(caps).toContain("rider.files:rw:Documents");
+    expect(caps).toContain("vault.substitute");
+    expect(readRiderFileGrantsFromCaps(caps)).toEqual(grantsBefore);
+    expect(readRiderFileGrantsFromCaps(caps)).toEqual([{ name: "Documents", access: "rw" }]);
   });
 });
 
