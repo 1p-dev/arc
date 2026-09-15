@@ -681,6 +681,35 @@ describe("promoteSessionFallbackModel", () => {
     expect(result.entry?.modelInitiatedBy).toBeUndefined();
   });
 
+  it("leaves the displaced model's effort behind when it promotes the substitute", async () => {
+    // The mai thread of 2026-09-15: once the substitute is the session's
+    // model, the level the entry still carries was chosen against the model
+    // the chat left, and providers do not share an effort vocabulary. Ruling
+    // O3 (2026-09-04, "the effort level follows the default") already says so
+    // for the picker's switch; the automatic move is the same event.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promote-effort-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const unpinned: SessionEntry = { sessionId: randomUUID(), updatedAt: 100, thinkingLevel: "medium" };
+    const sessionStore = { [sessionKey]: unpinned };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    const result = await promoteSessionFallbackModel({
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(unpinned),
+      provider: "xai",
+      model: "grok-4.6",
+    });
+
+    expect(result.promoted).toBe(true);
+    expect(result.entry?.modelOverride).toBe("grok-4.6");
+    expect(result.entry?.thinkingLevel).toBeUndefined();
+    const onDisk = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    expect(onDisk?.thinkingLevel).toBeUndefined();
+  });
+
   it("still promotes a session nobody pinned", async () => {
     // The case automatic promotion was built for: the chain's own head is not
     // a choice anyone made, so moving off a durably dead model is a service.

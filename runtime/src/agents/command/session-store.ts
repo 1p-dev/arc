@@ -89,6 +89,20 @@ export async function promoteSessionFallbackModel(params: {
       if (!result.updated) {
         return existing;
       }
+      // The effort level follows the model, not the chat (operator ruling O3,
+      // 2026-09-04, already honoured on the picker's switch in
+      // gateway/sessions-patch.ts). A level sitting on the entry was chosen
+      // against the model the chat is LEAVING -- on the mai thread of
+      // 2026-09-15 it was that model's own configured default -- and providers
+      // do not share an effort vocabulary, so carrying it onto the substitute
+      // makes every later turn run the promoted model at a level nothing
+      // configured for it. Dropping it here lets the next turn resolve the
+      // promoted model's own entry and defaults
+      // (agents/thinking-resolution.ts), which is the same rule the walk
+      // already applies within a turn.
+      if (next.thinkingLevel !== undefined) {
+        delete next.thinkingLevel;
+      }
       promoted = true;
       return next;
     },
