@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
-import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
+import { hasTeam, useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
+import { ShowHelpersButton } from "./ShowHelpersButton";
+import { TeamTreeModal } from "./TeamTreeModal";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -544,12 +546,39 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
 
   const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
 
+  // The tree modal, opened by the Show helpers icon at the right of the row.
+  // Built with the strip (f04596c99) and never mounted until 2026-09-15: the
+  // wiring commit wired the cog and the fetch and left the icon and the tree
+  // on the shelf.
+  const [treeOpen, setTreeOpen] = useState(false);
+  const showTree = hasTeam(team);
+  const currentKey = sessionKey?.trim() || "";
+
   return (
     // `relative` with NO z-index: the container must not form a stacking
     // context, or the avatars' own layers (see AVATAR_BUTTON_CLASS) could never
     // rise above the composer root's z-30. No overflow clipping: the row is
     // drawn past the strip's bottom edge on purpose.
-    <div className="relative" style={{ height: STRIP_H }} aria-hidden={!hasMembers}>
+    <div className="relative" style={{ height: STRIP_H }} aria-hidden={!hasMembers && !showTree}>
+      {showTree && (
+        // At the outer right, past the parent face: the strip's row is
+        // right-aligned and drawn past the strip's bottom edge, so the icon
+        // takes the same vertical placement and sits just inside the
+        // composer's corner clearance.
+        <div className="absolute right-6 z-40 flex items-center" style={{ height: AVATAR_PX + 8, bottom: -OVERHANG_PX - 4 }}>
+          {/* The same circle as a face, the same border, nothing behind it
+              (operator ruling 2026-09-15): it is one more thing in the row,
+              not a face. */}
+          <ShowHelpersButton
+            team={team}
+            onOpen={() => setTreeOpen(true)}
+            className="h-8 w-8 rounded-full border-2 border-card bg-transparent"
+          />
+        </div>
+      )}
+      {showTree && currentKey && (
+        <TeamTreeModal team={team} currentKey={currentKey} open={treeOpen} onOpenChange={setTreeOpen} />
+      )}
       {hasMembers && (
         // disableHoverableContent: the popup is read-only, and Radix's hoverable
         // grace area is provider-wide -- a 240px popup over a 32px avatar puts
@@ -571,7 +600,9 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             // row, and the faces in it, above the composer root's z-30; the
             // faces' own hover lift (z-50) still orders them among
             // themselves inside it.
-            className="absolute right-6 z-40 flex flex-row-reverse items-center rounded-full px-1.5"
+            // With the icon at right-6 the faces step left by one circle and
+            // a gap (32 + 8 px), so the parent face sits beside it.
+            className={`absolute z-40 flex flex-row-reverse items-center rounded-full px-1.5 ${showTree ? "right-16" : "right-6"}`}
             style={{ height: AVATAR_PX + 8, bottom: -OVERHANG_PX - 4 }}
           >
             {parent && (

@@ -1,5 +1,5 @@
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
@@ -43,6 +43,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
+import { SidebarTeamRows } from "./SidebarTeamRows";
+import { useSessionTeam } from "@/hooks/useSessionTeam";
 import {
   DEFAULT_SIDEBAR_FILTER,
   sidebarEmptyStateText,
@@ -169,6 +171,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
       : undefined;
+  // The open chat's team, slid open around its row: the lead chain above it,
+  // its helpers below. Same query the avatar strip holds for this chat, so
+  // this costs no second request. Built in f04596c99 and first mounted on
+  // 2026-09-15: the wiring commit left it on the shelf.
+  const activeTeamKey = rider
+    ? rider.activeKey ?? ""
+    : onChatSurface && !isNewChatPath(location.pathname)
+      ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
+      : "";
+  const { team: activeTeam } = useSessionTeam(activeTeamKey || null);
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -1217,8 +1229,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     clickSelection, beginSelectionDrag, continueSelectionDrag,
     projectOrganisation,
   };
-  const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode =>
-    chatRow(s, chatRowContext, padLeft);
+  const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
+    const row = chatRow(s, chatRowContext, padLeft);
+    if (!activeTeam || !activeKey || s.key.toLowerCase() !== activeKey) return row;
+    return (
+      <Fragment key={s.key}>
+        <SidebarTeamRows team={activeTeam} position="above" onNavigate={onNavigate} />
+        {row}
+        <SidebarTeamRows
+          team={activeTeam}
+          position="below"
+          onNavigate={onNavigate}
+          onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
+        />
+      </Fragment>
+    );
+  };
 
   return (
     <div data-sidebar-chat-list data-rider-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">

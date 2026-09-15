@@ -33,7 +33,8 @@ vi.mock("@/monitors/hooks", () => ({
  * team -- which is the point: the same fixture must still produce the same
  * pills, timelines and ordering.
  */
-vi.mock("@/hooks/useSessionTeam", () => ({
+vi.mock("@/hooks/useSessionTeam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSessionTeam")>()),
   useSessionTeam: () => {
     const group = state.group;
     if (!group) return { team: null, loading: false, invalidate: () => {} };

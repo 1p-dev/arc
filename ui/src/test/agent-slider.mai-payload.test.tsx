@@ -7,7 +7,8 @@ const state = vi.hoisted(() => ({ team: null as unknown }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [{ id: "main", name: "Mia" }, { id: "general", name: "General" }],
 }));
-vi.mock("@/hooks/useSessionTeam", () => ({
+vi.mock("@/hooks/useSessionTeam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useSessionTeam")>()),
   useSessionTeam: () => ({ team: state.team, loading: false, invalidate: () => {} }),
 }));
 import { AgentSlider } from "@/components/chat/AgentSlider";
@@ -20,11 +21,12 @@ const helperRow = { key: HELPER, sessionId: "6a5ae1c9", agentId: "general", pare
 afterEach(() => cleanup());
 
 describe("the strip with the payloads mai returned on 2026-09-15", () => {
-  it("helper page: shows the lead's face", () => {
+  it("helper page: shows the lead's face and the Show helpers icon", () => {
     state.team = { rootKey: LEAD, depthMax: 1, leads: [leadRow], current: helperRow, helpers: { active: [], moreCount: 0 }, totalHelpers: 0 };
     render(<MemoryRouter><AgentSlider sessionKey={HELPER} /></MemoryRouter>);
     const group = screen.getByRole("group", { name: "Agents in this chat" });
     expect(group.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
   });
   it("lead page: shows the helper's face", () => {
     state.team = { rootKey: LEAD, depthMax: 1, leads: [], current: { ...leadRow, childKeys: [HELPER] }, helpers: { active: [helperRow], moreCount: 0 }, totalHelpers: 1 };
