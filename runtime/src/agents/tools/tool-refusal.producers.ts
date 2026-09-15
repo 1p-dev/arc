@@ -74,9 +74,20 @@ const SHARED_BUILDERS = ["toolErrorResult", "toolRefusalResult", "toolsLoadError
  * carry a copy of that shape, so a scan that only knew the shared builders
  * would miss most of the tree -- `save-memory.ts` and `site-admin.ts` among
  * them.
+ *
+ * `[^{}]*?` and not `\s*` before the `return`: the builder's body may open with
+ * anything that is not another block, and in practice that means COMMENTS. The
+ * scan went blind on exactly one module that way, and it is the one whose
+ * refusals a JAILED agent meets -- `knowledge/sandbox-memory-search.ts`, whose
+ * `err` carries an eight-line comment explaining why the envelope must be
+ * readable, put there by the 2026-09-10 census pass. Eight codes it writes were
+ * invisible to the census that had just been widened to find them, including
+ * `not_granted`, the denial a jailed agent is answered with. Requiring the
+ * `return` to be the first thing in the body was a needlessly tight reading of
+ * "a builder", not a deliberate one.
  */
 const LOCAL_BUILDER =
-  /function\s+(\w+)\s*\([^)]*\b(?:code|error)\b[^)]*\)[^{]*\{\s*return\s*\{[^}]*(?:status:\s*"error"|ok:\s*false)/gs;
+  /function\s+(\w+)\s*\([^)]*\b(?:code|error)\b[^)]*\)[^{]*\{[^{}]*?return\s*\{[^}]*(?:status:\s*"error"|ok:\s*false)/gs;
 
 export interface RefusalProducer {
   /** Path relative to `runtime/src`, with forward slashes. */
@@ -92,6 +103,84 @@ export interface RefusalProducer {
    * silently skipped. That is precisely how `protected_path` hid.
    */
   readonly indirect: readonly string[];
+}
+
+/**
+ * The first argument of a call, read by balancing rather than by regex.
+ *
+ * The code slot is not always a literal sitting against the open paren. It is
+ * regularly a TERNARY -- `err(disc?.authRequired ? "auth_required" :
+ * "no_models", ...)` -- and a regex that stops at the first comma or the first
+ * quote reads one branch, or none, and calls the rest invisible. Balancing
+ * quotes, parens, brackets and braces to the argument's own comma is the only
+ * reading that does not depend on how the expression happens to be spelled.
+ */
+function firstArgument(source: string, openParen: number): string {
+  let depth = 0;
+  let quote = "";
+  for (let i = openParen + 1; i < source.length && i < openParen + 2000; i += 1) {
+    const ch = source[i] ?? "";
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(" || ch === "[" || ch === "{") {
+      depth += 1;
+      continue;
+    }
+    if (ch === ")" || ch === "]" || ch === "}") {
+      if (depth === 0) {
+        return source.slice(openParen + 1, i);
+      }
+      depth -= 1;
+      continue;
+    }
+    if (ch === "," && depth === 0) {
+      return source.slice(openParen + 1, i);
+    }
+  }
+  return "";
+}
+
+/**
+ * The codes an argument expression can EVALUATE to, as opposed to the strings it
+ * merely mentions.
+ *
+ * A ternary's condition is full of string literals that are not codes: the
+ * verification reason in `current.reason === "permit_invalid" ? ... : ...`, the
+ * stage name in `stage === "planner" ? ... : ...`. Both are internal vocabulary
+ * the agent never sees, and sweeping them in would put them in front of the
+ * ruling guard as codes to classify, which is a worse lie than missing them.
+ *
+ * A literal in RESULT position is one that opens the expression or follows a
+ * `?` or a `:`. That is exactly the set a call can return, and it costs no
+ * special case for the ordinary `err("not_found", ...)`, which opens it.
+ */
+function resultPositionCodes(expression: string): string[] {
+  return [...expression.matchAll(/(?:^|[?:])\s*"([^"]+)"/g)]
+    .map((match) => match[1] ?? "")
+    .filter((code) => CODE.test(code));
+}
+
+/** The initialiser of a `const` declared in this module, for a forwarded code. */
+function localConstInitialiser(source: string, identifier: string): string | undefined {
+  const escaped = identifier.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const declaration = new RegExp(String.raw`\bconst\s+${escaped}\s*=`, "g");
+  const match = declaration.exec(source);
+  if (!match) {
+    return undefined;
+  }
+  const from = match.index + match[0].length;
+  const end = source.indexOf(";", from);
+  return end === -1 ? undefined : source.slice(from, end);
 }
 
 function listSourceFiles(root: string): string[] {
@@ -158,16 +247,31 @@ export function findRefusalProducers(srcRoot: string): RefusalProducer[] {
     const indirect = new Set<string>();
     for (const builder of builders) {
       const escaped = builder.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-      for (const match of source.matchAll(new RegExp(String.raw`\b${escaped}\(\s*"([^"]+)"`, "g"))) {
-        if (match[1] && CODE.test(match[1])) {
-          codes.add(match[1]);
+      for (const call of source.matchAll(new RegExp(String.raw`\b${escaped}\(`, "g"))) {
+        const argument = firstArgument(source, call.index + call[0].length - 1).trim();
+        const direct = resultPositionCodes(argument);
+        if (direct.length > 0) {
+          for (const code of direct) {
+            codes.add(code);
+          }
+          continue;
         }
-      }
-      for (const match of source.matchAll(
-        new RegExp(String.raw`\b${escaped}\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)+)\s*,`, "g"),
-      )) {
-        if (match[1]) {
-          indirect.add(match[1]);
+        // A code the call FORWARDS. `const code = a ? "x" : "y"; return
+        // err(code, msg)` is how three of the tools spell a two-way verdict,
+        // and reading only the call site made every one of those codes
+        // invisible -- `knowledge/memory-system-manage.ts` hid four that way,
+        // three of them never ruled at all.
+        if (/^[A-Za-z_$][\w$]*$/.test(argument)) {
+          const forwarded = resultPositionCodes(localConstInitialiser(source, argument) ?? "");
+          for (const code of forwarded) {
+            codes.add(code);
+          }
+          if (forwarded.length > 0) {
+            continue;
+          }
+        }
+        if (/^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/.test(argument)) {
+          indirect.add(argument);
         }
       }
     }

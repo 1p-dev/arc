@@ -169,8 +169,11 @@ const KNOWN_PRODUCERS = [
 
 describe("guard B: the producers are found by reading the tree", () => {
   it("finds every agent-tool module that writes a machine-readable code", () => {
-    expect(PRODUCERS.length).toBeGreaterThanOrEqual(45);
-    expect(codesFrom(PRODUCERS).length).toBeGreaterThanOrEqual(250);
+    // Raised with the 2026-09-15 widening: 51 producers, 313 codes. The floor
+    // is the point of the assertion -- a scan broken by a refactor reports an
+    // empty tree and passes every other guard here.
+    expect(PRODUCERS.length).toBeGreaterThanOrEqual(51);
+    expect(codesFrom(PRODUCERS).length).toBeGreaterThanOrEqual(310);
     for (const known of KNOWN_PRODUCERS) {
       expect(
         PRODUCERS.map((producer) => producer.file),
@@ -203,6 +206,12 @@ describe("guard B: the producers are found by reading the tree", () => {
     "writeResult.error": "agents/tools/acpx-setup.ts",
     "permitted.code": "knowledge/memory-system-access.ts",
     "invocation.code": "gateway/easy-registrations/runtime/flowRunsTool.ts",
+    // The jailed agent's search tool, visible to the census only since its
+    // `err` stopped hiding behind its own comment. All three are descriptors
+    // built in the same module and forwarded to `err` at the tool boundary.
+    "listing.error": "knowledge/sandbox-memory-search.ts",
+    "resolved.error": "knowledge/sandbox-memory-search.ts",
+    "window.error": "knowledge/sandbox-memory-search.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {
@@ -226,6 +235,67 @@ describe("guard B: the producers are found by reading the tree", () => {
     const codes = [...source.matchAll(/\bcode:\s*"([a-z][a-z0-9_]*)"/g)].map((match) => match[1] ?? "");
 
     expect(codes).toContain("protected_path");
+    for (const code of codes) {
+      expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${code} is neither refusal nor fault`).toBe(
+        true,
+      );
+    }
+  });
+
+  /**
+   * The scan's own blind spots, each with the producer it went blind on.
+   *
+   * The 2026-09-10 pass emptied the undecided list and the debt read as paid,
+   * but the census was reading three shapes short and ten codes sat behind
+   * them, faults by default. Two are asserted here by name because they are the
+   * cheapest possible statement of "the scan can still see this":
+   *
+   *   a builder whose body opens with a COMMENT. `sandbox-memory-search.ts`'s
+   *   `err` carries the eight-line note explaining why its envelope must be
+   *   readable -- written by the pass that could not then see the builder the
+   *   note is attached to -- and every code it writes was invisible, including
+   *   `not_granted`, which is the denial a JAILED agent is answered with.
+   *
+   *   a code in a TERNARY. `err(cond ? "a" : "b", ...)` and the `const code =`
+   *   that precedes a forward are how three tools spell a two-way verdict.
+   */
+  it("sees a builder whose body opens with a comment", () => {
+    const codes = PRODUCERS.find((producer) => producer.file === "knowledge/sandbox-memory-search.ts")?.codes ?? [];
+    expect(codes, "the jailed agent's search tool hid its whole vocabulary behind a comment").toContain("not_granted");
+  });
+
+  it("sees a code written as a ternary, at the call and through a forward", () => {
+    const spawn = PRODUCERS.find((producer) => producer.file === "agents/tools/jobs/task-spawn-worker.ts")?.codes ?? [];
+    expect(spawn, "an inline ternary in the code slot").toContain("flowdown_planner_already_dispatched");
+    const fold = PRODUCERS.find((producer) => producer.file === "knowledge/memory-system-manage.ts")?.codes ?? [];
+    expect(fold, "a `const code = a ? x : y` forwarded to the builder").toContain("new_root_missing");
+  });
+
+  /**
+   * A ternary's CONDITION is not a code. `current.reason === "permit_invalid"`
+   * and `stage === "planner"` are internal vocabulary the agent never sees, and
+   * sweeping them in would put them in front of guard C as codes to rule --
+   * a worse lie than missing them, because someone would then write them down.
+   */
+  it("does not mistake a ternary's condition for a code", () => {
+    for (const mentioned of ["permit_invalid", "planner", "dispatch_permit_stale"]) {
+      expect(codesFrom(PRODUCERS), `${mentioned} is compared against, never emitted`).not.toContain(mentioned);
+    }
+  });
+
+  /**
+   * `readFileWindow` returns `{error, message}` and the tool forwards it, so no
+   * literal ever reaches a builder: the same reason `protected_path` needed
+   * reading from its own module. Read every descriptor code this module writes.
+   */
+  it("classifies every code the jailed agent's search tool describes", () => {
+    const source = readFileSync(
+      fileURLToPath(new URL("../../knowledge/sandbox-memory-search.ts", import.meta.url)),
+      "utf8",
+    );
+    const codes = [...source.matchAll(/\berror:\s*"([a-z][a-z0-9_]*)"/g)].map((match) => match[1] ?? "");
+
+    expect(codes).toContain("bad_offset");
     for (const code of codes) {
       expect(isPlatformRefusalCode(code) || isPlatformFaultCode(code), `${code} is neither refusal nor fault`).toBe(
         true,
@@ -295,6 +365,11 @@ const UNDECIDED_PRODUCERS = new Set<string>([
   // Empty, and it must stay that way: the 2026-09-10 census pass ruled every
   // code the forty-five producers emit. A new producer is classified in
   // `tool-refusal.ts` before it ships, or guard C below fails by path.
+  //
+  // An empty list is not the same as no debt, which is the 2026-09-15 finding:
+  // it was empty then too, while ten codes were unruled behind three shapes the
+  // SCAN could not read. Guard C can only be as honest as the census, so the
+  // controls above assert the scan still sees each of those shapes.
 ]);
 
 /**

@@ -422,6 +422,49 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "unusable_sandbox",
   "use_update_agent",
   "would_drop_keys",
+  // ── Census pass, 2026-09-15: the codes the scan itself could not see.
+  //
+  // The 2026-09-10 pass ruled every code the census showed it and emptied the
+  // undecided list, so the debt read as paid. It was not: the SCAN had three
+  // blind spots, and ten codes sat behind them, unruled and therefore faults by
+  // default. None was a judgement anyone had made; each was a producer the
+  // census walked straight past, which is the sixth time this defect has taken
+  // that exact shape. The scan is widened beside this pass
+  // (`tool-refusal.producers.ts`) so the blindness cannot come back silently;
+  // these are its findings, read at their call sites like the rest.
+  //
+  // The jailed agent's own search tool. `readFileWindow` returns
+  // `{error, message}` as a descriptor and the tool forwards it through `err`,
+  // so no literal ever reached a builder and nothing classified them. Both are
+  // argument refusals of the `invalid_request` family, and both name the shape
+  // they wanted in the same sentence.
+  "bad_offset",
+  "bad_length",
+  // Fold relocation, where the code is assembled into a `const` from a ternary
+  // over the thrown reason and only then forwarded -- invisible to a scan that
+  // read call sites. `fold_not_bound` is the sibling of `fold_not_configured`
+  // above: a binding the operator has not made, named so the skill can branch.
+  // `new_root_missing` carries its remedy in the message it is thrown with
+  // ("move the files before relocating").
+  "fold_not_bound",
+  "new_root_missing",
+  // The Flowdown dispatch gates, written as `cond ? "a" : "b"` in the code slot.
+  // Each states that no task was claimed and no worker was started, and names
+  // the build chat as the way on; `already_dispatched` names the resume door for
+  // the worker that exists. A second planner is refused on purpose.
+  "flowdown_dispatch_permit_required",
+  "flowdown_planner_already_dispatched",
+  "flowdown_compiler_already_dispatched",
+  // `providers`, same ternary shape. `auth_required` is the endpoint answering
+  // 401/403 to a credential the operator captured -- the remedy is in Vault, and
+  // the sentence says so. `no_models` is the reading this pass is least certain
+  // of: an endpoint that answered with an empty catalogue is a probe returning
+  // nothing, like `not_found` above, and it names the base URL as the thing to
+  // check -- but a discovery error lands here too, carrying its own message. It
+  // is ruled a refusal because the dominant case is a correct empty answer, and
+  // because telling an agent its turn FAILED is the worse error of the two.
+  "auth_required",
+  "no_models",
 ]);
 
 /**
@@ -553,6 +596,14 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "usage_lookup_failed",
   "whoami_failed",
   "write_failed",
+  // ── Census pass, 2026-09-15: see the note in the refusal set above.
+  //
+  // The one fault among the ten the widened scan found. It is the last branch of
+  // the relocate mapping -- every reason the tool recognises has its own code
+  // above it, so this one is reached only when Fold or the registry threw
+  // something nobody has mapped. That is a subsystem failing on the tool's
+  // behalf, and a durable note about it may genuinely help.
+  "relocate_failed",
 ]);
 
 /** Normalised the same way as `isPlatformRefusalCode`; see the note there. */
