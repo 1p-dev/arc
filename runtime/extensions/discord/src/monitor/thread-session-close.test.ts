@@ -18,7 +18,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
 let closeDiscordThreadSessions: typeof import("./thread-session-close.js").closeDiscordThreadSessions;
 
 function setupStore(store: Record<string, { updatedAt: number }>) {
-  hoisted.updateSessionStore.mockImplementation(async (_storePath: string, mutator: (s: typeof store) => unknown) =>
+  hoisted.updateSessionStore.mockImplementation(async (_storePath: string, _caller: string, mutator: (s: typeof store) => unknown) =>
     mutator(store),
   );
 }

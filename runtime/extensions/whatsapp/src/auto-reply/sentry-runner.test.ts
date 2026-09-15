@@ -133,7 +133,7 @@ vi.mock("../../../../src/config/sessions.js", async (importOriginal) => ({
   loadSessionStore: () => state.store,
   resolveSessionKey: () => "k",
   resolveStorePath: () => "/tmp/store.json",
-  updateSessionStore: async (_path: string, updater: (store: typeof state.store) => void) => {
+  updateSessionStore: async (_path: string, _caller: string, updater: (store: typeof state.store) => void) => {
     updater(state.store);
   },
 }));

@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
   migrateAndPruneGatewaySessionStoreKey: vi.fn(({ key }: { key: string }) => ({
     primaryKey: key,
   })),
-  updateSessionStore: vi.fn(async (_storePath: string, update: (store: Record<string, unknown>) => unknown) =>
+  updateSessionStore: vi.fn(async (_storePath: string, _caller: string, update: (store: Record<string, unknown>) => unknown) =>
     update({}),
   ),
 }));
@@ -274,7 +274,7 @@ describe("chat.send server failure persistence", () => {
       entry: undefined,
       canonicalKey: rawKey,
     }));
-    state.updateSessionStore.mockImplementation(async (_storePath, update) => update(store));
+    state.updateSessionStore.mockImplementation(async (_storePath, _caller, update) => update(store));
     const context = createContext(() => undefined);
 
     await Promise.all([
