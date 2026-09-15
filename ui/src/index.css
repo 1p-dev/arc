@@ -582,6 +582,29 @@
   }
 }
 
+/* The avatar strip above the chat input fades in from a blur when it
+   appears (operator, 2026-09-16), the same feel as the helpers map's pop
+   but without the scale: the faces must land exactly where they will sit,
+   or the reorder animation would fight it. */
+@keyframes agent-strip-appear {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+.agent-strip-appear {
+  animation: agent-strip-appear 220ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-strip-appear {
+    animation: none;
+  }
+}
+
 .avatar-activity-ring {
   position: absolute;
   inset: -2px;

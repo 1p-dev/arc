@@ -6,6 +6,7 @@ import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
 import { SidebarTeamRows, rootAnchoredRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
+import { inheritTeam } from "@/components/sidebar/recent-chats/SidebarRecentChats";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -215,6 +216,33 @@ describe("the sidebar slide-open", () => {
       );
       expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
     });
+  });
+
+  it("gives a just-opened chat a team from the teams in hand before its own answer lands", () => {
+    const ROOT = row();
+    const SIBLING = row({ key: "agent:main:subagent:b", displayName: "Helper B", depth: 1, role: "child", parentKey: ROOT.key });
+    const GRANDCHILD = row({ key: "agent:main:subagent:a:1", displayName: "Deep", depth: 2, role: "child", parentKey: HELPER.key });
+    const rootTeam = team({ depthMax: 2, helpers: { active: [HELPER, SIBLING], moreCount: 0 }, totalHelpers: 3 });
+    const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [GRANDCHILD], moreCount: 0 } });
+    const deepTeam = team({ leads: [ROOT, HELPER], current: GRANDCHILD });
+
+    // Root -> helper (the previous team names it; key case is immaterial).
+    const down = inheritTeam(rootTeam, null, HELPER.key.toUpperCase());
+    expect(down?.leads.map((r) => r.key)).toEqual([ROOT.key]);
+    expect(down?.current?.key).toBe(HELPER.key);
+    expect(down?.helpers.active).toEqual([]);
+    // Helper -> its own helper: the chain grows by one.
+    expect(inheritTeam(helperTeam, null, GRANDCHILD.key)?.leads.map((r) => r.key)).toEqual([ROOT.key, HELPER.key]);
+    // Deep -> back up to the helper: the chain shrinks to the root.
+    const up = inheritTeam(deepTeam, null, HELPER.key);
+    expect(up?.leads.map((r) => r.key)).toEqual([ROOT.key]);
+    expect(up?.current?.key).toBe(HELPER.key);
+    // Helper -> sibling: only the root's team names it.
+    expect(inheritTeam(helperTeam, null, SIBLING.key)).toBeNull();
+    expect(inheritTeam(helperTeam, rootTeam, SIBLING.key)?.current?.key).toBe(SIBLING.key);
+    // Nothing in hand names it.
+    expect(inheritTeam(rootTeam, rootTeam, "agent:main:chat:other")).toBeNull();
+    expect(inheritTeam(null, null, HELPER.key)).toBeNull();
   });
 
   it("omits More helpers when nothing is behind it", () => {

@@ -44,7 +44,7 @@ import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarTeamRows } from "./SidebarTeamRows";
-import { useSessionTeam } from "@/hooks/useSessionTeam";
+import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import {
   DEFAULT_SIDEBAR_FILTER,
   sidebarEmptyStateText,
@@ -101,6 +101,44 @@ export interface SidebarRecentChatsProps {
   onPickerActivity?: () => void;
   topContent?: ReactNode;
   rider?: SidebarRecentChatsRiderScope;
+}
+
+/**
+ * The team a just-opened chat can be given before its own answer lands, from
+ * teams already in hand: the team shown last (the chat's root, its lead, a
+ * chat below it in the chain) and the root's team (which names every sibling).
+ * Null when neither names the chat, and unused once the real answer is there.
+ */
+export function inheritTeam(
+  previous: SessionTeam | null,
+  lastRoot: SessionTeam | null,
+  activeKey: string | undefined,
+): SessionTeam | null {
+  const wanted = activeKey?.toLowerCase();
+  if (!wanted) return null;
+  const is = (row: SessionTeamRow | null | undefined) => !!row && row.key.toLowerCase() === wanted;
+  const build = (leads: SessionTeamRow[], current: SessionTeamRow, from: SessionTeam): SessionTeam => ({
+    rootKey: from.rootKey,
+    depthMax: from.depthMax,
+    leads,
+    current,
+    helpers: { active: [], moreCount: 0 },
+    totalHelpers: 0,
+  });
+  if (previous?.current) {
+    // Down one level: the chat is one of the previous chat's helpers.
+    const child = previous.helpers.active.find(is);
+    if (child) return build([...previous.leads, previous.current], child, previous);
+    // Up the chain: the chat is one of the previous chat's leads.
+    const at = previous.leads.findIndex(is);
+    if (at >= 0) return build(previous.leads.slice(0, at), previous.leads[at] as SessionTeamRow, previous);
+  }
+  if (lastRoot?.current && lastRoot.leads.length === 0) {
+    // Across: a sibling under the same root.
+    const sibling = lastRoot.helpers.active.find(is);
+    if (sibling) return build([lastRoot.current], sibling, lastRoot);
+  }
+  return null;
 }
 
 export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, rider }: SidebarRecentChatsProps) {
@@ -180,7 +218,18 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
       : "";
-  const { team: activeTeam } = useSessionTeam(activeTeamKey || null);
+  const { team: fetchedTeam } = useSessionTeam(activeTeamKey || null);
+  // A freshly opened helper has no team until its answer lands, but the team
+  // shown a moment ago (its root's) already names it as a helper. Until the
+  // answer arrives, that names the root and the helper, so the stand-in row
+  // and the helper list render in the same frame as the switch instead of
+  // one fetch later, which read as the list jumping twice (operator,
+  // 2026-09-16). The inherited team has no helpers of its own; the answer
+  // fills those in.
+  const lastTeamRef = useRef<SessionTeam | null>(null);
+  if (fetchedTeam) lastTeamRef.current = fetchedTeam;
+  const lastRootTeamRef = useRef<SessionTeam | null>(null);
+  const activeTeam = fetchedTeam ?? inheritTeam(lastTeamRef.current, lastRootTeamRef.current, activeKey);
   // While a helper is open, its root lead's team as well: the root's helper
   // list is what stays open under the root's row, with the open helper
   // highlighted in it. The key is empty for a root chat, so this asks for
@@ -188,6 +237,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // when the root was open, served from the cache.
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
   const { team: activeRootTeam } = useSessionTeam(activeRootKey || null);
+  if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -1516,11 +1566,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           if (selectionMode) clearSelection();
         }}
       >
-        {parentStandIn ? (
-          <div data-testid="sidebar-parent-stand-in" className="pt-1">
-            {renderChatRow(parentStandIn)}
-          </div>
-        ) : null}
+        {/* The stand-in for an open helper's parent is the first row under
+            the first header: under Recent when the scope has no chats of
+            its own (it takes the empty state's place, so nothing swaps
+            between a spacer, the "No chats yet" text and a row as the list
+            loads), else at the top of the first day group. */}
         {groups.length === 0 ? (
           <>
             <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
@@ -1528,7 +1578,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               <div className="h-px flex-1 bg-sidebar-border" />
               {filterMenu}
             </div>
-            {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{sidebarEmptyStateText(chatFilter)}</div>}
+            {parentStandIn ? (
+              <div data-testid="sidebar-parent-stand-in" className="space-y-0.5">{renderChatRow(parentStandIn)}</div>
+            ) : loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{sidebarEmptyStateText(chatFilter)}</div>}
           </>
         ) : (
           groups.map((group, gi) => (
@@ -1549,6 +1601,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 {gi === 0 && filterMenu}
               </div>
               <div className="space-y-0.5">
+                {gi === 0 && parentStandIn ? (
+                  <div data-testid="sidebar-parent-stand-in" className="contents">{renderChatRow(parentStandIn)}</div>
+                ) : null}
                 {group.sessions.map((s) => renderChatRow(s))}
               </div>
             </div>

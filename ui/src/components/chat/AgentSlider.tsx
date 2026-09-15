@@ -619,6 +619,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
           <div
             role="group"
             aria-label="Agents in this chat"
+            // Fades in from a blur when it appears (operator, 2026-09-16), the
+            // way the helpers map pops: the strip mounts only once a chat has
+            // members, so the animation runs on each appearance and never on
+            // a reorder, which useFlipRow animates on its own.
             // Right-aligned and mirrored: the parent chat sits at the outer
             // (right) edge, the newest child beside it, older ones running
             // leftwards and the "+N" overflow at the far left. DOM order stays
@@ -631,7 +635,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             // row, and the faces in it, above the composer root's z-30; the
             // faces' own hover lift (z-50) still orders them among
             // themselves inside it.
-            className="absolute right-6 z-40 flex flex-row-reverse items-center rounded-full px-1.5"
+            className="agent-strip-appear absolute right-6 z-40 flex flex-row-reverse items-center rounded-full px-1.5"
             style={{ height: AVATAR_PX + 8, bottom: rowBottom }}
           >
             {parent && (

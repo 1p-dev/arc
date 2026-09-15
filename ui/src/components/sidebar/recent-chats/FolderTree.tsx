@@ -95,9 +95,16 @@ function sameFolderOwner(firstId: string, secondId: string): boolean {
 
 function FolderPageTrigger({
   loading,
+  quiet = false,
   onVisible,
 }: {
   loading: boolean;
+  /** A sentinel only: no height and no spinner. The first page of a folder
+   *  loads this way, because a spinner that takes a row's height and then
+   *  goes (an empty folder, or rows arriving a moment later) bounced the
+   *  whole list on every page change (operator, 2026-09-16). Loading more
+   *  below existing rows keeps the spinner: nothing sits under it to move. */
+  quiet?: boolean;
   onVisible: () => void;
 }) {
   const targetRef = useRef<HTMLDivElement>(null);
@@ -121,6 +128,9 @@ function FolderPageTrigger({
     return () => observer.disconnect();
   }, [loading]);
 
+  if (quiet) {
+    return <div ref={targetRef} className="h-px w-full" aria-hidden="true" />;
+  }
   return (
     <div
       ref={targetRef}
@@ -580,6 +590,7 @@ function FolderTreeInner<Row>(
             {onFolderVisible && !page.loaded ? (
               <FolderPageTrigger
                 loading={page.loading}
+                quiet
                 onVisible={() => onFolderVisible(f.id)}
               />
             ) : null}
