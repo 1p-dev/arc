@@ -1,4 +1,4 @@
-import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
+import { authProfileDisplayName, storedAccountIdentityForProfile } from "../../agents/auth-profiles/accounts.js";
 import { refreshProviderOAuthProfile } from "../../agents/auth-profiles/provider-refresh.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
@@ -6,6 +6,8 @@ import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usa
 import { normalizeProviderIdForAuth, parseModelRef } from "../../agents/model-selection.js";
 import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../../agents/providers/account-probe.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
+import { describeOAuthRefreshFailure } from "../../canon/oauth-refresh-codes.js";
+import { describeProviderAccount } from "../../canon/provider-account-subject.js";
 import { loadConfig } from "../../config/config.js";
 import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -17,6 +19,23 @@ export type ProviderAccountIssue = ProviderIssue & {
   profileId: string;
   provider: string;
   label: string;
+  /**
+   * The account named the way every operator notice must name it: the
+   * provider's consumer label and the account's own label, "xAI (FRANK)".
+   *
+   * `label` alone is the ACCOUNT half, and a surface that shows only that told
+   * the operator "default" could no longer log in (2026-09-15) -- true, and
+   * useless, because nothing on the row said xAI. Composed runtime-side so the
+   * UI cannot re-derive it differently; the canon owns the rule.
+   */
+  accountSubject: string;
+  /**
+   * Why the sign-in died, in consumer words ("its sign-in expired"), when the
+   * refresh failure carried a code. A sentence fragment: callers compose it
+   * after their own subject. Never a raw code and never a provider error
+   * string.
+   */
+  refreshReason?: string;
   credentialType: "api_key" | "token" | "oauth";
   source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection";
   until?: number;
@@ -33,9 +52,24 @@ function toHealthFault(record: FaultRecord): ProviderHealthFault {
   return rest;
 }
 
-function accountLabel(profileId: string): string {
-  const separator = profileId.indexOf(":");
-  return separator >= 0 ? profileId.slice(separator + 1) : "default";
+/**
+ * How this account is named on every surface that reads a health issue.
+ *
+ * Precedence is the canon's: the operator's own account name, then the sign-in
+ * email, then the profile id's tail. The email rung is why this reads the
+ * accounts map rather than the credential alone -- an operator who never named
+ * an account still recognises the address they signed in with.
+ */
+function describeAccount(store: AuthProfileStore, profileId: string, provider: string) {
+  const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
+  const email = storedAccountIdentityForProfile(store, profileId)?.email;
+  const accountName = authProfileDisplayName(credential);
+  return describeProviderAccount({
+    provider,
+    profileId,
+    ...(accountName ? { accountName } : {}),
+    ...(email ? { email } : {}),
+  });
 }
 
 function isActive(until: number | undefined, now: number): until is number {
@@ -134,11 +168,13 @@ export function buildProviderHealthSnapshot(
       credentialType: credential.type,
       activeAccountState: true,
     });
+    const described = describeAccount(store, profileId, credential.provider);
     issues.push({
       ...presentation,
       profileId,
       provider: credential.provider,
-      label: authProfileDisplayName(credential) ?? accountLabel(profileId),
+      label: described.account ?? described.provider,
+      accountSubject: described.subject,
       credentialType: credential.type,
       source: "fault_injection",
       until: fault.expiresAt,
@@ -160,11 +196,20 @@ export function buildProviderHealthSnapshot(
       credentialType: credential.type,
       activeAccountState: true,
     });
+    const described = describeAccount(store, profileId, credential.provider);
+    const refreshCode = active.source === "oauth_refresh" ? stats.oauthRefreshFailure?.code : undefined;
     issues.push({
       ...presentation,
       profileId,
       provider: credential.provider,
-      label: authProfileDisplayName(credential) ?? accountLabel(profileId),
+      label: described.account ?? described.provider,
+      accountSubject: described.subject,
+      // Same posture as the transcript card: this source is reached only from a
+      // terminal or in-flight refresh failure, so an absent code means the
+      // provider refused it, not that nothing is known.
+      ...(active.source === "oauth_refresh"
+        ? { refreshReason: describeOAuthRefreshFailure(refreshCode, "refused") }
+        : {}),
       credentialType: credential.type,
       source: active.source,
       ...(typeof active.until === "number" ? { until: active.until } : {}),

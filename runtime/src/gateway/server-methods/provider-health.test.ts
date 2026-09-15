@@ -162,6 +162,79 @@ describe("provider health RPC", () => {
     expect(snapshot.issues[0]).not.toHaveProperty("until");
   });
 
+  describe("the account a signed-out notice names (2026-09-15)", () => {
+    function deadXai(overrides: {
+      displayName?: string;
+      email?: string;
+      code?: "refresh_not_supported";
+    }): AuthProfileStore {
+      return {
+        version: 1,
+        profiles: {
+          "xai:default": {
+            type: "oauth",
+            provider: "xai",
+            access: "expired-access",
+            refresh: "dead-refresh",
+            expires: NOW - 1,
+            ...(overrides.displayName ? { metadata: { displayName: overrides.displayName } } : {}),
+          },
+        },
+        ...(overrides.email ? { accounts: { "xai:default": { email: overrides.email } } } : {}),
+        usageStats: {
+          "xai:default": {
+            oauthRefreshFailure: {
+              credentialHash: "fingerprint",
+              kind: "terminal",
+              attemptCount: 1,
+              failedAt: NOW - 500,
+              ...(overrides.code ? { code: overrides.code } : {}),
+            },
+          },
+        },
+      } as AuthProfileStore;
+    }
+
+    it("carries the provider AND the account, never the profile id alone", () => {
+      // The report: the dashboard said "default" could not log in. It was xAI,
+      // a provider with no usage reader to name it anywhere else on the page.
+      const issue = buildProviderHealthSnapshot(deadXai({}), NOW).issues[0];
+      expect(issue.accountSubject).toBe("xAI (default)");
+      expect(issue.label).toBe("default");
+      expect(issue.provider).toBe("xai");
+    });
+
+    it("prefers the operator's account name, then the sign-in email", () => {
+      expect(buildProviderHealthSnapshot(deadXai({ email: "d4@host.example.com" }), NOW).issues[0]).toMatchObject({
+        accountSubject: "xAI (d4@host.example.com)",
+        label: "d4@host.example.com",
+      });
+      expect(
+        buildProviderHealthSnapshot(deadXai({ displayName: "Grok work", email: "d4@host.example.com" }), NOW).issues[0],
+      ).toMatchObject({ accountSubject: "xAI (Grok work)", label: "Grok work" });
+    });
+
+    it("says why, in consumer words, never as a code", () => {
+      expect(buildProviderHealthSnapshot(deadXai({ code: "refresh_not_supported" }), NOW).issues[0].refreshReason).toBe(
+        "this sign-in cannot refresh itself",
+      );
+      // No structured code survives most exchanges (the persisted code is
+      // narrowed to refresh_not_supported), and the state is still terminal:
+      // say what terminal means rather than showing a blank or a shrug.
+      expect(buildProviderHealthSnapshot(deadXai({}), NOW).issues[0].refreshReason).toBe(
+        "the provider refused its stored sign-in",
+      );
+    });
+
+    it("leaves the reason off an issue that is not a refresh failure", () => {
+      const issue = buildProviderHealthSnapshot(store(), NOW).issues.find(
+        (candidate) => candidate.profileId === "zai:default",
+      );
+      expect(issue?.refreshReason).toBeUndefined();
+      expect(issue?.accountSubject).toBe("z.ai (Primary Z.AI)");
+    });
+  });
+
   it.each([
     ["terminal failure while access remains valid", "terminal", NOW + 60_000],
     ["transient failure after access expires", "transient", NOW - 1],
