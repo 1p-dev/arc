@@ -32,6 +32,7 @@ import {
   type SessionIndexBulkEntry,
   type SessionIndexRow,
 } from "../../chat-catalog/session-index.js";
+import { readSessionTeam } from "../../chat-catalog/session-team.js";
 import {
   emitSessionIndexRead,
   emitSessionIndexReadScope,
@@ -687,6 +688,35 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // card count badge (a parent + its spawned helpers, which can be 10-20 keys).
   // One indexed query, no transcript reads; missing keys are simply absent and
   // the UI defaults them to 0.
+  /**
+   * A chat's team: the lead chain above it and the helper chats below it.
+   *
+   * One shape for all three surfaces that show it -- the chat-input avatar
+   * strip, the sidebar's slide-open, and the tree modal -- so they cannot
+   * disagree about who is in a team. Fetched when a chat becomes the selected
+   * one, not per row on a list load.
+   */
+  "session_team.get": async ({ params, respond }: any) => {
+    const sessionKey = readSessionKey(params);
+    if (!sessionKey) {
+      refuseSessionKey(respond, params);
+      return;
+    }
+    const rawWindow = Number(params?.activeWithinMs);
+    const rawLimit = Number(params?.helperLimit);
+    try {
+      respond(true, {
+        team: readSessionTeam({
+          sessionKey,
+          activeWithinMs: Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : undefined,
+          helperLimit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+        }),
+      });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to read session team" });
+    }
+  },
+
   "session_index.counts": async ({ params, respond }: any) => {
     const sessionKeys = readSessionKeysParam(params);
     try {
