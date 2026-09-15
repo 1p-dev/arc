@@ -995,17 +995,22 @@ describe("sessions tools", () => {
       startedAt: now - 2 * 60_000,
     });
 
-    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "loadSessionStore").mockImplementation(() => ({
-      "agent:main:subagent:usage-active": {
-        sessionId: "session-usage-active",
-        updatedAt: now,
-        modelProvider: "anthropic",
-        model: "claude-opus-4-6",
-        inputTokens: 12,
-        outputTokens: 1000,
-        totalTokens: 197000,
-      },
-    }));
+    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "getSessionEntry").mockImplementation(
+      (_storePath: string, key: string) =>
+        (
+          ({
+            "agent:main:subagent:usage-active": {
+              sessionId: "session-usage-active",
+              updatedAt: now,
+              modelProvider: "anthropic",
+              model: "claude-opus-4-6",
+              inputTokens: 12,
+              outputTokens: 1000,
+              totalTokens: 197000,
+            },
+          }) as Record<string, unknown>
+        )[key] as never,
+    );
 
     try {
       const tool = createEasyTools({
@@ -1050,12 +1055,17 @@ describe("sessions tools", () => {
       startedAt: Date.now() - 60_000,
     });
 
-    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "loadSessionStore").mockImplementation(() => ({
-      "agent:main:subagent:steer": {
-        sessionId: "child-session-steer",
-        updatedAt: Date.now(),
-      },
-    }));
+    const loadSessionStoreSpy = vi.spyOn(sessionsModule, "getSessionEntry").mockImplementation(
+      (_storePath: string, key: string) =>
+        (
+          ({
+            "agent:main:subagent:steer": {
+              sessionId: "child-session-steer",
+              updatedAt: Date.now(),
+            },
+          }) as Record<string, unknown>
+        )[key] as never,
+    );
 
     try {
       const tool = createEasyTools({

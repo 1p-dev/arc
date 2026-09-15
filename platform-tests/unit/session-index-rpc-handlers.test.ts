@@ -305,6 +305,7 @@ describe("registration", () => {
         "session_index.unarchive",
         "session_index.unpin",
         "session_index.usage",
+        "session_team.get",
         "trash.cleanupAbsent",
         "trash.count",
         "trash.list",
@@ -811,7 +812,19 @@ describe("queries", () => {
     expect(micro.payload).not.toHaveProperty("total");
     expect(micro.payload.sessions).toHaveLength(1);
     expect(Object.keys(micro.payload.sessions[0]).sort()).toEqual(
-      ["agentId", "isPinned", "lastTextAt", "projectId", "sessionKey", "title", "unread", "unreadAgentCount", "updatedAt"].sort(),
+      [
+        "agentId",
+        "chatKind",
+        "depth",
+        "isPinned",
+        "lastTextAt",
+        "projectId",
+        "sessionKey",
+        "title",
+        "unread",
+        "unreadAgentCount",
+        "updatedAt",
+      ].sort(),
     );
     expect(micro.payload.sessions[0]).not.toHaveProperty("kind");
 

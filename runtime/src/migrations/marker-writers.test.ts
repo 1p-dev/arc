@@ -61,6 +61,8 @@ const CHECKS: { id: Check; pattern: RegExp; hint: string }[] = [
  * here is a decision someone takes on purpose; that is the whole mechanism.
  */
 const ALLOWLIST: Record<string, string> = {
+  "runtime/src/sessions/session-lineage-backfill.ts":
+    "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
   "runtime/src/easy-db/schema.ts":
     "the migrator that owns easy_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker.",
   "runtime/src/gateway/chat-history-index.ts":

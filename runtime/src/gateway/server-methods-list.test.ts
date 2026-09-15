@@ -346,6 +346,7 @@ const ADVERTISED = [
   "session_index.unarchive",
   "session_index.unpin",
   "session_index.usage",
+  "session_team.get",
   "sessions.abort",
   "sessions.active",
   "sessions.cache_status",

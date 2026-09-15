@@ -654,7 +654,10 @@ describe("custom prompt stability", () => {
       },
     );
 
-    expect(result.systemPrompt.startsWith("# Shared Worker Loop")).toBe(true);
+    // Every force-loaded file now opens with its own `## <name>` header (0.3.238),
+    // so the worker loop is the first file rather than the first byte.
+    expect(result.systemPrompt.startsWith("## ")).toBe(true);
+    expect(result.systemPrompt.indexOf("# Shared Worker Loop")).toBeGreaterThan(0);
     expect(result.systemPrompt.indexOf("# Direct Save Memory")).toBeLessThan(
       result.systemPrompt.indexOf("## System paths"),
     );

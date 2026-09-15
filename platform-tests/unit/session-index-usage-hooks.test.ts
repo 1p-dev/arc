@@ -143,6 +143,7 @@ describe("session-index usage hooks", () => {
       sessionId: "session-1",
       agentId: "main",
       easySessionVersion: 1,
+      lineage: { leadKey: null, rootKey: "agent:main:aa:versioned", depth: 0, isHelper: false },
     });
     expect(mocks.invalidateContextUsageCache).toHaveBeenCalledWith("agent:main:aa:versioned");
   });
