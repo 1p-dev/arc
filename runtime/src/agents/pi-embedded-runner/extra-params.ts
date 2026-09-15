@@ -301,7 +301,8 @@ export function applyExtraParamsToAgent(
 
   if (provider === "anthropic" || isTestHarnessAnthropicModel(provider, modelId)) {
     // Catalogue params stay provider-native. Anthropic owns cache_control;
-    // absent native params leave pi-ai's default prompt caching enabled.
+    // absent native params leave pi-ai's default prompt caching enabled. Either
+    // way the final message breakpoint is moved off ephemeral content.
     agent.streamFn = createAnthropicNativeCacheControlWrapper(agent.streamFn, effectiveExtraParams);
   }
 

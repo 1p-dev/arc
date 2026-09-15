@@ -536,6 +536,45 @@ function createAnthropicCacheControlWrapper(
   };
 }
 
+/**
+ * Keep the final message breakpoint off ephemeral content, and change nothing
+ * else about the payload.
+ *
+ * The relocation is a placement rule, not a cache-control translation. pi-ai
+ * marks the last user-role message for EVERY retention shape it is given — the
+ * generic `cacheRetention`, the legacy `cacheControlTtl`, and its own "short"
+ * default when nothing is configured — and the ephemeral tail is exactly that
+ * message. So a request whose markers we do not otherwise touch still needs the
+ * marker moved back onto stable content, or it re-writes the whole conversation
+ * every tool step of every turn that injects trailing context.
+ *
+ * This wrapper asserts no TTL of its own: the marker it moves carries whatever
+ * control the request already had.
+ */
+function createAnthropicMessageCachePlacementWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (
+      typeof model.provider !== "string" ||
+      typeof model.id !== "string" ||
+      !isDirectAnthropicFamily(model.provider, model.id)
+    ) {
+      return underlying(model, context, options);
+    }
+    const originalOnPayload = options?.onPayload;
+    const ephemeralModelContent = getEphemeralModelContent(context);
+    return underlying(model, context, {
+      ...options,
+      onPayload: (payload) => {
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          placeFinalMessageCacheMarkerOnStableContent(payload as Record<string, unknown>, ephemeralModelContent);
+        }
+        return originalOnPayload?.(payload, model);
+      },
+    });
+  };
+}
+
 export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   return createAnthropicCacheControlWrapper(baseStreamFn);
 }
@@ -546,11 +585,14 @@ export function createAnthropicNativeCacheControlWrapper(
   extraParams: Record<string, unknown> | undefined,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
-  if (hasExplicitGenericAnthropicCacheSetting(extraParams)) {
-    return underlying;
-  }
-  const nativeCacheControl = normalizeAnthropicCacheControl(extraParams?.cache_control);
-  return nativeCacheControl ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl) : underlying;
+  // An explicit generic setting owns the TTL: leave pi-ai's markers as they are
+  // rather than overlaying a translation of the catalogue's native param.
+  const nativeCacheControl = hasExplicitGenericAnthropicCacheSetting(extraParams)
+    ? undefined
+    : normalizeAnthropicCacheControl(extraParams?.cache_control);
+  return nativeCacheControl
+    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl)
+    : createAnthropicMessageCachePlacementWrapper(underlying);
 }
 
 export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {
