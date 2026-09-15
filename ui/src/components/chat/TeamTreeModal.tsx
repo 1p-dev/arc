@@ -42,6 +42,10 @@ export const NODE_GAP_PX = 72;
 export const TREE_PAD_PX = 24;
 /** The title row above the map, which the dialog's height includes. */
 export const TREE_HEADER_PX = 40;
+/** Headroom above the top row for the "You are here" pill and its arrow,
+ *  which the map's top padding and the dialog's height include (operator,
+ *  2026-09-16: the pill sat on the title of a small team). */
+export const TREE_MARKER_PX = 30;
 /** How close to an edge (px) the pointer starts panning the view. */
 const EDGE_PX = 64;
 /** A scroll range smaller than this is not worth moving: the map barely
@@ -402,7 +406,7 @@ export function TeamTreeModal({
   // The content box is the map plus its padding and the title row; the
   // classes cap it at the viewport, and only then does the map scroll.
   const dialogWidth = layout.width + 2 * TREE_PAD_PX;
-  const dialogHeight = TREE_HEADER_PX + layout.height + 2 * TREE_PAD_PX;
+  const dialogHeight = TREE_HEADER_PX + TREE_MARKER_PX + layout.height + 2 * TREE_PAD_PX;
 
   return (
     <Dialog open={visible} onOpenChange={onOpenChange}>
@@ -410,7 +414,10 @@ export function TeamTreeModal({
         data-testid="team-tree-dialog"
         // animate-none drops the shared dialog's slide; `team-tree-pop`
         // (index.css) pops it in from blurred, in place.
-        className="team-tree-pop flex max-h-[80vh] w-auto min-w-[15rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+        // A floor wide enough for the title on one line and its facts beside
+        // it: a three-node team got a 15 rem dialog whose title wrapped four
+        // deep (operator, 2026-09-16: a minimum size for the modal).
+        className="team-tree-pop flex max-h-[80vh] w-auto min-w-[32rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
         style={{ width: dialogWidth, height: dialogHeight, marginLeft: offset.x, marginTop: offset.y }}
         onAnimationEnd={(event) => {
           if (event.target === event.currentTarget) setSettling(false);
@@ -418,7 +425,7 @@ export function TeamTreeModal({
       >
         <DialogTitle
           data-testid="team-tree-title"
-          className="flex shrink-0 cursor-move touch-none select-none items-center gap-2 px-4 text-sm font-medium"
+          className="flex shrink-0 cursor-move touch-none select-none items-center gap-3 whitespace-nowrap px-4 pr-12 text-sm font-medium"
           style={{ height: TREE_HEADER_PX }}
           onPointerDown={onTitlePointerDown}
           onPointerMove={onTitlePointerMove}
@@ -426,7 +433,7 @@ export function TeamTreeModal({
           onPointerCancel={onTitlePointerUp}
         >
           Helpers participating in this session
-          <span data-testid="team-tree-facts" className="truncate text-xs font-normal text-muted-foreground">
+          <span data-testid="team-tree-facts" className="min-w-0 truncate text-xs font-normal text-muted-foreground">
             {facts.count} agent{facts.count === 1 ? "" : "s"}
             {facts.earliest ? ` · first ${facts.earliest.name} ${formatRelative(facts.earliest.at, now)}` : ""}
             {facts.latest ? ` · latest ${facts.latest.name} ${formatRelative(facts.latest.at, now)}` : ""}
@@ -458,7 +465,12 @@ export function TeamTreeModal({
           // scrollbar-none: the map has no scrollbars to draw (operator,
           // 2026-09-15); the wheel, a trackpad and the edge panning move it.
           className={cn("scrollbar-none relative h-full w-full", settling ? "overflow-hidden" : "overflow-auto")}
-          style={{ padding: TREE_PAD_PX, backgroundImage: BOARD_GRID, backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px` }}
+          style={{
+            padding: TREE_PAD_PX,
+            paddingTop: TREE_PAD_PX + TREE_MARKER_PX,
+            backgroundImage: BOARD_GRID,
+            backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px`,
+          }}
         >
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">

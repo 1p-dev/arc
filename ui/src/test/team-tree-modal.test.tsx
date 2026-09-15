@@ -11,7 +11,7 @@ vi.mock("@/monitors/hooks", () => ({
 import {
   LEVEL_GAP_PX,
   NODE_GAP_PX,
-  TREE_HEADER_PX,
+  TREE_HEADER_PX, TREE_MARKER_PX,
   TREE_PAD_PX,
   TeamTreeModal,
   layoutRows,
@@ -120,7 +120,7 @@ describe("the modal", () => {
     const layout = layoutRows(treeRows);
     const dialog = screen.getByTestId("team-tree-dialog");
     expect(dialog.style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
-    expect(dialog.style.height).toBe(`${TREE_HEADER_PX + layout.height + 2 * TREE_PAD_PX}px`);
+    expect(dialog.style.height).toBe(`${TREE_HEADER_PX + TREE_MARKER_PX + layout.height + 2 * TREE_PAD_PX}px`);
 
     const current = screen.getAllByTestId("team-tree-node").filter((node) => node.getAttribute("aria-current") === "true");
     expect(current.map((node) => node.getAttribute("aria-label"))).toEqual([HELPER]);
