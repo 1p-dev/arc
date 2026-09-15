@@ -187,7 +187,7 @@ export interface StripMember {
   task?: string;
 }
 
-function summarise(m: SessionGroupMemberRow, isParent: boolean): Pick<StripMember, "summary" | "task"> {
+export function summarise(m: SessionGroupMemberRow, isParent: boolean): Pick<StripMember, "summary" | "task"> {
   if (isParent) return { summary: "This chat was started from there." };
   const summary = acpCardSubtitle(m) || m.label?.trim() || undefined;
   const task = m.task?.trim() || undefined;

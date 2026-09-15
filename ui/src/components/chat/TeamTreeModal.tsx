@@ -4,11 +4,12 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { acpHarnessAgentLike } from "@/lib/acp-harness";
-import { MemberDetail, type StripMember } from "./AgentSlider";
+import { ArrowDown } from "lucide-react";
+import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
-import { AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
+import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
 import { cn } from "@/lib/utils";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 
@@ -36,6 +37,11 @@ export const TREE_PAD_PX = 24;
 export const TREE_HEADER_PX = 40;
 /** How close to an edge (px) the pointer starts panning the view. */
 const EDGE_PX = 64;
+/** The board grid's cell size. */
+const BOARD_CELL_PX = 24;
+const BOARD_GRID = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='${24}' height='${24}'><path d='M24 0H0V24' fill='none' stroke='rgba(128,128,150,0.28)' stroke-width='1' stroke-dasharray='3 3'/></svg>`,
+)}")`;
 /** Pan speed (px per frame) at the very edge. */
 const PAN_MAX_PX = 14;
 
@@ -64,13 +70,18 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
   const harness = acpHarnessAgentLike(row.key);
   const agent = agents.find((candidate) => candidate.id === row.agentId)
     ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
+  // The chat's own title first (operator, 2026-09-15: the popup named only
+  // the agent), then the strip's line: the spawn label or the task.
+  const base = summarise(row, isParent);
+  const title = row.displayName?.trim() || undefined;
   return {
     // The team row IS a group member row, so the popup body reads it directly.
     m: row,
     agent,
     name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
     isParent,
-    task: row.task,
+    summary: title ?? base.summary,
+    task: isParent ? undefined : (base.task ?? (title && base.summary !== title ? base.summary : undefined)),
   };
 }
 
@@ -178,6 +189,12 @@ export function TeamTreeModal({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const panRef = useRef({ x: 0, y: 0 });
   const [tree, setTree] = useState<TreeState>({ status: "idle" });
+  // How far the title bar has dragged the dialog from its centred place
+  // (operator, 2026-09-15: the panel should be able to move). Applied as a
+  // margin, not a transform: the dialog's own transform centres it and
+  // animates it open, and an inline transform would replace both.
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; fromX: number; fromY: number } | null>(null);
   // Which open the in-flight answer belongs to: an answer that arrives after
   // the modal closed, or reopened on another chat, is dropped.
   const ticketRef = useRef(0);
@@ -188,6 +205,7 @@ export function TeamTreeModal({
   // back to the slice rather than leaving the modal loading.
   useEffect(() => {
     ticketRef.current += 1;
+    setOffset({ x: 0, y: 0 });
     if (!open || !currentKey) {
       setTree({ status: "idle" });
       return;
@@ -217,6 +235,20 @@ export function TeamTreeModal({
   const slice = useMemo(() => sliceRows(team), [team]);
   const rows = tree.status === "ready" ? tree.rows : slice;
   const layout = useMemo(() => layoutRows(rows), [rows]);
+  // The open chat's lead chain, root-wards: the only rows that are its
+  // "parent chat". Depth alone is not it -- a sibling's subtree is shallower
+  // too, and every node on the map was badged a parent for that.
+  const leadKeys = useMemo(() => {
+    const byKey = new Map(rows.map((row) => [row.key, row] as const));
+    const keys = new Set<string>();
+    let key = byKey.get(currentKey)?.parentKey ?? null;
+    while (key && !keys.has(key)) {
+      keys.add(key);
+      key = byKey.get(key)?.parentKey ?? null;
+    }
+    return keys;
+  }, [rows, currentKey]);
+  const currentNode = layout.nodes.find((node) => node.key === currentKey) ?? null;
   const truncated = tree.status === "ready" && tree.truncated;
 
   // Centre on the current chat when the map exceeds the cap, not on the
@@ -261,6 +293,23 @@ export function TeamTreeModal({
     };
   };
 
+  const onTitlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, fromX: offset.x, fromY: offset.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onTitlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setOffset({ x: drag.fromX + event.clientX - drag.startX, y: drag.fromY + event.clientY - drag.startY });
+  };
+  const onTitlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+
   // The content box is the map plus its padding and the title row; the
   // classes cap it at the viewport, and only then does the map scroll.
   const dialogWidth = layout.width + 2 * TREE_PAD_PX;
@@ -271,11 +320,16 @@ export function TeamTreeModal({
       <DialogContent
         data-testid="team-tree-dialog"
         className="flex max-h-[80vh] w-auto min-w-[15rem] max-w-[90vw] flex-col gap-0 p-0"
-        style={{ width: dialogWidth, height: dialogHeight }}
+        style={{ width: dialogWidth, height: dialogHeight, marginLeft: offset.x, marginTop: offset.y }}
       >
         <DialogTitle
-          className="flex shrink-0 items-center gap-2 px-4 text-sm font-medium"
+          data-testid="team-tree-title"
+          className="flex shrink-0 cursor-move touch-none select-none items-center gap-2 px-4 text-sm font-medium"
           style={{ height: TREE_HEADER_PX }}
+          onPointerDown={onTitlePointerDown}
+          onPointerMove={onTitlePointerMove}
+          onPointerUp={onTitlePointerUp}
+          onPointerCancel={onTitlePointerUp}
         >
           Helpers
           {tree.status === "loading" ? (
@@ -294,8 +348,12 @@ export function TeamTreeModal({
           onPointerLeave={() => {
             panRef.current = { x: 0, y: 0 };
           }}
+          // A light dashed grid behind the map, a work board (operator,
+          // 2026-09-15). One SVG tile, the top and left edge of each cell
+          // dashed; the colour is fixed at low alpha so it reads on both
+          // themes, since a data URI cannot take currentColor.
           className="relative min-h-0 flex-1 overflow-auto"
-          style={{ padding: TREE_PAD_PX }}
+          style={{ padding: TREE_PAD_PX, backgroundImage: BOARD_GRID, backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px` }}
         >
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
@@ -316,8 +374,28 @@ export function TeamTreeModal({
                 );
               })}
             </svg>
+            {currentNode ? (
+              // "You are here": a pill and an arrow over the open chat's face
+              // (operator, 2026-09-15), above the ring so the eye finds it in
+              // a wide team.
+              <div
+                data-testid="team-tree-you-are-here"
+                aria-hidden="true"
+                className="pointer-events-none absolute z-10 flex -translate-x-1/2 -translate-y-full flex-col items-center"
+                style={{ left: currentNode.x, top: currentNode.y - AVATAR_PX / 2 - 4 }}
+              >
+                <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-primary-foreground shadow">
+                  You are here
+                </span>
+                <ArrowDown className="-mt-0.5 h-3.5 w-3.5 text-primary" strokeWidth={3} />
+              </div>
+            ) : null}
             {layout.nodes.map((node) => {
               const isCurrent = node.key === currentKey;
+              // Resolved from the agent list, so an uploaded identity avatar
+              // (main's, say) is the face here as it is on the strip; an id
+              // alone only ever reached the fallback.
+              const member = toStripMember(node, agents, leadKeys.has(node.key));
               return (
                 <Popover key={node.key}>
                   <PopoverTrigger asChild>
@@ -331,22 +409,27 @@ export function TeamTreeModal({
                         navigate(keyToPath(node.key));
                         onOpenChange(false);
                       }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
-                      style={{ left: node.x, top: node.y, width: AVATAR_PX, height: AVATAR_PX }}
+                      // The strip's face, exactly (operator, 2026-09-15: the
+                      // icons we already have): the anchor, the framed face
+                      // and the image inside it, only placed absolutely.
+                      className={cn(AVATAR_STACK_BUTTON_CLASS, "absolute -translate-x-1/2 -translate-y-1/2")}
+                      style={{ left: node.x, top: node.y }}
                     >
-                      <img
-                        src={getAgentAvatarUrl({ id: node.agentId })}
-                        onError={handleAvatarError({ id: node.agentId })}
-                        alt=""
+                      <span
                         className={cn(
                           AVATAR_STACK_FACE_CLASS,
-                          "h-full w-full rounded-full object-cover",
-                          // The open chat: a ring in the primary colour, on the
-                          // face as every avatar colour override goes.
+                          // The open chat: a ring in the primary colour.
                           isCurrent && "ring-2 ring-primary ring-offset-2 ring-offset-background",
                         )}
-                        draggable={false}
-                      />
+                      >
+                        <img
+                          src={getAgentAvatarUrl(member.agent)}
+                          onError={handleAvatarError(member.agent)}
+                          alt=""
+                          className="h-full w-full rounded-full object-cover"
+                          draggable={false}
+                        />
+                      </span>
                     </button>
                   </PopoverTrigger>
                   <PopoverContent side="top" align="start" arrow className="w-auto p-1.5">
@@ -358,10 +441,7 @@ export function TeamTreeModal({
                       }}
                       className="w-full rounded-lg px-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                     >
-                      <MemberDetail
-                        member={toStripMember(node, agents, node.depth < (team?.current?.depth ?? 0))}
-                        now={now}
-                      />
+                      <MemberDetail member={member} now={now} />
                     </button>
                   </PopoverContent>
                 </Popover>

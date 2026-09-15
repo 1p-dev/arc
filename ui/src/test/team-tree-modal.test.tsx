@@ -119,7 +119,9 @@ describe("the modal", () => {
 
     const current = screen.getAllByTestId("team-tree-node").filter((node) => node.getAttribute("aria-current") === "true");
     expect(current.map((node) => node.getAttribute("aria-label"))).toEqual([HELPER]);
-    expect(current[0]!.querySelector("img")?.className).toContain("ring-primary");
+    // The ring sits on the face frame, the strip's own markup, not the image.
+    expect(current[0]!.querySelector("span")?.className).toContain("ring-primary");
+    expect(screen.getByTestId("team-tree-you-are-here")).toBeTruthy();
 
     // Opening is the refresh: nothing more while it stays open, one more on
     // the next open.
