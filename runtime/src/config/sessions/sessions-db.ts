@@ -1702,6 +1702,21 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
 export type SessionListOrder = "recent" | "oldest";
 
 export type SessionListOptions = {
+  /**
+   * Who is asking, for an UNBOUNDED listing (#735).
+   *
+   * A listing with no `limit` reads and deserialises every row of the namespace
+   * -- the same cost as `loadSessionStore`, by a different door, and until now
+   * with none of its instrument. The read-all marker made the cron reaper's
+   * whole-store scan visible; this one is what keeps a caller from getting the
+   * same cost for free by asking for "a page" of unlimited size.
+   *
+   * Optional rather than required, deliberately: `dbListEntriesPage` has many
+   * bounded callers for whom this is meaningless, and a required field would be
+   * noise on every one of them. An unbounded listing that does not name itself
+   * is charged to `unattributed`, which is the signal to come and name it.
+   */
+  caller?: string;
   limit?: number;
   offset?: number;
   /** Sort by `updated_at`: newest-first (default) or oldest-first (sweeps). */
@@ -1724,6 +1739,11 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
   const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
   const out: SessionDbRow[] = [];
   const corruptRows: SessionDbCorruptRow[] = [];
+  // An unbounded listing is a whole-namespace read wearing a page's clothes, so
+  // it is timed and charged like one. Bounded callers pay nothing: no clock, no
+  // marker, and `recordLoopHolder` drops anything that rounds to zero anyway.
+  const unbounded = limit < 0;
+  const startedAt = unbounded ? Date.now() : 0;
   const rawRows = stmt(
     s,
     `SELECT session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
@@ -1740,6 +1760,17 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
         updatedAt: row.updated_at,
         identity: corruptEntryIdentity(row.data_json),
       });
+    }
+  }
+  if (unbounded) {
+    const caller = opts.caller ?? "unattributed";
+    const elapsedMs = Date.now() - startedAt;
+    recordLoopHolder(`session-store:list-all:${ns}:${caller}`, elapsedMs);
+    if (elapsedMs >= READ_ALL_WARN_MS) {
+      log.warn(
+        `session-store list-all ns=${ns} caller=${caller} rows=${out.length} ms=${elapsedMs} ` +
+          `-- an unbounded listing is a whole-namespace read; pass a limit or a filter`,
+      );
     }
   }
   return { rows: out, corruptRows, scanned: rawRows.length };

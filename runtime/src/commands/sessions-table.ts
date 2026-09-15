@@ -39,35 +39,46 @@ export const SESSION_KEY_PAD = 26;
 export const SESSION_AGE_PAD = 9;
 export const SESSION_MODEL_PAD = 14;
 
+/**
+ * One display row. Split out of `toSessionDisplayRows` so a caller can build
+ * rows while STREAMING the store a page at a time rather than materialising the
+ * whole map first (#735). The mapping is unchanged; only who holds the entries
+ * is.
+ */
+export function toSessionDisplayRow(key: string, entry: SessionEntry | undefined): SessionDisplayRow {
+  const updatedAt = entry?.updatedAt ?? null;
+  return {
+    key,
+    updatedAt,
+    ageMs: updatedAt ? Date.now() - updatedAt : null,
+    sessionId: entry?.sessionId,
+    systemSent: entry?.systemSent,
+    abortedLastRun: entry?.abortedLastRun,
+    thinkingLevel: entry?.thinkingLevel,
+    verboseLevel: entry?.verboseLevel,
+    reasoningLevel: entry?.reasoningLevel,
+    elevatedLevel: entry?.elevatedLevel,
+    responseUsage: entry?.responseUsage,
+    groupActivation: entry?.groupActivation,
+    inputTokens: entry?.inputTokens,
+    outputTokens: entry?.outputTokens,
+    totalTokens: entry?.totalTokens,
+    totalTokensFresh: entry?.totalTokensFresh,
+    model: entry?.model,
+    modelProvider: entry?.modelProvider,
+    providerOverride: entry?.providerOverride,
+    modelOverride: entry?.modelOverride,
+    contextTokens: entry?.contextTokens,
+  } satisfies SessionDisplayRow;
+}
+
+/** Newest first, which is the order every caller of the rows expects. */
+export function sortSessionDisplayRows<T extends { updatedAt: number | null }>(rows: T[]): T[] {
+  return rows.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+}
+
 export function toSessionDisplayRows(store: Record<string, SessionEntry>): SessionDisplayRow[] {
-  return Object.entries(store)
-    .map(([key, entry]) => {
-      const updatedAt = entry?.updatedAt ?? null;
-      return {
-        key,
-        updatedAt,
-        ageMs: updatedAt ? Date.now() - updatedAt : null,
-        sessionId: entry?.sessionId,
-        systemSent: entry?.systemSent,
-        abortedLastRun: entry?.abortedLastRun,
-        thinkingLevel: entry?.thinkingLevel,
-        verboseLevel: entry?.verboseLevel,
-        reasoningLevel: entry?.reasoningLevel,
-        elevatedLevel: entry?.elevatedLevel,
-        responseUsage: entry?.responseUsage,
-        groupActivation: entry?.groupActivation,
-        inputTokens: entry?.inputTokens,
-        outputTokens: entry?.outputTokens,
-        totalTokens: entry?.totalTokens,
-        totalTokensFresh: entry?.totalTokensFresh,
-        model: entry?.model,
-        modelProvider: entry?.modelProvider,
-        providerOverride: entry?.providerOverride,
-        modelOverride: entry?.modelOverride,
-        contextTokens: entry?.contextTokens,
-      } satisfies SessionDisplayRow;
-    })
-    .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return sortSessionDisplayRows(Object.entries(store).map(([key, entry]) => toSessionDisplayRow(key, entry)));
 }
 
 export function resolveSessionDisplayDefaults(cfg: EasyConfig): SessionDisplayDefaults {

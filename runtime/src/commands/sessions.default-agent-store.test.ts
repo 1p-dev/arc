@@ -25,7 +25,21 @@ const resolveStorePathMock = vi.hoisted(() =>
     return `/tmp/sessions-${opts?.agentId ?? "missing"}.json`;
   }),
 );
+/**
+ * The CLI listing STREAMS its store since #735, so the double is the streamer.
+ * It is still fed store-shaped fixtures -- `storeFixtureMock` returns a map and
+ * the double walks it -- because what these tests are about is which stores get
+ * listed, not how the rows are read. Doubling `loadSessionStore` here would
+ * still compile and still pass while testing nothing.
+ */
 const loadSessionStoreMock = vi.hoisted(() => vi.fn(() => ({})));
+const forEachSessionEntryMock = vi.hoisted(() =>
+  vi.fn((_storePath: string, visit: (row: { sessionKey: string; entry: unknown }) => unknown) => {
+    for (const [sessionKey, entry] of Object.entries(loadSessionStoreMock() ?? {})) {
+      visit({ sessionKey, entry });
+    }
+  }),
+);
 
 vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
@@ -51,6 +65,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   return {
     ...actual,
     loadSessionStore: loadSessionStoreMock,
+    forEachSessionEntry: forEachSessionEntryMock,
   };
 });
 

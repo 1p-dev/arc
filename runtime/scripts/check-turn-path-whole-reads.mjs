@@ -583,10 +583,6 @@ export const WHOLE_STORE_IMPORT_ALLOWLIST = [
   },
   // 4. CLI commands whose whole job is the whole store.
   {
-    file: "src/commands/sessions.ts",
-    why: "the CLI session listing: a human asking for every session, once, not a service on a timer",
-  },
-  {
     file: "src/commands/sessions-cleanup.ts",
     why: "store maintenance (prune stale, cap count): it rewrites the map, so it must hold the map",
   },
