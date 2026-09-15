@@ -12,6 +12,8 @@ export type SanitizeSessionHistoryFn = (params: {
   sessionId: string;
   modelId?: string;
   credentialType?: ResolvedProviderAuth["mode"];
+  /** Session vocabulary, the level this attempt is actually running at. */
+  thinkingLevel?: string;
 }) => Promise<AgentMessage[]>;
 export type SanitizeSessionHistoryMockedHelpers = typeof import("./pi-embedded-helpers.js");
 export type SanitizeSessionHistoryHarness = {

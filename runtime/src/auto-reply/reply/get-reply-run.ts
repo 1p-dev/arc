@@ -362,6 +362,12 @@ export async function runPreparedReply(
   });
   const isGroupSession = sessionEntry?.chatType === "group" || sessionEntry?.chatType === "channel";
   const isMainSession = !isGroupSession && sessionKey === normalizeMainKey(sessionCfg?.mainKey);
+  // A level typed on THIS turn -- a `/think` directive or the leading
+  // low|medium|high token below -- as opposed to the chat's stored level. The
+  // two fill different rungs of the ladder (agents/thinking-resolution.ts):
+  // the typed one is a live instruction and travels to whichever candidate
+  // answers, the stored one belongs to the model the chat selected.
+  let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
   // Extract first-token think hint from the user body BEFORE prepending system events.
   // If done after, the System: prefix becomes parts[0] and silently shadows any
   // low|medium|high shorthand the user typed.
@@ -370,6 +376,7 @@ export async function runPreparedReply(
     const maybeLevel = normalizeThinkLevel(parts[0]);
     if (maybeLevel && (maybeLevel !== "xhigh" || supportsXHighThinking(provider, model))) {
       resolvedThinkLevel = maybeLevel;
+      turnThinkLevel = maybeLevel;
       prefixedBodyBase = parts.slice(1).join(" ").trim();
     }
   }
@@ -427,10 +434,10 @@ export async function runPreparedReply(
   let prefixedCommandBody = mediaNote
     ? [mediaNote, mediaReplyHint, prefixedBody ?? ""].filter(Boolean).join("\n").trim()
     : prefixedBody;
-  // The chat's own level (a /think directive or the session's stored level)
-  // is the ladder's session input; each attempt below resolves its own level
-  // from it and the chain entry for the model it tries.
-  const sessionThinkLevel = resolvedThinkLevel;
+  // Each attempt below resolves its own level from these inputs and the chain
+  // entry for the model it tries. The chat's stored level is the `session`
+  // rung; it is not handed to a fallback candidate (see `requestedModel`).
+  const storedThinkLevel = turnThinkLevel ? undefined : resolvedThinkLevel;
   if (!resolvedThinkLevel) {
     resolvedThinkLevel = await modelState.resolveDefaultThinkingLevel();
   }
@@ -578,7 +585,13 @@ export async function runPreparedReply(
       authProfileId,
       authProfileIdSource,
       thinkLevel: resolvedThinkLevel,
-      attemptThinking: { route: modelState.route, agentId, session: sessionThinkLevel },
+      attemptThinking: {
+        route: modelState.route,
+        agentId,
+        explicit: turnThinkLevel,
+        session: storedThinkLevel,
+        requestedModel: { provider, model },
+      },
       fastMode: resolveFastModeState({
         cfg,
         provider,

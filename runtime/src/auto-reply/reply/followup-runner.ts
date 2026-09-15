@@ -37,7 +37,7 @@ import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
 } from "./agent-runner-memory.js";
-import { resolveRunAuthProfile } from "./agent-runner-utils.js";
+import { resolveRunAttemptThinkLevel, resolveRunAuthProfile } from "./agent-runner-utils.js";
 import { resolveOriginAccountId, resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { refreshQueuedFollowupSession, type FollowupRun } from "./queue.js";
 import {
@@ -232,7 +232,7 @@ export function createFollowupRunner(params: {
             provider: candidate.provider,
             model: candidate.model,
             authProfileId: resolveRunAuthProfile(queued.run, candidate.provider).authProfileId,
-            thinkLevel: queued.run.thinkLevel,
+            thinkLevel: resolveRunAttemptThinkLevel(queued.run, candidate.provider, candidate.model),
             reasoningLevel: queued.run.reasoningLevel,
             bashElevated: queued.run.bashElevated,
             tokenBudget: candidate.contextWindowTokens,
@@ -331,7 +331,11 @@ export function createFollowupRunner(params: {
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
-                thinkLevel: queued.run.thinkLevel,
+                // Per candidate, not per run: a fallback serving in place of
+                // the requested model runs at ITS own effort, never at the
+                // level the requested model's entry or the chat's pin named
+                // (operator, 2026-09-15).
+                thinkLevel: resolveRunAttemptThinkLevel(queued.run, provider, model),
                 verboseLevel: queued.run.verboseLevel,
                 reasoningLevel: queued.run.reasoningLevel,
                 suppressToolErrorWarnings: opts?.suppressToolErrorWarnings,

@@ -866,6 +866,55 @@ describe("sanitizeSessionHistory", () => {
     expect(snapshot?.data).not.toHaveProperty("profileId");
   });
 
+  it("records the effort the SERVED model is running, so the divider is truthful", async () => {
+    // A fallback turn changes the model AND the level: the snapshot is written
+    // from the attempt's own level, so the transcript reader's effort-switch
+    // divider names what was actually sent (2026-09-15).
+    setNonGoogleModelApi();
+    const sessionEntries = [
+      makeModelSnapshotEntry({ provider: "openai-codex", modelApi: "openai-responses", modelId: "gpt-5.6-terra" }),
+      { type: "custom", customType: "thinking-snapshot", data: { timestamp: 1, thinkingLevel: "medium" } },
+    ];
+    const sessionManager = makeInMemorySessionManager(sessionEntries);
+
+    await sanitizeSessionHistory({
+      messages: makeSimpleUserMessages(),
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-opus-5",
+      sessionManager,
+      sessionId: TEST_SESSION_ID,
+      thinkingLevel: "high",
+    });
+
+    expect(sessionEntries.at(-1)).toMatchObject({
+      type: "custom",
+      customType: "thinking-snapshot",
+      data: { thinkingLevel: "high" },
+    });
+  });
+
+  it("writes no effort divider when the served level matches the last one", async () => {
+    setNonGoogleModelApi();
+    const sessionEntries = [
+      makeModelSnapshotEntry({ provider: "anthropic", modelApi: "anthropic-messages", modelId: "claude-opus-5" }),
+      { type: "custom", customType: "thinking-snapshot", data: { timestamp: 1, thinkingLevel: "high" } },
+    ];
+    const sessionManager = makeInMemorySessionManager(sessionEntries);
+
+    await sanitizeSessionHistory({
+      messages: makeSimpleUserMessages(),
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-opus-5",
+      sessionManager,
+      sessionId: TEST_SESSION_ID,
+      thinkingLevel: "high",
+    });
+
+    expect(sessionEntries).toHaveLength(2);
+  });
+
   it("drops orphaned toolResult entries when switching from openai history to anthropic", async () => {
     const sessionEntries = [
       makeModelSnapshotEntry({

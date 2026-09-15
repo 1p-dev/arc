@@ -1862,6 +1862,10 @@ async function agentCommandInternalAdmitted(
         once: thinkOnce,
         explicit: thinkOverride,
         session: persistedThinking,
+        // The chat's own level was pinned against the model the turn asked
+        // for; a candidate serving in its place resolves from its own entry
+        // and defaults instead (operator, 2026-09-15).
+        requestedModel: { provider, model },
       });
     const primaryThinking = thinkingFor(provider, model);
     if (primaryThinking.requested !== undefined) {

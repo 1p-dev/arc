@@ -1,0 +1,105 @@
+/**
+ * A queued messaging turn that falls back dispatches the SERVED model's
+ * effort, not the requested model's.
+ *
+ * The live fault of 2026-09-15: the requested model was rate-limited every
+ * turn, and this runner handed every candidate `queued.run.thinkLevel` -- the
+ * one level resolved against the requested model -- so the model that answered
+ * ran below the effort its own configuration names. The walk is mocked to
+ * serve a second candidate; fake-provider ids throughout (router-testing:
+ * never a curated id).
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { EasyConfig } from "../../config/config.js";
+import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
+
+const PROVIDER = "easy-dev-fake";
+const REQUESTED_MODEL = "echo-32k";
+const SERVED_MODEL = "echo-64k";
+
+const runEmbeddedPiAgentMock = vi.fn();
+
+vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
+  runEmbeddedPiAgent: (params: unknown) => runEmbeddedPiAgentMock(params),
+}));
+
+// The walk refuses the requested model and serves the next candidate, which is
+// all this test needs from it.
+vi.mock("../../agents/model-fallback.js", async () => {
+  const shared = await import("../../test-utils/model-fallback.mock.js");
+  return {
+    ...shared,
+    runWithModelFallback: async (params: {
+      run: (provider: string, model: string, options?: unknown) => Promise<unknown>;
+    }) => ({
+      result: await params.run(PROVIDER, SERVED_MODEL, undefined),
+      provider: PROVIDER,
+      model: SERVED_MODEL,
+      attempts: [],
+    }),
+  };
+});
+
+const { createFollowupRunner } = await import("./followup-runner.js");
+
+describe("createFollowupRunner thinking level across a fallback", () => {
+  it("dispatches the served model's own effort, not the requested model's", async () => {
+    runEmbeddedPiAgentMock.mockReset();
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+
+    const config = {
+      agents: { defaults: { models: { [`${PROVIDER}/${SERVED_MODEL}`]: { params: { thinking: "high" } } } } },
+    } as unknown as EasyConfig;
+
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: `${PROVIDER}/${REQUESTED_MODEL}`,
+    });
+
+    await runner(
+      createMockFollowupRun({
+        run: {
+          config,
+          provider: PROVIDER,
+          model: REQUESTED_MODEL,
+          // What the requested model resolved to, and what every candidate
+          // used to be given.
+          thinkLevel: "medium",
+          attemptThinking: {
+            route: { source: "rule", thinking: { [`${PROVIDER}/${REQUESTED_MODEL}`]: "medium" } },
+            session: "medium",
+            requestedModel: { provider: PROVIDER, model: REQUESTED_MODEL },
+          },
+        },
+      }),
+    );
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: PROVIDER, model: SERVED_MODEL, thinkLevel: "high" }),
+    );
+  });
+
+  it("leaves a run that carries no attempt inputs on its single level", async () => {
+    runEmbeddedPiAgentMock.mockReset();
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+
+    const runner = createFollowupRunner({
+      opts: { onBlockReply: vi.fn(async () => {}) },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: `${PROVIDER}/${REQUESTED_MODEL}`,
+    });
+
+    await runner(
+      createMockFollowupRun({
+        run: { config: {} as EasyConfig, provider: PROVIDER, model: REQUESTED_MODEL, thinkLevel: "medium" },
+      }),
+    );
+
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(expect.objectContaining({ thinkLevel: "medium" }));
+  });
+});

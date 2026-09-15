@@ -15,7 +15,11 @@
  * the fallback that replaces it may legitimately run at different levels. The
  * lookup is by the attempted model's key, which is what makes the level
  * survive fallback and sticky promotion, and what makes a model that is not in
- * the chain (a `/model` pin) fall through to the defaults.
+ * the chain (a `/model` pin) fall through to the defaults. For the same
+ * reason, since 2026-09-15 the chat's OWN level (`session`) is gated on
+ * `requestedModel`: a candidate serving in place of the model the chat asked
+ * for resolves its effort from its own entry and defaults, never from a pin
+ * chosen against a different provider's vocabulary.
  *
  * This reports and never throws. Whether an explicit level the model cannot
  * express is an error (the interactive CLI) or a clamp with a notice (every
@@ -53,6 +57,20 @@ export type AttemptThinkingParams = {
   explicit?: ThinkLevel;
   /** The chat's own level. */
   session?: ThinkLevel;
+  /**
+   * The model the turn ASKED for, when this attempt may be serving another
+   * one. The chat's own level was chosen against that model, and providers do
+   * not share an effort vocabulary (operator, 2026-09-15: "the model default
+   * should be followed, but not the session pinned one -- as providers have
+   * different model effort levels"), so `session` applies only while the
+   * attempted model IS the requested one. A level typed on THIS turn (`once`,
+   * `explicit`) is a live instruction and rides along to whichever candidate
+   * answers, clamped to what that model supports.
+   *
+   * Omit it on a path that never falls back (the composer chip's read-back,
+   * the routing simulator): the attempt is the request there by definition.
+   */
+  requestedModel?: { provider: string; model: string };
 };
 
 /**
@@ -60,7 +78,10 @@ export type AttemptThinkingParams = {
  * gathers once per turn and hands to every attempt (the messaging path
  * carries them on its queued run object).
  */
-export type AttemptThinkingInputs = Pick<AttemptThinkingParams, "route" | "agentId" | "once" | "explicit" | "session">;
+export type AttemptThinkingInputs = Pick<
+  AttemptThinkingParams,
+  "route" | "agentId" | "once" | "explicit" | "session" | "requestedModel"
+>;
 
 export type AttemptThinking = {
   /** The level to dispatch, after the clamp. */
@@ -74,6 +95,11 @@ export type AttemptThinking = {
   requested?: ThinkLevel;
   /** What this model supports, for the notice. */
   allowed: ThinkLevel[];
+  /**
+   * True when this attempt is serving a model other than the requested one, so
+   * the chat's own level was left out of the ladder. Reported, not acted on.
+   */
+  displacedFromRequested?: true;
 };
 
 function agentThinkingDefault(cfg: EasyConfig, agentId: string | undefined): ThinkLevel | undefined {
@@ -97,10 +123,17 @@ function globalThinkingDefault(cfg: EasyConfig): ThinkLevel | undefined {
 export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptThinking {
   const key = modelKey(params.provider, params.model);
   const entry = params.route?.thinking?.[key];
+  // A fallback candidate is resolved exactly as it would have been had IT been
+  // the requested model: its own chain entry, then the defaults. The chat's
+  // pinned level belongs to the model it was pinned against and does not cross
+  // a model or provider boundary.
+  const servesRequestedModel =
+    params.requestedModel === undefined ||
+    modelKey(params.requestedModel.provider, params.requestedModel.model) === key;
   const chosen = resolveThinkingPrecedence({
     once: params.once,
     explicit: params.explicit,
-    session: params.session,
+    session: servesRequestedModel ? params.session : undefined,
     entry,
     agentDefault: agentThinkingDefault(params.cfg, params.agentId),
     modelDefault: configuredThinkingDefaultForModel(params.cfg, params.provider, params.model),
@@ -127,5 +160,6 @@ export function resolveAttemptThinking(params: AttemptThinkingParams): AttemptTh
       : {}),
     ...(reconciled.changed ? { requested: chosen.level } : {}),
     allowed: reconciled.allowed,
+    ...(servesRequestedModel ? {} : { displacedFromRequested: true as const }),
   };
 }
