@@ -143,14 +143,13 @@ export async function createTestContext(
       if (err instanceof PairingRequiredError && ssh.isConnected) {
         // Auto-approve the pairing request via SSH, then reconnect
         console.log(`[easy-test] Device pairing required. Auto-approving via SSH (requestId: ${err.requestId})...`);
-        await ssh.exec(
-          `cd ~/.npm-global/lib/node_modules/clawdbot && node -e "
-            const { approveDevicePairing } = require('./dist/infra/device-pairing.js');
-            approveDevicePairing('${err.requestId}').then(r => console.log(JSON.stringify(r))).catch(e => console.error(e));
-          "`,
-        ).catch(async () => {
-          // Fallback: try the openclaw CLI
-          await ssh.exec(`openclaw devices approve --request-id ${err.requestId} 2>/dev/null || true`);
+        // The Easy CLI approves through the running gateway (device.pair.approve)
+        // and falls back to the store on its own. Absolute paths: a
+        // non-interactive SSH login does not carry ~/.npm-global/bin on PATH,
+        // and the clawdbot package dir this once shelled into no longer exists.
+        const requestId = err.requestId.replace(/[^A-Za-z0-9_-]/g, "");
+        await ssh.exec(`~/.npm-global/bin/easy devices approve ${requestId}`).catch(async () => {
+          await ssh.exec(`~/.npm-global/bin/openclaw devices approve ${requestId} 2>/dev/null || true`);
         });
         // Brief pause for pairing to propagate
         await new Promise((r) => setTimeout(r, 1000));
