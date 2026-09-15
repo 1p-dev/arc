@@ -40,6 +40,8 @@ import { assertSessionFitsCandidateModel, type ModelFitRefusal } from "../sessio
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
+import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
+import type { SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 
@@ -117,6 +119,16 @@ export async function applySessionsPatchToStore(params: {
    * is what the unit tests hand it.
    */
   storePath?: string;
+  /**
+   * The chat this one was created under, for the dashboard-created-child path.
+   *
+   * Deliberately NOT a field of `SessionsPatchParams`: `sessions.create` already
+   * validates and canonicalises it, and widening the RPC would let any client
+   * set parentage on any chat. It comes through the applier so that path shares
+   * the ONE lineage derivation below instead of hand-merging the field after
+   * the fact, which is what left a team chat with no depth and no root.
+   */
+  parentSessionKey?: string;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
 }): Promise<
   | {
@@ -124,6 +136,17 @@ export async function applySessionsPatchToStore(params: {
       entry: SessionEntry;
       changes?: SessionSettingsDelta;
       modelRefused?: ModelFitRefusal | ModelPinRefusal | AgentModelNotInCatalogueRefusal;
+      /**
+       * The helper lineage this write left on the row, when it left one.
+       *
+       * A caller that PERSISTS the entry must hand this to
+       * `projectSessionLineage` once the store write has committed: the
+       * catalogue projection is how the sidebar, `session_team.get` and the
+       * avatar strip learn the chat is a helper, and only `session_start`
+       * projects it otherwise -- which is too early for a row that gains its
+       * parentage on a later patch.
+       */
+      lineage?: SessionLineage;
     }
   | { ok: false; error: ErrorShape }
 > {
@@ -171,6 +194,20 @@ export async function applySessionsPatchToStore(params: {
         return invalid("spawnedBy cannot be changed once set");
       }
       next.spawnedBy = trimmed;
+    }
+  }
+
+  if (params.parentSessionKey !== undefined) {
+    // The other half of `leadKeyOf`, and immutable for the same reason
+    // `spawnedBy` is: a chat cannot change which chat it was created under.
+    // No `supportsSpawnLineage` gate -- a dashboard-created child is an
+    // ordinary chat key, and gating this is what would keep it out of a team.
+    const trimmed = params.parentSessionKey.trim();
+    if (trimmed) {
+      if (existing?.parentSessionKey && existing.parentSessionKey !== trimmed) {
+        return invalid("parentSessionKey cannot be changed once set");
+      }
+      next.parentSessionKey = trimmed;
     }
   }
 
@@ -710,6 +747,21 @@ export async function applySessionsPatchToStore(params: {
     noteVoiceRoutingModelSelection(storeKey);
   }
 
+  // The ONE derivation, for every path that leaves a lead on this row.
+  //
+  // Last, so it sees whatever this patch set: `spawnedBy` from a subagent or
+  // ACP spawn, `parentSessionKey` from the dashboard and team-chat create, and
+  // an explicit `spawnDepth` / `rootSessionKey` from a spawner that already
+  // knew them. It fills only what is missing, so an explicit stamp always wins
+  // and the immutability rules above are never fought.
+  const lineage = stampEntryLineage({ sessionKey: storeKey, entry: next });
+
   store[storeKey] = next;
-  return { ok: true, entry: next, changes, ...(modelRefused ? { modelRefused } : {}) };
+  return {
+    ok: true,
+    entry: next,
+    changes,
+    ...(modelRefused ? { modelRefused } : {}),
+    ...(lineage ? { lineage } : {}),
+  };
 }

@@ -45,6 +45,7 @@ import {
 } from "../../sessions/model-copy-capture.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
+import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
@@ -1321,7 +1322,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
           };
         }
-        const patched = await applySessionsPatchToStore({
+        // Parentage goes THROUGH the applier, not merged in after it. Merging
+        // it afterwards is what left a team chat's row with `parentSessionKey`
+        // and no `spawnDepth` or `rootSessionKey`, and its catalogue row with
+        // no lineage at all, so it listed as a lead of its own and the avatar
+        // strip went blank (mai, 2026-09-15).
+        return await applySessionsPatchToStore({
           cfg,
           store,
           storePath: target.storePath,
@@ -1331,26 +1337,19 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             label: typeof p.label === "string" ? p.label.trim() : undefined,
             model: typeof p.model === "string" ? p.model.trim() : undefined,
           },
+          ...(canonicalParentSessionKey ? { parentSessionKey: canonicalParentSessionKey } : {}),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
-        if (!patched.ok || !canonicalParentSessionKey) {
-          return patched;
-        }
-        const nextEntry: SessionEntry = {
-          ...patched.entry,
-          parentSessionKey: canonicalParentSessionKey,
-        };
-        store[target.canonicalKey] = nextEntry;
-        return {
-          ...patched,
-          entry: nextEntry,
-        };
       },
     });
     if (!created.ok) {
       respond(false, undefined, created.error);
       return;
     }
+    // The store write has committed, so the catalogue may be told what this
+    // chat is. Before the `session_start` hook, which is the only other thing
+    // that projects lineage and does not run until the chat takes a turn.
+    projectSessionLineage(target.canonicalKey, created.lineage);
     let bound: ReturnType<typeof ensureAndBindSessionGeneration> | { ok: false; error: string };
     try {
       bound = ensureAndBindSessionGeneration(
@@ -1598,6 +1597,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, applied.error);
       return;
     }
+    // Every spawn path lands here -- subagent, ACP and the team-chat thread all
+    // record their parentage by `sessions.patch` -- so this is where a helper
+    // chat becomes visible as one to the sidebar, `session_team.get` and the
+    // avatar strip, whether or not it has taken a turn yet.
+    projectSessionLineage(target.canonicalKey, applied.lineage);
     const parsed = parseAgentSessionKey(target.canonicalKey ?? key);
     const agentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
     const resolved = resolveSessionModelRef(cfg, applied.entry, agentId);

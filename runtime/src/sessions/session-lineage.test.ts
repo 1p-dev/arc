@@ -4,7 +4,7 @@ import {
   isTeamExcludedSessionKey,
   leadKeyOf,
   lineageEntryFields,
-  lineageForNewChat,
+  lineageUnder,
   lineageFromEntry,
 } from "./session-lineage.js";
 
@@ -74,9 +74,9 @@ describe("lineageFromEntry", () => {
   });
 });
 
-describe("lineageForNewChat", () => {
+describe("lineageUnder", () => {
   it("stamps a chat with no spawner as a root lead", () => {
-    expect(lineageForNewChat({ sessionKey: LEAD, leadKey: null })).toEqual({
+    expect(lineageUnder({ sessionKey: LEAD, leadKey: null })).toEqual({
       leadKey: null,
       rootKey: LEAD,
       depth: 0,
@@ -85,7 +85,7 @@ describe("lineageForNewChat", () => {
   });
 
   it("stamps a helper of a root lead at depth 1, rooted at the lead", () => {
-    expect(lineageForNewChat({ sessionKey: HELPER, leadKey: LEAD, leadEntry: {} })).toEqual({
+    expect(lineageUnder({ sessionKey: HELPER, leadKey: LEAD, leadEntry: {} })).toEqual({
       leadKey: LEAD,
       rootKey: LEAD,
       depth: 1,
@@ -94,7 +94,7 @@ describe("lineageForNewChat", () => {
   });
 
   it("carries the root down a third level rather than re-rooting at the lead", () => {
-    const grandchild = lineageForNewChat({
+    const grandchild = lineageUnder({
       sessionKey: "agent:main:subagent:grandchild",
       leadKey: HELPER,
       leadEntry: { spawnedBy: LEAD, rootSessionKey: LEAD, spawnDepth: 1 },
@@ -108,11 +108,11 @@ describe("lineageForNewChat", () => {
   });
 
   it("treats a row that names itself as its lead as a root, not a one-node cycle", () => {
-    expect(lineageForNewChat({ sessionKey: LEAD, leadKey: LEAD }).isHelper).toBe(false);
+    expect(lineageUnder({ sessionKey: LEAD, leadKey: LEAD }).isHelper).toBe(false);
   });
 
   it("caps depth so a runaway spawn chain cannot grow without bound", () => {
-    const deep = lineageForNewChat({
+    const deep = lineageUnder({
       sessionKey: HELPER,
       leadKey: LEAD,
       leadEntry: { spawnedBy: "agent:main:chat:above", spawnDepth: MAX_LINEAGE_DEPTH },
@@ -121,7 +121,7 @@ describe("lineageForNewChat", () => {
   });
 
   it("roots a helper at its lead when the spawner did not hold the lead's row", () => {
-    const lineage = lineageForNewChat({ sessionKey: HELPER, leadKey: LEAD, leadEntry: null });
+    const lineage = lineageUnder({ sessionKey: HELPER, leadKey: LEAD, leadEntry: null });
     expect(lineage).toEqual({ leadKey: LEAD, rootKey: LEAD, depth: 1, isHelper: true });
   });
 });
@@ -170,6 +170,6 @@ describe("isTeamExcludedSessionKey", () => {
     const cron = "agent:main:cron:nightly:run:abc";
     expect(lineageFromEntry(cron, { spawnedBy: LEAD }).isHelper).toBe(false);
     expect(lineageFromEntry(cron, { spawnedBy: LEAD }).rootKey).toBe(cron);
-    expect(lineageForNewChat({ sessionKey: cron, leadKey: LEAD }).isHelper).toBe(false);
+    expect(lineageUnder({ sessionKey: cron, leadKey: LEAD }).isHelper).toBe(false);
   });
 });
