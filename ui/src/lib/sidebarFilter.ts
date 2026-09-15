@@ -10,9 +10,35 @@
  * the cache cannot drift apart on what "the current filter" means.
  */
 
-/** All: no filtering at all. Lead: the default view. Helpers: only helpers. */
-export type ChatsFilter = "all" | "lead" | "helpers";
+/**
+ * The Chats axis, in menu order. Lead is the default view; All means no
+ * filtering at all.
+ *
+ * Consumer words throughout. A person never reads "cron", "passthrough" or
+ * "subagent" -- they read Scheduled runs, API chats and Helpers.
+ */
+export type ChatsFilter = "lead" | "helpers" | "scheduled" | "flow" | "api" | "all";
 export type StatusFilter = "any" | "unread" | "read";
+
+/** Menu order, which is not the type's declaration order by accident. */
+export const CHATS_FILTER_ORDER: readonly ChatsFilter[] = [
+  "lead",
+  "helpers",
+  "scheduled",
+  "flow",
+  "api",
+  "all",
+];
+
+/** The kinds each option asks session_index.list for. All asks for none. */
+const CHATS_FILTER_KINDS: Record<ChatsFilter, readonly string[]> = {
+  lead: ["chat"],
+  helpers: ["helper"],
+  scheduled: ["scheduled"],
+  flow: ["flow"],
+  api: ["api"],
+  all: [],
+};
 
 export type SidebarFilter = {
   chats: ChatsFilter;
@@ -23,9 +49,28 @@ export const DEFAULT_SIDEBAR_FILTER: SidebarFilter = { chats: "lead", status: "a
 
 /** Wording for the menu. Kept here so the control and the tooltip agree. */
 export const CHATS_FILTER_LABELS: Record<ChatsFilter, string> = {
-  all: "All",
   lead: "Lead",
   helpers: "Helpers",
+  scheduled: "Scheduled runs",
+  flow: "Flow runs",
+  api: "API chats",
+  all: "All",
+};
+
+/**
+ * Empty-state wording, spelt out rather than derived from the labels.
+ *
+ * Lowercasing a label reads badly the moment one is an initialism: "API chats"
+ * becomes "No api chats". Six short strings are cheaper than a rule with an
+ * exception.
+ */
+export const CHATS_FILTER_EMPTY_TEXT: Record<ChatsFilter, string> = {
+  lead: "No chats yet",
+  helpers: "No helper chats",
+  scheduled: "No scheduled runs",
+  flow: "No flow runs",
+  api: "No API chats",
+  all: "No chats yet",
 };
 
 export const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
@@ -84,8 +129,8 @@ export function sidebarFilterSummary(filter: SidebarFilter): string {
 }
 
 export type SidebarFilterRequest = {
-  /** Maps onto session_index.list's helpers axis over the depth column. */
-  helpers?: "exclude" | "only" | "include";
+  /** Maps onto session_index.list's kinds axis over the chatKind column. */
+  kinds?: string[];
   /** Maps onto session_index.list's existing unread axis. */
   unread?: boolean;
 };
@@ -93,12 +138,12 @@ export type SidebarFilterRequest = {
 export function sidebarFilterRequest(filter: SidebarFilter): SidebarFilterRequest {
   const effective = effectiveSidebarFilter(filter);
   const request: SidebarFilterRequest = {};
-  if (effective.chats === "lead") {
-    request.helpers = "exclude";
-  } else if (effective.chats === "helpers") {
-    request.helpers = "only";
-  } else {
-    request.helpers = "include";
+  const kinds = CHATS_FILTER_KINDS[effective.chats];
+  // All sends no kinds at all rather than every kind: an absent filter and a
+  // filter naming all five mean the same rows, and the absent one lets the
+  // query planner pick a recency index instead of the kind index.
+  if (kinds.length > 0) {
+    request.kinds = [...kinds];
   }
   if (effective.status === "unread") {
     request.unread = true;
@@ -117,8 +162,5 @@ export function sidebarEmptyStateText(filter: SidebarFilter): string {
   if (effective.status === "read") {
     return "No read chats";
   }
-  if (effective.chats === "helpers") {
-    return "No helper chats";
-  }
-  return "No chats yet";
+  return CHATS_FILTER_EMPTY_TEXT[effective.chats];
 }

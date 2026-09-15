@@ -40,7 +40,7 @@ import {
 } from "../../infra/domain-events/publishers.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
-import { resetLineageBackfill } from "../../sessions/session-lineage-backfill.js";
+import { backfillChatKinds, resetLineageBackfill } from "../../sessions/session-lineage-backfill.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -845,6 +845,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // Re-arm the bounded sweep to refill from the spawnedBy chain, which is
       // the authority, rather than trusting the payload to know.
       resetLineageBackfill();
+      // And reclassify now rather than only when the sweep next runs: it is one
+      // statement over one table, measured at 85ms on a 10k store, and it means
+      // the sidebar is right the moment a reindex returns.
+      backfillChatKinds();
       const stats = sessionIndexStats();
       emitSessionIndexUpdated("*", { action: "reindex", ...result });
       respond(true, { ok: true, ...result, stats });

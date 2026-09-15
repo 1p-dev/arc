@@ -1870,8 +1870,8 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   }
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, leadKey, rootKey, depth, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
@@ -1881,6 +1881,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
        leadKey      = COALESCE(session_index.leadKey, excluded.leadKey),
        rootKey      = COALESCE(session_index.rootKey, excluded.rootKey),
        depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
+       chatKind     = excluded.chatKind,
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
@@ -1915,6 +1916,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
         entry.leadKey ?? null,
         entry.rootKey ?? null,
         Math.max(0, Number(entry.depth ?? 0)),
+        // Always derived, never taken from the caller: a rebuild that does not
+        // know lineage still classifies the row correctly from its key.
+        deriveChatKind(entry.sessionKey, entry.depth),
         createdAt,
         entry.updatedAt ?? ts,
       ),

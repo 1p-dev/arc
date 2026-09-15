@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHATS_FILTER_LABELS,
+  CHATS_FILTER_ORDER,
   DEFAULT_SIDEBAR_FILTER,
   effectiveSidebarFilter,
   isDefaultSidebarFilter,
@@ -56,10 +58,18 @@ describe("All suppresses the status axis", () => {
 });
 
 describe("sidebarFilterRequest", () => {
-  it("compiles the three chat modes onto the helpers axis", () => {
-    expect(sidebarFilterRequest(filter({ chats: "lead" })).helpers).toBe("exclude");
-    expect(sidebarFilterRequest(filter({ chats: "helpers" })).helpers).toBe("only");
-    expect(sidebarFilterRequest(filter({ chats: "all" })).helpers).toBe("include");
+  it("compiles each chat option onto the kinds axis", () => {
+    expect(sidebarFilterRequest(filter({ chats: "lead" })).kinds).toEqual(["chat"]);
+    expect(sidebarFilterRequest(filter({ chats: "helpers" })).kinds).toEqual(["helper"]);
+    expect(sidebarFilterRequest(filter({ chats: "scheduled" })).kinds).toEqual(["scheduled"]);
+    expect(sidebarFilterRequest(filter({ chats: "flow" })).kinds).toEqual(["flow"]);
+    expect(sidebarFilterRequest(filter({ chats: "api" })).kinds).toEqual(["api"]);
+  });
+
+  it("sends no kinds at all for All, not a list of every kind", () => {
+    // Same rows either way, but an absent filter lets the planner pick a
+    // recency index rather than the kind index.
+    expect(sidebarFilterRequest(filter({ chats: "all" })).kinds).toBeUndefined();
   });
 
   it("compiles the three status modes onto the unread axis", () => {
@@ -69,7 +79,7 @@ describe("sidebarFilterRequest", () => {
   });
 
   it("sends no status filter at all under All", () => {
-    expect(sidebarFilterRequest({ chats: "all", status: "unread" })).toEqual({ helpers: "include" });
+    expect(sidebarFilterRequest({ chats: "all", status: "unread" })).toEqual({});
   });
 });
 
@@ -108,10 +118,47 @@ describe("tooltip wording", () => {
 });
 
 describe("empty states", () => {
-  it("names the axis that emptied the list", () => {
+  it("names the axis that emptied the list, in consumer words", () => {
     expect(sidebarEmptyStateText(DEFAULT_SIDEBAR_FILTER)).toBe("No chats yet");
     expect(sidebarEmptyStateText(filter({ status: "unread" }))).toBe("No unread chats");
     expect(sidebarEmptyStateText(filter({ status: "read" }))).toBe("No read chats");
     expect(sidebarEmptyStateText(filter({ chats: "helpers" }))).toBe("No helper chats");
+    expect(sidebarEmptyStateText(filter({ chats: "scheduled" }))).toBe("No scheduled runs");
+    // Spelt out, not lowercased from the label, or this reads "No api chats".
+    expect(sidebarEmptyStateText(filter({ chats: "api" }))).toBe("No API chats");
+  });
+});
+
+describe("the cog's Chats options", () => {
+  it("offers the six options in menu order, Lead first and All last", () => {
+    expect(CHATS_FILTER_ORDER).toEqual(["lead", "helpers", "scheduled", "flow", "api", "all"]);
+  });
+
+  it("labels every option in consumer words", () => {
+    expect(CHATS_FILTER_ORDER.map((option) => CHATS_FILTER_LABELS[option])).toEqual([
+      "Lead",
+      "Helpers",
+      "Scheduled runs",
+      "Flow runs",
+      "API chats",
+      "All",
+    ]);
+  });
+
+  it("never shows a person an internal word", () => {
+    // The operator's rule: never "cron", "passthrough" or "subagent" anywhere a
+    // person reads.
+    const wording = [
+      ...Object.values(CHATS_FILTER_LABELS),
+      ...CHATS_FILTER_ORDER.map((option) => sidebarEmptyStateText({ chats: option, status: "any" })),
+      ...CHATS_FILTER_ORDER.map((option) =>
+        sidebarFilterSummary({ chats: option, status: "unread" }),
+      ),
+    ]
+      .join(" ")
+      .toLowerCase();
+    for (const forbidden of ["cron", "passthrough", "subagent", "flowdown"]) {
+      expect(wording).not.toContain(forbidden);
+    }
   });
 });
