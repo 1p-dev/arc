@@ -76,8 +76,16 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
   const { data, isFetching } = useQuery({
     queryKey: sessionTeamQueryKey(sessionKey),
     queryFn: async (): Promise<SessionTeam | null> => {
-      const response = (await gw.request("session_team.get", { sessionKey })) as { team?: SessionTeam } | null;
-      return response?.team ?? null;
+      // `gw.request` resolves to the RPC envelope, `{ ok, payload, error }`,
+      // never to the payload itself. Reading `team` off the envelope answered
+      // null for every chat on every install, which emptied the strip, the
+      // sidebar's team view and the Show helpers icon at 0.3.238 while the
+      // gateway's answer was right all along. Unwrap it the way every other
+      // hook does.
+      const response = await gw.request("session_team.get", { sessionKey });
+      if (!response?.ok) return null;
+      const payload = response.payload as { team?: SessionTeam } | null | undefined;
+      return payload?.team ?? null;
     },
     enabled: Boolean(sessionKey) && gw.status === "connected",
     staleTime: TEAM_STALE_MS,
