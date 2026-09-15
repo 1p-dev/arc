@@ -389,3 +389,7 @@ Load one at a time, for the lane in front of you.
 | The manual pass with the operator | `shakedown-operator` |
 
 An existing fault has its own path: `heal` routes live problems, and this skill's job is to find them, not to fix them.
+
+## Release checklist
+
+A behaviour-by-behaviour checklist of everything shipped from 0.3.176 to 0.3.238, one tickable line each with how to check it on a live install, is at `planning/shakedown-checklist-0.3.176-to-0.3.238.md` in the repo; work it beside the lanes when a run follows an upgrade, and record NOT-OBSERVABLE where an install cannot show the behaviour.
