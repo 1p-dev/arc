@@ -46,8 +46,7 @@ import {
   SourceNotSearchedError,
   UnifiedResult,
   projectScopeIncludesRuntimeHit,
-  truncate,
-} from "./context-search-shared.js";
+  truncate, MAX_SKILLS_LIMIT } from "./context-search-shared.js";
 import { filterSearchHitsForProject } from "./project-membership.js";
 import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
 
@@ -139,7 +138,7 @@ export async function searchSkillsProvider(
   projectId?: string,
   agentId?: string,
 ): Promise<UnifiedResult[]> {
-  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined, hintedSkills, {
+  const results = await searchSkills(keywords, Math.min(limit, MAX_SKILLS_LIMIT), workspaceDir, agentRole ?? undefined, hintedSkills, {
     projectId,
     workspaceDir,
     agentId,

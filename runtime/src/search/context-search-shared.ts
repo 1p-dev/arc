@@ -35,6 +35,9 @@ export const DEFAULT_FOLD_TIMEOUT_MS = 3500;
 
 export const DEFAULT_FTS5_LIMIT = 5;
 export const DEFAULT_SKILLS_LIMIT = 3;
+/** The ceiling on skill rows per search: each row carries the skill's whole
+ *  description, so five is already a page (operator ruling 2026-09-16). */
+export const MAX_SKILLS_LIMIT = 5;
 export const DEFAULT_FLOWS_LIMIT = 2;
 export const DEFAULT_TRIGGERS_LIMIT = 2;
 export const DEFAULT_FOLD_LIMIT = 5;

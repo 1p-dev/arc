@@ -517,10 +517,17 @@ export function createSkillsLoadTool(
       const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
       const preview = params.preview === true;
       const persistent = params.persistent === true && !preview;
-      const names = collectNames(params);
+      let names = collectNames(params);
       if (names.length === 0) {
         return "skills_load: error | provide `skill` (string) or `skills` (non-empty array of strings)";
       }
+      // nano-* skills are the base prompt itself (visibility.ts builds every
+      // force-loaded nano skill into each turn), so loading one is a no-op:
+      // named in the result, never a miss (operator ruling 2026-09-16).
+      const baseLoaded = names.filter((name) => name.startsWith("nano-"));
+      const skipNote = baseLoaded.length > 0 ? `skipped, base prompt loaded: ${baseLoaded.join(", ")}` : "";
+      names = names.filter((name) => !name.startsWith("nano-"));
+      if (names.length === 0) return skipNote;
 
       // Eligibility belongs to the resolved skill, not its name. Project skills,
       // agent-workspace skills, instance custom skills and legacy global skills
@@ -598,6 +605,7 @@ export function createSkillsLoadTool(
         persistedNames.length > 0
           ? `\n\n---\n\n_Pinned for the rest of this session (${persistedNames.length} skill${persistedNames.length === 1 ? "" : "s"}): ${persistedNames.join(", ")}. Content rebuilt into the system prompt on every future turn._`
           : "";
+      const persistFooterWithSkips = persistFooter + (skipNote ? `\n\n---\n\n_${skipNote}_` : "");
 
       // Single-skill backward-compatible shape: when caller asked for exactly
       // one name, return exactly what the old tool returned (no header, no
@@ -632,7 +640,7 @@ export function createSkillsLoadTool(
             overBy > 0
               ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
               : "";
-          return warn + body + persistFooter;
+          return warn + body + persistFooterWithSkips;
         }
         const suggestions = await suggest(only.name, 8, sessionKey);
         // Single-miss legacy heading uses `#`, not `##`.
@@ -716,7 +724,7 @@ export function createSkillsLoadTool(
         }
       }
 
-      return sections.join("\n\n---\n\n") + persistFooter;
+      return sections.join("\n\n---\n\n") + persistFooterWithSkips;
     },
   };
 }

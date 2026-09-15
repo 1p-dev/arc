@@ -1549,6 +1549,10 @@ export async function searchSkills(
     }
   }
 
+  // nano-* skills are the base prompt itself (visibility.ts builds every
+  // force-loaded nano skill into each turn), so a search that lists one only
+  // spends tokens on what the agent already has (operator ruling 2026-09-16).
+  entries = entries.filter((entry) => !entry.skill.name.startsWith("nano-"));
   if (queryStemmed.length === 0) {
     // No useful query -- return all deferred skills sorted by name
     return entries

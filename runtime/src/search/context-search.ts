@@ -202,7 +202,7 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
             },
             skills: {
               type: "number",
-              description: "Max skill results (0 = skip). Default: 3.",
+              description: "Max skill results (0 = skip). Default: 3, at most 5; ordered by relevance.",
             },
             flows: {
               type: "number",

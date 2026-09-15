@@ -98,6 +98,21 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(out).not.toContain("No skill matched");
   });
 
+  it("never lists a nano-* skill and skips loading one: it is the base prompt already", async () => {
+    // Operator ruling 2026-09-16: nano-* skills are built into every turn's
+    // base prompt, so a search row spends tokens on what the agent has and a
+    // load is a no-op, named, never a miss.
+    place(join(workspace, "skills", "nano-thing"), "nano-thing");
+    place(join(workspace, "skills", "thing-helper"), "thing-helper");
+    const found = await searchSkills("thing", 5, workspace);
+    expect(found.map((s) => s.name)).toEqual(["thing-helper"]);
+    expect(await load("nano-thing")).toBe("skipped, base prompt loaded: nano-thing");
+    const both = (await tool().execute("call", { skills: ["thing-helper", "nano-thing"] })) as string;
+    expect(both).toContain("# thing-helper body");
+    expect(both).toContain("skipped, base prompt loaded: nano-thing");
+    expect(both).not.toContain("No skills matched");
+  });
+
   it("loads a skill written since the catalog last scanned the workspace", async () => {
     place(join(workspace, "skills", "old"), "old");
     expect(await load("old")).toContain("# Skill: old");
