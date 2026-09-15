@@ -42,6 +42,25 @@ import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
  * Persisted per-turn content (the `[system] time:` custom messages, team-chat
  * guidance) is NOT ephemeral: it is written to the transcript and is therefore
  * byte-identical next turn, so it is a legitimate marker site.
+ *
+ * ## Register the BODY, never the framed entry text
+ *
+ * The wrappers recognise ephemeral content by matching the registered wire text
+ * inside the payload's text blocks, because pi-ai rebuilds payload blocks as
+ * bare `{type, text}` and text is the only channel that survives. That match
+ * has to hold against the text as the PAYLOAD carries it, and the payload text
+ * is not what `buildSystemEntryMessage` produced: the per-call sanitiser in
+ * `run/attempt.ts` re-runs `finalizeSystemMessagesForModel` on the exact
+ * outbound array, which re-labels every typed entry -- `[system] <body>`
+ * becomes `[System message]\n\n<body>`, and the first entry of a request also
+ * carries the one-time explanation. Registering the framed text therefore never
+ * matched, the relocation below silently did nothing, and the final message
+ * breakpoint stayed on the ephemeral tail: measured on two tenants on
+ * 2026-09-15 as a message cache that was written every step and read never,
+ * with cacheRead flat at the system-prompt size for fourteen consecutive calls.
+ *
+ * So register the BODY. It is a substring of every labelling the adapter
+ * applies, present and future.
  */
 
 const EPHEMERAL_MODEL_CONTENT = Symbol("openclaw.ephemeral-model-content");
@@ -99,5 +118,6 @@ export function withTrailingModelContext(context: Context, trailingContext: stri
     ...context,
     messages: [...context.messages, entry],
   };
-  return withEphemeralModelContent(withMessage, [entry.content]);
+  // The BODY, not `entry.content`: see "Register the BODY" above.
+  return withEphemeralModelContent(withMessage, [trimmed]);
 }
