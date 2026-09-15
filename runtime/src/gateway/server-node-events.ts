@@ -13,7 +13,17 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import { parseRiderMode, readRiderModeFromCaps, withRiderModeCap, type RiderMode } from "../infra/rider-mode.js";
+import {
+  parseRiderMode,
+  parseRiderTools,
+  readRiderModeFromCaps,
+  readRiderToolsFromCaps,
+  riderToolList,
+  sameRiderTools,
+  withRiderAccessCaps,
+  type RiderMode,
+  type RiderTool,
+} from "../infra/rider-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
@@ -580,9 +590,9 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       return;
     }
     case "rider.mode.changed": {
-      // The mode rides in `caps`, so a change while the node stays connected
+      // The access rides in `caps`, so a change while the node stays connected
       // has to be written back into the live registry entry or `node.list` and
-      // the exec tool keep answering with the mode the computer had when it
+      // the exec tool keep answering with the access the computer had when it
       // connected. The local gate on the computer is still the boundary; this
       // only keeps what we tell the agent true.
       const obj = parsePayloadObject(evt.payloadJSON);
@@ -590,22 +600,45 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       if (!mode) {
         return;
       }
-      // The registry's own capability is what the gateway last told the agent,
-      // so it -- not the companion's claim -- decides whether anything changed.
-      // Read it inside the update, which is the one place that sees the caps
-      // before and after. A node the registry does not have falls back to the
-      // mode the event reports it was in.
+      // The ticks travel with the mode and are the other half of what a
+      // connection admits since the ruling of 2026-09-07, so they are recorded
+      // with it: a change that keeps the mode word is exactly a tick change,
+      // and dropping it left the exec pre-check, node selection and the
+      // standing line on the connect frame's set until the next reconnect
+      // (#740). A companion older than the `tools` field says nothing, and its
+      // ticks are left where the connect frame put them.
+      const tools = parseRiderTools(obj?.tools);
+      // The registry's own capabilities are what the gateway last told the
+      // agent, so they -- not the companion's claim -- decide whether anything
+      // changed. Read them inside the update, which is the one place that sees
+      // the caps before and after. A node the registry does not have falls back
+      // to the access the event reports it had. The folder grants are not
+      // touched: this payload carries none, and a grant the gateway invented or
+      // dropped would have the model plan against folders nobody opened.
       let registryMode: RiderMode | undefined;
+      let registryTools: RiderTool[] | undefined;
       const updated =
         ctx.updateNodeCaps?.(nodeId, (caps) => {
           registryMode = readRiderModeFromCaps(caps);
-          return withRiderModeCap(caps, mode);
+          registryTools = readRiderToolsFromCaps(caps);
+          return withRiderAccessCaps(caps, mode, tools);
         }) ?? false;
       const previousMode = updated ? registryMode : parseRiderMode(obj?.previousMode);
+      const previousTools = updated ? registryTools : parseRiderTools(obj?.previousTools);
       const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
+      // A repeated mode word with a different set of boxes is the case this log
+      // line read as a no-op five times in the customer's timeline, so it names
+      // the ticks whenever they are what moved.
+      const movedTicks =
+        tools && previousTools && previousMode === mode && !sameRiderTools(tools, previousTools)
+          ? { tools, previousTools }
+          : undefined;
       ctx.logGateway.warn(
         `node ${nodeId} Easy Rider mode is now ${mode}` +
           (typeof obj?.previousMode === "string" ? ` (was ${obj.previousMode})` : "") +
+          (movedTicks
+            ? `; ticks now ${riderToolList(movedTicks.tools)} (was ${riderToolList(movedTicks.previousTools)})`
+            : "") +
           (closed ? `; ${closed} shell session(s) closed` : ""),
       );
       // The standing prompt line only reaches a chat on its next turn, so the
@@ -614,6 +647,8 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         nodeId,
         mode,
         ...(previousMode ? { previousMode } : {}),
+        ...(tools ? { tools } : {}),
+        ...(previousTools ? { previousTools } : {}),
         ...(closed !== undefined ? { closedShellSessions: closed } : {}),
       });
       return;

@@ -75,6 +75,72 @@ export function withRiderModeCap(caps: readonly string[] | undefined, mode: Ride
   return [...rest, `${RIDER_MODE_CAP_PREFIX}${mode}`];
 }
 
+/**
+ * Replace a capability list's whole access statement: the mode, and the ticks
+ * under it.
+ *
+ * `rider.mode.changed` is the only thing that keeps the registry's copy true
+ * while a computer stays connected, and since the ruling of 2026-09-07 the mode
+ * word does not say what a connection admits -- the ticks do. A change that
+ * keeps the word (Change things to Change things, one box ticked) is exactly a
+ * tick change, so writing the mode alone leaves every reader of `node.caps`
+ * describing and gating on the set the computer connected with (#740).
+ *
+ * `tools` undefined means the event did not say, which is a companion older
+ * than the `tools` field: its ticks are left alone rather than cleared, since
+ * clearing them would refuse a shell nobody unticked. An empty array is a
+ * statement -- nothing is ticked -- and clears them.
+ *
+ * Written in the contract's order, like `readRiderToolsFromCaps` reads them, so
+ * a registry entry cannot come to hold the same ticks in two orders. Every
+ * other capability is kept: the shell name and the folder grants are separate
+ * facts and this event carries neither.
+ */
+export function withRiderAccessCaps(
+  caps: readonly string[] | undefined,
+  mode: RiderMode,
+  tools?: readonly RiderTool[],
+): string[] {
+  const withMode = withRiderModeCap(caps, mode);
+  if (!tools) {
+    return withMode;
+  }
+  const rest = withMode.filter((cap) => !cap.startsWith(RIDER_TOOL_CAP_PREFIX));
+  const ticked = RIDER_TOOLS.filter((tool) => tools.includes(tool));
+  return [...rest, ...ticked.map((tool) => `${RIDER_TOOL_CAP_PREFIX}${tool}`)];
+}
+
+/**
+ * The ticked tools a `rider.mode.changed` payload reports, or undefined when it
+ * reports none at all.
+ *
+ * Strict against the contract and quiet about the rest: a companion newer than
+ * this gateway may tick something it has never heard of, and a name the gateway
+ * cannot place is dropped rather than thrown, because a whole access change
+ * refused over one unknown word would leave the registry stale -- which is the
+ * defect this reading exists to fix. Undefined and `[]` are different answers:
+ * nothing said versus nothing ticked.
+ */
+export function parseRiderTools(value: unknown): RiderTool[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const named = new Set(
+    value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim().toLowerCase()),
+  );
+  return RIDER_TOOLS.filter((tool) => named.has(tool));
+}
+
+/** `screen, files`, or `none` -- the ticked set as a log line names it. */
+export function riderToolList(tools: readonly RiderTool[]): string {
+  return tools.length > 0 ? tools.join(", ") : "none";
+}
+
+/** Do two tick sets say the same thing? Both are in the contract's order. */
+export function sameRiderTools(a: readonly RiderTool[], b: readonly RiderTool[]): boolean {
+  return a.length === b.length && a.every((tool, index) => tool === b[index]);
+}
+
 export function riderModeLabel(mode: RiderMode): string {
   return MODE_LABELS[mode];
 }

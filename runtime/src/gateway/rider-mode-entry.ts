@@ -1,5 +1,5 @@
 import { listRecentNodeSessions, NODE_USE_RECENT_MS } from "../infra/node-usage.js";
-import { riderModeLabel, type RiderMode } from "../infra/rider-mode.js";
+import { riderModeLabel, riderToolLabel, sameRiderTools, type RiderMode, type RiderTool } from "../infra/rider-mode.js";
 import { riderComputerNameForNodeId } from "../infra/rider-node-prompt.js";
 import { appendSystemEntry } from "./system-entry.js";
 
@@ -28,16 +28,80 @@ export function riderModeRollupKey(nodeId: string): string {
   return `rider-mode:${nodeId}`;
 }
 
-/** `Easy Rider on <computer> switched to <Mode>`, with the shell note when one is due. */
+/** `See the screen, Run commands and Files`: boxes named as the person sees them. */
+function tickNames(tools: readonly RiderTool[]): string {
+  const labels = tools.map((tool) => riderToolLabel(tool));
+  if (labels.length <= 1) {
+    return labels.join("");
+  }
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+/** `Run commands is now ticked` / `Run commands and Files are now unticked`. */
+function tickClause(tools: readonly RiderTool[], ticked: boolean): string {
+  if (tools.length === 0) {
+    return "";
+  }
+  return `${tickNames(tools)} ${tools.length === 1 ? "is" : "are"} now ${ticked ? "ticked" : "unticked"}`;
+}
+
+/**
+ * What moved, when the mode word did not: `Run commands is now ticked`.
+ *
+ * A change from Change things to Change things is a tick change and nothing
+ * else, so naming the mode would tell a chat the one thing that did not happen
+ * (#740). Only the boxes that moved are named, in the contract's order and by
+ * the label on the connection page, because that is the box the person ticked
+ * and the box a refusal would name. Empty when the mode word itself changed:
+ * the label already carries that, and the standing line carries the full set on
+ * the next turn.
+ */
+function riderTickChangeClause(params: {
+  mode: RiderMode;
+  previousMode?: RiderMode;
+  tools?: readonly RiderTool[];
+  previousTools?: readonly RiderTool[];
+}): string {
+  const { tools, previousTools } = params;
+  if (!tools || !previousTools || params.previousMode !== params.mode) {
+    return "";
+  }
+  if (sameRiderTools(tools, previousTools)) {
+    return "";
+  }
+  const clauses = [
+    tickClause(
+      tools.filter((tool) => !previousTools.includes(tool)),
+      true,
+    ),
+    tickClause(
+      previousTools.filter((tool) => !tools.includes(tool)),
+      false,
+    ),
+  ].filter((clause) => clause.length > 0);
+  return clauses.join(", ");
+}
+
+/**
+ * `Easy Rider on <computer> switched to <Mode>`, or, when only the ticks moved,
+ * `Easy Rider on <computer> is still in <Mode>; Run commands is now ticked`.
+ * The shell note follows either when one is due.
+ */
 export function riderModeChangeText(params: {
   computer: string;
   mode: RiderMode;
+  previousMode?: RiderMode;
+  tools?: readonly RiderTool[];
+  previousTools?: readonly RiderTool[];
   closedShellSessions?: number;
 }): string {
   const closed = typeof params.closedShellSessions === "number" ? params.closedShellSessions : 0;
+  const ticks = riderTickChangeClause(params);
+  const label = riderModeLabel(params.mode);
   return (
-    `Easy Rider on ${params.computer} switched to ${riderModeLabel(params.mode)}` +
-    (closed > 0 ? "; shell sessions closed" : "")
+    (ticks
+      ? `Easy Rider on ${params.computer} is still in ${label}; ${ticks}`
+      : `Easy Rider on ${params.computer} switched to ${label}`) + (closed > 0 ? "; shell sessions closed" : "")
   );
 }
 
@@ -52,22 +116,29 @@ export type RiderModeChangeAnnouncement = {
  * Write the mode-change entry into every session that used this computer inside
  * the window. Returns undefined when there is nothing to say.
  *
- * `previousMode` is the mode the gateway last knew this computer to be in --
- * the node registry's own capability, not the companion's claim, when the
- * registry has it. An event that reports the mode the computer is already in
- * writes nothing, which is what makes a companion that re-sends its state on
- * reconnect harmless.
+ * `previousMode` and `previousTools` are what the gateway last knew this
+ * computer to admit -- the node registry's own capabilities, not the
+ * companion's claim, when the registry has it. An event that reports the access
+ * the computer already had writes nothing, which is what makes a companion that
+ * re-sends its state on reconnect harmless. The ticks are half of that
+ * judgement since the ruling of 2026-09-07: a mode word that repeats with a
+ * different set of boxes is a change, and used to be silence (#740).
  */
 export function announceRiderModeChange(params: {
   nodeId: string;
   mode: RiderMode;
   previousMode?: RiderMode;
+  tools?: readonly RiderTool[];
+  previousTools?: readonly RiderTool[];
   closedShellSessions?: number;
   computer?: string;
   withinMs?: number;
   now?: number;
 }): RiderModeChangeAnnouncement | undefined {
-  if (params.previousMode === params.mode) {
+  const ticksMoved = Boolean(
+    params.tools && params.previousTools && !sameRiderTools(params.tools, params.previousTools),
+  );
+  if (params.previousMode === params.mode && !ticksMoved) {
     return undefined;
   }
   const now = params.now ?? Date.now();
@@ -84,13 +155,19 @@ export function announceRiderModeChange(params: {
   const text = riderModeChangeText({
     computer,
     mode: params.mode,
+    ...(params.previousMode ? { previousMode: params.previousMode } : {}),
+    ...(params.tools ? { tools: params.tools } : {}),
+    ...(params.previousTools ? { previousTools: params.previousTools } : {}),
     ...(params.closedShellSessions !== undefined ? { closedShellSessions: params.closedShellSessions } : {}),
   });
   // One second of resolution is enough to swallow a doubly delivered event
-  // while never suppressing a genuine switch back to an earlier mode.
-  const idempotencyKey = `rider-mode:${params.nodeId}:${params.previousMode ?? "unknown"}->${params.mode}:${Math.floor(
-    now / 1000,
-  )}`;
+  // while never suppressing a genuine switch back to an earlier mode. The ticks
+  // are part of the identity for the same reason they are part of the change:
+  // two tick changes in one second are two changes, and only the second is true.
+  const ticks = params.tools ? `${params.tools.join("+") || "none"}:` : "";
+  const idempotencyKey = `rider-mode:${params.nodeId}:${params.previousMode ?? "unknown"}->${
+    params.mode
+  }:${ticks}${Math.floor(now / 1000)}`;
 
   for (const sessionKey of sessionKeys) {
     appendSystemEntry({
@@ -105,7 +182,9 @@ export function announceRiderModeChange(params: {
         nodeId: params.nodeId,
         computer,
         mode: params.mode,
+        ...(params.tools ? { tools: [...params.tools] } : {}),
         ...(params.previousMode ? { previousMode: params.previousMode } : {}),
+        ...(params.previousTools ? { previousTools: [...params.previousTools] } : {}),
         ...(typeof params.closedShellSessions === "number" && params.closedShellSessions > 0
           ? { closedShellSessions: params.closedShellSessions }
           : {}),
