@@ -43,7 +43,8 @@ vi.mock("../../sessions/transcript-tail-append.js", async (importOriginal) => {
   };
 });
 
-const { appendInjectedUserMessageToTranscript } = await import("./chat-transcript-inject.js");
+const { appendInjectedAssistantMessageToTranscript, appendInjectedUserMessageToTranscript } =
+  await import("./chat-transcript-inject.js");
 const { CURRENT_SESSION_VERSION } = await import("@earendil-works/pi-coding-agent/core/session-manager");
 
 let transcriptIndex = 0;
@@ -99,6 +100,11 @@ afterAll(() => {
 describe("a keyed inject allocates one turn number", () => {
   it("stamps from the tail branch and writes through the tail, taking one number", () => {
     const file = seedTranscript(5, 10);
+    // Seed the sequence cache: a transcript nothing has touched sends every
+    // writer on the broadcast path down the whole-file route for its raw
+    // sequence, and the bounded path is what this case is about. An assistant
+    // entry carries no turn stamp, so the floor stays where the fixture put it.
+    expect(appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "prime" }).ok).toBe(true);
     const result = appendInjectedUserMessageToTranscript({
       transcriptPath: file,
       sessionKey: "agent:main:stamp-bounded",
@@ -114,6 +120,7 @@ describe("a keyed inject allocates one turn number", () => {
 
   it("does not take a second number when the write falls back after the stamp", () => {
     const file = seedTranscript(5, 10);
+    expect(appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "prime" }).ok).toBe(true);
     refuseTailWrite = true;
 
     const result = appendInjectedUserMessageToTranscript({

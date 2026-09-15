@@ -234,6 +234,14 @@ export async function appendAssistantMessageToSessionTranscript(params: {
   const appended = appendTranscriptEntryByTail({
     transcriptPath: sessionFile,
     message,
+    // The mirror's append is broadcast as `session.message`, and the payload's
+    // `messageSeq` is what the UI orders live messages by and what the SSE
+    // history stream waits on. This site always opened a SessionManager before
+    // the bounded writer and therefore always had a sequence, so an unseeded
+    // append here is a changed event contract rather than a lost accelerator.
+    // A fresh session has no seed at all, which is why the first mirrored reply
+    // on one is precisely the case that broke.
+    requireSeed: true,
     onFallback: (reason) => {
       // The transcript's own file name only: the path carries the state
       // directory, which differs per host and is never a log's business.

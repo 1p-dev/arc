@@ -1,0 +1,161 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Every appended entry that is broadcast keeps its `messageSeq`.
+ *
+ * WHY THIS EXISTS. The bounded tail writer may place an entry without a
+ * sequence seed, and that is deliberate: it is the 0.3.196 fix, where a project
+ * notice held the loop for 1170 ms on a 96 MB transcript to learn a number the
+ * append did not need. A seed is an accelerator, and losing one costs an
+ * accelerator.
+ *
+ * It is not an accelerator for everybody. `messageSeq` travels in the
+ * `session.message` payload; the UI orders live messages by it and the SSE
+ * history stream waits on it. When the per-turn writers moved onto the bounded
+ * path they inherited the unseeded append along with it, and the result was
+ * three reds in the full battery that no test in the lane could see -- two
+ * broadcasts arriving with `messageSeq: undefined`, and a history stream that
+ * waited 360 seconds for one that was never coming.
+ *
+ * The raw sequence is a count of every sequence-consuming entry from the START
+ * of the file, so no tail window can ever answer it: the fix is not a cleverer
+ * read but a refusal. A writer on the broadcast path takes the whole-file path
+ * when the seed is missing, which seeds the cache on its way through, so the
+ * cost is one read on a cold transcript rather than one per append.
+ *
+ * A FRESH SESSION IS THE CASE THAT BROKE, and it is the case here: nothing has
+ * seeded it, so an unseeded append is not a rare race but the certainty.
+ */
+
+const emitted: Array<Record<string, unknown>> = [];
+
+vi.mock("./transcript-events.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./transcript-events.js")>();
+  return {
+    ...actual,
+    emitSessionTranscriptUpdate: (update: Record<string, unknown>) => {
+      emitted.push(update);
+      return actual.emitSessionTranscriptUpdate(update as never);
+    },
+  };
+});
+
+const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "seq-contract-"));
+const previousEnv = { HOME: process.env.HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
+process.env.HOME = tempHome;
+process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
+fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+
+const { appendInjectedAssistantMessageToTranscript, appendInjectedUserMessageToTranscript } =
+  await import("../gateway/server-methods/chat-transcript-inject.js");
+const { resetSessionTranscriptSeqSeedCacheForTest } = await import("./transcript-seq.js");
+const { CURRENT_SESSION_VERSION } = await import("@earendil-works/pi-coding-agent/core/session-manager");
+
+let transcriptIndex = 0;
+
+/** A transcript nothing in this process has seeded: header only, on disk. */
+function freshTranscript(): string {
+  transcriptIndex += 1;
+  const file = path.join(tempHome, `fresh-${transcriptIndex}.jsonl`);
+  fs.writeFileSync(
+    file,
+    `${JSON.stringify({
+      type: "session",
+      id: "00000000-0000-4000-8000-000000000000",
+      version: CURRENT_SESSION_VERSION,
+      cwd: tempHome,
+      timestamp: new Date(0).toISOString(),
+    })}\n`,
+  );
+  return file;
+}
+
+function lastEmit(): Record<string, unknown> {
+  return emitted[emitted.length - 1] ?? {};
+}
+
+beforeEach(() => {
+  emitted.length = 0;
+  resetSessionTranscriptSeqSeedCacheForTest();
+});
+
+afterAll(() => {
+  process.env.HOME = previousEnv.HOME;
+  if (previousEnv.EASY_STATE_DIR === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousEnv.EASY_STATE_DIR;
+  }
+  fs.rmSync(tempHome, { recursive: true, force: true });
+});
+
+describe("a broadcast append carries its sequence", () => {
+  it("gives an injected assistant entry a messageSeq on an unseeded transcript", () => {
+    const file = freshTranscript();
+    const result = appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "hello" });
+
+    expect(result.ok).toBe(true);
+    // The tail writer really did refuse for want of a seed, or this case is
+    // passing for the wrong reason: it would also pass if the writer had simply
+    // found one.
+    expect(result.tailFallbackReason).toBe("sequence_seed_unavailable");
+    expect(lastEmit().messageSeq).toBe(1);
+  });
+
+  it("gives a keyed user inject a messageSeq on an unseeded transcript", () => {
+    const file = freshTranscript();
+    const result = appendInjectedUserMessageToTranscript({
+      transcriptPath: file,
+      sessionKey: "agent:main:seq-contract",
+      message: "hello",
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.tailFallbackReason).toBe("sequence_seed_unavailable");
+    expect(lastEmit().messageSeq).toBe(1);
+  });
+
+  it("keeps numbering through the appends that follow, now the cache is seeded", () => {
+    const file = freshTranscript();
+    appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "one" });
+    expect(lastEmit().messageSeq).toBe(1);
+
+    // The whole-file path seeded the cache on its way through, so this one is
+    // bounded AND numbered -- which is the whole point of falling back rather
+    // than emitting without a sequence.
+    const second = appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "two" });
+    expect(second.tailFallbackReason).toBeUndefined();
+    expect(lastEmit().messageSeq).toBe(2);
+
+    const third = appendInjectedUserMessageToTranscript({
+      transcriptPath: file,
+      sessionKey: "agent:main:seq-contract-2",
+      message: "three",
+    });
+    expect(third.tailFallbackReason).toBeUndefined();
+    expect(lastEmit().messageSeq).toBe(3);
+  });
+
+  it("still lets a system entry append unseeded, which is the 0.3.196 decision", () => {
+    // The one caller that opted into losing the sequence rather than holding the
+    // loop for it. Narrowing the exception to it is the fix; removing it would
+    // put the 1170 ms notice back.
+    const file = freshTranscript();
+    const result = appendInjectedUserMessageToTranscript({
+      transcriptPath: file,
+      message: "a notice",
+      tailAppend: true,
+      system: { type: "notice" },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.tailFallbackReason).toBeUndefined();
+    expect(lastEmit().messageSeq).toBeUndefined();
+    // And the entry really is on disk: the sequence is what was given up here,
+    // never the append.
+    expect(fs.readFileSync(file, "utf-8").trimEnd().split("\n")).toHaveLength(2);
+  });
+});

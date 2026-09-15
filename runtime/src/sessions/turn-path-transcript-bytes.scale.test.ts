@@ -165,12 +165,32 @@ function controlWholeFileRead(file: string): number {
   return (charsRead() ?? 0) - before;
 }
 
-/** Warm the page cache, then measure one call. */
+/** Warm the page cache AND the sequence seed, then measure one call. The warm
+ *  call is the same writer, so it leaves the cache in the state a second append
+ *  on a live session finds. */
 function measure(warm: () => void, once: () => void): number {
   warm();
   const before = charsRead() ?? 0;
   once();
   return (charsRead() ?? 0) - before;
+}
+
+/**
+ * One append through the real writer, to seed the sequence cache.
+ *
+ * A transcript nothing has seeded has no raw sequence this process can prove,
+ * and the raw sequence is a count from the start of the file, so the writers on
+ * the broadcast path take the whole-file route for it (and seed the cache on
+ * the way through). That route is correct but it is not the one under test
+ * here, so every case that means to exercise the BOUNDED path primes first --
+ * an assistant entry, which carries no turn stamp and so leaves the turn floor
+ * where the fixture put it.
+ */
+function primeSequenceSeed(...files: string[]): void {
+  for (const file of files) {
+    const primed = appendInjectedAssistantMessageToTranscript({ transcriptPath: file, message: "prime" });
+    expect(primed.ok).toBe(true);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +268,11 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
   it("injects an assistant entry on the right parent, reading the ends of the file", () => {
     const bounded = transcriptPathFor("inject-assistant-bounded");
     const legacy = transcriptPathFor("inject-assistant-legacy");
-    const ids = seedTranscript(bounded);
+    seedTranscript(bounded);
     seedTranscript(legacy);
-    const leafId = ids[ids.length - 1];
+    primeSequenceSeed(bounded, legacy);
+    const leafId = String(lastEntry(bounded).id);
+    expect(String(lastEntry(legacy).id)).not.toBe(leafId); // ids differ, shape does not
 
     const result = appendInjectedAssistantMessageToTranscript({
       transcriptPath: bounded,
@@ -268,11 +290,18 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     const boundedEntry = lastEntry(bounded);
     const legacyEntry = lastEntry(legacy);
     // The parent chain is the thing a raw append would break, and it is the
-    // reason this writer could not simply be a `appendFileSync`.
+    // reason this writer could not simply be a `appendFileSync`. Each arm hangs
+    // its entry from its OWN leaf, which the prime above made different ids of
+    // the same position.
     expect(boundedEntry.parentId).toBe(leafId);
-    expect(legacyEntry.parentId).toBe(leafId);
-    // Byte for byte, minus the id and the wall-clock stamp.
-    expect(JSON.stringify(comparableEntry(boundedEntry))).toBe(JSON.stringify(comparableEntry(legacyEntry)));
+    expect(legacyEntry.parentId).toBe(
+      String(JSON.parse(fs.readFileSync(legacy, "utf-8").trimEnd().split("\n").at(-2) ?? "{}").id),
+    );
+    // Byte for byte, minus the id, the wall-clock stamp and the parent (each
+    // arm's own leaf).
+    const { parentId: _b, ...boundedRest } = comparableEntry(boundedEntry);
+    const { parentId: _l, ...legacyRest } = comparableEntry(legacyEntry);
+    expect(JSON.stringify(boundedRest)).toBe(JSON.stringify(legacyRest));
   });
 
   it.runIf(bytesAvailable)("reads a bounded window for an assistant inject, not the file", () => {
@@ -305,9 +334,13 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     clearSessionStoreCacheForTest();
     const bounded = transcriptPathFor("inject-user-bounded");
     const legacy = transcriptPathFor("inject-user-legacy");
-    const ids = seedTranscript(bounded);
+    seedTranscript(bounded);
     seedTranscript(legacy);
-    const leafId = ids[ids.length - 1];
+    // An assistant entry each: it seeds the sequence cache so the keyed inject
+    // below takes the bounded path, and carries no turn stamp so the floor the
+    // fixture set is untouched.
+    primeSequenceSeed(bounded, legacy);
+    const leafId = String(lastEntry(bounded).id);
 
     // Both arms allocate from the same latch, so the second call gets the next
     // number. Read the stamps rather than the absolute values: what has to
@@ -344,10 +377,12 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     expect(legacyWrite.stamped.openclawTurn).toBe(expectedFloor + 1);
 
     const legacyEntry = lastEntry(legacy);
-    expect(legacyEntry.parentId).toBe(leafId);
-    // Byte for byte, minus the entry id and the wall-clock stamp: the payload
-    // the bounded path wrote is the payload the whole-file path wrote.
-    expect(JSON.stringify(comparableEntry(boundedEntry))).toBe(JSON.stringify(comparableEntry(legacyEntry)));
+    // Byte for byte, minus the entry id, the wall-clock stamp and the parent
+    // (each arm's own leaf): the payload the bounded path wrote is the payload
+    // the whole-file path wrote, turn stamp included.
+    const { parentId: _b2, ...boundedRest } = comparableEntry(boundedEntry);
+    const { parentId: _l2, ...legacyRest } = comparableEntry(legacyEntry);
+    expect(JSON.stringify(boundedRest)).toBe(JSON.stringify(legacyRest));
   });
 
   it("dedupes a keyed inject exactly where the whole-file walk did, and not past it", () => {
