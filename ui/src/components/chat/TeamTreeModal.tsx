@@ -199,6 +199,13 @@ export function TeamTreeModal({
   // margin, not a transform: the dialog's own transform centres it and
   // animates it open, and an inline transform would replace both.
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  // True while the dialog is popping in: the map neither scrolls nor pans
+  // until the pop has settled, so the appearance never moves the scroll
+  // under the pointer (operator, 2026-09-15). Cleared by the dialog's own
+  // animation end, with a timer as the fallback for a skipped animation.
+  const [settling, setSettling] = useState(false);
+  const settlingRef = useRef(false);
+  settlingRef.current = settling;
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; fromX: number; fromY: number } | null>(null);
   // Which open the in-flight answer belongs to: an answer that arrives after
   // the modal closed, or reopened on another chat, is dropped.
@@ -213,8 +220,11 @@ export function TeamTreeModal({
     setOffset({ x: 0, y: 0 });
     if (!open || !currentKey) {
       setTree({ status: "idle" });
+      setSettling(false);
       return;
     }
+    setSettling(true);
+    const settled = setTimeout(() => setSettling(false), 400);
     const ticket = ticketRef.current;
     const settle = (next: TreeState) => {
       if (ticketRef.current === ticket) setTree(next);
@@ -235,6 +245,7 @@ export function TeamTreeModal({
         settle({ status: "ready", rows, truncated: payload?.tree?.truncated === true });
       })
       .catch(() => settle({ status: "fallback" }));
+    return () => clearTimeout(settled);
   }, [open, currentKey, gw]);
 
   const slice = useMemo(() => sliceRows(team), [team]);
@@ -276,7 +287,7 @@ export function TeamTreeModal({
     let frame = 0;
     const step = () => {
       const viewport = viewportRef.current;
-      if (viewport && (panRef.current.x !== 0 || panRef.current.y !== 0)) {
+      if (viewport && !settlingRef.current && (panRef.current.x !== 0 || panRef.current.y !== 0)) {
         viewport.scrollLeft += panRef.current.x;
         viewport.scrollTop += panRef.current.y;
       }
@@ -324,8 +335,13 @@ export function TeamTreeModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="team-tree-dialog"
-        className="flex max-h-[80vh] w-auto min-w-[15rem] max-w-[90vw] flex-col gap-0 p-0"
+        // animate-none drops the shared dialog's slide; `team-tree-pop`
+        // (index.css) pops it in from blurred, in place.
+        className="team-tree-pop flex max-h-[80vh] w-auto min-w-[15rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
         style={{ width: dialogWidth, height: dialogHeight, marginLeft: offset.x, marginTop: offset.y }}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) setSettling(false);
+        }}
       >
         <DialogTitle
           data-testid="team-tree-title"
@@ -357,7 +373,9 @@ export function TeamTreeModal({
           // 2026-09-15). One SVG tile, the top and left edge of each cell
           // dashed; the colour is fixed at low alpha so it reads on both
           // themes, since a data URI cannot take currentColor.
-          className="relative min-h-0 flex-1 overflow-auto"
+          // scrollbar-none: the map has no scrollbars to draw (operator,
+          // 2026-09-15); the wheel, a trackpad and the edge panning move it.
+          className={cn("scrollbar-none relative min-h-0 flex-1", settling ? "overflow-hidden" : "overflow-auto")}
           style={{ padding: TREE_PAD_PX, backgroundImage: BOARD_GRID, backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px` }}
         >
           <div className="relative" style={{ width: layout.width, height: layout.height }}>

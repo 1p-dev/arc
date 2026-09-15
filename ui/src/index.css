@@ -549,6 +549,36 @@
 .avatar-activity-host {
   isolation: isolate;
 }
+/* The team tree dialog pops in from blurred, in place: no slide, so the
+   dialog never travels across the map and the scroll under the pointer
+   never moves with it (operator, 2026-09-15). The translate keeps the
+   dialog centred through the animation; `both` holds the end frame until
+   the class's own transform takes over. */
+@keyframes team-tree-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+    filter: blur(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    filter: blur(0);
+  }
+}
+.team-tree-pop[data-state="open"] {
+  animation: team-tree-pop 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.team-tree-pop[data-state="closed"] {
+  animation: team-tree-pop 160ms ease-in reverse both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .team-tree-pop[data-state="open"],
+  .team-tree-pop[data-state="closed"] {
+    animation: none;
+  }
+}
+
 .avatar-activity-ring {
   position: absolute;
   inset: -2px;
