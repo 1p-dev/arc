@@ -215,6 +215,8 @@ describe("readSessionTeamTree", () => {
     expect(byKey.get(LEAD)?.childKeys).toEqual([HELPER_A, HELPER_B]);
     // The same row shape session_team.get answers with.
     expect(byKey.get(LEAD)).toMatchObject({ agentId: "main", role: "root", messageCount: 3, rootKey: LEAD });
+    // The chat's title rides on the row, so the tree's popup can name the chat.
+    expect(byKey.get(LEAD)?.displayName).toBe(`title ${LEAD}`);
   });
 
   it("stops at the limit and says so", () => {

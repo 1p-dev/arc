@@ -59,13 +59,15 @@ export type SessionTeam = {
   totalHelpers: number;
 };
 
-const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, lastTextAt, messageCount`;
+const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, title, lastTextAt, messageCount`;
 
 type CatalogueRow = {
   key: string;
   depth: number;
   leadKey: string | null;
   rootKey: string | null;
+  /** The chat's title from the catalogue, the sidebar's name for it. */
+  title: string | null;
   lastActiveAt: string | null;
   messageCount: number;
 };
@@ -86,6 +88,7 @@ function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
     depth: Math.max(0, Number(row.depth ?? 0)),
     leadKey: cell(row.leadKey),
     rootKey: cell(row.rootKey),
+    title: cell(row.title),
     lastActiveAt: cell(row.lastTextAt),
     messageCount: Number(row.messageCount ?? 0),
   };
@@ -142,6 +145,10 @@ function buildTeamRow(
   });
   return {
     ...member,
+    // The catalogue title names the chat the way the sidebar does; the store
+    // entry's display name is the fallback (operator, 2026-09-15: the tree's
+    // popup showed no chat titles).
+    displayName: row.title?.trim() || member.displayName,
     rootKey: row.rootKey,
     lastActiveAt: row.lastActiveAt,
     messageCount: row.messageCount,
