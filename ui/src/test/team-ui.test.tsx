@@ -135,7 +135,7 @@ describe("the tree modal layout", () => {
       team({
         leads: [row({ key: "agent:main:chat:root" })],
         current: HELPER,
-        helpers: { active: [row({ key: "agent:main:subagent:deep", depth: 2 })], moreCount: 0 },
+        helpers: { active: [row({ key: "agent:main:subagent:deep", depth: 2, parentKey: HELPER.key })], moreCount: 0 },
       }),
     );
     const at = (key: string) => layout.nodes.find((node) => node.key === key)!;
@@ -149,9 +149,9 @@ describe("the tree modal layout", () => {
         current: row(),
         helpers: {
           active: [
-            row({ key: "a", depth: 1 }),
-            row({ key: "b", depth: 1 }),
-            row({ key: "c", depth: 1 }),
+            row({ key: "a", depth: 1, parentKey: "agent:main:chat:lead" }),
+            row({ key: "b", depth: 1, parentKey: "agent:main:chat:lead" }),
+            row({ key: "c", depth: 1, parentKey: "agent:main:chat:lead" }),
           ],
           moreCount: 0,
         },
