@@ -90,11 +90,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
 describe("directive behavior", () => {
   installDirectiveBehaviorE2EHooks();
 
-  async function runMoonshotModelDirective(params: {
-    home: string;
-    storePath: string;
-    body: string;
-  }) {
+  async function runMoonshotModelDirective(params: { home: string; storePath: string; body: string }) {
     return await getReplyFromConfig(
       {
         Body: params.body,
@@ -111,9 +107,7 @@ describe("directive behavior", () => {
     response: Awaited<ReturnType<typeof getReplyFromConfig>>;
     storePath: string;
   }) {
-    const text = Array.isArray(params.response)
-      ? params.response[0]?.text
-      : params.response?.text;
+    const text = Array.isArray(params.response) ? params.response[0]?.text : params.response?.text;
     expect(text).toContain("Model set to moonshot/kimi-k2-0905-preview.");
     assertModelSelection(params.storePath, {
       provider: "moonshot",
@@ -126,11 +120,7 @@ describe("directive behavior", () => {
     await withTempHome(async (home) => {
       const storePath = path.join(home, "sessions.json");
 
-      for (const body of [
-        "/model kimi",
-        "/model kimi-k2-0905-preview",
-        "/model moonshot/kimi",
-      ]) {
+      for (const body of ["/model kimi", "/model kimi-k2-0905-preview", "/model moonshot/kimi"]) {
         const res = await runMoonshotModelDirective({
           home,
           storePath,
@@ -179,12 +169,7 @@ describe("directive behavior", () => {
                   baseUrl: "http://127.0.0.1:1234/v1",
                   apiKey: "lmstudio", // pragma: allowlist secret
                   api: "openai-responses",
-                  models: [
-                    makeModelDefinition(
-                      "minimax-m2.5-gs32",
-                      "MiniMax M2.5 GS32",
-                    ),
-                  ],
+                  models: [makeModelDefinition("minimax-m2.5-gs32", "MiniMax M2.5 GS32")],
                 },
               },
             },
@@ -218,10 +203,7 @@ describe("directive behavior", () => {
                   models: [
                     makeModelDefinition("MiniMax-M2.7", "MiniMax M2.7"),
                     makeModelDefinition("MiniMax-M2.5", "MiniMax M2.5"),
-                    makeModelDefinition(
-                      "MiniMax-M2.5-highspeed",
-                      "MiniMax M2.5 Highspeed",
-                    ),
+                    makeModelDefinition("MiniMax-M2.5-highspeed", "MiniMax M2.5 Highspeed"),
                   ],
                 },
               },
@@ -280,20 +262,13 @@ describe("directive behavior", () => {
                 baseUrl: "https://api.moonshot.ai/v1",
                 apiKey: "sk-test", // pragma: allowlist secret
                 api: "openai-completions",
-                models: [
-                  makeModelDefinition("kimi-k2-0905-preview", "Kimi K2"),
-                ],
+                models: [makeModelDefinition("kimi-k2-0905-preview", "Kimi K2")],
               },
               lmstudio: {
                 baseUrl: "http://127.0.0.1:1234/v1",
                 apiKey: "lmstudio", // pragma: allowlist secret
                 api: "openai-responses",
-                models: [
-                  makeModelDefinition(
-                    "kimi-k2-0905-preview",
-                    "Kimi K2 (Local)",
-                  ),
-                ],
+                models: [makeModelDefinition("kimi-k2-0905-preview", "Kimi K2 (Local)")],
               },
             },
           },
@@ -302,9 +277,7 @@ describe("directive behavior", () => {
       );
 
       const text = replyText(res);
-      expect(text).toContain(
-        "Model set to Kimi (moonshot/kimi-k2-0905-preview).",
-      );
+      expect(text).toContain("Model set to Kimi (moonshot/kimi-k2-0905-preview).");
       assertModelSelection(storePath, {
         provider: "moonshot",
         model: "kimi-k2-0905-preview",
@@ -318,9 +291,7 @@ describe("directive behavior", () => {
       // Auth resolution is single-store by default: it reads ONE canonical
       // HOME-relative file rather than the per-agent copy. Ask the platform
       // resolver where the store lives instead of rebuilding the layout here.
-      const authStorePath = resolveAuthStorePath(
-        path.join(home, ".openclaw", "agents", "main", "agent"),
-      );
+      const authStorePath = resolveAuthStorePath(path.join(home, ".openclaw", "agents", "main", "agent"));
       await fs.mkdir(path.dirname(authStorePath), {
         recursive: true,
         mode: 0o700,

@@ -19,15 +19,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  recordLoopHolder,
-  takeBusiestLoopHolderSinceLastRead,
-} from "../../infra/loop-holders.js";
-import {
-  clearSessionStoreCacheForTest,
-  loadSessionStore,
-  upsertSessionStoreEntry,
-} from "../sessions.js";
+import { recordLoopHolder, takeBusiestLoopHolderSinceLastRead } from "../../infra/loop-holders.js";
+import { clearSessionStoreCacheForTest, loadSessionStore, upsertSessionStoreEntry } from "../sessions.js";
 
 /**
  * Read the store with a scripted elapsed time. The first `Date.now()` inside the
@@ -35,11 +28,7 @@ import {
  * first to one later value makes the recorded duration exact whatever else on
  * the path happens to ask the clock.
  */
-function loadStoreTaking(
-  storePath: string,
-  elapsedMs: number,
-  caller = "test",
-): Record<string, unknown> {
+function loadStoreTaking(storePath: string, elapsedMs: number, caller = "test"): Record<string, unknown> {
   let first = true;
   const spy = vi.spyOn(Date, "now").mockImplementation(() => {
     if (first) {
@@ -64,13 +53,7 @@ describe("the whole-store session read names itself", () => {
     // Under `agents/<id>/sessions/` so the namespace is the agent id, which is
     // what makes the holder name useful: the cost is per agent, and which agent
     // is what says whether the caller should have been a point query.
-    storePath = path.join(
-      tempDir,
-      "agents",
-      "main",
-      "sessions",
-      "sessions.json",
-    );
+    storePath = path.join(tempDir, "agents", "main", "sessions", "sessions.json");
     await fs.mkdir(path.dirname(storePath), { recursive: true });
     await fs.writeFile(storePath, "{}", "utf-8");
     takeBusiestLoopHolderSinceLastRead();
@@ -121,9 +104,7 @@ describe("the whole-store session read names itself", () => {
     recordLoopHolder("system-entry:idempotent", 29);
     loadStoreTaking(storePath, 604);
 
-    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe(
-      "session-store:read-all:main:test",
-    );
+    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("session-store:read-all:main:test");
   });
 
   it("adds no name for a read too short to measure", async () => {
@@ -186,8 +167,6 @@ describe("the whole-store session read names itself", () => {
     // The busiest name wins the window, and it names the caller that earned it.
     // Before #735 both reads were one `read-all:main` and the log could not
     // separate the job that ran eight times from the one that ran once.
-    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe(
-      "session-store:read-all:main:gateway:session-lookup",
-    );
+    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("session-store:read-all:main:gateway:session-lookup");
   });
 });

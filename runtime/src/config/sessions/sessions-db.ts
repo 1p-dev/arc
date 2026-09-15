@@ -160,9 +160,7 @@ export function withSessionsDbPathSync<T>(file: string, callback: () => T): T {
 
 function errorCode(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | undefined)?.code;
-  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code)
-    ? code
-    : undefined;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
 /**
@@ -189,11 +187,9 @@ function quarantineMalformedSessionRows(db: DatabaseSync): number {
     SELECT agent_id, session_key, updated_at, data_json, datetime('now'), 'malformed_json'
       FROM sessions WHERE json_valid(data_json) = 0;
   `);
-  const moved = db
-    .prepare(
-      `SELECT count(*) AS n FROM sessions WHERE json_valid(data_json) = 0`,
-    )
-    .get() as { n?: number | bigint } | undefined;
+  const moved = db.prepare(`SELECT count(*) AS n FROM sessions WHERE json_valid(data_json) = 0`).get() as
+    | { n?: number | bigint }
+    | undefined;
   db.exec(`DELETE FROM sessions WHERE json_valid(data_json) = 0;`);
   return Number(moved?.n ?? 0);
 }
@@ -218,11 +214,9 @@ function migrate(db: DatabaseSync): void {
       value_json TEXT NOT NULL
     );
   `);
-  const row = db
-    .prepare(
-      `SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`,
-    )
-    .get() as { value_json: string } | undefined;
+  const row = db.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
   if (current < 2) {
     // v2: the `session_id` column and its index were write-only -- nothing ever
@@ -239,9 +233,7 @@ function migrate(db: DatabaseSync): void {
         db.exec(`ALTER TABLE sessions DROP COLUMN session_id;`);
       }
     } catch (err) {
-      log.warn(
-        `session_id column cleanup skipped: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.warn(`session_id column cleanup skipped: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (current < 3) {
@@ -352,15 +344,11 @@ function migrate(db: DatabaseSync): void {
   // take the session store out on every boot, and the lookup that wants it
   // simply stays a scan.
   const hasSessionKeyIndex = db
-    .prepare(
-      `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`,
-    )
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`)
     .get();
   if (!hasSessionKeyIndex) {
     try {
-      db.exec(
-        `CREATE INDEX IF NOT EXISTS idx_sessions_session_key ON sessions(session_key);`,
-      );
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_session_key ON sessions(session_key);`);
     } catch (err) {
       log.warn(
         `idx_sessions_session_key not created: ${err instanceof Error ? err.message : String(err)}; ` +
@@ -396,38 +384,32 @@ function registerRegexpFunction(db: DatabaseSync): void {
   let cachedSource: string | undefined;
   let cachedRegex: RegExp | null = null;
   try {
-    db.function(
-      "regexp",
-      { deterministic: true },
-      (pattern: unknown, text: unknown) => {
-        if (typeof text !== "string" || text.length === 0) {
-          return 0;
+    db.function("regexp", { deterministic: true }, (pattern: unknown, text: unknown) => {
+      if (typeof text !== "string" || text.length === 0) {
+        return 0;
+      }
+      // SQLite hands the pattern through as whatever the caller bound. Only a
+      // string is a pattern; anything else matches nothing rather than being
+      // coerced into one.
+      if (typeof pattern !== "string") {
+        return 0;
+      }
+      const source = pattern;
+      if (source !== cachedSource) {
+        cachedSource = source;
+        try {
+          cachedRegex = new RegExp(source, "i");
+        } catch {
+          cachedRegex = null;
         }
-        // SQLite hands the pattern through as whatever the caller bound. Only a
-        // string is a pattern; anything else matches nothing rather than being
-        // coerced into one.
-        if (typeof pattern !== "string") {
-          return 0;
-        }
-        const source = pattern;
-        if (source !== cachedSource) {
-          cachedSource = source;
-          try {
-            cachedRegex = new RegExp(source, "i");
-          } catch {
-            cachedRegex = null;
-          }
-        }
-        return cachedRegex?.test(text) ? 1 : 0;
-      },
-    );
+      }
+      return cachedRegex?.test(text) ? 1 : 0;
+    });
   } catch (err) {
     // Fail-open, exactly like every other capability this store probes: without
     // REGEXP the search path falls back to its substring matcher, which is what
     // an invalid pattern already does today.
-    log.warn(
-      `REGEXP function unavailable on sessions.db: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warn(`REGEXP function unavailable on sessions.db: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -536,12 +518,7 @@ export function sessionStoreNamespace(storePath: string): string {
 }
 
 function serializeEntry(entry: SessionEntry): string {
-  const {
-    title: _title,
-    titleSource: _titleSource,
-    titleUpdatedAt: _titleUpdatedAt,
-    ...persisted
-  } = entry;
+  const { title: _title, titleSource: _titleSource, titleUpdatedAt: _titleUpdatedAt, ...persisted } = entry;
   return JSON.stringify(persisted);
 }
 
@@ -574,28 +551,19 @@ function corruptEntryIdentity(raw: string): string {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-function deserializeSessionRow(
-  row: RawSessionDataRow,
-): SessionEntry | undefined {
+function deserializeSessionRow(row: RawSessionDataRow): SessionEntry | undefined {
   const entry = deserializeEntry(row.data_json);
   if (!entry) {
     return undefined;
   }
   entry.title = row.title;
-  entry.titleSource = isSessionTitleSource(row.titleSource)
-    ? row.titleSource
-    : null;
+  entry.titleSource = isSessionTitleSource(row.titleSource) ? row.titleSource : null;
   entry.titleUpdatedAt = row.titleUpdatedAt;
   return entry;
 }
 
 function isSessionTitleSource(value: unknown): value is SessionTitleSource {
-  return (
-    value === "user" ||
-    value === "auto" ||
-    value === "derived" ||
-    value === "system"
-  );
+  return value === "user" || value === "auto" || value === "derived" || value === "system";
 }
 
 export type SessionDbInspectionIssue = {
@@ -626,9 +594,7 @@ function hasCompatibleSessionSchema(
   sessionColumns: readonly SqliteTableColumn[],
   metaColumns: readonly SqliteTableColumn[],
 ): boolean {
-  const sessions = new Map(
-    sessionColumns.map((column) => [column.name, column]),
-  );
+  const sessions = new Map(sessionColumns.map((column) => [column.name, column]));
   const meta = new Map(metaColumns.map((column) => [column.name, column]));
   const matches = (
     column: SqliteTableColumn | undefined,
@@ -637,8 +603,7 @@ function hasCompatibleSessionSchema(
   ): boolean =>
     !!column &&
     column.type.toUpperCase() === type &&
-    (options.notnull === undefined ||
-      Boolean(column.notnull) === options.notnull) &&
+    (options.notnull === undefined || Boolean(column.notnull) === options.notnull) &&
     (options.pk === undefined || column.pk === options.pk);
   return (
     matches(sessions.get("agent_id"), "TEXT", { notnull: true, pk: 1 }) &&
@@ -655,9 +620,7 @@ function hasCompatibleSessionSchema(
  * store. Missing databases and the known zero-byte placeholder may initialise;
  * arbitrary or partial SQLite files must remain untouched.
  */
-export function preflightSessionsDbSchema(
-  file: string,
-): SessionDbSchemaPreflight {
+export function preflightSessionsDbSchema(file: string): SessionDbSchemaPreflight {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(file);
@@ -684,15 +647,11 @@ export function preflightSessionsDbSchema(
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-    const sessionColumns = db
-      .prepare(`PRAGMA table_info(sessions)`)
-      .all() as SqliteTableColumn[];
+    const sessionColumns = db.prepare(`PRAGMA table_info(sessions)`).all() as SqliteTableColumn[];
     if (sessionColumns.length === 0) {
       return { accepted: false, issue: { code: "sessions_table_missing" } };
     }
-    const metaColumns = db
-      .prepare(`PRAGMA table_info(sessions_meta)`)
-      .all() as SqliteTableColumn[];
+    const metaColumns = db.prepare(`PRAGMA table_info(sessions_meta)`).all() as SqliteTableColumn[];
     if (!hasCompatibleSessionSchema(sessionColumns, metaColumns)) {
       return { accepted: false, issue: { code: "db_schema_invalid" } };
     }
@@ -742,9 +701,7 @@ type RawSessionInspectionRow = {
   data_json: string;
 };
 
-function inspectRawSessionRows(
-  rows: readonly RawSessionInspectionRow[],
-): SessionDbInspectionIssue[] {
+function inspectRawSessionRows(rows: readonly RawSessionInspectionRow[]): SessionDbInspectionIssue[] {
   const issues: SessionDbInspectionIssue[] = [];
   for (const row of rows) {
     try {
@@ -764,20 +721,14 @@ function isValidMigrationMarkerValue(value: unknown): value is string {
     return false;
   }
   const timestamp = Date.parse(value);
-  return (
-    Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
-  );
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value;
 }
 
-function inspectMigrationMarker(
-  s: StoreState,
-  storePath: string,
-): SessionDbMigrationMarkerInspection {
+function inspectMigrationMarker(s: StoreState, storePath: string): SessionDbMigrationMarkerInspection {
   try {
-    const marker = stmt(
-      s,
-      `SELECT value_json FROM sessions_meta WHERE key = ?`,
-    ).get(migrationMarkerKey(storePath)) as { value_json: string } | undefined;
+    const marker = stmt(s, `SELECT value_json FROM sessions_meta WHERE key = ?`).get(migrationMarkerKey(storePath)) as
+      | { value_json: string }
+      | undefined;
     if (!marker) {
       return { state: "absent", issues: [] };
     }
@@ -806,9 +757,7 @@ function inspectMigrationMarker(
 }
 
 /** Strict per-store marker inspection used by the migration gate. */
-export function inspectSessionsDbMigrationMarker(
-  storePath: string,
-): SessionDbMigrationMarkerInspection {
+export function inspectSessionsDbMigrationMarker(storePath: string): SessionDbMigrationMarkerInspection {
   const s = open();
   if (!s) {
     return {
@@ -885,9 +834,7 @@ export function inspectSessionsDbNamespaceInventory(): SessionDbNamespaceInvento
  * Unlike the runtime reads below, this never turns an unavailable database or
  * an invalid row into an empty namespace.
  */
-export function inspectSessionsDbNamespace(
-  storePath: string,
-): SessionDbNamespaceInspection {
+export function inspectSessionsDbNamespace(storePath: string): SessionDbNamespaceInspection {
   const namespace = sessionStoreNamespace(storePath);
   const s = open();
   if (!s) {
@@ -905,10 +852,9 @@ export function inspectSessionsDbNamespace(
   }
 
   try {
-    const rows = stmt(
-      s,
-      `SELECT session_key, data_json FROM sessions WHERE agent_id = ? ORDER BY session_key ASC`,
-    ).all(namespace) as Array<{ session_key: string; data_json: string }>;
+    const rows = stmt(s, `SELECT session_key, data_json FROM sessions WHERE agent_id = ? ORDER BY session_key ASC`).all(
+      namespace,
+    ) as Array<{ session_key: string; data_json: string }>;
     const issues = inspectRawSessionRows(rows);
     const marker = inspectMigrationMarker(s, storePath);
     issues.push(...marker.issues);
@@ -955,9 +901,7 @@ export type SessionNamespacedEntry = {
  * and `ORDER BY agent_id` picks the same one every time rather than whichever
  * directory listing happened to come back first.
  */
-export function dbReadEntryAnyNamespace(
-  sessionKey: string,
-): SessionNamespacedEntry | undefined {
+export function dbReadEntryAnyNamespace(sessionKey: string): SessionNamespacedEntry | undefined {
   const s = open();
   if (!s) {
     return undefined;
@@ -966,21 +910,15 @@ export function dbReadEntryAnyNamespace(
     s,
     `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
        FROM sessions WHERE session_key = ? ORDER BY agent_id ASC LIMIT 1`,
-  ).get(sessionKey) as
-    (RawSessionDataRow & { agent_id: string; session_key: string }) | undefined;
+  ).get(sessionKey) as (RawSessionDataRow & { agent_id: string; session_key: string }) | undefined;
   if (!row) {
     return undefined;
   }
   const entry = deserializeSessionRow(row);
-  return entry
-    ? { namespace: row.agent_id, sessionKey: row.session_key, entry }
-    : undefined;
+  return entry ? { namespace: row.agent_id, sessionKey: row.session_key, entry } : undefined;
 }
 
-export function dbReadAllEntries(
-  storePath: string,
-  caller: string,
-): Record<string, SessionEntry> {
+export function dbReadAllEntries(storePath: string, caller: string): Record<string, SessionEntry> {
   const s = open();
   if (!s) {
     return {};
@@ -1042,18 +980,13 @@ export function dbReadAllEntries(
       .slice(2, 13)
       .map((l) => l.trim())
       .join(" <- ");
-    console.error(
-      `[session-readall] ns=${ns} rows=${count} ms=${elapsedMs} stack=${stack}`,
-    );
+    console.error(`[session-readall] ns=${ns} rows=${count} ms=${elapsedMs} stack=${stack}`);
   }
   return out;
 }
 
 /** Read a single entry by its (already normalised) session key. O(1). */
-export function dbReadEntry(
-  storePath: string,
-  sessionKey: string,
-): SessionEntry | undefined {
+export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry | undefined {
   const s = open();
   if (!s) {
     return undefined;
@@ -1072,10 +1005,7 @@ export function dbReadEntry(
  * database/query failure or an unreadable row. The ordinary point-read remains
  * deliberately fail-open for hot runtime paths; this strict variant does not.
  */
-export function dbReadEntryStrict(
-  storePath: string,
-  sessionKey: string,
-): SessionDbEntryReadResult {
+export function dbReadEntryStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
   const s = open();
   if (!s) {
     return { state: "unavailable" };
@@ -1086,8 +1016,7 @@ export function dbReadEntryStrict(
       s,
       `SELECT updated_at, data_json, title, titleSource, titleUpdatedAt
          FROM sessions WHERE agent_id = ? AND session_key = ?`,
-    ).get(ns, sessionKey) as
-      (RawSessionDataRow & { updated_at: number }) | undefined;
+    ).get(ns, sessionKey) as (RawSessionDataRow & { updated_at: number }) | undefined;
     if (!row) {
       return { state: "missing" };
     }
@@ -1125,8 +1054,7 @@ export function dbReadEntryCaseInsensitive(
     s,
     `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
        FROM sessions WHERE agent_id = ? AND session_key = ? COLLATE NOCASE LIMIT 1`,
-  ).get(ns, sessionKey) as
-    (RawSessionDataRow & { session_key: string }) | undefined;
+  ).get(ns, sessionKey) as (RawSessionDataRow & { session_key: string }) | undefined;
   if (!row) {
     return undefined;
   }
@@ -1135,19 +1063,15 @@ export function dbReadEntryCaseInsensitive(
 }
 
 /** Read just `updatedAt` for one key without deserialising the whole entry. */
-export function dbReadUpdatedAt(
-  storePath: string,
-  sessionKey: string,
-): number | undefined {
+export function dbReadUpdatedAt(storePath: string, sessionKey: string): number | undefined {
   const s = open();
   if (!s) {
     return undefined;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(
-    s,
-    `SELECT updated_at FROM sessions WHERE agent_id = ? AND session_key = ?`,
-  ).get(ns, sessionKey) as { updated_at: number } | undefined;
+  const row = stmt(s, `SELECT updated_at FROM sessions WHERE agent_id = ? AND session_key = ?`).get(ns, sessionKey) as
+    | { updated_at: number }
+    | undefined;
   return row ? row.updated_at : undefined;
 }
 
@@ -1157,10 +1081,7 @@ export function dbCountEntries(storePath: string): number {
     return 0;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(
-    s,
-    `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ?`,
-  ).get(ns) as { n: number } | undefined;
+  const row = stmt(s, `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ?`).get(ns) as { n: number } | undefined;
   return row ? row.n : 0;
 }
 
@@ -1170,19 +1091,15 @@ export function dbCountEntries(storePath: string): number {
  * an active entry's cap-eviction rank is the number of more-recently-updated
  * entries, so it is over the cap iff that count >= maxEntries.
  */
-export function dbCountEntriesNewerThan(
-  storePath: string,
-  updatedAt: number,
-): number {
+export function dbCountEntriesNewerThan(storePath: string, updatedAt: number): number {
   const s = open();
   if (!s) {
     return 0;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(
-    s,
-    `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ? AND updated_at > ?`,
-  ).get(ns, updatedAt) as { n: number } | undefined;
+  const row = stmt(s, `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ? AND updated_at > ?`).get(ns, updatedAt) as
+    | { n: number }
+    | undefined;
   return row ? row.n : 0;
 }
 
@@ -1194,10 +1111,7 @@ export function dbCountEntriesNewerThan(
  * whole map. Keys are deduped to keep the `IN` list (and the prepared-statement
  * cache) bounded.
  */
-export function dbReadEntriesByKeys(
-  storePath: string,
-  sessionKeys: readonly string[],
-): Map<string, SessionEntry> {
+export function dbReadEntriesByKeys(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
   const out = new Map<string, SessionEntry>();
   const s = open();
   if (!s || sessionKeys.length === 0) {
@@ -1234,17 +1148,11 @@ export function dbReadEntriesByParent(
   if (!s || !parentKey || storePaths.length === 0) {
     return [];
   }
-  const namespaces = [
-    ...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath))),
-  ];
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const out: SessionDbNamespacedRow[] = [];
   const seen = new Set<string>();
   const namespaceChunkSize = 500;
-  for (
-    let offset = 0;
-    offset < namespaces.length;
-    offset += namespaceChunkSize
-  ) {
+  for (let offset = 0; offset < namespaces.length; offset += namespaceChunkSize) {
     const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
     const relationshipQueries = [
@@ -1282,9 +1190,7 @@ export function dbReadEntriesByParent(
     }
   }
   out.sort(
-    (left, right) =>
-      left.namespace.localeCompare(right.namespace) ||
-      left.sessionKey.localeCompare(right.sessionKey),
+    (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
   );
   return out;
 }
@@ -1296,11 +1202,7 @@ export function dbReadEntriesByParent(
  * Backed by `json_extract` on the rare label-patch path; promote to a generated
  * `label` column + index only if that path proves hot.
  */
-export function dbIsLabelTaken(
-  storePath: string,
-  label: string,
-  exceptKey?: string,
-): boolean {
+export function dbIsLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
   const s = open();
   if (!s) {
     return false;
@@ -1335,11 +1237,7 @@ function titleSnapshot(row: RawSessionTitleRow): SessionTitleSnapshot {
   };
 }
 
-function readTitleRow(
-  s: StoreState,
-  namespace: string,
-  sessionKey: string,
-): RawSessionTitleRow | undefined {
+function readTitleRow(s: StoreState, namespace: string, sessionKey: string): RawSessionTitleRow | undefined {
   return stmt(
     s,
     `SELECT title, titleSource, titleUpdatedAt
@@ -1348,10 +1246,7 @@ function readTitleRow(
 }
 
 /** Read only the dedicated title authority columns for one exact row. */
-export function dbReadTitle(
-  storePath: string,
-  sessionKey: string,
-): SessionTitleSnapshot | null {
+export function dbReadTitle(storePath: string, sessionKey: string): SessionTitleSnapshot | null {
   const s = open();
   if (!s) {
     return null;
@@ -1382,8 +1277,7 @@ export function dbSetTitle(params: {
     return { state: "missing", previous: null, current: null };
   }
   const previous = titleSnapshot(previousRow);
-  const blank =
-    typeof params.title !== "string" || params.title.trim().length === 0;
+  const blank = typeof params.title !== "string" || params.title.trim().length === 0;
   if (params.source !== "user" && blank) {
     return { state: "unchanged", previous, current: previous };
   }
@@ -1391,9 +1285,7 @@ export function dbSetTitle(params: {
   const source = blank ? null : params.source;
   const timestamp = params.timestamp ?? new Date().toISOString();
   const eligibility =
-    params.source === "user"
-      ? "1 = 1"
-      : "(title IS NULL OR TRIM(title) = '' OR titleSource IN ('derived', 'system'))";
+    params.source === "user" ? "1 = 1" : "(title IS NULL OR TRIM(title) = '' OR titleSource IN ('derived', 'system'))";
   const changed = stmt(
     s,
     `UPDATE sessions
@@ -1401,16 +1293,7 @@ export function dbSetTitle(params: {
       WHERE agent_id = ? AND session_key = ?
         AND ${eligibility}
         AND (title IS NOT ? OR titleSource IS NOT ? OR (? = 'user' AND titleUpdatedAt IS NULL))`,
-  ).run(
-    title,
-    source,
-    timestamp,
-    namespace,
-    params.sessionKey,
-    title,
-    source,
-    params.source,
-  );
+  ).run(title, source, timestamp, namespace, params.sessionKey, title, source, params.source);
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
@@ -1422,11 +1305,7 @@ export function dbSetTitle(params: {
 }
 
 /** Restore an exact title snapshot after a cross-database mirror failure. */
-export function dbRestoreTitle(
-  storePath: string,
-  sessionKey: string,
-  snapshot: SessionTitleSnapshot,
-): boolean {
+export function dbRestoreTitle(storePath: string, sessionKey: string, snapshot: SessionTitleSnapshot): boolean {
   const s = open();
   if (!s) {
     return false;
@@ -1436,13 +1315,7 @@ export function dbRestoreTitle(
     `UPDATE sessions
         SET title = ?, titleSource = ?, titleUpdatedAt = ?
       WHERE agent_id = ? AND session_key = ?`,
-  ).run(
-    snapshot.title,
-    snapshot.titleSource,
-    snapshot.titleUpdatedAt,
-    sessionStoreNamespace(storePath),
-    sessionKey,
-  );
+  ).run(snapshot.title, snapshot.titleSource, snapshot.titleUpdatedAt, sessionStoreNamespace(storePath), sessionKey);
   return Number(result.changes ?? 0) > 0;
 }
 
@@ -1479,13 +1352,7 @@ export function dbImportTitleIfUntouched(params: {
         AND titleUpdatedAt IS NULL
         AND (title IS NULL OR TRIM(title) = '')
         AND titleSource IS NULL`,
-  ).run(
-    params.title,
-    params.titleSource,
-    timestamp,
-    namespace,
-    params.sessionKey,
-  );
+  ).run(params.title, params.titleSource, timestamp, namespace, params.sessionKey);
   if (Number(changed.changes ?? 0) === 0) {
     return { state: "unchanged", previous, current: previous };
   }
@@ -1506,11 +1373,7 @@ export type SessionTitleCursorRow = SessionTitleSnapshot & {
 };
 
 /** One bounded authority page for the restart-safe cache reconciler. */
-export function dbListTitlesAfterCursor(
-  storePath: string,
-  cursor: number,
-  limit: number,
-): SessionTitleCursorRow[] {
+export function dbListTitlesAfterCursor(storePath: string, cursor: number, limit: number): SessionTitleCursorRow[] {
   const s = open();
   if (!s) {
     return [];
@@ -1522,11 +1385,9 @@ export function dbListTitlesAfterCursor(
       WHERE agent_id = ? AND rowid > ?
       ORDER BY rowid ASC
       LIMIT ?`,
-  ).all(
-    sessionStoreNamespace(storePath),
-    Math.max(0, Math.floor(cursor)),
-    Math.max(1, Math.floor(limit)),
-  ) as Array<RawSessionTitleRow & { cursor: number; session_key: string }>;
+  ).all(sessionStoreNamespace(storePath), Math.max(0, Math.floor(cursor)), Math.max(1, Math.floor(limit))) as Array<
+    RawSessionTitleRow & { cursor: number; session_key: string }
+  >;
   return rows.map((row) => ({
     cursor: row.cursor,
     sessionKey: row.session_key,
@@ -1561,10 +1422,7 @@ const UPSERT_SQL = `
  * store is not open, there is no connection to set a pragma on, and `run` is
  * called once so its own null-store branch answers.
  */
-export function runSessionsDbWrite<T>(
-  run: () => T,
-  opts?: { budgetMs?: number },
-): Promise<T> {
+export function runSessionsDbWrite<T>(run: () => T, opts?: { budgetMs?: number }): Promise<T> {
   const s = open();
   if (!s) {
     return Promise.resolve(run());
@@ -1578,38 +1436,23 @@ export function runSessionsDbWrite<T>(
 }
 
 /** Upsert a single entry. O(1) -- the hot-path write. */
-export function dbUpsertEntry(
-  storePath: string,
-  sessionKey: string,
-  entry: SessionEntry,
-): boolean {
+export function dbUpsertEntry(storePath: string, sessionKey: string, entry: SessionEntry): boolean {
   const s = open();
   if (!s) {
     return false;
   }
   const ns = sessionStoreNamespace(storePath);
-  stmt(s, UPSERT_SQL).run(
-    ns,
-    sessionKey,
-    entry.updatedAt ?? 0,
-    serializeEntry(entry),
-  );
+  stmt(s, UPSERT_SQL).run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
   return true;
 }
 
-export function dbDeleteKeys(
-  storePath: string,
-  keys: readonly string[],
-): number {
+export function dbDeleteKeys(storePath: string, keys: readonly string[]): number {
   const s = open();
   if (!s || keys.length === 0) {
     return 0;
   }
   const ns = sessionStoreNamespace(storePath);
-  const del = stmt(
-    s,
-    `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`,
-  );
+  const del = stmt(s, `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`);
   let changed = 0;
   s.db.exec("BEGIN");
   try {
@@ -1628,8 +1471,7 @@ export function dbDeleteKeys(
   return changed;
 }
 
-export type DeleteCorruptSessionDbEntryResult =
-  "deleted" | "missing" | "conflict" | "unavailable";
+export type DeleteCorruptSessionDbEntryResult = "deleted" | "missing" | "conflict" | "unavailable";
 
 /** Exact-CAS deletion for a row whose serialized entry cannot be decoded. */
 export function dbDeleteCorruptEntryExact(params: {
@@ -1644,11 +1486,10 @@ export function dbDeleteCorruptEntryExact(params: {
   }
   try {
     const ns = sessionStoreNamespace(params.storePath);
-    const row = stmt(
-      s,
-      `SELECT updated_at, data_json FROM sessions WHERE agent_id = ? AND session_key = ?`,
-    ).get(ns, params.sessionKey) as
-      { updated_at: number; data_json: string } | undefined;
+    const row = stmt(s, `SELECT updated_at, data_json FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
+      ns,
+      params.sessionKey,
+    ) as { updated_at: number; data_json: string } | undefined;
     if (!row) {
       return "missing";
     }
@@ -1677,10 +1518,7 @@ export function dbDeleteCorruptEntryExact(params: {
  * mutator path) and by the one-time JSON import. Only the rare/maintenance and
  * migration paths pay the O(n); the hot path uses `dbUpsertEntry`.
  */
-export function dbReplaceAllEntries(
-  storePath: string,
-  store: Record<string, SessionEntry>,
-): void {
+export function dbReplaceAllEntries(storePath: string, store: Record<string, SessionEntry>): void {
   const s = open();
   if (!s) {
     return;
@@ -1698,16 +1536,10 @@ export function dbReplaceAllEntries(
     }
     // Delete rows that are no longer present in the map (handles maintenance
     // deletions + key renames performed by whole-map mutators).
-    const existing = stmt(
-      s,
-      `SELECT session_key FROM sessions WHERE agent_id = ?`,
-    ).all(ns) as Array<{
+    const existing = stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(ns) as Array<{
       session_key: string;
     }>;
-    const del = stmt(
-      s,
-      `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`,
-    );
+    const del = stmt(s, `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`);
     for (const row of existing) {
       if (!keepKeys.has(row.session_key)) {
         del.run(ns, row.session_key);
@@ -1740,10 +1572,7 @@ export type SessionListOptions = {
  * replacement for `loadSessionStore` on listing paths: a caller pages through
  * 100k+ sessions without ever materialising the whole map in memory.
  */
-export function dbListEntriesPage(
-  storePath: string,
-  opts: SessionListOptions = {},
-): SessionDbListPage {
+export function dbListEntriesPage(storePath: string, opts: SessionListOptions = {}): SessionDbListPage {
   const s = open();
   if (!s) {
     return { rows: [], corruptRows: [], scanned: 0 };
@@ -1759,9 +1588,7 @@ export function dbListEntriesPage(
     `SELECT session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
        FROM sessions WHERE agent_id = ?
      ORDER BY updated_at ${dir}, session_key ${dir} LIMIT ? OFFSET ?`,
-  ).all(ns, limit, offset) as Array<
-    RawSessionDataRow & { session_key: string; updated_at: number }
-  >;
+  ).all(ns, limit, offset) as Array<RawSessionDataRow & { session_key: string; updated_at: number }>;
   for (const row of rawRows) {
     const entry = deserializeSessionRow(row);
     if (entry) {
@@ -1830,9 +1657,7 @@ type SqlFragment = { sql: string; params: SQLInputValue[] };
  * The per-namespace prefix arrives as an inline CASE so the whole thing stays a
  * scalar expression -- a CTE here would block the recency index.
  */
-function canonicalKeySql(
-  namespaces: readonly SessionCombinedNamespace[],
-): SqlFragment {
+function canonicalKeySql(namespaces: readonly SessionCombinedNamespace[]): SqlFragment {
   const params: SQLInputValue[] = [];
   const branches = namespaces
     .map(({ namespace, agentPrefix }) => {
@@ -1858,9 +1683,7 @@ function canonicalKeySql(
  * the `agent:<id>:main` spelling that resolves to it -- and this expression only
  * has to reproduce the prefixing of a bare value.
  */
-function canonicalSpawnedBySql(
-  namespaces: readonly SessionCombinedNamespace[],
-): SqlFragment {
+function canonicalSpawnedBySql(namespaces: readonly SessionCombinedNamespace[]): SqlFragment {
   const params: SQLInputValue[] = [];
   const branches = namespaces
     .map(({ namespace, agentPrefix }) => {
@@ -1915,9 +1738,7 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
   // stored cannot acquire one. Only the few that do pay the canonical-key CASE
   // and the REGEXP callback. Without that ordering the callback would fire once
   // per row of the store on the COUNT, which is the scan this change removes.
-  clauses.push(
-    `NOT (session_key LIKE '%cron:%' AND (${ck.sql}) REGEXP '^agent:[^:]+:cron:[^:]+:run:[^:]+$')`,
-  );
+  clauses.push(`NOT (session_key LIKE '%cron:%' AND (${ck.sql}) REGEXP '^agent:[^:]+:cron:[^:]+:run:[^:]+$')`);
   params.push(...ck.params);
 
   // `global` and `unknown` pass through canonicalisation untouched, and no other
@@ -1933,9 +1754,7 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
     // The agent filter drops global/unknown outright, then matches the
     // canonical prefix -- which is the stored prefix when there is one and the
     // namespace's otherwise.
-    clauses.push(
-      `(${ck.sql}) NOT IN ('global','unknown') AND (${ck.sql}) LIKE ?`,
-    );
+    clauses.push(`(${ck.sql}) NOT IN ('global','unknown') AND (${ck.sql}) LIKE ?`);
     params.push(...ck.params, ...ck.params, `agent:${filter.agentId}:%`);
   }
 
@@ -1946,14 +1765,8 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
     // recorded bare, which the map's merge used to fix up on the way in.
     const spawnedByCanonical = canonicalSpawnedBySql(filter.namespaces);
     const placeholders = filter.spawnedBy.map(() => "?").join(", ");
-    clauses.push(
-      `(${ck.sql}) NOT IN ('global','unknown') AND (${spawnedByCanonical.sql}) IN (${placeholders})`,
-    );
-    params.push(
-      ...ck.params,
-      ...spawnedByCanonical.params,
-      ...filter.spawnedBy,
-    );
+    clauses.push(`(${ck.sql}) NOT IN ('global','unknown') AND (${spawnedByCanonical.sql}) IN (${placeholders})`);
+    params.push(...ck.params, ...spawnedByCanonical.params, ...filter.spawnedBy);
   }
 
   if (filter.label) {
@@ -1982,14 +1795,9 @@ function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
     ];
     // ESCAPE so a literal % or _ in the needle stays literal, matching the
     // JavaScript `includes` this replaces.
-    const needle =
-      filter.regex === true
-        ? search
-        : `%${search.replace(/[\\%_]/g, "\\$&")}%`.toLowerCase();
+    const needle = filter.regex === true ? search : `%${search.replace(/[\\%_]/g, "\\$&")}%`.toLowerCase();
     const test = (field: string) =>
-      filter.regex === true
-        ? `${field} REGEXP ?`
-        : `lower(${field}) LIKE ? ESCAPE '\\'`;
+      filter.regex === true ? `${field} REGEXP ?` : `lower(${field}) LIKE ? ESCAPE '\\'`;
     clauses.push(`(${fields.map((field) => test(field.sql)).join(" OR ")})`);
     for (const field of fields) {
       params.push(...field.params, needle);
@@ -2018,10 +1826,7 @@ export function dbExplainForTests(
       }>
     ).map((r) => r.detail);
   return [
-    ...explain(
-      `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`,
-      where.params,
-    ).map((d) => `count: ${d}`),
+    ...explain(`SELECT count(*) AS n FROM sessions WHERE ${where.sql}`, where.params).map((d) => `count: ${d}`),
     ...explain(
       `SELECT agent_id, session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
          FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}
@@ -2048,10 +1853,9 @@ export function dbSupportsCombinedListing(): boolean {
   }
   try {
     stmt(s, `SELECT 'x' REGEXP 'x' AS hit`).get();
-    const index = stmt(
-      s,
-      `SELECT 1 AS hit FROM sqlite_schema WHERE type = 'index' AND name = ?`,
-    ).get("idx_sessions_recency");
+    const index = stmt(s, `SELECT 1 AS hit FROM sqlite_schema WHERE type = 'index' AND name = ?`).get(
+      "idx_sessions_recency",
+    );
     return !!index;
   } catch {
     return false;
@@ -2079,18 +1883,15 @@ export type SessionCombinedChunk = {
  * and then materialises in chunks, instead of doing both in one synchronous
  * call.
  */
-export function dbCountCombinedEntries(
-  filter: SessionCombinedListFilter,
-): number {
+export function dbCountCombinedEntries(filter: SessionCombinedListFilter): number {
   const s = open();
   if (!s || filter.namespaces.length === 0) {
     return 0;
   }
   const where = combinedListWhere(filter);
-  const row = stmt(
-    s,
-    `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`,
-  ).get(...where.params) as { n?: number | bigint } | undefined;
+  const row = stmt(s, `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`).get(...where.params) as
+    | { n?: number | bigint }
+    | undefined;
   return Number(row?.n ?? 0);
 }
 
@@ -2121,11 +1922,7 @@ export function dbListCombinedEntriesChunk(
   let cursorClause = "";
   if (page.after) {
     cursorClause = " AND (updated_at, agent_id, session_key) < (?, ?, ?)";
-    params.push(
-      page.after.updatedAt,
-      page.after.namespace,
-      page.after.sessionKey,
-    );
+    params.push(page.after.updatedAt, page.after.namespace, page.after.sessionKey);
   }
   const limit = page.limit != null && page.limit >= 0 ? page.limit : -1;
   const offset = page.offset != null && page.offset > 0 ? page.offset : 0;
@@ -2211,16 +2008,10 @@ function dbReadEntriesByIndexedPath(
   if (!s || !needle || storePaths.length === 0) {
     return [];
   }
-  const namespaces = [
-    ...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath))),
-  ];
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const out: SessionDbNamespacedRow[] = [];
   const namespaceChunkSize = 500;
-  for (
-    let offset = 0;
-    offset < namespaces.length;
-    offset += namespaceChunkSize
-  ) {
+  for (let offset = 0; offset < namespaces.length; offset += namespaceChunkSize) {
     const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
     const placeholders = chunk.map(() => "?").join(", ");
     const rows = stmt(
@@ -2229,9 +2020,7 @@ function dbReadEntriesByIndexedPath(
          FROM sessions INDEXED BY ${indexName}
         WHERE NULLIF(TRIM(json_extract(data_json, '${jsonPath}')), '') = ?
           AND agent_id IN (${placeholders})`,
-    ).all(needle, ...chunk) as Array<
-      RawSessionDataRow & { agent_id: string; session_key: string }
-    >;
+    ).all(needle, ...chunk) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
     for (const row of rows) {
       const entry = deserializeSessionRow(row);
       if (entry) {
@@ -2244,9 +2033,7 @@ function dbReadEntriesByIndexedPath(
     }
   }
   out.sort(
-    (left, right) =>
-      left.namespace.localeCompare(right.namespace) ||
-      left.sessionKey.localeCompare(right.sessionKey),
+    (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
   );
   return out;
 }
@@ -2279,15 +2066,11 @@ export function dbReadChildKeysByParents(
   parentSessionKeys: readonly string[],
 ): SessionDbChildKeyRow[] {
   const s = open();
-  const parents = [
-    ...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean)),
-  ];
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
   if (!s || parents.length === 0 || storePaths.length === 0) {
     return [];
   }
-  const namespaces = [
-    ...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath))),
-  ];
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const nsPlaceholders = namespaces.map(() => "?").join(", ");
   const out: SessionDbChildKeyRow[] = [];
   const seen = new Set<string>();
@@ -2365,15 +2148,11 @@ export function dbReadEntriesByParents(
   parentSessionKeys: readonly string[],
 ): SessionDbParentRow[] {
   const s = open();
-  const parents = [
-    ...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean)),
-  ];
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
   if (!s || parents.length === 0 || storePaths.length === 0) {
     return [];
   }
-  const namespaces = [
-    ...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath))),
-  ];
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const out: SessionDbParentRow[] = [];
   const seen = new Set<string>();
   const parentChunkSize = 200;
@@ -2436,29 +2215,13 @@ export function dbReadEntriesByParents(
 }
 
 /** Entries whose `sessionId` is exactly this, over the v5 expression index. */
-export function dbReadEntriesBySessionId(
-  storePaths: readonly string[],
-  sessionId: string,
-): SessionDbNamespacedRow[] {
-  return dbReadEntriesByIndexedPath(
-    storePaths,
-    "$.sessionId",
-    "idx_sessions_session_id_json",
-    sessionId,
-  );
+export function dbReadEntriesBySessionId(storePaths: readonly string[], sessionId: string): SessionDbNamespacedRow[] {
+  return dbReadEntriesByIndexedPath(storePaths, "$.sessionId", "idx_sessions_session_id_json", sessionId);
 }
 
 /** Entries whose `label` is exactly this, over the v5 expression index. */
-export function dbReadEntriesByLabel(
-  storePaths: readonly string[],
-  label: string,
-): SessionDbNamespacedRow[] {
-  return dbReadEntriesByIndexedPath(
-    storePaths,
-    "$.label",
-    "idx_sessions_label",
-    label,
-  );
+export function dbReadEntriesByLabel(storePaths: readonly string[], label: string): SessionDbNamespacedRow[] {
+  return dbReadEntriesByIndexedPath(storePaths, "$.label", "idx_sessions_label", label);
 }
 
 /**
@@ -2475,9 +2238,7 @@ export function dbReadEntriesBySessionIds(
   if (!s || ids.length === 0 || storePaths.length === 0) {
     return [];
   }
-  const namespaces = [
-    ...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath))),
-  ];
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
   const out: SessionDbNamespacedRow[] = [];
   const seen = new Set<string>();
   const idChunkSize = 200;
@@ -2489,9 +2250,7 @@ export function dbReadEntriesBySessionIds(
          FROM sessions INDEXED BY idx_sessions_session_id_json
         WHERE NULLIF(TRIM(json_extract(data_json, '$.sessionId')), '') IN (${chunk.map(() => "?").join(", ")})
           AND agent_id IN (${namespaces.map(() => "?").join(", ")})`,
-    ).all(...chunk, ...namespaces) as Array<
-      RawSessionDataRow & { agent_id: string; session_key: string }
-    >;
+    ).all(...chunk, ...namespaces) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
     for (const row of rows) {
       const identity = `${row.agent_id}\u0000${row.session_key}`;
       if (seen.has(identity)) {
@@ -2509,17 +2268,12 @@ export function dbReadEntriesBySessionIds(
     }
   }
   out.sort(
-    (left, right) =>
-      left.namespace.localeCompare(right.namespace) ||
-      left.sessionKey.localeCompare(right.sessionKey),
+    (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
   );
   return out;
 }
 
-export function dbListEntries(
-  storePath: string,
-  opts: SessionListOptions = {},
-): SessionDbRow[] {
+export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
   return dbListEntriesPage(storePath, opts).rows;
 }
 
@@ -2573,10 +2327,7 @@ export type SessionExpiredCronRunRow = {
  * makes the answer stable instead of inheriting an answer that could change
  * with the planner, and the test pins the tie explicitly.
  */
-export function dbSelectExpiredCronRunRows(
-  storePath: string,
-  cutoffMs: number,
-): SessionExpiredCronRunRow[] {
+export function dbSelectExpiredCronRunRows(storePath: string, cutoffMs: number): SessionExpiredCronRunRow[] {
   const s = open();
   if (!s) {
     return [];
@@ -2600,8 +2351,7 @@ export function dbSelectExpiredCronRunRows(
   return rows.map((row) => ({
     sessionKey: row.session_key,
     sessionId: typeof row.session_id === "string" ? row.session_id : undefined,
-    sessionFile:
-      typeof row.session_file === "string" ? row.session_file : undefined,
+    sessionFile: typeof row.session_file === "string" ? row.session_file : undefined,
   }));
 }
 
@@ -2612,9 +2362,7 @@ export function dbListKeys(storePath: string): string[] {
   }
   const ns = sessionStoreNamespace(storePath);
   return (
-    stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(
-      ns,
-    ) as Array<{
+    stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(ns) as Array<{
       session_key: string;
     }>
   ).map((r) => r.session_key);
@@ -2658,9 +2406,9 @@ export function dbGetMeta(key: string): string | undefined {
   if (!s) {
     return undefined;
   }
-  const row = stmt(s, `SELECT value_json FROM sessions_meta WHERE key = ?`).get(
-    key,
-  ) as { value_json: string } | undefined;
+  const row = stmt(s, `SELECT value_json FROM sessions_meta WHERE key = ?`).get(key) as
+    | { value_json: string }
+    | undefined;
   if (!row) {
     return undefined;
   }

@@ -3,10 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
-import {
-  addSubagentRunForTests,
-  resetSubagentRegistryForTests,
-} from "../agents/subagent-registry.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
@@ -39,10 +36,7 @@ function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (
-      process.platform === "win32" &&
-      (code === "EPERM" || code === "EACCES")
-    ) {
+    if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
       return false;
     }
     throw error;
@@ -79,9 +73,7 @@ function createModelDefaultsConfig(params: {
   } as EasyConfig;
 }
 
-function createLegacyRuntimeListConfig(
-  models?: Record<string, Record<string, never>>,
-): EasyConfig {
+function createLegacyRuntimeListConfig(models?: Record<string, Record<string, never>>): EasyConfig {
   return createModelDefaultsConfig({
     primary: "google-gemini-cli/gemini-3-pro-preview",
     ...(models ? { models } : {}),
@@ -135,25 +127,13 @@ describe("gateway session utils", () => {
     clearConfigCache();
     await withStateDirEnv("session-group-indexed-", async ({ stateDir }) => {
       const dbFile = path.join(stateDir, "sessions.db");
-      const storePath = path.join(
-        stateDir,
-        "agents",
-        "main",
-        "sessions",
-        "sessions.json",
-      );
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
       setSessionsDbPathForTests(dbFile);
       try {
         await writeConfigFile({
           session: {
             mainKey: "main",
-            store: path.join(
-              stateDir,
-              "agents",
-              "{agentId}",
-              "sessions",
-              "sessions.json",
-            ),
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
           },
           agents: { list: [{ id: "main", default: true }] },
         });
@@ -196,13 +176,9 @@ describe("gateway session utils", () => {
         }
         await saveSessionStore(storePath, entries);
 
-        const errorSpy = vi
-          .spyOn(console, "error")
-          .mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
         try {
-          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () =>
-            loadSessionGroup(childKey),
-          );
+          const group = withEnv({ EASY_SESSION_READALL_DEBUG: "1" }, () => loadSessionGroup(childKey));
 
           expect(group).toMatchObject({
             rootKey,
@@ -226,9 +202,7 @@ describe("gateway session utils", () => {
             ],
           });
           expect(
-            errorSpy.mock.calls.some((args) =>
-              args.some((value) => String(value).includes("[session-readall]")),
-            ),
+            errorSpy.mock.calls.some((args) => args.some((value) => String(value).includes("[session-readall]"))),
           ).toBe(false);
         } finally {
           errorSpy.mockRestore();
@@ -244,25 +218,13 @@ describe("gateway session utils", () => {
     clearConfigCache();
     await withStateDirEnv("session-group-yielding-", async ({ stateDir }) => {
       const dbFile = path.join(stateDir, "sessions.db");
-      const storePath = path.join(
-        stateDir,
-        "agents",
-        "main",
-        "sessions",
-        "sessions.json",
-      );
+      const storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
       setSessionsDbPathForTests(dbFile);
       try {
         await writeConfigFile({
           session: {
             mainKey: "main",
-            store: path.join(
-              stateDir,
-              "agents",
-              "{agentId}",
-              "sessions",
-              "sessions.json",
-            ),
+            store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
           },
           agents: { list: [{ id: "main", default: true }] },
         });
@@ -280,19 +242,14 @@ describe("gateway session utils", () => {
         });
 
         let settled = false;
-        const pending = loadSessionGroupCooperatively(childKey).then(
-          (group) => {
-            settled = true;
-            return group;
-          },
-        );
+        const pending = loadSessionGroupCooperatively(childKey).then((group) => {
+          settled = true;
+          return group;
+        });
 
         expect(settled).toBe(false);
         const group = await pending;
-        expect(group?.members.map((member) => member.key)).toEqual([
-          rootKey,
-          childKey,
-        ]);
+        expect(group?.members.map((member) => member.key)).toEqual([rootKey, childKey]);
       } finally {
         setSessionsDbPathForTests(null);
         clearConfigCache();
@@ -301,9 +258,7 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway rejects avatar symlink escapes outside workspace", () => {
-    const root = fs.mkdtempSync(
-      path.join(os.tmpdir(), "session-utils-avatar-outside-"),
-    );
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-avatar-outside-"));
     const workspace = path.join(root, "workspace");
     fs.mkdirSync(workspace, { recursive: true });
     const outsideFile = path.join(root, "outside.txt");
@@ -327,9 +282,7 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway allows avatar symlinks that stay inside workspace", () => {
-    const root = fs.mkdtempSync(
-      path.join(os.tmpdir(), "session-utils-avatar-inside-"),
-    );
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-avatar-inside-"));
     const workspace = path.join(root, "workspace");
     fs.mkdirSync(path.join(workspace, "avatars"), { recursive: true });
     const targetPath = path.join(workspace, "avatars", "actual.png");
@@ -344,9 +297,7 @@ describe("gateway session utils", () => {
     const result = listAgentsForGateway(cfg);
     // Avatars are no longer inlined as data: URIs; agents.list returns the
     // lazy-loaded /__avatars__/<agentId> route, versioned by the file mtime.
-    expect(result.agents[0]?.identity?.avatarUrl).toMatch(
-      /^\/__avatars__\/main\?v=/,
-    );
+    expect(result.agents[0]?.identity?.avatarUrl).toMatch(/^\/__avatars__\/main\?v=/);
   });
 
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
@@ -365,18 +316,15 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway does not treat an agent directory as registration", async () => {
-    await withStateDirEnv(
-      "easy-agent-list-authority-",
-      async ({ stateDir }) => {
-        fs.mkdirSync(path.join(stateDir, "agents", "ghost"), {
-          recursive: true,
-        });
+    await withStateDirEnv("easy-agent-list-authority-", async ({ stateDir }) => {
+      fs.mkdirSync(path.join(stateDir, "agents", "ghost"), {
+        recursive: true,
+      });
 
-        const { agents } = listAgentsForGateway({} as EasyConfig);
+      const { agents } = listAgentsForGateway({} as EasyConfig);
 
-        expect(agents.map((agent) => agent.id)).toEqual(["main"]);
-      },
-    );
+      expect(agents.map((agent) => agent.id)).toEqual(["main"]);
+    });
   });
 });
 
@@ -562,10 +510,7 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
   });
 
   test("names the entry as the source and carries the route's map", () => {
-    seedRoutingDefaultChain([
-      "easy-dev-fake/echo-32k[low]",
-      "easy-dev-fake/echo-64k[medium]",
-    ]);
+    seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]", "easy-dev-fake/echo-64k[medium]"]);
     const state = resolveSessionThinkingState({
       cfg: {} as EasyConfig,
       entry: {
@@ -776,9 +721,7 @@ describe("deriveSessionTitle", () => {
       sessionId: "abc123",
       updatedAt: Date.now(),
     } as SessionEntry;
-    expect(deriveSessionTitle(entry, "Hello, how are you?")).toBe(
-      "Hello, how are you?",
-    );
+    expect(deriveSessionTitle(entry, "Hello, how are you?")).toBe("Hello, how are you?");
   });
 
   test("truncates long first user message to 60 chars with ellipsis", () => {
@@ -786,8 +729,7 @@ describe("deriveSessionTitle", () => {
       sessionId: "abc123",
       updatedAt: Date.now(),
     } as SessionEntry;
-    const longMsg =
-      "This is a very long message that exceeds sixty characters and should be truncated appropriately";
+    const longMsg = "This is a very long message that exceeds sixty characters and should be truncated appropriately";
     const result = deriveSessionTitle(entry, longMsg);
     expect(result).toBeDefined();
     expect(result!.length).toBeLessThanOrEqual(60);
@@ -799,8 +741,7 @@ describe("deriveSessionTitle", () => {
       sessionId: "abc123",
       updatedAt: Date.now(),
     } as SessionEntry;
-    const longMsg =
-      "This message has many words and should be truncated at a word boundary nicely";
+    const longMsg = "This message has many words and should be truncated at a word boundary nicely";
     const result = deriveSessionTitle(entry, longMsg);
     expect(result).toBeDefined();
     expect(result!.endsWith("…")).toBe(true);
@@ -935,9 +876,7 @@ describe("listSessionsFromStore search", () => {
       opts: {},
     });
 
-    expect(result.sessions.map((session) => session.key)).toEqual([
-      "agent:main:cron:job-1",
-    ]);
+    expect(result.sessions.map((session) => session.key)).toEqual(["agent:main:cron:job-1"]);
   });
 
   test.each([
@@ -1005,9 +944,7 @@ describe("listSessionsFromStore search", () => {
 
     const fresh = result.sessions.find((row) => row.key === "agent:main:fresh");
     const stale = result.sessions.find((row) => row.key === "agent:main:stale");
-    const missing = result.sessions.find(
-      (row) => row.key === "agent:main:missing",
-    );
+    const missing = result.sessions.find((row) => row.key === "agent:main:missing");
     expect(fresh?.totalTokens).toBe(1200);
     expect(fresh?.totalTokensFresh).toBe(true);
     expect(stale?.totalTokens).toBeUndefined();
@@ -1062,9 +999,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("prefers persisted estimated session cost from the store", () => {
-    const tmpDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "easy-session-utils-store-cost-"),
-    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-store-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -1153,9 +1088,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and zero estimatedCostUsd", () => {
-    const tmpDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "easy-session-utils-zero-cost-"),
-    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-zero-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -1208,9 +1141,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and estimatedCostUsd, and derives contextTokens from the resolved model", () => {
-    const tmpDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "easy-session-utils-"),
-    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg = {
       session: { mainKey: "main" },
@@ -1275,9 +1206,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("uses subagent run model immediately for child sessions while transcript usage fills live totals", () => {
-    const tmpDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "easy-session-utils-subagent-"),
-    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-subagent-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const now = Date.now();
     const cfg = {
@@ -1442,41 +1371,30 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const main = result.sessions.find(
-      (session) => session.key === "agent:main:main",
-    );
+    const main = result.sessions.find((session) => session.key === "agent:main:main");
     // Ascending by key. It used to be registry-run order (run-parent was added
     // before run-failed) followed by store-iteration order, which was two
     // incidental orders concatenated; #727 settled it on one rule, applied in
     // `resolveChildSessionKeys` so both the SQL page and the whole-map fallback
     // answer the same way.
-    expect(main?.childSessions).toEqual([
-      "agent:main:subagent:failed",
-      "agent:main:subagent:parent",
-    ]);
+    expect(main?.childSessions).toEqual(["agent:main:subagent:failed", "agent:main:subagent:parent"]);
     expect(main?.status).toBeUndefined();
 
-    const parent = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:parent",
-    );
+    const parent = result.sessions.find((session) => session.key === "agent:main:subagent:parent");
     expect(parent?.status).toBe("running");
     expect(parent?.startedAt).toBe(now - 9_000);
     expect(parent?.endedAt).toBeUndefined();
     expect(parent?.runtimeMs).toBeGreaterThanOrEqual(9_000);
     expect(parent?.childSessions).toEqual(["agent:main:subagent:child"]);
 
-    const child = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:child",
-    );
+    const child = result.sessions.find((session) => session.key === "agent:main:subagent:child");
     expect(child?.status).toBe("done");
     expect(child?.startedAt).toBe(now - 7_500);
     expect(child?.endedAt).toBe(now - 2_500);
     expect(child?.runtimeMs).toBe(5_000);
     expect(child?.childSessions).toBeUndefined();
 
-    const failed = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:failed",
-    );
+    const failed = result.sessions.find((session) => session.key === "agent:main:subagent:failed");
     expect(failed?.status).toBe("failed");
     expect(failed?.runtimeMs).toBe(5_000);
   });
@@ -1539,12 +1457,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       })),
     });
 
-    for (const opts of [
-      {},
-      { search: "needle" },
-      { skip: 1, limit: 2 },
-      { spawnedBy: "agent:main:main" },
-    ]) {
+    for (const opts of [{}, { search: "needle" }, { skip: 1, limit: 2 }, { spawnedBy: "agent:main:main" }]) {
       const sync = listSessionsFromStore({
         cfg,
         storePath: "/tmp/sessions.json",
@@ -1567,18 +1480,14 @@ describe("listSessionsFromStore subagent metadata", () => {
       store,
       opts: {},
     });
-    const main = result.sessions.find(
-      (session) => session.key === "agent:main:main",
-    );
+    const main = result.sessions.find((session) => session.key === "agent:main:main");
     // Ascending by key, registry children and store children alike (see above).
     expect(main?.childSessions).toEqual([
       "agent:main:subagent:adopted",
       "agent:main:subagent:registry-only",
       "agent:main:subagent:spawned",
     ]);
-    const spawned = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:spawned",
-    );
+    const spawned = result.sessions.find((session) => session.key === "agent:main:subagent:spawned");
     expect(spawned?.childSessions).toEqual(["agent:main:subagent:both"]);
   });
 
@@ -1614,88 +1523,78 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const followup = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:followup",
-    );
+    const followup = result.sessions.find((session) => session.key === "agent:main:subagent:followup");
     expect(followup?.status).toBe("running");
     expect(followup?.startedAt).toBe(now - 150_000);
     expect(followup?.runtimeMs).toBeGreaterThanOrEqual(150_000);
   });
 
   test("uses persisted active subagent runs when the local worker only has terminal snapshots", async () => {
-    await withStateDirEnv(
-      "easy-session-utils-subagent-",
-      async ({ stateDir }) => {
-        const now = Date.now();
-        const childSessionKey = "agent:main:subagent:disk-live";
-        const registryPath = path.join(stateDir, "subagents", "runs.json");
-        fs.mkdirSync(path.dirname(registryPath), { recursive: true });
-        fs.writeFileSync(
-          registryPath,
-          JSON.stringify(
-            {
-              version: 2,
-              runs: {
-                "run-complete": {
-                  runId: "run-complete",
-                  childSessionKey,
-                  requesterSessionKey: "agent:main:main",
-                  requesterDisplayKey: "main",
-                  task: "finished too early",
-                  cleanup: "keep",
-                  createdAt: now - 2_000,
-                  startedAt: now - 1_900,
-                  endedAt: now - 1_800,
-                  outcome: { status: "ok" },
-                },
-                "run-live": {
-                  runId: "run-live",
-                  childSessionKey,
-                  requesterSessionKey: "agent:main:main",
-                  requesterDisplayKey: "main",
-                  task: "still running",
-                  cleanup: "keep",
-                  createdAt: now - 10_000,
-                  startedAt: now - 9_000,
-                },
+    await withStateDirEnv("easy-session-utils-subagent-", async ({ stateDir }) => {
+      const now = Date.now();
+      const childSessionKey = "agent:main:subagent:disk-live";
+      const registryPath = path.join(stateDir, "subagents", "runs.json");
+      fs.mkdirSync(path.dirname(registryPath), { recursive: true });
+      fs.writeFileSync(
+        registryPath,
+        JSON.stringify(
+          {
+            version: 2,
+            runs: {
+              "run-complete": {
+                runId: "run-complete",
+                childSessionKey,
+                requesterSessionKey: "agent:main:main",
+                requesterDisplayKey: "main",
+                task: "finished too early",
+                cleanup: "keep",
+                createdAt: now - 2_000,
+                startedAt: now - 1_900,
+                endedAt: now - 1_800,
+                outcome: { status: "ok" },
+              },
+              "run-live": {
+                runId: "run-live",
+                childSessionKey,
+                requesterSessionKey: "agent:main:main",
+                requesterDisplayKey: "main",
+                task: "still running",
+                cleanup: "keep",
+                createdAt: now - 10_000,
+                startedAt: now - 9_000,
               },
             },
-            null,
-            2,
-          ),
-          "utf-8",
-        );
-
-        const row = withEnv(
-          { VITEST: undefined, NODE_ENV: "development" },
-          () => {
-            const result = listSessionsFromStore({
-              cfg,
-              storePath: "/tmp/sessions.json",
-              store: {
-                [childSessionKey]: {
-                  sessionId: "sess-disk-live",
-                  updatedAt: now,
-                  spawnedBy: "agent:main:main",
-                  status: "done",
-                  endedAt: now - 1_800,
-                  runtimeMs: 100,
-                } as SessionEntry,
-              },
-              opts: {},
-            });
-            return result.sessions.find(
-              (session) => session.key === childSessionKey,
-            );
           },
-        );
+          null,
+          2,
+        ),
+        "utf-8",
+      );
 
-        expect(row?.status).toBe("running");
-        expect(row?.startedAt).toBe(now - 9_000);
-        expect(row?.endedAt).toBeUndefined();
-        expect(row?.runtimeMs).toBeGreaterThanOrEqual(9_000);
-      },
-    );
+      const row = withEnv({ VITEST: undefined, NODE_ENV: "development" }, () => {
+        const result = listSessionsFromStore({
+          cfg,
+          storePath: "/tmp/sessions.json",
+          store: {
+            [childSessionKey]: {
+              sessionId: "sess-disk-live",
+              updatedAt: now,
+              spawnedBy: "agent:main:main",
+              status: "done",
+              endedAt: now - 1_800,
+              runtimeMs: 100,
+            } as SessionEntry,
+          },
+          opts: {},
+        });
+        return result.sessions.find((session) => session.key === childSessionKey);
+      });
+
+      expect(row?.status).toBe("running");
+      expect(row?.startedAt).toBe(now - 9_000);
+      expect(row?.endedAt).toBeUndefined();
+      expect(row?.runtimeMs).toBeGreaterThanOrEqual(9_000);
+    });
   });
 
   test("includes explicit parentSessionKey relationships for dashboard child sessions", () => {
@@ -1720,12 +1619,8 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const main = result.sessions.find(
-      (session) => session.key === "agent:main:main",
-    );
-    const child = result.sessions.find(
-      (session) => session.key === "agent:main:dashboard:child",
-    );
+    const main = result.sessions.find((session) => session.key === "agent:main:main");
+    const child = result.sessions.find((session) => session.key === "agent:main:dashboard:child");
     expect(main?.childSessions).toEqual(["agent:main:dashboard:child"]);
     expect(child?.parentSessionKey).toBe("agent:main:main");
   });
@@ -1751,9 +1646,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const archived = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:archived",
-    );
+    const archived = result.sessions.find((session) => session.key === "agent:main:subagent:archived");
     expect(archived?.status).toBe("done");
     expect(archived?.startedAt).toBe(now - 20_000);
     expect(archived?.endedAt).toBe(now - 5_000);
@@ -1792,9 +1685,7 @@ describe("listSessionsFromStore subagent metadata", () => {
       opts: {},
     });
 
-    const timeout = result.sessions.find(
-      (session) => session.key === "agent:main:subagent:timeout",
-    );
+    const timeout = result.sessions.find((session) => session.key === "agent:main:subagent:timeout");
     expect(timeout?.status).toBe("timeout");
     expect(timeout?.runtimeMs).toBe(0);
   });
@@ -1829,13 +1720,7 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
       const cfg = {
         session: {
           mainKey: "main",
-          store: path.join(
-            customRoot,
-            "agents",
-            "{agentId}",
-            "sessions",
-            "sessions.json",
-          ),
+          store: path.join(customRoot, "agents", "{agentId}", "sessions", "sessions.json"),
         },
         agents: {
           list: [{ id: "main", default: true }],

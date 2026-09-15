@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionStore } from "../config/sessions.js";
-import {
-  createNoopLogger,
-  createCronStoreHarness,
-  withCronServiceStateForTest,
-} from "./service.test-harness.js";
+import { createNoopLogger, createCronStoreHarness, withCronServiceStateForTest } from "./service.test-harness.js";
 import { createCronServiceState } from "./service/state.js";
 import { onTimer } from "./service/timer.js";
 import { resetReaperThrottle } from "./session-reaper.js";
@@ -63,11 +59,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     );
 
     // Create a mock sessionStorePath to track if the reaper is called.
-    const sessionStorePath = path.join(
-      path.dirname(store.storePath),
-      "sessions",
-      "sessions.json",
-    );
+    const sessionStorePath = path.join(path.dirname(store.storePath), "sessions", "sessions.json");
 
     const state = createCronServiceState({
       storePath: store.storePath,
@@ -115,15 +107,9 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
       nowMs: () => now,
       enqueueSystemEvent: vi.fn(),
       requestSentryNow: vi.fn(),
-      runIsolatedAgentJob: vi
-        .fn()
-        .mockResolvedValue({ status: "ok", summary: "done" }),
+      runIsolatedAgentJob: vi.fn().mockResolvedValue({ status: "ok", summary: "done" }),
       resolveSessionStorePath: (agentId) => {
-        const p = path.join(
-          path.dirname(store.storePath),
-          `${agentId}-sessions`,
-          "sessions.json",
-        );
+        const p = path.join(path.dirname(store.storePath), `${agentId}-sessions`, "sessions.json");
         resolvedPaths.push(p);
         return p;
       },
@@ -142,11 +128,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
   it("runs the session reaper even when cron store load throws", async () => {
     const store = await makeStorePath();
     const now = Date.parse("2026-02-10T10:00:00.000Z");
-    const sessionStorePath = path.join(
-      path.dirname(store.storePath),
-      "sessions",
-      "sessions.json",
-    );
+    const sessionStorePath = path.join(path.dirname(store.storePath), "sessions", "sessions.json");
 
     // Force onTimer's try-block to throw before normal execution flow.
     await fs.mkdir(path.dirname(store.storePath), { recursive: true });
@@ -177,9 +159,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     });
 
     await withCronServiceStateForTest(state, async () => {
-      await expect(onTimer(state)).rejects.toThrow(
-        "Failed to parse cron store",
-      );
+      await expect(onTimer(state)).rejects.toThrow("Failed to parse cron store");
 
       // The store backend is SQLite now (the seeded sessions.json is migrated and
       // renamed to .premigration.bak on first access), so read via the store API
@@ -192,9 +172,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
       // still runs when `onTimer`'s try-block throws -- and the migrated entry
       // being readable at all is what proves the reaper reached the store.
       const updatedSessionStore = loadSessionStore(sessionStorePath, "test");
-      expect(Object.keys(updatedSessionStore)).toEqual([
-        "agent:agent-default:cron:failing-job:run:stale",
-      ]);
+      expect(Object.keys(updatedSessionStore)).toEqual(["agent:agent-default:cron:failing-job:run:stale"]);
       expect(state.running).toBe(false);
     });
   });

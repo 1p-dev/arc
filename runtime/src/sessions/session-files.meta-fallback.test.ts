@@ -20,17 +20,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearSessionStoreCacheForTest,
-  upsertSessionStoreEntry,
-} from "../config/sessions.js";
+import { clearSessionStoreCacheForTest, upsertSessionStoreEntry } from "../config/sessions.js";
 import { resolveSessionEntryAnyNamespace } from "../config/sessions/store.js";
 
 describe("a session key with no agent resolves by index", () => {
   let tmpDir = "";
 
-  const storeFor = (agentId: string) =>
-    path.join(tmpDir, "agents", agentId, "sessions", "sessions.json");
+  const storeFor = (agentId: string) => path.join(tmpDir, "agents", agentId, "sessions", "sessions.json");
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "meta-fallback-"));

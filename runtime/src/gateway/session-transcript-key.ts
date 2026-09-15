@@ -79,9 +79,7 @@ export function getSessionTranscriptKeyCacheStatus(): SessionTranscriptKeyCacheS
   };
 }
 
-function resolveTranscriptPathForComparison(
-  value: string | undefined,
-): string | undefined {
+function resolveTranscriptPathForComparison(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) {
     return undefined;
@@ -111,14 +109,8 @@ function sessionKeyMatchesTranscriptPath(params: {
     store: params.store,
   });
   const sessionAgentId = normalizeAgentId(target.agentId);
-  return resolveSessionTranscriptCandidates(
-    entry.sessionId,
-    target.storePath,
-    entry.sessionFile,
-    sessionAgentId,
-  ).some(
-    (candidate) =>
-      resolveTranscriptPathForComparison(candidate) === params.targetPath,
+  return resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, sessionAgentId).some(
+    (candidate) => resolveTranscriptPathForComparison(candidate) === params.targetPath,
   );
 }
 
@@ -137,12 +129,9 @@ export function clearSessionTranscriptKeyCache(): void {
 }
 
 /** @deprecated alias kept for existing test imports; call clearSessionTranscriptKeyCache instead. */
-export const clearSessionTranscriptKeyCacheForTests =
-  clearSessionTranscriptKeyCache;
+export const clearSessionTranscriptKeyCacheForTests = clearSessionTranscriptKeyCache;
 
-export function resolveSessionKeyForTranscriptFile(
-  sessionFile: string,
-): string | undefined {
+export function resolveSessionKeyForTranscriptFile(sessionFile: string): string | undefined {
   const targetPath = resolveTranscriptPathForComparison(sessionFile);
   if (!targetPath) {
     return undefined;
@@ -155,10 +144,7 @@ export function resolveSessionKeyForTranscriptFile(
   // so no listener falls back here. `system-entry-live-push-key.sites.test.ts`
   // pins each of those emitters, one case per site. Only a listener handed no
   // key arrives, and there is no longer a writer that hands none.
-  const { store } = loadCombinedSessionStoreForGateway(
-    cfg,
-    "gateway:transcript-key",
-  );
+  const { store } = loadCombinedSessionStoreForGateway(cfg, "gateway:transcript-key");
 
   const cachedKey = transcriptKeyCacheGet(targetPath);
   if (

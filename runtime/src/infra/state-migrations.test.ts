@@ -5,10 +5,7 @@ import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { resolveChannelAllowFromPath } from "../pairing/pairing-store.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
-import {
-  detectLegacyStateMigrations,
-  runLegacyStateMigrations,
-} from "./state-migrations.js";
+import { detectLegacyStateMigrations, runLegacyStateMigrations } from "./state-migrations.js";
 
 const tempDirs = createTrackedTempDirs();
 const createTempDir = () => tempDirs.make("easy-state-migrations-test-");
@@ -62,36 +59,16 @@ describe("state migrations", () => {
       `${JSON.stringify({ legacyDirect: { sessionId: "legacy-direct", updatedAt: 10 } }, null, 2)}\n`,
       "utf8",
     );
-    await fs.writeFile(
-      path.join(stateDir, "sessions", "trace.jsonl"),
-      "{}\n",
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "sessions", "trace.jsonl"), "{}\n", "utf8");
     await fs.writeFile(
       path.join(stateDir, "agents", "worker-1", "sessions", "sessions.json"),
       `${JSON.stringify({ "group:123@g.us": { sessionId: "group-session", updatedAt: 5 } }, null, 2)}\n`,
       "utf8",
     );
-    await fs.writeFile(
-      path.join(stateDir, "agent", "settings.json"),
-      '{"ok":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "creds.json"),
-      '{"auth":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "oauth.json"),
-      '{"oauth":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      resolveChannelAllowFromPath("telegram", env),
-      '["123","456"]\n',
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "agent", "settings.json"), '{"ok":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "creds.json"), '{"auth":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "oauth.json"), '{"oauth":true}\n', "utf8");
+    await fs.writeFile(resolveChannelAllowFromPath("telegram", env), '["123","456"]\n', "utf8");
 
     const detected = await detectLegacyStateMigrations({
       cfg,
@@ -106,9 +83,7 @@ describe("state migrations", () => {
     expect(detected.agentDir.hasLegacy).toBe(true);
     expect(detected.whatsappAuth.hasLegacy).toBe(true);
     expect(detected.pairingAllowFrom.hasLegacyTelegram).toBe(true);
-    expect(
-      detected.pairingAllowFrom.copyPlans.map((plan) => plan.targetPath),
-    ).toEqual([
+    expect(detected.pairingAllowFrom.copyPlans.map((plan) => plan.targetPath)).toEqual([
       resolveChannelAllowFromPath("telegram", env, "alpha"),
       resolveChannelAllowFromPath("telegram", env, "beta"),
     ]);
@@ -140,41 +115,17 @@ describe("state migrations", () => {
       `${JSON.stringify({ legacyDirect: { sessionId: "legacy-direct", updatedAt: 10 } }, null, 2)}\n`,
       "utf8",
     );
-    await fs.writeFile(
-      path.join(stateDir, "sessions", "trace.jsonl"),
-      "{}\n",
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "sessions", "trace.jsonl"), "{}\n", "utf8");
     await fs.writeFile(
       path.join(stateDir, "agents", "worker-1", "sessions", "sessions.json"),
       `${JSON.stringify({ "group:123@g.us": { sessionId: "group-session", updatedAt: 5 } }, null, 2)}\n`,
       "utf8",
     );
-    await fs.writeFile(
-      path.join(stateDir, "agent", "settings.json"),
-      '{"ok":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "creds.json"),
-      '{"auth":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "pre-key-1.json"),
-      '{"preKey":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      path.join(stateDir, "credentials", "oauth.json"),
-      '{"oauth":true}\n',
-      "utf8",
-    );
-    await fs.writeFile(
-      resolveChannelAllowFromPath("telegram", env),
-      '["123","456"]\n',
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "agent", "settings.json"), '{"ok":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "creds.json"), '{"auth":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "pre-key-1.json"), '{"preKey":true}\n', "utf8");
+    await fs.writeFile(path.join(stateDir, "credentials", "oauth.json"), '{"oauth":true}\n', "utf8");
+    await fs.writeFile(resolveChannelAllowFromPath("telegram", env), '["123","456"]\n', "utf8");
 
     const detected = await detectLegacyStateMigrations({
       cfg,
@@ -209,62 +160,35 @@ describe("state migrations", () => {
       "test",
     ) as Record<string, { sessionId: string }>;
     expect(mergedStore["agent:worker-1:desk"]?.sessionId).toBe("legacy-direct");
-    expect(
-      mergedStore["agent:worker-1:whatsapp:group:123@g.us"]?.sessionId,
-    ).toBe("group-session");
+    expect(mergedStore["agent:worker-1:whatsapp:group:123@g.us"]?.sessionId).toBe("group-session");
 
     await expect(
-      fs.readFile(
-        path.join(stateDir, "agents", "worker-1", "sessions", "trace.jsonl"),
-        "utf8",
-      ),
+      fs.readFile(path.join(stateDir, "agents", "worker-1", "sessions", "trace.jsonl"), "utf8"),
     ).resolves.toBe("{}\n");
-    await expect(
-      fs.stat(path.join(stateDir, "sessions", "sessions.json")),
-    ).rejects.toMatchObject({
+    await expect(fs.stat(path.join(stateDir, "sessions", "sessions.json"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-    await expect(
-      fs.stat(path.join(stateDir, "sessions", "trace.jsonl")),
-    ).rejects.toMatchObject({
+    await expect(fs.stat(path.join(stateDir, "sessions", "trace.jsonl"))).rejects.toMatchObject({
       code: "ENOENT",
     });
 
     await expect(
-      fs.readFile(
-        path.join(stateDir, "agents", "worker-1", "agent", "settings.json"),
-        "utf8",
-      ),
+      fs.readFile(path.join(stateDir, "agents", "worker-1", "agent", "settings.json"), "utf8"),
     ).resolves.toContain('"ok":true');
     await expect(
-      fs.readFile(
-        path.join(stateDir, "credentials", "whatsapp", "default", "creds.json"),
-        "utf8",
-      ),
+      fs.readFile(path.join(stateDir, "credentials", "whatsapp", "default", "creds.json"), "utf8"),
     ).resolves.toContain('"auth":true');
     await expect(
-      fs.readFile(
-        path.join(
-          stateDir,
-          "credentials",
-          "whatsapp",
-          "default",
-          "pre-key-1.json",
-        ),
-        "utf8",
-      ),
+      fs.readFile(path.join(stateDir, "credentials", "whatsapp", "default", "pre-key-1.json"), "utf8"),
     ).resolves.toContain('"preKey":true');
-    await expect(
-      fs.readFile(path.join(stateDir, "credentials", "oauth.json"), "utf8"),
-    ).resolves.toContain('"oauth":true');
-    await expect(
-      fs.readFile(
-        resolveChannelAllowFromPath("telegram", env, "alpha"),
-        "utf8",
-      ),
-    ).resolves.toBe('["123","456"]\n');
-    await expect(
-      fs.readFile(resolveChannelAllowFromPath("telegram", env, "beta"), "utf8"),
-    ).resolves.toBe('["123","456"]\n');
+    await expect(fs.readFile(path.join(stateDir, "credentials", "oauth.json"), "utf8")).resolves.toContain(
+      '"oauth":true',
+    );
+    await expect(fs.readFile(resolveChannelAllowFromPath("telegram", env, "alpha"), "utf8")).resolves.toBe(
+      '["123","456"]\n',
+    );
+    await expect(fs.readFile(resolveChannelAllowFromPath("telegram", env, "beta"), "utf8")).resolves.toBe(
+      '["123","456"]\n',
+    );
   });
 });

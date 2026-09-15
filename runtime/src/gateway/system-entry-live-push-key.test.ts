@@ -41,28 +41,21 @@ import type { SessionTranscriptUpdate } from "../sessions/transcript-events.js";
 // module scope rather than in a hook. Never a literal path: the env var is the
 // supported override (`test-helpers/state-dir-env.ts` uses the same one).
 const FIXTURE_ROOT = fs.mkdtempSync(
-  path.join(
-    fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(),
-    "system-entry-live-push-",
-  ),
+  path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), "system-entry-live-push-"),
 );
 const PREVIOUS_STATE_DIR = process.env.EASY_STATE_DIR;
 process.env.EASY_STATE_DIR = FIXTURE_ROOT;
 
-const { closeSessionsDb, setSessionsDbPathForTests } =
-  await import("../config/sessions/sessions-db.js");
+const { closeSessionsDb, setSessionsDbPathForTests } = await import("../config/sessions/sessions-db.js");
 setSessionsDbPathForTests(path.join(FIXTURE_ROOT, "sessions.db"));
 
 const { SessionStore } = await import("../config/sessions/session-store.js");
 const { loadConfig } = await import("../config/config.js");
-const { onSessionTranscriptUpdate } =
-  await import("../sessions/transcript-events.js");
+const { onSessionTranscriptUpdate } = await import("../sessions/transcript-events.js");
 const { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } =
   await import("./session-transcript-key.js");
-const { loadCombinedSessionStoreForGateway } =
-  await import("./session-utils.js");
-const { appendSystemEntry, appendSystemEntryToTranscript } =
-  await import("./system-entry.js");
+const { loadCombinedSessionStoreForGateway } = await import("./session-utils.js");
+const { appendSystemEntry, appendSystemEntryToTranscript } = await import("./system-entry.js");
 
 /**
  * Sessions in the fixture index. The tenant has 5788; this is the smallest
@@ -191,27 +184,17 @@ describe("a system entry names its session on the live push", () => {
   beforeAll(async () => {
     for (let index = 0; index < SESSIONS; index++) {
       const agentId = agentIdFor(index % AGENTS);
-      await SessionStore.upsert(
-        storePathFor(agentId),
-        `agent:${agentId}:dashboard:${sessionIdFor(index + 1)}`,
-        {
-          sessionId: sessionIdFor(index + 1),
-          updatedAt: 1_700_000_000_000 + index,
-        },
-      );
+      await SessionStore.upsert(storePathFor(agentId), `agent:${agentId}:dashboard:${sessionIdFor(index + 1)}`, {
+        sessionId: sessionIdFor(index + 1),
+        updatedAt: 1_700_000_000_000 + index,
+      });
     }
     // The session the COMBINED store iterates last, so the keyless control pays
     // the whole walk -- which is what a session the gateway has not seen before
     // costs, and every one of the shakedown's `setProject` notices was one.
-    const combined = Object.keys(
-      loadCombinedSessionStoreForGateway(loadConfig(), "test").store,
-    );
+    const combined = Object.keys(loadCombinedSessionStoreForGateway(loadConfig(), "test").store);
     targetKey = combined[combined.length - 1] ?? "";
-    const sessionId =
-      SessionStore.get(
-        storePathFor(targetKey.split(":")[1] ?? "main"),
-        targetKey,
-      )?.sessionId ?? "";
+    const sessionId = SessionStore.get(storePathFor(targetKey.split(":")[1] ?? "main"), targetKey)?.sessionId ?? "";
     targetTranscript = path.join(
       FIXTURE_ROOT,
       "agents",
@@ -281,13 +264,7 @@ describe("a system entry names its session on the live push", () => {
       sessionId,
       updatedAt: Date.now(),
     });
-    const transcript = path.join(
-      FIXTURE_ROOT,
-      "agents",
-      "main",
-      "sessions",
-      `${sessionId}.jsonl`,
-    );
+    const transcript = path.join(FIXTURE_ROOT, "agents", "main", "sessions", `${sessionId}.jsonl`);
     writeTranscript(transcript, sessionId);
 
     const listeners = installGatewayShapedListeners();
@@ -345,9 +322,7 @@ describe("a system entry names its session on the live push", () => {
       // The keyless path blocked the loop here, now, on this index...
       expect(controlProbe.worst()).toBeGreaterThan(CONTROL_FLOOR_MS);
       // ...and the keyed one is a different order of thing beside it.
-      expect(keyedProbe.worst() * KEYED_MARGIN).toBeLessThan(
-        controlProbe.worst(),
-      );
+      expect(keyedProbe.worst() * KEYED_MARGIN).toBeLessThan(controlProbe.worst());
     } finally {
       listeners.stop();
     }

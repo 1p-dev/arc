@@ -65,12 +65,8 @@ export function resolveSessionKeyForRequest(opts: {
     agentId: storeAgentId,
   });
 
-  const ctx: MsgContext | undefined = opts.to?.trim()
-    ? { From: opts.to }
-    : undefined;
-  let sessionKey: string | undefined =
-    explicitSessionKey ??
-    (ctx ? resolveSessionKey(scope, ctx, mainKey) : undefined);
+  const ctx: MsgContext | undefined = opts.to?.trim() ? { From: opts.to } : undefined;
+  let sessionKey: string | undefined = explicitSessionKey ?? (ctx ? resolveSessionKey(scope, ctx, mainKey) : undefined);
 
   // Fast path: when a concrete key is known (explicit from the caller, or derived
   // from --to), point-query just that entry instead of reading + JSON-parsing the
@@ -80,17 +76,12 @@ export function resolveSessionKeyForRequest(opts: {
   // path); the point query is O(1). The returned store is intentionally minimal --
   // every consumer of this result reads `store[sessionKey]` only (audited), never
   // iterating the map.
-  const entryForKey = sessionKey
-    ? getSessionEntry(storePath, sessionKey)
-    : undefined;
+  const entryForKey = sessionKey ? getSessionEntry(storePath, sessionKey) : undefined;
   const needsSessionIdReverseLookup =
-    !explicitSessionKey &&
-    !!opts.sessionId &&
-    (!sessionKey || entryForKey?.sessionId !== opts.sessionId);
+    !explicitSessionKey && !!opts.sessionId && (!sessionKey || entryForKey?.sessionId !== opts.sessionId);
 
   if (!needsSessionIdReverseLookup) {
-    const sessionStore: Record<string, SessionEntry> =
-      sessionKey && entryForKey ? { [sessionKey]: entryForKey } : {};
+    const sessionStore: Record<string, SessionEntry> = sessionKey && entryForKey ? { [sessionKey]: entryForKey } : {};
     return { sessionKey, sessionStore, storePath };
   }
 
@@ -102,9 +93,7 @@ export function resolveSessionKeyForRequest(opts: {
 
   // Prefer to re-use the entry whose id matches, even when no key was derived.
   if (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId) {
-    const foundKey = Object.keys(sessionStore).find(
-      (key) => sessionStore[key]?.sessionId === opts.sessionId,
-    );
+    const foundKey = Object.keys(sessionStore).find((key) => sessionStore[key]?.sessionId === opts.sessionId);
     if (foundKey) {
       sessionKey = foundKey;
     }
@@ -122,9 +111,7 @@ export function resolveSessionKeyForRequest(opts: {
       }
       const altStorePath = resolveStorePath(sessionCfg?.store, { agentId });
       const altStore = loadSessionStore(altStorePath, "agent-command:session");
-      const foundKey = Object.keys(altStore).find(
-        (key) => altStore[key]?.sessionId === opts.sessionId,
-      );
+      const foundKey = Object.keys(altStore).find((key) => altStore[key]?.sessionId === opts.sessionId);
       if (foundKey) {
         return {
           sessionKey: foundKey,
@@ -175,10 +162,7 @@ export function resolveSession(opts: {
         policy: resetPolicy,
       }).fresh
     : false;
-  const sessionId =
-    opts.sessionId?.trim() ||
-    (fresh ? sessionEntry?.sessionId : undefined) ||
-    crypto.randomUUID();
+  const sessionId = opts.sessionId?.trim() || (fresh ? sessionEntry?.sessionId : undefined) || crypto.randomUUID();
   const isNewSession = !fresh && !opts.sessionId;
   const resolvedSessionEntry = isNewSession
     ? resetSessionConversationAccounting({
@@ -201,13 +185,9 @@ export function resolveSession(opts: {
   });
 
   const persistedThinking =
-    fresh && sessionEntry?.thinkingLevel
-      ? normalizeThinkLevel(sessionEntry.thinkingLevel)
-      : undefined;
+    fresh && sessionEntry?.thinkingLevel ? normalizeThinkLevel(sessionEntry.thinkingLevel) : undefined;
   const persistedVerbose =
-    fresh && sessionEntry?.verboseLevel
-      ? normalizeVerboseLevel(sessionEntry.verboseLevel)
-      : undefined;
+    fresh && sessionEntry?.verboseLevel ? normalizeVerboseLevel(sessionEntry.verboseLevel) : undefined;
 
   return {
     sessionId,

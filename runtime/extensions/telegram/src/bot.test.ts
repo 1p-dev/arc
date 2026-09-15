@@ -3,33 +3,13 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInteractiveTelegramHandlerContext } from "easy/plugin-sdk/core";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import {
-  DEFAULT_MODEL,
-  DEFAULT_PROVIDER,
-} from "../../../src/agents/defaults.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../../src/agents/defaults.js";
 import { flushRouterCaches } from "../../../src/agents/routing/router.js";
-import {
-  closeRoutingStore,
-  writeRoutingTable,
-} from "../../../src/agents/routing/store.js";
+import { closeRoutingStore, writeRoutingTable } from "../../../src/agents/routing/store.js";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../src/channels/plugins/contracts/suites.js";
-import {
-  clearPluginInteractiveHandlers,
-  registerPluginInteractiveHandler,
-} from "../../../src/plugins/interactive.js";
-import {
-  escapeRegExp,
-  formatEnvelopeTimestamp,
-} from "../../../test/helpers/envelope-timestamp.js";
+import { clearPluginInteractiveHandlers, registerPluginInteractiveHandler } from "../../../src/plugins/interactive.js";
+import { escapeRegExp, formatEnvelopeTimestamp } from "../../../test/helpers/envelope-timestamp.js";
 const {
   answerCallbackQuerySpy,
   commandSpy,
@@ -61,9 +41,7 @@ let createTelegramBot: (
 const loadConfig = getLoadConfigMock();
 const readChannelAllowFromStore = getReadChannelAllowFromStoreMock();
 
-function resolveSkillCommands(
-  config: Parameters<typeof listNativeCommandSpecsForConfig>[0],
-) {
+function resolveSkillCommands(config: Parameters<typeof listNativeCommandSpecsForConfig>[0]) {
   void config;
   return listSkillCommandsForAgents() as NonNullable<
     Parameters<typeof listNativeCommandSpecsForConfig>[1]
@@ -130,16 +108,10 @@ describe("createTelegramBot", () => {
     ({ listNativeCommandSpecs, listNativeCommandSpecsForConfig } =
       await import("../../../src/auto-reply/commands-registry.js"));
     ({ loadSessionStore } = await import("../../../src/config/sessions.js"));
-    ({ normalizeTelegramCommandName } =
-      await import("../../../src/config/telegram-custom-commands.js"));
-    const {
-      createTelegramBot: createTelegramBotBase,
-      setTelegramBotRuntimeForTest,
-    } = await import("./bot.js");
+    ({ normalizeTelegramCommandName } = await import("../../../src/config/telegram-custom-commands.js"));
+    const { createTelegramBot: createTelegramBotBase, setTelegramBotRuntimeForTest } = await import("./bot.js");
     setTelegramBotRuntimeForTest(
-      telegramBotRuntimeForTest as unknown as Parameters<
-        typeof setTelegramBotRuntimeForTest
-      >[0],
+      telegramBotRuntimeForTest as unknown as Parameters<typeof setTelegramBotRuntimeForTest>[0],
     );
     createTelegramBot = (opts) =>
       createTelegramBotBase({
@@ -246,9 +218,7 @@ describe("createTelegramBot", () => {
       command: "status",
       description: "Custom status",
     });
-    expect(
-      registered.filter((command) => command.command === "status"),
-    ).toEqual([nativeStatus]);
+    expect(registered.filter((command) => command.command === "status")).toEqual([nativeStatus]);
     expect(errorSpy).toHaveBeenCalled();
   });
 
@@ -280,12 +250,8 @@ describe("createTelegramBot", () => {
       { command: "custom_backup", description: "Git backup" },
       { command: "custom_generate", description: "Create an image" },
     ]);
-    const reserved = new Set(
-      listNativeCommandSpecs().map((command) => command.name),
-    );
-    expect(registered.some((command) => reserved.has(command.command))).toBe(
-      false,
-    );
+    const reserved = new Set(listNativeCommandSpecs().map((command) => command.name));
+    expect(registered.some((command) => reserved.has(command.command))).toBe(false);
   });
 
   it("blocks callback_query when inline buttons are allowlist-only and sender not authorized", async () => {
@@ -304,9 +270,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -347,9 +311,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -391,9 +353,7 @@ describe("createTelegramBot", () => {
       },
     });
     createTelegramBot({ token: "tok" });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -423,8 +383,7 @@ describe("createTelegramBot", () => {
     });
 
     expect(editMessageReplyMarkupSpy).toHaveBeenCalledTimes(1);
-    const [chatId, messageId, replyMarkup] =
-      editMessageReplyMarkupSpy.mock.calls[0] ?? [];
+    const [chatId, messageId, replyMarkup] = editMessageReplyMarkupSpy.mock.calls[0] ?? [];
     expect(chatId).toBe(1234);
     expect(messageId).toBe(21);
     expect(replyMarkup).toEqual({ reply_markup: { inline_keyboard: [] } });
@@ -452,9 +411,9 @@ describe("createTelegramBot", () => {
       },
     });
     createTelegramBot({ token: "tok" });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -474,9 +433,7 @@ describe("createTelegramBot", () => {
     });
 
     expect(editMessageReplyMarkupSpy).toHaveBeenCalledTimes(1);
-    expect(answerCallbackQuerySpy).toHaveBeenCalledWith(
-      "cbq-approve-capability-free",
-    );
+    expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-approve-capability-free");
   });
 
   it("blocks approval callbacks from telegram users who are not exec approvers", async () => {
@@ -498,9 +455,9 @@ describe("createTelegramBot", () => {
       },
     });
     createTelegramBot({ token: "tok" });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -529,9 +486,9 @@ describe("createTelegramBot", () => {
     listSkillCommandsForAgents.mockClear();
 
     createTelegramBot({ token: "tok" });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -554,8 +511,7 @@ describe("createTelegramBot", () => {
       agentIds: ["main"],
     });
     expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-    const [chatId, messageId, text, params] =
-      editMessageTextSpy.mock.calls[0] ?? [];
+    const [chatId, messageId, text, params] = editMessageTextSpy.mock.calls[0] ?? [];
     expect(chatId).toBe(1234);
     expect(messageId).toBe(12);
     expect(String(text)).toContain("ℹ️ Commands");
@@ -571,9 +527,9 @@ describe("createTelegramBot", () => {
     listSkillCommandsForAgents.mockClear();
 
     createTelegramBot({ token: "tok" });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -614,9 +570,9 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -676,9 +632,9 @@ describe("createTelegramBot", () => {
         token: "tok",
         config,
       });
-      const callbackHandler = onSpy.mock.calls.find(
-        (call) => call[0] === "callback_query",
-      )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
       expect(callbackHandler).toBeDefined();
 
       await callbackHandler({
@@ -698,18 +654,12 @@ describe("createTelegramBot", () => {
 
       expect(replySpy).not.toHaveBeenCalled();
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain(
-        "✅ Model reset to default",
-      );
+      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
 
-      const entry = Object.values(
-        loadSessionStore(storePath, "test", { skipCache: true }),
-      )[0];
+      const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
       expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
-      expect(answerCallbackQuerySpy).toHaveBeenCalledWith(
-        "cbq-model-compact-1",
-      );
+      expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-1");
     } finally {
       restoreRouting();
       await rm(storePath, { force: true });
@@ -750,9 +700,9 @@ describe("createTelegramBot", () => {
           },
         },
       });
-      const callbackHandler = onSpy.mock.calls.find(
-        (call) => call[0] === "callback_query",
-      )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
       expect(callbackHandler).toBeDefined();
 
       await callbackHandler({
@@ -772,18 +722,12 @@ describe("createTelegramBot", () => {
 
       expect(replySpy).not.toHaveBeenCalled();
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain(
-        "✅ Model reset to default",
-      );
+      expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
 
-      const entry = Object.values(
-        loadSessionStore(storePath, "test", { skipCache: true }),
-      )[0];
+      const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
       expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
-      expect(answerCallbackQuerySpy).toHaveBeenCalledWith(
-        "cbq-model-default-1",
-      );
+      expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-default-1");
     } finally {
       restoreRouting();
       await rm(storePath, { force: true });
@@ -815,9 +759,9 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "callback_query",
-    )?.[1] as (ctx: Record<string, unknown>) => Promise<void>;
+    const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+      ctx: Record<string, unknown>,
+    ) => Promise<void>;
     expect(callbackHandler).toBeDefined();
 
     await callbackHandler({
@@ -837,9 +781,7 @@ describe("createTelegramBot", () => {
 
     expect(replySpy).not.toHaveBeenCalled();
     expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
-    expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain(
-      'Could not resolve model "shared-model".',
-    );
+    expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain('Could not resolve model "shared-model".');
     expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-2");
   });
 
@@ -862,9 +804,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -886,15 +826,9 @@ describe("createTelegramBot", () => {
     expect(replySpy).toHaveBeenCalledTimes(1);
     const payload = replySpy.mock.calls[0][0];
     expectInboundContextContract(payload);
-    const expectedTimestamp = formatEnvelopeTimestamp(
-      new Date("2025-01-09T00:00:00Z"),
-    );
+    const expectedTimestamp = formatEnvelopeTimestamp(new Date("2025-01-09T00:00:00Z"));
     const timestampPattern = escapeRegExp(expectedTimestamp);
-    expect(payload.Body).toMatch(
-      new RegExp(
-        `^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`,
-      ),
-    );
+    expect(payload.Body).toMatch(new RegExp(`^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`));
     expect(payload.SenderName).toBe("Ada Lovelace");
     expect(payload.SenderId).toBe("99");
     expect(payload.SenderUsername).toBe("ada");
@@ -906,9 +840,7 @@ describe("createTelegramBot", () => {
     replySpy.mockClear();
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -951,9 +883,7 @@ describe("createTelegramBot", () => {
     );
     try {
       createTelegramBot({ token: "tok" });
-      const handler = getOnHandler("message") as (
-        ctx: Record<string, unknown>,
-      ) => Promise<void>;
+      const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
       await handler({
         message: {
@@ -999,9 +929,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1058,9 +986,7 @@ describe("createTelegramBot", () => {
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     try {
       createTelegramBot({ token: "tok" });
-      const handler = getOnHandler("message") as (
-        ctx: Record<string, unknown>,
-      ) => Promise<void>;
+      const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
       await handler({
         message: {
@@ -1098,20 +1024,13 @@ describe("createTelegramBot", () => {
       expect(replySpy).not.toHaveBeenCalled();
       expect(getFileSpy).not.toHaveBeenCalled();
 
-      const flushTimerCallIndex = setTimeoutSpy.mock.calls.findLastIndex(
-        (call) => call[1] === DEBOUNCE_MS,
-      );
+      const flushTimerCallIndex = setTimeoutSpy.mock.calls.findLastIndex((call) => call[1] === DEBOUNCE_MS);
       const flushTimer =
         flushTimerCallIndex >= 0
-          ? (setTimeoutSpy.mock.calls[flushTimerCallIndex]?.[0] as
-              (() => unknown) | undefined)
+          ? (setTimeoutSpy.mock.calls[flushTimerCallIndex]?.[0] as (() => unknown) | undefined)
           : undefined;
       if (flushTimerCallIndex >= 0) {
-        clearTimeout(
-          setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<
-            typeof setTimeout
-          >,
-        );
+        clearTimeout(setTimeoutSpy.mock.results[flushTimerCallIndex]?.value as ReturnType<typeof setTimeout>);
       }
       expect(flushTimer).toBeTypeOf("function");
       await flushTimer?.();
@@ -1153,9 +1072,7 @@ describe("createTelegramBot", () => {
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     try {
       createTelegramBot({ token: "tok" });
-      const handler = getOnHandler("message") as (
-        ctx: Record<string, unknown>,
-      ) => Promise<void>;
+      const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
       await handler({
         message: {
@@ -1191,15 +1108,10 @@ describe("createTelegramBot", () => {
       expect(debounceTimerIndexes.length).toBeGreaterThanOrEqual(2);
 
       for (const index of debounceTimerIndexes) {
-        clearTimeout(
-          setTimeoutSpy.mock.results[index]?.value as ReturnType<
-            typeof setTimeout
-          >,
-        );
+        clearTimeout(setTimeoutSpy.mock.results[index]?.value as ReturnType<typeof setTimeout>);
       }
       for (const index of debounceTimerIndexes) {
-        const flushTimer = setTimeoutSpy.mock.calls[index]?.[0] as
-          (() => unknown) | undefined;
+        const flushTimer = setTimeoutSpy.mock.calls[index]?.[0] as (() => unknown) | undefined;
         await flushTimer?.();
       }
 
@@ -1207,13 +1119,8 @@ describe("createTelegramBot", () => {
         expect(replySpy).toHaveBeenCalledTimes(2);
       });
       const threadIds = replySpy.mock.calls
-        .map(
-          (call: [unknown, ...unknown[]]) =>
-            (call[0] as { MessageThreadId?: number }).MessageThreadId,
-        )
-        .toSorted(
-          (a: number | undefined, b: number | undefined) => (a ?? 0) - (b ?? 0),
-        );
+        .map((call: [unknown, ...unknown[]]) => (call[0] as { MessageThreadId?: number }).MessageThreadId)
+        .toSorted((a: number | undefined, b: number | undefined) => (a ?? 0) - (b ?? 0));
       expect(threadIds).toEqual([100, 200]);
     } finally {
       setTimeoutSpy.mockRestore();
@@ -1226,9 +1133,7 @@ describe("createTelegramBot", () => {
     replySpy.mockClear();
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1258,9 +1163,7 @@ describe("createTelegramBot", () => {
     replySpy.mockClear();
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1295,9 +1198,7 @@ describe("createTelegramBot", () => {
     replySpy.mockReset();
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1336,9 +1237,7 @@ describe("createTelegramBot", () => {
     expect(payload.ReplyToForwardedFromUsername).toBe("bobsmith");
     expect(payload.ReplyToForwardedFromTitle).toBe("Bob Smith");
     expect(payload.ReplyToForwardedDate).toBe(500000);
-    expect(payload.Body).toContain(
-      "[Forwarded from Bob Smith (@bobsmith) at 1970-01-01T00:08:20.000Z]",
-    );
+    expect(payload.Body).toContain("[Forwarded from Bob Smith (@bobsmith) at 1970-01-01T00:08:20.000Z]");
   });
 
   it("accepts group replies to the bot without explicit mention when requireMention is enabled", async () => {
@@ -1351,9 +1250,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1396,9 +1293,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1440,9 +1335,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1483,9 +1376,7 @@ describe("createTelegramBot", () => {
     readChannelAllowFromStore.mockResolvedValueOnce(["123456789"]);
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1520,9 +1411,7 @@ describe("createTelegramBot", () => {
     readChannelAllowFromStore.mockResolvedValueOnce(["123456789"]);
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       message: {
@@ -1546,10 +1435,7 @@ describe("createTelegramBot", () => {
     registerPluginInteractiveHandler("codex-plugin", {
       channel: "telegram",
       namespace: "codexapp",
-      handler: async ({
-        respond,
-        callback,
-      }: PluginInteractiveTelegramHandlerContext) => {
+      handler: async ({ respond, callback }: PluginInteractiveTelegramHandlerContext) => {
         await respond.editMessage({
           text: `Handled ${callback.payload}`,
         });
@@ -1568,9 +1454,7 @@ describe("createTelegramBot", () => {
         },
       },
     });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await callbackHandler({
       callbackQuery: {
@@ -1588,12 +1472,7 @@ describe("createTelegramBot", () => {
       getFile: async () => ({ download: async () => new Uint8Array() }),
     });
 
-    expect(editMessageTextSpy).toHaveBeenCalledWith(
-      1234,
-      11,
-      "Handled resume:thread-1",
-      undefined,
-    );
+    expect(editMessageTextSpy).toHaveBeenCalledWith(1234, 11, "Handled resume:thread-1", undefined);
     expect(replySpy).not.toHaveBeenCalled();
   });
   it("sets command target session key for dm topic commands", async () => {
@@ -1614,9 +1493,9 @@ describe("createTelegramBot", () => {
     readChannelAllowFromStore.mockResolvedValueOnce(["12345"]);
 
     createTelegramBot({ token: "tok" });
-    const handler = commandSpy.mock.calls.find(
-      (call) => call[0] === "status",
-    )?.[1] as ((ctx: Record<string, unknown>) => Promise<void>) | undefined;
+    const handler = commandSpy.mock.calls.find((call) => call[0] === "status")?.[1] as
+      | ((ctx: Record<string, unknown>) => Promise<void>)
+      | undefined;
     if (!handler) {
       throw new Error("status command handler missing");
     }
@@ -1635,9 +1514,7 @@ describe("createTelegramBot", () => {
 
     expect(replySpy).toHaveBeenCalledTimes(1);
     const payload = replySpy.mock.calls[0][0];
-    expect(payload.CommandTargetSessionKey).toBe(
-      "agent:main:telegram:default:direct:12345:thread:12345:99",
-    );
+    expect(payload.CommandTargetSessionKey).toBe("agent:main:telegram:default:direct:12345:thread:12345:99");
   });
 
   it("allows native DM commands for paired users", async () => {
@@ -1658,9 +1535,9 @@ describe("createTelegramBot", () => {
     readChannelAllowFromStore.mockResolvedValueOnce(["12345"]);
 
     createTelegramBot({ token: "tok" });
-    const handler = commandSpy.mock.calls.find(
-      (call) => call[0] === "status",
-    )?.[1] as ((ctx: Record<string, unknown>) => Promise<void>) | undefined;
+    const handler = commandSpy.mock.calls.find((call) => call[0] === "status")?.[1] as
+      | ((ctx: Record<string, unknown>) => Promise<void>)
+      | undefined;
     if (!handler) {
       throw new Error("status command handler missing");
     }
@@ -1677,11 +1554,9 @@ describe("createTelegramBot", () => {
     });
 
     expect(replySpy).toHaveBeenCalledTimes(1);
-    expect(
-      sendMessageSpy.mock.calls.some(
-        (call) => call[1] === "You are not authorized to use this command.",
-      ),
-    ).toBe(false);
+    expect(sendMessageSpy.mock.calls.some((call) => call[1] === "You are not authorized to use this command.")).toBe(
+      false,
+    );
   });
 
   it("blocks native DM commands for unpaired users", async () => {
@@ -1701,9 +1576,9 @@ describe("createTelegramBot", () => {
     readChannelAllowFromStore.mockResolvedValueOnce([]);
 
     createTelegramBot({ token: "tok" });
-    const handler = commandSpy.mock.calls.find(
-      (call) => call[0] === "status",
-    )?.[1] as ((ctx: Record<string, unknown>) => Promise<void>) | undefined;
+    const handler = commandSpy.mock.calls.find((call) => call[0] === "status")?.[1] as
+      | ((ctx: Record<string, unknown>) => Promise<void>)
+      | undefined;
     if (!handler) {
       throw new Error("status command handler missing");
     }
@@ -1720,19 +1595,13 @@ describe("createTelegramBot", () => {
     });
 
     expect(replySpy).not.toHaveBeenCalled();
-    expect(sendMessageSpy).toHaveBeenCalledWith(
-      12345,
-      "You are not authorized to use this command.",
-      {},
-    );
+    expect(sendMessageSpy).toHaveBeenCalledWith(12345, "You are not authorized to use this command.", {});
   });
 
   it("registers message_reaction handler", () => {
     onSpy.mockClear();
     createTelegramBot({ token: "tok" });
-    const reactionHandler = onSpy.mock.calls.find(
-      (call) => call[0] === "message_reaction",
-    );
+    const reactionHandler = onSpy.mock.calls.find((call) => call[0] === "message_reaction");
     expect(reactionHandler).toBeDefined();
   });
 
@@ -1747,9 +1616,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 500 },
@@ -1782,25 +1649,20 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
     const dispatch = async (params: { messageId: number; userId?: number }) => {
       await handler({
         update: { update_id: params.messageId },
         messageReaction: {
           chat: { id: 1234, type: "private" },
           message_id: params.messageId,
-          user: params.userId
-            ? { id: params.userId, first_name: "User" }
-            : undefined,
+          user: params.userId ? { id: params.userId, first_name: "User" } : undefined,
           date: 1736380800 + params.messageId,
           old_reaction: [],
           new_reaction: [{ type: "emoji", emoji: "👍" }],
         },
       });
-      const options = enqueueSystemEventSpy.mock.calls.at(-1)?.[1] as
-        { sessionKey?: string } | undefined;
+      const options = enqueueSystemEventSpy.mock.calls.at(-1)?.[1] as { sessionKey?: string } | undefined;
       return options?.sessionKey;
     };
 
@@ -1813,9 +1675,7 @@ describe("createTelegramBot", () => {
     const missing = await dispatch({ messageId: 60 });
     const missingAgain = await dispatch({ messageId: 61 });
     const missingNext = await dispatch({ messageId: 62 });
-    expect(missing).toMatch(
-      /^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/,
-    );
+    expect(missing).toMatch(/^agent:main:telegram:default:direct:unidentified-[0-9a-f-]{36}$/);
     expect(missingAgain).not.toBe(missing);
     expect(missingNext).not.toBe(missing);
   });
@@ -1890,31 +1750,26 @@ describe("createTelegramBot", () => {
       },
       expectedEnqueueCalls: 0,
     },
-  ])(
-    "$name",
-    async ({ updateId, channelConfig, reaction, expectedEnqueueCalls }) => {
-      onSpy.mockClear();
-      enqueueSystemEventSpy.mockClear();
+  ])("$name", async ({ updateId, channelConfig, reaction, expectedEnqueueCalls }) => {
+    onSpy.mockClear();
+    enqueueSystemEventSpy.mockClear();
 
-      loadConfig.mockReturnValue({
-        channels: {
-          telegram: channelConfig,
-        },
-      });
+    loadConfig.mockReturnValue({
+      channels: {
+        telegram: channelConfig,
+      },
+    });
 
-      createTelegramBot({ token: "tok" });
-      const handler = getOnHandler("message_reaction") as (
-        ctx: Record<string, unknown>,
-      ) => Promise<void>;
+    createTelegramBot({ token: "tok" });
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
-      await handler({
-        update: { update_id: updateId },
-        messageReaction: reaction,
-      });
+    await handler({
+      update: { update_id: updateId },
+      messageReaction: reaction,
+    });
 
-      expect(enqueueSystemEventSpy).toHaveBeenCalledTimes(expectedEnqueueCalls);
-    },
-  );
+    expect(enqueueSystemEventSpy).toHaveBeenCalledTimes(expectedEnqueueCalls);
+  });
 
   it("skips reaction when reactionNotifications is off", async () => {
     onSpy.mockClear();
@@ -1928,9 +1783,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 501 },
@@ -1959,9 +1812,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 502 },
@@ -1990,9 +1841,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -2025,9 +1874,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -2056,9 +1903,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -2087,9 +1932,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 503 },
@@ -2117,9 +1960,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 504 },
@@ -2147,9 +1988,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 505 },
@@ -2185,9 +2024,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     // MessageReactionUpdated does not include message_thread_id in the Bot API,
     // so forum reactions always route to the general topic (1).
@@ -2208,9 +2045,7 @@ describe("createTelegramBot", () => {
       "Telegram reaction added: 🔥 by Bob (@bob_user) on msg 100",
       expect.objectContaining({
         sessionKey: expect.stringContaining("telegram:group:5678:topic:1"),
-        contextKey: expect.stringContaining(
-          "telegram:reaction:add:5678:100:10",
-        ),
+        contextKey: expect.stringContaining("telegram:reaction:add:5678:100:10"),
       }),
     );
   });
@@ -2226,9 +2061,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 506 },
@@ -2248,9 +2081,7 @@ describe("createTelegramBot", () => {
       "Telegram reaction added: 👀 by Bob on msg 101",
       expect.objectContaining({
         sessionKey: expect.stringContaining("telegram:group:5678:topic:1"),
-        contextKey: expect.stringContaining(
-          "telegram:reaction:add:5678:101:10",
-        ),
+        contextKey: expect.stringContaining("telegram:reaction:add:5678:101:10"),
       }),
     );
   });
@@ -2266,9 +2097,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("message_reaction") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("message_reaction") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       update: { update_id: 507 },
@@ -2287,9 +2116,7 @@ describe("createTelegramBot", () => {
       "Telegram reaction added: ❤️ by Charlie on msg 200",
       expect.objectContaining({
         sessionKey: expect.stringContaining("telegram:group:9999"),
-        contextKey: expect.stringContaining(
-          "telegram:reaction:add:9999:200:11",
-        ),
+        contextKey: expect.stringContaining("telegram:reaction:add:9999:200:11"),
       }),
     );
     // Verify session key does NOT contain :topic:

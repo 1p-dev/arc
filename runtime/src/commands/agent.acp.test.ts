@@ -17,10 +17,7 @@ import { agentCommand } from "./agent.js";
 
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
 const runEmbeddedPiAgentSpy = vi.spyOn(embeddedModule, "runEmbeddedPiAgent");
-const getAcpSessionManagerSpy = vi.spyOn(
-  acpManagerModule,
-  "getAcpSessionManager",
-);
+const getAcpSessionManagerSpy = vi.spyOn(acpManagerModule, "getAcpSessionManager");
 const guardSessionManagerSpy = vi.spyOn(guardModule, "guardSessionManager");
 
 const runtime: RuntimeEnv = {
@@ -100,9 +97,7 @@ function writeAcpSessionStore(storePath: string, agent = "codex") {
 function resolveReadySession(
   sessionKey: string,
   agent = "codex",
-): ReturnType<
-  ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]
-> {
+): ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]> {
   return {
     kind: "ready",
     sessionKey,
@@ -122,9 +117,7 @@ function mockAcpManager(params: {
   resolveSession?: (params: {
     cfg: EasyConfig;
     sessionKey: string;
-  }) => ReturnType<
-    ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]
-  >;
+  }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
     runTurn: params.runTurn,
@@ -145,9 +138,7 @@ async function withAcpSessionEnv(fn: () => Promise<void>) {
   });
 }
 
-async function withAcpSessionEnvInfo(
-  fn: (env: { home: string; storePath: string }) => Promise<void>,
-) {
+async function withAcpSessionEnvInfo(fn: (env: { home: string; storePath: string }) => Promise<void>) {
   await withTempHome(async (home) => {
     const storePath = path.join(home, "sessions.json");
     writeAcpSessionStore(storePath);
@@ -159,11 +150,7 @@ async function withAcpSessionEnvInfo(
 function createRunTurnFromTextDeltas(chunks: string[]) {
   return vi.fn(async (paramsUnknown: unknown) => {
     const params = paramsUnknown as {
-      onEvent?: (event: {
-        type: string;
-        text?: string;
-        stopReason?: string;
-      }) => Promise<void>;
+      onEvent?: (event: { type: string; text?: string; stopReason?: string }) => Promise<void>;
     };
     for (const text of chunks) {
       await params.onEvent?.({ type: "text_delta", text });
@@ -195,24 +182,16 @@ async function runAcpTurnWithAssistantEvents(chunks: string[]) {
   });
 
   try {
-    await agentCommand(
-      { message: "ping", sessionKey: "agent:codex:acp:test" },
-      runtime,
-    );
+    await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);
   } finally {
     stop();
   }
 
-  const logLines = vi
-    .mocked(runtime.log)
-    .mock.calls.map(([first]) => String(first));
+  const logLines = vi.mocked(runtime.log).mock.calls.map(([first]) => String(first));
   return { assistantEvents, logLines };
 }
 
-async function runAcpTurnWithTextDeltas(params: {
-  message?: string;
-  chunks: string[];
-}) {
+async function runAcpTurnWithTextDeltas(params: { message?: string; chunks: string[] }) {
   const runTurn = createRunTurnFromTextDeltas(params.chunks);
   mockAcpManager({
     runTurn: (input: unknown) => runTurn(input),
@@ -227,21 +206,10 @@ async function runAcpTurnWithTextDeltas(params: {
   return { runTurn };
 }
 
-function expectPersistedAcpTranscript(params: {
-  storePath: string;
-  userContent: string;
-  assistantText: string;
-}) {
-  const persistedStore = loadSessionStore(params.storePath, "test") as Record<
-    string,
-    { sessionFile?: string }
-  >;
+function expectPersistedAcpTranscript(params: { storePath: string; userContent: string; assistantText: string }) {
+  const persistedStore = loadSessionStore(params.storePath, "test") as Record<string, { sessionFile?: string }>;
   const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
-  const messages = readSessionMessages(
-    "acp-session-1",
-    params.storePath,
-    sessionFile,
-  );
+  const messages = readSessionMessages("acp-session-1", params.storePath, sessionFile);
   expect(messages).toHaveLength(2);
   expect(messages[0]).toMatchObject({
     role: "user",
@@ -265,17 +233,10 @@ async function runAcpSessionWithPolicyOverrides(params: {
     const runTurn = vi.fn(async (_params: unknown) => {});
     mockAcpManager({
       runTurn: (input: unknown) => runTurn(input),
-      ...(params.resolveSession
-        ? { resolveSession: params.resolveSession }
-        : {}),
+      ...(params.resolveSession ? { resolveSession: params.resolveSession } : {}),
     });
 
-    await expect(
-      agentCommand(
-        { message: "ping", sessionKey: "agent:codex:acp:test" },
-        runtime,
-      ),
-    ).rejects.toMatchObject({
+    await expect(agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime)).rejects.toMatchObject({
       code: "ACP_DISPATCH_DISABLED",
     });
     expect(runTurn).not.toHaveBeenCalled();
@@ -303,18 +264,14 @@ describe("agentCommand ACP runtime routing", () => {
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionKey: "agent:codex:acp:test",
-          text: expect.stringMatching(
-            /^\[system\] time: .+ UTC \[\/system\]\n\nping$/,
-          ),
+          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
           mode: "prompt",
         }),
       );
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
       const hasAckLog = vi
         .mocked(runtime.log)
-        .mock.calls.some(
-          ([first]) => typeof first === "string" && first.includes("ACP_OK"),
-        );
+        .mock.calls.some(([first]) => typeof first === "string" && first.includes("ACP_OK"));
       expect(hasAckLog).toBe(true);
     });
   });
@@ -362,8 +319,7 @@ describe("agentCommand ACP runtime routing", () => {
       });
       const order: string[] = [];
       const stopTranscript = onSessionTranscriptUpdate((update) => {
-        const message = update.message as
-          { role?: unknown; content?: unknown } | undefined;
+        const message = update.message as { role?: unknown; content?: unknown } | undefined;
         if (message?.role === "user" && message.content === "failed ACP turn") {
           order.push("user");
         }
@@ -391,14 +347,9 @@ describe("agentCommand ACP runtime routing", () => {
       }
 
       expect(order).toEqual(["user", "error"]);
-      const persistedStore = loadSessionStore(storePath, "test") as Record<
-        string,
-        { sessionFile?: string }
-      >;
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
       const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
-      expect(
-        readSessionMessages("acp-session-1", storePath, sessionFile),
-      ).toMatchObject([
+      expect(readSessionMessages("acp-session-1", storePath, sessionFile)).toMatchObject([
         {
           role: "user",
           content: "failed ACP turn",
@@ -428,9 +379,7 @@ describe("agentCommand ACP runtime routing", () => {
           },
           runtime,
         ),
-      ).rejects.toThrow(
-        "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.",
-      );
+      ).rejects.toThrow("Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.");
       expect(runTurn).not.toHaveBeenCalled();
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
     });
@@ -477,20 +426,11 @@ describe("agentCommand ACP runtime routing", () => {
       }
 
       expect(runTurn.mock.calls[0]?.[0]).toMatchObject({
-        text: expect.stringContaining(
-          'message from agent "main", not the operator',
-        ),
+        text: expect.stringContaining('message from agent "main", not the operator'),
       });
-      const persistedStore = loadSessionStore(storePath, "test") as Record<
-        string,
-        { sessionFile?: string }
-      >;
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
       const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
-      const messages = readSessionMessages(
-        "acp-session-1",
-        storePath,
-        sessionFile,
-      );
+      const messages = readSessionMessages("acp-session-1", storePath, sessionFile);
       // 928656d8e ("require explicit worker sends") stopped auto-stamping the
       // final assistant text as an outgoing team-chat reply -- workers now send
       // their own via teammate(send). The incoming record and the transcript
@@ -504,9 +444,7 @@ describe("agentCommand ACP runtime routing", () => {
         { role: "assistant" },
       ]);
       expect(messages[1]).not.toHaveProperty("teamChat.direction", "outgoing");
-      expect(transcriptMessages).toContainEqual(
-        expect.objectContaining({ role: "assistant" }),
-      );
+      expect(transcriptMessages).toContainEqual(expect.objectContaining({ role: "assistant" }));
     });
   });
 
@@ -526,40 +464,32 @@ describe("agentCommand ACP runtime routing", () => {
 
   it("suppresses ACP NO_REPLY lead fragments before emitting assistant text", async () => {
     await withAcpSessionEnv(async () => {
-      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(
-        ["NO", "NO_", "NO_RE", "NO_REPLY", "Actual answer"],
-      );
-
-      expect(assistantEvents).toEqual([
-        { text: "Actual answer", delta: "Actual answer" },
+      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents([
+        "NO",
+        "NO_",
+        "NO_RE",
+        "NO_REPLY",
+        "Actual answer",
       ]);
+
+      expect(assistantEvents).toEqual([{ text: "Actual answer", delta: "Actual answer" }]);
       expect(logLines.some((line) => line.includes("NO_REPLY"))).toBe(false);
-      expect(logLines.some((line) => line.includes("Actual answer"))).toBe(
-        true,
-      );
+      expect(logLines.some((line) => line.includes("Actual answer"))).toBe(true);
     });
   });
 
   it("keeps silent-only ACP turns out of assistant output", async () => {
     await withAcpSessionEnv(async () => {
-      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(
-        ["NO", "NO_", "NO_RE", "NO_REPLY"],
-      );
-      expect(
-        assistantEvents.map((event) => event.text).filter(Boolean),
-      ).toEqual([]);
+      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(["NO", "NO_", "NO_RE", "NO_REPLY"]);
+      expect(assistantEvents.map((event) => event.text).filter(Boolean)).toEqual([]);
       expect(logLines.some((line) => line.includes("NO_REPLY"))).toBe(false);
-      expect(
-        logLines.some((line) => line.includes("No reply from agent.")),
-      ).toBe(true);
+      expect(logLines.some((line) => line.includes("No reply from agent."))).toBe(true);
     });
   });
 
   it("preserves repeated identical ACP delta chunks", async () => {
     await withAcpSessionEnv(async () => {
-      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(
-        ["b", "o", "o", "k"],
-      );
+      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(["b", "o", "o", "k"]);
 
       expect(assistantEvents).toEqual([
         { text: "b", delta: "b" },
@@ -573,9 +503,7 @@ describe("agentCommand ACP runtime routing", () => {
 
   it("re-emits buffered NO prefix when ACP text becomes visible content", async () => {
     await withAcpSessionEnv(async () => {
-      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(
-        ["NO", "W"],
-      );
+      const { assistantEvents, logLines } = await runAcpTurnWithAssistantEvents(["NO", "W"]);
 
       expect(assistantEvents).toEqual([{ text: "NOW", delta: "NOW" }]);
       expect(logLines.some((line) => line.includes("NOW"))).toBe(true);
@@ -608,10 +536,7 @@ describe("agentCommand ACP runtime routing", () => {
           return {
             kind: "stale",
             sessionKey,
-            error: new AcpRuntimeError(
-              "ACP_SESSION_INIT_FAILED",
-              `ACP metadata is missing for session ${sessionKey}.`,
-            ),
+            error: new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `ACP metadata is missing for session ${sessionKey}.`),
           };
         },
       });
@@ -623,12 +548,7 @@ describe("agentCommand ACP runtime routing", () => {
       // ever consulted, so the generic authority error surfaces instead of the
       // runtime's typed one. The boundary itself is unchanged: the turn must not
       // reach either the ACP runtime or the embedded agent.
-      await expect(
-        agentCommand(
-          { message: "ping", sessionKey: "agent:codex:acp:stale" },
-          runtime,
-        ),
-      ).rejects.toThrow(
+      await expect(agentCommand({ message: "ping", sessionKey: "agent:codex:acp:stale" }, runtime)).rejects.toThrow(
         /Session agent is not registered or its ACP runtime is unavailable/,
       );
       expect(runTurn).not.toHaveBeenCalled();
@@ -639,9 +559,7 @@ describe("agentCommand ACP runtime routing", () => {
   it.each([
     {
       name: "blocks ACP turns when ACP is disabled by policy",
-      acpOverrides: { enabled: false } satisfies Partial<
-        NonNullable<EasyConfig["acp"]>
-      >,
+      acpOverrides: { enabled: false } satisfies Partial<NonNullable<EasyConfig["acp"]>>,
     },
     {
       name: "blocks ACP turns when ACP dispatch is disabled by policy",
@@ -664,15 +582,11 @@ describe("agentCommand ACP runtime routing", () => {
       const runTurn = vi.fn(async (_params: unknown) => {});
       mockAcpManager({
         runTurn: (params: unknown) => runTurn(params),
-        resolveSession: ({ sessionKey }) =>
-          resolveReadySession(sessionKey, "codex"),
+        resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "codex"),
       });
 
       await expect(
-        agentCommand(
-          { message: "ping", sessionKey: "agent:codex:acp:test" },
-          runtime,
-        ),
+        agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime),
       ).rejects.toMatchObject({
         code: "ACP_SESSION_INIT_FAILED",
         message: expect.stringContaining("not allowed by policy"),
@@ -693,21 +607,15 @@ describe("agentCommand ACP runtime routing", () => {
       const runTurn = vi.fn(async (_params: unknown) => {});
       mockAcpManager({
         runTurn: (params: unknown) => runTurn(params),
-        resolveSession: ({ sessionKey }) =>
-          resolveReadySession(sessionKey, "kimi"),
+        resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "kimi"),
       });
 
-      await agentCommand(
-        { message: "ping", sessionKey: "agent:kimi:acp:test" },
-        runtime,
-      );
+      await agentCommand({ message: "ping", sessionKey: "agent:kimi:acp:test" }, runtime);
 
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionKey: "agent:kimi:acp:test",
-          text: expect.stringMatching(
-            /^\[system\] time: .+ UTC \[\/system\]\n\nping$/,
-          ),
+          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
         }),
       );
       expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();

@@ -1,24 +1,12 @@
 import crypto from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
-import {
-  cleanupFailedAcpSpawn,
-  type AcpSpawnRuntimeCloseHandle,
-} from "../acp/control-plane/spawn.js";
-import {
-  isAcpEnabledByPolicy,
-  resolveAcpAgentPolicyError,
-} from "../acp/policy.js";
-import {
-  resolveAcpSessionCwd,
-  resolveAcpThreadSessionDetailLines,
-} from "../acp/runtime/session-identifiers.js";
+import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import { isAcpEnabledByPolicy, resolveAcpAgentPolicyError } from "../acp/policy.js";
+import { resolveAcpSessionCwd, resolveAcpThreadSessionDetailLines } from "../acp/runtime/session-identifiers.js";
 import type { AcpRuntimeSessionMode } from "../acp/runtime/types.js";
 import { DEFAULT_SENTRY_EVERY } from "../auto-reply/sentry.js";
-import {
-  resolveThreadBindingIntroText,
-  resolveThreadBindingThreadName,
-} from "../channels/thread-bindings-messages.js";
+import { resolveThreadBindingIntroText, resolveThreadBindingThreadName } from "../channels/thread-bindings-messages.js";
 import {
   formatThreadBindingDisabledError,
   formatThreadBindingSpawnDisabledError,
@@ -29,16 +17,8 @@ import {
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  loadSessionStore,
-  resolveStorePath,
-  SessionStore,
-  type SessionEntry,
-} from "../config/sessions.js";
-import {
-  ensureSessionTranscriptHeader,
-  resolveSessionTranscriptFile,
-} from "../config/sessions/transcript.js";
+import { loadSessionStore, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
+import { ensureSessionTranscriptHeader, resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
@@ -51,11 +31,7 @@ import { checkGovernor } from "../infra/resource-governor.js";
 import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
-import {
-  isSubagentSessionKey,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import {
   deliveryContextFromSession,
@@ -72,10 +48,7 @@ import {
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
-import {
-  resolveInternalSessionKey,
-  resolveMainSessionAlias,
-} from "./tools/sessions-helpers.js";
+import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 
 const log = createSubsystemLogger("agents/acp-spawn");
 
@@ -117,8 +90,7 @@ export type SpawnAcpResult = {
   error?: string;
 };
 
-export const ACP_SPAWN_ACCEPTED_NOTE =
-  "initial ACP task queued in an isolated one-shot session.";
+export const ACP_SPAWN_ACCEPTED_NOTE = "initial ACP task queued in an isolated one-shot session.";
 export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
   "persistent ACP session stays active after this task; continue in its linked child session or bound channel thread.";
 
@@ -133,8 +105,7 @@ export function resolveAcpSpawnRuntimePolicyError(params: {
     cfg: params.cfg,
     sessionKey: params.requesterSessionKey,
   });
-  const requesterSandboxed =
-    params.requesterSandboxed === true || requesterRuntime.sandboxed;
+  const requesterSandboxed = params.requesterSandboxed === true || requesterRuntime.sandboxed;
   if (requesterSandboxed) {
     return 'Sandboxed sessions cannot spawn ACP sessions because runtime="acp" runs on the host. Use runtime="subagent" from sandboxed sessions.';
   }
@@ -150,9 +121,7 @@ type PreparedAcpThreadBinding = {
   conversationId: string;
 };
 
-type AcpSpawnInitializedSession = Awaited<
-  ReturnType<ReturnType<typeof getAcpSessionManager>["initializeSession"]>
->;
+type AcpSpawnInitializedSession = Awaited<ReturnType<ReturnType<typeof getAcpSessionManager>["initializeSession"]>>;
 
 type AcpSpawnInitializedRuntime = {
   initialized: AcpSpawnInitializedSession;
@@ -186,10 +155,7 @@ type AcpSpawnBootstrapDeliveryPlan = {
   threadId?: string;
 };
 
-function resolveSpawnMode(params: {
-  requestedMode?: SpawnAcpMode;
-  threadRequested: boolean;
-}): SpawnAcpMode {
+function resolveSpawnMode(params: { requestedMode?: SpawnAcpMode; threadRequested: boolean }): SpawnAcpMode {
   if (params.requestedMode === "run" || params.requestedMode === "session") {
     return params.requestedMode;
   }
@@ -201,10 +167,7 @@ function resolveAcpSessionMode(mode: SpawnAcpMode): AcpRuntimeSessionMode {
   return mode === "session" ? "persistent" : "oneshot";
 }
 
-function isHeartbeatEnabledForSessionAgent(params: {
-  cfg: EasyConfig;
-  sessionKey?: string;
-}): boolean {
+function isHeartbeatEnabledForSessionAgent(params: { cfg: EasyConfig; sessionKey?: string }): boolean {
   if (!areSentryEnabled()) {
     return false;
   }
@@ -214,15 +177,9 @@ function isHeartbeatEnabledForSessionAgent(params: {
   }
 
   const agentEntries = params.cfg.agents?.list ?? [];
-  const hasExplicitSentryAgents = agentEntries.some((entry) =>
-    Boolean(entry?.sentry),
-  );
+  const hasExplicitSentryAgents = agentEntries.some((entry) => Boolean(entry?.sentry));
   const enabledByPolicy = hasExplicitSentryAgents
-    ? agentEntries.some(
-        (entry) =>
-          Boolean(entry?.sentry) &&
-          normalizeAgentId(entry?.id) === requesterAgentId,
-      )
+    ? agentEntries.some((entry) => Boolean(entry?.sentry) && normalizeAgentId(entry?.id) === requesterAgentId)
     : requesterAgentId === resolveDefaultAgentId(params.cfg);
   if (!enabledByPolicy) {
     return false;
@@ -232,8 +189,7 @@ function isHeartbeatEnabledForSessionAgent(params: {
     resolveAgentConfig(params.cfg, requesterAgentId)?.sentry?.every ??
     params.cfg.agents?.defaults?.sentry?.every ??
     DEFAULT_SENTRY_EVERY;
-  const trimmedEvery =
-    typeof heartbeatEvery === "string" ? heartbeatEvery.trim() : "";
+  const trimmedEvery = typeof heartbeatEvery === "string" ? heartbeatEvery.trim() : "";
   if (!trimmedEvery) {
     return false;
   }
@@ -282,10 +238,7 @@ function hasSessionLocalHeartbeatRelayRoute(params: {
   if (typeof sentry?.to === "string" && sentry.to.trim().length > 0) {
     return false;
   }
-  if (
-    typeof sentry?.accountId === "string" &&
-    sentry.accountId.trim().length > 0
-  ) {
+  if (typeof sentry?.accountId === "string" && sentry.accountId.trim().length > 0) {
     return false;
   }
 
@@ -306,9 +259,7 @@ function resolveTargetAcpAgentId(params: {
     return { ok: true, agentId: requested };
   }
 
-  const configuredDefault = normalizeOptionalAgentId(
-    params.cfg.acp?.defaultAgent,
-  );
+  const configuredDefault = normalizeOptionalAgentId(params.cfg.acp?.defaultAgent);
   if (configuredDefault) {
     return { ok: true, agentId: configuredDefault };
   }
@@ -320,9 +271,7 @@ function resolveTargetAcpAgentId(params: {
   };
 }
 
-function normalizeOptionalAgentId(
-  value: string | undefined | null,
-): string | undefined {
+function normalizeOptionalAgentId(value: string | undefined | null): string | undefined {
   const trimmed = (value ?? "").trim();
   if (!trimmed) {
     return undefined;
@@ -340,10 +289,7 @@ function summarizeError(err: unknown): string {
   return "error";
 }
 
-function resolveRequesterInternalSessionKey(params: {
-  cfg: EasyConfig;
-  requesterSessionKey?: string;
-}): string {
+function resolveRequesterInternalSessionKey(params: { cfg: EasyConfig; requesterSessionKey?: string }): string {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
   const requesterSessionKey = params.requesterSessionKey?.trim();
   return requesterSessionKey
@@ -400,9 +346,7 @@ function prepareAcpThreadBinding(params: {
   accountId?: string;
   to?: string;
   threadId?: string | number;
-}):
-  | { ok: true; binding: PreparedAcpThreadBinding }
-  | { ok: false; error: string } {
+}): { ok: true; binding: PreparedAcpThreadBinding } | { ok: false; error: string } {
   const channel = params.channel?.trim().toLowerCase();
   if (!channel) {
     return {
@@ -449,10 +393,7 @@ function prepareAcpThreadBinding(params: {
       error: `Thread bindings are unavailable for ${policy.channel}.`,
     };
   }
-  if (
-    !capabilities.bindSupported ||
-    !capabilities.placements.includes("child")
-  ) {
+  if (!capabilities.bindSupported || !capabilities.placements.includes("child")) {
     return {
       ok: false,
       error: `Thread bindings do not support ACP thread spawn for ${policy.channel}.`,
@@ -486,17 +427,12 @@ function resolveAcpSpawnRequesterState(params: {
 }): AcpSpawnRequesterState {
   const bindingService = getSessionBindingService();
   const requesterParsedSession = parseAgentSessionKey(params.parentSessionKey);
-  const isSubagentSession =
-    Boolean(requesterParsedSession) &&
-    isSubagentSessionKey(params.parentSessionKey);
+  const isSubagentSession = Boolean(requesterParsedSession) && isSubagentSessionKey(params.parentSessionKey);
   const hasActiveSubagentBinding =
     isSubagentSession && params.parentSessionKey
       ? bindingService
           .listBySession(params.parentSessionKey)
-          .some(
-            (record) =>
-              record.targetKind === "subagent" && record.status !== "ended",
-          )
+          .some((record) => record.targetKind === "subagent" && record.status !== "ended")
       : false;
   const hasThreadContext =
     typeof params.ctx.agentThreadId === "string"
@@ -555,8 +491,7 @@ function resolveAcpSpawnStreamPlan(params: {
 
   return {
     implicitStreamToParent,
-    effectiveStreamToParent:
-      params.streamToParentRequested || implicitStreamToParent,
+    effectiveStreamToParent: params.streamToParentRequested || implicitStreamToParent,
   };
 }
 
@@ -611,9 +546,7 @@ async function initializeAcpSpawnRuntime(params: {
         cwd: headerCwd,
       });
     } catch (error) {
-      log.warn(
-        `ACP transcript header seed failed for ${params.sessionKey}: ${summarizeError(error)}`,
-      );
+      log.warn(`ACP transcript header seed failed for ${params.sessionKey}: ${summarizeError(error)}`);
     }
   }
 
@@ -671,9 +604,7 @@ async function bindPreparedAcpThread(params: {
           channel: params.preparedBinding.channel,
           accountId: params.preparedBinding.accountId,
         }),
-        sessionCwd: resolveAcpSessionCwd(
-          params.initializedRuntime.initialized.meta,
-        ),
+        sessionCwd: resolveAcpSessionCwd(params.initializedRuntime.initialized.meta),
         sessionDetails: resolveAcpThreadSessionDetailLines({
           sessionKey: params.sessionKey,
           meta: params.initializedRuntime.initialized.meta,
@@ -682,15 +613,12 @@ async function bindPreparedAcpThread(params: {
     },
   });
   if (!binding.conversation.conversationId) {
-    throw new Error(
-      `Failed to create and bind a ${params.preparedBinding.channel} thread for this ACP session.`,
-    );
+    throw new Error(`Failed to create and bind a ${params.preparedBinding.channel} thread for this ACP session.`);
   }
 
   let sessionEntry = params.initializedRuntime.sessionEntry;
   if (params.initializedRuntime.sessionId) {
-    const boundThreadId =
-      binding.conversation.conversationId.trim() || undefined;
+    const boundThreadId = binding.conversation.conversationId.trim() || undefined;
     if (boundThreadId) {
       sessionEntry = await persistAcpSpawnSessionFileBestEffort({
         sessionId: params.initializedRuntime.sessionId,
@@ -717,18 +645,12 @@ function resolveAcpSpawnBootstrapDeliveryPlan(params: {
 }): AcpSpawnBootstrapDeliveryPlan {
   // For thread-bound ACP spawns, force bootstrap delivery to the new child thread.
   const boundThreadIdRaw = params.binding?.conversation.conversationId;
-  const boundThreadId = boundThreadIdRaw
-    ? boundThreadIdRaw.trim() || undefined
-    : undefined;
+  const boundThreadId = boundThreadIdRaw ? boundThreadIdRaw.trim() || undefined : undefined;
   const fallbackThreadIdRaw = params.requester.origin?.threadId;
-  const fallbackThreadId =
-    fallbackThreadIdRaw != null
-      ? String(fallbackThreadIdRaw).trim() || undefined
-      : undefined;
+  const fallbackThreadId = fallbackThreadIdRaw != null ? String(fallbackThreadIdRaw).trim() || undefined : undefined;
   const deliveryThreadId = boundThreadId ?? fallbackThreadId;
   const boundDeliveryTarget = resolveConversationDeliveryTarget({
-    channel:
-      params.requester.origin?.channel ?? params.binding?.conversation.channel,
+    channel: params.requester.origin?.channel ?? params.binding?.conversation.channel,
     conversationId: params.binding?.conversation.conversationId,
     parentConversationId: params.binding?.conversation.parentConversationId,
   });
@@ -739,11 +661,8 @@ function resolveAcpSpawnBootstrapDeliveryPlan(params: {
       channel: params.requester.origin?.channel,
       conversationId: deliveryThreadId,
     });
-  const resolvedDeliveryThreadId =
-    boundDeliveryTarget.threadId ?? deliveryThreadId;
-  const hasDeliveryTarget = Boolean(
-    params.requester.origin?.channel && inferredDeliveryTo,
-  );
+  const resolvedDeliveryThreadId = boundDeliveryTarget.threadId ?? deliveryThreadId;
+  const hasDeliveryTarget = Boolean(params.requester.origin?.channel && inferredDeliveryTo);
 
   // Thread-bound session spawns always deliver inline to their bound thread.
   // Run-mode spawns use stream-to-parent when the requester is a subagent
@@ -753,24 +672,18 @@ function resolveAcpSpawnBootstrapDeliveryPlan(params: {
   const useInlineDelivery =
     hasDeliveryTarget &&
     !params.effectiveStreamToParent &&
-    (params.spawnMode === "session" ||
-      (!params.requester.isSubagentSession && !params.requestThreadBinding));
+    (params.spawnMode === "session" || (!params.requester.isSubagentSession && !params.requestThreadBinding));
 
   return {
     useInlineDelivery,
     channel: useInlineDelivery ? params.requester.origin?.channel : undefined,
-    accountId: useInlineDelivery
-      ? (params.requester.origin?.accountId ?? undefined)
-      : undefined,
+    accountId: useInlineDelivery ? (params.requester.origin?.accountId ?? undefined) : undefined,
     to: useInlineDelivery ? inferredDeliveryTo : undefined,
     threadId: useInlineDelivery ? resolvedDeliveryThreadId : undefined,
   };
 }
 
-export async function spawnAcpDirect(
-  params: SpawnAcpParams,
-  ctx: SpawnAcpContext,
-): Promise<SpawnAcpResult> {
+export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContext): Promise<SpawnAcpResult> {
   const cfg = loadConfig();
   const requesterInternalKey = resolveRequesterInternalSessionKey({
     cfg,
@@ -786,8 +699,7 @@ export async function spawnAcpDirect(
   ) {
     return {
       status: "forbidden",
-      error:
-        "The requesting agent is no longer registered and cannot spawn sessions.",
+      error: "The requesting agent is no longer registered and cannot spawn sessions.",
     };
   }
   if (!isAcpEnabledByPolicy(cfg)) {
@@ -801,8 +713,7 @@ export async function spawnAcpDirect(
   if (streamToParentRequested && !parentSessionKey) {
     return {
       status: "error",
-      error:
-        'sessions_spawn streamTo="parent" requires an active requester session context.',
+      error: 'sessions_spawn streamTo="parent" requires an active requester session context.',
     };
   }
 
@@ -817,9 +728,7 @@ export async function spawnAcpDirect(
   if (!governorAdmission.allow) {
     return {
       status: "forbidden",
-      error:
-        governorAdmission.reason ??
-        "new spawns are paused by the load governor",
+      error: governorAdmission.reason ?? "new spawns are paused by the load governor",
     };
   }
 
@@ -827,8 +736,7 @@ export async function spawnAcpDirect(
   // Webchat already represents the ACP child as a first-class linked session
   // through spawnedBy/childSessionKeys. It has no external channel adapter and
   // therefore must not be sent through the channel thread-binding service.
-  const requestThreadBinding =
-    threadRequested && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
+  const requestThreadBinding = threadRequested && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
   const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
@@ -1107,10 +1015,7 @@ export async function spawnAcpDirect(
       runId: childRunId,
       mode: spawnMode,
       ...(effectiveStreamToParent && streamLogPath ? { streamLogPath } : {}),
-      note:
-        spawnMode === "session"
-          ? ACP_SPAWN_SESSION_ACCEPTED_NOTE
-          : ACP_SPAWN_ACCEPTED_NOTE,
+      note: spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
     };
   }
 
@@ -1119,9 +1024,6 @@ export async function spawnAcpDirect(
     childSessionKey: sessionKey,
     runId: childRunId,
     mode: spawnMode,
-    note:
-      spawnMode === "session"
-        ? ACP_SPAWN_SESSION_ACCEPTED_NOTE
-        : ACP_SPAWN_ACCEPTED_NOTE,
+    note: spawnMode === "session" ? ACP_SPAWN_SESSION_ACCEPTED_NOTE : ACP_SPAWN_ACCEPTED_NOTE,
   };
 }

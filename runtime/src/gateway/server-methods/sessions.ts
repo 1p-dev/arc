@@ -10,20 +10,11 @@ import {
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
-import {
-  getSubagentRunByChildSessionKey,
-  purgeSubagentRunsForSession,
-} from "../../agents/subagent-registry.js";
-import {
-  listTestHarnessRequests,
-  readTestHarnessRequest,
-} from "../../agents/test-harness/captures.js";
+import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
+import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
-import {
-  createChatCompactionUsagePatch,
-  createChatUsageResetPatch,
-} from "../../chat-catalog/types.js";
+import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
   loadSessionStore,
@@ -37,15 +28,9 @@ import {
   updateSessionStore,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
-import {
-  getResourceMonitorSnapshot,
-  isResourceSnapshotStale,
-} from "../../infra/resource-monitor.js";
+import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import {
-  getTurnBudgetSnapshot,
-  setTurnBackgroundHold,
-} from "../../process/turn-budget.js";
+import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -61,17 +46,10 @@ import {
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
-import {
-  countTrashItems,
-  getTrashItem,
-  listTrashItems,
-} from "../../trash/store.js";
+import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
-import {
-  dropIndexBestEffort,
-  prioritizeSessionLocator,
-} from "../chat-history-index.js";
+import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
   preparePermanentChatDelete,
   purgePermanentChatDeleteTranscripts,
@@ -79,10 +57,7 @@ import {
   type PermanentChatDeletePlan,
   type PermanentChatDeletePlanResult,
 } from "../chat-trash-permanent-delete.js";
-import {
-  captureChatTrashProof,
-  verifyCapturedChatTrashGenerationsAbsent,
-} from "../chat-trash-proof.js";
+import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
 import {
@@ -111,10 +86,7 @@ import {
   validateSessionsResolveParams,
   validateSessionsSendParams,
 } from "../protocol/index.js";
-import {
-  ensureAndBindSessionGeneration,
-  resolveSessionGenerationIdentity,
-} from "../session-generation-identity.js";
+import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
   archiveSessionTranscriptsForSession,
   cleanupSessionBeforeMutation,
@@ -122,10 +94,7 @@ import {
   performGatewaySessionReset,
 } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
-import {
-  clearSessionTranscriptKeyCache,
-  getSessionTranscriptKeyCacheStatus,
-} from "../session-transcript-key.js";
+import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";
 import {
   archiveFileOnDisk,
   findStoreKeysIgnoreCase,
@@ -175,26 +144,12 @@ const sessionGroupLog = createSubsystemLogger("session-group");
  * `session_index.pin`'s pinned count from 23 to 24. A key with no id must not
  * address a row, and must not make one.
  */
-function requireSessionKey(
-  key: unknown,
-  respond: RespondFn,
-  fieldName = "key",
-): string | null {
+function requireSessionKey(key: unknown, respond: RespondFn, fieldName = "key"): string | null {
   const raw =
-    typeof key === "string"
-      ? key
-      : typeof key === "number"
-        ? String(key)
-        : typeof key === "bigint"
-          ? String(key)
-          : "";
+    typeof key === "string" ? key : typeof key === "number" ? String(key) : typeof key === "bigint" ? String(key) : "";
   const normalized = raw.trim();
   if (!normalized) {
-    respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, `${fieldName} required`),
-    );
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${fieldName} required`));
     return null;
   }
   if (!isWellFormedSessionKey(normalized)) {
@@ -234,14 +189,7 @@ function resolveModelCopySession(
   }
   const { entry, canonicalKey } = loadSessionEntry(normalized);
   if (!entry?.sessionId) {
-    respond(
-      false,
-      undefined,
-      errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        `session not found: ${normalized}`,
-      ),
-    );
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${normalized}`));
     return undefined;
   }
   return {
@@ -276,47 +224,30 @@ function rejectUnregisteredAgentSession(params: {
     params.respond(
       false,
       undefined,
-      errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        `sessions.${params.action} invalid session agent id`,
-      ),
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} invalid session agent id`),
     );
     return true;
   }
   if (isAcpSessionKey(params.sessionKey)) {
     const acpAgentId = parsedRaw?.agentId;
-    if (
-      !acpAgentId ||
-      acpAgentId === FALLBACK_AGENT_ID ||
-      isEngramAgentId(acpAgentId)
-    ) {
+    if (!acpAgentId || acpAgentId === FALLBACK_AGENT_ID || isEngramAgentId(acpAgentId)) {
       params.respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `sessions.${params.action} unavailable ACP session`,
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
       );
       return true;
     }
     if (isAuthorizedAcpSession(params.sessionKey, params.entry)) {
       return false;
     }
-    if (
-      params.action === "patch" &&
-      params.allowAcpSessionCreate === true &&
-      !params.entry?.sessionId
-    ) {
+    if (params.action === "patch" && params.allowAcpSessionCreate === true && !params.entry?.sessionId) {
       return false;
     }
     params.respond(
       false,
       undefined,
-      errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        `sessions.${params.action} unavailable ACP session`,
-      ),
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
     );
     return true;
   }
@@ -333,27 +264,18 @@ function rejectUnregisteredAgentSession(params: {
   params.respond(
     false,
     undefined,
-    errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      `sessions.${params.action} unknown agent id "${agentId}"`,
-    ),
+    errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unknown agent id "${agentId}"`),
   );
   return true;
 }
 
-async function removeChildBacklink(params: {
-  parentKey: string | undefined;
-  childKeys: string[];
-}): Promise<boolean> {
+async function removeChildBacklink(params: { parentKey: string | undefined; childKeys: string[] }): Promise<boolean> {
   const parentKey = params.parentKey?.trim();
   if (!parentKey) {
     return true;
   }
-  const childKeys = new Set(
-    params.childKeys.map((key) => key.trim()).filter(Boolean),
-  );
-  const { cfg, target, storePath } =
-    resolveGatewaySessionTargetFromKey(parentKey);
+  const childKeys = new Set(params.childKeys.map((key) => key.trim()).filter(Boolean));
+  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
   await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
     const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
       cfg,
@@ -364,9 +286,7 @@ async function removeChildBacklink(params: {
     if (!parent || !Array.isArray(parent.childSessionKeys)) {
       return;
     }
-    const childSessionKeys = parent.childSessionKeys.filter(
-      (key) => !childKeys.has(key),
-    );
+    const childSessionKeys = parent.childSessionKeys.filter((key) => !childKeys.has(key));
     if (childSessionKeys.length === parent.childSessionKeys.length) {
       return;
     }
@@ -374,16 +294,11 @@ async function removeChildBacklink(params: {
   });
   return target.storeKeys.every((storeKey) => {
     const entry = SessionStore.get(storePath, storeKey);
-    return !entry?.childSessionKeys?.some((childKey) =>
-      childKeys.has(childKey),
-    );
+    return !entry?.childSessionKeys?.some((childKey) => childKeys.has(childKey));
   });
 }
 
-async function addChildBacklink(params: {
-  parentKey: string | undefined;
-  childKey: string;
-}): Promise<boolean> {
+async function addChildBacklink(params: { parentKey: string | undefined; childKey: string }): Promise<boolean> {
   const parentKey = params.parentKey?.trim();
   const childKey = params.childKey.trim();
   if (!parentKey) {
@@ -392,8 +307,7 @@ async function addChildBacklink(params: {
   if (!childKey) {
     return false;
   }
-  const { cfg, target, storePath } =
-    resolveGatewaySessionTargetFromKey(parentKey);
+  const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
   await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
     const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
       cfg,
@@ -404,9 +318,7 @@ async function addChildBacklink(params: {
     if (!parent) {
       return;
     }
-    const childSessionKeys = Array.isArray(parent.childSessionKeys)
-      ? parent.childSessionKeys
-      : [];
+    const childSessionKeys = Array.isArray(parent.childSessionKeys) ? parent.childSessionKeys : [];
     if (childSessionKeys.includes(childKey)) {
       return;
     }
@@ -417,17 +329,11 @@ async function addChildBacklink(params: {
     };
   });
   return target.storeKeys.some(
-    (storeKey) =>
-      SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(
-        childKey,
-      ) === true,
+    (storeKey) => SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
   );
 }
 
-function resolveOptionalInitialSessionMessage(params: {
-  task?: unknown;
-  message?: unknown;
-}): string | undefined {
+function resolveOptionalInitialSessionMessage(params: { task?: unknown; message?: unknown }): string | undefined {
   if (typeof params.task === "string" && params.task.trim()) {
     return params.task;
   }
@@ -437,25 +343,17 @@ function resolveOptionalInitialSessionMessage(params: {
   return undefined;
 }
 
-function shouldAttachPendingMessageSeq(params: {
-  payload: unknown;
-  cached?: boolean;
-}): boolean {
+function shouldAttachPendingMessageSeq(params: { payload: unknown; cached?: boolean }): boolean {
   if (params.cached) {
     return false;
   }
   const status =
-    params.payload && typeof params.payload === "object"
-      ? (params.payload as { status?: unknown }).status
-      : undefined;
+    params.payload && typeof params.payload === "object" ? (params.payload as { status?: unknown }).status : undefined;
   return status === "started";
 }
 
 function emitSessionsChanged(
-  context: Pick<
-    GatewayRequestContext,
-    "broadcastToConnIds" | "getSessionEventSubscriberConnIds"
-  >,
+  context: Pick<GatewayRequestContext, "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
   payload: {
     sessionKey?: string;
     reason: string;
@@ -468,9 +366,7 @@ function emitSessionsChanged(
   if (connIds.size === 0) {
     return;
   }
-  const sessionRow = payload.sessionKey
-    ? loadGatewaySessionRow(payload.sessionKey)
-    : null;
+  const sessionRow = payload.sessionKey ? loadGatewaySessionRow(payload.sessionKey) : null;
   context.broadcastToConnIds(
     "sessions.changed",
     {
@@ -515,15 +411,10 @@ function emitSessionsChanged(
 function rejectWebchatSessionMutation(params: {
   action: "patch" | "delete";
   client: GatewayClient | null;
-  isWebchatConnect: (
-    params: GatewayClient["connect"] | null | undefined,
-  ) => boolean;
+  isWebchatConnect: (params: GatewayClient["connect"] | null | undefined) => boolean;
   respond: RespondFn;
 }): boolean {
-  if (
-    !params.client?.connect ||
-    !params.isWebchatConnect(params.client.connect)
-  ) {
+  if (!params.client?.connect || !params.isWebchatConnect(params.client.connect)) {
     return false;
   }
   if (isControlUiClientId(params.client.connect.client.id)) {
@@ -544,9 +435,7 @@ function buildDashboardSessionKey(agentId: string): string {
   return `agent:${agentId}:dashboard:${randomUUID()}`;
 }
 
-function readTranscriptEasySessionVersion(
-  transcriptPath: string | undefined,
-): number | undefined {
+function readTranscriptEasySessionVersion(transcriptPath: string | undefined): number | undefined {
   if (!transcriptPath) {
     return undefined;
   }
@@ -556,20 +445,13 @@ function readTranscriptEasySessionVersion(
     const buffer = Buffer.alloc(16 * 1024);
     const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf-8", 0, bytesRead);
-    const line = text
-      .slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length)
-      .trim();
+    const line = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length).trim();
     if (!line) {
       return undefined;
     }
     const header = JSON.parse(line) as Record<string, unknown>;
-    const version =
-      header.type === "session" ? header.easySessionVersion : undefined;
-    return typeof version === "number" &&
-      Number.isSafeInteger(version) &&
-      version > 0
-      ? version
-      : undefined;
+    const version = header.type === "session" ? header.easySessionVersion : undefined;
+    return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
   } catch {
     return undefined;
   } finally {
@@ -586,9 +468,7 @@ function resolveAbortSessionKey(params: {
   runId?: string;
 }): string {
   const activeRunKey =
-    typeof params.runId === "string"
-      ? params.context.chatAbortControllers.get(params.runId)?.sessionKey
-      : undefined;
+    typeof params.runId === "string" ? params.context.chatAbortControllers.get(params.runId)?.sessionKey : undefined;
   if (activeRunKey) {
     return activeRunKey;
   }
@@ -609,10 +489,7 @@ function hasTrackedActiveSessionRun(params: {
   canonicalKey: string;
 }): boolean {
   for (const active of params.context.chatAbortControllers.values()) {
-    if (
-      active.sessionKey === params.canonicalKey ||
-      active.sessionKey === params.requestedKey
-    ) {
+    if (active.sessionKey === params.canonicalKey || active.sessionKey === params.requestedKey) {
       return true;
     }
   }
@@ -634,9 +511,7 @@ async function interruptSessionRunIfActive(params: {
     canonicalKey: params.canonicalKey,
   });
   const hasEmbeddedRun =
-    typeof params.sessionId === "string" && params.sessionId
-      ? isEmbeddedPiRunActive(params.sessionId)
-      : false;
+    typeof params.sessionId === "string" && params.sessionId ? isEmbeddedPiRunActive(params.sessionId) : false;
 
   if (!hasTrackedRun && !hasEmbeddedRun) {
     return { interrupted: false };
@@ -668,12 +543,7 @@ async function interruptSessionRunIfActive(params: {
     if (!abortOk) {
       return {
         interrupted: true,
-        error:
-          abortError ??
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            "failed to interrupt active session",
-          ),
+        error: abortError ?? errorShape(ErrorCodes.UNAVAILABLE, "failed to interrupt active session"),
       };
     }
   }
@@ -682,11 +552,7 @@ async function interruptSessionRunIfActive(params: {
     abortEmbeddedPiRun(params.sessionId);
   }
 
-  clearSessionQueues([
-    params.requestedKey,
-    params.canonicalKey,
-    params.sessionId,
-  ]);
+  clearSessionQueues([params.requestedKey, params.canonicalKey, params.sessionId]);
 
   if (hasEmbeddedRun && params.sessionId) {
     const ended = await waitForEmbeddedPiRunEnd(params.sessionId, 15_000);
@@ -714,14 +580,7 @@ async function handleSessionSend(params: {
   isWebchatConnect: GatewayRequestHandlerOptions["isWebchatConnect"];
   interruptIfActive: boolean;
 }) {
-  if (
-    !assertValidParams(
-      params.params,
-      validateSessionsSendParams,
-      params.method,
-      params.respond,
-    )
-  ) {
+  if (!assertValidParams(params.params, validateSessionsSendParams, params.method, params.respond)) {
     return;
   }
   const p = params.params;
@@ -731,22 +590,11 @@ async function handleSessionSend(params: {
   }
   const { cfg, entry, canonicalKey } = loadSessionEntry(key);
   if (!entry?.sessionId) {
-    params.respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`),
-    );
+    params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `session not found: ${key}`));
     return;
   }
   if (isEngramAgentId(resolveAgentIdFromSessionKey(canonicalKey))) {
-    params.respond(
-      false,
-      undefined,
-      errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        "engram_coordinator_admission_required",
-      ),
-    );
+    params.respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
     return;
   }
   if (
@@ -786,9 +634,7 @@ async function handleSessionSend(params: {
   let startedRunId: string | undefined;
   const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
   const idempotencyKey =
-    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim()
-      ? rawIdempotencyKey.trim()
-      : randomUUID();
+    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : randomUUID();
   await chatHandlers["chat.send"]({
     req: params.req,
     params: {
@@ -804,9 +650,7 @@ async function handleSessionSend(params: {
       sendPayload = payload;
       sendCached = meta?.cached === true;
       startedRunId =
-        payload &&
-        typeof payload === "object" &&
-        typeof (payload as { runId?: unknown }).runId === "string"
+        payload && typeof payload === "object" && typeof (payload as { runId?: unknown }).runId === "string"
           ? (payload as { runId: string }).runId
           : undefined;
       if (
@@ -862,11 +706,7 @@ async function handleSessionSend(params: {
   }
 }
 
-function chatTrashRuntimeIdentity(params: {
-  sessionKey: string;
-  agentId: string;
-  entry?: SessionEntry;
-}) {
+function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string; entry?: SessionEntry }) {
   const entry = params.entry;
   if (!entry) {
     return null;
@@ -898,9 +738,7 @@ function listAllChatTrashChildren(parentKey: string): TrashItem[] {
       skip: children.length,
     });
     if (page.length === 0) {
-      throw new Error(
-        "Trash child rows changed while permanent deletion was being verified.",
-      );
+      throw new Error("Trash child rows changed while permanent deletion was being verified.");
     }
     children.push(...page);
   }
@@ -909,9 +747,7 @@ function listAllChatTrashChildren(parentKey: string): TrashItem[] {
     parentKey,
   });
   if (finalCount !== expectedCount) {
-    throw new Error(
-      "Trash child rows changed while permanent deletion was being verified.",
-    );
+    throw new Error("Trash child rows changed while permanent deletion was being verified.");
   }
   return children;
 }
@@ -930,11 +766,7 @@ function loadPermanentChatDeletePlan(params: {
   trash: TrashItem | null;
   unpurgedChildTrashCount: number;
 } {
-  const candidateKeys = [
-    ...new Set(
-      [params.requestedSessionKey, params.canonicalSessionKey].filter(Boolean),
-    ),
-  ];
+  const candidateKeys = [...new Set([params.requestedSessionKey, params.canonicalSessionKey].filter(Boolean))];
   const trashItems = candidateKeys
     .map((sessionKey) => getTrashItem(CHAT_TRASH_TYPE, sessionKey))
     .filter((item): item is TrashItem => item !== null);
@@ -947,14 +779,10 @@ function loadPermanentChatDeletePlan(params: {
     .map((sessionKey) => getChat(sessionKey))
     .filter((row): row is NonNullable<typeof row> => row !== null);
   const catalogueIdentities = new Set(
-    catalogueRows.map(
-      (row) => `${row.sessionKey}\u0000${row.sessionId}\u0000${row.agentId}`,
-    ),
+    catalogueRows.map((row) => `${row.sessionKey}\u0000${row.sessionId}\u0000${row.agentId}`),
   );
   if (catalogueIdentities.size > 1) {
-    throw new Error(
-      "Multiple chat catalogue identities resolve to this session key.",
-    );
+    throw new Error("Multiple chat catalogue identities resolve to this session key.");
   }
   const catalogue = catalogueRows[0] ?? null;
   const result = preparePermanentChatDelete({
@@ -973,9 +801,7 @@ function loadPermanentChatDeletePlan(params: {
     forceTrashGeneration: params.forceTrashGeneration,
   });
   const childAbsence = trash
-    ? verifyChatTrashChildProofsAbsent(
-        listAllChatTrashChildren(trash.entityKey),
-      )
+    ? verifyChatTrashChildProofsAbsent(listAllChatTrashChildren(trash.entityKey))
     : { ok: true, unverifiedKeys: [] };
   return {
     result,
@@ -984,11 +810,7 @@ function loadPermanentChatDeletePlan(params: {
   };
 }
 
-function permanentChatDeleteUnverifiedError(
-  code: string,
-  message: string,
-  details?: Record<string, unknown>,
-) {
+function permanentChatDeleteUnverifiedError(code: string, message: string, details?: Record<string, unknown>) {
   return errorShape(ErrorCodes.UNAVAILABLE, message, {
     details: {
       purgeOutcome: "unverified",
@@ -1047,10 +869,7 @@ function assertStaleChatTranscriptAbsent(params: {
 }
 
 function emitSessionDeleteChangedBestEffort(
-  context: Pick<
-    GatewayRequestContext,
-    "broadcastToConnIds" | "getSessionEventSubscriberConnIds"
-  >,
+  context: Pick<GatewayRequestContext, "broadcastToConnIds" | "getSessionEventSubscriberConnIds">,
   sessionKey: string,
 ): void {
   try {
@@ -1066,9 +885,7 @@ function loadPermanentDeleteLinkedChildren(
   options: { omitAbsentChildren?: boolean } = {},
 ): string[] {
   const group = loadSessionGroup(sessionKey);
-  const activeMember = group?.members.find(
-    (member) => member.key === group.activeKey,
-  );
+  const activeMember = group?.members.find((member) => member.key === group.activeKey);
   const childKeys = activeMember?.childKeys ?? [];
   if (!options.omitAbsentChildren) {
     return childKeys;
@@ -1100,60 +917,49 @@ async function deleteSessionStoreEntry(params: {
   storePath: string;
   expectedSessionId?: string;
 }): Promise<SessionStoreDeleteResult> {
-  return updateSessionStore(
-    params.storePath,
-    "gateway:sessions-rpc",
-    (store) => {
-      const mutationTarget = resolveGatewaySessionStoreTarget({
-        cfg: params.cfg,
-        key: params.key,
-        store,
-      });
-      const matchingStoreKeys = new Set<string>();
-      for (const storeKey of mutationTarget.storeKeys) {
-        for (const match of findStoreKeysIgnoreCase(store, storeKey)) {
-          matchingStoreKeys.add(match);
+  return updateSessionStore(params.storePath, "gateway:sessions-rpc", (store) => {
+    const mutationTarget = resolveGatewaySessionStoreTarget({
+      cfg: params.cfg,
+      key: params.key,
+      store,
+    });
+    const matchingStoreKeys = new Set<string>();
+    for (const storeKey of mutationTarget.storeKeys) {
+      for (const match of findStoreKeysIgnoreCase(store, storeKey)) {
+        matchingStoreKeys.add(match);
+      }
+    }
+    if (params.expectedSessionId) {
+      for (const storeKey of matchingStoreKeys) {
+        const actualSessionId = store[storeKey]?.sessionId ?? "";
+        if (actualSessionId !== params.expectedSessionId) {
+          return {
+            deleted: false,
+            identityMismatch: {
+              storeKey,
+              expected: params.expectedSessionId,
+              actual: actualSessionId || "missing",
+            },
+          };
         }
       }
-      if (params.expectedSessionId) {
-        for (const storeKey of matchingStoreKeys) {
-          const actualSessionId = store[storeKey]?.sessionId ?? "";
-          if (actualSessionId !== params.expectedSessionId) {
-            return {
-              deleted: false,
-              identityMismatch: {
-                storeKey,
-                expected: params.expectedSessionId,
-                actual: actualSessionId || "missing",
-              },
-            };
-          }
-        }
-      }
-      const hadEntry = matchingStoreKeys.size > 0;
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg: params.cfg,
-        key: params.key,
-        store,
-      });
-      if (store[primaryKey]) {
-        delete store[primaryKey];
-      }
-      return { deleted: hadEntry, identityMismatch: null };
-    },
-  );
+    }
+    const hadEntry = matchingStoreKeys.size > 0;
+    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+      cfg: params.cfg,
+      key: params.key,
+      store,
+    });
+    if (store[primaryKey]) {
+      delete store[primaryKey];
+    }
+    return { deleted: hadEntry, identityMismatch: null };
+  });
 }
 
 export const sessionsHandlers: GatewayRequestHandlers = {
   "sessions.active": ({ params, respond, context }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsActiveParams,
-        "sessions.active",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsActiveParams, "sessions.active", respond)) {
       return;
     }
     // Turn queue (#223): the Active Agents page renders held/queued turns
@@ -1166,8 +972,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // null (unknown), never to a healthy-looking zero.
     const nowMs = Date.now();
     const resources = getResourceMonitorSnapshot();
-    const resourcesFresh =
-      resources && !isResourceSnapshotStale(resources, nowMs);
+    const resourcesFresh = resources && !isResourceSnapshotStale(resources, nowMs);
     respond(
       true,
       {
@@ -1208,34 +1013,17 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     );
   },
   "queue.pause": ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateQueuePauseParams,
-        "queue.pause",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateQueuePauseParams, "queue.pause", respond)) {
       return;
     }
     const p = params;
     // In-memory by design (like the abort map): a runtime restart clears an
     // operator pause rather than resurrecting a forgotten one.
-    setTurnBackgroundHold(
-      "operator",
-      p.paused ? p.reason?.trim() || "paused by the operator" : null,
-    );
+    setTurnBackgroundHold("operator", p.paused ? p.reason?.trim() || "paused by the operator" : null);
     respond(true, { paused: p.paused }, undefined);
   },
   "sessions.list": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsListParams,
-        "sessions.list",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
     }
     const p = params;
@@ -1255,32 +1043,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     if (p.title !== null && typeof p.title !== "string") {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "title must be a string or null",
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"));
       return;
     }
     const source = p.source ?? "user";
-    if (
-      source !== "user" &&
-      source !== "auto" &&
-      source !== "derived" &&
-      source !== "system"
-    ) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid title source"),
-      );
+    if (source !== "user" && source !== "auto" && source !== "derived" && source !== "system") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid title source"));
       return;
     }
-    const { cfg, target, storePath } =
-      resolveGatewaySessionTargetFromKey(sessionKey);
+    const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(sessionKey);
     if (
       rejectReservedEngramSessionMutation({
         sessionKey: target.canonicalKey,
@@ -1291,18 +1062,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const result = await SessionStore.setTitle(
-        storePath,
-        target.canonicalKey,
-        p.title,
-        source,
-      );
+      const result = await SessionStore.setTitle(storePath, target.canonicalKey, p.title, source);
       if (result.state === "missing") {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "session not found"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
         return;
       }
       respond(
@@ -1320,10 +1082,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          error instanceof Error ? error.message : "session title write failed",
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : "session title write failed"),
       );
     }
   },
@@ -1342,14 +1101,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, { subscribed: false }, undefined);
   },
   "sessions.messages.subscribe": ({ params, client, context, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsMessagesSubscribeParams,
-        "sessions.messages.subscribe",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsMessagesSubscribeParams, "sessions.messages.subscribe", respond)) {
       return;
     }
     const connId = client?.connId?.trim();
@@ -1368,12 +1120,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.messages.unsubscribe": ({ params, client, context, respond }) => {
     if (
-      !assertValidParams(
-        params,
-        validateSessionsMessagesUnsubscribeParams,
-        "sessions.messages.unsubscribe",
-        respond,
-      )
+      !assertValidParams(params, validateSessionsMessagesUnsubscribeParams, "sessions.messages.unsubscribe", respond)
     ) {
       return;
     }
@@ -1389,14 +1136,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, { subscribed: false, key: canonicalKey }, undefined);
   },
   "sessions.preview": ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsPreviewParams,
-        "sessions.preview",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsPreviewParams, "sessions.preview", respond)) {
       return;
     }
     const p = params;
@@ -1405,21 +1145,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       .map((key) => (key ?? "").trim())
       .filter(Boolean)
       .slice(0, 64);
-    const limit =
-      typeof p.limit === "number" && Number.isFinite(p.limit)
-        ? Math.max(1, p.limit)
-        : 12;
-    const maxChars =
-      typeof p.maxChars === "number" && Number.isFinite(p.maxChars)
-        ? Math.max(20, p.maxChars)
-        : 240;
+    const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.max(1, p.limit) : 12;
+    const maxChars = typeof p.maxChars === "number" && Number.isFinite(p.maxChars) ? Math.max(20, p.maxChars) : 240;
 
     if (keys.length === 0) {
-      respond(
-        true,
-        { ts: Date.now(), previews: [] } satisfies SessionsPreviewResult,
-        undefined,
-      );
+      respond(true, { ts: Date.now(), previews: [] } satisfies SessionsPreviewResult, undefined);
       return;
     }
 
@@ -1435,17 +1165,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           scanLegacyKeys: false,
         });
         const store =
-          storeCache.get(storeTarget.storePath) ??
-          loadSessionStore(storeTarget.storePath, "gateway:sessions-rpc");
+          storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath, "gateway:sessions-rpc");
         storeCache.set(storeTarget.storePath, store);
         const target = resolveGatewaySessionStoreTarget({
           cfg,
           key,
           store,
         });
-        const entry = target.storeKeys
-          .map((candidate) => store[candidate])
-          .find(Boolean);
+        const entry = target.storeKeys.map((candidate) => store[candidate]).find(Boolean);
         if (!entry?.sessionId) {
           previews.push({ key, status: "missing", items: [] });
           continue;
@@ -1468,21 +1195,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
 
-    respond(
-      true,
-      { ts: Date.now(), previews } satisfies SessionsPreviewResult,
-      undefined,
-    );
+    respond(true, { ts: Date.now(), previews } satisfies SessionsPreviewResult, undefined);
   },
   "sessions.resolve": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsResolveParams,
-        "sessions.resolve",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsResolveParams, "sessions.resolve", respond)) {
       return;
     }
     const p = params;
@@ -1495,54 +1211,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     respond(true, { ok: true, key: resolved.key }, undefined);
   },
-  "sessions.create": async ({
-    req,
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsCreateParams,
-        "sessions.create",
-        respond,
-      )
-    ) {
+  "sessions.create": async ({ req, params, respond, context, client, isWebchatConnect }) => {
+    if (!assertValidParams(params, validateSessionsCreateParams, "sessions.create", respond)) {
       return;
     }
     const p = params;
     const cfg = loadConfig();
-    const requestedKey =
-      typeof p.key === "string" && p.key.trim() ? p.key.trim() : undefined;
-    const explicitAgentId =
-      typeof p.agentId === "string" ? p.agentId.trim() : "";
+    const requestedKey = typeof p.key === "string" && p.key.trim() ? p.key.trim() : undefined;
+    const explicitAgentId = typeof p.agentId === "string" ? p.agentId.trim() : "";
     if (explicitAgentId && !isValidAgentId(explicitAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "sessions.create invalid agent id",
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessions.create invalid agent id"));
       return;
     }
     const agentId = normalizeAgentId(
-      typeof p.agentId === "string" && p.agentId.trim()
-        ? p.agentId
-        : resolveDefaultAgentId(cfg),
+      typeof p.agentId === "string" && p.agentId.trim() ? p.agentId : resolveDefaultAgentId(cfg),
     );
     if (requestedKey) {
       const requestedAgentId = parseAgentSessionKey(requestedKey)?.agentId;
-      if (
-        requestedAgentId &&
-        requestedAgentId !== agentId &&
-        typeof p.agentId === "string" &&
-        p.agentId.trim()
-      ) {
+      if (requestedAgentId && requestedAgentId !== agentId && typeof p.agentId === "string" && p.agentId.trim()) {
         respond(
           false,
           undefined,
@@ -1555,9 +1241,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
     const parentSessionKey =
-      typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()
-        ? p.parentSessionKey.trim()
-        : undefined;
+      typeof p.parentSessionKey === "string" && p.parentSessionKey.trim() ? p.parentSessionKey.trim() : undefined;
     let canonicalParentSessionKey: string | undefined;
     if (parentSessionKey) {
       const parent = loadSessionEntry(parentSessionKey);
@@ -1565,10 +1249,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `unknown parent session: ${parentSessionKey}`,
-          ),
+          errorShape(ErrorCodes.INVALID_REQUEST, `unknown parent session: ${parentSessionKey}`),
         );
         return;
       }
@@ -1579,14 +1260,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const targetAgentId = resolveAgentIdFromSessionKey(target.canonicalKey);
     const requireCatalogueRow = getChat(target.canonicalKey) !== null;
     if (isEngramAgentId(targetAgentId)) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "engram_coordinator_admission_required",
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
     if (
@@ -1600,51 +1274,42 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const created = await updateSessionStore(
-      target.storePath,
-      "gateway:sessions-rpc",
-      async (store) => {
-        if (p.failIfExists === true && store[target.canonicalKey]) {
-          return {
-            ok: false as const,
-            error: errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              `session already exists: ${target.canonicalKey}`,
-            ),
-          };
-        }
-        const patched = await applySessionsPatchToStore({
-          cfg,
-          store,
-          storeKey: target.canonicalKey,
-          patch: {
-            key: target.canonicalKey,
-            label: typeof p.label === "string" ? p.label.trim() : undefined,
-            model: typeof p.model === "string" ? p.model.trim() : undefined,
-          },
-          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
-        });
-        if (!patched.ok || !canonicalParentSessionKey) {
-          return patched;
-        }
-        const nextEntry: SessionEntry = {
-          ...patched.entry,
-          parentSessionKey: canonicalParentSessionKey,
-        };
-        store[target.canonicalKey] = nextEntry;
+    const created = await updateSessionStore(target.storePath, "gateway:sessions-rpc", async (store) => {
+      if (p.failIfExists === true && store[target.canonicalKey]) {
         return {
-          ...patched,
-          entry: nextEntry,
+          ok: false as const,
+          error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
         };
-      },
-    );
+      }
+      const patched = await applySessionsPatchToStore({
+        cfg,
+        store,
+        storeKey: target.canonicalKey,
+        patch: {
+          key: target.canonicalKey,
+          label: typeof p.label === "string" ? p.label.trim() : undefined,
+          model: typeof p.model === "string" ? p.model.trim() : undefined,
+        },
+        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+      });
+      if (!patched.ok || !canonicalParentSessionKey) {
+        return patched;
+      }
+      const nextEntry: SessionEntry = {
+        ...patched.entry,
+        parentSessionKey: canonicalParentSessionKey,
+      };
+      store[target.canonicalKey] = nextEntry;
+      return {
+        ...patched,
+        entry: nextEntry,
+      };
+    });
     if (!created.ok) {
       respond(false, undefined, created.error);
       return;
     }
-    let bound:
-      | ReturnType<typeof ensureAndBindSessionGeneration>
-      | { ok: false; error: string };
+    let bound: ReturnType<typeof ensureAndBindSessionGeneration> | { ok: false; error: string };
     try {
       bound = ensureAndBindSessionGeneration(
         resolveSessionGenerationIdentity({
@@ -1664,18 +1329,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       };
     }
     if (!bound.ok) {
-      await SessionStore.deleteIfSessionId(
-        target.storePath,
-        target.canonicalKey,
-        created.entry.sessionId,
-      );
+      await SessionStore.deleteIfSessionId(target.storePath, target.canonicalKey, created.entry.sessionId);
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          `failed to prove created session identity: ${bound.error}`,
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, `failed to prove created session identity: ${bound.error}`),
       );
       return;
     }
@@ -1737,14 +1395,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "sessions.send": async ({
-    req,
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
+  "sessions.send": async ({ req, params, respond, context, client, isWebchatConnect }) => {
     await handleSessionSend({
       method: "sessions.send",
       req,
@@ -1756,14 +1407,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       interruptIfActive: false,
     });
   },
-  "sessions.steer": async ({
-    req,
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
+  "sessions.steer": async ({ req, params, respond, context, client, isWebchatConnect }) => {
     await handleSessionSend({
       method: "sessions.steer",
       req,
@@ -1775,22 +1419,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       interruptIfActive: true,
     });
   },
-  "sessions.abort": async ({
-    req,
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsAbortParams,
-        "sessions.abort",
-        respond,
-      )
-    ) {
+  "sessions.abort": async ({ req, params, respond, context, client, isWebchatConnect }) => {
+    if (!assertValidParams(params, validateSessionsAbortParams, "sessions.abort", respond)) {
       return;
     }
     const p = params;
@@ -1827,12 +1457,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           return;
         }
         const runIds =
-          payload &&
-          typeof payload === "object" &&
-          Array.isArray((payload as { runIds?: unknown[] }).runIds)
+          payload && typeof payload === "object" && Array.isArray((payload as { runIds?: unknown[] }).runIds)
             ? (payload as { runIds: unknown[] }).runIds.filter(
-                (value): value is string =>
-                  typeof value === "string" && value.trim().length > 0,
+                (value): value is string => typeof value === "string" && value.trim().length > 0,
               )
             : [];
         abortedRunId = runIds[0] ?? null;
@@ -1858,21 +1485,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "sessions.patch": async ({
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsPatchParams,
-        "sessions.patch",
-        respond,
-      )
-    ) {
+  "sessions.patch": async ({ params, respond, context, client, isWebchatConnect }) => {
+    if (!assertValidParams(params, validateSessionsPatchParams, "sessions.patch", respond)) {
       return;
     }
     const p = params;
@@ -1915,32 +1529,26 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const applied = await updateSessionStore(
-      storePath,
-      "gateway:sessions-rpc",
-      async (store) => {
-        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store,
-        });
-        return await applySessionsPatchToStore({
-          cfg,
-          store,
-          storeKey: primaryKey,
-          patch: p,
-          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
-        });
-      },
-    );
+    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
+      return await applySessionsPatchToStore({
+        cfg,
+        store,
+        storeKey: primaryKey,
+        patch: p,
+        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+      });
+    });
     if (!applied.ok) {
       respond(false, undefined, applied.error);
       return;
     }
     const parsed = parseAgentSessionKey(target.canonicalKey ?? key);
-    const agentId = normalizeAgentId(
-      parsed?.agentId ?? resolveDefaultAgentId(cfg),
-    );
+    const agentId = normalizeAgentId(parsed?.agentId ?? resolveDefaultAgentId(cfg));
     const resolved = resolveSessionModelRef(cfg, applied.entry, agentId);
     const thinking = resolveSessionThinkingState({
       cfg,
@@ -1970,8 +1578,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 ? {
                     candidate: applied.modelRefused.candidate,
                     required: applied.modelRefused.required,
-                    candidateContextWindow:
-                      applied.modelRefused.candidateContextWindow,
+                    candidateContextWindow: applied.modelRefused.candidateContextWindow,
                     message: formatModelFitRefusal(applied.modelRefused),
                   }
                 : {
@@ -2025,21 +1632,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // broadcasts sessions.changed so the UI re-renders. Replaces the
   // SQL-edit + JSON-edit + pkill ritual that the heal-chat-history skill
   // used to document.
-  "sessions.repoint": async ({
-    params,
-    respond,
-    context,
-    client,
-    isWebchatConnect,
-  }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsRepointParams,
-        "sessions.repoint",
-        respond,
-      )
-    ) {
+  "sessions.repoint": async ({ params, respond, context, client, isWebchatConnect }) => {
+    if (!assertValidParams(params, validateSessionsRepointParams, "sessions.repoint", respond)) {
       return;
     }
     const p = params;
@@ -2068,11 +1662,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     const newSessionId = p.sessionId.trim();
     if (!newSessionId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "sessionId required"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessionId required"));
       return;
     }
 
@@ -2091,9 +1681,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const parsedAgent = parseAgentSessionKey(target.canonicalKey ?? key);
-    const sessionAgentId = normalizeAgentId(
-      parsedAgent?.agentId ?? resolveDefaultAgentId(cfg),
-    );
+    const sessionAgentId = normalizeAgentId(parsedAgent?.agentId ?? resolveDefaultAgentId(cfg));
 
     const restoredArchive = p.restoreDeletedArchive
       ? restoreDeletedSessionTranscript({
@@ -2107,12 +1695,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // repoint would create a fresh Class 2 divergence (sessionKey points at a
     // missing transcript). skipExistenceCheck is for the rare case where the
     // operator has just renamed an archive into place and the FS may race.
-    const candidates = resolveSessionTranscriptCandidates(
-      newSessionId,
-      storePath,
-      undefined,
-      sessionAgentId,
-    );
+    const candidates = resolveSessionTranscriptCandidates(newSessionId, storePath, undefined, sessionAgentId);
     const targetTranscriptPath = candidates.find((candidate) => {
       try {
         return fs.statSync(candidate).isFile();
@@ -2134,8 +1717,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
     }
-    const targetEasySessionVersion =
-      readTranscriptEasySessionVersion(targetTranscriptPath);
+    const targetEasySessionVersion = readTranscriptEasySessionVersion(targetTranscriptPath);
     let targetTranscriptBytes = Number.MAX_SAFE_INTEGER;
     if (targetTranscriptPath) {
       try {
@@ -2151,122 +1733,96 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     let entryAfter: SessionEntry | undefined;
     let created = false;
     let repointedConversationChanged = false;
-    const applied = await updateSessionStore(
-      storePath,
-      "gateway:sessions-rpc",
-      async (store) => {
-        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store,
-        });
-        const existing = store[primaryKey];
-        if (!existing && !p.create) {
-          return {
-            ok: false,
-            error: errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              `sessionKey not in store: ${primaryKey}`,
-            ),
-          } as const;
-        }
-        // Race safety: if the caller asked to ADOPT (create:true) but a live
-        // entry now exists with a DIFFERENT sessionId, refuse rather than
-        // overwrite. This protects the case where a user opened the URL
-        // between scan and adopt -- the runtime created a fresh entry with a
-        // new sessionId, and our scanned sessionId is now stale. Without
-        // this check we'd clobber the user's just-started chat.
-        // agency-agent#66 recovery safety.
-        if (
-          existing &&
-          p.create &&
-          existing.sessionId &&
-          existing.sessionId !== newSessionId
-        ) {
-          return {
-            ok: false,
-            error: errorShape(
-              ErrorCodes.INVALID_REQUEST,
-              `entry_exists_with_different_sessionId: ${primaryKey} -> ${existing.sessionId} (refusing adopt to ${newSessionId})`,
-            ),
-          } as const;
-        }
-        if (!existing) {
-          // create-on-missing path (agency-agent/agency-agent#66 orphan recovery):
-          // sessions.json has no entry for this key but the caller has an
-          // existing JSONL it wants to adopt. Build a minimal entry; the
-          // resolver will derive the transcript path from sessionId.
-          created = true;
-        }
-        previousSessionId = existing?.sessionId;
-        previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
-        const sourceTranscriptPath = existing
-          ? resolveSessionTranscriptCandidates(
-              existing.sessionId,
-              storePath,
-              existing.sessionFile,
-              sessionAgentId,
-            ).find((candidate) => {
+    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
+      const existing = store[primaryKey];
+      if (!existing && !p.create) {
+        return {
+          ok: false,
+          error: errorShape(ErrorCodes.INVALID_REQUEST, `sessionKey not in store: ${primaryKey}`),
+        } as const;
+      }
+      // Race safety: if the caller asked to ADOPT (create:true) but a live
+      // entry now exists with a DIFFERENT sessionId, refuse rather than
+      // overwrite. This protects the case where a user opened the URL
+      // between scan and adopt -- the runtime created a fresh entry with a
+      // new sessionId, and our scanned sessionId is now stale. Without
+      // this check we'd clobber the user's just-started chat.
+      // agency-agent#66 recovery safety.
+      if (existing && p.create && existing.sessionId && existing.sessionId !== newSessionId) {
+        return {
+          ok: false,
+          error: errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `entry_exists_with_different_sessionId: ${primaryKey} -> ${existing.sessionId} (refusing adopt to ${newSessionId})`,
+          ),
+        } as const;
+      }
+      if (!existing) {
+        // create-on-missing path (agency-agent/agency-agent#66 orphan recovery):
+        // sessions.json has no entry for this key but the caller has an
+        // existing JSONL it wants to adopt. Build a minimal entry; the
+        // resolver will derive the transcript path from sessionId.
+        created = true;
+      }
+      previousSessionId = existing?.sessionId;
+      previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
+      const sourceTranscriptPath = existing
+        ? resolveSessionTranscriptCandidates(existing.sessionId, storePath, existing.sessionFile, sessionAgentId).find(
+            (candidate) => {
               try {
                 return fs.statSync(candidate).isFile();
               } catch {
                 return false;
               }
-            })
-          : undefined;
-        const effectiveTargetTranscriptPath =
-          targetTranscriptPath ?? candidates[0];
-        const transcriptIdentityChanged =
-          existing !== undefined &&
-          (sourceTranscriptPath === undefined ||
-            effectiveTargetTranscriptPath === undefined ||
-            path.resolve(sourceTranscriptPath) !==
-              path.resolve(effectiveTargetTranscriptPath));
-        const conversationChanged =
-          existing?.sessionId !== newSessionId || transcriptIdentityChanged;
-        repointedConversationChanged = conversationChanged;
-        const transcriptUsage = !conversationChanged
-          ? {}
-          : createConservativeSessionTokenUsage(
-              existing ?? {},
-              targetTranscriptBytes,
-            );
-        const next: SessionEntry = {
-          ...(conversationChanged
-            ? resetSessionConversationAccounting(existing ?? {})
-            : existing),
-          ...transcriptUsage,
-          sessionId: newSessionId,
-          updatedAt: Date.now(),
-        };
-        if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
-          next.spawnedBy = p.spawnedBy.trim();
-          delete next.parentSessionKey;
-        } else if (
-          typeof p.parentSessionKey === "string" &&
-          p.parentSessionKey.trim()
-        ) {
-          next.parentSessionKey = p.parentSessionKey.trim();
-          delete next.spawnedBy;
-        }
-        if (targetEasySessionVersion !== undefined) {
-          next.easySessionVersion = targetEasySessionVersion;
-        } else {
-          delete next.easySessionVersion;
-        }
-        // Drop the redundant sessionFile field -- the resolver will derive from
-        // sessionId on the next read. This is the single most common drift
-        // vector from #66.
-        delete next.sessionFile;
-        if (conversationChanged) {
-          // Cached context size was measured against the prior transcript.
-          delete next.contextTokens;
-        }
-        store[primaryKey] = next;
-        entryAfter = next;
-        return { ok: true, entry: next } as const;
-      },
-    );
+            },
+          )
+        : undefined;
+      const effectiveTargetTranscriptPath = targetTranscriptPath ?? candidates[0];
+      const transcriptIdentityChanged =
+        existing !== undefined &&
+        (sourceTranscriptPath === undefined ||
+          effectiveTargetTranscriptPath === undefined ||
+          path.resolve(sourceTranscriptPath) !== path.resolve(effectiveTargetTranscriptPath));
+      const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
+      repointedConversationChanged = conversationChanged;
+      const transcriptUsage = !conversationChanged
+        ? {}
+        : createConservativeSessionTokenUsage(existing ?? {}, targetTranscriptBytes);
+      const next: SessionEntry = {
+        ...(conversationChanged ? resetSessionConversationAccounting(existing ?? {}) : existing),
+        ...transcriptUsage,
+        sessionId: newSessionId,
+        updatedAt: Date.now(),
+      };
+      if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
+        next.spawnedBy = p.spawnedBy.trim();
+        delete next.parentSessionKey;
+      } else if (typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()) {
+        next.parentSessionKey = p.parentSessionKey.trim();
+        delete next.spawnedBy;
+      }
+      if (targetEasySessionVersion !== undefined) {
+        next.easySessionVersion = targetEasySessionVersion;
+      } else {
+        delete next.easySessionVersion;
+      }
+      // Drop the redundant sessionFile field -- the resolver will derive from
+      // sessionId on the next read. This is the single most common drift
+      // vector from #66.
+      delete next.sessionFile;
+      if (conversationChanged) {
+        // Cached context size was measured against the prior transcript.
+        delete next.contextTokens;
+      }
+      store[primaryKey] = next;
+      entryAfter = next;
+      return { ok: true, entry: next } as const;
+    });
     if (!applied.ok) {
       respond(false, undefined, applied.error);
       return;
@@ -2304,10 +1860,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          errorShape(
-            ErrorCodes.UNAVAILABLE,
-            "The previous parent chat link could not be removed.",
-          ),
+          errorShape(ErrorCodes.UNAVAILABLE, "The previous parent chat link could not be removed."),
         );
         return;
       }
@@ -2320,10 +1873,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.UNAVAILABLE,
-          "The parent chat link could not be restored or verified.",
-        ),
+        errorShape(ErrorCodes.UNAVAILABLE, "The parent chat link could not be restored or verified."),
       );
       return;
     }
@@ -2353,14 +1903,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // restart (which drops every WebSocket) does. Use after a manual edit to
   // sessions.json or when a session appears to be reading the wrong transcript.
   "sessions.reload": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsReloadParams,
-        "sessions.reload",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsReloadParams, "sessions.reload", respond)) {
       return;
     }
     clearSessionTranscriptKeyCache();
@@ -2379,21 +1922,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // cache that's running hot (low hit rate = lots of churn) or filling up
   // (evictions > 0 means we've hit the cap and started rolling).
   "sessions.cache_status": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsCacheStatusParams,
-        "sessions.cache_status",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsCacheStatusParams, "sessions.cache_status", respond)) {
       return;
     }
-    respond(
-      true,
-      { ok: true, cache: getSessionTranscriptKeyCacheStatus() },
-      undefined,
-    );
+    respond(true, { ok: true, cache: getSessionTranscriptKeyCacheStatus() }, undefined);
   },
   // The provider copy of what the model was handed for one session, switched on
   // by `sessions.patch { captureModelCopy: true }` and read back here. Before
@@ -2401,14 +1933,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // restart (the two env-gated captures) or a config write
   // (`diagnostics.cacheTrace`). See sessions/model-copy-capture.ts.
   "sessions.modelCopy.list": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsModelCopyListParams,
-        "sessions.modelCopy.list",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsModelCopyListParams, "sessions.modelCopy.list", respond)) {
       return;
     }
     const target = resolveModelCopySession(params.key, respond);
@@ -2432,14 +1957,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     );
   },
   "sessions.modelCopy.read": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsModelCopyReadParams,
-        "sessions.modelCopy.read",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsModelCopyReadParams, "sessions.modelCopy.read", respond)) {
       return;
     }
     const target = resolveModelCopySession(params.key, respond);
@@ -2452,14 +1970,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       file: params.file,
     });
     if (capture === undefined) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `no such capture: ${params.file}`,
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `no such capture: ${params.file}`));
       return;
     }
     respond(
@@ -2481,12 +1992,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   // different fact from "this session made no requests".
   "sessions.harnessRequests.list": async ({ params, respond }) => {
     if (
-      !assertValidParams(
-        params,
-        validateSessionsHarnessRequestsListParams,
-        "sessions.harnessRequests.list",
-        respond,
-      )
+      !assertValidParams(params, validateSessionsHarnessRequestsListParams, "sessions.harnessRequests.list", respond)
     ) {
       return;
     }
@@ -2502,12 +2008,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.harnessRequests.read": async ({ params, respond }) => {
     if (
-      !assertValidParams(
-        params,
-        validateSessionsHarnessRequestsReadParams,
-        "sessions.harnessRequests.read",
-        respond,
-      )
+      !assertValidParams(params, validateSessionsHarnessRequestsReadParams, "sessions.harnessRequests.read", respond)
     ) {
       return;
     }
@@ -2520,35 +2021,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "the easy-test-harness provider is not enabled in this runtime",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "the easy-test-harness provider is not enabled in this runtime"),
       );
       return;
     }
     if (request === undefined) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `no such harness request: ${params.id}`,
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `no such harness request: ${params.id}`));
       return;
     }
     respond(true, { ok: true, key, enabled, request }, undefined);
   },
   "sessions.reset": async ({ params, respond, context }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsResetParams,
-        "sessions.reset",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsResetParams, "sessions.reset", respond)) {
       return;
     }
     const p = params;
@@ -2590,31 +2074,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, result.error);
       return;
     }
-    respond(
-      true,
-      { ok: true, key: result.key, entry: result.entry },
-      undefined,
-    );
+    respond(true, { ok: true, key: result.key, entry: result.entry }, undefined);
     emitSessionsChanged(context, {
       sessionKey: result.key,
       reason,
     });
   },
-  "sessions.delete": async ({
-    params,
-    respond,
-    client,
-    isWebchatConnect,
-    context,
-  }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsDeleteParams,
-        "sessions.delete",
-        respond,
-      )
-    ) {
+  "sessions.delete": async ({ params, respond, client, isWebchatConnect, context }) => {
+    if (!assertValidParams(params, validateSessionsDeleteParams, "sessions.delete", respond)) {
       return;
     }
     const p = params;
@@ -2645,38 +2112,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     const mainKey = resolveMainSessionKey(cfg);
     if (target.canonicalKey === mainKey) {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `Cannot delete the main session (${mainKey}).`,
-        ),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`));
       return;
     }
 
     const purgeTranscript = p.purgeTranscript === true;
     const forceTrashGeneration = p.forceTrashGeneration === true;
-    const deleteTranscript =
-      purgeTranscript ||
-      (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
+    const deleteTranscript = purgeTranscript || (typeof p.deleteTranscript === "boolean" ? p.deleteTranscript : true);
     const internalDeleteKind = p.internalDeleteKind;
     if (p.trashEntityType && internalDeleteKind) {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "Typed Trash deletion cannot also claim an internal cleanup kind.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "Typed Trash deletion cannot also claim an internal cleanup kind."),
       );
       return;
     }
-    if (
-      forceTrashGeneration &&
-      (!purgeTranscript || p.trashEntityType !== CHAT_TRASH_TYPE)
-    ) {
+    if (forceTrashGeneration && (!purgeTranscript || p.trashEntityType !== CHAT_TRASH_TYPE)) {
       respond(
         false,
         undefined,
@@ -2728,10 +2180,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "stale_absent cleanup requires verified permanent transcript absence.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "stale_absent cleanup requires verified permanent transcript absence."),
       );
       return;
     }
@@ -2756,16 +2205,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const { entry, legacyKey, canonicalKey } = sessionLookup;
-    const requestedSessionId =
-      typeof p.sessionId === "string" ? p.sessionId.trim() : undefined;
+    const requestedSessionId = typeof p.sessionId === "string" ? p.sessionId.trim() : undefined;
     if (p.trashEntityType && !purgeTranscript) {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "trashEntityType is only valid for permanent transcript deletion.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "trashEntityType is only valid for permanent transcript deletion."),
       );
       return;
     }
@@ -2773,16 +2218,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "A sessionId is required to verify permanent transcript deletion.",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "A sessionId is required to verify permanent transcript deletion."),
       );
       return;
     }
-    const sessionId = purgeTranscript
-      ? requestedSessionId
-      : (entry?.sessionId ?? requestedSessionId);
+    const sessionId = purgeTranscript ? requestedSessionId : (entry?.sessionId ?? requestedSessionId);
     const verifyStaleAbsence = (stage: string): boolean => {
       if (internalDeleteKind !== "stale_absent" || !requestedSessionId) {
         return true;
@@ -2845,14 +2285,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          permanentChatDeleteUnverifiedError(
-            loaded.result.code,
-            loaded.result.message,
-            {
-              expected: loaded.result.expected,
-              actual: loaded.result.actual,
-            },
-          ),
+          permanentChatDeleteUnverifiedError(loaded.result.code, loaded.result.message, {
+            expected: loaded.result.expected,
+            actual: loaded.result.actual,
+          }),
         );
         return;
       }
@@ -2869,10 +2305,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
       permanentPlan = loaded.result.plan;
       preserveCurrentGeneration = permanentPlan.preserveCurrentGeneration;
-      if (
-        internalDeleteKind === "stale_absent" &&
-        permanentPlan.mode !== "legacy"
-      ) {
+      if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         respond(
           false,
           undefined,
@@ -2883,9 +2316,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      initialTrashSnapshot = permanentPlan.snapshot
-        ? JSON.stringify(permanentPlan.snapshot)
-        : "";
+      initialTrashSnapshot = permanentPlan.snapshot ? JSON.stringify(permanentPlan.snapshot) : "";
 
       if (permanentPlan.runtimeState !== "different_generation") {
         let linkedChildren: string[] | null = null;
@@ -2920,12 +2351,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
 
-    const shouldCleanRuntime =
-      !forceTrashGeneration || permanentPlan?.runtimeState === "present";
+    const shouldCleanRuntime = !forceTrashGeneration || permanentPlan?.runtimeState === "present";
     if (shouldCleanRuntime) {
-      let mutationCleanupError: Awaited<
-        ReturnType<typeof cleanupSessionBeforeMutation>
-      >;
+      let mutationCleanupError: Awaited<ReturnType<typeof cleanupSessionBeforeMutation>>;
       try {
         mutationCleanupError = await cleanupSessionBeforeMutation({
           cfg,
@@ -2969,9 +2397,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           targetAgentId: target.agentId,
           requestedParentKey: p.parentKey,
           entry: refreshed.entry,
-          requireTrashItem:
-            p.trashEntityType === CHAT_TRASH_TYPE ||
-            permanentPlan.mode === "trash",
+          requireTrashItem: p.trashEntityType === CHAT_TRASH_TYPE || permanentPlan.mode === "trash",
           forceTrashGeneration,
         });
       } catch (error) {
@@ -2989,21 +2415,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         respond(
           false,
           undefined,
-          permanentChatDeleteUnverifiedError(
-            loaded.result.code,
-            loaded.result.message,
-            {
-              expected: loaded.result.expected,
-              actual: loaded.result.actual,
-            },
-          ),
+          permanentChatDeleteUnverifiedError(loaded.result.code, loaded.result.message, {
+            expected: loaded.result.expected,
+            actual: loaded.result.actual,
+          }),
         );
         return;
       }
-      if (
-        initialTrashSnapshot &&
-        JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot
-      ) {
+      if (initialTrashSnapshot && JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot) {
         respond(
           false,
           undefined,
@@ -3027,10 +2446,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
       permanentPlan = loaded.result.plan;
       preserveCurrentGeneration ||= permanentPlan.preserveCurrentGeneration;
-      if (
-        internalDeleteKind === "stale_absent" &&
-        permanentPlan.mode !== "legacy"
-      ) {
+      if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         respond(
           false,
           undefined,
@@ -3088,10 +2504,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           cfg,
           key,
           storePath,
-          expectedSessionId:
-            purgeTranscript && permanentPlan
-              ? permanentPlan.currentSessionId
-              : undefined,
+          expectedSessionId: purgeTranscript && permanentPlan ? permanentPlan.currentSessionId : undefined,
         });
       } catch (error) {
         respond(
@@ -3131,9 +2544,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     try {
       remainingStoreEntries = target.storeKeys.flatMap((storeKey) => {
         const remaining = SessionStore.get(storePath, storeKey);
-        return remaining
-          ? [{ storeKey, sessionId: remaining.sessionId?.trim() || "missing" }]
-          : [];
+        return remaining ? [{ storeKey, sessionId: remaining.sessionId?.trim() || "missing" }] : [];
       });
     } catch (error) {
       if (deleted) {
@@ -3219,9 +2630,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           targetAgentId: target.agentId,
           requestedParentKey: p.parentKey,
           entry: afterStore.entry,
-          requireTrashItem:
-            p.trashEntityType === CHAT_TRASH_TYPE ||
-            permanentPlan.mode === "trash",
+          requireTrashItem: p.trashEntityType === CHAT_TRASH_TYPE || permanentPlan.mode === "trash",
           forceTrashGeneration,
         });
       } catch (error) {
@@ -3260,10 +2669,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      if (
-        initialTrashSnapshot &&
-        JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot
-      ) {
+      if (initialTrashSnapshot && JSON.stringify(loaded.result.plan.snapshot) !== initialTrashSnapshot) {
         if (deleted) {
           emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
         }
@@ -3293,10 +2699,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      if (
-        internalDeleteKind === "stale_absent" &&
-        permanentPlan.mode !== "legacy"
-      ) {
+      if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
         if (deleted) {
           emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
         }
@@ -3387,16 +2790,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     let linksVerified = true;
     if (purgeTranscript && !preserveCurrentGeneration) {
-      const childKeys = [
-        ...new Set(
-          [
-            key,
-            target.canonicalKey,
-            legacyKey ?? "",
-            canonicalKey ?? "",
-          ].filter(Boolean),
-        ),
-      ];
+      const childKeys = [...new Set([key, target.canonicalKey, legacyKey ?? "", canonicalKey ?? ""].filter(Boolean))];
       try {
         for (const childKey of childKeys) {
           purgeSubagentRunsForSession(childKey);
@@ -3416,18 +2810,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       try {
-        const parentKeys = [
-          permanentPlan?.parent?.key,
-          entry?.spawnedBy,
-          entry?.parentSessionKey,
-          p.parentKey,
-        ];
-        for (const parentKey of new Set(
-          parentKeys.map((value) => value?.trim()).filter(Boolean),
-        )) {
-          linksVerified =
-            (await removeChildBacklink({ parentKey, childKeys })) &&
-            linksVerified;
+        const parentKeys = [permanentPlan?.parent?.key, entry?.spawnedBy, entry?.parentSessionKey, p.parentKey];
+        for (const parentKey of new Set(parentKeys.map((value) => value?.trim()).filter(Boolean))) {
+          linksVerified = (await removeChildBacklink({ parentKey, childKeys })) && linksVerified;
         }
       } catch (error) {
         linksVerified = false;
@@ -3492,45 +2877,24 @@ export const sessionsHandlers: GatewayRequestHandlers = {
   },
   "sessions.get": ({ params, respond }) => {
     const p = params;
-    const key = requireSessionKey(
-      p.key ?? p.sessionKey,
-      respond,
-      p.key === undefined ? "sessionKey" : "key",
-    );
+    const key = requireSessionKey(p.key ?? p.sessionKey, respond, p.key === undefined ? "sessionKey" : "key");
     if (!key) {
       return;
     }
-    const limit =
-      typeof p.limit === "number" && Number.isFinite(p.limit)
-        ? Math.max(1, Math.floor(p.limit))
-        : 200;
+    const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.max(1, Math.floor(p.limit)) : 200;
 
     const { target, storePath } = resolveGatewaySessionTargetFromKey(key);
-    const entry = target.storeKeys
-      .map((k) => SessionStore.get(storePath, k))
-      .find(Boolean);
+    const entry = target.storeKeys.map((k) => SessionStore.get(storePath, k)).find(Boolean);
     if (!entry?.sessionId) {
       respond(true, { messages: [] }, undefined);
       return;
     }
-    const allMessages = readSessionMessages(
-      entry.sessionId,
-      storePath,
-      entry.sessionFile,
-    );
-    const messages =
-      limit < allMessages.length ? allMessages.slice(-limit) : allMessages;
+    const allMessages = readSessionMessages(entry.sessionId, storePath, entry.sessionFile);
+    const messages = limit < allMessages.length ? allMessages.slice(-limit) : allMessages;
     respond(true, { messages }, undefined);
   },
   "session_group.get": async ({ params, respond }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionGroupGetParams,
-        "session_group.get",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionGroupGetParams, "session_group.get", respond)) {
       return;
     }
     const p = params;
@@ -3567,11 +2931,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           phase: "complete",
         });
       }
-      respond(
-        true,
-        group ?? { rootKey: key, activeKey: key, members: [] },
-        undefined,
-      );
+      respond(true, group ?? { rootKey: key, activeKey: key, members: [] }, undefined);
     } catch (error) {
       sessionGroupLog.warn("session_group.get failed", {
         sessionKey: key,
@@ -3585,14 +2945,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
   },
   "sessions.compact": async ({ params, respond, context }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateSessionsCompactParams,
-        "sessions.compact",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateSessionsCompactParams, "sessions.compact", respond)) {
       return;
     }
     const p = params;
@@ -3611,24 +2964,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const maxLines =
-      typeof p.maxLines === "number" && Number.isFinite(p.maxLines)
-        ? Math.max(1, Math.floor(p.maxLines))
-        : 400;
+      typeof p.maxLines === "number" && Number.isFinite(p.maxLines) ? Math.max(1, Math.floor(p.maxLines)) : 400;
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     // Lock + read in a short critical section; transcript work happens outside.
-    const compactTarget = await updateSessionStore(
-      storePath,
-      "gateway:sessions-rpc",
-      (store) => {
-        const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store,
-        });
-        return { entry, primaryKey };
-      },
-    );
+    const compactTarget = await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
+      const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
+      return { entry, primaryKey };
+    });
     const entry = compactTarget.entry;
     const sessionId = entry?.sessionId;
     if (!sessionId) {
@@ -3645,12 +2992,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const filePath = resolveSessionTranscriptCandidates(
-      sessionId,
-      storePath,
-      entry?.sessionFile,
-      target.agentId,
-    ).find((candidate) => fs.existsSync(candidate));
+    const filePath = resolveSessionTranscriptCandidates(sessionId, storePath, entry?.sessionFile, target.agentId).find(
+      (candidate) => fs.existsSync(candidate),
+    );
     if (!filePath) {
       respond(
         true,
@@ -3687,33 +3031,27 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     // The legacy compactor does not return an estimate. Preserve the previous
     // projection as a safe upper bound for the shortened transcript.
-    const compactedEntry = await SessionStore.mutate(
-      storePath,
-      compactTarget.primaryKey,
-      (entry) => {
-        if (!entry) {
-          return undefined;
+    const compactedEntry = await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
+      if (!entry) {
+        return undefined;
+      }
+      let transcriptBytes = 0;
+      if (!hasKnownSessionProjectedInputTokens(entry)) {
+        try {
+          transcriptBytes = fs.statSync(filePath).size;
+        } catch {
+          transcriptBytes = Number.MAX_SAFE_INTEGER;
         }
-        let transcriptBytes = 0;
-        if (!hasKnownSessionProjectedInputTokens(entry)) {
-          try {
-            transcriptBytes = fs.statSync(filePath).size;
-          } catch {
-            transcriptBytes = Number.MAX_SAFE_INTEGER;
-          }
-        }
-        return {
-          ...entry,
-          ...createConservativeSessionTokenUsage(entry, transcriptBytes),
-          updatedAt: Date.now(),
-        };
-      },
-    );
+      }
+      return {
+        ...entry,
+        ...createConservativeSessionTokenUsage(entry, transcriptBytes),
+        updatedAt: Date.now(),
+      };
+    });
     if (compactedEntry) {
       updateChat(target.canonicalKey, {
-        ...createChatCompactionUsagePatch(
-          resolveSessionProjectedInputTokens(compactedEntry),
-        ),
+        ...createChatCompactionUsagePatch(resolveSessionProjectedInputTokens(compactedEntry)),
         updatedAt: new Date().toISOString(),
       });
     }

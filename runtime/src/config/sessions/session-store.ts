@@ -1,11 +1,6 @@
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
-import type {
-  SessionDbEntryReadResult,
-  SessionDbListPage,
-  SessionDbRow,
-  SessionListOptions,
-} from "./sessions-db.js";
+import type { SessionDbEntryReadResult, SessionDbListPage, SessionDbRow, SessionListOptions } from "./sessions-db.js";
 import {
   countSessionEntries,
   deleteCorruptSessionStoreEntryExact,
@@ -33,11 +28,7 @@ import {
   updateSessionStoreWithCommit,
   upsertSessionStoreEntry,
 } from "./store.js";
-import type {
-  GroupKeyResolution,
-  SessionEntry,
-  SessionTitleSource,
-} from "./types.js";
+import type { GroupKeyResolution, SessionEntry, SessionTitleSource } from "./types.js";
 
 /**
  * The session-store provider: the single façade every caller goes through to
@@ -73,18 +64,12 @@ export const SessionStore = {
    * that probe a bounded candidate set of key spellings instead of scanning the
    * whole map. Returns a Map keyed by the requested key; only existing keys appear.
    */
-  getMany(
-    storePath: string,
-    sessionKeys: readonly string[],
-  ): Map<string, SessionEntry> {
+  getMany(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
     return getManySessionEntries(storePath, sessionKeys);
   },
 
   /** Indexed reverse lookup of persisted child sessions across agent stores. */
-  findChildren(
-    targets: readonly { agentId: string; storePath: string }[],
-    parentSessionKey: string,
-  ) {
+  findChildren(targets: readonly { agentId: string; storePath: string }[], parentSessionKey: string) {
     return findSessionEntriesByParent(targets, parentSessionKey);
   },
 
@@ -120,10 +105,7 @@ export const SessionStore = {
   },
 
   /** Import a pristine cache-only title once the authoritative row exists. */
-  reconcileTitle(
-    storePath: string,
-    sessionKey: string,
-  ): ReturnType<typeof reconcileSessionStoreTitle> {
+  reconcileTitle(storePath: string, sessionKey: string): ReturnType<typeof reconcileSessionStoreTitle> {
     return reconcileSessionStoreTitle(storePath, sessionKey);
   },
 
@@ -142,11 +124,7 @@ export const SessionStore = {
   },
 
   /** Create or replace one entry with a complete next value (O(1)). */
-  upsert(
-    storePath: string,
-    sessionKey: string,
-    entry: SessionEntry,
-  ): Promise<SessionEntry> {
+  upsert(storePath: string, sessionKey: string, entry: SessionEntry): Promise<SessionEntry> {
     return upsertSessionStoreEntry({ storePath, sessionKey, entry });
   },
 
@@ -167,10 +145,7 @@ export const SessionStore = {
     storePath: string;
     sessionKey: string;
     mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
-    commit: (
-      current: SessionEntry | null,
-      previous: SessionEntry | undefined,
-    ) => void;
+    commit: (current: SessionEntry | null, previous: SessionEntry | undefined) => void;
   }): Promise<SessionEntry | null> {
     return mutateSessionStoreEntryWithCommit(params);
   },
@@ -227,10 +202,7 @@ export const SessionStore = {
   },
 
   /** One page plus the raw row count consumed, including skipped corrupt rows. */
-  listPage(
-    storePath: string,
-    opts: SessionListOptions = {},
-  ): SessionDbListPage {
+  listPage(storePath: string, opts: SessionListOptions = {}): SessionDbListPage {
     return listSessionEntriesPage(storePath, opts);
   },
 

@@ -5,10 +5,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
-import {
-  closeRoutingStore,
-  writeRoutingTable,
-} from "../agents/routing/store.js";
+import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
@@ -37,18 +34,14 @@ export const DEFAULT_TEST_MODEL_CATALOG: Array<{
 
 export type ReplyPayloadText = { text?: string | null } | null | undefined;
 
-export function replyText(
-  res: ReplyPayloadText | ReplyPayloadText[],
-): string | undefined {
+export function replyText(res: ReplyPayloadText | ReplyPayloadText[]): string | undefined {
   if (Array.isArray(res)) {
     return typeof res[0]?.text === "string" ? res[0]?.text : undefined;
   }
   return typeof res?.text === "string" ? res.text : undefined;
 }
 
-export function replyTexts(
-  res: ReplyPayloadText | ReplyPayloadText[],
-): string[] {
+export function replyTexts(res: ReplyPayloadText | ReplyPayloadText[]): string[] {
   const payloads = Array.isArray(res) ? res : [res];
   return payloads
     .map((entry) => (typeof entry?.text === "string" ? entry.text : undefined))
@@ -88,9 +81,7 @@ export function seedLegacyModelRouting<T>(cfg: T): T {
   return cfg;
 }
 
-export async function withTempHome<T>(
-  fn: (home: string) => Promise<T>,
-): Promise<T> {
+export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(
     async (home) => {
       return await fn(home);
@@ -155,10 +146,7 @@ export function makeElevatedDirectiveConfig(home: string) {
   );
 }
 
-export function assertModelSelection(
-  storePath: string,
-  selection: { model?: string; provider?: string } = {},
-) {
+export function assertModelSelection(storePath: string, selection: { model?: string; provider?: string } = {}) {
   const store = loadSessionStore(storePath, "test");
   const entry = store[MAIN_SESSION_KEY];
   expect(entry).toBeDefined();
@@ -168,9 +156,7 @@ export function assertModelSelection(
 
 export function assertElevatedOffStatusReply(text: string | undefined) {
   expect(text).toContain("Elevated mode disabled.");
-  const optionsLine = text
-    ?.split("\n")
-    .find((line) => line.trim().startsWith("⚙️"));
+  const optionsLine = text?.split("\n").find((line) => line.trim().startsWith("⚙️"));
   expect(optionsLine).toBeTruthy();
   expect(optionsLine).not.toContain("elevated");
 }

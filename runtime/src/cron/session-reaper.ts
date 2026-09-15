@@ -129,20 +129,13 @@ export async function sweepCronRunSessions(params: {
     //
     // `isCronRunSessionKey` is still the authority: the SQL `LIKE` can only
     // over-select, and every candidate is re-tested here exactly as before.
-    const expired = listExpiredCronRunEntries(storePath, cutoff).filter((row) =>
-      isCronRunSessionKey(row.sessionKey),
-    );
+    const expired = listExpiredCronRunEntries(storePath, cutoff).filter((row) => isCronRunSessionKey(row.sessionKey));
     // Trip wire, checked before anything is capped or deleted. A selection this
     // large is a broken predicate, not a busy tenant.
     const namespaceRows = countSessionEntries(storePath);
-    const fractionCeiling = Math.floor(
-      namespaceRows * MAX_PRUNE_FRACTION_OF_NAMESPACE,
-    );
+    const fractionCeiling = Math.floor(namespaceRows * MAX_PRUNE_FRACTION_OF_NAMESPACE);
     const fractionWireArmed = namespaceRows >= MIN_ROWS_FOR_FRACTION_CEILING;
-    if (
-      expired.length > MAX_PRUNE_ABSOLUTE ||
-      (fractionWireArmed && expired.length > fractionCeiling)
-    ) {
+    if (expired.length > MAX_PRUNE_ABSOLUTE || (fractionWireArmed && expired.length > fractionCeiling)) {
       params.log.error(
         {
           candidates: expired.length,
@@ -175,9 +168,7 @@ export async function sweepCronRunSessions(params: {
           namespaceRows,
           keys: batch.map((row) => row.sessionKey),
           retentionMs,
-          reason: params.dryRun
-            ? "dryRun"
-            : "cron.sessionRetentionApply not set",
+          reason: params.dryRun ? "dryRun" : "cron.sessionRetentionApply not set",
         },
         `cron-reaper: dry run, would prune ${batch.length} expired cron run session(s)`,
       );
@@ -212,10 +203,7 @@ export async function sweepCronRunSessions(params: {
       }
     }
   } catch (err) {
-    params.log.warn(
-      { err: String(err) },
-      "cron-reaper: failed to sweep session store",
-    );
+    params.log.warn({ err: String(err) }, "cron-reaper: failed to sweep session store");
     return { swept: false, pruned: 0 };
   }
 
@@ -247,18 +235,12 @@ export async function sweepCronRunSessions(params: {
         });
       }
     } catch (err) {
-      params.log.warn(
-        { err: String(err) },
-        "cron-reaper: transcript cleanup failed",
-      );
+      params.log.warn({ err: String(err) }, "cron-reaper: transcript cleanup failed");
     }
   }
 
   if (pruned > 0) {
-    params.log.info(
-      { pruned, retentionMs },
-      `cron-reaper: pruned ${pruned} expired cron run session(s)`,
-    );
+    params.log.info({ pruned, retentionMs }, `cron-reaper: pruned ${pruned} expired cron run session(s)`);
   }
 
   return { swept: true, pruned };

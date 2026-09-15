@@ -28,24 +28,12 @@ import { incrementCompactionCount } from "./session-updates.js";
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    tempDirs
-      .splice(0)
-      .map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
-async function seedSessionStore(params: {
-  storePath: string;
-  sessionKey: string;
-  entry: Record<string, unknown>;
-}) {
+async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
   await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-  await fs.writeFile(
-    params.storePath,
-    JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
-    "utf-8",
-  );
+  await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
 }
 
 async function createCompactionSessionFixture(entry: SessionEntry) {
@@ -115,10 +103,7 @@ describe("history helpers", () => {
       entry: { sender: "C", body: "three" },
     });
 
-    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual([
-      "two",
-      "three",
-    ]);
+    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual(["two", "three"]);
   });
 
   it("builds context from map and appends entry", () => {
@@ -133,11 +118,7 @@ describe("history helpers", () => {
       formatEntry: (entry) => `${entry.sender}: ${entry.body}`,
     });
 
-    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual([
-      "one",
-      "two",
-      "three",
-    ]);
+    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual(["one", "two", "three"]);
     expect(result).toContain(HISTORY_CONTEXT_MARKER);
     expect(result).toContain("A: one");
     expect(result).toContain("B: two");
@@ -155,10 +136,7 @@ describe("history helpers", () => {
       formatEntry: (entry) => `${entry.sender}: ${entry.body}`,
     });
 
-    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual([
-      "one",
-      "two",
-    ]);
+    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual(["one", "two"]);
     expect(result).toContain(HISTORY_CONTEXT_MARKER);
     expect(result).toContain("A: one");
     expect(result).toContain("B: two");
@@ -191,9 +169,7 @@ describe("history helpers", () => {
       limit: 2,
       entry: { sender: "B", body: "two" },
     });
-    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual([
-      "two",
-    ]);
+    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual(["two"]);
   });
 
   it("clears history entries only when enabled", () => {
@@ -204,10 +180,7 @@ describe("history helpers", () => {
     ]);
 
     clearHistoryEntriesIfEnabled({ historyMap, historyKey: "group", limit: 0 });
-    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual([
-      "one",
-      "two",
-    ]);
+    expect(historyMap.get("group")?.map((entry) => entry.body)).toEqual(["one", "two"]);
 
     clearHistoryEntriesIfEnabled({ historyMap, historyKey: "group", limit: 2 });
     expect(historyMap.get("group")).toEqual([]);
@@ -263,8 +236,7 @@ describe("memory reminder", () => {
       resolveMemoryReminderDecision({
         entry: {
           memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
-          memoryReminderNextAt:
-            nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+          memoryReminderNextAt: nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
         },
         nowMs,
       }),
@@ -294,8 +266,7 @@ describe("incrementCompactionCount", () => {
       updatedAt: Date.now(),
       compactionCount: 2,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     const result = await incrementCompactionCount({
       sessionEntry: entry,
@@ -319,8 +290,7 @@ describe("incrementCompactionCount", () => {
       outputTokens: 10_000,
       lastCallOutputTokens: 2_000,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,
@@ -348,8 +318,7 @@ describe("incrementCompactionCount", () => {
       outputTokens: 10_000,
       lastCallOutputTokens: 2_000,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,
@@ -372,8 +341,7 @@ describe("incrementCompactionCount", () => {
       totalTokens: 12_000,
       totalTokensFresh: true,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
     loadSessionStore(storePath, "test");
     // Simulate the concurrent tools_load through the partial-update path,
     // which is the path the real writer (loadTools) uses. Since #650 the
@@ -406,8 +374,7 @@ describe("incrementCompactionCount", () => {
       outputTokens: 10_000,
       lastCallOutputTokens: 2_000,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,
@@ -425,9 +392,7 @@ describe("incrementCompactionCount", () => {
   });
 
   it("updates sessionId and sessionFile when compaction rotated transcripts", async () => {
-    const tmp = await fs.mkdtemp(
-      path.join(os.tmpdir(), "easy-compact-rotate-"),
-    );
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-rotate-"));
     tempDirs.push(tmp);
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
@@ -451,9 +416,7 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedDir, "s2-topic-456.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2-topic-456.jsonl"));
   });
 
   it("preserves fork transcript filenames when compaction rotates transcripts", async () => {
@@ -481,26 +444,17 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedDir, "2026-03-23T12-34-56-789Z_s2.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "2026-03-23T12-34-56-789Z_s2.jsonl"));
   });
 
   it("falls back to the derived transcript path when rewritten absolute sessionFile is unsafe", async () => {
-    const tmp = await fs.mkdtemp(
-      path.join(os.tmpdir(), "easy-compact-unsafe-"),
-    );
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "easy-compact-unsafe-"));
     tempDirs.push(tmp);
     const storePath = path.join(tmp, "sessions.json");
     const sessionKey = "main";
     // "Unsafe" means OUTSIDE the sessions directory (a nested subdirectory of it
     // is still contained and is kept as-is), so escape the store dir entirely.
-    const unsafePath = path.join(
-      tmp,
-      "..",
-      `${path.basename(tmp)}-outside`,
-      "s1.jsonl",
-    );
+    const unsafePath = path.join(tmp, "..", `${path.basename(tmp)}-outside`, "s1.jsonl");
     const entry = {
       sessionId: "s1",
       sessionFile: unsafePath,
@@ -521,9 +475,7 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedDir, "s2.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2.jsonl"));
   });
 
   it("increments compaction count by an explicit amount", async () => {
@@ -532,8 +484,7 @@ describe("incrementCompactionCount", () => {
       updatedAt: Date.now(),
       compactionCount: 2,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     const result = await incrementCompactionCount({
       sessionEntry: entry,
@@ -555,8 +506,7 @@ describe("incrementCompactionCount", () => {
       updatedAt: Date.now(),
       compactionCount: 1,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,
@@ -569,9 +519,7 @@ describe("incrementCompactionCount", () => {
     const stored = loadSessionStore(storePath, "test");
     const expectedSessionDir = await fs.realpath(path.dirname(storePath));
     expect(stored[sessionKey].sessionId).toBe("new-session-id");
-    expect(stored[sessionKey].sessionFile).toBe(
-      path.join(expectedSessionDir, "new-session-id.jsonl"),
-    );
+    expect(stored[sessionKey].sessionFile).toBe(path.join(expectedSessionDir, "new-session-id.jsonl"));
     expect(stored[sessionKey].compactionCount).toBe(2);
   });
 
@@ -582,8 +530,7 @@ describe("incrementCompactionCount", () => {
       updatedAt: Date.now(),
       compactionCount: 0,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,
@@ -612,8 +559,7 @@ describe("incrementCompactionCount", () => {
       cacheRead: 100_000,
       cacheWrite: 5_000,
     } as SessionEntry;
-    const { storePath, sessionKey, sessionStore } =
-      await createCompactionSessionFixture(entry);
+    const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     await incrementCompactionCount({
       sessionEntry: entry,

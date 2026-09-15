@@ -2,17 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  addSubagentRunForTests,
-  resetSubagentRegistryForTests,
-} from "../agents/subagent-registry.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import {
-  closeSessionsDb,
-  setSessionsDbPathForTests,
-} from "../config/sessions/sessions-db.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionsListParams } from "./protocol/index.js";
 import {
   listSessionsFromStoreCooperatively,
@@ -137,10 +131,7 @@ function seedStore(): void {
 }
 
 /** Median wall time over `TIMING_REPS` runs, after one warm-up run. */
-async function medianMs(
-  run: () => unknown,
-  reps = TIMING_REPS,
-): Promise<number> {
+async function medianMs(run: () => unknown, reps = TIMING_REPS): Promise<number> {
   await run();
   const samples: number[] = [];
   for (let i = 0; i < reps; i++) {
@@ -148,9 +139,7 @@ async function medianMs(
     await run();
     samples.push(performance.now() - started);
   }
-  return samples.toSorted((left, right) => left - right)[
-    Math.floor(samples.length / 2)
-  ];
+  return samples.toSorted((left, right) => left - right)[Math.floor(samples.length / 2)];
 }
 
 /**
@@ -160,10 +149,7 @@ async function medianMs(
  */
 async function wholeMapListMs(): Promise<number> {
   return await medianMs(async () => {
-    const { storePath, store } = loadCombinedSessionStoreForGateway(
-      cfg,
-      "test",
-    );
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
     await listSessionsFromStoreCooperatively({
       cfg,
       storePath,
@@ -208,13 +194,7 @@ beforeEach(() => {
   cfg = {
     session: {
       mainKey: "main",
-      store: path.join(
-        stateDir,
-        "agents",
-        "{agentId}",
-        "sessions",
-        "sessions.json",
-      ),
+      store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
     },
     agents: { list: AGENTS.map((id, i) => ({ id, default: i === 0 })) },
   } as EasyConfig;
@@ -259,10 +239,7 @@ function normalise(result: Awaited<ReturnType<typeof legacyList>>) {
         ...session,
         childSessions: session.childSessions?.toSorted(),
       }))
-      .toSorted(
-        (a, b) =>
-          (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.key.localeCompare(b.key),
-      ),
+      .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.key.localeCompare(b.key)),
   };
 }
 
@@ -289,10 +266,7 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
 
   for (const { name, opts } of cases) {
     test(`${name}: identical to the whole-map implementation`, async () => {
-      const [before, after] = [
-        await legacyList(opts),
-        await listSessionsPageCooperatively({ cfg, opts }),
-      ];
+      const [before, after] = [await legacyList(opts), await listSessionsPageCooperatively({ cfg, opts })];
       expect(normalise(after)).toEqual(normalise(before));
     });
   }
@@ -306,12 +280,8 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
       cfg,
       opts: { limit: 20, spawnedBy: "agent:codex:main" },
     });
-    expect(result.sessions.map((s) => s.key)).toContain(
-      "agent:codex:alias-child",
-    );
-    expect(result.sessions.map((s) => s.key)).not.toContain(
-      "agent:main:alias-child",
-    );
+    expect(result.sessions.map((s) => s.key)).toContain("agent:codex:alias-child");
+    expect(result.sessions.map((s) => s.key)).not.toContain("agent:main:alias-child");
   });
 
   test("never returns a cron run session", async () => {
@@ -335,9 +305,7 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
       cfg,
       opts: { limit: 60 },
     });
-    expect(again.sessions.map((s) => s.key)).toEqual(
-      result.sessions.map((s) => s.key),
-    );
+    expect(again.sessions.map((s) => s.key)).toEqual(result.sessions.map((s) => s.key));
     for (let i = 1; i < result.sessions.length; i++) {
       const prev = result.sessions[i - 1];
       const cur = result.sessions[i];
@@ -430,9 +398,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
    * on the same fixture in the same process, because an absolute millisecond
    * ceiling on a shared box measures the box.
    */
-  async function perRowMs(
-    run: () => Promise<{ count: number }>,
-  ): Promise<number> {
+  async function perRowMs(run: () => Promise<{ count: number }>): Promise<number> {
     let count = 1;
     const median = await medianMs(async () => {
       count = (await run()).count;
@@ -441,14 +407,9 @@ describe("an unbounded listing costs no more per row than the whole-map read did
   }
 
   test("per-row cost is at most the whole-map implementation's", async () => {
-    const after = await perRowMs(() =>
-      listSessionsPageCooperatively({ cfg, opts: {} }),
-    );
+    const after = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
     const before = await perRowMs(async () => {
-      const { storePath, store } = loadCombinedSessionStoreForGateway(
-        cfg,
-        "test",
-      );
+      const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
       return await listSessionsFromStoreCooperatively({
         cfg,
         storePath,
@@ -466,12 +427,8 @@ describe("an unbounded listing costs no more per row than the whole-map read did
   });
 
   test("per-row cost does not grow with page size", async () => {
-    const small = await perRowMs(() =>
-      listSessionsPageCooperatively({ cfg, opts: { limit: 200 } }),
-    );
-    const large = await perRowMs(() =>
-      listSessionsPageCooperatively({ cfg, opts: {} }),
-    );
+    const small = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: { limit: 200 } }));
+    const large = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
     expect(large).toBeLessThanOrEqual(small * 2);
   });
 
@@ -523,8 +480,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     for (let i = 0; i < TIMING_REPS; i++) {
       runs.push(await measure());
     }
-    const median = (values: number[]) =>
-      values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+    const median = (values: number[]) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
     const gap = median(runs.map((run) => run.longestGapMs));
     const total = median(runs.map((run) => run.totalMs));
 
@@ -540,16 +496,10 @@ describe("an unbounded listing costs no more per row than the whole-map read did
       });
       expect(result.total).toBeGreaterThan(SESSION_COUNT);
       expect(result.count).toBe(result.sessions.length);
-      expect(result.count).toBe(
-        limit === undefined ? result.total : Math.min(limit, result.total),
-      );
-      expect(new Set(result.sessions.map((session) => session.key)).size).toBe(
-        result.count,
-      );
+      expect(result.count).toBe(limit === undefined ? result.total : Math.min(limit, result.total));
+      expect(new Set(result.sessions.map((session) => session.key)).size).toBe(result.count);
       for (let i = 1; i < result.sessions.length; i++) {
-        expect(result.sessions[i - 1].updatedAt ?? 0).toBeGreaterThanOrEqual(
-          result.sessions[i].updatedAt ?? 0,
-        );
+        expect(result.sessions[i - 1].updatedAt ?? 0).toBeGreaterThanOrEqual(result.sessions[i].updatedAt ?? 0);
       }
     });
   }
@@ -567,9 +517,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
       cfg,
       opts: { limit: 1 },
     });
-    expect(zero.sessions.map((s) => s.key)).toEqual(
-      one.sessions.map((s) => s.key),
-    );
+    expect(zero.sessions.map((s) => s.key)).toEqual(one.sessions.map((s) => s.key));
   });
 
   test("a row's childSessions are ordered by key, deterministically (the second ordering change)", async () => {
@@ -605,8 +553,7 @@ describe("an unbounded listing costs no more per row than the whole-map read did
 describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
   test("resolves by label with a point query, not a scan", async () => {
     const utils = await import("../config/sessions.js");
-    const resolve = () =>
-      resolveSessionKeyFromResolveParams({ cfg, p: { label: "label-14" } });
+    const resolve = () => resolveSessionKeyFromResolveParams({ cfg, p: { label: "label-14" } });
 
     // Deterministic half.
     const spy = vi.spyOn(utils, "loadSessionStore");
@@ -628,8 +575,7 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
   test("resolves by sessionId with a point query, not a scan", async () => {
     const utils = await import("../config/sessions.js");
     const target = "00004242-0000-4000-8000-000000000000";
-    const resolve = () =>
-      resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: target } });
+    const resolve = () => resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: target } });
 
     await resolve();
     const spy = vi.spyOn(utils, "loadSessionStore");
@@ -653,9 +599,7 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
   });
 
   test("reports an unknown label and an unknown sessionId the way it always did", async () => {
-    expect(
-      await resolveSessionKeyFromResolveParams({ cfg, p: { label: "nope" } }),
-    ).toMatchObject({ ok: false });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { label: "nope" } })).toMatchObject({ ok: false });
     expect(
       await resolveSessionKeyFromResolveParams({
         cfg,
@@ -667,8 +611,7 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
 
 describe("the page query keeps its plan", () => {
   test("the rows query scans the recency index and never sorts", async () => {
-    const { dbExplainForTests } =
-      await import("../config/sessions/sessions-db.js");
+    const { dbExplainForTests } = await import("../config/sessions/sessions-db.js");
     const targets = resolveGatewaySessionStoreTargets(cfg);
     // Warm the migration so the namespaces exist.
     await listSessionsPageCooperatively({ cfg, opts: { limit: 1 } });
@@ -697,9 +640,7 @@ describe("what sessions.list search matches", () => {
     // match `widgets 1199`), so each assertion is about the FIELD being
     // searched, not about which row won a page.
     const matched = async (search: string) =>
-      (
-        await listSessionsPageCooperatively({ cfg, opts: { limit: 5, search } })
-      ).sessions.map((session) => session.key);
+      (await listSessionsPageCooperatively({ cfg, opts: { limit: 5, search } })).sessions.map((session) => session.key);
 
     // subject, on rows where n % 11 === 0
     expect(await matched("widgets 3333")).toEqual(["agent:main:sess-3333"]);
@@ -710,9 +651,7 @@ describe("what sessions.list search matches", () => {
     // the canonical session key itself
     expect(await matched("sess-4242")).toEqual(["agent:codex:sess-4242"]);
     // sessionId
-    expect(await matched("00004242-0000-4000-8000-000000000000")).toEqual([
-      "agent:codex:sess-4242",
-    ]);
+    expect(await matched("00004242-0000-4000-8000-000000000000")).toEqual(["agent:codex:sess-4242"]);
     // and a needle that appears in NO stored field matches nothing, which is the
     // half that says derived titles are out: every session has a first message,
     // and none of them is reachable this way.
@@ -732,9 +671,7 @@ describe("what sessions.list search matches", () => {
       cfg,
       opts: { limit: 5, search: "^display 9997$", regex: true },
     });
-    expect(insensitive.sessions.map((s) => s.key)).toEqual([
-      "agent:claude:sess-9997",
-    ]);
+    expect(insensitive.sessions.map((s) => s.key)).toEqual(["agent:claude:sess-9997"]);
   });
 
   test("an invalid regex returns nothing rather than failing the listing", async () => {

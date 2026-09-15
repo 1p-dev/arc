@@ -5,39 +5,22 @@ import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
-import {
-  CURRENT_EASY_SESSION_VERSION,
-  updateSessionStore,
-} from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, updateSessionStore } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
-import {
-  deliverNodeShellExit,
-  deliverNodeShellOutput,
-} from "../infra/node-shell-runs.js";
+import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import {
-  parseRiderMode,
-  readRiderModeFromCaps,
-  withRiderModeCap,
-  type RiderMode,
-} from "../infra/rider-mode.js";
+import { parseRiderMode, readRiderModeFromCaps, withRiderModeCap, type RiderMode } from "../infra/rider-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
 import { announceRiderModeChange } from "./rider-mode-entry.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
-import type {
-  NodeEvent,
-  NodeEventContext,
-} from "./server-node-events-types.js";
-import {
-  loadSessionEntry,
-  migrateAndPruneGatewaySessionStoreKey,
-} from "./session-utils.js";
+import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
+import { loadSessionEntry, migrateAndPruneGatewaySessionStoreKey } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
 const MAX_EXEC_EVENT_OUTPUT_CHARS = 180;
@@ -45,10 +28,7 @@ const MAX_NOTIFICATION_EVENT_TEXT_CHARS = 120;
 const VOICE_TRANSCRIPT_DEDUPE_WINDOW_MS = 1500;
 const MAX_RECENT_VOICE_TRANSCRIPTS = 200;
 
-const recentVoiceTranscripts = new Map<
-  string,
-  { fingerprint: string; ts: number }
->();
+const recentVoiceTranscripts = new Map<string, { fingerprint: string; ts: number }>();
 
 /**
  * A node exec event's command line, rendered for a surface that keeps it (#682).
@@ -72,15 +52,10 @@ function normalizeNonEmptyString(value: unknown): string | null {
 }
 
 function normalizeFiniteInteger(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.trunc(value)
-    : null;
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 
-function resolveVoiceTranscriptFingerprint(
-  obj: Record<string, unknown>,
-  text: string,
-): string {
+function resolveVoiceTranscriptFingerprint(obj: Record<string, unknown>, text: string): string {
   const eventId =
     normalizeNonEmptyString(obj.eventId) ??
     normalizeNonEmptyString(obj.providerEventId) ??
@@ -89,11 +64,8 @@ function resolveVoiceTranscriptFingerprint(
     return `event:${eventId}`;
   }
 
-  const callId =
-    normalizeNonEmptyString(obj.providerCallId) ??
-    normalizeNonEmptyString(obj.callId);
-  const sequence =
-    normalizeFiniteInteger(obj.sequence) ?? normalizeFiniteInteger(obj.seq);
+  const callId = normalizeNonEmptyString(obj.providerCallId) ?? normalizeNonEmptyString(obj.callId);
+  const sequence = normalizeFiniteInteger(obj.sequence) ?? normalizeFiniteInteger(obj.seq);
   if (callId && sequence !== null) {
     return `call-seq:${callId}:${sequence}`;
   }
@@ -113,11 +85,7 @@ function resolveVoiceTranscriptFingerprint(
   return `text:${text}`;
 }
 
-function shouldDropDuplicateVoiceTranscript(params: {
-  sessionKey: string;
-  fingerprint: string;
-  now: number;
-}): boolean {
+function shouldDropDuplicateVoiceTranscript(params: { sessionKey: string; fingerprint: string; now: number }): boolean {
   const previous = recentVoiceTranscripts.get(params.sessionKey);
   if (
     previous &&
@@ -209,9 +177,7 @@ async function touchSessionStore(params: {
     const next = {
       ...current,
       sessionId: params.sessionId,
-      easySessionVersion: current
-        ? current.easySessionVersion
-        : CURRENT_EASY_SESSION_VERSION,
+      easySessionVersion: current ? current.easySessionVersion : CURRENT_EASY_SESSION_VERSION,
       updatedAt: params.now,
     };
     store[primaryKey] = next;
@@ -240,9 +206,7 @@ async function touchSessionStoreSafely(params: {
       now: params.now,
     });
   } catch (err) {
-    params.ctx.logGateway.warn(
-      "voice session-store update failed: " + formatForLog(err),
-    );
+    params.ctx.logGateway.warn("voice session-store update failed: " + formatForLog(err));
     return undefined;
   }
 }
@@ -258,14 +222,11 @@ function parseSessionKeyFromPayloadJSON(payloadJSON: string): string | null {
     return null;
   }
   const obj = payload as Record<string, unknown>;
-  const sessionKey =
-    typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : "";
+  const sessionKey = typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : "";
   return sessionKey.length > 0 ? sessionKey : null;
 }
 
-function parsePayloadObject(
-  payloadJSON?: string | null,
-): Record<string, unknown> | null {
+function parsePayloadObject(payloadJSON?: string | null): Record<string, unknown> | null {
   if (!payloadJSON) {
     return null;
   }
@@ -275,9 +236,7 @@ function parsePayloadObject(
   } catch {
     return null;
   }
-  return typeof payload === "object" && payload !== null
-    ? (payload as Record<string, unknown>)
-    : null;
+  return typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
 }
 
 async function sendReceiptAck(params: {
@@ -312,11 +271,7 @@ async function sendReceiptAck(params: {
   });
 }
 
-export const handleNodeEvent = async (
-  ctx: NodeEventContext,
-  nodeId: string,
-  evt: NodeEvent,
-) => {
+export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt: NodeEvent) => {
   switch (evt.event) {
     case "voice.transcript": {
       const obj = parsePayloadObject(evt.payloadJSON);
@@ -330,16 +285,13 @@ export const handleNodeEvent = async (
       if (text.length > 20_000) {
         return;
       }
-      const sessionKeyRaw =
-        typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : "";
+      const sessionKeyRaw = typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : "";
       const cfg = loadConfig();
       const rawMainKey = normalizeMainKey(cfg.session?.mainKey);
       const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : rawMainKey;
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
       if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry })) {
-        ctx.logGateway.warn(
-          `voice transcript rejected for unavailable session ${canonicalKey}`,
-        );
+        ctx.logGateway.warn(`voice transcript rejected for unavailable session ${canonicalKey}`);
         return;
       }
       const now = Date.now();
@@ -392,9 +344,7 @@ export const handleNodeEvent = async (
         defaultRuntime,
         ctx.deps,
       ).catch((err) => {
-        ctx.logGateway.warn(
-          `agent failed node=${nodeId}: ${formatForLog(err)}`,
-        );
+        ctx.logGateway.warn(`agent failed node=${nodeId}: ${formatForLog(err)}`);
       });
       return;
     }
@@ -427,20 +377,14 @@ export const handleNodeEvent = async (
         return;
       }
       let message = (link?.message ?? "").trim();
-      const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(
-        link?.attachments ?? undefined,
-      );
+      const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(link?.attachments ?? undefined);
       let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
       if (normalizedAttachments.length > 0) {
         try {
-          const parsed = await parseMessageWithAttachments(
-            message,
-            normalizedAttachments,
-            {
-              maxBytes: 5_000_000,
-              log: ctx.logGateway,
-            },
-          );
+          const parsed = await parseMessageWithAttachments(message, normalizedAttachments, {
+            maxBytes: 5_000_000,
+            log: ctx.logGateway,
+          });
           message = parsed.message.trim();
           images = parsed.images;
         } catch {
@@ -454,30 +398,20 @@ export const handleNodeEvent = async (
         return;
       }
 
-      const channelRaw =
-        typeof link?.channel === "string" ? link.channel.trim() : "";
+      const channelRaw = typeof link?.channel === "string" ? link.channel.trim() : "";
       let channel = normalizeChannelId(channelRaw) ?? undefined;
-      let to =
-        typeof link?.to === "string" && link.to.trim()
-          ? link.to.trim()
-          : undefined;
+      let to = typeof link?.to === "string" && link.to.trim() ? link.to.trim() : undefined;
       const deliverRequested = Boolean(link?.deliver);
       const wantsReceipt = Boolean(link?.receipt);
-      const receiptTextRaw =
-        typeof link?.receiptText === "string" ? link.receiptText.trim() : "";
-      const receiptText =
-        receiptTextRaw ||
-        "Just received your iOS share + request, working on it.";
+      const receiptTextRaw = typeof link?.receiptText === "string" ? link.receiptText.trim() : "";
+      const receiptText = receiptTextRaw || "Just received your iOS share + request, working on it.";
 
       const sessionKeyRaw = (link?.sessionKey ?? "").trim();
-      const sessionKey =
-        sessionKeyRaw.length > 0 ? sessionKeyRaw : `node-${nodeId}`;
+      const sessionKey = sessionKeyRaw.length > 0 ? sessionKeyRaw : `node-${nodeId}`;
       const cfg = loadConfig();
       const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
       if (!isAuthorizedSessionAgent({ cfg, sessionKey, entry })) {
-        ctx.logGateway.warn(
-          `agent request rejected for unavailable session ${canonicalKey}`,
-        );
+        ctx.logGateway.warn(`agent request rejected for unavailable session ${canonicalKey}`);
         return;
       }
       const now = Date.now();
@@ -495,11 +429,8 @@ export const handleNodeEvent = async (
 
       if (deliverRequested && (!channel || !to)) {
         const entryChannel =
-          typeof liveEntry?.lastChannel === "string"
-            ? normalizeChannelId(liveEntry.lastChannel)
-            : undefined;
-        const entryTo =
-          typeof liveEntry?.lastTo === "string" ? liveEntry.lastTo.trim() : "";
+          typeof liveEntry?.lastChannel === "string" ? normalizeChannelId(liveEntry.lastChannel) : undefined;
+        const entryTo = typeof liveEntry?.lastTo === "string" ? liveEntry.lastTo.trim() : "";
         if (!channel && entryChannel) {
           channel = entryChannel;
         }
@@ -525,9 +456,7 @@ export const handleNodeEvent = async (
           to: deliveryTo,
           text: receiptText,
         }).catch((err) => {
-          ctx.logGateway.warn(
-            `agent receipt failed node=${nodeId}: ${formatForLog(err)}`,
-          );
+          ctx.logGateway.warn(`agent receipt failed node=${nodeId}: ${formatForLog(err)}`);
         });
       } else if (wantsReceipt) {
         ctx.logGateway.warn(
@@ -545,10 +474,7 @@ export const handleNodeEvent = async (
           deliver,
           to: deliveryTo,
           channel: deliveryChannel,
-          timeout:
-            typeof link?.timeoutSeconds === "number"
-              ? link.timeoutSeconds.toString()
-              : undefined,
+          timeout: typeof link?.timeoutSeconds === "number" ? link.timeoutSeconds.toString() : undefined,
           messageChannel: "node",
           senderIsOwner: false,
           allowModelOverride: false,
@@ -556,9 +482,7 @@ export const handleNodeEvent = async (
         defaultRuntime,
         ctx.deps,
       ).catch((err) => {
-        ctx.logGateway.warn(
-          `agent failed node=${nodeId}: ${formatForLog(err)}`,
-        );
+        ctx.logGateway.warn(`agent failed node=${nodeId}: ${formatForLog(err)}`);
       });
       return;
     }
@@ -575,16 +499,11 @@ export const handleNodeEvent = async (
       if (!key) {
         return;
       }
-      const sessionKeyRaw =
-        normalizeNonEmptyString(obj.sessionKey) ?? `node-${nodeId}`;
+      const sessionKeyRaw = normalizeNonEmptyString(obj.sessionKey) ?? `node-${nodeId}`;
       const { canonicalKey: sessionKey } = loadSessionEntry(sessionKeyRaw);
       const packageName = normalizeNonEmptyString(obj.packageName);
-      const title = compactNotificationEventText(
-        normalizeNonEmptyString(obj.title) ?? "",
-      );
-      const text = compactNotificationEventText(
-        normalizeNonEmptyString(obj.text) ?? "",
-      );
+      const title = compactNotificationEventText(normalizeNonEmptyString(obj.title) ?? "");
+      const text = compactNotificationEventText(normalizeNonEmptyString(obj.text) ?? "");
 
       let summary = `Notification ${change} (node=${nodeId} key=${key}`;
       if (packageName) {
@@ -598,10 +517,7 @@ export const handleNodeEvent = async (
         }
       }
 
-      const fingerprint = createHash("sha256")
-        .update(summary)
-        .digest("hex")
-        .slice(0, 16);
+      const fingerprint = createHash("sha256").update(summary).digest("hex").slice(0, 16);
       void deliverSystemSessionInput({
         sessionKey,
         idempotencyKey: `notification-event:${nodeId}:${key}:${change}:${fingerprint}`,
@@ -620,9 +536,7 @@ export const handleNodeEvent = async (
           },
         },
       }).catch((error) => {
-        ctx.logGateway.warn(
-          `notification session input failed node=${nodeId}: ${formatForLog(error)}`,
-        );
+        ctx.logGateway.warn(`notification session input failed node=${nodeId}: ${formatForLog(error)}`);
       });
       return;
     }
@@ -670,18 +584,11 @@ export const handleNodeEvent = async (
           registryMode = readRiderModeFromCaps(caps);
           return withRiderModeCap(caps, mode);
         }) ?? false;
-      const previousMode = updated
-        ? registryMode
-        : parseRiderMode(obj?.previousMode);
-      const closed =
-        typeof obj?.closedShellSessions === "number"
-          ? obj.closedShellSessions
-          : undefined;
+      const previousMode = updated ? registryMode : parseRiderMode(obj?.previousMode);
+      const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
       ctx.logGateway.warn(
         `node ${nodeId} Easy Rider mode is now ${mode}` +
-          (typeof obj?.previousMode === "string"
-            ? ` (was ${obj.previousMode})`
-            : "") +
+          (typeof obj?.previousMode === "string" ? ` (was ${obj.previousMode})` : "") +
           (closed ? `; ${closed} shell session(s) closed` : ""),
       );
       // The standing prompt line only reaches a chat on its next turn, so the
@@ -721,10 +628,7 @@ export const handleNodeEvent = async (
       if (!obj) {
         return;
       }
-      const sessionKey =
-        typeof obj.sessionKey === "string"
-          ? obj.sessionKey.trim()
-          : `node-${nodeId}`;
+      const sessionKey = typeof obj.sessionKey === "string" ? obj.sessionKey.trim() : `node-${nodeId}`;
       if (!sessionKey) {
         return;
       }
@@ -750,14 +654,8 @@ export const handleNodeEvent = async (
       // hash inside the first. Same renderer as the approval record, so the
       // `[#hash]` on the denied entry that every node approval writes first
       // matches the one on the request entry that follows it.
-      const command =
-        typeof obj.command === "string"
-          ? renderNodeExecCommand(obj.command.trim())
-          : "";
-      const exitCode =
-        typeof obj.exitCode === "number" && Number.isFinite(obj.exitCode)
-          ? obj.exitCode
-          : undefined;
+      const command = typeof obj.command === "string" ? renderNodeExecCommand(obj.command.trim()) : "";
+      const exitCode = typeof obj.exitCode === "number" && Number.isFinite(obj.exitCode) ? obj.exitCode : undefined;
       const timedOut = obj.timedOut === true;
       const output = typeof obj.output === "string" ? obj.output.trim() : "";
       const reason = typeof obj.reason === "string" ? obj.reason.trim() : "";
@@ -771,8 +669,7 @@ export const handleNodeEvent = async (
       } else if (evt.event === "exec.finished") {
         const exitLabel = timedOut ? "timeout" : `code ${exitCode ?? "?"}`;
         const compactOutput = compactExecEventOutput(output);
-        const shouldNotify =
-          timedOut || exitCode !== 0 || compactOutput.length > 0;
+        const shouldNotify = timedOut || exitCode !== 0 || compactOutput.length > 0;
         if (!shouldNotify) {
           return;
         }
@@ -787,10 +684,7 @@ export const handleNodeEvent = async (
         }
       }
 
-      const fingerprint = createHash("sha256")
-        .update(text)
-        .digest("hex")
-        .slice(0, 16);
+      const fingerprint = createHash("sha256").update(text).digest("hex").slice(0, 16);
       const execKey = runId || fingerprint;
       void deliverSystemSessionInput({
         sessionKey,
@@ -799,10 +693,7 @@ export const handleNodeEvent = async (
           kind: "system",
           type: "exec-event",
           text,
-          severity:
-            evt.event === "exec.finished" && !timedOut && exitCode === 0
-              ? "info"
-              : "warn",
+          severity: evt.event === "exec.finished" && !timedOut && exitCode === 0 ? "info" : "warn",
           rollupKey: `exec:${nodeId}:${execKey}`,
           modelContextLimit: 1,
           data: {
@@ -816,9 +707,7 @@ export const handleNodeEvent = async (
           },
         },
       }).catch((error) => {
-        ctx.logGateway.warn(
-          `exec session input failed node=${nodeId}: ${formatForLog(error)}`,
-        );
+        ctx.logGateway.warn(`exec session input failed node=${nodeId}: ${formatForLog(error)}`);
       });
       return;
     }
@@ -827,33 +716,23 @@ export const handleNodeEvent = async (
       if (!obj) {
         return;
       }
-      const transport =
-        typeof obj.transport === "string"
-          ? obj.transport.trim().toLowerCase()
-          : "direct";
+      const transport = typeof obj.transport === "string" ? obj.transport.trim().toLowerCase() : "direct";
       const topic = typeof obj.topic === "string" ? obj.topic : "";
       const environment = obj.environment;
       try {
         if (transport === "relay") {
-          const gatewayDeviceId =
-            typeof obj.gatewayDeviceId === "string"
-              ? obj.gatewayDeviceId.trim()
-              : "";
+          const gatewayDeviceId = typeof obj.gatewayDeviceId === "string" ? obj.gatewayDeviceId.trim() : "";
           const currentGatewayDeviceId = loadOrCreateDeviceIdentity().deviceId;
           if (!gatewayDeviceId || gatewayDeviceId !== currentGatewayDeviceId) {
-            ctx.logGateway.warn(
-              `push relay register rejected node=${nodeId}: gateway identity mismatch`,
-            );
+            ctx.logGateway.warn(`push relay register rejected node=${nodeId}: gateway identity mismatch`);
             return;
           }
           await registerApnsRegistration({
             nodeId,
             transport: "relay",
-            relayHandle:
-              typeof obj.relayHandle === "string" ? obj.relayHandle : "",
+            relayHandle: typeof obj.relayHandle === "string" ? obj.relayHandle : "",
             sendGrant: typeof obj.sendGrant === "string" ? obj.sendGrant : "",
-            installationId:
-              typeof obj.installationId === "string" ? obj.installationId : "",
+            installationId: typeof obj.installationId === "string" ? obj.installationId : "",
             topic,
             environment,
             distribution: obj.distribution,
@@ -869,9 +748,7 @@ export const handleNodeEvent = async (
           });
         }
       } catch (err) {
-        ctx.logGateway.warn(
-          `push apns register failed node=${nodeId}: ${formatForLog(err)}`,
-        );
+        ctx.logGateway.warn(`push apns register failed node=${nodeId}: ${formatForLog(err)}`);
       }
       return;
     }

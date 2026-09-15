@@ -1,15 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { typedCases } from "../../test-utils/typed-cases.js";
@@ -21,9 +13,7 @@ const validateConfigObjectWithPluginsMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../config/config.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/config.js")>(
-    "../../config/config.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
   return {
     ...actual,
     readConfigFileSnapshot: readConfigFileSnapshotMock,
@@ -37,9 +27,9 @@ const addChannelAllowFromStoreEntryMock = vi.hoisted(() => vi.fn());
 const removeChannelAllowFromStoreEntryMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../pairing/pairing-store.js", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../pairing/pairing-store.js")
-  >("../../pairing/pairing-store.js");
+  const actual = await vi.importActual<typeof import("../../pairing/pairing-store.js")>(
+    "../../pairing/pairing-store.js",
+  );
   return {
     ...actual,
     readChannelAllowFromStore: readChannelAllowFromStoreMock,
@@ -49,9 +39,9 @@ vi.mock("../../pairing/pairing-store.js", async () => {
 });
 
 vi.mock("../../channels/plugins/pairing.js", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../channels/plugins/pairing.js")
-  >("../../channels/plugins/pairing.js");
+  const actual = await vi.importActual<typeof import("../../channels/plugins/pairing.js")>(
+    "../../channels/plugins/pairing.js",
+  );
   return {
     ...actual,
     listPairingChannels: () => ["telegram"],
@@ -102,9 +92,7 @@ import type { HandleCommandsParams } from "./commands-types.js";
 
 // Avoid expensive workspace scans during /context tests.
 vi.mock("./commands-context-report.js", () => ({
-  buildContextReply: async (params: {
-    command: { commandBodyNormalized: string };
-  }) => {
+  buildContextReply: async (params: { command: { commandBodyNormalized: string } }) => {
     const normalized = params.command.commandBodyNormalized;
     if (normalized === "/context list") {
       return { text: "Injected workspace files:\n- AGENTS.md" };
@@ -124,18 +112,12 @@ vi.resetModules();
 // the one the command handlers read through -- a seed written via a statically
 // imported `updateSessionStore` is simply invisible to them.
 const { updateSessionStore } = await import("../../config/sessions.js");
-const {
-  addSubagentRunForTests,
-  listSubagentRunsForRequester,
-  resetSubagentRegistryForTests,
-} = await import("../../agents/subagent-registry.js");
-const { setDefaultChannelPluginRegistryForTests } =
-  await import("../../commands/channel-test-helpers.js");
+const { addSubagentRunForTests, listSubagentRunsForRequester, resetSubagentRegistryForTests } =
+  await import("../../agents/subagent-registry.js");
+const { setDefaultChannelPluginRegistryForTests } = await import("../../commands/channel-test-helpers.js");
 const internalHooks = await import("../../hooks/internal-hooks.js");
-const { clearPluginCommands, registerPluginCommand } =
-  await import("../../plugins/commands.js");
-const { abortEmbeddedPiRun, compactEmbeddedPiSession } =
-  await import("../../agents/pi-embedded.js");
+const { clearPluginCommands, registerPluginCommand } = await import("../../plugins/commands.js");
+const { abortEmbeddedPiRun, compactEmbeddedPiSession } = await import("../../agents/pi-embedded.js");
 const { resetBashChatCommandForTests } = await import("./bash-command.js");
 const { handleCompactCommand } = await import("./commands-compact.js");
 const { buildCommandsPaginationKeyboard } = await import("./commands-info.js");
@@ -150,11 +132,7 @@ let testWorkspaceDir = os.tmpdir();
 
 beforeAll(async () => {
   testWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-commands-"));
-  await fs.writeFile(
-    path.join(testWorkspaceDir, "AGENTS.md"),
-    "# Agents\n",
-    "utf-8",
-  );
+  await fs.writeFile(path.join(testWorkspaceDir, "AGENTS.md"), "# Agents\n", "utf-8");
 });
 
 afterAll(async () => {
@@ -175,10 +153,7 @@ beforeEach(() => {
     if (!configPath) {
       return { valid: false, parsed: null };
     }
-    const parsed = JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<
-      string,
-      unknown
-    >;
+    const parsed = JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<string, unknown>;
     return { valid: true, parsed };
   });
   validateConfigObjectWithPluginsMock.mockImplementation((config: unknown) => ({
@@ -211,11 +186,7 @@ async function withTempConfigPath<T>(
   const configPath = path.join(dir, "openclaw.json");
   const previous = process.env.EASY_CONFIG_PATH;
   process.env.EASY_CONFIG_PATH = configPath;
-  await fs.writeFile(
-    configPath,
-    JSON.stringify(initialConfig, null, 2),
-    "utf-8",
-  );
+  await fs.writeFile(configPath, JSON.stringify(initialConfig, null, 2), "utf-8");
   try {
     return await run(configPath);
   } finally {
@@ -237,11 +208,7 @@ async function readJsonFile<T>(filePath: string): Promise<T> {
   return JSON.parse(await fs.readFile(filePath, "utf-8")) as T;
 }
 
-function buildParams(
-  commandBody: string,
-  cfg: EasyConfig,
-  ctxOverrides?: Partial<MsgContext>,
-) {
+function buildParams(commandBody: string, cfg: EasyConfig, ctxOverrides?: Partial<MsgContext>) {
   return buildCommandTestParams(commandBody, cfg, ctxOverrides, {
     workspaceDir: testWorkspaceDir,
   });
@@ -278,9 +245,7 @@ describe("handleCommands gating", () => {
           params.elevated = {
             enabled: true,
             allowed: false,
-            failures: [
-              { gate: "allowFrom", key: "tools.elevated.allowFrom.whatsapp" },
-            ],
+            failures: [{ gate: "allowFrom", key: "tools.elevated.allowFrom.whatsapp" }],
           };
         },
         expectedText: "elevated is not available",
@@ -373,9 +338,7 @@ describe("handleCommands gating", () => {
       testCase.applyParams?.(params);
       const result = await handleCommands(params);
       expect(result.shouldContinue, testCase.name).toBe(false);
-      expect(result.reply?.text, testCase.name).toContain(
-        testCase.expectedText,
-      );
+      expect(result.reply?.text, testCase.name).toContain(testCase.expectedText);
     }
   });
 });
@@ -483,10 +446,7 @@ describe("/approve command", () => {
           Surface: "telegram",
           SenderId: "123",
         },
-        setup: () =>
-          callGatewayMock.mockRejectedValue(
-            new Error("unknown or expired approval id"),
-          ),
+        setup: () => callGatewayMock.mockRejectedValue(new Error("unknown or expired approval id")),
         expectedText: "unknown or expired approval id",
         expectGatewayCalls: 1,
       },
@@ -523,20 +483,12 @@ describe("/approve command", () => {
     ] as const) {
       callGatewayMock.mockReset();
       testCase.setup?.();
-      const params = buildParams(
-        testCase.commandBody,
-        testCase.cfg,
-        testCase.ctx,
-      );
+      const params = buildParams(testCase.commandBody, testCase.cfg, testCase.ctx);
 
       const result = await handleCommands(params);
       expect(result.shouldContinue, testCase.name).toBe(false);
-      expect(result.reply?.text, testCase.name).toContain(
-        testCase.expectedText,
-      );
-      expect(callGatewayMock, testCase.name).toHaveBeenCalledTimes(
-        testCase.expectGatewayCalls,
-      );
+      expect(result.reply?.text, testCase.name).toContain(testCase.expectedText);
+      expect(callGatewayMock, testCase.name).toHaveBeenCalledTimes(testCase.expectGatewayCalls);
     }
   });
 
@@ -572,17 +524,10 @@ describe("/approve command", () => {
 
       const result = await handleCommands(params);
       expect(result.shouldContinue, String(testCase.scopes)).toBe(false);
-      expect(result.reply?.text, String(testCase.scopes)).toContain(
-        testCase.expectedText,
-      );
-      expect(callGatewayMock, String(testCase.scopes)).toHaveBeenCalledTimes(
-        testCase.expectedGatewayCalls,
-      );
+      expect(result.reply?.text, String(testCase.scopes)).toContain(testCase.expectedText);
+      expect(callGatewayMock, String(testCase.scopes)).toHaveBeenCalledTimes(testCase.expectedGatewayCalls);
       if (testCase.expectedGatewayCalls > 0) {
-        expect(
-          callGatewayMock,
-          String(testCase.scopes),
-        ).toHaveBeenLastCalledWith(
+        expect(callGatewayMock, String(testCase.scopes)).toHaveBeenLastCalledWith(
           expect.objectContaining({
             method: "exec.approval.resolve",
             params: { id: "abc", decision: "allow-once" },
@@ -1010,8 +955,7 @@ describe("handleCommands /config configWrites gating", () => {
           params.command.senderIsOwner = true;
           return params;
         })(),
-        expectedText:
-          "cannot replace channels, channel roots, or accounts collections",
+        expectedText: "cannot replace channels, channel roots, or accounts collections",
       },
     ] as const;
 
@@ -1019,12 +963,8 @@ describe("handleCommands /config configWrites gating", () => {
       const previousWriteCount = writeConfigFileMock.mock.calls.length;
       const result = await handleCommands(testCase.params);
       expect(result.shouldContinue, testCase.name).toBe(false);
-      expect(result.reply?.text, testCase.name).toContain(
-        testCase.expectedText,
-      );
-      expect(writeConfigFileMock.mock.calls.length, testCase.name).toBe(
-        previousWriteCount,
-      );
+      expect(result.reply?.text, testCase.name).toContain(testCase.expectedText);
+      expect(writeConfigFileMock.mock.calls.length, testCase.name).toBe(previousWriteCount);
     }
   });
 
@@ -1036,15 +976,11 @@ describe("handleCommands /config configWrites gating", () => {
       {
         name: "blocks /config set from gateway clients without operator.admin",
         run: async () => {
-          const params = buildParams(
-            '/config set messages.ackReaction=":)"',
-            baseCfg,
-            {
-              Provider: INTERNAL_MESSAGE_CHANNEL,
-              Surface: INTERNAL_MESSAGE_CHANNEL,
-              GatewayClientScopes: ["operator.write"],
-            },
-          );
+          const params = buildParams('/config set messages.ackReaction=":)"', baseCfg, {
+            Provider: INTERNAL_MESSAGE_CHANNEL,
+            Surface: INTERNAL_MESSAGE_CHANNEL,
+            GatewayClientScopes: ["operator.write"],
+          });
           params.command.channel = INTERNAL_MESSAGE_CHANNEL;
           params.command.senderIsOwner = true;
           const result = await handleCommands(params);
@@ -1059,15 +995,11 @@ describe("handleCommands /config configWrites gating", () => {
             valid: true,
             parsed: { messages: { ackReaction: ":)" } },
           });
-          const params = buildParams(
-            "/config show messages.ackReaction",
-            baseCfg,
-            {
-              Provider: INTERNAL_MESSAGE_CHANNEL,
-              Surface: INTERNAL_MESSAGE_CHANNEL,
-              GatewayClientScopes: ["operator.write"],
-            },
-          );
+          const params = buildParams("/config show messages.ackReaction", baseCfg, {
+            Provider: INTERNAL_MESSAGE_CHANNEL,
+            Surface: INTERNAL_MESSAGE_CHANNEL,
+            GatewayClientScopes: ["operator.write"],
+          });
           params.command.channel = INTERNAL_MESSAGE_CHANNEL;
           params.command.senderIsOwner = false;
           const result = await handleCommands(params);
@@ -1078,37 +1010,28 @@ describe("handleCommands /config configWrites gating", () => {
       {
         name: "keeps /config set working for gateway operator.admin clients",
         run: async () => {
-          await withTempConfigPath(
-            { messages: { ackReaction: ":)" } },
-            async (configPath) => {
-              readConfigFileSnapshotMock.mockResolvedValueOnce({
-                valid: true,
-                parsed: { messages: { ackReaction: ":)" } },
-              });
-              validateConfigObjectWithPluginsMock.mockImplementation(
-                (config: unknown) => ({
-                  ok: true,
-                  config,
-                }),
-              );
-              const params = buildParams(
-                '/config set messages.ackReaction=":D"',
-                baseCfg,
-                {
-                  Provider: INTERNAL_MESSAGE_CHANNEL,
-                  Surface: INTERNAL_MESSAGE_CHANNEL,
-                  GatewayClientScopes: ["operator.write", "operator.admin"],
-                },
-              );
-              params.command.channel = INTERNAL_MESSAGE_CHANNEL;
-              params.command.senderIsOwner = true;
-              const result = await handleCommands(params);
-              expect(result.shouldContinue).toBe(false);
-              expect(result.reply?.text).toContain("Config updated");
-              const written = await readJsonFile<EasyConfig>(configPath);
-              expect(written.messages?.ackReaction).toBe(":D");
-            },
-          );
+          await withTempConfigPath({ messages: { ackReaction: ":)" } }, async (configPath) => {
+            readConfigFileSnapshotMock.mockResolvedValueOnce({
+              valid: true,
+              parsed: { messages: { ackReaction: ":)" } },
+            });
+            validateConfigObjectWithPluginsMock.mockImplementation((config: unknown) => ({
+              ok: true,
+              config,
+            }));
+            const params = buildParams('/config set messages.ackReaction=":D"', baseCfg, {
+              Provider: INTERNAL_MESSAGE_CHANNEL,
+              Surface: INTERNAL_MESSAGE_CHANNEL,
+              GatewayClientScopes: ["operator.write", "operator.admin"],
+            });
+            params.command.channel = INTERNAL_MESSAGE_CHANNEL;
+            params.command.senderIsOwner = true;
+            const result = await handleCommands(params);
+            expect(result.shouldContinue).toBe(false);
+            expect(result.reply?.text).toContain("Config updated");
+            const written = await readJsonFile<EasyConfig>(configPath);
+            expect(written.messages?.ackReaction).toBe(":D");
+          });
         },
       },
       {
@@ -1128,12 +1051,10 @@ describe("handleCommands /config configWrites gating", () => {
               valid: true,
               parsed: structuredClone(initialConfig),
             });
-            validateConfigObjectWithPluginsMock.mockImplementation(
-              (config: unknown) => ({
-                ok: true,
-                config,
-              }),
-            );
+            validateConfigObjectWithPluginsMock.mockImplementation((config: unknown) => ({
+              ok: true,
+              config,
+            }));
             const params = buildParams(
               "/config set channels.telegram.accounts.work.enabled=false",
               {
@@ -1158,9 +1079,7 @@ describe("handleCommands /config configWrites gating", () => {
             expect(result.shouldContinue).toBe(false);
             expect(result.reply?.text).toContain("Config updated");
             const written = await readJsonFile<EasyConfig>(configPath);
-            expect(written.channels?.telegram?.accounts?.work?.enabled).toBe(
-              false,
-            );
+            expect(written.channels?.telegram?.accounts?.work?.enabled).toBe(false);
           });
         },
       },
@@ -1254,12 +1173,10 @@ describe("handleCommands /allowlist", () => {
   });
 
   it("adds allowlist entries to config and pairing stores", async () => {
-    validateConfigObjectWithPluginsMock.mockImplementation(
-      (config: unknown) => ({
-        ok: true,
-        config,
-      }),
-    );
+    validateConfigObjectWithPluginsMock.mockImplementation((config: unknown) => ({
+      ok: true,
+      config,
+    }));
     const cases = [
       {
         name: "default account",
@@ -1288,21 +1205,13 @@ describe("handleCommands /allowlist", () => {
 
               expect(result.shouldContinue).toBe(false);
               const written = await readJsonFile<EasyConfig>(configPath);
-              expect(
-                written.channels?.telegram?.allowFrom,
-                "default account",
-              ).toEqual(["123", "789"]);
-              expect(
-                addChannelAllowFromStoreEntryMock,
-                "default account",
-              ).toHaveBeenCalledWith({
+              expect(written.channels?.telegram?.allowFrom, "default account").toEqual(["123", "789"]);
+              expect(addChannelAllowFromStoreEntryMock, "default account").toHaveBeenCalledWith({
                 channel: "telegram",
                 entry: "789",
                 accountId: "default",
               });
-              expect(result.reply?.text, "default account").toContain(
-                "DM allowlist added",
-              );
+              expect(result.reply?.text, "default account").toContain("DM allowlist added");
             },
           );
         },
@@ -1338,10 +1247,7 @@ describe("handleCommands /allowlist", () => {
           const result = await handleCommands(params);
 
           expect(result.shouldContinue, "selected account scope").toBe(false);
-          expect(
-            addChannelAllowFromStoreEntryMock,
-            "selected account scope",
-          ).toHaveBeenCalledWith({
+          expect(addChannelAllowFromStoreEntryMock, "selected account scope").toHaveBeenCalledWith({
             channel: "telegram",
             entry: "789",
             accountId: "work",
@@ -1372,21 +1278,15 @@ describe("handleCommands /allowlist", () => {
       valid: true,
       parsed: structuredClone(cfg),
     });
-    const params = buildPolicyParams(
-      "/allowlist add dm --account work --config 789",
-      cfg,
-      {
-        AccountId: "default",
-        Provider: "telegram",
-        Surface: "telegram",
-      },
-    );
+    const params = buildPolicyParams("/allowlist add dm --account work --config 789", cfg, {
+      AccountId: "default",
+      Provider: "telegram",
+      Surface: "telegram",
+    });
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toContain(
-      "channels.telegram.accounts.work.configWrites=true",
-    );
+    expect(result.reply?.text).toContain("channels.telegram.accounts.work.configWrites=true");
     expect(writeConfigFileMock.mock.calls.length).toBe(previousWriteCount);
   });
 
@@ -1427,17 +1327,12 @@ describe("handleCommands /allowlist", () => {
       commands: { text: true, config: true },
       channels: { telegram: { allowFrom: ["123"] } },
     } as EasyConfig;
-    const params = buildPolicyParams(
-      "/allowlist add dm --account __proto__ 789",
-      cfg,
-    );
+    const params = buildPolicyParams("/allowlist add dm --account __proto__ 789", cfg);
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Invalid account id");
-    expect(
-      (Object.prototype as Record<string, unknown>).allowFrom,
-    ).toBeUndefined();
+    expect((Object.prototype as Record<string, unknown>).allowFrom).toBeUndefined();
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 
@@ -1456,12 +1351,10 @@ describe("handleCommands /allowlist", () => {
         expectedAllowFrom: ["222"],
       },
     ] as const;
-    validateConfigObjectWithPluginsMock.mockImplementation(
-      (config: unknown) => ({
-        ok: true,
-        config,
-      }),
-    );
+    validateConfigObjectWithPluginsMock.mockImplementation((config: unknown) => ({
+      ok: true,
+      config,
+    }));
 
     for (const testCase of cases) {
       const initialConfig = {
@@ -1490,14 +1383,10 @@ describe("handleCommands /allowlist", () => {
           },
         } as EasyConfig;
 
-        const params = buildPolicyParams(
-          `/allowlist remove dm ${testCase.removeId}`,
-          cfg,
-          {
-            Provider: testCase.provider,
-            Surface: testCase.provider,
-          },
-        );
+        const params = buildPolicyParams(`/allowlist remove dm ${testCase.removeId}`, cfg, {
+          Provider: testCase.provider,
+          Surface: testCase.provider,
+        });
         const result = await handleCommands(params);
 
         expect(result.shouldContinue).toBe(false);
@@ -1505,9 +1394,7 @@ describe("handleCommands /allowlist", () => {
         const channelConfig = written.channels?.[testCase.provider];
         expect(channelConfig?.allowFrom).toEqual(testCase.expectedAllowFrom);
         expect(channelConfig?.dm?.allowFrom).toBeUndefined();
-        expect(result.reply?.text).toContain(
-          `channels.${testCase.provider}.allowFrom`,
-        );
+        expect(result.reply?.text).toContain(`channels.${testCase.provider}.allowFrom`);
       });
     }
   });
@@ -1519,20 +1406,17 @@ describe("/models command", () => {
     agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
   } as unknown as EasyConfig;
 
-  it.each(["discord", "whatsapp"])(
-    "lists providers on %s (text)",
-    async (surface) => {
-      const params = buildPolicyParams("/models", cfg, {
-        Provider: surface,
-        Surface: surface,
-      });
-      const result = await handleCommands(params);
-      expect(result.shouldContinue).toBe(false);
-      expect(result.reply?.text).toContain("Providers:");
-      expect(result.reply?.text).toContain("anthropic");
-      expect(result.reply?.text).toContain("Use: /models <provider>");
-    },
-  );
+  it.each(["discord", "whatsapp"])("lists providers on %s (text)", async (surface) => {
+    const params = buildPolicyParams("/models", cfg, {
+      Provider: surface,
+      Surface: surface,
+    });
+    const result = await handleCommands(params);
+    expect(result.shouldContinue).toBe(false);
+    expect(result.reply?.text).toContain("Providers:");
+    expect(result.reply?.text).toContain("anthropic");
+    expect(result.reply?.text).toContain("Use: /models <provider>");
+  });
 
   it("rejects unauthorized /models commands", async () => {
     const params = buildPolicyParams("/models", cfg, {
@@ -1558,9 +1442,7 @@ describe("/models command", () => {
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toBe("Select a provider:");
-    const buttons = (
-      result.reply?.channelData as { telegram?: { buttons?: unknown[][] } }
-    )?.telegram?.buttons;
+    const buttons = (result.reply?.channelData as { telegram?: { buttons?: unknown[][] } })?.telegram?.buttons;
     expect(buttons).toBeDefined();
     expect(buttons?.length).toBeGreaterThan(0);
   });
@@ -1582,11 +1464,7 @@ describe("/models command", () => {
       {
         name: "ignores page argument when all flag is present",
         command: "/models anthropic 3 all",
-        includes: [
-          "Models (anthropic",
-          "page 1/1",
-          "anthropic/claude-opus-4-5",
-        ],
+        includes: ["Models (anthropic", "page 1/1", "anthropic/claude-opus-4-5"],
         excludes: ["Page out of range"],
       },
       {
@@ -1613,15 +1491,10 @@ describe("/models command", () => {
       );
       expect(result.shouldContinue, testCase.name).toBe(false);
       for (const expected of testCase.includes) {
-        expect(result.reply?.text, `${testCase.name}: ${expected}`).toContain(
-          expected,
-        );
+        expect(result.reply?.text, `${testCase.name}: ${expected}`).toContain(expected);
       }
       for (const blocked of testCase.excludes ?? []) {
-        expect(
-          result.reply?.text,
-          `${testCase.name}: !${blocked}`,
-        ).not.toContain(blocked);
+        expect(result.reply?.text, `${testCase.name}: !${blocked}`).not.toContain(blocked);
       }
     }
   });
@@ -1641,15 +1514,11 @@ describe("/models command", () => {
     } as unknown as EasyConfig;
 
     // Use discord surface for text-based output tests
-    const providerList = await handleCommands(
-      buildPolicyParams("/models", customCfg, { Surface: "discord" }),
-    );
+    const providerList = await handleCommands(buildPolicyParams("/models", customCfg, { Surface: "discord" }));
     expect(providerList.reply?.text).toContain("localai");
     expect(providerList.reply?.text).toContain("visionpro");
 
-    const result = await handleCommands(
-      buildPolicyParams("/models localai", customCfg, { Surface: "discord" }),
-    );
+    const result = await handleCommands(buildPolicyParams("/models localai", customCfg, { Surface: "discord" }));
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Models (localai");
     expect(result.reply?.text).toContain("localai/ultra-chat");
@@ -1661,10 +1530,8 @@ describe("/models command", () => {
   // into an `agent` rule. So the agent scoping this asserts now has to be
   // seeded as a routing rule rather than as config.
   it("threads the routed agent through /models replies", async () => {
-    const { readRoutingTable, writeRoutingTable } =
-      await import("../../agents/routing/store.js");
-    const { flushRouterCaches } =
-      await import("../../agents/routing/router.js");
+    const { readRoutingTable, writeRoutingTable } = await import("../../agents/routing/store.js");
+    const { flushRouterCaches } = await import("../../agents/routing/router.js");
     const { CURATED } = await import("../../catalog/curated-models.js");
     // Source-of-truth model id: any curated provider the mocked catalog above
     // does not list, so seeing it proves the agent rule (not the catalog) drove
@@ -1804,9 +1671,7 @@ describe("handleCommands hooks", () => {
       },
     ] as const;
     for (const testCase of cases) {
-      const spy = vi
-        .spyOn(internalHooks, "triggerInternalHook")
-        .mockResolvedValue();
+      const spy = vi.spyOn(internalHooks, "triggerInternalHook").mockResolvedValue();
       await handleCommands(testCase.params);
       expect(spy, testCase.name).toHaveBeenCalledWith(testCase.expectedCall);
       spy.mockRestore();
@@ -1831,10 +1696,7 @@ describe("handleCommands context", () => {
       },
       {
         commandBody: "/context detail",
-        expectedText: [
-          "Context breakdown (detailed)",
-          "Top tools (schema size):",
-        ],
+        expectedText: ["Context breakdown (detailed)", "Top tools (schema size):"],
       },
     ] as const;
     for (const testCase of cases) {
@@ -1866,9 +1728,7 @@ describe("handleCommands subagents", () => {
     expect(result.reply?.text).toContain("active subagents:\n-----\n");
     expect(result.reply?.text).toContain("recent subagents (last 30m):");
     expect(result.reply?.text).toContain("\n\nrecent subagents (last 30m):");
-    expect(result.reply?.text).toContain(
-      "recent subagents (last 30m):\n-----\n",
-    );
+    expect(result.reply?.text).toContain("recent subagents (last 30m):\n-----\n");
   });
 
   it("truncates long subagent task text in /subagents list", async () => {
@@ -1967,9 +1827,7 @@ describe("handleCommands subagents", () => {
 
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("active (waiting on 1 child)");
-    expect(result.reply?.text).not.toContain(
-      "recent subagents (last 30m):\n-----\n1. orchestrate child workers",
-    );
+    expect(result.reply?.text).not.toContain("recent subagents (last 30m):\n-----\n1. orchestrate child workers");
   });
 
   it("formats subagent usage with io and prompt/cache breakdown", async () => {
@@ -1983,10 +1841,7 @@ describe("handleCommands subagents", () => {
       createdAt: 1000,
       startedAt: 1000,
     });
-    const storePath = path.join(
-      testWorkspaceDir,
-      "sessions-subagents-usage.json",
-    );
+    const storePath = path.join(testWorkspaceDir, "sessions-subagents-usage.json");
     await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:subagent:usage"] = {
         sessionId: "child-session-usage",
@@ -2005,9 +1860,7 @@ describe("handleCommands subagents", () => {
     const params = buildParams("/subagents list", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toMatch(
-      /tokens 1(\.0)?k \(in 12 \/ out 1(\.0)?k\)/,
-    );
+    expect(result.reply?.text).toMatch(/tokens 1(\.0)?k \(in 12 \/ out 1(\.0)?k\)/);
     expect(result.reply?.text).toContain("prompt/cache 197k");
     expect(result.reply?.text).not.toContain("1k io");
   });
@@ -2068,29 +1921,26 @@ describe("handleCommands subagents", () => {
       expectedText: ["🤖 Subagents: 1 active", "· 1 done"],
       unexpectedText: [] as string[],
     },
-  ])(
-    "$name",
-    async ({ seedRuns, verboseLevel, expectedText, unexpectedText }) => {
-      seedRuns();
-      const cfg = {
-        commands: { text: true },
-        channels: { whatsapp: { allowFrom: ["*"] } },
-        session: { mainKey: "main", scope: "per-sender" },
-      } as EasyConfig;
-      const params = buildParams("/status", cfg);
-      if (verboseLevel === "on") {
-        params.resolvedVerboseLevel = "on";
-      }
-      const result = await handleCommands(params);
-      expect(result.shouldContinue).toBe(false);
-      for (const expected of expectedText) {
-        expect(result.reply?.text).toContain(expected);
-      }
-      for (const blocked of unexpectedText) {
-        expect(result.reply?.text).not.toContain(blocked);
-      }
-    },
-  );
+  ])("$name", async ({ seedRuns, verboseLevel, expectedText, unexpectedText }) => {
+    seedRuns();
+    const cfg = {
+      commands: { text: true },
+      channels: { whatsapp: { allowFrom: ["*"] } },
+      session: { mainKey: "main", scope: "per-sender" },
+    } as EasyConfig;
+    const params = buildParams("/status", cfg);
+    if (verboseLevel === "on") {
+      params.resolvedVerboseLevel = "on";
+    }
+    const result = await handleCommands(params);
+    expect(result.shouldContinue).toBe(false);
+    for (const expected of expectedText) {
+      expect(result.reply?.text).toContain(expected);
+    }
+    for (const blocked of unexpectedText) {
+      expect(result.reply?.text).not.toContain(blocked);
+    }
+  });
 
   it("returns help/usage for invalid or incomplete subagents commands", async () => {
     const cfg = {
@@ -2222,17 +2072,12 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as EasyConfig;
-    const params = buildParams(
-      "/subagents send 1 continue with follow-up details",
-      cfg,
-    );
+    const params = buildParams("/subagents send 1 continue with follow-up details", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("✅ Sent to");
 
-    const agentCall = callGatewayMock.mock.calls.find(
-      (call) => (call[0] as { method?: string }).method === "agent",
-    );
+    const agentCall = callGatewayMock.mock.calls.find((call) => (call[0] as { method?: string }).method === "agent");
     expect(agentCall?.[0]).toMatchObject({
       method: "agent",
       params: {
@@ -2244,10 +2089,8 @@ describe("handleCommands subagents", () => {
 
     const waitCall = callGatewayMock.mock.calls.find(
       (call) =>
-        (call[0] as { method?: string; params?: { runId?: string } }).method ===
-          "agent.wait" &&
-        (call[0] as { method?: string; params?: { runId?: string } }).params
-          ?.runId === "run-followup-1",
+        (call[0] as { method?: string; params?: { runId?: string } }).method === "agent.wait" &&
+        (call[0] as { method?: string; params?: { runId?: string } }).params?.runId === "run-followup-1",
     );
     expect(waitCall).toBeDefined();
   });
@@ -2255,10 +2098,7 @@ describe("handleCommands subagents", () => {
   it("blocks leaf subagents from sending to explicitly-owned child sessions", async () => {
     const leafKey = "agent:main:subagent:leaf";
     const childKey = `${leafKey}:subagent:child`;
-    const storePath = path.join(
-      testWorkspaceDir,
-      "sessions-subagents-send-scope.json",
-    );
+    const storePath = path.join(testWorkspaceDir, "sessions-subagents-send-scope.json");
     await updateSessionStore(storePath, "test", (store) => {
       store[leafKey] = {
         sessionId: "leaf-session",
@@ -2292,18 +2132,13 @@ describe("handleCommands subagents", () => {
       channels: { whatsapp: { allowFrom: ["*"] } },
       session: { store: storePath },
     } as EasyConfig;
-    const params = buildParams(
-      "/subagents send 1 continue with follow-up details",
-      cfg,
-    );
+    const params = buildParams("/subagents send 1 continue with follow-up details", cfg);
     params.sessionKey = leafKey;
 
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
-    expect(result.reply?.text).toContain(
-      "Leaf subagents cannot control other sessions.",
-    );
+    expect(result.reply?.text).toContain("Leaf subagents cannot control other sessions.");
     expect(callGatewayMock).not.toHaveBeenCalled();
   });
 
@@ -2315,10 +2150,7 @@ describe("handleCommands subagents", () => {
       }
       return {};
     });
-    const storePath = path.join(
-      testWorkspaceDir,
-      "sessions-subagents-steer.json",
-    );
+    const storePath = path.join(testWorkspaceDir, "sessions-subagents-steer.json");
     await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:subagent:abc"] = {
         sessionId: "child-session-steer",
@@ -2346,10 +2178,8 @@ describe("handleCommands subagents", () => {
     expect(result.reply?.text).toContain("steered");
     const steerWaitIndex = callGatewayMock.mock.calls.findIndex(
       (call) =>
-        (call[0] as { method?: string; params?: { runId?: string } }).method ===
-          "agent.wait" &&
-        (call[0] as { method?: string; params?: { runId?: string } }).params
-          ?.runId === "run-1",
+        (call[0] as { method?: string; params?: { runId?: string } }).method === "agent.wait" &&
+        (call[0] as { method?: string; params?: { runId?: string } }).params?.runId === "run-1",
     );
     expect(steerWaitIndex).toBeGreaterThanOrEqual(0);
     const steerRunIndex = callGatewayMock.mock.calls.findIndex(

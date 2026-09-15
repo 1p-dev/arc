@@ -1,8 +1,5 @@
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import {
-  resolveStorePath,
-  updateSessionStore,
-} from "easy/plugin-sdk/config-runtime";
+import { resolveStorePath, updateSessionStore } from "easy/plugin-sdk/config-runtime";
 
 /**
  * Marks every session entry in the store whose key contains {@link threadId}
@@ -47,25 +44,21 @@ export async function closeDiscordThreadSessions(params: {
 
   let resetCount = 0;
 
-  await updateSessionStore(
-    storePath,
-    "discord:thread-session-close",
-    (store) => {
-      for (const [key, entry] of Object.entries(store)) {
-        if (!entry || !sessionKeyContainsThreadId(key)) {
-          continue;
-        }
-        if (entry.updatedAt === 0) {
-          continue;
-        }
-        // Setting updatedAt to 0 signals that this session is stale.
-        // evaluateSessionFreshness will create a new session on the next message.
-        entry.updatedAt = 0;
-        resetCount += 1;
+  await updateSessionStore(storePath, "discord:thread-session-close", (store) => {
+    for (const [key, entry] of Object.entries(store)) {
+      if (!entry || !sessionKeyContainsThreadId(key)) {
+        continue;
       }
-      return resetCount;
-    },
-  );
+      if (entry.updatedAt === 0) {
+        continue;
+      }
+      // Setting updatedAt to 0 signals that this session is stale.
+      // evaluateSessionFreshness will create a new session on the next message.
+      entry.updatedAt = 0;
+      resetCount += 1;
+    }
+    return resetCount;
+  });
 
   return resetCount;
 }

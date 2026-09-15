@@ -1,26 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import {
-  clearSessionStoreCacheForTest,
-  loadSessionStore,
-  saveSessionStore,
-} from "./sessions/store.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearSessionStoreCacheForTest, loadSessionStore, saveSessionStore } from "./sessions/store.js";
 import type { SessionEntry } from "./sessions/types.js";
 
-function createSessionEntry(
-  overrides: Partial<SessionEntry> = {},
-): SessionEntry {
+function createSessionEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
   return {
     sessionId: "id-1",
     updatedAt: Date.now(),
@@ -38,9 +23,7 @@ function createSingleSessionStore(
 
 // Session titles live in dedicated sessions.db columns, so every stored row comes back
 // carrying them; unset titles hydrate as explicit nulls rather than absent keys.
-function asStoredStore(
-  store: Record<string, SessionEntry>,
-): Record<string, SessionEntry> {
+function asStoredStore(store: Record<string, SessionEntry>): Record<string, SessionEntry> {
   return Object.fromEntries(
     Object.entries(store).map(([key, entry]) => [
       key,
@@ -132,9 +115,7 @@ describe("Session Store Cache", () => {
 
     const loaded2 = loadSessionStore(storePath, "test");
     expect(loaded2["session:1"].cliSessionIds?.openai).toBe("sess-1");
-    expect(loaded2["session:1"].skillsSnapshot?.skills?.[0]?.name).toBe(
-      "alpha",
-    );
+    expect(loaded2["session:1"].skillsSnapshot?.skills?.[0]?.name).toBe("alpha");
   });
 
   it("should invalidate cache on write", async () => {

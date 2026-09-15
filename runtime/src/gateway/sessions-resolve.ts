@@ -7,12 +7,7 @@ import {
   updateSessionStore,
 } from "../config/sessions.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
-import {
-  ErrorCodes,
-  type ErrorShape,
-  errorShape,
-  type SessionsResolveParams,
-} from "./protocol/index.js";
+import { ErrorCodes, type ErrorShape, errorShape, type SessionsResolveParams } from "./protocol/index.js";
 import {
   findSessionEntriesByCanonicalKey,
   listSessionsFromStore,
@@ -22,12 +17,9 @@ import {
 } from "./session-utils.js";
 import { canonicalizeSessionKeyForAgent } from "./session-utils.lookup.js";
 
-export type SessionsResolveResult =
-  { ok: true; key: string } | { ok: false; error: ErrorShape };
+export type SessionsResolveResult = { ok: true; key: string } | { ok: false; error: ErrorShape };
 
-type SessionsResolveStore = Parameters<
-  typeof listSessionsFromStore
->[0]["store"];
+type SessionsResolveStore = Parameters<typeof listSessionsFromStore>[0]["store"];
 
 /**
  * The candidate map a resolve arm hands to `listSessionsFromStore`, built from
@@ -48,17 +40,11 @@ function buildCandidateStore(
 ): SessionsResolveStore {
   const candidates: Record<string, SessionEntry> = {};
   for (const match of matches) {
-    const canonicalKey = canonicalizeSessionKeyForAgent(
-      match.agentId,
-      match.sessionKey,
-    );
+    const canonicalKey = canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey);
     const existing = candidates[canonicalKey];
     // Newest wins, exactly as `mergeSessionEntryIntoCombined` decides it when two
     // agents' namespaces produce the same canonical key.
-    if (
-      !existing ||
-      (existing.updatedAt ?? 0) <= (match.entry.updatedAt ?? 0)
-    ) {
+    if (!existing || (existing.updatedAt ?? 0) <= (match.entry.updatedAt ?? 0)) {
       candidates[canonicalKey] = match.entry;
     }
   }
@@ -66,21 +52,12 @@ function buildCandidateStore(
 }
 
 /** The store path a resolve response reports, matching the combined read's. */
-function resolveReportedStorePath(
-  cfg: EasyConfig,
-  targets: ReadonlyArray<{ storePath: string }>,
-): string {
+function resolveReportedStorePath(cfg: EasyConfig, targets: ReadonlyArray<{ storePath: string }>): string {
   const storeConfig = cfg.session?.store;
-  if (
-    typeof storeConfig === "string" &&
-    storeConfig.trim() &&
-    !storeConfig.includes("{agentId}")
-  ) {
+  if (typeof storeConfig === "string" && storeConfig.trim() && !storeConfig.includes("{agentId}")) {
     return targets[0]?.storePath ?? storeConfig.trim();
   }
-  return typeof storeConfig === "string" && storeConfig.trim()
-    ? storeConfig.trim()
-    : "(multiple)";
+  return typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
 }
 
 export async function resolveSessionKeyFromResolveParams(params: {
@@ -94,25 +71,17 @@ export async function resolveSessionKeyFromResolveParams(params: {
   const sessionId = typeof p.sessionId === "string" ? p.sessionId.trim() : "";
   const hasSessionId = sessionId.length > 0;
   const hasLabel = typeof p.label === "string" && p.label.trim().length > 0;
-  const selectionCount = [hasKey, hasSessionId, hasLabel].filter(
-    Boolean,
-  ).length;
+  const selectionCount = [hasKey, hasSessionId, hasLabel].filter(Boolean).length;
   if (selectionCount > 1) {
     return {
       ok: false,
-      error: errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        "Provide either key, sessionId, or label (not multiple)",
-      ),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "Provide either key, sessionId, or label (not multiple)"),
     };
   }
   if (selectionCount === 0) {
     return {
       ok: false,
-      error: errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        "Either key, sessionId, or label is required",
-      ),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "Either key, sessionId, or label is required"),
     };
   }
 
@@ -121,32 +90,23 @@ export async function resolveSessionKeyFromResolveParams(params: {
     if (SessionStore.get(target.storePath, target.canonicalKey)) {
       return { ok: true, key: target.canonicalKey };
     }
-    const legacyKey = target.storeKeys.find((candidate) =>
-      SessionStore.get(target.storePath, candidate),
-    );
+    const legacyKey = target.storeKeys.find((candidate) => SessionStore.get(target.storePath, candidate));
     if (!legacyKey) {
       return {
         ok: false,
-        error: errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `No session found: ${key}`,
-        ),
+        error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found: ${key}`),
       };
     }
-    await updateSessionStore(
-      target.storePath,
-      "gateway:sessions-resolve",
-      (s) => {
-        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-          cfg,
-          key,
-          store: s,
-        });
-        if (!s[primaryKey] && s[legacyKey]) {
-          s[primaryKey] = s[legacyKey];
-        }
-      },
-    );
+    await updateSessionStore(target.storePath, "gateway:sessions-resolve", (s) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store: s,
+      });
+      if (!s[primaryKey] && s[legacyKey]) {
+        s[primaryKey] = s[legacyKey];
+      }
+    });
     return { ok: true, key: target.canonicalKey };
   }
 
@@ -175,26 +135,18 @@ export async function resolveSessionKeyFromResolveParams(params: {
         limit: 8,
       },
     });
-    const matches = list.sessions.filter(
-      (session) => session.sessionId === sessionId || session.key === sessionId,
-    );
+    const matches = list.sessions.filter((session) => session.sessionId === sessionId || session.key === sessionId);
     if (matches.length === 0) {
       return {
         ok: false,
-        error: errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `No session found: ${sessionId}`,
-        ),
+        error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found: ${sessionId}`),
       };
     }
     if (matches.length > 1) {
       const keys = matches.map((session) => session.key).join(", ");
       return {
         ok: false,
-        error: errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `Multiple sessions found for sessionId: ${sessionId} (${keys})`,
-        ),
+        error: errorShape(ErrorCodes.INVALID_REQUEST, `Multiple sessions found for sessionId: ${sessionId} (${keys})`),
       };
     }
     return { ok: true, key: matches[0]?.key ?? "" };
@@ -212,9 +164,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
   // to find at most two rows.
   const targets = resolveGatewaySessionStoreTargets(cfg);
   const storePath = resolveReportedStorePath(cfg, targets);
-  const store = buildCandidateStore(
-    findSessionEntriesByLabel(targets, parsedLabel.label),
-  );
+  const store = buildCandidateStore(findSessionEntriesByLabel(targets, parsedLabel.label));
   const list = listSessionsFromStore({
     cfg,
     storePath,
@@ -231,10 +181,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
   if (list.sessions.length === 0) {
     return {
       ok: false,
-      error: errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        `No session found with label: ${parsedLabel.label}`,
-      ),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found with label: ${parsedLabel.label}`),
     };
   }
   if (list.sessions.length > 1) {

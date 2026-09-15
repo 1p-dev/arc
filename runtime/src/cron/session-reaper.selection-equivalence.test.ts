@@ -18,13 +18,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import * as sessionsDb from "../config/sessions/sessions-db.js";
 import {
   clearSessionStoreCacheForTest,
   listExpiredCronRunEntries,
   loadSessionStore,
   upsertSessionStoreEntry,
 } from "../config/sessions.js";
+import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import type { Logger } from "./service/state.js";
 import { resetReaperThrottle, sweepCronRunSessions } from "./session-reaper.js";
@@ -92,9 +92,7 @@ function selectTheNewWay(storePath: string, cutoff: number): Selection {
 function sorted(selection: Selection): Selection {
   return {
     keys: selection.keys.toSorted(),
-    prunedSessions: selection.prunedSessions.toSorted((a, b) =>
-      String(a[0]).localeCompare(String(b[0])),
-    ),
+    prunedSessions: selection.prunedSessions.toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
   };
 }
 
@@ -106,13 +104,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "reaper-equivalence-"));
-    storePath = path.join(
-      tmpDir,
-      "agents",
-      "main",
-      "sessions",
-      "sessions.json",
-    );
+    storePath = path.join(tmpDir, "agents", "main", "sessions", "sessions.json");
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
     clearSessionStoreCacheForTest();
   });
@@ -136,9 +128,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
         sessionKey: row.key,
         entry: {
           ...(row.sessionId === undefined ? {} : { sessionId: row.sessionId }),
-          ...(row.sessionFile === undefined
-            ? {}
-            : { sessionFile: row.sessionFile }),
+          ...(row.sessionFile === undefined ? {} : { sessionFile: row.sessionFile }),
           updatedAt: row.updatedAt,
         } as never,
       });
@@ -262,10 +252,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
 
     const after = selectTheNewWay(storePath, cutoff);
 
-    expect(after.keys).toEqual([
-      "agent:main:cron:job9:run:aaa",
-      "agent:main:cron:job9:run:zzz",
-    ]);
+    expect(after.keys).toEqual(["agent:main:cron:job9:run:aaa", "agent:main:cron:job9:run:zzz"]);
     expect(after.prunedSessions).toEqual([["s-tie", "/t/zzz.jsonl"]]);
   });
 
@@ -324,9 +311,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
       dryRun: true,
     });
     expect(dry).toEqual({ swept: true, pruned: 0 });
-    expect(
-      loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"],
-    ).toBeDefined();
+    expect(loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"]).toBeDefined();
 
     resetReaperThrottle();
     const readAll = vi.spyOn(sessionsDb, "dbReadAllEntries");
@@ -379,9 +364,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
     });
 
     expect(result).toEqual({ swept: true, pruned: 0 });
-    expect(
-      loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"],
-    ).toBeDefined();
+    expect(loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"]).toBeDefined();
   });
 
   /**
@@ -423,19 +406,11 @@ describe("the cron reaper selects the same sessions it always did", () => {
       })),
     );
 
-    for (const retentionMs of [
-      0,
-      1,
-      3_600_000,
-      24 * 3_600_000,
-      365 * 86_400_000,
-    ]) {
+    for (const retentionMs of [0, 1, 3_600_000, 24 * 3_600_000, 365 * 86_400_000]) {
       const selection = selectTheNewWay(storePath, now - retentionMs);
       expect(selection.keys).toEqual([]);
       // And the old implementation agreed, on the same fixture, for each value.
-      expect(sorted(selectTheOldWay(storePath, now - retentionMs))).toEqual(
-        sorted(selection),
-      );
+      expect(sorted(selectTheOldWay(storePath, now - retentionMs))).toEqual(sorted(selection));
     }
 
     // A real cron run in the same store IS taken, so the test above is not
@@ -447,9 +422,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
         updatedAt: 0,
       },
     ]);
-    expect(selectTheNewWay(storePath, now).keys).toEqual([
-      "agent:main:cron:job1:run:real",
-    ]);
+    expect(selectTheNewWay(storePath, now).keys).toEqual(["agent:main:cron:job1:run:real"]);
   });
 
   it("refuses the pass outright when the selection is too large to be believable", async () => {
@@ -464,8 +437,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
 
     // 300 cron runs, all expired, in a namespace of 400: past the 25% ceiling
     // AND past the 200-row floor that arms it.
-    const rows: Array<{ key: string; sessionId: string; updatedAt: number }> =
-      [];
+    const rows: Array<{ key: string; sessionId: string; updatedAt: number }> = [];
     for (let i = 0; i < 300; i++) {
       rows.push({
         key: `agent:main:cron:job1:run:${String(i).padStart(3, "0")}`,
@@ -530,17 +502,13 @@ describe("the cron reaper selects the same sessions it always did", () => {
     expect(errors).toEqual([]);
     expect(result).toEqual({ swept: true, pruned: 2 });
     const after = loadSessionStore(storePath, "test");
-    expect(Object.keys(after).toSorted()).toEqual([
-      "agent:main:main",
-      "agent:main:webchat:dm:1",
-    ]);
+    expect(Object.keys(after).toSorted()).toEqual(["agent:main:main", "agent:main:webchat:dm:1"]);
   });
 
   it("never reads the whole store, at a size where that is the whole point", async () => {
     // 2,000 rows of which 40 expire. The old selection deserialised all 2,000;
     // the new one touches 40 and parses no blob at all.
-    const rows: Array<{ key: string; sessionId: string; updatedAt: number }> =
-      [];
+    const rows: Array<{ key: string; sessionId: string; updatedAt: number }> = [];
     for (let i = 0; i < 1_960; i++) {
       rows.push({
         key: `agent:main:webchat:dm:${i}`,

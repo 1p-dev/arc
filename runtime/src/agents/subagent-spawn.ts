@@ -1,32 +1,17 @@
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import { formatThinkingLevels } from "../auto-reply/thinking.js";
-import {
-  DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT,
-  DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH,
-} from "../config/agent-limits.js";
+import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
 import { mergeSessionEntry, updateSessionStore } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
-import {
-  loadSessionEntry,
-  pruneLegacyStoreKeys,
-  resolveGatewaySessionStoreTarget,
-} from "../gateway/session-utils.js";
-import {
-  checkGovernor,
-  getResourceGovernorStatus,
-} from "../infra/resource-governor.js";
+import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
+import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
-import {
-  isValidAgentId,
-  isCronSessionKey,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
@@ -37,10 +22,7 @@ import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isKnownRole } from "./routing/roles.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
-import {
-  modelRefusalFromResolverError,
-  resolveSessionModelChoice,
-} from "./session-model-authority.js";
+import { modelRefusalFromResolverError, resolveSessionModelChoice } from "./session-model-authority.js";
 import {
   mapToolContextToSpawnedRunMetadata,
   normalizeSpawnedRunMetadata,
@@ -54,10 +36,7 @@ import {
 } from "./subagent-attachments.js";
 import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
-import {
-  countActiveRunsForSession,
-  registerSubagentRun,
-} from "./subagent-registry.js";
+import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
 import { readStringParam } from "./tools/common.js";
 import {
   resolveDisplaySessionKey,
@@ -68,8 +47,7 @@ import {
 export const SUBAGENT_SPAWN_MODES = ["run", "session"] as const;
 export type SpawnSubagentMode = (typeof SUBAGENT_SPAWN_MODES)[number];
 export const SUBAGENT_SPAWN_SANDBOX_MODES = ["inherit", "require"] as const;
-export type SpawnSubagentSandboxMode =
-  (typeof SUBAGENT_SPAWN_SANDBOX_MODES)[number];
+export type SpawnSubagentSandboxMode = (typeof SUBAGENT_SPAWN_SANDBOX_MODES)[number];
 
 export { decodeStrictBase64 };
 
@@ -148,17 +126,12 @@ export function describeTurnQueueBacklogForSpawn(): string | undefined {
   if (queue.budget === null) {
     return undefined;
   }
-  const backlog = queue.waiting.filter(
-    (entry) => entry.class === "background",
-  ).length;
+  const backlog = queue.waiting.filter((entry) => entry.class === "background").length;
   const saturated = queue.executing.total >= queue.budget;
   if (!saturated && backlog === 0) {
     return undefined;
   }
-  const backlogNote =
-    backlog > 0
-      ? ` behind ~${backlog} queued turn${backlog === 1 ? "" : "s"}`
-      : "";
+  const backlogNote = backlog > 0 ? ` behind ~${backlog} queued turn${backlog === 1 ? "" : "s"}` : "";
   return (
     `NOTE: the concurrency budget (${queue.budget} executing turns) is currently full; ` +
     `the child is queued${backlogNote} and will start automatically when a slot frees. ` +
@@ -190,9 +163,7 @@ export type SpawnSubagentResult = {
  * session is unreachable either way, so a failure to clean up must not replace
  * the real reason with a cleanup error.
  */
-async function deleteHalfMadeChildSession(
-  childSessionKey: string,
-): Promise<void> {
+async function deleteHalfMadeChildSession(childSessionKey: string): Promise<void> {
   try {
     await callGateway({
       method: "sessions.delete",
@@ -243,21 +214,14 @@ async function persistInitialChildSessionRuntimeModel(params: {
         canonicalKey: target.canonicalKey,
         candidates: target.storeKeys,
       });
-      store[target.canonicalKey] = mergeSessionEntry(
-        store[target.canonicalKey],
-        {
-          model,
-          ...(provider ? { modelProvider: provider } : {}),
-        },
-      );
+      store[target.canonicalKey] = mergeSessionEntry(store[target.canonicalKey], {
+        model,
+        ...(provider ? { modelProvider: provider } : {}),
+      });
     });
     return undefined;
   } catch (err) {
-    return err instanceof Error
-      ? err.message
-      : typeof err === "string"
-        ? err
-        : "error";
+    return err instanceof Error ? err.message : typeof err === "string" ? err : "error";
   }
 }
 
@@ -319,10 +283,7 @@ async function cleanupFailedSpawnBeforeAgentStart(params: {
   });
 }
 
-function resolveSpawnMode(params: {
-  requestedMode?: SpawnSubagentMode;
-  threadRequested: boolean;
-}): SpawnSubagentMode {
+function resolveSpawnMode(params: { requestedMode?: SpawnSubagentMode; threadRequested: boolean }): SpawnSubagentMode {
   if (params.requestedMode === "run" || params.requestedMode === "session") {
     return params.requestedMode;
   }
@@ -358,8 +319,7 @@ async function ensureThreadBindingForSubagentSpawn(params: {
   if (!hookRunner?.hasHooks("subagent_spawning")) {
     return {
       status: "error",
-      error:
-        "thread=true is unavailable because no channel plugin registered subagent_spawning hooks.",
+      error: "thread=true is unavailable because no channel plugin registered subagent_spawning hooks.",
     };
   }
 
@@ -382,9 +342,7 @@ async function ensureThreadBindingForSubagentSpawn(params: {
       const error = result.error.trim();
       return {
         status: "error",
-        error:
-          error ||
-          "Failed to prepare thread binding for this subagent session.",
+        error: error || "Failed to prepare thread binding for this subagent session.",
       };
     }
     if (result?.status !== "ok" || !result.threadBindingReady) {
@@ -432,8 +390,7 @@ export async function spawnSubagentDirect(
   if (spawnMode === "session" && !requestThreadBinding) {
     return {
       status: "error",
-      error:
-        'mode="session" requires thread=true so the subagent can stay bound to a thread.',
+      error: 'mode="session" requires thread=true so the subagent can stay bound to a thread.',
     };
   }
   const cleanup =
@@ -461,8 +418,7 @@ export async function spawnSubagentDirect(
       ? Math.max(0, Math.floor(cfg.agents.defaults.subagents.runTimeoutSeconds))
       : 0;
   const runTimeoutSeconds =
-    typeof params.runTimeoutSeconds === "number" &&
-    Number.isFinite(params.runTimeoutSeconds)
+    typeof params.runTimeoutSeconds === "number" && Number.isFinite(params.runTimeoutSeconds)
       ? Math.max(0, Math.floor(params.runTimeoutSeconds))
       : cfgSubagentTimeout;
   let modelApplied = false;
@@ -486,8 +442,7 @@ export async function spawnSubagentDirect(
   ) {
     return {
       status: "forbidden",
-      error:
-        "The requesting agent is no longer registered and cannot spawn sessions.",
+      error: "The requesting agent is no longer registered and cannot spawn sessions.",
     };
   }
   const requesterDisplayKey = resolveDisplaySessionKey({
@@ -499,9 +454,7 @@ export async function spawnSubagentDirect(
   const callerDepth = getSubagentDepthFromSessionStore(requesterInternalKey, {
     cfg,
   });
-  const maxSpawnDepth =
-    cfg.agents?.defaults?.subagents?.maxSpawnDepth ??
-    DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
+  const maxSpawnDepth = cfg.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   if (callerDepth >= maxSpawnDepth) {
     return {
       status: "forbidden",
@@ -509,9 +462,7 @@ export async function spawnSubagentDirect(
     };
   }
 
-  const maxChildren =
-    cfg.agents?.defaults?.subagents?.maxChildrenPerAgent ??
-    DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT;
+  const maxChildren = cfg.agents?.defaults?.subagents?.maxChildrenPerAgent ?? DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT;
   const activeChildren = countActiveRunsForSession(requesterInternalKey);
   if (activeChildren >= maxChildren) {
     return {
@@ -533,20 +484,15 @@ export async function spawnSubagentDirect(
     if (!governorAdmission.allow) {
       return {
         status: "forbidden",
-        error:
-          governorAdmission.reason ??
-          "new spawns are paused by the load governor",
+        error: governorAdmission.reason ?? "new spawns are paused by the load governor",
       };
     }
   }
 
   const requesterAgentId = normalizeAgentId(
-    ctx.requesterAgentIdOverride ??
-      parseAgentSessionKey(requesterInternalKey)?.agentId,
+    ctx.requesterAgentIdOverride ?? parseAgentSessionKey(requesterInternalKey)?.agentId,
   );
-  const targetAgentId = requestedAgentId
-    ? normalizeAgentId(requestedAgentId)
-    : requesterAgentId;
+  const targetAgentId = requestedAgentId ? normalizeAgentId(requestedAgentId) : requesterAgentId;
   if (isEngramAgentId(targetAgentId)) {
     return {
       status: "forbidden",
@@ -572,8 +518,7 @@ export async function spawnSubagentDirect(
         .map((value) => normalizeAgentId(value).toLowerCase()),
     );
     if (!allowAny && !allowSet.has(normalizedTargetId)) {
-      const allowedText =
-        allowSet.size > 0 ? Array.from(allowSet).join(", ") : "none";
+      const allowedText = allowSet.size > 0 ? Array.from(allowSet).join(", ") : "none";
       return {
         status: "forbidden",
         error: `agentId is not allowed for sessions_spawn (allowed: ${allowedText})`,
@@ -616,9 +561,7 @@ export async function spawnSubagentDirect(
       };
     }
   }
-  const childSessionKey =
-    requestedChildSessionKey ??
-    `agent:${targetAgentId}:subagent:${crypto.randomUUID()}`;
+  const childSessionKey = requestedChildSessionKey ?? `agent:${targetAgentId}:subagent:${crypto.randomUUID()}`;
   const requesterRuntime = resolveSandboxRuntimeStatus({
     cfg,
     sessionKey: requesterInternalKey,
@@ -627,10 +570,7 @@ export async function spawnSubagentDirect(
     cfg,
     sessionKey: childSessionKey,
   });
-  if (
-    !childRuntime.sandboxed &&
-    (requesterRuntime.sandboxed || sandboxMode === "require")
-  ) {
+  if (!childRuntime.sandboxed && (requesterRuntime.sandboxed || sandboxMode === "require")) {
     if (requesterRuntime.sandboxed) {
       return {
         status: "forbidden",
@@ -664,9 +604,7 @@ export async function spawnSubagentDirect(
   // master grade nearly every model carries, so it would expand to the whole
   // catalogue rather than a meaningful route.
   const routingScope =
-    requestedRouteRole &&
-    requestedRouteRole !== "agentic" &&
-    isKnownRole(requestedRouteRole)
+    requestedRouteRole && requestedRouteRole !== "agentic" && isKnownRole(requestedRouteRole)
       ? requestedRouteRole
       : undefined;
   const targetAgentConfig = resolveAgentConfig(cfg, targetAgentId);
@@ -706,16 +644,13 @@ export async function spawnSubagentDirect(
   }
   const thinkingOverride = spawnChoice.effort;
 
-  const patchChildSession = async (
-    patch: Record<string, unknown>,
-  ): Promise<string | undefined> => {
+  const patchChildSession = async (patch: Record<string, unknown>): Promise<string | undefined> => {
     try {
       const payload = (await callGateway({
         method: "sessions.patch",
         params: { key: childSessionKey, ...patch },
         timeoutMs: 10_000,
-      })) as
-        { modelRefused?: { message?: string; candidate?: string } } | undefined;
+      })) as { modelRefused?: { message?: string; candidate?: string } } | undefined;
       // A refused pin rides the RESULT rather than throwing (#488 and the
       // agent-catalogue arm beside it), so a spawn that only watched for an
       // exception would report a started child running on a model nobody
@@ -723,23 +658,14 @@ export async function spawnSubagentDirect(
       // way a thrown patch does.
       const refused = payload?.modelRefused;
       if (refused) {
-        return (
-          refused.message ??
-          `The gateway refused the model ${refused.candidate ?? ""}`.trim()
-        );
+        return refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim();
       }
       return undefined;
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : "error";
+      const message = err instanceof Error ? err.message : typeof err === "string" ? err : "error";
       // `sessions.patch` refuses an unresolvable model with its own wording;
       // say it the way every other surface says it.
-      return typeof patch.model === "string" &&
-        /^(invalid model|model not allowed)/.test(message)
+      return typeof patch.model === "string" && /^(invalid model|model not allowed)/.test(message)
         ? modelRefusalFromResolverError(message, patch.model).message
         : message;
     }
@@ -747,8 +673,7 @@ export async function spawnSubagentDirect(
 
   const initialChildSessionPatch: Record<string, unknown> = {
     spawnDepth: childDepth,
-    subagentRole:
-      childCapabilities.role === "main" ? null : childCapabilities.role,
+    subagentRole: childCapabilities.role === "main" ? null : childCapabilities.role,
     subagentControlScope: childCapabilities.controlScope,
     ...(routingScope ? { subagentRoutingScope: routingScope } : {}),
   };
@@ -774,8 +699,7 @@ export async function spawnSubagentDirect(
     }
   }
   if (thinkingOverride !== undefined) {
-    initialChildSessionPatch.thinkingLevel =
-      thinkingOverride === "off" ? null : thinkingOverride;
+    initialChildSessionPatch.thinkingLevel = thinkingOverride === "off" ? null : thinkingOverride;
   }
 
   const initialPatchError = await patchChildSession(initialChildSessionPatch);
@@ -795,12 +719,11 @@ export async function spawnSubagentDirect(
     };
   }
   if (resolvedModel) {
-    const runtimeModelPersistError =
-      await persistInitialChildSessionRuntimeModel({
-        cfg,
-        childSessionKey,
-        resolvedModel,
-      });
+    const runtimeModelPersistError = await persistInitialChildSessionRuntimeModel({
+      cfg,
+      childSessionKey,
+      resolvedModel,
+    });
     if (runtimeModelPersistError) {
       await deleteHalfMadeChildSession(childSessionKey);
       return {
@@ -923,17 +846,12 @@ export async function spawnSubagentDirect(
       targetAgentId,
       // For cross-agent spawns, ignore the caller's inherited workspace;
       // let targetAgentId resolve the correct workspace instead.
-      explicitWorkspaceDir:
-        targetAgentId !== requesterAgentId
-          ? undefined
-          : toolSpawnMetadata.workspaceDir,
+      explicitWorkspaceDir: targetAgentId !== requesterAgentId ? undefined : toolSpawnMetadata.workspaceDir,
     }),
   });
   const spawnLineagePatchError = await patchChildSession({
     spawnedBy: spawnedByKey,
-    ...(spawnedMetadata.workspaceDir
-      ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir }
-      : {}),
+    ...(spawnedMetadata.workspaceDir ? { spawnedWorkspaceDir: spawnedMetadata.workspaceDir } : {}),
   });
   if (spawnLineagePatchError) {
     await cleanupFailedSpawnBeforeAgentStart({
@@ -987,11 +905,7 @@ export async function spawnSubagentDirect(
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   try {
-    const {
-      spawnedBy: _spawnedBy,
-      workspaceDir: _workspaceDir,
-      ...publicSpawnedMetadata
-    } = spawnedMetadata;
+    const { spawnedBy: _spawnedBy, workspaceDir: _workspaceDir, ...publicSpawnedMetadata } = spawnedMetadata;
     const response = await callGateway<{ runId: string }>({
       method: "agent",
       params: {
@@ -1000,10 +914,7 @@ export async function spawnSubagentDirect(
         channel: requesterOrigin?.channel,
         to: requesterOrigin?.to ?? undefined,
         accountId: requesterOrigin?.accountId ?? undefined,
-        threadId:
-          requesterOrigin?.threadId != null
-            ? String(requesterOrigin.threadId)
-            : undefined,
+        threadId: requesterOrigin?.threadId != null ? String(requesterOrigin.threadId) : undefined,
         idempotencyKey: childIdem,
         deliver: false,
         lane: AGENT_LANE_SUBAGENT,

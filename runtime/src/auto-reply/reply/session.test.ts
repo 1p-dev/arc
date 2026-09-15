@@ -1,16 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as bootstrapCache from "../../agents/bootstrap-cache.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadSessionStore } from "../../config/sessions.js";
@@ -20,10 +11,7 @@ import {
   __testing as sessionBindingTesting,
   registerSessionBindingAdapter,
 } from "../../infra/outbound/session-binding-service.js";
-import {
-  enqueueSystemEvent,
-  resetSystemEventsForTest,
-} from "../../infra/system-events.js";
+import { enqueueSystemEvent, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
 import { drainFormattedSystemEvents } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
@@ -166,9 +154,7 @@ describe("initSessionState thread forking", () => {
       parentSession?: string;
     };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession
-      ? await fs.realpath(parsedHeader.parentSession)
-      : undefined;
+    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
     warn.mockRestore();
   });
@@ -260,9 +246,7 @@ describe("initSessionState thread forking", () => {
 
     expect(second.sessionEntry.sessionId).toBe(first.sessionEntry.sessionId);
     expect(second.sessionEntry.forkedFromParent).toBe(true);
-    expect(second.sessionEntry.inputTokens).toBe(
-      first.sessionEntry.inputTokens,
-    );
+    expect(second.sessionEntry.inputTokens).toBe(first.sessionEntry.inputTokens);
     warn.mockRestore();
   });
 
@@ -402,18 +386,11 @@ describe("initSessionState thread forking", () => {
 
     expect(result.sessionEntry.forkedFromParent).toBe(true);
     expect(result.sessionEntry.sessionFile).toBeTruthy();
-    const forkedContent = await fs.readFile(
-      result.sessionEntry.sessionFile ?? "",
-      "utf-8",
-    );
-    const [headerLine] = forkedContent
-      .split(/\r?\n/)
-      .filter((line) => line.trim().length > 0);
+    const forkedContent = await fs.readFile(result.sessionEntry.sessionFile ?? "", "utf-8");
+    const [headerLine] = forkedContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
     const parsedHeader = JSON.parse(headerLine) as { parentSession?: string };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession
-      ? await fs.realpath(parsedHeader.parentSession)
-      : undefined;
+    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
   });
 
@@ -437,9 +414,7 @@ describe("initSessionState thread forking", () => {
 
     const sessionFile = result.sessionEntry.sessionFile;
     expect(sessionFile).toBeTruthy();
-    expect(path.basename(sessionFile ?? "")).toBe(
-      `${result.sessionEntry.sessionId}-topic-456.jsonl`,
-    );
+    expect(path.basename(sessionFile ?? "")).toBe(`${result.sessionEntry.sessionId}-topic-456.jsonl`);
   });
 });
 
@@ -798,9 +773,7 @@ describe("initSessionState RawBody", () => {
   });
 
   it("does not suppress /new when active target session key is non-ACP even with configured ACP binding", async () => {
-    const root = await makeCaseDir(
-      "easy-rawbody-acp-configured-fallback-target-",
-    );
+    const root = await makeCaseDir("easy-rawbody-acp-configured-fallback-target-");
     const storePath = path.join(root, "sessions.json");
     const channelId = "1478836151241412759";
     const fallbackSessionKey = "agent:main:discord:channel:focus-target";
@@ -862,20 +835,8 @@ describe("initSessionState RawBody", () => {
     const agentId = "worker1";
     const sessionKey = `agent:${agentId}:telegram:12345`;
     const sessionId = "sess-worker-1";
-    const sessionFile = path.join(
-      stateDir,
-      "agents",
-      agentId,
-      "sessions",
-      `${sessionId}.jsonl`,
-    );
-    const storePath = path.join(
-      stateDir,
-      "agents",
-      agentId,
-      "sessions",
-      "sessions.json",
-    );
+    const sessionFile = path.join(stateDir, "agents", agentId, "sessions", `${sessionId}.jsonl`);
+    const storePath = path.join(stateDir, "agents", agentId, "sessions", "sessions.json");
 
     vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
@@ -915,10 +876,7 @@ describe("initSessionState reset policy", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(
-      bootstrapCache,
-      "clearBootstrapSnapshotOnSessionRollover",
-    );
+    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(bootstrapCache, "clearBootstrapSnapshotOnSessionRollover");
   });
 
   afterEach(() => {
@@ -1250,11 +1208,7 @@ describe("initSessionState channel reset overrides", () => {
 });
 
 describe("initSessionState reset triggers in WhatsApp groups", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    sessionId: string;
-  }): Promise<void> {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1263,10 +1217,7 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
     });
   }
 
-  function makeCfg(params: {
-    storePath: string;
-    allowFrom: string[];
-  }): EasyConfig {
+  function makeCfg(params: { storePath: string; allowFrom: string[] }): EasyConfig {
     return {
       session: { store: params.storePath, idleMinutes: 999 },
       channels: {
@@ -1338,9 +1289,7 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
       });
 
       expect(result.triggerBodyNormalized, testCase.name).toBe("/new");
-      expect(result.isNewSession, testCase.name).toBe(
-        testCase.expectedIsNewSession,
-      );
+      expect(result.isNewSession, testCase.name).toBe(testCase.expectedIsNewSession);
       if (testCase.expectedIsNewSession) {
         expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
         expect(result.bodyStripped, testCase.name).toBe("");
@@ -1352,11 +1301,7 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
 });
 
 describe("initSessionState reset triggers in Slack channels", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    sessionId: string;
-  }): Promise<void> {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1537,10 +1482,7 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     const storePath = await createStorePath("easy-archive-old-");
     const sessionKey = "agent:main:telegram:dm:user-archive";
     const existingSessionId = "existing-session-archive";
-    const transcriptPath = path.join(
-      path.dirname(storePath),
-      `${existingSessionId}.jsonl`,
-    );
+    const transcriptPath = path.join(path.dirname(storePath), `${existingSessionId}.jsonl`);
     await seedSessionStoreWithOverrides({
       storePath,
       sessionKey,
@@ -1572,8 +1514,8 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     expect(result.isNewSession).toBe(true);
     expect(result.resetTriggered).toBe(true);
     expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
-    const archived = (await fs.readdir(path.dirname(storePath))).filter(
-      (entry) => entry.startsWith(`${existingSessionId}.jsonl.reset.`),
+    const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
+      entry.startsWith(`${existingSessionId}.jsonl.reset.`),
     );
     expect(archived).toHaveLength(1);
   });
@@ -1589,10 +1531,7 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
       const storePath = await createStorePath("easy-stale-archive-");
       const sessionKey = "agent:main:telegram:dm:archive-stale-user";
       const existingSessionId = "stale-session-to-be-archived";
-      const transcriptPath = path.join(
-        path.dirname(storePath),
-        `${existingSessionId}.jsonl`,
-      );
+      const transcriptPath = path.join(path.dirname(storePath), `${existingSessionId}.jsonl`);
 
       await writeSessionStoreFast(storePath, {
         [sessionKey]: {
@@ -1625,8 +1564,8 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
       expect(result.resetTriggered).toBe(false);
       expect(result.sessionId).not.toBe(existingSessionId);
       expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
-      const archived = (await fs.readdir(path.dirname(storePath))).filter(
-        (entry) => entry.startsWith(`${existingSessionId}.jsonl.reset.`),
+      const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
+        entry.startsWith(`${existingSessionId}.jsonl.reset.`),
       );
       expect(archived).toHaveLength(1);
     } finally {
@@ -1685,9 +1624,7 @@ describe("drainFormattedSystemEvents", () => {
       });
 
       expect(expectedTimestamp).toBeDefined();
-      expect(result).toContain(
-        `System: [${expectedTimestamp}] Model switched.`,
-      );
+      expect(result).toContain(`System: [${expectedTimestamp}] Model switched.`);
     } finally {
       resetSystemEventsForTest();
       vi.useRealTimers();
@@ -1696,17 +1633,9 @@ describe("drainFormattedSystemEvents", () => {
 });
 
 describe("persistSessionUsageUpdate", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    entry: Record<string, unknown>;
-  }) {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
     await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-    await fs.writeFile(
-      params.storePath,
-      JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
-      "utf-8",
-    );
+    await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
   }
 
   it("uses lastCallUsage for totalTokens when provided", async () => {
@@ -2127,9 +2056,7 @@ describe("initSessionState canonical direct delivery migration", () => {
   });
 
   it("retires a matching stale main route when the direct peer ID contains colons", async () => {
-    const storePath = await createStorePath(
-      "direct-colon-peer-retire-main-route-",
-    );
+    const storePath = await createStorePath("direct-colon-peer-retire-main-route-");
     const rawPeerId = "opaque:recipient";
     const sessionKey = buildAgentPeerSessionKey({
       agentId: "main",
@@ -2458,9 +2385,7 @@ describe("initSessionState internal channel routing preservation", () => {
   it("preserves external route for main session when webchat sends with destination (fixes #47745)", async () => {
     // Regression: webchat sending to a main session with an established WhatsApp route
     // must not steal that route for webchat delivery.
-    const storePath = await createStorePath(
-      "preserve-main-external-webchat-send-",
-    );
+    const storePath = await createStorePath("preserve-main-external-webchat-send-");
     const sessionKey = "agent:main:main";
     await writeSessionStoreFast(storePath, {
       [sessionKey]: {

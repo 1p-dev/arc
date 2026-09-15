@@ -22,10 +22,7 @@ import {
   normalizeSessionDeliveryFields,
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
-import {
-  enforceSessionDiskBudget,
-  type SessionDiskBudgetSweepResult,
-} from "./disk-budget.js";
+import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
 import {
@@ -106,9 +103,7 @@ import {
 const log = createSubsystemLogger("sessions/store");
 const warnedDestructiveMaintenanceStorePaths = new Set<string>();
 
-function isSessionStoreRecord(
-  value: unknown,
-): value is Record<string, SessionEntry> {
+function isSessionStoreRecord(value: unknown): value is Record<string, SessionEntry> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -118,18 +113,14 @@ function normalizeSessionEntryDelivery(entry: SessionEntry): SessionEntry {
     lastChannel: entry.lastChannel,
     lastTo: entry.lastTo,
     lastAccountId: entry.lastAccountId,
-    lastThreadId:
-      entry.lastThreadId ??
-      entry.deliveryContext?.threadId ??
-      entry.origin?.threadId,
+    lastThreadId: entry.lastThreadId ?? entry.deliveryContext?.threadId ?? entry.origin?.threadId,
     deliveryContext: entry.deliveryContext,
   });
   const nextDelivery = normalized.deliveryContext;
   const sameDelivery =
     (entry.deliveryContext?.channel ?? undefined) === nextDelivery?.channel &&
     (entry.deliveryContext?.to ?? undefined) === nextDelivery?.to &&
-    (entry.deliveryContext?.accountId ?? undefined) ===
-      nextDelivery?.accountId &&
+    (entry.deliveryContext?.accountId ?? undefined) === nextDelivery?.accountId &&
     (entry.deliveryContext?.threadId ?? undefined) === nextDelivery?.threadId;
   const sameLast =
     entry.lastChannel === normalized.lastChannel &&
@@ -149,9 +140,7 @@ function normalizeSessionEntryDelivery(entry: SessionEntry): SessionEntry {
   };
 }
 
-function removeThreadFromDeliveryContext(
-  context?: DeliveryContext,
-): DeliveryContext | undefined {
+function removeThreadFromDeliveryContext(context?: DeliveryContext): DeliveryContext | undefined {
   if (!context || context.threadId == null) {
     return context;
   }
@@ -169,10 +158,7 @@ export function normalizeStoreSessionKey(sessionKey: string): string {
   return normalizeSessionKey(sessionKey);
 }
 
-export function resolveSessionStoreEntry(params: {
-  store: Record<string, SessionEntry>;
-  sessionKey: string;
-}): {
+export function resolveSessionStoreEntry(params: { store: Record<string, SessionEntry>; sessionKey: string }): {
   normalizedKey: string;
   existing: SessionEntry | undefined;
   legacyKeys: string[];
@@ -180,15 +166,10 @@ export function resolveSessionStoreEntry(params: {
   const trimmedKey = params.sessionKey.trim();
   const normalizedKey = normalizeStoreSessionKey(trimmedKey);
   const legacyKeySet = new Set<string>();
-  if (
-    trimmedKey !== normalizedKey &&
-    Object.prototype.hasOwnProperty.call(params.store, trimmedKey)
-  ) {
+  if (trimmedKey !== normalizedKey && Object.prototype.hasOwnProperty.call(params.store, trimmedKey)) {
     legacyKeySet.add(trimmedKey);
   }
-  let existing =
-    params.store[normalizedKey] ??
-    (legacyKeySet.size > 0 ? params.store[trimmedKey] : undefined);
+  let existing = params.store[normalizedKey] ?? (legacyKeySet.size > 0 ? params.store[trimmedKey] : undefined);
   let existingUpdatedAt = existing?.updatedAt ?? 0;
   for (const [candidateKey, candidateEntry] of Object.entries(params.store)) {
     if (candidateKey === normalizedKey) {
@@ -216,9 +197,7 @@ function normalizeSessionStore(store: Record<string, SessionEntry>): void {
     if (!entry) {
       continue;
     }
-    const normalized = normalizeSessionEntryDelivery(
-      normalizeSessionRuntimeModelFields(entry),
-    );
+    const normalized = normalizeSessionEntryDelivery(normalizeSessionRuntimeModelFields(entry));
     if (normalized !== entry) {
       store[key] = normalized;
     }
@@ -268,12 +247,9 @@ type LoadSessionStoreOptions = {
 // caller is the one-time importer `ensureSessionStoreMigrated`. SQLite is the
 // authoritative runtime backend; nothing else should read the legacy file. The
 // deliberately verbose name makes any stray caller obvious at a glance / in grep.
-export function importLegacySessionStoreJsonFile(
-  storePath: string,
-): Record<string, SessionEntry> {
+export function importLegacySessionStoreJsonFile(storePath: string): Record<string, SessionEntry> {
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
-  const retryBuf =
-    maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
+  const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
   let lastError: unknown;
   for (let attempt = 0; attempt < maxReadAttempts; attempt++) {
     try {
@@ -295,9 +271,7 @@ export function importLegacySessionStoreJsonFile(
       }
     }
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("legacy session store read failed");
+  throw lastError instanceof Error ? lastError : new Error("legacy session store read failed");
 }
 
 /**
@@ -367,9 +341,7 @@ function resolveEntryFromDb(
  * lookup -- the old whole-map read scanned case-insensitively; we move that work
  * to write time instead.
  */
-function collapseToNormalizedKeys(
-  store: Record<string, SessionEntry>,
-): Record<string, SessionEntry> {
+function collapseToNormalizedKeys(store: Record<string, SessionEntry>): Record<string, SessionEntry> {
   const out: Record<string, SessionEntry> = {};
   for (const [key, entry] of Object.entries(store)) {
     if (!entry) {
@@ -386,11 +358,9 @@ function collapseToNormalizedKeys(
 
 // ── One-time, gated JSON -> SQLite migration (per agent store path) ──────────
 
-export type SessionStoreLegacySource =
-  "none" | "sessions_json" | "premigration_backup" | "both";
+export type SessionStoreLegacySource = "none" | "sessions_json" | "premigration_backup" | "both";
 
-export type SessionStoreMigrationState =
-  "complete" | "not_needed" | "pending" | "failed";
+export type SessionStoreMigrationState = "complete" | "not_needed" | "pending" | "failed";
 
 export type SessionStoreLegacyMigrationIssue = {
   code:
@@ -411,26 +381,19 @@ export type SessionStoreLegacyMigrationInspection = {
   issues: SessionStoreLegacyMigrationIssue[];
 };
 
-const sessionStoreMigrationOutcomes = new Map<
-  string,
-  SessionStoreLegacyMigrationInspection
->();
+const sessionStoreMigrationOutcomes = new Map<string, SessionStoreLegacyMigrationInspection>();
 const titleMigrationAttempted = new Set<string>();
 const titleReconcileScheduled = new Set<string>();
 const TITLE_RECONCILE_BATCH_SIZE = 32;
 
 /** Force a cold inspector to re-read DB and filesystem evidence on every pass. */
-export function invalidateSessionStoreMigrationOutcomeForInspection(
-  storePath: string,
-): void {
+export function invalidateSessionStoreMigrationOutcomeForInspection(storePath: string): void {
   sessionStoreMigrationOutcomes.delete(storePath);
 }
 
 function safeErrorCode(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | undefined)?.code;
-  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code)
-    ? code
-    : undefined;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
 function inspectLegacyPaths(storePath: string): {
@@ -509,9 +472,7 @@ export function inspectSessionStoreLegacyPaths(storePath: string): {
  * "no degraded mode" decision); the data is preserved in `sessions.json` until a
  * later boot migrates it.
  */
-function ensureSessionStoreMigrated(
-  storePath: string,
-): SessionStoreLegacyMigrationInspection {
+function ensureSessionStoreMigrated(storePath: string): SessionStoreLegacyMigrationInspection {
   const cached = sessionStoreMigrationOutcomes.get(storePath);
   if (cached) {
     return cached;
@@ -525,12 +486,8 @@ function ensureSessionStoreMigrated(
     const marker = inspectSessionsDbMigrationMarker(storePath);
     if (marker.state === "invalid") {
       const paths = inspectLegacyPaths(storePath);
-      const invalidMarker = marker.issues.find(
-        (issue) => issue.code === "invalid_migration_marker",
-      );
-      const databaseFailure = marker.issues.find(
-        (issue) => issue.code !== "invalid_migration_marker",
-      );
+      const invalidMarker = marker.issues.find((issue) => issue.code === "invalid_migration_marker");
+      const databaseFailure = marker.issues.find((issue) => issue.code !== "invalid_migration_marker");
       return {
         migration: "failed",
         ...paths,
@@ -540,9 +497,7 @@ function ensureSessionStoreMigrated(
             ? { code: "invalid_migration_marker" }
             : {
                 code: "legacy_migration_failed",
-                ...(databaseFailure?.errno
-                  ? { errno: databaseFailure.errno }
-                  : {}),
+                ...(databaseFailure?.errno ? { errno: databaseFailure.errno } : {}),
               },
         ],
       };
@@ -578,17 +533,11 @@ function ensureSessionStoreMigrated(
         issues: [...paths.issues, { code: "backup_without_marker" }],
       };
     }
-    if (
-      paths.legacySource === "sessions_json" &&
-      dbCountEntries(storePath) > 0
-    ) {
+    if (paths.legacySource === "sessions_json" && dbCountEntries(storePath) > 0) {
       return {
         migration: "failed",
         ...paths,
-        issues: [
-          ...paths.issues,
-          { code: "unreconciled_session_store_sources" },
-        ],
+        issues: [...paths.issues, { code: "unreconciled_session_store_sources" }],
       };
     }
     let fileStore: Record<string, SessionEntry> | undefined;
@@ -634,9 +583,7 @@ function ensureSessionStoreMigrated(
     return result;
   } catch (err) {
     // Do not cache failure: a later access can retry after the source is repaired.
-    log.warn(
-      `session store migration failed for ${storePath}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    log.warn(`session store migration failed for ${storePath}: ${err instanceof Error ? err.message : String(err)}`);
     const paths = inspectLegacyPaths(storePath);
     return {
       migration: "failed",
@@ -653,9 +600,7 @@ function ensureSessionStoreMigrated(
 }
 
 /** Strict migration/source status for cold destructive workflows. */
-export function inspectSessionStoreLegacyMigration(
-  storePath: string,
-): SessionStoreLegacyMigrationInspection {
+export function inspectSessionStoreLegacyMigration(storePath: string): SessionStoreLegacyMigrationInspection {
   return ensureSessionStoreMigrated(storePath);
 }
 
@@ -683,10 +628,7 @@ function titleMigrationMarkerKey(storePath: string): string {
  */
 function ensureSessionTitleAuthorityMigration(storePath: string): void {
   const markerKey = titleMigrationMarkerKey(storePath);
-  if (
-    titleMigrationAttempted.has(markerKey) ||
-    dbGetMeta(markerKey) !== undefined
-  ) {
+  if (titleMigrationAttempted.has(markerKey) || dbGetMeta(markerKey) !== undefined) {
     return;
   }
   titleMigrationAttempted.add(markerKey);
@@ -793,10 +735,7 @@ function scheduleSessionTitleReconcile(storePath: string): void {
     return;
   }
   titleReconcileScheduled.add(agentId);
-  const hash = Array.from(agentId).reduce(
-    (sum, char) => (sum + char.charCodeAt(0)) % 500,
-    0,
-  );
+  const hash = Array.from(agentId).reduce((sum, char) => (sum + char.charCodeAt(0)) % 500, 0);
   const runSlice = () => {
     try {
       const result = reconcileSessionTitleCacheBatch(storePath);
@@ -812,10 +751,7 @@ function scheduleSessionTitleReconcile(storePath: string): void {
   setTimeout(runSlice, 750 + hash).unref();
 }
 
-export function readSessionUpdatedAt(params: {
-  storePath: string;
-  sessionKey: string;
-}): number | undefined {
+export function readSessionUpdatedAt(params: { storePath: string; sessionKey: string }): number | undefined {
   const { storePath, sessionKey } = params;
   try {
     if (dbActiveFor(storePath)) {
@@ -827,9 +763,7 @@ export function readSessionUpdatedAt(params: {
       if (ts !== undefined) {
         return ts;
       }
-      return trimmed !== normalizedKey
-        ? dbReadUpdatedAt(storePath, trimmed)
-        : undefined;
+      return trimmed !== normalizedKey ? dbReadUpdatedAt(storePath, trimmed) : undefined;
     }
     return resolveEntryFromDb(storePath, sessionKey).existing?.updatedAt;
   } catch {
@@ -842,10 +776,7 @@ export function readSessionUpdatedAt(params: {
  * `loadSessionStore(storePath)[key]` on every "needs-one" caller -- never
  * materialise the whole agent's session map just to read one row.
  */
-export function getSessionEntry(
-  storePath: string,
-  sessionKey: string,
-): SessionEntry | undefined {
+export function getSessionEntry(storePath: string, sessionKey: string): SessionEntry | undefined {
   try {
     return resolveEntryFromDb(storePath, sessionKey).existing;
   } catch {
@@ -854,10 +785,7 @@ export function getSessionEntry(
 }
 
 /** Strict point-read for destructive maintenance. Never reports a failed read as missing. */
-export function getSessionEntryStrict(
-  storePath: string,
-  sessionKey: string,
-): SessionDbEntryReadResult {
+export function getSessionEntryStrict(storePath: string, sessionKey: string): SessionDbEntryReadResult {
   const migration = ensureSessionStoreMigrated(storePath);
   if (migration.migration === "failed" || migration.migration === "pending") {
     return { state: "unavailable" };
@@ -898,9 +826,7 @@ export function resolveSessionEntryByKey(
     }
     const store = loadSessionStore(storePath, "store:degraded:resolve-by-key");
     const m = resolveSessionStoreEntry({ store, sessionKey });
-    return m.existing
-      ? { key: m.legacyKeys[0] ?? m.normalizedKey, entry: m.existing }
-      : undefined;
+    return m.existing ? { key: m.legacyKeys[0] ?? m.normalizedKey, entry: m.existing } : undefined;
   } catch {
     return undefined;
   }
@@ -913,10 +839,7 @@ export function resolveSessionEntryByKey(
  * alias/legacy variants, `sessions.preview`) never materialise the whole map.
  * Returns a Map keyed by the ORIGINAL requested key. Only existing keys appear.
  */
-export function getManySessionEntries(
-  storePath: string,
-  sessionKeys: readonly string[],
-): Map<string, SessionEntry> {
+export function getManySessionEntries(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
   const out = new Map<string, SessionEntry>();
   try {
     if (sessionKeys.length === 0) {
@@ -972,10 +895,7 @@ export function findSessionEntriesByParent(
   targets: readonly SessionParentLookupTarget[],
   parentSessionKey: string,
 ): SessionParentLookupEntry[] {
-  const targetByNamespace = new Map<
-    string,
-    { agentId: string; storePath: string }
-  >();
+  const targetByNamespace = new Map<string, { agentId: string; storePath: string }>();
   for (const target of targets) {
     ensureSessionStoreMigrated(target.storePath);
     targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
@@ -1001,10 +921,7 @@ export function findSessionEntriesByParent(
 /** Reverse lookups over the v5 expression indexes, shaped like the parent one. */
 function findSessionEntriesByIndexedPath(
   targets: readonly SessionParentLookupTarget[],
-  read: (
-    storePaths: readonly string[],
-    value: string,
-  ) => SessionDbNamespacedRow[],
+  read: (storePaths: readonly string[], value: string) => SessionDbNamespacedRow[],
   value: string,
 ): SessionParentLookupEntry[] {
   const targetByNamespace = new Map<string, SessionParentLookupTarget>();
@@ -1039,11 +956,7 @@ export function findSessionEntriesBySessionId(
   targets: readonly SessionParentLookupTarget[],
   sessionId: string,
 ): SessionParentLookupEntry[] {
-  return findSessionEntriesByIndexedPath(
-    targets,
-    dbReadEntriesBySessionId,
-    sessionId,
-  );
+  return findSessionEntriesByIndexedPath(targets, dbReadEntriesBySessionId, sessionId);
 }
 
 /** Entries whose `label` is exactly this, across a bounded set of agent stores. */
@@ -1126,10 +1039,7 @@ export function findSessionEntriesByParents(
   });
 }
 
-export type {
-  SessionCombinedChunk,
-  SessionCombinedCursor,
-} from "./sessions-db.js";
+export type { SessionCombinedChunk, SessionCombinedCursor } from "./sessions-db.js";
 
 export type SessionChildKeyLookupEntry = {
   agentId: string;
@@ -1175,9 +1085,7 @@ export function findChildKeysByParents(
 }
 
 /** Namespace descriptors for a combined read, with migration ensured. */
-function resolveCombinedNamespaces(
-  targets: readonly SessionParentLookupTarget[],
-): {
+function resolveCombinedNamespaces(targets: readonly SessionParentLookupTarget[]): {
   namespaces: Array<{ namespace: string; agentPrefix: string }>;
   targetByNamespace: Map<string, SessionParentLookupTarget>;
 } {
@@ -1217,13 +1125,8 @@ export function listCombinedSessionEntriesChunk(params: {
   filter: Omit<SessionCombinedListFilter, "namespaces">;
   page?: { limit?: number; offset?: number; after?: SessionCombinedCursor };
 }): SessionCombinedChunkResult {
-  const { namespaces, targetByNamespace } = resolveCombinedNamespaces(
-    params.targets,
-  );
-  const chunk = dbListCombinedEntriesChunk(
-    { ...params.filter, namespaces },
-    params.page ?? {},
-  );
+  const { namespaces, targetByNamespace } = resolveCombinedNamespaces(params.targets);
+  const chunk = dbListCombinedEntriesChunk({ ...params.filter, namespaces }, params.page ?? {});
   return { ...chunk, targetByNamespace };
 }
 
@@ -1242,9 +1145,7 @@ export type SessionCombinedPageResult = SessionCombinedListPage & {
  * silent behaviour change rather than a slow one -- or when the recency index is
  * missing, without which the page would be a sort of the whole store.
  */
-export function canListCombinedSessionEntries(
-  targets: readonly SessionParentLookupTarget[],
-): boolean {
+export function canListCombinedSessionEntries(targets: readonly SessionParentLookupTarget[]): boolean {
   if (targets.length === 0) {
     return false;
   }
@@ -1273,12 +1174,10 @@ export function listCombinedSessionEntriesPage(params: {
   const page = dbListCombinedEntriesPage(
     {
       ...params.filter,
-      namespaces: [...targetByNamespace.entries()].map(
-        ([namespace, target]) => ({
-          namespace,
-          agentPrefix: target.agentId,
-        }),
-      ),
+      namespaces: [...targetByNamespace.entries()].map(([namespace, target]) => ({
+        namespace,
+        agentPrefix: target.agentId,
+      })),
     },
     params.page ?? {},
   );
@@ -1292,30 +1191,17 @@ export function listCombinedSessionEntriesPage(params: {
  * from inside a write-locked section (e.g. the patch updater) for the check to be
  * race-free against a concurrent claim of the same label.
  */
-export function isSessionLabelTaken(
-  storePath: string,
-  label: string,
-  exceptKey?: string,
-): boolean {
+export function isSessionLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
   try {
     if (dbActiveFor(storePath)) {
-      const normalizedExcept =
-        exceptKey !== undefined
-          ? normalizeStoreSessionKey(exceptKey.trim())
-          : undefined;
+      const normalizedExcept = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
       return dbIsLabelTaken(storePath, label, normalizedExcept);
     }
     // File backend (degraded fail-open): scan the map once.
     const store = loadSessionStore(storePath, "store:degraded:label-taken");
-    const exceptNorm =
-      exceptKey !== undefined
-        ? normalizeStoreSessionKey(exceptKey.trim())
-        : undefined;
+    const exceptNorm = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
     for (const [key, entry] of Object.entries(store)) {
-      if (
-        entry?.label === label &&
-        normalizeStoreSessionKey(key) !== exceptNorm
-      ) {
+      if (entry?.label === label && normalizeStoreSessionKey(key) !== exceptNorm) {
         return true;
       }
     }
@@ -1331,10 +1217,7 @@ export function isSessionLabelTaken(
  * paths. Falls back to a (sorted, sliced) whole-map read only when SQLite is
  * unavailable -- the same degraded path everything else uses.
  */
-export function listSessionEntries(
-  storePath: string,
-  opts: SessionListOptions = {},
-): SessionDbRow[] {
+export function listSessionEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
   if (dbActiveFor(storePath)) {
     return dbListEntries(storePath, opts);
   }
@@ -1347,8 +1230,7 @@ export function listSessionEntries(
         : (b.entry.updatedAt ?? 0) - (a.entry.updatedAt ?? 0),
     );
   const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
-  const end =
-    opts.limit != null && opts.limit >= 0 ? offset + opts.limit : undefined;
+  const end = opts.limit != null && opts.limit >= 0 ? offset + opts.limit : undefined;
   return rows.slice(offset, end);
 }
 
@@ -1356,10 +1238,7 @@ export function listSessionEntries(
  * Read a bounded page and report how many raw database rows were advanced over.
  * `rows.length` can be smaller when corrupt blobs are skipped.
  */
-export function listSessionEntriesPage(
-  storePath: string,
-  opts: SessionListOptions = {},
-): SessionDbListPage {
+export function listSessionEntriesPage(storePath: string, opts: SessionListOptions = {}): SessionDbListPage {
   dbActiveFor(storePath);
   return dbListEntriesPage(storePath, opts);
 }
@@ -1390,18 +1269,14 @@ export function countSessionEntries(storePath: string): number {
   if (dbActiveFor(storePath)) {
     return dbCountEntries(storePath);
   }
-  return Object.keys(loadSessionStore(storePath, "store:degraded:count"))
-    .length;
+  return Object.keys(loadSessionStore(storePath, "store:degraded:count")).length;
 }
 
 /**
  * Count entries strictly newer than `updatedAt` (indexed). Bounded replacement
  * for the maintenance-warning recency-rank scan -- never materialises the map.
  */
-export function countSessionEntriesNewerThan(
-  storePath: string,
-  updatedAt: number,
-): number {
+export function countSessionEntriesNewerThan(storePath: string, updatedAt: number): number {
   if (dbActiveFor(storePath)) {
     return dbCountEntriesNewerThan(storePath, updatedAt);
   }
@@ -1434,9 +1309,7 @@ export function countSessionEntriesNewerThan(
  * answer was to read every agent's whole store; `idx_sessions_session_key` makes
  * it a point query. Deterministic when two namespaces hold the same key.
  */
-export function resolveSessionEntryAnyNamespace(
-  sessionKey: string,
-): SessionNamespacedEntry | undefined {
+export function resolveSessionEntryAnyNamespace(sessionKey: string): SessionNamespacedEntry | undefined {
   const trimmed = sessionKey.trim();
   if (!trimmed) {
     return undefined;
@@ -1444,18 +1317,14 @@ export function resolveSessionEntryAnyNamespace(
   try {
     const normalized = normalizeStoreSessionKey(trimmed);
     return (
-      dbReadEntryAnyNamespace(normalized) ??
-      (trimmed === normalized ? undefined : dbReadEntryAnyNamespace(trimmed))
+      dbReadEntryAnyNamespace(normalized) ?? (trimmed === normalized ? undefined : dbReadEntryAnyNamespace(trimmed))
     );
   } catch {
     return undefined;
   }
 }
 
-export function listExpiredCronRunEntries(
-  storePath: string,
-  cutoffMs: number,
-): SessionExpiredCronRunRow[] {
+export function listExpiredCronRunEntries(storePath: string, cutoffMs: number): SessionExpiredCronRunRow[] {
   dbActiveFor(storePath);
   return dbSelectExpiredCronRunRows(storePath, cutoffMs);
 }
@@ -1504,17 +1373,12 @@ type SaveSessionStoreOptions = {
   /** Optional callback for warn-only maintenance. */
   onWarn?: (warning: SessionMaintenanceWarning) => void | Promise<void>;
   /** Optional callback with maintenance stats after a save. */
-  onMaintenanceApplied?: (
-    report: SessionMaintenanceApplyReport,
-  ) => void | Promise<void>;
+  onMaintenanceApplied?: (report: SessionMaintenanceApplyReport) => void | Promise<void>;
   /** Optional overrides used by maintenance commands. */
   maintenanceOverride?: Partial<ResolvedSessionMaintenanceConfig>;
 };
 
-function resolveMutableSessionStoreKey(
-  store: Record<string, SessionEntry>,
-  sessionKey: string,
-): string | undefined {
+function resolveMutableSessionStoreKey(store: Record<string, SessionEntry>, sessionKey: string): string | undefined {
   const trimmed = sessionKey.trim();
   if (!trimmed) {
     return undefined;
@@ -1526,9 +1390,7 @@ function resolveMutableSessionStoreKey(
   if (Object.prototype.hasOwnProperty.call(store, normalized)) {
     return normalized;
   }
-  return Object.keys(store).find(
-    (key) => normalizeStoreSessionKey(key) === normalized,
-  );
+  return Object.keys(store).find((key) => normalizeStoreSessionKey(key) === normalized);
 }
 
 function collectAcpMetadataSnapshot(
@@ -1548,20 +1410,13 @@ function preserveExistingAcpMetadata(params: {
   nextStore: Record<string, SessionEntry>;
   allowDropSessionKeys?: string[];
 }): void {
-  const allowDrop = new Set(
-    (params.allowDropSessionKeys ?? []).map((key) =>
-      normalizeStoreSessionKey(key),
-    ),
-  );
+  const allowDrop = new Set((params.allowDropSessionKeys ?? []).map((key) => normalizeStoreSessionKey(key)));
   for (const [previousKey, previousAcp] of params.previousAcpByKey.entries()) {
     const normalizedKey = normalizeStoreSessionKey(previousKey);
     if (allowDrop.has(normalizedKey)) {
       continue;
     }
-    const nextKey = resolveMutableSessionStoreKey(
-      params.nextStore,
-      previousKey,
-    );
+    const nextKey = resolveMutableSessionStoreKey(params.nextStore, previousKey);
     if (!nextKey) {
       continue;
     }
@@ -1591,10 +1446,7 @@ async function saveSessionStoreUnlocked(
     };
     const beforeCount = Object.keys(store).length;
 
-    if (
-      maintenance.mode === "enforce" &&
-      !warnedDestructiveMaintenanceStorePaths.has(storePath)
-    ) {
+    if (maintenance.mode === "enforce" && !warnedDestructiveMaintenanceStorePaths.has(storePath)) {
       warnedDestructiveMaintenanceStorePaths.add(storePath);
       log.warn(SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE, { storePath });
     }
@@ -1621,16 +1473,13 @@ async function saveSessionStoreUnlocked(
         maxEntries: maintenance.maxEntries,
       });
       if (warning) {
-        log.warn(
-          "session maintenance limits exceeded; persistent chat retained",
-          {
-            activeSessionKey: warning.activeSessionKey,
-            wouldPrune: warning.wouldPrune,
-            wouldCap: warning.wouldCap,
-            pruneAfterMs: warning.pruneAfterMs,
-            maxEntries: warning.maxEntries,
-          },
-        );
+        log.warn("session maintenance limits exceeded; persistent chat retained", {
+          activeSessionKey: warning.activeSessionKey,
+          wouldPrune: warning.wouldPrune,
+          wouldCap: warning.wouldCap,
+          pruneAfterMs: warning.pruneAfterMs,
+          maxEntries: warning.maxEntries,
+        });
         await opts?.onWarn?.(warning);
       }
     }
@@ -1824,9 +1673,7 @@ function changedPluginSessionState(
   // without this the chokepoint never ran the merge and the write resurrected
   // what had just been cleared (#650). The live row owns these fields whether
   // or not it has a value; only a genuinely new row takes the incoming one.
-  const revived = (
-    ["loadedTools", "loadedSkills", "conversationModes", "todos"] as const
-  ).filter(
+  const revived = (["loadedTools", "loadedSkills", "conversationModes", "todos"] as const).filter(
     (field) => existing[field] === undefined && next[field] !== undefined,
   );
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
@@ -1887,12 +1734,7 @@ async function persistResolvedSessionEntry(params: {
   let next = params.next;
   if (!params.allowLoadStateShrink) {
     const changed = changedPluginSessionState(params.resolved.existing, next);
-    if (
-      changed.tools.length > 0 ||
-      changed.skills.length > 0 ||
-      changed.modesChanged ||
-      changed.revived.length > 0
-    ) {
+    if (changed.tools.length > 0 || changed.skills.length > 0 || changed.modesChanged || changed.revived.length > 0) {
       // A writer that did NOT declare intent to change plugin state is about
       // to overwrite live state with a stale snapshot. Merge the live row's
       // protected fields back in so a mid-run change survives this
@@ -1902,10 +1744,7 @@ async function persistResolvedSessionEntry(params: {
       // 2026-06-23 task_log latency repro from the logs alone). The fix is
       // structural (this merge), not "find and patch the writer" -- rounds
       // 1-4 tried that and a new writer kept slipping through.
-      next = mergeSessionEntryPreservingLoadState(
-        params.resolved.existing,
-        next,
-      );
+      next = mergeSessionEntryPreservingLoadState(params.resolved.existing, next);
       console.warn(
         `[loadedTools-clobber-guard] auto-preserved load state key=${params.resolved.normalizedKey} ` +
           `tools[-${changed.tools.join(",") || "·"}] skills[-${changed.skills.join(",") || "·"}] ` +
@@ -1920,9 +1759,7 @@ async function persistResolvedSessionEntry(params: {
   // skills_load unload via updateSessionStoreEntry, or an explicit
   // preserveLoadState: false reset). It persists as-is, silently -- warning
   // on every legitimate unload would be pure noise.
-  const normalized = normalizeSessionEntryDelivery(
-    normalizeSessionRuntimeModelFields(next),
-  );
+  const normalized = normalizeSessionEntryDelivery(normalizeSessionRuntimeModelFields(next));
   if (dbActiveFor(params.storePath)) {
     // O(1) hot-path write: one row, plus collapse any legacy-cased key.
     //
@@ -1936,13 +1773,7 @@ async function persistResolvedSessionEntry(params: {
     // `easy-db/write-slot.ts` holds. Every caller of this chokepoint is already
     // inside the session-store lock and already awaits, so the wait costs
     // nothing it was not already paying.
-    await runSessionsDbWrite(() =>
-      dbUpsertEntry(
-        params.storePath,
-        params.resolved.normalizedKey,
-        normalized,
-      ),
-    );
+    await runSessionsDbWrite(() => dbUpsertEntry(params.storePath, params.resolved.normalizedKey, normalized));
     if (params.resolved.legacyKeys.length > 0) {
       // Left on the pragma deliberately: `dbDeleteKeys` opens a DEFERRED
       // transaction, which the write slot's retry contract does not cover, and
@@ -1953,10 +1784,7 @@ async function persistResolvedSessionEntry(params: {
     return normalized;
   }
   // Fail-open: degraded whole-store file write when SQLite is unavailable.
-  const store = loadSessionStore(
-    params.storePath,
-    "store:degraded:persist-entry",
-  );
+  const store = loadSessionStore(params.storePath, "store:degraded:persist-entry");
   store[params.resolved.normalizedKey] = normalized;
   for (const legacyKey of params.resolved.legacyKeys) {
     delete store[legacyKey];
@@ -2041,9 +1869,7 @@ async function withSessionStoreLock<T>(
   opts: SessionStoreLockOptions = {},
 ): Promise<T> {
   if (!storePath || typeof storePath !== "string") {
-    throw new Error(
-      `withSessionStoreLock: storePath must be a non-empty string, got ${JSON.stringify(storePath)}`,
-    );
+    throw new Error(`withSessionStoreLock: storePath must be a non-empty string, got ${JSON.stringify(storePath)}`);
   }
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const staleMs = opts.staleMs ?? 30_000;
@@ -2083,9 +1909,7 @@ export type SetSessionStoreTitleParams = {
  * first under the store lock, then mirrored to easy.db. A mirror failure
  * restores the exact authority snapshot before the error is returned.
  */
-export async function setSessionStoreTitle(
-  params: SetSessionStoreTitleParams,
-): Promise<SessionTitleWriteResult> {
+export async function setSessionStoreTitle(params: SetSessionStoreTitleParams): Promise<SessionTitleWriteResult> {
   dbActiveFor(params.storePath);
   const result = await withSessionStoreLock(params.storePath, async () => {
     const resolved = resolveEntryFromDb(params.storePath, params.sessionKey);
@@ -2127,19 +1951,10 @@ export async function setSessionStoreTitle(
         titleSource: write.current.titleSource,
       });
     } catch (error) {
-      if (
-        !dbRestoreTitle(
-          params.storePath,
-          resolved.normalizedKey,
-          write.previous,
-        )
-      ) {
-        throw new Error(
-          "session title mirror failed and authority rollback did not apply",
-          {
-            cause: error,
-          },
-        );
+      if (!dbRestoreTitle(params.storePath, resolved.normalizedKey, write.previous)) {
+        throw new Error("session title mirror failed and authority rollback did not apply", {
+          cause: error,
+        });
       }
       throw error;
     }
@@ -2205,10 +2020,7 @@ export async function reconcileSessionStoreTitle(
 }
 
 /** Re-apply authority to an existing cache row after Trash restore. */
-export async function refreshSessionTitleCache(
-  storePath: string,
-  sessionKey: string,
-): Promise<boolean> {
+export async function refreshSessionTitleCache(storePath: string, sessionKey: string): Promise<boolean> {
   dbActiveFor(storePath);
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
@@ -2293,17 +2105,12 @@ export async function mutateSessionStoreEntryWithCommit(params: {
   storePath: string;
   sessionKey: string;
   mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
-  commit: (
-    current: SessionEntry | null,
-    previous: SessionEntry | undefined,
-  ) => void;
+  commit: (current: SessionEntry | null, previous: SessionEntry | undefined) => void;
 }): Promise<SessionEntry | null> {
   const { storePath, sessionKey, mutate, commit } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
-    const previous = resolved.existing
-      ? structuredClone(resolved.existing)
-      : undefined;
+    const previous = resolved.existing ? structuredClone(resolved.existing) : undefined;
     const next = mutate(resolved.existing);
     const current = next
       ? await persistResolvedSessionEntry({ storePath, resolved, next })
@@ -2320,15 +2127,9 @@ export async function mutateSessionStoreEntryWithCommit(params: {
             allowLoadStateShrink: true,
           });
         } else if (dbActiveFor(storePath)) {
-          dbDeleteKeys(storePath, [
-            resolved.normalizedKey,
-            ...resolved.legacyKeys,
-          ]);
+          dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
         } else {
-          const store = loadSessionStore(
-            storePath,
-            "store:degraded:delete-entry",
-          );
+          const store = loadSessionStore(storePath, "store:degraded:delete-entry");
           delete store[resolved.normalizedKey];
           for (const legacyKey of resolved.legacyKeys) {
             delete store[legacyKey];
@@ -2447,8 +2248,7 @@ export async function deleteSessionStoreEntries(params: {
   });
 }
 
-export type DeleteSessionStoreEntryIfSessionIdResult =
-  "deleted" | "missing" | "conflict";
+export type DeleteSessionStoreEntryIfSessionIdResult = "deleted" | "missing" | "conflict";
 
 /** Delete one entry only while it still belongs to the expected generation. */
 export async function deleteSessionStoreEntryIfSessionId(params: {
@@ -2458,13 +2258,7 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
   expectedUpdatedAt?: number;
   expectedSessionFile?: string | null;
 }): Promise<DeleteSessionStoreEntryIfSessionIdResult> {
-  const {
-    storePath,
-    sessionKey,
-    sessionId,
-    expectedUpdatedAt,
-    expectedSessionFile,
-  } = params;
+  const { storePath, sessionKey, sessionId, expectedUpdatedAt, expectedSessionFile } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     if (!resolved.existing) {
@@ -2474,17 +2268,12 @@ export async function deleteSessionStoreEntryIfSessionId(params: {
       return "conflict";
     }
     if (
-      (expectedUpdatedAt !== undefined &&
-        resolved.existing.updatedAt !== expectedUpdatedAt) ||
-      (expectedSessionFile !== undefined &&
-        (resolved.existing.sessionFile?.trim() || null) !== expectedSessionFile)
+      (expectedUpdatedAt !== undefined && resolved.existing.updatedAt !== expectedUpdatedAt) ||
+      (expectedSessionFile !== undefined && (resolved.existing.sessionFile?.trim() || null) !== expectedSessionFile)
     ) {
       return "conflict";
     }
-    const removed = dbDeleteKeys(storePath, [
-      resolved.normalizedKey,
-      ...resolved.legacyKeys,
-    ]);
+    const removed = dbDeleteKeys(storePath, [resolved.normalizedKey, ...resolved.legacyKeys]);
     return removed > 0 ? "deleted" : "missing";
   });
 }
@@ -2557,8 +2346,7 @@ export async function updateLastRoute(params: {
   ctx?: MsgContext;
   groupResolution?: import("./types.js").GroupKeyResolution | null;
 }) {
-  const { storePath, sessionKey, channel, to, accountId, threadId, ctx } =
-    params;
+  const { storePath, sessionKey, channel, to, accountId, threadId, ctx } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
     const existing = resolved.existing;
@@ -2573,21 +2361,15 @@ export async function updateLastRoute(params: {
     const mergedInput = mergeDeliveryContext(explicitContext, inlineContext);
     const explicitDeliveryContext = params.deliveryContext;
     const explicitThreadFromDeliveryContext =
-      explicitDeliveryContext != null &&
-      Object.prototype.hasOwnProperty.call(explicitDeliveryContext, "threadId")
+      explicitDeliveryContext != null && Object.prototype.hasOwnProperty.call(explicitDeliveryContext, "threadId")
         ? explicitDeliveryContext.threadId
         : undefined;
     const explicitThreadValue =
-      explicitThreadFromDeliveryContext ??
-      (threadId != null && threadId !== "" ? threadId : undefined);
+      explicitThreadFromDeliveryContext ?? (threadId != null && threadId !== "" ? threadId : undefined);
     const explicitRouteProvided = Boolean(
-      explicitContext?.channel ||
-      explicitContext?.to ||
-      inlineContext?.channel ||
-      inlineContext?.to,
+      explicitContext?.channel || explicitContext?.to || inlineContext?.channel || inlineContext?.to,
     );
-    const clearThreadFromFallback =
-      explicitRouteProvided && explicitThreadValue == null;
+    const clearThreadFromFallback = explicitRouteProvided && explicitThreadValue == null;
     const fallbackContext = clearThreadFromFallback
       ? removeThreadFromDeliveryContext(deliveryContextFromSession(existing))
       : deliveryContextFromSession(existing);
@@ -2616,10 +2398,7 @@ export async function updateLastRoute(params: {
       lastAccountId: normalized.lastAccountId,
       lastThreadId: normalized.lastThreadId,
     };
-    const next = mergeSessionEntry(
-      existing,
-      metaPatch ? { ...basePatch, ...metaPatch } : basePatch,
-    );
+    const next = mergeSessionEntry(existing, metaPatch ? { ...basePatch, ...metaPatch } : basePatch);
     return await persistResolvedSessionEntry({ storePath, resolved, next });
   });
 }

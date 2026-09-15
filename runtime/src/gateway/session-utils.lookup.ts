@@ -11,11 +11,7 @@ import {
   type SessionEntry,
   type SessionStoreTarget,
 } from "../config/sessions.js";
-import {
-  normalizeAgentId,
-  normalizeMainKey,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { normalizeSessionKey } from "../sessions/session-key-utils.js";
 
 /**
@@ -75,9 +71,7 @@ export function loadSessionEntry(sessionKey: string) {
  * spread the result and fall back to today's resolution rather than emit an
  * empty string.
  */
-export function canonicalSessionKeyForBroadcast(
-  sessionKey: string | undefined,
-): string | undefined {
+export function canonicalSessionKeyForBroadcast(sessionKey: string | undefined): string | undefined {
   const raw = sessionKey?.trim();
   if (!raw) {
     return undefined;
@@ -105,9 +99,7 @@ function findStoreMatch(
     }
   }
   // Case-insensitive scan for ALL candidates.
-  const loweredSet = new Set(
-    candidates.filter(Boolean).map((c) => normalizeSessionKey(c)),
-  );
+  const loweredSet = new Set(candidates.filter(Boolean).map((c) => normalizeSessionKey(c)));
   for (const key of Object.keys(store)) {
     if (loweredSet.has(normalizeSessionKey(key))) {
       return { entry: store[key], key };
@@ -120,10 +112,7 @@ function findStoreMatch(
  * Find all on-disk store keys that match the given key case-insensitively.
  * Returns every key from the store whose lowercased form equals the target's lowercased form.
  */
-export function findStoreKeysIgnoreCase(
-  store: Record<string, unknown>,
-  targetKey: string,
-): string[] {
+export function findStoreKeysIgnoreCase(store: Record<string, unknown>, targetKey: string): string[] {
   const lowered = normalizeSessionKey(targetKey);
   const matches: string[] = [];
   for (const key of Object.keys(store)) {
@@ -175,9 +164,7 @@ export function migrateAndPruneGatewaySessionStoreKey(params: {
   });
   const primaryKey = target.canonicalKey;
   if (!params.store[primaryKey]) {
-    const existingKey = target.storeKeys.find((candidate) =>
-      Boolean(params.store[candidate]),
-    );
+    const existingKey = target.storeKeys.find((candidate) => Boolean(params.store[candidate]));
     if (existingKey) {
       params.store[primaryKey] = params.store[existingKey];
     }
@@ -194,10 +181,7 @@ export function isStorePathTemplate(store?: string): boolean {
   return typeof store === "string" && store.includes("{agentId}");
 }
 
-export function canonicalizeSessionKeyForAgent(
-  agentId: string,
-  key: string,
-): string {
+export function canonicalizeSessionKeyForAgent(agentId: string, key: string): string {
   const lowered = normalizeSessionKey(key);
   if (lowered === "global" || lowered === "unknown") {
     return lowered;
@@ -212,10 +196,7 @@ export function resolveDefaultStoreAgentId(cfg: EasyConfig): string {
   return normalizeAgentId(resolveDefaultAgentId(cfg));
 }
 
-export function resolveSessionStoreKey(params: {
-  cfg: EasyConfig;
-  sessionKey: string;
-}): string {
+export function resolveSessionStoreKey(params: { cfg: EasyConfig; sessionKey: string }): string {
   const raw = (params.sessionKey ?? "").trim();
   if (!raw) {
     return raw;
@@ -249,10 +230,7 @@ export function resolveSessionStoreKey(params: {
   return canonicalizeSessionKeyForAgent(agentId, lowered);
 }
 
-export function resolveSessionStoreAgentId(
-  cfg: EasyConfig,
-  canonicalKey: string,
-): string {
+export function resolveSessionStoreAgentId(cfg: EasyConfig, canonicalKey: string): string {
   if (canonicalKey === "global" || canonicalKey === "unknown") {
     return resolveDefaultStoreAgentId(cfg);
   }
@@ -284,9 +262,7 @@ export function canonicalizeSpawnedByForAgent(
   }
   // Resolve main-alias references (e.g. agent:ops:main → configured main key).
   const parsed = parseAgentSessionKey(result);
-  const resolvedAgent = parsed?.agentId
-    ? normalizeAgentId(parsed.agentId)
-    : agentId;
+  const resolvedAgent = parsed?.agentId ? normalizeAgentId(parsed.agentId) : agentId;
   return canonicalizeMainSessionAlias({
     cfg,
     agentId: resolvedAgent,
@@ -320,10 +296,7 @@ function buildGatewaySessionStoreScanTargets(params: {
   return [...targets];
 }
 
-function resolveGatewaySessionStoreCandidates(
-  cfg: EasyConfig,
-  agentId: string,
-): SessionStoreTarget[] {
+function resolveGatewaySessionStoreCandidates(cfg: EasyConfig, agentId: string): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   const defaultTarget = {
     agentId,
@@ -361,10 +334,7 @@ export function resolveGatewaySessionStoreLookup(params: {
   match: { entry: SessionEntry; key: string } | undefined;
 } {
   const scanTargets = buildGatewaySessionStoreScanTargets(params);
-  const candidates = resolveGatewaySessionStoreCandidates(
-    params.cfg,
-    params.agentId,
-  );
+  const candidates = resolveGatewaySessionStoreCandidates(params.cfg, params.agentId);
   const fallback = candidates[0] ?? {
     agentId: params.agentId,
     storePath: resolveStorePath(params.cfg.session?.store, {
@@ -432,8 +402,7 @@ export function resolveGatewaySessionStoreLookup(params: {
     // `session-utils.lookup.test.ts`.
     loadSessionStore(fallback.storePath, "gateway:session-lookup");
   let selectedMatch = findStoreMatch(selectedStore, ...scanTargets);
-  let selectedUpdatedAt =
-    selectedMatch?.entry.updatedAt ?? Number.NEGATIVE_INFINITY;
+  let selectedUpdatedAt = selectedMatch?.entry.updatedAt ?? Number.NEGATIVE_INFINITY;
 
   for (let index = 1; index < candidates.length; index += 1) {
     const candidate = candidates[index];
@@ -442,10 +411,7 @@ export function resolveGatewaySessionStoreLookup(params: {
     }
     // turn-path: whole-read allowed because it is the same non-point-query
     // branch as the line above, continued across the remaining candidate stores.
-    const store = loadSessionStore(
-      candidate.storePath,
-      "gateway:session-lookup",
-    );
+    const store = loadSessionStore(candidate.storePath, "gateway:session-lookup");
     const match = findStoreMatch(store, ...scanTargets);
     if (!match) {
       continue;
