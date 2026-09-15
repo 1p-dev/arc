@@ -36,6 +36,7 @@ function TeamRow({
 }) {
   const navigate = useNavigate();
   const Triangle = direction === "lead" ? ChevronUp : ChevronDown;
+  const description = row.description?.trim() || undefined;
   return (
     <button
       type="button"
@@ -59,7 +60,14 @@ function TeamRow({
         className="h-4 w-4 shrink-0 rounded-full object-cover"
         draggable={false}
       />
-      <span className="truncate">{teamRowTitle(row)}</span>
+      {/* The chat's name leads; what the spawner said it is for sits under it,
+          on one line, and only when there is something to say. */}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{teamRowTitle(row)}</span>
+        {description ? (
+          <span className="block truncate text-[11px] leading-4 opacity-70">{description}</span>
+        ) : null}
+      </span>
     </button>
   );
 }

@@ -1,9 +1,28 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionEntry } from "../config/sessions/types.js";
 import { DEFAULT_TEAM_ACTIVE_WINDOW_MS, readSessionTeam, readSessionTeamTree } from "./session-team.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "./store.js";
+
+/**
+ * The session entries the team rows are built from, keyed by session key.
+ *
+ * The catalogue rows are seeded into a temporary easy.db below; the entry side
+ * is a map here so a test can say what the store holds without writing one.
+ * Empty by default, which is what these tests saw before it existed.
+ */
+const entries = new Map<string, SessionEntry>();
+
+vi.mock("../config/sessions/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/sessions/store.js")>();
+  return {
+    ...actual,
+    getManySessionEntries: (_storePath: string, keys: readonly string[]) =>
+      new Map(keys.flatMap((key) => (entries.has(key) ? [[key, entries.get(key)!] as const] : []))),
+  };
+});
 
 let directory = "";
 
@@ -13,6 +32,7 @@ const HELPER_A = "agent:main:subagent:a";
 const HELPER_B = "agent:main:subagent:b";
 
 beforeEach(() => {
+  entries.clear();
   directory = mkdtempSync(join(tmpdir(), "easy-session-team-"));
   setChatCatalogDbPathForTests(join(directory, "easy.db"));
 });
@@ -265,5 +285,34 @@ describe("readSessionTeamTree", () => {
     const tree = readSessionTeamTree({ sessionKey: LEAD });
     expect(tree.rows.map((row) => row.key)).toEqual([LEAD, HELPER_A]);
     expect(tree.truncated).toBe(false);
+  });
+});
+
+describe("the spawner's title and description on a team row", () => {
+  it("carries the description beside the displayName, on the slice and on the tree", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    entries.set(HELPER_A, {
+      sessionId: "sid-helper-a",
+      updatedAt: NOW,
+      label: "team-chat-main-9535a455",
+      description: "Rebuilding the settings page so it loads without a flash.",
+    } as SessionEntry);
+
+    const helper = readSessionTeam({ sessionKey: LEAD, now: NOW }).helpers.active[0];
+    // The title names the chat and the description says what it is for; the
+    // spawn label stays on the row for the surfaces that still want it.
+    expect(helper?.displayName).toBe(`title ${HELPER_A}`);
+    expect(helper?.description).toBe("Rebuilding the settings page so it loads without a flash.");
+    expect(helper?.label).toBe("team-chat-main-9535a455");
+
+    const treeRow = readSessionTeamTree({ rootKey: LEAD }).rows.find((row) => row.key === HELPER_A);
+    expect(treeRow?.displayName).toBe(`title ${HELPER_A}`);
+    expect(treeRow?.description).toBe("Rebuilding the settings page so it loads without a flash.");
+  });
+
+  it("leaves the description off a chat nobody described", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    expect(readSessionTeam({ sessionKey: LEAD, now: NOW }).current?.description).toBeUndefined();
   });
 });

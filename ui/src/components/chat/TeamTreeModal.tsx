@@ -82,12 +82,14 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
   const agent = agents.find((candidate) => candidate.id === row.agentId)
     ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
   return {
-    // The team row IS a group member row, so the popup body reads it directly.
+    // The team row IS a group member row, so the popup body reads it directly,
+    // and its lines come from the SAME `summarise` the strip uses: the chat's
+    // own title, then its description, then the task.
     m: row,
     agent,
     name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
     isParent,
-    // The same two lines as the strip's tooltip and its "+N" list.
+    // The same lines as the strip's tooltip and its "+N" list.
     ...summarise(row, isParent),
   };
 }

@@ -273,6 +273,13 @@ export type SessionEntry = {
   titleUpdatedAt?: string | null;
   label?: string;
   displayName?: string;
+  /**
+   * One sentence saying what this chat is for, written by the agent that
+   * spawned it (operator ruling 2026-09-15). Not a title and not a label: the
+   * title names the chat, the label is a machine handle, and this is the line
+   * the team surfaces show under the name. Absent on chats nobody described.
+   */
+  description?: string;
   channel?: string;
   groupId?: string;
   subject?: string;

@@ -132,6 +132,12 @@ export const SessionsPatchParamsSchema = Type.Object(
   {
     key: NonEmptyString,
     label: Type.Optional(Type.Union([SessionLabelString, Type.Null()])),
+    /**
+     * One sentence saying what this chat is for, from the agent that spawned
+     * it. Trimmed to a sentence by the applier rather than refused there; the
+     * ceiling here only keeps a runaway payload off the store.
+     */
+    description: Type.Optional(Type.Union([Type.String({ maxLength: 4000 }), Type.Null()])),
     thinkingLevel: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     rejectUnsupportedThinkingLevel: Type.Optional(Type.Boolean()),
     fastMode: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),

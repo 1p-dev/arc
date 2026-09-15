@@ -181,25 +181,45 @@ export interface StripMember {
   name: string;
   /** The parent chat (the active session was spawned from it). */
   isParent: boolean;
-  /** Short line under the name: the spawn label, or the ACP subtitle. */
+  /** Short line under the name: the chat's own title, or the ACP subtitle. */
   summary?: string;
+  /** One sentence saying what the chat is for, from the agent that spawned it. */
+  description?: string;
   /** The fuller task text, when it says more than the summary. */
   task?: string;
 }
 
 /**
- * The two lines under the name, the same on the strip's tooltip, in the "+N"
- * list and on the map (operator, 2026-09-15: title and a truncated
- * description everywhere): the chat's title first, else the ACP subtitle or
- * the spawn label; then the task text when it says more, clamped by the
- * popup. A parent with no title keeps its one-line explanation.
+ * The lines under a member's name, the same on the strip's tooltip, in the
+ * "+N" list and on the map (operator rulings 2026-09-15: title and a
+ * truncated description everywhere; the spawning agent names the chat, so
+ * that name is what the popup shows). The chat's own title leads, then the
+ * description it was given, then the task when it says more. The spawn label
+ * is a machine handle -- "team-chat-main-9535a455" -- and is only shown when
+ * there is no title to show instead. A parent with no title keeps its
+ * one-line explanation.
  */
-export function summarise(m: SessionGroupMemberRow, isParent: boolean): Pick<StripMember, "summary" | "task"> {
+export function summarise(
+  m: SessionGroupMemberRow,
+  isParent: boolean,
+): Pick<StripMember, "summary" | "description" | "task"> {
   const title = m.displayName?.trim() || undefined;
   if (isParent && !title) return { summary: "This chat was started from there." };
-  const summary = title || acpCardSubtitle(m) || m.label?.trim() || undefined;
+  // An ACP chat's working directory and the spawn label are machine facts:
+  // they name the chat only while it has no name of its own.
+  const machine = acpCardSubtitle(m) || m.label?.trim() || undefined;
+  const description = m.description?.trim() || undefined;
   const task = m.task?.trim() || undefined;
-  return { summary: summary ?? task, task: task && task !== summary ? task : undefined };
+  const summary = title || machine || task;
+  // A working directory a title pushed off the first line is still worth
+  // showing, so it keeps the line the task would have had.
+  const displacedCwd = title && acpCardSubtitle(m) !== title ? acpCardSubtitle(m) : undefined;
+  const under = task && task !== summary ? task : displacedCwd;
+  return {
+    summary,
+    description: description !== summary ? description : undefined,
+    task: under && under !== summary && under !== description ? under : undefined,
+  };
 }
 
 /**
@@ -229,7 +249,7 @@ export function memberTimeline(m: SessionGroupMemberRow, now: number): string[] 
  * job it is doing, then when, how long, and the message count.
  */
 export function MemberDetail({ member, now }: { member: StripMember; now: number }) {
-  const { m, agent, name, isParent, summary, task } = member;
+  const { m, agent, name, isParent, summary, description, task } = member;
   const count = memberMessageCount(m);
   const meta = [
     ...memberTimeline(m, now),
@@ -254,6 +274,9 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
         </div>
         {summary && (
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{summary}</div>
+        )}
+        {description && (
+          <div className="mt-1 line-clamp-3 text-xs leading-4 text-muted-foreground">{description}</div>
         )}
         {task && (
           <div className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{task}</div>

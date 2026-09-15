@@ -1038,6 +1038,10 @@ export interface SessionGroupMember {
   depth: number;
   label?: string;
   displayName?: string;
+  /** One sentence saying what this chat is for, from the agent that spawned
+   * it. Shown under the name on every team surface; absent when nobody
+   * described the chat. */
+  description?: string;
   task?: string;
   status?: string;
   startedAt?: number;
@@ -1183,6 +1187,7 @@ export function buildSessionGroupMember(params: {
     depth,
     label: entry?.label ?? run?.label,
     displayName: entry?.displayName,
+    description: entry?.description,
     task: run?.task,
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
