@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { closeEasyDb, getEasyDb, runEasyDbWrite, setEasyDbPathForTests } from "../easy-db/database.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { DEFAULT_PROJECT_ID, ENGRAM_AGENT_ID } from "../projects/types.js";
+import { chatKindSqlCase } from "../sessions/session-kind.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import {
   CHAT_CONTEXT_PROJECTION_SOURCES,
@@ -989,6 +990,13 @@ export function importChats(entries: readonly ChatImportEntry[]): ChatImportResu
   const exists = db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?");
   const project = db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?");
   const upsert = db.prepare(CHAT_UPSERT_SQL);
+  // The catalogue import carries no lineage, so it must not overwrite the
+  // row's depth; the kind is re-derived from the key and whatever depth the
+  // row already holds, through the same SQL mirror the backfill uses, so a
+  // scheduled run or an API chat written this way is filed as one.
+  const reclassify = db.prepare(
+    `UPDATE session_index SET chatKind = ${chatKindSqlCase("sessionKey", "depth")} WHERE sessionKey = ?`,
+  );
   let created = 0;
   let updated = 0;
   db.exec("BEGIN IMMEDIATE");
@@ -997,6 +1005,7 @@ export function importChats(entries: readonly ChatImportEntry[]): ChatImportResu
       const isExisting = Boolean(exists.get(entry.sessionKey));
       const projectRow = project.get(entry.sessionKey) as { project_id: string } | undefined;
       upsert.run(...chatValues(entry, projectRow?.project_id ?? DEFAULT_PROJECT_ID));
+      reclassify.run(entry.sessionKey);
       if (isExisting) {
         updated += 1;
       } else {

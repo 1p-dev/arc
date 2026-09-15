@@ -1330,8 +1330,13 @@ function escapeSessionKeyLikeFragment(fragment: string): string {
 function appendSessionKeyVisibilityCondition(
   conditions: string[],
   bindings: unknown[],
-  opts?: Pick<SessionIndexListOptions, "excludeSessionKeyContains" | "allowSessionKeyContains">,
+  opts?: Pick<SessionIndexListOptions, "excludeSessionKeyContains" | "allowSessionKeyContains" | "kinds">,
 ): void {
+  // An explicit kind ask overrides the standing key-fragment hiding: the
+  // sidebar sends both, and the hiding would empty a "Scheduled runs" page.
+  if ((opts?.kinds ?? []).length > 0) {
+    return;
+  }
   const excluded = (opts?.excludeSessionKeyContains ?? []).map((value) => value.trim()).filter(Boolean);
   if (excluded.length === 0) {
     return;

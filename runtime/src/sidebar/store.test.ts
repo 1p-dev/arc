@@ -311,6 +311,22 @@ describe("sidebar chat pages", () => {
     ]);
   });
 
+  it("an explicit kind ask overrides the standing key hiding, so Scheduled runs lists cron runs", () => {
+    chat("agent:main:cron:nightly:run:2026-09-15", 9);
+    chat("agent:main:aa:ordinary-lead", 5);
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      excludeAgentIds: [],
+      excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-"],
+      kinds: ["scheduled"],
+    });
+
+    expect(page.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:cron:nightly:run:2026-09-15"]);
+  });
+
   it("walks a 1,000-chat folder without consuming the Recent page", () => {
     const assign: Record<string, string> = {};
     for (let index = 0; index < 1_000; index += 1) {

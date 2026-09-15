@@ -237,7 +237,12 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
     values.push(...excludedAgents);
   }
 
-  const hiddenFragments = cleanTextList(options.excludeSessionKeyContains);
+  // An explicit kind ask is the authority on what the caller wants to see:
+  // the sidebar still sends its standing key-fragment hiding (cron, flowdown,
+  // subagent keys) with every request, and applying it under "Scheduled runs"
+  // or "Flow runs" would hide exactly the rows asked for.
+  const askedKinds = cleanTextList(options.kinds);
+  const hiddenFragments = askedKinds.length > 0 ? [] : cleanTextList(options.excludeSessionKeyContains);
   if (hiddenFragments.length > 0) {
     const hidden = hiddenFragments.map(() => "instr(chat.sessionKey, ?) > 0").join(" OR ");
     const allowedFragments = cleanTextList(options.allowSessionKeyContains);
