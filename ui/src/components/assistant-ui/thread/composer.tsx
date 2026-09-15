@@ -37,6 +37,9 @@ import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ApiKeyExposureWarningDialog } from "@/components/chat/ApiKeyExposureWarning";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
+import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
+import { useSessionTeam } from "@/hooks/useSessionTeam";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 import { ContextUsageGaugeIcon, ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
@@ -819,6 +822,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     draftId: composerDraftId,
     agentName: composerAgentName,
   } = useChatComposer();
+  // The team of this chat, for the Show helpers icon in the action row and
+  // the tree it opens. Same query key the avatar strip holds for the same
+  // chat, so this is a second reader of one request, not a second request.
+  const { team: composerTeam } = useSessionTeam(composerSessionKey);
+  const [teamTreeOpen, setTeamTreeOpen] = useState(false);
   // The compaction dialog offers "New chat" as the other way to get the clean
   // break it talks about. Built here rather than in the gauge: the gauge is a
   // leaf that several tests render on its own, and giving it routing would
@@ -1646,6 +1654,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       disabled={fileInputs.disabled}
                     />
                   )}
+                  {/* After the attach button, same height and layer, its own
+                      tooltip (operator ruling 2026-09-15). Renders nothing
+                      unless the team has three or more levels. */}
+                  <ShowHelpersButton team={composerTeam} onOpen={() => setTeamTreeOpen(true)} />
+                  {composerSessionKey ? (
+                    <TeamTreeModal
+                      team={composerTeam}
+                      currentKey={composerSessionKey}
+                      open={teamTreeOpen}
+                      onOpenChange={setTeamTreeOpen}
+                    />
+                  ) : null}
                   {!isMobile && !hideSpeakBack ? (
                     <SpeakBackButton
                       enabled={speakBackEnabled}

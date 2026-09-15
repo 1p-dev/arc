@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersButton";
 import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
@@ -51,21 +51,24 @@ describe("the Show helpers icon", () => {
     expect(screen.queryByTestId("show-helpers-button")).toBeNull();
   });
 
-  it("is shown for a lead that has helpers", () => {
+  it("is hidden for a plain parent and child: two levels are the strip's job", () => {
     render(
       <ShowHelpersButton
         team={team({ totalHelpers: 1, depthMax: 1, helpers: { active: [HELPER], moreCount: 0 } })}
         onOpen={() => {}}
       />,
     );
-    expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
+    expect(screen.queryByTestId("show-helpers-button")).toBeNull();
   });
 
-  it("is shown for a chat that is itself a helper", () => {
+  it("is shown once the team has three or more levels, from any chat in it", () => {
     render(
-      <ShowHelpersButton team={team({ leads: [row()], current: HELPER, depthMax: 1 })} onOpen={() => {}} />,
+      <ShowHelpersButton team={team({ leads: [row()], current: HELPER, depthMax: 2 })} onOpen={() => {}} />,
     );
     expect(screen.getByTestId("show-helpers-button")).toBeTruthy();
+    expect(hasTeamLevels(team({ depthMax: 1 }))).toBe(false);
+    expect(hasTeamLevels(team({ depthMax: 2 }))).toBe(true);
+    expect(hasTeamLevels(null)).toBe(false);
   });
 
   it("hasTeam agrees with what the icon does", () => {
