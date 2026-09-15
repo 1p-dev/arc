@@ -1,5 +1,5 @@
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
@@ -109,6 +109,9 @@ export interface SidebarRecentChatsProps {
  * chat below it in the chain) and the root's team (which names every sibling).
  * Null when neither names the chat, and unused once the real answer is there.
  */
+/** How long after a chat change the list's scroll stays where it was. */
+const SCROLL_LOCK_MS = 800;
+
 export function inheritTeam(
   previous: SessionTeam | null,
   lastRoot: SessionTeam | null,
@@ -1015,6 +1018,33 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // sits beneath every later header -- a transparent outgoing strip would let
   // it peek through mid-swap. Direct style writes (no re-render), paint-only.
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The list's scroll is locked where it was for the transition after a chat
+  // change (operator, 2026-09-16). Opening a helper swaps the scope, replaces
+  // the rows and adds the parent's stand-in and helper list over a few
+  // commits; each of those could move the scroll, and a list that shrank
+  // for one commit clamped it and never came back. The last user position
+  // is re-applied after every commit inside the window; a real scroll from
+  // the person moves the lock rather than fighting it.
+  const listScrollTopRef = useRef(0);
+  const scrollLockRef = useRef<{ top: number; until: number } | null>(null);
+  const applyingLockRef = useRef(false);
+  useLayoutEffect(() => {
+    scrollLockRef.current = { top: listScrollTopRef.current, until: performance.now() + SCROLL_LOCK_MS };
+  }, [activeKey]);
+  useLayoutEffect(() => {
+    const lock = scrollLockRef.current;
+    const el = scrollRef.current;
+    if (!lock || !el) return;
+    if (performance.now() > lock.until) {
+      scrollLockRef.current = null;
+      return;
+    }
+    if (el.scrollTop !== lock.top) {
+      applyingLockRef.current = true;
+      el.scrollTop = lock.top;
+      applyingLockRef.current = false;
+    }
+  });
   const updateHeaderPushFade = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -1367,6 +1397,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         onScroll={(e) => {
           updateHeaderPushFade();
           const el = e.currentTarget;
+          if (!applyingLockRef.current) {
+            listScrollTopRef.current = el.scrollTop;
+            // The person scrolled during the window: the lock follows them.
+            if (scrollLockRef.current) scrollLockRef.current.top = el.scrollTop;
+          }
           if (
             hasMore
             && !loading
@@ -1601,9 +1636,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 {gi === 0 && filterMenu}
               </div>
               <div className="space-y-0.5">
-                {gi === 0 && parentStandIn ? (
-                  <div data-testid="sidebar-parent-stand-in" className="contents">{renderChatRow(parentStandIn)}</div>
-                ) : null}
+                {/* A direct child of the spaced column, like every row, so
+                    the gap to its helper rows is the list's own 2px. */}
+                {gi === 0 && parentStandIn ? renderChatRow(parentStandIn) : null}
                 {group.sessions.map((s) => renderChatRow(s))}
               </div>
             </div>
