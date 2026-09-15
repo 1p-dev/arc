@@ -338,10 +338,17 @@ export function appendInjectedUserMessageToTranscript(params: {
     // does not need because it writes to the file itself.
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
+    // `stampedMessageBody`, NOT `messageBody`. Reaching here after the bounded
+    // stamp already ran -- the branch read fine and the WRITE was refused -- a
+    // second allocation would burn the number the first one took and leave a
+    // gap in the session's turns. `allocateTurnNo` reuses a stamp it finds on
+    // the message (`existingTurnNo`), so handing it the stamped body makes the
+    // second call idempotent. When the stamp did not run, this is the
+    // unstamped body and the call is what it always was.
     stampedMessageBody = stampExternalUserMessageTurn({
       sessionManager,
       sessionKey: params.sessionKey,
-      message: messageBody,
+      message: stampedMessageBody,
     }) as AppendMessageArg & Record<string, unknown>;
     const messageId = sessionManager.appendMessage(stampedMessageBody);
     flushSessionManagerWithoutAssistant(sessionManager);
