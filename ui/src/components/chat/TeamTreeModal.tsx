@@ -10,7 +10,7 @@ import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
-import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
+import { AVATAR_STACK_ACTIVE_CLASS, AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
 import { cn } from "@/lib/utils";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 
@@ -455,6 +455,9 @@ export function TeamTreeModal({
               // (main's, say) is the face here as it is on the strip; an id
               // alone only ever reached the fallback.
               const member = toStripMember(node, agents, leadKeys.has(node.key));
+              // The strip's rotating ring for a running helper (operator,
+              // 2026-09-16), as of the open: the map is one fetch per open.
+              const running = node.status === "running";
               return (
                 <Tooltip key={node.key}>
                   <TooltipTrigger asChild>
@@ -478,6 +481,7 @@ export function TeamTreeModal({
                         className={cn(
                           AVATAR_STACK_FACE_CLASS,
                           MAP_FACE_SHADOW_CLASS,
+                          running && AVATAR_STACK_ACTIVE_CLASS,
                           // The open chat: a ring in the primary colour.
                           isCurrent && "ring-2 ring-primary ring-offset-2 ring-offset-background",
                         )}
@@ -489,6 +493,12 @@ export function TeamTreeModal({
                           className="h-full w-full rounded-full object-cover"
                           draggable={false}
                         />
+                        {running && (
+                          <>
+                            <span aria-hidden className="avatar-activity-ring" />
+                            <span className="sr-only">, working</span>
+                          </>
+                        )}
                       </span>
                     </button>
                   </TooltipTrigger>
