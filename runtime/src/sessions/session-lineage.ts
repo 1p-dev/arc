@@ -77,7 +77,9 @@ function trimmed(value: unknown): string | null {
  * per fact, and schema v3 indexes exactly these two.
  */
 export function leadKeyOf(entry: LineageFields | null | undefined): string | null {
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   return trimmed(entry.spawnedBy) ?? trimmed(entry.parentSessionKey);
 }
 

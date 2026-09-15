@@ -132,7 +132,7 @@ describe("lineageEntryFields", () => {
     // two fields schema v3 indexes, so there is one owner per fact.
     const fields = lineageEntryFields({ leadKey: LEAD, rootKey: LEAD, depth: 1, isHelper: true });
     expect(fields).toEqual({ spawnDepth: 1, rootSessionKey: LEAD });
-    expect(Object.keys(fields).sort()).toEqual(["rootSessionKey", "spawnDepth"]);
+    expect(Object.keys(fields).toSorted()).toEqual(["rootSessionKey", "spawnDepth"]);
   });
 });
 

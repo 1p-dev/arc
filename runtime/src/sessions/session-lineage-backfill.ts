@@ -227,7 +227,7 @@ export function backfillLineageChunk(params: {
   db.exec("BEGIN");
   try {
     for (const row of page.rows) {
-      const entry = row.entry as SessionEntry;
+      const entry = row.entry;
       // Through the shared rule, NOT leadKeyOf directly: a scheduled run
       // started from a chat carries spawnedBy, and reading it here would file
       // thousands of nightly runs as that chat's helpers. This is exactly the

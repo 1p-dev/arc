@@ -294,7 +294,9 @@ export async function startGatewaySidecars(params: {
         params.log.warn(`lineage backfill failed: ${String(err)}`);
       });
   }, LINEAGE_BACKFILL_BOOT_DELAY_MS);
-  if (typeof lineageTimer.unref === "function") lineageTimer.unref();
+  if (typeof lineageTimer.unref === "function") {
+    lineageTimer.unref();
+  }
 
   return { browserControl, pluginServices };
 }
