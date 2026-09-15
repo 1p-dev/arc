@@ -265,6 +265,30 @@ describe("AgentSlider avatar strip", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/writer/aa/c8");
   });
 
+  it("closes the +N list when a face's tooltip opens (operator, 2026-09-15)", async () => {
+    const children = Array.from({ length: 10 }, (_, i) =>
+      member({
+        key: `agent:writer:aa:c${i}`,
+        agentId: "writer",
+        parentKey: ROOT_KEY,
+        startedAt: Date.now() - 1_000 * (i + 1),
+        label: `Task ${i}`,
+      }),
+    );
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [member({ key: ROOT_KEY, role: "root", depth: 0, childKeys: children.map((c) => c.key) }), ...children],
+    };
+    renderStrip();
+    const strip = screen.getByRole("group", { name: "Agents in this chat" });
+    fireEvent.click(within(strip).getByRole("button", { name: "2 more agents" }));
+    expect(await screen.findByText("Task 9")).toBeTruthy();
+    // A focus opens a face's tooltip at once; the list goes with it.
+    fireEvent.focus(within(strip).getAllByRole("button")[0]);
+    await waitFor(() => expect(screen.queryByText("Task 9")).toBeNull());
+  });
+
   it("names the ACP harness for coding-harness children instead of the raw agent id", () => {
     state.group = {
       rootKey: ROOT_KEY,

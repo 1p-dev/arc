@@ -18,13 +18,20 @@ export function OverlayScrollbar({
   scrollRef,
   alwaysVisible = false,
   size = "thin",
+  axis = "y",
   onScrollIntent,
 }: {
   scrollRef: RefObject<HTMLElement | null>;
   alwaysVisible?: boolean;
   size?: "thin" | "wide";
-  onScrollIntent?: (deltaY: number) => void;
+  /** Which way this bar scrolls: down the right edge (y, the default) or
+   *  along the bottom (x). A surface that scrolls both ways mounts one of
+   *  each (the team map, 2026-09-15). */
+  axis?: "x" | "y";
+  onScrollIntent?: (delta: number) => void;
 }) {
+  const vertical = axis === "y";
+  // `top` and `height` are along the axis: the thumb's start and length.
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [visible, setVisible] = useState(false);
   const hideTimer = useRef<number | undefined>(undefined);
@@ -33,7 +40,9 @@ export function OverlayScrollbar({
   const update = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const { scrollTop, scrollHeight, clientHeight } = el;
+    const scrollTop = vertical ? el.scrollTop : el.scrollLeft;
+    const scrollHeight = vertical ? el.scrollHeight : el.scrollWidth;
+    const clientHeight = vertical ? el.clientHeight : el.clientWidth;
     // Content fits: no bar at all.
     if (scrollHeight <= clientHeight + 1) {
       setThumb(null);
@@ -47,7 +56,7 @@ export function OverlayScrollbar({
     const maxTop = trackHeight - thumbHeight;
     const top = (scrollTop / (scrollHeight - clientHeight)) * maxTop;
     setThumb({ top, height: thumbHeight });
-  }, [scrollRef]);
+  }, [scrollRef, vertical]);
 
   // Reveal the bar and schedule its fade-out. Dragging pins it visible; the
   // pointer-up handler re-schedules the hide.
@@ -88,7 +97,10 @@ export function OverlayScrollbar({
     if (!el) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { startY: e.clientY, startScrollTop: el.scrollTop };
+    dragRef.current = {
+      startY: vertical ? e.clientY : e.clientX,
+      startScrollTop: vertical ? el.scrollTop : el.scrollLeft,
+    };
     setVisible(true);
     window.clearTimeout(hideTimer.current);
   };
@@ -96,13 +108,18 @@ export function OverlayScrollbar({
     const el = scrollRef.current;
     const drag = dragRef.current;
     if (!el || !drag || !thumb) return;
-    const { scrollHeight, clientHeight } = el;
+    const scrollHeight = vertical ? el.scrollHeight : el.scrollWidth;
+    const clientHeight = vertical ? el.clientHeight : el.clientWidth;
     const maxTop = clientHeight - TRACK_INSET_PX * 2 - thumb.height;
     if (maxTop <= 0) return;
-    const dy = e.clientY - drag.startY;
+    const dy = (vertical ? e.clientY : e.clientX) - drag.startY;
     const nextScrollTop = drag.startScrollTop + (dy / maxTop) * (scrollHeight - clientHeight);
-    onScrollIntent?.(nextScrollTop - el.scrollTop);
-    el.scrollTop = nextScrollTop;
+    if (vertical) {
+      onScrollIntent?.(nextScrollTop - el.scrollTop);
+      el.scrollTop = nextScrollTop;
+    } else {
+      el.scrollLeft = nextScrollTop;
+    }
   };
   // Shared by pointerup AND pointercancel: a touch drag interrupted by a
   // system gesture fires only pointercancel, and without clearing the drag
@@ -127,8 +144,11 @@ export function OverlayScrollbar({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      className={`group absolute inset-y-1 right-0 z-30 cursor-grab transition-opacity duration-300 active:cursor-grabbing touch-none ${
-        size === "wide" ? "w-3" : "w-2"
+      data-axis={axis}
+      className={`group absolute z-30 cursor-grab transition-opacity duration-300 active:cursor-grabbing touch-none ${
+        vertical ? "inset-y-1 right-0" : "inset-x-1 bottom-0"
+      } ${
+        vertical ? (size === "wide" ? "w-3" : "w-2") : size === "wide" ? "h-3" : "h-2"
       } ${
         alwaysVisible || visible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
@@ -140,9 +160,11 @@ export function OverlayScrollbar({
         className={`absolute rounded-full [corner-shape:round] transition-colors duration-300 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground ${
           alwaysVisible && !visible ? "bg-muted-foreground/25" : "bg-muted-foreground/65"
         } ${
-          size === "wide" ? "right-0.5 w-1.5" : "right-0.5 w-1"
+          vertical
+            ? (size === "wide" ? "right-0.5 w-1.5" : "right-0.5 w-1")
+            : size === "wide" ? "bottom-0.5 h-1.5" : "bottom-0.5 h-1"
         }`}
-        style={{ top: thumb.top, height: thumb.height }}
+        style={vertical ? { top: thumb.top, height: thumb.height } : { left: thumb.top, width: thumb.height }}
       />
     </div>
   );

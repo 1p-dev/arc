@@ -5,6 +5,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { acpHarnessAgentLike } from "@/lib/acp-harness";
 import { ArrowDown } from "lucide-react";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentEntry } from "@/monitors/agents";
@@ -388,6 +389,10 @@ export function TeamTreeModal({
             <span className="text-xs font-normal text-muted-foreground">First {rows.length} shown</span>
           ) : null}
         </DialogTitle>
+        {/* The map's scrollbars are overlays that fade in while it scrolls
+            and out after, taking no space (operator, 2026-09-15), one per
+            axis; the native ones are hidden (scrollbar-none). */}
+        <div className="relative min-h-0 flex-1">
         <div
           ref={setViewportRef}
           data-testid="team-tree-viewport"
@@ -401,7 +406,7 @@ export function TeamTreeModal({
           // themes, since a data URI cannot take currentColor.
           // scrollbar-none: the map has no scrollbars to draw (operator,
           // 2026-09-15); the wheel, a trackpad and the edge panning move it.
-          className={cn("scrollbar-none relative min-h-0 flex-1", settling ? "overflow-hidden" : "overflow-auto")}
+          className={cn("scrollbar-none relative h-full w-full", settling ? "overflow-hidden" : "overflow-auto")}
           style={{ padding: TREE_PAD_PX, backgroundImage: BOARD_GRID, backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px` }}
         >
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
@@ -495,6 +500,9 @@ export function TeamTreeModal({
             })}
             </TooltipProvider>
           </div>
+        </div>
+        <OverlayScrollbar scrollRef={viewportRef} axis="y" />
+        <OverlayScrollbar scrollRef={viewportRef} axis="x" />
         </div>
       </DialogContent>
     </Dialog>

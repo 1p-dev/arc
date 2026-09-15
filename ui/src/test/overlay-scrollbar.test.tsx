@@ -56,4 +56,22 @@ describe("OverlayScrollbar", () => {
     expect(intent[0].scrollTop).toBe(1_000);
     expect(scroller.scrollTop).toBeLessThan(1_000);
   });
+
+  it("scrolls along the bottom on the x axis, reading the width metrics", () => {
+    const scroller = document.createElement("div");
+    Object.defineProperties(scroller, {
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+      scrollWidth: { configurable: true, value: 2_000 },
+      clientWidth: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 100 },
+      clientHeight: { configurable: true, value: 100 },
+    });
+    const { container } = render(<OverlayScrollbar scrollRef={{ current: scroller }} axis="x" alwaysVisible />);
+    const track = container.querySelector<HTMLElement>("[data-overlay-scrollbar]");
+    expect(track?.getAttribute("data-axis")).toBe("x");
+    Object.assign(track!, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+    fireEvent.pointerDown(track!, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(track!, { pointerId: 1, clientX: 150 });
+    expect(scroller.scrollLeft).toBeGreaterThan(0);
+  });
 });
