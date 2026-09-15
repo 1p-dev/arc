@@ -43,6 +43,7 @@ import { parseSessionLabel } from "../sessions/session-label.js";
 import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import type { SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
+import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
@@ -383,6 +384,25 @@ export async function applySessionsPatchToStore(params: {
         }
       }
       next.label = parsed.label;
+    }
+  }
+
+  // What this chat is for, in one sentence, from the agent that spawned it.
+  // Clamped rather than refused: a description is a display line, and a spawn
+  // must never unwind because a model wrote two sentences.
+  if ("description" in patch) {
+    const raw = patch.description;
+    if (raw === null || raw === "") {
+      delete next.description;
+    } else if (typeof raw === "string") {
+      const description = spawnChatDescription(raw);
+      if (description) {
+        next.description = description;
+      } else {
+        delete next.description;
+      }
+    } else if (raw !== undefined) {
+      return invalid("invalid description (use a string or null)");
     }
   }
 
