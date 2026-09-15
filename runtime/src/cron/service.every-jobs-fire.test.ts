@@ -25,7 +25,12 @@ describe("CronService interval/cron jobs fire on time", () => {
     firstDueAt: number;
   }) => {
     vi.setSystemTime(new Date(firstDueAt + 5));
-    await vi.runOnlyPendingTimersAsync();
+    // Only the tick that is due, not every pending timer: since the session
+    // reaper took its own cadence (boot + 60 s), "run every pending timer"
+    // would walk the fake clock out to the reaper's first sweep and fire the
+    // job on every minute boundary in between, and the state read below would
+    // be that of the last fire rather than the late one this case is about.
+    await vi.advanceTimersToNextTimerAsync();
     await finished.waitForOk(jobId);
     const jobs = await cron.list({ includeDisabled: true });
     return jobs.find((current) => current.id === jobId);
