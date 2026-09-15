@@ -27,6 +27,7 @@ import {
 } from "../../instructions/store.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 
 /**
  * Render ceiling per scope. Writes through the runtime service are already
@@ -206,7 +207,9 @@ export async function buildPersistentInstructionsSection(params: {
   const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
 
   return {
-    text: rendered.map((entry) => entry.block).join("\n\n"),
+    // Same rule between files as the bootstrap and force-loaded blocks use, so
+    // an agent reads one boundary convention across the whole prompt.
+    text: joinPromptFileBlocks(rendered.map((entry) => entry.block)),
     scopes: rendered.map((entry) => entry.render),
   };
 }

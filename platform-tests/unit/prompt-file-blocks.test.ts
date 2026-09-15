@@ -1,0 +1,157 @@
+import fs from "node:fs";
+import os from "node:os";
+import nodePath from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { buildBootstrapBlock } from "../../runtime/src/agents/prompt/bootstrap-section.js";
+import { PROMPT_FILE_SEPARATOR } from "../../runtime/src/agents/prompt/file-blocks.js";
+import { buildForceLoadedSection } from "../../runtime/src/agents/prompt/skills-sections.js";
+import { getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
+
+/**
+ * Every whole file the base prompt carries must say which file it is and where
+ * it stops. Two assemblers put files in: the force-loaded skills block (the
+ * nano-* kit, the sandbox kernel) and the bootstrap block (workspace files).
+ * Before 2026-09-15 only the second named its files, and neither put a rule
+ * between them, so nano skills ran together in the prompt and the boundary
+ * depended on every skill body opening with its own H1.
+ *
+ * Assertions are names and counts, never a whole-prompt snapshot: what matters
+ * is that each file is named once and that the number of rules is one less than
+ * the number of files, whatever the bodies say.
+ */
+
+/** Rules on their own line -- the separator, not a body's own horizontal rule. */
+function countSeparators(text: string): number {
+  return text.split("\n").filter((line) => line === PROMPT_FILE_SEPARATOR).length;
+}
+
+function skill(name: string, body: string) {
+  return {
+    name,
+    content: `---\nname: ${name}\ndescription: ${name} rules\n---\n${body}`,
+    path: nodePath.join(nodePath.parse(process.cwd()).root, "state", "skills", name, "SKILL.md"),
+  };
+}
+
+describe("force-loaded skills block: one named file per skill", () => {
+  const nano = [
+    skill("nano-loop", "# Your loop\n\nSearch, work, save."),
+    skill("nano-saving-memory", "# Saving memory\n\nSave through save_memory."),
+    // No H1 of its own: the shape that used to bleed into its neighbour.
+    skill("nano-narration", "Narrate one sentence before a tool call."),
+    skill("nano-todo", "# Todo\n\nKeep a TODO list for multi-step work."),
+  ];
+
+  it("names every skill file as a header and separates each from the next", () => {
+    const rendered = buildForceLoadedSection(nano);
+
+    for (const entry of nano) {
+      expect(rendered).toContain(`## ${entry.name}/SKILL.md`);
+      // Named once, not once per mention.
+      expect(rendered.split(`## ${entry.name}/SKILL.md`).length - 1).toBe(1);
+    }
+    expect(countSeparators(rendered)).toBe(nano.length - 1);
+  });
+
+  it("leaves the bodies alone and drops only the frontmatter", () => {
+    const rendered = buildForceLoadedSection(nano);
+
+    expect(rendered).toContain("Narrate one sentence before a tool call.");
+    expect(rendered).toContain("Search, work, save.");
+    expect(rendered).not.toContain("description: nano-loop rules");
+    // The header sits above the body, and the body still owns its own H1.
+    expect(rendered.indexOf("## nano-loop/SKILL.md")).toBeLessThan(rendered.indexOf("# Your loop"));
+  });
+
+  it("renders a single force-load with a header and no dangling rule", () => {
+    const rendered = buildForceLoadedSection([
+      skill("sandbox-agent-core", "# Kernel\n\nYou are jailed."),
+    ]);
+
+    expect(rendered).toContain("## sandbox-agent-core/SKILL.md");
+    expect(countSeparators(rendered)).toBe(0);
+  });
+
+  it("renders nothing when nothing is force-loaded", () => {
+    expect(buildForceLoadedSection([])).toBe("");
+  });
+});
+
+describe("bootstrap block: one named file per workspace file", () => {
+  let workspaceDir = "";
+
+  beforeEach(() => {
+    workspaceDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "easy-prompt-files-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
+  });
+
+  function write(name: string, body: string): void {
+    fs.writeFileSync(nodePath.join(workspaceDir, name), body, "utf-8");
+  }
+
+  it("names every enabled file as a header and separates each from the next", async () => {
+    const files = ["BOOTSTRAP.md", "AGENTS.md", "USER.md", "MEMORY.md"];
+    write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
+    write("AGENTS.md", "Operator rule: answer in British English.");
+    write("USER.md", "The user is called Iris.");
+    write("MEMORY.md", "Iris prefers short replies.");
+
+    const rendered = await buildBootstrapBlock({
+      promptConfig: getDefaultConfig("worker"),
+      workspaceDir,
+      // Sandbox and engram agents skip the instruction hierarchy, so AGENTS.md
+      // is rendered here and the block carries all four files.
+      rendersHierarchy: false,
+    });
+
+    for (const name of files) {
+      expect(rendered).toContain(`## ${name}`);
+      expect(rendered.split(`## ${name}`).length - 1).toBe(1);
+    }
+    expect(countSeparators(rendered)).toBe(files.length - 1);
+  });
+
+  it("counts rules against the files actually rendered, not the files on disk", async () => {
+    write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
+    write("AGENTS.md", "Operator rule: answer in British English.");
+    // Only a comment and its own title: no content, so no block and no rule.
+    write("USER.md", "# USER\n\n<!-- fill this in -->");
+    // Force-disabled whatever the config says.
+    write("SOUL.md", "I am the soul of the machine.");
+
+    const rendered = await buildBootstrapBlock({
+      promptConfig: getDefaultConfig("worker"),
+      workspaceDir,
+      rendersHierarchy: true, // AGENTS.md belongs to the instruction hierarchy
+    });
+
+    expect(rendered).toContain("## BOOTSTRAP.md");
+    expect(rendered).not.toContain("## AGENTS.md");
+    expect(rendered).not.toContain("## USER.md");
+    expect(rendered).not.toContain("## SOUL.md");
+    expect(countSeparators(rendered)).toBe(0);
+  });
+
+  it("uses the same header and rule shape as the force-loaded block", async () => {
+    write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
+    write("USER.md", "The user is called Iris.");
+
+    const bootstrap = await buildBootstrapBlock({
+      promptConfig: getDefaultConfig("worker"),
+      workspaceDir,
+      rendersHierarchy: true,
+    });
+    const forceLoaded = buildForceLoadedSection([
+      skill("nano-loop", "# Your loop\n\nSearch, work, save."),
+      skill("nano-todo", "# Todo\n\nKeep a TODO list."),
+    ]);
+
+    const boundary = `\n\n${PROMPT_FILE_SEPARATOR}\n\n## `;
+    expect(bootstrap).toContain(boundary);
+    expect(forceLoaded).toContain(boundary);
+  });
+});

@@ -372,9 +372,9 @@ const SECURITY = ["nano-agent-security"];
  * tiered force-load path every other role uses -- `defaultSandboxConfig`
  * sets `skillPreload: true` and the kernel + notebook live under
  * `runtime/assets/skills-agent/sandbox/` (-> `~/.openclaw/skills-sandbox/`).
- * Because the force-loaded render is plain prompt text (no per-skill
- * header), the kernel appears to the LLM as ordinary system prompt
- * material rather than "a skill it was given". Sandboxed agents do NOT
+ * The force-loaded render is plain prompt text under a `## <skill>/SKILL.md`
+ * header: the kernel is named as a file, not framed as "a skill it was
+ * given", so it keeps its authority. Sandboxed agents do NOT
  * inherit the full nano baseline: their operating contract is the sandbox
  * kernel plus a small required nano set. Per-agent prompt config can customise
  * the rest, but cannot remove SANDBOX_REQUIRED.
@@ -1175,10 +1175,11 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * Sandbox agents use the same tiered force-load path as every other role --
  * `skillPreload: true`. The kernel (`sandbox-agent-core`) and notebook
  * (`sandbox-remember`) live in `runtime/assets/skills-agent/sandbox/` -> sync to
- * `~/.openclaw/skills-sandbox/`. Because the force-loaded render is plain
- * prompt text (no "## Force-loaded Skills" wrapper, no `### sandbox-agent-
- * core` header -- see skills-prompt-builder.ts), the kernel appears to the
- * LLM as ordinary system prompt material, not as "a skill it was given".
+ * `~/.openclaw/skills-sandbox/`. The force-loaded render is still plain prompt
+ * text with no "## Force-loaded Skills" wrapper -- since 2026-09-15 each file
+ * carries a `## <skill>/SKILL.md` header and a `---` rule between files (see
+ * prompt/file-blocks.ts), which names the file without framing the kernel as
+ * "a skill it was given".
  * Per-agent overrides work: each sandbox agent's prompt-config.json can
  * customise `skills.forceLoaded` so different sandboxed agents can have
  * different core instructions.

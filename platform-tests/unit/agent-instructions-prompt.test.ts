@@ -351,6 +351,21 @@ describe("instruction hierarchy ordering and headings", () => {
     expect(prompt).toContain("Agent rule: sign off as Main.");
   });
 
+  it("divides the three scopes with the same rule the rest of the prompt uses", async () => {
+    state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
+    writeSiteFile("Site rule: answer in British English.");
+    writeProjectFile("proj-alpha", "Project rule: cite the Alpha runbook.");
+    writeAgentFile("main", "Agent rule: sign off as Main.");
+
+    const prompt = await buildFor("main", "agent:main:aa:1");
+
+    // Two rules for three scopes: every file boundary marked, none dangling.
+    // Counted between the scope headings so a rule elsewhere in the prompt (or
+    // inside an instruction file's own body) cannot pad the number.
+    const hierarchy = prompt.slice(prompt.indexOf(SITE_HEADING), prompt.indexOf(AGENT_HEADING));
+    expect(hierarchy.split("\n").filter((line) => line === "---")).toHaveLength(2);
+  });
+
   it("shows each scope's resolved path", async () => {
     state.sessionProjects.set("agent:main:aa:1", "proj-alpha");
     const sitePath = writeSiteFile("Site rule.");

@@ -1,12 +1,20 @@
 /**
  * Build prompt sections for tiered skill visibility.
  *
- * - Force-loaded content is rendered as plain prompt text: each skill's body
- *   (frontmatter stripped) concatenated with blank-line separators. There is
- *   no per-skill header, no "Force-loaded Skills" wrapper -- the LLM sees
- *   the content as ordinary system prompt material, not as "skills it was
- *   given". This matters most for sandbox kernels where framing these as
- *   "skills" would weaken their authority.
+ * - Force-loaded content is rendered as plain prompt text, one block per file:
+ *   a `## <skill>/SKILL.md` header, the skill's body (frontmatter stripped),
+ *   and a `---` rule between consecutive files. Header and rule are the same
+ *   shape the bootstrap block uses for workspace files, so an agent reads one
+ *   boundary convention across the whole prompt.
+ *
+ *   This reverses the 2026-04-16 "no per-skill header" render. That render was
+ *   meant to keep sandbox kernels reading as system prompt rather than as
+ *   "skills the agent was given", and its own mitigation for the boundaries it
+ *   destroyed was a rule that every nano skill must open with an `# <Section>`
+ *   H1 -- a rule the skill bodies have to remember. Naming the file is not the
+ *   same as framing it as a skill: the header says which file this is, the
+ *   content still reads as prompt material, and the boundary no longer depends
+ *   on every author getting their first line right (operator, 2026-09-15).
  * - Hinted skills are rendered as a compact name + description table under
  *   `## Available Skills`. These ARE meant to look like a catalogue -- the
  *   agent searches them at runtime.
@@ -17,6 +25,7 @@ import { isWithin } from "../../canon/paths.js";
 // Moved out of `plugin/src/skills-prompt-builder.ts` by plugin-migration chunk 22, body verbatim.
 import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "../prompt-config/config.js";
 import type { ResolvedSkillVisibility } from "../skills/visibility.js";
+import { joinPromptFileBlocks, renderPromptFileBlock } from "./file-blocks.js";
 
 /**
  * Strip YAML frontmatter from a SKILL.md file, returning only the body.
@@ -32,23 +41,34 @@ function stripFrontmatter(content: string): string {
 }
 
 /**
- * Build the force-loaded content block. Returns plain prompt text -- no
- * "## Force-loaded Skills" wrapper, no per-skill `### <name>` dividers.
- * Each skill's body is rendered as-is, separated by blank lines, in the
- * order supplied by the caller (nano-* first, then everything else --
- * see agents/skills/visibility-resolve.ts).
+ * Build the force-loaded content block. Each skill renders as its own file
+ * block -- `## <skill>/SKILL.md`, a blank line, the frontmatter-stripped body
+ * -- in the order supplied by the caller (nano-* first, then everything else,
+ * see agents/skills/visibility-resolve.ts). Consecutive blocks are divided by
+ * PROMPT_FILE_SEPARATOR, so the number of rules is always one less than the
+ * number of files.
  *
- * Rendering this way means the LLM reads force-loaded content as ordinary
- * system prompt material. That keeps sandbox kernels coherent (they don't
- * get framed as "skills the agent has") and lets role-specific force-loads
- * blend seamlessly with the rest of the prompt.
+ * There is still no "## Force-loaded Skills" wrapper: the block is a sequence
+ * of named files, not a catalogue of skills the agent may pick from.
  */
 export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLoaded"]): string {
   if (skills.length === 0) {
     return "";
   }
 
-  return skills.map((s) => stripFrontmatter(s.content)).join("\n\n");
+  return joinPromptFileBlocks(skills.map((s) => renderPromptFileBlock(skillFileLabel(s), stripFrontmatter(s.content))));
+}
+
+/**
+ * The name a force-loaded skill goes under in the prompt. The label is the
+ * skill's own name plus the file it lives in, never the absolute path: the
+ * force-loaded block is a prompt-prefix cache key, and a host path would both
+ * leak the layout and differ between a k8s tenant and bare metal for byte
+ * identical content.
+ */
+function skillFileLabel(skill: ResolvedSkillVisibility["forceLoaded"][number]): string {
+  const file = skill.path ? nodePath.basename(skill.path) : "SKILL.md";
+  return `${skill.name}/${file}`;
 }
 
 /**

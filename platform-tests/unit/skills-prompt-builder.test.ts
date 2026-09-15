@@ -106,8 +106,11 @@ describe("cache-ordered skill prompt sections", () => {
       workspaceDir,
     );
 
-    expect(result.shared).toContain("# Shared Worker Loop");
-    expect(result.shared).toContain("# Shared Security");
+    expect(result.shared).toContain("## nano-loop/SKILL.md\n\n# Shared Worker Loop");
+    expect(result.shared).toContain("## nano-agent-security/SKILL.md\n\n# Shared Security");
+    // Two shared files, one rule between them; the hint table is not a file
+    // and never gets one.
+    expect(result.shared.split("\n").filter((line) => line === "---")).toHaveLength(1);
     expect(result.shared).not.toContain("# Main Identity");
     expect(result.shared).not.toContain("# Webchat Guidance");
     // No hint row can reach the shared prefix today: the cache-shared hinted set
@@ -157,7 +160,7 @@ describe("cache-ordered skill prompt sections", () => {
     );
 
     expect(result.shared).toBe("");
-    expect(result.roleSpecific).toBe("# Shared Copy");
+    expect(result.roleSpecific).toBe("## shared-copy/SKILL.md\n\n# Shared Copy");
     expect(result.agentSpecific).toBe("");
   });
 
@@ -190,6 +193,6 @@ describe("cache-ordered skill prompt sections", () => {
     );
 
     expect(result.shared).toBe("");
-    expect(result.roleSpecific).toBe("# Main-specific Loop Override");
+    expect(result.roleSpecific).toBe("## nano-loop/SKILL.md\n\n# Main-specific Loop Override");
   });
 });
