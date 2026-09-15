@@ -7,6 +7,7 @@ import {
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
   createAnthropicSystemRoleMessagesWrapper,
+  resolveCacheRetention,
 } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
@@ -69,18 +70,51 @@ function anthropicModel(): Model<"anthropic-messages"> {
 }
 
 /**
+ * The four shapes an agent's cache configuration can take on a direct Anthropic
+ * model, all of which reach the provider as a real `cache_control` marker.
+ *
+ * Only the first is the catalogue's native param. The other three leave pi-ai's
+ * own marker in place -- and pi-ai puts it on the LAST user-role message, which
+ * is exactly where an ephemeral injection lands. So the relocation has to run
+ * for all four, or the shapes that skip our native translation lose the message
+ * cache on every turn that injects trailing context.
+ */
+const CACHE_SHAPES: Array<{ label: string; extraParams: Record<string, unknown> | undefined }> = [
+  { label: "native cache_control", extraParams: { cache_control: { type: "ephemeral", ttl: "1h" } } },
+  { label: "generic cacheRetention", extraParams: { cacheRetention: "long" } },
+  { label: "legacy cacheControlTtl", extraParams: { cacheControlTtl: "1h" } },
+  { label: "no cache params (pi-ai default)", extraParams: undefined },
+];
+
+/**
+ * The one part of `createStreamFnWithExtraParams` that decides this payload:
+ * the generic retention reaches pi-ai as a stream option, and pi-ai turns it
+ * into the marker. The retention itself comes from the production resolver, so
+ * the TTL each shape gets is not restated here.
+ */
+function withExtraParamsStreamOptions(inner: StreamFn, extraParams: Record<string, unknown> | undefined): StreamFn {
+  if (!extraParams || Object.keys(extraParams).length === 0) {
+    return inner;
+  }
+  const cacheRetention = resolveCacheRetention(extraParams, "anthropic");
+  if (!cacheRetention) {
+    return inner;
+  }
+  return (model, context, options) => inner(model, context, { cacheRetention, ...options } as never);
+}
+
+/**
  * The Anthropic half of the stream-function stack `attempt.ts` builds, in the
  * same order: the trailing-model-context wrapper outermost, the per-call
  * transcript sanitiser under it (it re-runs `finalizeSystemMessagesForModel` on
  * the exact provider payload), then the extra-params wrappers with the native
  * cache-control wrapper inside them.
  */
-function buildStack(trailingContext: string | undefined): StreamFn {
+function buildStack(trailingContext: string | undefined, extraParams: Record<string, unknown> | undefined): StreamFn {
   let fn: StreamFn = streamSimple as unknown as StreamFn;
+  fn = withExtraParamsStreamOptions(fn, extraParams);
   fn = createAnthropicOAuthPreambleWrapper(fn, { agentId: "main" });
-  fn = createAnthropicNativeCacheControlWrapper(fn, {
-    cache_control: { type: "ephemeral", ttl: "1h" },
-  });
+  fn = createAnthropicNativeCacheControlWrapper(fn, extraParams);
   fn = createAnthropicEffortWrapper(fn, "high");
   fn = createAnthropicSystemRoleMessagesWrapper(fn);
   fn = wrapStreamFnSanitizeMalformedToolCalls(fn, new Set(["read"]), {
@@ -149,6 +183,39 @@ function lastMessageMarker(payload: Payload): MarkerPosition | undefined {
     });
   });
   return found;
+}
+
+/** The cache_control carried at a message-array marker position. */
+function markerControl(payload: Payload, marker: MarkerPosition): unknown {
+  const messages = Array.isArray(payload.messages) ? (payload.messages as Block[]) : [];
+  return contentBlocks(messages[marker.message] ?? {})[marker.block]?.cache_control;
+}
+
+/**
+ * Every cache_control the payload carries. Anthropic rejects a 1h breakpoint
+ * placed after a 5m one, so relocating the message marker must not leave the
+ * payload with mixed TTLs.
+ */
+function allMarkerControls(payload: Payload): unknown[] {
+  const controls: unknown[] = [];
+  const collect = (entries: unknown): void => {
+    if (!Array.isArray(entries)) {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry && typeof entry === "object" && (entry as Block).cache_control) {
+        controls.push((entry as Block).cache_control);
+      }
+    }
+  };
+  collect(payload.tools);
+  collect(payload.system);
+  if (Array.isArray(payload.messages)) {
+    for (const message of payload.messages as Block[]) {
+      collect(contentBlocks(message));
+    }
+  }
+  return controls;
 }
 
 /**
@@ -225,13 +292,18 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
   });
 
   /** Drive the consecutive provider requests of one multi-step turn. */
-  async function runTurn(params: { history: AgentMessage[]; steps: number; trailing?: string }): Promise<Payload[]> {
+  async function runTurn(params: {
+    history: AgentMessage[];
+    steps: number;
+    trailing?: string;
+    extraParams?: Record<string, unknown>;
+  }): Promise<Payload[]> {
     const model = anthropicModel();
     const live: AgentMessage[] = [...params.history];
     const payloads: Payload[] = [];
 
     for (let step = 0; step < params.steps; step += 1) {
-      const stack = buildStack(params.trailing);
+      const stack = buildStack(params.trailing, params.extraParams);
       let captured: Payload | undefined;
       let failure: unknown;
       let onPayloadCalls = 0;
@@ -269,55 +341,79 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
     systemEntry("time: 2026-09-15 09:18 (Europe/London)"),
   ];
 
-  it("never leaves the final message breakpoint on the ephemeral trailing context", async () => {
-    const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT });
+  describe.each(CACHE_SHAPES)("configured with $label", ({ extraParams }) => {
+    it("never leaves the final message breakpoint on the ephemeral trailing context", async () => {
+      const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT, extraParams });
 
-    for (const [index, payload] of payloads.entries()) {
-      const marker = lastMessageMarker(payload);
-      expect(marker, `request ${index} carries no message breakpoint`).toBeDefined();
-      const messages = payload.messages as Block[];
-      const marked = messages[(marker as MarkerPosition).message];
-      const markedText = contentBlocks(marked).map(blockText).join("\n");
-      expect(
-        markedText.includes(TRAILING_CONTEXT),
-        `request ${index} marked the ephemeral trailing context: ${JSON.stringify(markerSites(payload))}`,
-      ).toBe(false);
-      // The ephemeral tail must be the LAST message and must sit behind the marker.
-      expect((marker as MarkerPosition).message).toBeLessThan(messages.length - 1);
-    }
-  });
+      for (const [index, payload] of payloads.entries()) {
+        const marker = lastMessageMarker(payload);
+        expect(marker, `request ${index} carries no message breakpoint`).toBeDefined();
+        const messages = payload.messages as Block[];
+        const marked = messages[(marker as MarkerPosition).message];
+        const markedText = contentBlocks(marked).map(blockText).join("\n");
+        expect(
+          markedText.includes(TRAILING_CONTEXT),
+          `request ${index} marked the ephemeral trailing context: ${JSON.stringify(markerSites(payload))}`,
+        ).toBe(false);
+        // The ephemeral tail must be the LAST message and must sit behind the marker.
+        expect((marker as MarkerPosition).message).toBeLessThan(messages.length - 1);
+      }
+    });
 
-  it("keeps the marked prefix byte-identical in the next request of the turn", async () => {
-    const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT });
+    it("keeps the marked prefix byte-identical in the next request of the turn", async () => {
+      const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT, extraParams });
 
-    for (let index = 1; index < payloads.length; index += 1) {
-      const marker = lastMessageMarker(payloads[index - 1]);
-      expect(marker).toBeDefined();
-      const cached = serializeMessagePrefix(payloads[index - 1], marker as MarkerPosition);
-      const replayed = serializeMessagePrefix(payloads[index], marker as MarkerPosition);
-      expect(
-        replayed,
-        `request ${index} cannot read request ${index - 1}'s entry; sites ${JSON.stringify(
-          markerSites(payloads[index - 1]),
-        )} then ${JSON.stringify(markerSites(payloads[index]))}`,
-      ).toBe(cached);
-    }
+      for (let index = 1; index < payloads.length; index += 1) {
+        const marker = lastMessageMarker(payloads[index - 1]);
+        expect(marker).toBeDefined();
+        const cached = serializeMessagePrefix(payloads[index - 1], marker as MarkerPosition);
+        const replayed = serializeMessagePrefix(payloads[index], marker as MarkerPosition);
+        expect(
+          replayed,
+          `request ${index} cannot read request ${index - 1}'s entry; sites ${JSON.stringify(
+            markerSites(payloads[index - 1]),
+          )} then ${JSON.stringify(markerSites(payloads[index]))}`,
+        ).toBe(cached);
+      }
+    });
+
+    it("relocates the marker without changing the TTL the configuration gets", async () => {
+      const [withTrailing] = await runTurn({ history: history(), steps: 1, trailing: TRAILING_CONTEXT, extraParams });
+      const [withoutTrailing] = await runTurn({ history: history(), steps: 1, extraParams });
+
+      const moved = lastMessageMarker(withTrailing);
+      const untouched = lastMessageMarker(withoutTrailing);
+      expect(moved).toBeDefined();
+      expect(untouched).toBeDefined();
+      // The relocated marker carries the TTL this turn would have used anyway,
+      const relocated = markerControl(withTrailing, moved as MarkerPosition);
+      expect(relocated).toEqual(markerControl(withoutTrailing, untouched as MarkerPosition));
+      // and every other breakpoint still agrees with it.
+      for (const control of allMarkerControls(withTrailing)) {
+        expect(control).toEqual(relocated);
+      }
+    });
+
+    it("marks stable content on a turn with no trailing context either", async () => {
+      const payloads = await runTurn({ history: history(), steps: 3, extraParams });
+
+      for (let index = 1; index < payloads.length; index += 1) {
+        const marker = lastMessageMarker(payloads[index - 1]);
+        expect(marker).toBeDefined();
+        expect(serializeMessagePrefix(payloads[index], marker as MarkerPosition)).toBe(
+          serializeMessagePrefix(payloads[index - 1], marker as MarkerPosition),
+        );
+      }
+    });
   });
 
   it("strips the per-request system-role tag from every payload", async () => {
-    const payloads = await runTurn({ history: history(), steps: 3, trailing: TRAILING_CONTEXT });
+    const payloads = await runTurn({
+      history: history(),
+      steps: 3,
+      trailing: TRAILING_CONTEXT,
+      extraParams: { cache_control: { type: "ephemeral", ttl: "1h" } },
+    });
     expect(JSON.stringify(payloads)).not.toContain("[[oc-system-role:");
-  });
-
-  it("marks stable content on a turn with no trailing context either", async () => {
-    const payloads = await runTurn({ history: history(), steps: 3 });
-
-    for (let index = 1; index < payloads.length; index += 1) {
-      const marker = lastMessageMarker(payloads[index - 1]);
-      expect(marker).toBeDefined();
-      expect(serializeMessagePrefix(payloads[index], marker as MarkerPosition)).toBe(
-        serializeMessagePrefix(payloads[index - 1], marker as MarkerPosition),
-      );
-    }
   });
 });
