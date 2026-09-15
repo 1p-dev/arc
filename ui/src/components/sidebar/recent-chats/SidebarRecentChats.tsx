@@ -186,6 +186,17 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionBusyAction, setSelectionBusyAction] = useState<SidebarSelectionBusyAction>(null);
   const [draggedChatKeys, setDraggedChatKeys] = useState<string[]>([]);
+  // Whatever happens to the source row, the drag state ends with the drag:
+  // the row's own dragend is lost if the row re-rendered away under it.
+  useEffect(() => {
+    const clear = () => setDraggedChatKeys([]);
+    window.addEventListener("dragend", clear);
+    window.addEventListener("drop", clear);
+    return () => {
+      window.removeEventListener("dragend", clear);
+      window.removeEventListener("drop", clear);
+    };
+  }, []);
   const [pinnedDropTarget, setPinnedDropTarget] = useState<{
     key: string;
     position: "before" | "after";
@@ -1202,8 +1213,16 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       event.preventDefault();
       return;
     }
-    setDraggedChatKeys(chatKeys);
-    setPinnedDropTarget(null);
+    // The state change waits until dragstart has returned. A React commit
+    // inside the handler re-renders the list while Chrome is still capturing
+    // the drag image from the source row, and Chrome then keeps the drag
+    // session open with no dragend: the page stops answering the pointer
+    // until a reload (operator, 2026-09-16: "if I slip it a little and try
+    // and drag").
+    window.setTimeout(() => {
+      setDraggedChatKeys(chatKeys);
+      setPinnedDropTarget(null);
+    }, 0);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(
       "application/x-easy-sidebar-chat",
