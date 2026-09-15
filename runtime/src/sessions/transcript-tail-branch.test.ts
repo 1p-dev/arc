@@ -91,7 +91,7 @@ describe("readTranscriptTailBranch", () => {
       return;
     }
     expect((result.reader.getLeafEntry() as { id: string }).id).toBe(ids[ids.length - 1]);
-    expect(walk(result.reader, 256)).toEqual([...ids].reverse());
+    expect(walk(result.reader, 256)).toEqual(ids.toReversed());
   });
 
   it("covers the caller's full walk on a transcript far longer than one window", () => {
@@ -107,7 +107,7 @@ describe("readTranscriptTailBranch", () => {
     }
     // Exactly the 256 most recent, newest first -- the same entries a whole-file
     // SessionManager would have handed the same walk.
-    expect(walk(result.reader, 256)).toEqual(ids.slice(-256).reverse());
+    expect(walk(result.reader, 256)).toEqual(ids.slice(-256).toReversed());
   });
 
   it("follows the live branch across a fork, where file order and branch order differ", () => {

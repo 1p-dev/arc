@@ -74,6 +74,12 @@ const SESSION_ID = "9b1f0c22-0000-4000-8000-0000000b17e5";
 const sessionsDir = path.join(tempHome, "agents", "main", "sessions");
 const storePath = path.join(sessionsDir, "sessions.json");
 
+/** Vitest swallows `console.log` by default; a direct write to fd 1 survives it,
+ *  which is how `system-entry-append-block.test.ts` reports its numbers too. */
+function report(line: string): void {
+  fs.writeSync(1, `${line}\n`);
+}
+
 /** Bytes this process has read, from the kernel. `undefined` off Linux. */
 function charsRead(): number | undefined {
   try {
@@ -290,7 +296,7 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     // The bound that matters: a constant, not the chat. The writer's own
     // windows are the 64 KB header scan and the 128 KB tail scan of
     // `transcript-tail-append.ts`.
-    console.log(`[turn-path-bytes] inject-assistant read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`);
+    report(`[turn-path-bytes] inject-assistant read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`);
     expect(bytes).toBeLessThan(512 * 1024);
     expect(bytes).toBeLessThan(controlBytes / 10);
   });
@@ -324,17 +330,24 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     const boundedEntry = lastEntry(bounded);
     expect(boundedEntry.parentId).toBe(leafId);
 
-    // And the same walk, run against a real whole-file SessionManager, reports
-    // the same floor -- which is the claim the bounded reader is making.
-    const manager = SessionManager.open(legacy);
-    const wholeFileStamp = (
-      stampExternalUserMessageTurn({
-        sessionManager: manager,
-        sessionKey: "agent:main:other",
-        message: { role: "user", content: "hello" } as never,
-      }) as unknown as Record<string, unknown>
-    ).openclawTurn;
-    expect(wholeFileStamp).toBe(expectedFloor + 1);
+    // The same inject, through the implementation this site had before the
+    // change: pi's whole-file open, the stamp off that manager, the append
+    // through it. Different session key, so it allocates from its own latch
+    // row and the two arms cannot borrow each other's number -- what has to
+    // match is the turn FLOOR each one read out of the transcript, and then the
+    // entry they wrote.
+    const legacyWrite = legacyInjectUser(legacy, "agent:main:other", {
+      role: "user",
+      content: "hello",
+      timestamp: 1_700_000_000_000,
+    });
+    expect(legacyWrite.stamped.openclawTurn).toBe(expectedFloor + 1);
+
+    const legacyEntry = lastEntry(legacy);
+    expect(legacyEntry.parentId).toBe(leafId);
+    // Byte for byte, minus the entry id and the wall-clock stamp: the payload
+    // the bounded path wrote is the payload the whole-file path wrote.
+    expect(JSON.stringify(comparableEntry(boundedEntry))).toBe(JSON.stringify(comparableEntry(legacyEntry)));
   });
 
   it("dedupes a keyed inject exactly where the whole-file walk did, and not past it", () => {
@@ -409,9 +422,7 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     // that is roughly 512 KB, so the window grows once past its 64 KB start.
     // Bounded by the walk limit and the entry size, and by nothing about the
     // length of the chat.
-    console.log(
-      `[turn-path-bytes] inject-user-keyed read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`,
-    );
+    report(`[turn-path-bytes] inject-user-keyed read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`);
     expect(bytes).toBeLessThan(2 * MB);
     expect(bytes).toBeLessThan(controlBytes / 4);
   });
@@ -431,9 +442,7 @@ describe("per-turn transcript writers on a 10 MB transcript", () => {
     expect(controlBytes).toBeGreaterThan(fileSize * 0.9);
     // One megabyte: IDEMPOTENCY_TAIL_BYTES, the window `gateway/system-entry.ts`
     // already used and this now shares with it.
-    console.log(
-      `[turn-path-bytes] mirror-idempotency read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`,
-    );
+    report(`[turn-path-bytes] mirror-idempotency read=${bytes}B control read=${controlBytes}B fixture=${fileSize}B`);
     expect(bytes).toBeLessThan(1.2 * MB);
     expect(bytes).toBeLessThan(controlBytes / 5);
   });
