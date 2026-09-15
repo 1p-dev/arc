@@ -367,6 +367,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "migrations/index.ts": { store: "easy.db", route: "sync" },
   "projects/browser-profiles.ts": { store: "easy.db", route: "sync" },
   "projects/store.ts": { store: "easy.db", route: "sync" },
+  "sessions/session-lineage-backfill.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "the one-time lineage sweep: chunks of 200 index rows and the easy_meta cursor, on a boot timer and after a reindex, never on a turn.",
+  },
   "sessions/turn-stamping.ts": { store: "easy.db", route: "sync" },
   "trash/store.ts": { store: "easy.db", route: "sync" },
   "ui-prefs/store.ts": { store: "easy.db", route: "sync" },

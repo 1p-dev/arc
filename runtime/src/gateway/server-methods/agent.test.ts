@@ -32,7 +32,10 @@ const mocks = vi.hoisted(() => ({
   loadConfigReturn: {} as Record<string, unknown>,
 }));
 
-vi.mock("../../chat-catalog/store.js", () => ({
+// Partial: the trash module reads getChatCatalogDb at load through the
+// session-index import chain, so the double has to carry the real exports.
+vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: mocks.recordExternalUserActivity,
 }));
 

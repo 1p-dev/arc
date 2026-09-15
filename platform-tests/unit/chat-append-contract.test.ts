@@ -281,6 +281,8 @@ describe("chat.appendMessage: the plain append", () => {
       content: "hello there",
       timestamp: expect.any(Number),
       idempotencyKey: "k-1",
+      // A plain append starts no run, so the closer must walk past it (#736).
+      openclawAppendedWithoutRun: true,
     });
     expect(mocks.sessionIndexOnStart).toHaveBeenCalledWith({
       sessionKey: SESSION,

@@ -142,10 +142,10 @@ describe("extractAttachmentManifestFromText", () => {
 });
 
 describe("buildAppendedTranscriptMessage", () => {
-  it("carries the role, content and timestamp", () => {
+  it("carries the role, content and timestamp, marked as appended without a run", () => {
     expect(
       buildAppendedTranscriptMessage({ role: "user", message: "hi", timestamp: 1_700_000_000_000 }),
-    ).toEqual({ role: "user", content: "hi", timestamp: 1_700_000_000_000 });
+    ).toEqual({ role: "user", content: "hi", timestamp: 1_700_000_000_000, openclawAppendedWithoutRun: true });
   });
 
   it("adds the idempotency key only when one is given", () => {
