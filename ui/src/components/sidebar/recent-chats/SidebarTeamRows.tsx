@@ -2,6 +2,7 @@ import { ChevronUp } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
+import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 import type { AgentEntry } from "@/monitors/agents";
 
@@ -72,6 +73,10 @@ function TeamRow({
       data-sidebar-navigation-row
       data-sidebar-navigation-current={current ? "true" : undefined}
       aria-current={current ? "page" : undefined}
+      // Before focus leaves the composer for this button: the list rows do
+      // the same, and it is what keeps the composer's focus halo painted
+      // through the swap instead of dropping and coming back.
+      onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
       onClick={(event) => {
         if (onOpen) {
           onOpen(row.key, event.currentTarget);

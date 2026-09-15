@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOpenChat } from "@/hooks/useOpenChat";
+import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -527,6 +528,7 @@ export function TeamTreeModal({
                       data-current={isCurrent ? "true" : undefined}
                       aria-current={isCurrent ? "true" : undefined}
                       aria-label={node.displayName ?? node.label ?? node.key}
+                      onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
                       onClick={() => {
                         openChat(node.key);
                         onOpenChange(false);

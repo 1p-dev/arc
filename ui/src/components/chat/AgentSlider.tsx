@@ -7,11 +7,11 @@ import { isRiderPresentation } from "@/lib/presentation";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { avatarPopClass } from "@/lib/avatarPop";
 import { formatRelative } from "@/lib/automations";
 import { formatDurationSpan } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import { useOpenChat } from "@/hooks/useOpenChat";
+import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import {
   AVATAR_STACK_ACTIVE_CLASS,
   AVATAR_STACK_BUTTON_CLASS,
@@ -149,6 +149,8 @@ export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T
  *  it has members, so a face folds back once its window has closed and a
  *  day-old one retires to the list without any event arriving. One interval
  *  for the whole strip, cleared when it empties or unmounts. */
+/** Gap between one face's entrance and the next. */
+const FACE_APPEAR_STAGGER_MS = 45;
 export const TIDY_INTERVAL_MS = 5_000;
 
 /**
@@ -314,12 +316,17 @@ function MemberAvatar({
   lifted,
   rowClass,
   now,
+  appearIndex = 0,
   onOpen,
   onTooltipOpen,
 }: {
   member: StripMember;
   /** Hold the hover lift permanently (the parent chat). */
   lifted?: boolean;
+  /** This face's place in the entrance: each one blurs in a beat after the
+   *  one before, so a strip of faces surfaces as a cascade rather than a
+   *  block (operator, 2026-09-16: "fade the agents in a bit smoother"). */
+  appearIndex?: number;
   /** The anchor's place in the row: its overlap or its own space. */
   rowClass?: string;
   /** The strip's tidy clock, for the popup's relative times. */
@@ -340,6 +347,9 @@ function MemberAvatar({
         <button
           type="button"
           data-flip-key={m.key}
+          // Before focus leaves the composer for this face, so its focus
+          // halo holds through the chat swap (as a sidebar row's click does).
+          onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
           onClick={() => onOpen(m.key)}
           className={cn(AVATAR_BUTTON_CLASS, lifted && AVATAR_LIFTED_BUTTON_CLASS, rowClass)}
         >
@@ -350,7 +360,8 @@ function MemberAvatar({
               src={getAgentAvatarUrl(agent)}
               onError={handleAvatarError(agent)}
               alt={name}
-              className={`h-full w-full rounded-full object-cover ${avatarPopClass(m.startedAt)}`}
+              className="agent-face-appear h-full w-full rounded-full object-cover"
+              style={{ animationDelay: `${Math.min(appearIndex, 8) * FACE_APPEAR_STAGGER_MS}ms` }}
             />
             {/* The rotating ring (`.avatar-activity-ring`, index.css) is the
                 visible cue; the text is the non-visual one. */}
@@ -617,6 +628,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
         // so their own hover was refused until the pointer left the row.
         <TooltipProvider delayDuration={hoverDelayMs} disableHoverableContent>
           <div
+            // Keyed by the chat: the strip re-enters on every chat change,
+            // not only when it first mounts, so the blur-in runs on each
+            // click (operator, 2026-09-16: "only happens sometimes").
+            key={sessionKey ?? "none"}
             role="group"
             aria-label="Agents in this chat"
             // Fades in from a blur when it appears (operator, 2026-09-16), the
@@ -642,7 +657,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               // No separator glyph: the parent's size and its popup pill already
               // say which one it is. The children row keeps an mr-3 gap from
               // it, with room for the lifted avatar's 4px scale overflow.
-              <MemberAvatar member={parent} lifted now={now} onOpen={openSession} onTooltipOpen={closeOverflow} />
+              <MemberAvatar member={parent} lifted now={now} appearIndex={0} onOpen={openSession} onTooltipOpen={closeOverflow} />
             )}
             <div
               ref={rowRef}
@@ -655,7 +670,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               }}
             >
               {visible.map((member, i) => (
-                <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} onOpen={openSession} onTooltipOpen={closeOverflow} />
+                <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} appearIndex={i + 1} onOpen={openSession} onTooltipOpen={closeOverflow} />
               ))}
               {overflow.length > 0 && (
                 <OverflowAvatars

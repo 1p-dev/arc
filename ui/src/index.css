@@ -597,10 +597,30 @@
   }
 }
 .agent-strip-appear {
-  animation: agent-strip-appear 220ms ease-out both;
+  animation: agent-strip-appear 300ms ease-out both;
+}
+/* Each face inside surfaces on its own, from a blur and a touch small, a
+   beat after the one before (the stagger is an inline delay); `both` holds
+   it invisible through its delay. Transform and filter only, so the row's
+   own layout never moves and the reorder animation is not fought. */
+@keyframes agent-face-appear {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+.agent-face-appear {
+  animation: agent-face-appear 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-strip-appear {
+  .agent-strip-appear,
+  .agent-face-appear {
     animation: none;
   }
 }
