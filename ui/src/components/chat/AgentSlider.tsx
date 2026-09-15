@@ -187,9 +187,17 @@ export interface StripMember {
   task?: string;
 }
 
+/**
+ * The two lines under the name, the same on the strip's tooltip, in the "+N"
+ * list and on the map (operator, 2026-09-15: title and a truncated
+ * description everywhere): the chat's title first, else the ACP subtitle or
+ * the spawn label; then the task text when it says more, clamped by the
+ * popup. A parent with no title keeps its one-line explanation.
+ */
 export function summarise(m: SessionGroupMemberRow, isParent: boolean): Pick<StripMember, "summary" | "task"> {
-  if (isParent) return { summary: "This chat was started from there." };
-  const summary = acpCardSubtitle(m) || m.label?.trim() || undefined;
+  const title = m.displayName?.trim() || undefined;
+  if (isParent && !title) return { summary: "This chat was started from there." };
+  const summary = title || acpCardSubtitle(m) || m.label?.trim() || undefined;
   const task = m.task?.trim() || undefined;
   return { summary: summary ?? task, task: task && task !== summary ? task : undefined };
 }
@@ -248,7 +256,7 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{summary}</div>
         )}
         {task && (
-          <div className="mt-1 line-clamp-4 text-xs leading-4 text-muted-foreground">{task}</div>
+          <div className="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{task}</div>
         )}
         {meta.length > 0 && (
           <div className="mt-1 flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">

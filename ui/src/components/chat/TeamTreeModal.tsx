@@ -42,6 +42,10 @@ export const TREE_PAD_PX = 24;
 export const TREE_HEADER_PX = 40;
 /** How close to an edge (px) the pointer starts panning the view. */
 const EDGE_PX = 64;
+/** A scroll range smaller than this is not worth moving: the map barely
+ *  overflows, and panning or centring it would only jitter the edges
+ *  (operator, 2026-09-15). */
+const MIN_SCROLL_RANGE_PX = 20;
 /** The board grid's cell size. */
 const BOARD_CELL_PX = 24;
 const BOARD_GRID = `url("data:image/svg+xml,${encodeURIComponent(
@@ -75,18 +79,14 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
   const harness = acpHarnessAgentLike(row.key);
   const agent = agents.find((candidate) => candidate.id === row.agentId)
     ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
-  // The chat's own title first (operator, 2026-09-15: the popup named only
-  // the agent), then the strip's line: the spawn label or the task.
-  const base = summarise(row, isParent);
-  const title = row.displayName?.trim() || undefined;
   return {
     // The team row IS a group member row, so the popup body reads it directly.
     m: row,
     agent,
     name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
     isParent,
-    summary: title ?? base.summary,
-    task: isParent ? undefined : (base.task ?? (title && base.summary !== title ? base.summary : undefined)),
+    // The same two lines as the strip's tooltip and its "+N" list.
+    ...summarise(row, isParent),
   };
 }
 
@@ -220,11 +220,8 @@ export function TeamTreeModal({
     setOffset({ x: 0, y: 0 });
     if (!open || !currentKey) {
       setTree({ status: "idle" });
-      setSettling(false);
       return;
     }
-    setSettling(true);
-    const settled = setTimeout(() => setSettling(false), 400);
     const ticket = ticketRef.current;
     const settle = (next: TreeState) => {
       if (ticketRef.current === ticket) setTree(next);
@@ -245,8 +242,23 @@ export function TeamTreeModal({
         settle({ status: "ready", rows, truncated: payload?.tree?.truncated === true });
       })
       .catch(() => settle({ status: "fallback" }));
-    return () => clearTimeout(settled);
   }, [open, currentKey, gw]);
+
+  // The dialog shows once the tree has answered (or been refused), never at
+  // the slice's size first: a dialog sized to three levels that grew to the
+  // whole tree a moment later read as the panel changing size and its scroll
+  // moving, not as a pop (operator, 2026-09-15). The tree is one indexed
+  // query, so the wait is short.
+  const visible = open && tree.status !== "idle" && tree.status !== "loading";
+  useEffect(() => {
+    if (!visible) {
+      setSettling(false);
+      return;
+    }
+    setSettling(true);
+    const settled = setTimeout(() => setSettling(false), 400);
+    return () => clearTimeout(settled);
+  }, [visible]);
 
   const slice = useMemo(() => sliceRows(team), [team]);
   const rows = tree.status === "ready" ? tree.rows : slice;
@@ -271,14 +283,18 @@ export function TeamTreeModal({
   // tree's middle: a team of forty helpers would otherwise open somewhere the
   // operator is not. Re-runs when the full tree replaces the slice.
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const viewport = viewportRef.current;
     if (!viewport) return;
     const current = layout.nodes.find((node) => node.key === currentKey) ?? layout.nodes[0];
     if (!current) return;
-    viewport.scrollLeft = Math.max(0, current.x + TREE_PAD_PX - viewport.clientWidth / 2);
-    viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX - viewport.clientHeight / 2);
-  }, [open, layout, currentKey]);
+    if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) {
+      viewport.scrollLeft = Math.max(0, current.x + TREE_PAD_PX - viewport.clientWidth / 2);
+    }
+    if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) {
+      viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX - viewport.clientHeight / 2);
+    }
+  }, [visible, layout, currentKey]);
 
   // Edge panning. Rate is proportional to how far into the edge band the
   // pointer is, so it eases in rather than lurching at the boundary.
@@ -288,8 +304,9 @@ export function TeamTreeModal({
     const step = () => {
       const viewport = viewportRef.current;
       if (viewport && !settlingRef.current && (panRef.current.x !== 0 || panRef.current.y !== 0)) {
-        viewport.scrollLeft += panRef.current.x;
-        viewport.scrollTop += panRef.current.y;
+        // An axis with almost no range does not pan at all.
+        if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) viewport.scrollLeft += panRef.current.x;
+        if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) viewport.scrollTop += panRef.current.y;
       }
       frame = requestAnimationFrame(step);
     };
@@ -332,7 +349,7 @@ export function TeamTreeModal({
   const dialogHeight = TREE_HEADER_PX + layout.height + 2 * TREE_PAD_PX;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={visible} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="team-tree-dialog"
         // animate-none drops the shared dialog's slide; `team-tree-pop`

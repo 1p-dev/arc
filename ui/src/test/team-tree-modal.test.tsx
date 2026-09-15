@@ -142,9 +142,10 @@ describe("the modal", () => {
     expect(screen.getByTestId("team-tree-dialog").style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
   });
 
-  it("shows the slice with a loading note until the tree answers", () => {
+  it("shows nothing until the tree answers: the dialog opens once, at its final size", () => {
+    // A dialog sized to the slice that grew to the tree a moment later read
+    // as the panel changing size, not as a pop (operator, 2026-09-15).
     mount(() => new Promise(() => {}));
-    expect(screen.getByRole("status").textContent).toContain("Loading");
-    expect(nodeKeys()).toEqual([ROOT, HELPER, DEEP]);
+    expect(screen.queryByTestId("team-tree-dialog")).toBeNull();
   });
 });
