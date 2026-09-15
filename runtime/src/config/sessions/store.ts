@@ -38,6 +38,7 @@ import {
   dbListEntries,
   dbListEntriesPage,
   dbListKeys,
+  dbListKeysMatching,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
   dbReadEntryAnyNamespace,
@@ -1361,6 +1362,21 @@ export function listExpiredCronRunEntries(storePath: string, cutoffMs: number): 
   return dbSelectExpiredCronRunRows(storePath, cutoffMs);
 }
 
+/**
+ * Session keys of one namespace matching any SQL `LIKE` pattern, keys only.
+ *
+ * The scale-safe way to find sessions by a fragment of their key (#735). The
+ * patterns narrow; the caller's own predicate still decides.
+ */
+export function listSessionKeysMatching(storePath: string, patterns: readonly string[]): string[] {
+  dbActiveFor(storePath);
+  try {
+    return dbListKeysMatching(storePath, patterns);
+  } catch {
+    return [];
+  }
+}
+
 export function listSessionKeys(storePath: string): string[] {
   if (dbActiveFor(storePath)) {
     return dbListKeys(storePath);
@@ -1595,6 +1611,82 @@ export async function updateSessionStore<T>(
  * before releasing the lock so no same-store writer can observe a partial
  * cross-store transition.
  */
+/**
+ * Read-modify-write a BOUNDED set of session keys under the store lock (#735).
+ *
+ * The multi-key counterpart to `updateSessionStoreEntry`, and the replacement
+ * for `updateSessionStore` at every caller whose mutator genuinely touches more
+ * than one key -- a legacy-key migration, a rename, an alias prune. Those could
+ * not become single-entry writes without silently narrowing what they do, and
+ * they were the reason `updateSessionStore` still had callers at all.
+ *
+ * The map handed to `mutate` holds exactly `sessionKeys` (those that exist,
+ * with their stored spelling preserved so a legacy mixed-case key can be seen
+ * and deleted). The mutator may add, change or delete within it.
+ *
+ * WHAT MAKES THIS SAFE, and it is the whole design: the result is DIFFED against
+ * a snapshot taken before the mutator ran, and only the difference is written --
+ * changed and added keys upserted, removed keys deleted by exact key. It must
+ * NEVER go through `saveSessionStoreUnlocked`, which is the whole-map save and
+ * ends in `dbReplaceAllEntries`: handing a bounded map to that would delete
+ * every row not in it, which is the entire store. The reaper in part 1 has the same hazard one function along, and the diff is what keeps a bounded map from ever
+ * reaching a whole-map write.
+ *
+ * ACP metadata is preserved across the mutation by the same helpers the
+ * whole-map path uses, over the bounded map.
+ */
+export async function updateSessionStoreKeys<T>(params: {
+  storePath: string;
+  caller: string;
+  sessionKeys: readonly string[];
+  mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
+  allowDropAcpMetaSessionKeys?: string[];
+}): Promise<T> {
+  const { storePath, sessionKeys, mutate } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    // Read inside the lock, like the whole-map path, so a concurrent writer
+    // cannot be clobbered.
+    const store: Record<string, SessionEntry> = {};
+    for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, sessionKeys)) {
+      store[key] = entry;
+    }
+    for (const [key, entry] of getManySessionEntries(storePath, sessionKeys)) {
+      store[key] = entry;
+    }
+    const before = structuredClone(store);
+    const previousAcpByKey = collectAcpMetadataSnapshot(store);
+
+    const result = await mutate(store);
+
+    preserveExistingAcpMetadata({
+      previousAcpByKey,
+      nextStore: store,
+      allowDropSessionKeys: params.allowDropAcpMetaSessionKeys,
+    });
+
+    const removed: string[] = [];
+    for (const key of Object.keys(before)) {
+      if (!(key in store)) {
+        removed.push(key);
+      }
+    }
+    for (const [key, entry] of Object.entries(store)) {
+      if (!entry) {
+        continue;
+      }
+      const priorEntry = before[key];
+      if (priorEntry && JSON.stringify(priorEntry) === JSON.stringify(entry)) {
+        continue;
+      }
+      await runSessionsDbWrite(() => dbUpsertEntry(storePath, key, entry));
+    }
+    if (removed.length > 0) {
+      await runSessionsDbWrite(() => dbDeleteKeys(storePath, removed));
+    }
+    return result;
+  });
+}
+
 export async function updateSessionStoreWithCommit<T>(params: {
   storePath: string;
   caller: string;

@@ -107,10 +107,13 @@ export {
   readSessionUpdatedAt,
   recordSessionMetaFromInbound,
   resolveSessionKey,
+  listSessionKeysMatching,
   resolveStorePath,
   SessionStore,
   updateLastRoute,
   updateSessionStore,
+  updateSessionStoreKeys,
+  upsertSessionStoreEntry,
   type SessionResetMode,
   type SessionScope,
 } from "../config/sessions.js";

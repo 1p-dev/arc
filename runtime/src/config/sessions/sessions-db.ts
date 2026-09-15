@@ -2455,6 +2455,36 @@ export function dbSelectExpiredCronRunRows(storePath: string, cutoffMs: number):
   }));
 }
 
+/**
+ * The KEYS of one namespace matching any of the given SQL `LIKE` patterns (#735).
+ *
+ * Keys only, no `data_json` touched. For the callers that have to find sessions
+ * by a fragment of the key -- the Discord thread close sweeps every session whose
+ * key carries a thread id -- and whose only previous option was to materialise
+ * the namespace and filter it in JavaScript.
+ *
+ * Like the reaper's selection, the patterns are a PRE-filter and never the
+ * authority: `LIKE` cannot express the segment boundaries these callers care
+ * about, so they keep their own predicate and this only narrows what it runs on.
+ * Ordered by `session_key` so a caller iterating them is deterministic.
+ */
+export function dbListKeysMatching(storePath: string, patterns: readonly string[]): string[] {
+  const s = open();
+  const wanted = [...new Set(patterns.filter((pattern) => pattern.trim()))];
+  if (!s || wanted.length === 0) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const clause = wanted.map(() => "session_key LIKE ?").join(" OR ");
+  const rows = stmt(
+    s,
+    `SELECT session_key FROM sessions
+      WHERE agent_id = ? AND (${clause})
+      ORDER BY session_key ASC`,
+  ).all(ns, ...(wanted as SQLInputValue[])) as Array<{ session_key: string }>;
+  return rows.map((row) => row.session_key);
+}
+
 export function dbListKeys(storePath: string): string[] {
   const s = open();
   if (!s) {

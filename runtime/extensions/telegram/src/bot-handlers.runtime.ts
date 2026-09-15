@@ -12,7 +12,7 @@ import {
   resolveStoredModelOverride,
 } from "easy/plugin-sdk/command-auth";
 import { writeConfigFile } from "easy/plugin-sdk/config-runtime";
-import { loadSessionStore, SessionStore, updateSessionStore } from "easy/plugin-sdk/config-runtime";
+import { loadSessionStore, SessionStore, upsertSessionStoreEntry } from "easy/plugin-sdk/config-runtime";
 import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
 import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
 import { applyModelOverrideToSessionEntry } from "easy/plugin-sdk/config-runtime";
@@ -1486,18 +1486,24 @@ export const registerTelegramHandlers = ({
             const isDefaultSelection =
               selection.provider === resolvedDefault.provider && selection.model === resolvedDefault.model;
 
-            await updateSessionStore(storePath, "telegram:model-override", (store) => {
-              const sessionKey = sessionState.sessionKey;
-              const entry = store[sessionKey] ?? {};
-              store[sessionKey] = entry;
-              applyModelOverrideToSessionEntry({
-                entry,
-                selection: {
-                  provider: selection.provider,
-                  model: selection.model,
-                  isDefault: isDefaultSelection,
-                },
-              });
+            // Single-key, so a single-key write (#735). The mutator only ever
+            // touched `store[sessionState.sessionKey]`; reading and rewriting
+            // the whole store to set a model override was the cost of the only
+            // primitive this had when it was written.
+            const sessionKey = sessionState.sessionKey;
+            const overrideEntry = SessionStore.get(storePath, sessionKey) ?? ({} as never);
+            applyModelOverrideToSessionEntry({
+              entry: overrideEntry,
+              selection: {
+                provider: selection.provider,
+                model: selection.model,
+                isDefault: isDefaultSelection,
+              },
+            });
+            await upsertSessionStoreEntry({
+              storePath,
+              sessionKey,
+              entry: overrideEntry,
             });
 
             // Update message to show success with visual feedback

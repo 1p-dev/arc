@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { formatThinkingLevels } from "../auto-reply/thinking.js";
 import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
-import { mergeSessionEntry, updateSessionStore } from "../config/sessions.js";
+import { mergeSessionEntry, updateSessionStoreKeys } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry, pruneLegacyStoreKeys, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
@@ -209,16 +209,25 @@ async function persistInitialChildSessionRuntimeModel(params: {
       cfg: params.cfg,
       key: params.childSessionKey,
     });
-    await updateSessionStore(target.storePath, "subagent:spawn", (store) => {
-      pruneLegacyStoreKeys({
-        store,
-        canonicalKey: target.canonicalKey,
-        candidates: target.storeKeys,
-      });
-      store[target.canonicalKey] = mergeSessionEntry(store[target.canonicalKey], {
-        model,
-        ...(provider ? { modelProvider: provider } : {}),
-      });
+    // Bounded, not whole-map (#735). MULTI-key, not single: it prunes the legacy
+    // spellings as well as writing the canonical entry, and narrowing it to one
+    // entry would quietly drop the prune. `target.storeKeys` is exactly the set
+    // `pruneLegacyStoreKeys` can touch.
+    await updateSessionStoreKeys({
+      storePath: target.storePath,
+      caller: "subagent:spawn",
+      sessionKeys: [target.canonicalKey, ...target.storeKeys],
+      mutate: (store) => {
+        pruneLegacyStoreKeys({
+          store,
+          canonicalKey: target.canonicalKey,
+          candidates: target.storeKeys,
+        });
+        store[target.canonicalKey] = mergeSessionEntry(store[target.canonicalKey], {
+          model,
+          ...(provider ? { modelProvider: provider } : {}),
+        });
+      },
     });
     return undefined;
   } catch (err) {
