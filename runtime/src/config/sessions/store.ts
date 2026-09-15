@@ -40,7 +40,12 @@ import {
   dbListKeys,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
+  dbListCombinedEntriesPage,
+  dbReadEntriesByLabel,
   dbReadEntriesByParent,
+  dbReadEntriesByParents,
+  dbReadEntriesBySessionId,
+  dbReadEntriesBySessionIds,
   dbReadEntriesByKeys,
   dbReadEntry,
   dbReadEntryStrict,
@@ -54,7 +59,12 @@ import {
   inspectSessionsDbMigrationMarker,
   migrationMarkerKey,
   runSessionsDbWrite,
+  dbSupportsCombinedListing,
   sessionStoreNamespace,
+  type SessionCombinedListFilter,
+  type SessionCombinedListPage,
+  type SessionDbNamespacedRow,
+  type SessionParentRelation,
   type SessionDbRow,
   type SessionDbEntryReadResult,
   type SessionDbListPage,
@@ -863,6 +873,167 @@ export function findSessionEntriesByParent(
         ]
       : [];
   });
+}
+
+/** Reverse lookups over the v5 expression indexes, shaped like the parent one. */
+function findSessionEntriesByIndexedPath(
+  targets: readonly SessionParentLookupTarget[],
+  read: (storePaths: readonly string[], value: string) => SessionDbNamespacedRow[],
+  value: string,
+): SessionParentLookupEntry[] {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return read(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    value,
+  ).flatMap((row) => {
+    const target = targetByNamespace.get(row.namespace);
+    return target
+      ? [{ agentId: target.agentId, storePath: target.storePath, sessionKey: row.sessionKey, entry: row.entry }]
+      : [];
+  });
+}
+
+/**
+ * Entries whose `sessionId` is exactly this, across a bounded set of agent
+ * stores. The point-query replacement for `sessions.resolve`'s whole-map scan:
+ * only matching rows are deserialised.
+ */
+export function findSessionEntriesBySessionId(
+  targets: readonly SessionParentLookupTarget[],
+  sessionId: string,
+): SessionParentLookupEntry[] {
+  return findSessionEntriesByIndexedPath(targets, dbReadEntriesBySessionId, sessionId);
+}
+
+/** Entries whose `label` is exactly this, across a bounded set of agent stores. */
+export function findSessionEntriesByLabel(
+  targets: readonly SessionParentLookupTarget[],
+  label: string,
+): SessionParentLookupEntry[] {
+  return findSessionEntriesByIndexedPath(targets, dbReadEntriesByLabel, label);
+}
+
+/**
+ * Entries for a bounded set of sessionIds. `sessions.usage` joins its discovered
+ * transcripts back to their store rows with this instead of building a
+ * sessionId map over the whole store.
+ */
+export function findSessionEntriesBySessionIds(
+  targets: readonly SessionParentLookupTarget[],
+  sessionIds: readonly string[],
+): SessionParentLookupEntry[] {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return dbReadEntriesBySessionIds(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    sessionIds,
+  ).flatMap((row) => {
+    const target = targetByNamespace.get(row.namespace);
+    return target
+      ? [{ agentId: target.agentId, storePath: target.storePath, sessionKey: row.sessionKey, entry: row.entry }]
+      : [];
+  });
+}
+
+export type SessionParentLookupBatchEntry = SessionParentLookupEntry & {
+  /** The stored `spawnedBy` / `parentSessionKey` value, not canonicalised. */
+  parentKey: string;
+  relation: SessionParentRelation;
+};
+
+/**
+ * Child entries for MANY parents at once, one indexed statement per
+ * relationship instead of two per parent. A listing needs every returned row's
+ * children; at a page of 200 the per-parent form is 400 round trips.
+ */
+export function findSessionEntriesByParents(
+  targets: readonly SessionParentLookupTarget[],
+  parentSessionKeys: readonly string[],
+): SessionParentLookupBatchEntry[] {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  return dbReadEntriesByParents(
+    [...targetByNamespace.values()].map((target) => target.storePath),
+    parentSessionKeys,
+  ).flatMap((row) => {
+    const target = targetByNamespace.get(row.namespace);
+    return target
+      ? [
+          {
+            agentId: target.agentId,
+            storePath: target.storePath,
+            sessionKey: row.sessionKey,
+            entry: row.entry,
+            parentKey: row.parentKey,
+            relation: row.relation,
+          },
+        ]
+      : [];
+  });
+}
+
+export type SessionCombinedPageResult = SessionCombinedListPage & {
+  /** The lookup target each row came from, for canonicalisation by the caller. */
+  targetByNamespace: Map<string, SessionParentLookupTarget>;
+};
+
+/**
+ * Whether the combined SQL listing can serve a request, or the caller must
+ * fall back to the whole-map read.
+ *
+ * False when SQLite is unavailable (the store's standing fail-open posture), or
+ * when the connection lacks REGEXP -- without it the cron-run exclusion cannot
+ * be expressed exactly, and listing cron runs that today are hidden would be a
+ * silent behaviour change rather than a slow one -- or when the recency index is
+ * missing, without which the page would be a sort of the whole store.
+ */
+export function canListCombinedSessionEntries(targets: readonly SessionParentLookupTarget[]): boolean {
+  if (targets.length === 0) {
+    return false;
+  }
+  for (const target of targets) {
+    if (!dbActiveFor(target.storePath)) {
+      return false;
+    }
+  }
+  return dbSupportsCombinedListing();
+}
+
+/**
+ * One page of the combined gateway listing, filtered, ordered and counted in
+ * SQL across every agent store. Deserialises only the rows it returns.
+ */
+export function listCombinedSessionEntriesPage(params: {
+  targets: readonly SessionParentLookupTarget[];
+  filter: Omit<SessionCombinedListFilter, "namespaces">;
+  page?: { limit?: number; offset?: number };
+}): SessionCombinedPageResult {
+  const targetByNamespace = new Map<string, SessionParentLookupTarget>();
+  for (const target of params.targets) {
+    ensureSessionStoreMigrated(target.storePath);
+    targetByNamespace.set(sessionStoreNamespace(target.storePath), target);
+  }
+  const page = dbListCombinedEntriesPage(
+    {
+      ...params.filter,
+      namespaces: [...targetByNamespace.entries()].map(([namespace, target]) => ({
+        namespace,
+        agentPrefix: target.agentId,
+      })),
+    },
+    params.page ?? {},
+  );
+  return { ...page, targetByNamespace };
 }
 
 /**

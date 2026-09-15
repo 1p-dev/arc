@@ -98,8 +98,7 @@ import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } fr
 import {
   archiveFileOnDisk,
   findStoreKeysIgnoreCase,
-  listSessionsFromStoreCooperatively,
-  loadCombinedSessionStoreForGateway,
+  listSessionsPageCooperatively,
   loadGatewaySessionRow,
   loadSessionGroup,
   loadSessionGroupCooperatively,
@@ -986,16 +985,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     const p = params;
     const cfg = loadConfig();
-    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    // Cooperative: an unfiltered listing (the UI's reindex path sends no
-    // filters at all) must not starve chat.history.page and friends while it
-    // builds rows -- that starvation was the visible half of issue #372.
-    const result = await listSessionsFromStoreCooperatively({
-      cfg,
-      storePath,
-      store,
-      opts: p,
-    });
+    // Filtered, ordered, counted and paged in SQL: only the rows this listing
+    // returns are deserialised (#727). Still cooperative -- an unfiltered
+    // listing (the UI's reindex path sends no filters at all) must not starve
+    // chat.history.page and friends while it builds rows, which was the visible
+    // half of issue #372.
+    const result = await listSessionsPageCooperatively({ cfg, opts: p });
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond }) => {

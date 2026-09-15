@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
+import { findSessionEntriesBySessionIds } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
@@ -24,7 +25,13 @@ import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } 
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
-import { listAgentsForGateway, loadCombinedSessionStoreForGateway, loadSessionEntry } from "../session-utils.js";
+import {
+  findSessionEntriesByCanonicalKey,
+  listAgentsForGateway,
+  loadSessionEntry,
+  resolveGatewaySessionStoreTargets,
+} from "../session-utils.js";
+import { canonicalizeSessionKeyForAgent } from "../session-utils.lookup.js";
 import {
   listUsageEvents,
   listUsageRollups,
@@ -226,14 +233,49 @@ const parseDateRange = (params: {
 
 type DiscoveredSessionWithAgent = DiscoveredSession & { agentId: string };
 
-function buildStoreBySessionId(store: Record<string, SessionEntry>): Map<string, { key: string; entry: SessionEntry }> {
+/**
+ * Store rows for a bounded set of sessionIds, keyed by sessionId (#727).
+ *
+ * This replaces a map built over EVERY row of the combined store. The ids come
+ * from the transcript discovery that has already run, so the rows read are
+ * bounded by the answer rather than by how many sessions the tenant has.
+ * Later targets win a duplicate sessionId, which is what the whole-map build's
+ * `Map.set` in target order did.
+ */
+function loadStoreRowsBySessionId(
+  targets: ReadonlyArray<{ agentId: string; storePath: string }>,
+  sessionIds: readonly string[],
+): Map<string, { key: string; entry: SessionEntry }> {
+  const byTarget = new Map(targets.map((target, index) => [target.storePath, index]));
+  const matches = findSessionEntriesBySessionIds(targets, sessionIds).toSorted(
+    (left, right) =>
+      (byTarget.get(left.storePath) ?? 0) - (byTarget.get(right.storePath) ?? 0) ||
+      left.sessionKey.localeCompare(right.sessionKey),
+  );
   const storeBySessionId = new Map<string, { key: string; entry: SessionEntry }>();
-  for (const [key, entry] of Object.entries(store)) {
-    if (entry?.sessionId) {
-      storeBySessionId.set(entry.sessionId, { key, entry });
+  for (const match of matches) {
+    const sessionId = match.entry.sessionId;
+    if (sessionId) {
+      storeBySessionId.set(sessionId, {
+        key: canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey),
+        entry: match.entry,
+      });
     }
   }
   return storeBySessionId;
+}
+
+/** Newest wins when two namespaces canonicalise to the same key, as the merge did. */
+function pickNewest(
+  matches: ReadonlyArray<{ agentId: string; sessionKey: string; entry: SessionEntry }>,
+): { key: string; entry: SessionEntry } | null {
+  let best: { key: string; entry: SessionEntry } | null = null;
+  for (const match of matches) {
+    if (!best || (best.entry.updatedAt ?? 0) <= (match.entry.updatedAt ?? 0)) {
+      best = { key: canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey), entry: match.entry };
+    }
+  }
+  return best;
 }
 
 async function discoverAllSessionsForUsage(params: {
@@ -649,8 +691,20 @@ export const usageHandlers: GatewayRequestHandlers = {
     const includeContextWeight = p.includeContextWeight ?? false;
     const specificKey = typeof p.key === "string" ? p.key.trim() : null;
 
-    // Load session store for named sessions
-    const { storePath, store } = loadCombinedSessionStoreForGateway(config);
+    // Bounded reads only (#727): the store is queried for the rows this answer
+    // names, by indexed point or batch lookup, never materialised whole.
+    const targets = resolveGatewaySessionStoreTargets(config);
+    const storeConfig = config.session?.store;
+    // Spelled exactly as `loadCombinedSessionStoreForGateway` spelled it, so the
+    // value this handler passes to `resolveSessionFilePathOptions` is unchanged:
+    // a resolved path for a single configured store, the raw config string for a
+    // per-agent template, and "(multiple)" when nothing is configured.
+    const storePath =
+      typeof storeConfig === "string" && storeConfig.trim()
+        ? storeConfig.includes("{agentId}")
+          ? storeConfig.trim()
+          : (targets[0]?.storePath ?? storeConfig.trim())
+        : "(multiple)";
     const now = Date.now();
 
     // Merge discovered sessions with store entries
@@ -674,10 +728,8 @@ export const usageHandlers: GatewayRequestHandlers = {
 
       // Prefer the store entry when available, even if the caller provides a discovered key
       // (`agent:<id>:<sessionId>`) for a session that now has a canonical store key.
-      const storeBySessionId = buildStoreBySessionId(store);
-
-      const storeMatch = store[specificKey] ? { key: specificKey, entry: store[specificKey] } : null;
-      const storeByIdMatch = storeBySessionId.get(keyRest) ?? null;
+      const storeMatch = pickNewest(findSessionEntriesByCanonicalKey(targets, specificKey));
+      const storeByIdMatch = loadStoreRowsBySessionId(targets, [keyRest]).get(keyRest) ?? null;
       const resolvedStoreKey = storeMatch?.key ?? storeByIdMatch?.key ?? specificKey;
       const storeEntry = storeMatch?.entry ?? storeByIdMatch?.entry;
       const sessionId = storeEntry?.sessionId ?? keyRest;
@@ -725,8 +777,11 @@ export const usageHandlers: GatewayRequestHandlers = {
         endMs,
       });
 
-      // Build a map of sessionId -> store entry for quick lookup
-      const storeBySessionId = buildStoreBySessionId(store);
+      // Only the discovered sessions' rows are read, in one indexed batch.
+      const storeBySessionId = loadStoreRowsBySessionId(
+        targets,
+        discoveredSessions.map((discovered) => discovered.sessionId),
+      );
 
       for (const discovered of discoveredSessions) {
         const storeMatch = storeBySessionId.get(discovered.sessionId);

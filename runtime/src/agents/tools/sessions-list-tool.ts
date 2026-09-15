@@ -60,10 +60,12 @@ export function createSessionsListTool(opts?: {
       "List sessions with optional filters (all AND-combined): `agentId` (restrict to one " +
       "agent), `kinds`, `activeMinutes` (updated within the last N minutes), " +
       "`updatedAfter`/`updatedBefore` (absolute time range -- epoch ms or an ISO date " +
-      "string), and `search` (matches the session key, label, displayName, subject, " +
-      "sessionId, and -- when `includeDerivedTitles` is set -- the chat title). Set " +
-      "`includeDerivedTitles` to return the saved `title` when available and the gateway " +
-      "`derivedTitle`. " +
+      "string), and `search`. `search` matches these STORED fields: the session key, the " +
+      "saved title, label, subject, sessionId, displayName, groupChannel, space and the " +
+      "origin label. It does NOT match a title derived from the transcript, so a session " +
+      "that has never been given a title is not found by its first message. Set " +
+      "`includeDerivedTitles` to RETURN the saved `title` and the gateway `derivedTitle` " +
+      "on each row (a file read per row); it does not widen what `search` matches. " +
       "`regex: true` to treat `search` as a case-insensitive regular expression. " +
       "Paginate with `limit` (default 20, any value accepted) and `skip` (offset). " +
       "The result includes `total` (matching sessions before pagination) and `count` " +

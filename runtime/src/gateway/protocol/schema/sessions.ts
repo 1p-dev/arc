@@ -19,6 +19,12 @@ export const SessionsListParamsSchema = Type.Object(
      * Performs a file read per session - use `limit` to bound result set on large stores.
      */
     includeLastMessage: Type.Optional(Type.Boolean()),
+    /**
+     * Exactly one session, by its canonical key. A point query, not a filter:
+     * it is served by a keyed lookup rather than a scan, so a caller that wants
+     * one row asks for it this way instead of searching for its key (#727).
+     */
+    key: Type.Optional(NonEmptyString),
     label: Type.Optional(SessionLabelString),
     spawnedBy: Type.Optional(NonEmptyString),
     agentId: Type.Optional(NonEmptyString),

@@ -399,6 +399,62 @@ export function findViolations(content, fileName) {
   return found.toSorted((left, right) => left.line - right.line);
 }
 
+/**
+ * Request-path modules that must contain NO whole-store call at all, annotated
+ * or otherwise -- the three gateway session RPCs of GitHub #727 and the readers
+ * they were converted onto.
+ *
+ * These are not on the turn path, so the graph walk above never reaches them,
+ * and that is exactly how they stayed on `loadCombinedSessionStoreForGateway`
+ * for the whole of the Phase 0 and Phase 1 conversion: `sessions.list`,
+ * `sessions.resolve` and `sessions.usage` each read and JSON-parsed every row of
+ * `sessions.db` to answer a request that returns a page or one row (about 600 ms
+ * at 7,000 sessions on ai.host.example.com, synchronously on the shared event loop, in
+ * front of every other client call in flight).
+ *
+ * This list is deliberately stricter than the turn-path rule: no annotation
+ * escape hatch. The whole point is that a request-path reader has a point query
+ * or a page available for every question it asks, so "allowed because" is not a
+ * sentence that can be finished here. If one of these genuinely needs the whole
+ * map again, that is a design decision, and taking the file off this list is
+ * where it gets made.
+ */
+export const NO_WHOLE_STORE_FILES = [
+  { file: "src/gateway/sessions-resolve.ts", why: "sessions.resolve: key, sessionId and label are all point queries" },
+  { file: "src/gateway/server-methods/usage.ts", why: "sessions.usage: bounded, indexed reads only" },
+  { file: "src/gateway/server-session-key.ts", why: "run-id lookup: indexed on $.sessionId" },
+  { file: "src/agents/tools/session-status-tool.ts", why: "session_status inside a turn: indexed on $.sessionId" },
+];
+
+/**
+ * `src/gateway/server-methods/sessions.ts` is NOT on that list and must not be:
+ * it is the whole sessions RPC surface, including handlers that legitimately
+ * sweep (maintenance, pruning). What #727 changed there is `sessions.list`,
+ * whose listing now lives in `listSessionsPageCooperatively`, and that function
+ * is covered because `session-utils.ts` is reached by the turn-path walk.
+ */
+
+/** Files that must hold no whole-store call, checked by name rather than by graph. */
+export function scanNoWholeStoreFiles(options = {}) {
+  const root = options.repoRoot ?? repoRoot;
+  const entries = options.files ?? NO_WHOLE_STORE_FILES;
+  const violations = [];
+  const missing = [];
+  for (const entry of entries) {
+    const absolute = path.resolve(root, entry.file);
+    if (!fs.existsSync(absolute)) {
+      missing.push(entry.file);
+      continue;
+    }
+    for (const violation of findViolations(fs.readFileSync(absolute, "utf-8"), entry.file)) {
+      if (violation.rule === "whole-store") {
+        violations.push({ ...violation, file: entry.file, why: entry.why });
+      }
+    }
+  }
+  return { violations, missing };
+}
+
 /** Walk the turn path and classify every site in it. */
 export function scanTurnPath(options = {}) {
   const root = options.repoRoot ?? repoRoot;
@@ -430,6 +486,38 @@ export function scanTurnPath(options = {}) {
 function main() {
   const started = Date.now();
   const result = scanTurnPath();
+  const requestPath = scanNoWholeStoreFiles();
+
+  if (requestPath.missing.length > 0) {
+    console.error("check-turn-path-whole-reads: request-path modules that no longer exist:");
+    for (const file of requestPath.missing) {
+      console.error(`  ${file}`);
+    }
+    console.error("Fix NO_WHOLE_STORE_FILES in scripts/check-turn-path-whole-reads.mjs.");
+    process.exitCode = 1;
+    return;
+  }
+
+  if (requestPath.violations.length > 0) {
+    console.error("A gateway session RPC reads the whole session store again (GitHub #727).");
+    console.error("These three answered a page or one row by JSON-parsing every row of");
+    console.error("sessions.db -- about 600 ms at 7,000 sessions, on the shared event loop.");
+    console.error("");
+    for (const site of requestPath.violations) {
+      console.error(`  ${site.file}:${site.line}  (${site.rule})`);
+      console.error(`    ${site.detail}`);
+      console.error(`    this file must stay point-query only: ${site.why}`);
+    }
+    console.error("");
+    console.error("The replacements: `findSessionEntriesBySessionId` / `findSessionEntriesByLabel` /");
+    console.error("`findSessionEntriesByCanonicalKey` for a lookup, `listCombinedSessionEntriesPage`");
+    console.error("for a page, and `findSessionEntriesByParents` for a page's relationships.");
+    console.error("Unlike the turn-path rule there is no annotation that makes this pass: if one");
+    console.error("of these genuinely needs the whole map, take it off NO_WHOLE_STORE_FILES and");
+    console.error("say why in the commit body.");
+    process.exitCode = 1;
+    return;
+  }
 
   if (result.missingEntries.length > 0) {
     console.error("check-turn-path-whole-reads: entry modules that no longer exist:");
@@ -505,7 +593,10 @@ function main() {
     );
   }
 
-  console.log(`check-turn-path-whole-reads: OK -- ${summary}`);
+  console.log(
+    `check-turn-path-whole-reads: OK -- ${summary}; ` +
+      `${NO_WHOLE_STORE_FILES.length} request-path modules point-query only`,
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {

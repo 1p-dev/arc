@@ -1,27 +1,59 @@
 import type { EasyConfig } from "../config/config.js";
-import { SessionStore, updateSessionStore } from "../config/sessions.js";
+import {
+  findSessionEntriesByLabel,
+  findSessionEntriesBySessionId,
+  type SessionEntry,
+  SessionStore,
+  updateSessionStore,
+} from "../config/sessions.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsResolveParams } from "./protocol/index.js";
 import {
+  findSessionEntriesByCanonicalKey,
   listSessionsFromStore,
-  loadCombinedSessionStoreForGateway,
   migrateAndPruneGatewaySessionStoreKey,
   resolveGatewaySessionStoreTarget,
+  resolveGatewaySessionStoreTargets,
 } from "./session-utils.js";
+import { canonicalizeSessionKeyForAgent } from "./session-utils.lookup.js";
 
 export type SessionsResolveResult = { ok: true; key: string } | { ok: false; error: ErrorShape };
 
 type SessionsResolveStore = Parameters<typeof listSessionsFromStore>[0]["store"];
 
-/** Exact-equality candidates for a sessionId lookup (entry sessionId or key). */
-export function filterStoreBySessionId(store: SessionsResolveStore, sessionId: string): SessionsResolveStore {
-  const candidates: SessionsResolveStore = {};
-  for (const [key, entry] of Object.entries(store)) {
-    if (key === sessionId || entry?.sessionId === sessionId) {
-      candidates[key] = entry;
+/**
+ * The candidate map a resolve arm hands to `listSessionsFromStore`, built from
+ * indexed point queries instead of the combined whole-store read (#727).
+ *
+ * The listing itself is left exactly as it was: it is already cheap over a
+ * handful of rows, and it owns the "multiple matches" error both arms depend on.
+ * What changes is how the handful is found. The same canonicalisation and
+ * newest-wins merge that `loadCombinedSessionStoreForGateway` applied to the
+ * whole store is replayed here over just the matching rows.
+ */
+function buildCandidateStore(
+  matches: ReadonlyArray<{ agentId: string; sessionKey: string; entry: SessionEntry }>,
+): SessionsResolveStore {
+  const candidates: Record<string, SessionEntry> = {};
+  for (const match of matches) {
+    const canonicalKey = canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey);
+    const existing = candidates[canonicalKey];
+    // Newest wins, exactly as `mergeSessionEntryIntoCombined` decides it when two
+    // agents' namespaces produce the same canonical key.
+    if (!existing || (existing.updatedAt ?? 0) <= (match.entry.updatedAt ?? 0)) {
+      candidates[canonicalKey] = match.entry;
     }
   }
   return candidates;
+}
+
+/** The store path a resolve response reports, matching the combined read's. */
+function resolveReportedStorePath(cfg: EasyConfig, targets: ReadonlyArray<{ storePath: string }>): string {
+  const storeConfig = cfg.session?.store;
+  if (typeof storeConfig === "string" && storeConfig.trim() && !storeConfig.includes("{agentId}")) {
+    return targets[0]?.storePath ?? storeConfig.trim();
+  }
+  return typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
 }
 
 export async function resolveSessionKeyFromResolveParams(params: {
@@ -71,15 +103,18 @@ export async function resolveSessionKeyFromResolveParams(params: {
   }
 
   if (hasSessionId) {
-    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    // Pre-filter to exact sessionId/key matches BEFORE the listing enriches
-    // rows. The generic `search` path builds a full runtime row (transcript
-    // stats and friends) for EVERY store entry and then substring-matches --
-    // observed at 12.7s for ~4.5k sessions on a live instance, which blows the
-    // callers' 10s gateway timeout. The final result set here was always the
-    // exact-equality subset, so filtering first is behavior-identical and
-    // leaves the enrichment to run on at most a handful of rows.
-    const candidates = filterStoreBySessionId(store, sessionId);
+    // Indexed, not scanned (#727). The pre-filter this replaces already knew the
+    // answer was the exact-equality subset -- it just had to read and JSON-parse
+    // every row of the store to find it (12.7s for ~4.5k sessions on a live
+    // instance before the pre-filter existed; ~600ms of parse at 7,000 sessions
+    // after it). The v5 `$.sessionId` expression index answers the same question
+    // without touching a row that does not match.
+    const targets = resolveGatewaySessionStoreTargets(cfg);
+    const storePath = resolveReportedStorePath(cfg, targets);
+    const candidates = buildCandidateStore([
+      ...findSessionEntriesBySessionId(targets, sessionId),
+      ...findSessionEntriesByCanonicalKey(targets, sessionId),
+    ]);
     const list = listSessionsFromStore({
       cfg,
       storePath,
@@ -117,7 +152,11 @@ export async function resolveSessionKeyFromResolveParams(params: {
     };
   }
 
-  const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
+  // Indexed on `$.label` (#727): this arm used to materialise the combined store
+  // to find at most two rows.
+  const targets = resolveGatewaySessionStoreTargets(cfg);
+  const storePath = resolveReportedStorePath(cfg, targets);
+  const store = buildCandidateStore(findSessionEntriesByLabel(targets, parsedLabel.label));
   const list = listSessionsFromStore({
     cfg,
     storePath,

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { runSqliteWrite } from "../../easy-db/write-slot.js";
 import { recordLoopHolder } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -34,7 +34,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /**
  * The connection's `busy_timeout`, and so the default budget an asynchronous
@@ -268,11 +268,101 @@ function migrate(db: DatabaseSync): void {
       db.exec(`ALTER TABLE sessions ADD COLUMN titleUpdatedAt TEXT;`);
     }
   }
+  if (current < 5) {
+    // v5: the lookup indexes the gateway session RPCs need to stop scanning.
+    //
+    // `sessions.resolve` answers by sessionId and by label, `sessions.usage`
+    // joins discovered transcripts back to their store rows by sessionId, and
+    // `sessions.list` filters and searches on label and subject. Every one of
+    // those read the whole store and JSON-parsed every row to find one or a
+    // page. The v2 migration dropped the old `session_id` COLUMN and its index
+    // because nothing queried it then -- these three do, so the lookup comes
+    // back as an expression index over the blob instead of a second copy of the
+    // value in a column that a write could let drift. It is spelt
+    // `idx_sessions_session_id_json`, NOT the v2 name: that one indexed a real
+    // `session_id` column and v2 drops it by name, so reusing the name would
+    // make the two indistinguishable in a schema dump and in the migration test.
+    //
+    // Same degrade-don't-crash rule as v3: an expression index evaluates
+    // json_extract over every existing row, so one malformed blob would throw
+    // here and, unguarded, fail open() for the whole store on every boot.
+    const createLookupIndexes = () =>
+      db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_sessions_session_id_json
+        ON sessions(NULLIF(TRIM(json_extract(data_json, '$.sessionId')), ''), agent_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_label
+        ON sessions(NULLIF(TRIM(json_extract(data_json, '$.label')), ''), agent_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_recency
+        ON sessions(updated_at DESC, agent_id DESC, session_key DESC);
+    `);
+    try {
+      createLookupIndexes();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        throw err;
+      }
+      log.warn(
+        `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+          `preserved in sessions_quarantine`,
+      );
+      createLookupIndexes();
+    }
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
     ).run(JSON.stringify(SCHEMA_VERSION));
+  }
+}
+
+/**
+ * Teach the connection the `REGEXP` operator, so `sessions.list`'s regex search
+ * runs inside SQLite over text columns instead of JSON.parsing every row into
+ * JavaScript to test it. SQLite has no built-in implementation: `x REGEXP y`
+ * calls a user function `regexp(y, x)` -- pattern first, subject second -- and
+ * errors without one.
+ *
+ * Case-insensitive to match the JavaScript matcher it replaces, and it swallows
+ * an invalid pattern as "no match" for THIS row rather than throwing, because a
+ * throw inside the user function aborts the whole statement: one bad pattern
+ * from an agent tool would otherwise fail the listing instead of returning
+ * nothing. The caller rejects invalid patterns up front; this is the backstop.
+ *
+ * Patterns are compiled once per statement run and memoised, since SQLite calls
+ * the function once per candidate row with the same pattern every time.
+ */
+function registerRegexpFunction(db: DatabaseSync): void {
+  let cachedSource: string | undefined;
+  let cachedRegex: RegExp | null = null;
+  try {
+    db.function("regexp", { deterministic: true }, (pattern: unknown, text: unknown) => {
+      if (typeof text !== "string" || text.length === 0) {
+        return 0;
+      }
+      // SQLite hands the pattern through as whatever the caller bound. Only a
+      // string is a pattern; anything else matches nothing rather than being
+      // coerced into one.
+      if (typeof pattern !== "string") {
+        return 0;
+      }
+      const source = pattern;
+      if (source !== cachedSource) {
+        cachedSource = source;
+        try {
+          cachedRegex = new RegExp(source, "i");
+        } catch {
+          cachedRegex = null;
+        }
+      }
+      return cachedRegex?.test(text) ? 1 : 0;
+    });
+  } catch (err) {
+    // Fail-open, exactly like every other capability this store probes: without
+    // REGEXP the search path falls back to its substring matcher, which is what
+    // an invalid pattern already does today.
+    log.warn(`REGEXP function unavailable on sessions.db: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -307,6 +397,7 @@ function open(): StoreState | null {
       // the most recent committed metadata transaction, which is preferable to
       // making routine lifecycle writes stall the shared runtime event loop.
       db.exec("PRAGMA synchronous = NORMAL;");
+      registerRegexpFunction(db);
       migrate(db);
       state = { db, statements: new Map() };
       return state;
@@ -1377,6 +1468,490 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
     }
   }
   return { rows: out, corruptRows, scanned: rawRows.length };
+}
+
+// ── Combined cross-namespace listing (the gateway `sessions.list` page) ──────
+
+/**
+ * One agent store in a combined listing: the `agent_id` its rows carry, and the
+ * agent id its bare keys canonicalise under. For production store paths the two
+ * are the same string; for a custom layout the namespace is a directory, which
+ * is exactly why the mapping has to be passed rather than assumed.
+ */
+export type SessionCombinedNamespace = { namespace: string; agentPrefix: string };
+
+export type SessionCombinedListFilter = {
+  namespaces: readonly SessionCombinedNamespace[];
+  includeGlobal?: boolean;
+  includeUnknown?: boolean;
+  /** Restrict to one agent's canonical keys (NOT the same as `agent_id`). */
+  agentId?: string;
+  /**
+   * Canonical `spawnedBy` values to match. A LIST, not one string: the merged
+   * map held `spawnedBy` already canonicalised, and more than one stored
+   * spelling canonicalises to the same key (a bare value, and the `main` alias
+   * config resolves). The caller computes the set -- see
+   * `listSessionsPageCooperatively`.
+   */
+  spawnedBy?: readonly string[];
+  label?: string;
+  updatedAfter?: number;
+  updatedBefore?: number;
+  search?: string;
+  regex?: boolean;
+};
+
+export type SessionCombinedListPage = {
+  rows: SessionDbNamespacedRow[];
+  corruptRows: SessionDbCorruptRow[];
+  /** Matching rows BEFORE skip/limit, counted in SQL without deserialising. */
+  total: number;
+};
+
+type SqlFragment = { sql: string; params: SQLInputValue[] };
+
+/**
+ * `canonicalizeSessionKeyForAgent(agentId, session_key)` written in SQL.
+ *
+ * The canonical key is NOT the stored key and NOT derivable from `agent_id`
+ * alone: a row stored in agent A's namespace whose key already begins `agent:b:`
+ * canonicalises into B. Filtering a combined listing on `agent_id` would
+ * therefore put that row under the wrong agent and hide it from the right one.
+ * The per-namespace prefix arrives as an inline CASE so the whole thing stays a
+ * scalar expression -- a CTE here would block the recency index.
+ */
+function canonicalKeySql(namespaces: readonly SessionCombinedNamespace[]): SqlFragment {
+  const params: SQLInputValue[] = [];
+  const branches = namespaces
+    .map(({ namespace, agentPrefix }) => {
+      params.push(namespace, agentPrefix);
+      return "WHEN ? THEN ?";
+    })
+    .join(" ");
+  const prefix = branches ? `CASE agent_id ${branches} ELSE '' END` : "''";
+  return {
+    sql:
+      "CASE WHEN lower(trim(session_key)) IN ('global','unknown') " +
+      "OR lower(trim(session_key)) LIKE 'agent:%' THEN lower(trim(session_key)) " +
+      `ELSE 'agent:' || (${prefix}) || ':' || lower(trim(session_key)) END`,
+    params,
+  };
+}
+
+/**
+ * `canonicalizeSpawnedByForAgent` in SQL, minus the main-alias step.
+ *
+ * That step reads config, so it cannot be expressed here. Instead the caller
+ * passes every canonical value that should match -- the resolved main key AND
+ * the `agent:<id>:main` spelling that resolves to it -- and this expression only
+ * has to reproduce the prefixing of a bare value.
+ */
+function canonicalSpawnedBySql(namespaces: readonly SessionCombinedNamespace[]): SqlFragment {
+  const params: SQLInputValue[] = [];
+  const branches = namespaces
+    .map(({ namespace, agentPrefix }) => {
+      params.push(namespace, agentPrefix);
+      return "WHEN ? THEN ?";
+    })
+    .join(" ");
+  const prefix = branches ? `CASE agent_id ${branches} ELSE '' END` : "''";
+  const stored = `lower(trim(json_extract(data_json, '$.spawnedBy')))`;
+  return {
+    sql:
+      `CASE WHEN ${stored} IN ('global','unknown') OR ${stored} LIKE 'agent:%' THEN ${stored} ` +
+      `ELSE 'agent:' || (${prefix}) || ':' || ${stored} END`,
+    params,
+  };
+}
+
+/** The text columns `sessions.list`'s search matches, in SQL. */
+const SEARCHABLE_JSON_PATHS = [
+  "$.label",
+  "$.subject",
+  "$.sessionId",
+  "$.displayName",
+  "$.groupChannel",
+  "$.space",
+  "$.origin.label",
+] as const;
+
+/**
+ * Every predicate `sessions.list` applies, as one WHERE clause.
+ *
+ * The cron-run exclusion needs REGEXP because the rule is "the part after
+ * `agent:<id>:` is exactly `cron:<x>:run:<y>`", and neither LIKE nor GLOB can
+ * say "no colons in this segment" -- GLOB's `*` matches colons, so
+ * `agent:a:b:cron:x:run:y` would be wrongly excluded. Callers must check
+ * `dbSupportsRegexp()` first and fall back to the whole-map path when it is
+ * false, rather than silently listing cron runs that today are hidden.
+ */
+function combinedListWhere(filter: SessionCombinedListFilter): SqlFragment {
+  const ck = canonicalKeySql(filter.namespaces);
+  const clauses: string[] = [];
+  const params: SQLInputValue[] = [];
+
+  const namespaceList = filter.namespaces.map((n) => n.namespace);
+  clauses.push(`agent_id IN (${namespaceList.map(() => "?").join(", ")})`);
+  params.push(...namespaceList);
+
+  // Cron run sessions are never listed, at any filter.
+  //
+  // The cheap column test runs first and settles almost every row: canonicalising
+  // only ever ADDS an `agent:<id>:` prefix, so a key that has no `cron:` in it
+  // stored cannot acquire one. Only the few that do pay the canonical-key CASE
+  // and the REGEXP callback. Without that ordering the callback would fire once
+  // per row of the store on the COUNT, which is the scan this change removes.
+  clauses.push(`NOT (session_key LIKE '%cron:%' AND (${ck.sql}) REGEXP '^agent:[^:]+:cron:[^:]+:run:[^:]+$')`);
+  params.push(...ck.params);
+
+  // `global` and `unknown` pass through canonicalisation untouched, and no other
+  // stored key can canonicalise TO them, so the raw column is the exact test.
+  if (filter.includeGlobal !== true) {
+    clauses.push(`lower(trim(session_key)) <> 'global'`);
+  }
+  if (filter.includeUnknown !== true) {
+    clauses.push(`lower(trim(session_key)) <> 'unknown'`);
+  }
+
+  if (filter.agentId) {
+    // The agent filter drops global/unknown outright, then matches the
+    // canonical prefix -- which is the stored prefix when there is one and the
+    // namespace's otherwise.
+    clauses.push(`(${ck.sql}) NOT IN ('global','unknown') AND (${ck.sql}) LIKE ?`);
+    params.push(...ck.params, ...ck.params, `agent:${filter.agentId}:%`);
+  }
+
+  if (filter.spawnedBy && filter.spawnedBy.length > 0) {
+    // `spawnedBy` is canonicalised exactly as a session key is -- an agent prefix
+    // added to a bare value -- and the merged map held the canonicalised form.
+    // Comparing the RAW column would silently miss every child whose parent was
+    // recorded bare, which the map's merge used to fix up on the way in.
+    const spawnedByCanonical = canonicalSpawnedBySql(filter.namespaces);
+    const placeholders = filter.spawnedBy.map(() => "?").join(", ");
+    clauses.push(`(${ck.sql}) NOT IN ('global','unknown') AND (${spawnedByCanonical.sql}) IN (${placeholders})`);
+    params.push(...ck.params, ...spawnedByCanonical.params, ...filter.spawnedBy);
+  }
+
+  if (filter.label) {
+    clauses.push(`json_extract(data_json, '$.label') = ?`);
+    params.push(filter.label);
+  }
+
+  if (filter.updatedAfter !== undefined) {
+    clauses.push(`updated_at >= ?`);
+    params.push(filter.updatedAfter);
+  }
+  if (filter.updatedBefore !== undefined) {
+    clauses.push(`updated_at <= ?`);
+    params.push(filter.updatedBefore);
+  }
+
+  const search = filter.search?.trim();
+  if (search) {
+    const fields: SqlFragment[] = [
+      { sql: `(${ck.sql})`, params: ck.params },
+      { sql: "title", params: [] },
+      ...SEARCHABLE_JSON_PATHS.map((jsonPath) => ({
+        sql: `json_extract(data_json, '${jsonPath}')`,
+        params: [] as SQLInputValue[],
+      })),
+    ];
+    // ESCAPE so a literal % or _ in the needle stays literal, matching the
+    // JavaScript `includes` this replaces.
+    const needle = filter.regex === true ? search : `%${search.replace(/[\\%_]/g, "\\$&")}%`.toLowerCase();
+    const test = (field: string) =>
+      filter.regex === true ? `${field} REGEXP ?` : `lower(${field}) LIKE ? ESCAPE '\\'`;
+    clauses.push(`(${fields.map((field) => test(field.sql)).join(" OR ")})`);
+    for (const field of fields) {
+      params.push(...field.params, needle);
+    }
+  }
+
+  return { sql: clauses.join(" AND "), params };
+}
+
+/** Test-only: the query plans behind one combined page, for the scale tests. */
+export function dbExplainForTests(
+  filter: SessionCombinedListFilter,
+  page: { limit?: number; offset?: number } = {},
+): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const where = combinedListWhere(filter);
+  const limit = page.limit ?? -1;
+  const offset = page.offset ?? 0;
+  const explain = (sql: string, params: SQLInputValue[]) =>
+    (s.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>).map((r) => r.detail);
+  return [
+    ...explain(`SELECT count(*) AS n FROM sessions WHERE ${where.sql}`, where.params).map((d) => `count: ${d}`),
+    ...explain(
+      `SELECT agent_id, session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
+         FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}
+       ORDER BY updated_at DESC, agent_id DESC, session_key DESC LIMIT ? OFFSET ?`,
+      [...where.params, limit, offset],
+    ).map((d) => `rows: ${d}`),
+  ];
+}
+
+/**
+ * Whether this connection can serve the combined listing at all.
+ *
+ * Two capabilities, both of which a degraded store can lack and neither of which
+ * may fail silently: the `REGEXP` function (see `registerRegexpFunction`), and
+ * `idx_sessions_recency`, which the page query names with `INDEXED BY` so a
+ * planner choice can never quietly turn the listing back into a sort of the
+ * whole store. A store that lacks either falls back to the whole-map read --
+ * slow and correct, rather than fast and wrong.
+ */
+export function dbSupportsCombinedListing(): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  try {
+    stmt(s, `SELECT 'x' REGEXP 'x' AS hit`).get();
+    const index = stmt(s, `SELECT 1 AS hit FROM sqlite_schema WHERE type = 'index' AND name = ?`).get(
+      "idx_sessions_recency",
+    );
+    return !!index;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One page of the combined gateway listing, filtered, counted and ordered in
+ * SQL across every agent namespace at once.
+ *
+ * This is what replaces `loadCombinedSessionStoreForGateway` on `sessions.list`:
+ * the only rows whose `data_json` is parsed are the ones being returned. `total`
+ * comes from a COUNT over the same predicates, which touches no blob at all.
+ * Ordering is `idx_sessions_recency`'s own, so the scan stops as soon as the
+ * page is full instead of sorting the store.
+ */
+export function dbListCombinedEntriesPage(
+  filter: SessionCombinedListFilter,
+  page: { limit?: number; offset?: number } = {},
+): SessionCombinedListPage {
+  const s = open();
+  if (!s || filter.namespaces.length === 0) {
+    return { rows: [], corruptRows: [], total: 0 };
+  }
+  const where = combinedListWhere(filter);
+  const totalRow = stmt(s, `SELECT count(*) AS n FROM sessions WHERE ${where.sql}`).get(...where.params) as
+    | { n?: number | bigint }
+    | undefined;
+  const total = Number(totalRow?.n ?? 0);
+
+  const limit = page.limit != null && page.limit >= 0 ? page.limit : -1;
+  const offset = page.offset != null && page.offset > 0 ? page.offset : 0;
+  const rawRows = stmt(
+    s,
+    `SELECT agent_id, session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}
+     ORDER BY updated_at DESC, agent_id DESC, session_key DESC LIMIT ? OFFSET ?`,
+  ).all(...where.params, limit, offset) as Array<
+    RawSessionDataRow & { agent_id: string; session_key: string; updated_at: number }
+  >;
+
+  const rows: SessionDbNamespacedRow[] = [];
+  const corruptRows: SessionDbCorruptRow[] = [];
+  for (const row of rawRows) {
+    const entry = deserializeSessionRow(row);
+    if (entry) {
+      rows.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+    } else {
+      corruptRows.push({
+        sessionKey: row.session_key,
+        updatedAt: row.updated_at,
+        identity: corruptEntryIdentity(row.data_json),
+      });
+    }
+  }
+  return { rows, corruptRows, total };
+}
+
+/**
+ * Child rows of a JSON-path-indexed scalar, across a bounded set of namespaces.
+ * The shared body behind the sessionId and label reverse lookups: same shape as
+ * `dbReadEntriesByParent`, one indexed equality instead of two.
+ */
+function dbReadEntriesByIndexedPath(
+  storePaths: readonly string[],
+  jsonPath: "$.sessionId" | "$.label",
+  indexName: "idx_sessions_session_id_json" | "idx_sessions_label",
+  value: string,
+): SessionDbNamespacedRow[] {
+  const s = open();
+  const needle = value.trim();
+  if (!s || !needle || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbNamespacedRow[] = [];
+  const namespaceChunkSize = 500;
+  for (let offset = 0; offset < namespaces.length; offset += namespaceChunkSize) {
+    const chunk = namespaces.slice(offset, offset + namespaceChunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = stmt(
+      s,
+      `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+         FROM sessions INDEXED BY ${indexName}
+        WHERE NULLIF(TRIM(json_extract(data_json, '${jsonPath}')), '') = ?
+          AND agent_id IN (${placeholders})`,
+    ).all(needle, ...chunk) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
+    for (const row of rows) {
+      const entry = deserializeSessionRow(row);
+      if (entry) {
+        out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+      }
+    }
+  }
+  out.sort(
+    (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
+}
+
+/** Which field made a row a child: the two are canonicalised differently. */
+export type SessionParentRelation = "spawnedBy" | "parentSessionKey";
+
+export type SessionDbParentRow = SessionDbNamespacedRow & {
+  /** The stored value, NOT canonicalised -- the caller owns that. */
+  parentKey: string;
+  relation: SessionParentRelation;
+};
+
+/**
+ * Child rows for MANY parents in one indexed statement per relationship.
+ *
+ * A listing needs every returned row's children; asking per row is two indexed
+ * queries per row, which at a page of 200 is 400 round trips for an answer one
+ * statement can give. Returns the raw namespaced rows; the caller groups them,
+ * because grouping needs the canonical key and that is the gateway's business.
+ */
+export function dbReadEntriesByParents(
+  storePaths: readonly string[],
+  parentSessionKeys: readonly string[],
+): SessionDbParentRow[] {
+  const s = open();
+  const parents = [...new Set(parentSessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || parents.length === 0 || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbParentRow[] = [];
+  const seen = new Set<string>();
+  const parentChunkSize = 200;
+  for (let offset = 0; offset < parents.length; offset += parentChunkSize) {
+    const chunk = parents.slice(offset, offset + parentChunkSize);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const nsPlaceholders = namespaces.map(() => "?").join(", ");
+    const queries: Array<{ relation: SessionParentRelation; sql: string }> = [
+      {
+        relation: "spawnedBy",
+        sql: `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
+              NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') AS parent_key
+         FROM sessions INDEXED BY idx_sessions_spawned_by
+        WHERE NULLIF(TRIM(json_extract(data_json, '$.spawnedBy')), '') IN (${placeholders})
+          AND agent_id IN (${nsPlaceholders})`,
+      },
+      {
+        relation: "parentSessionKey",
+        sql: `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt,
+              NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') AS parent_key
+         FROM sessions INDEXED BY idx_sessions_parent_session_key
+        WHERE NULLIF(TRIM(json_extract(data_json, '$.parentSessionKey')), '') IN (${placeholders})
+          AND agent_id IN (${nsPlaceholders})`,
+      },
+    ];
+    for (const { relation, sql } of queries) {
+      const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<
+        RawSessionDataRow & { agent_id: string; session_key: string; parent_key: string }
+      >;
+      for (const row of rows) {
+        const identity = `${relation}\u0000${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
+        if (seen.has(identity)) {
+          continue;
+        }
+        seen.add(identity);
+        const entry = deserializeSessionRow(row);
+        if (entry) {
+          out.push({
+            namespace: row.agent_id,
+            sessionKey: row.session_key,
+            entry,
+            parentKey: row.parent_key,
+            relation,
+          });
+        }
+      }
+    }
+  }
+  out.sort(
+    (left, right) =>
+      left.parentKey.localeCompare(right.parentKey) ||
+      left.namespace.localeCompare(right.namespace) ||
+      left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
+}
+
+/** Entries whose `sessionId` is exactly this, over the v5 expression index. */
+export function dbReadEntriesBySessionId(storePaths: readonly string[], sessionId: string): SessionDbNamespacedRow[] {
+  return dbReadEntriesByIndexedPath(storePaths, "$.sessionId", "idx_sessions_session_id_json", sessionId);
+}
+
+/** Entries whose `label` is exactly this, over the v5 expression index. */
+export function dbReadEntriesByLabel(storePaths: readonly string[], label: string): SessionDbNamespacedRow[] {
+  return dbReadEntriesByIndexedPath(storePaths, "$.label", "idx_sessions_label", label);
+}
+
+/**
+ * Entries for a bounded set of sessionIds, one indexed statement per chunk.
+ * `sessions.usage` joins its discovered transcripts back to their store rows
+ * with this: rows read are bounded by the ids asked for, never the store.
+ */
+export function dbReadEntriesBySessionIds(
+  storePaths: readonly string[],
+  sessionIds: readonly string[],
+): SessionDbNamespacedRow[] {
+  const s = open();
+  const ids = [...new Set(sessionIds.map((id) => id.trim()).filter(Boolean))];
+  if (!s || ids.length === 0 || storePaths.length === 0) {
+    return [];
+  }
+  const namespaces = [...new Set(storePaths.map((storePath) => sessionStoreNamespace(storePath)))];
+  const out: SessionDbNamespacedRow[] = [];
+  const seen = new Set<string>();
+  const idChunkSize = 200;
+  for (let offset = 0; offset < ids.length; offset += idChunkSize) {
+    const chunk = ids.slice(offset, offset + idChunkSize);
+    const rows = stmt(
+      s,
+      `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+         FROM sessions INDEXED BY idx_sessions_session_id_json
+        WHERE NULLIF(TRIM(json_extract(data_json, '$.sessionId')), '') IN (${chunk.map(() => "?").join(", ")})
+          AND agent_id IN (${namespaces.map(() => "?").join(", ")})`,
+    ).all(...chunk, ...namespaces) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
+    for (const row of rows) {
+      const identity = `${row.agent_id}\u0000${row.session_key}`;
+      if (seen.has(identity)) {
+        continue;
+      }
+      seen.add(identity);
+      const entry = deserializeSessionRow(row);
+      if (entry) {
+        out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+      }
+    }
+  }
+  out.sort(
+    (left, right) => left.namespace.localeCompare(right.namespace) || left.sessionKey.localeCompare(right.sessionKey),
+  );
+  return out;
 }
 
 export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {

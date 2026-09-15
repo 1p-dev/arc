@@ -16,11 +16,51 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   };
 });
 
+/**
+ * #727: `sessions.usage` no longer materialises the combined store, so the
+ * doubles sit on the indexed lookups that replaced it. The tests still describe
+ * a store by its contents -- `setFakeStore` -- and both lookups answer from it,
+ * which keeps what each test is about (which row the handler picks) rather than
+ * how the row is fetched.
+ */
+const fakeStore = vi.hoisted(() => ({ rows: {} as Record<string, { sessionId?: string; [k: string]: unknown }> }));
+
+function setFakeStore(rows: Record<string, Record<string, unknown>>): void {
+  fakeStore.rows = rows;
+}
+
+function fakeMatches() {
+  return Object.entries(fakeStore.rows).map(([sessionKey, entry]) => ({
+    agentId: sessionKey.split(":")[1] ?? "main",
+    storePath: "(multiple)",
+    sessionKey,
+    entry,
+  }));
+}
+
 vi.mock("../session-utils.js", async () => {
   const actual = await vi.importActual<typeof import("../session-utils.js")>("../session-utils.js");
   return {
     ...actual,
-    loadCombinedSessionStoreForGateway: vi.fn(() => ({ storePath: "(multiple)", store: {} })),
+    resolveGatewaySessionStoreTargets: vi.fn(() => [
+      { agentId: "main", storePath: "(multiple)" },
+      { agentId: "opus", storePath: "(multiple)" },
+    ]),
+    findSessionEntriesByCanonicalKey: vi.fn((_targets: unknown, key: string) =>
+      fakeMatches().filter((match) => match.sessionKey === key),
+    ),
+  };
+});
+
+vi.mock("../../config/sessions/store.js", async () => {
+  const actual = await vi.importActual<typeof import("../../config/sessions/store.js")>(
+    "../../config/sessions/store.js",
+  );
+  return {
+    ...actual,
+    findSessionEntriesBySessionIds: vi.fn((_targets: unknown, sessionIds: readonly string[]) =>
+      fakeMatches().filter((match) => sessionIds.includes(String(match.entry.sessionId))),
+    ),
   };
 });
 
@@ -80,7 +120,6 @@ import {
   loadSessionLogs,
   loadSessionUsageTimeSeries,
 } from "../../infra/session-cost-usage.js";
-import { loadCombinedSessionStoreForGateway } from "../session-utils.js";
 import { usageHandlers } from "./usage.js";
 
 async function runSessionsUsage(params: Record<string, unknown>) {
@@ -129,6 +168,7 @@ describe("sessions.usage", () => {
   beforeEach(() => {
     vi.useRealTimers();
     vi.clearAllMocks();
+    setFakeStore({});
   });
 
   it("discovers sessions across configured agents and keeps agentId in key", async () => {
@@ -159,17 +199,14 @@ describe("sessions.usage", () => {
         const sessionFile = path.join(agentSessionsDir, "s-opus.jsonl");
         fs.writeFileSync(sessionFile, "", "utf-8");
 
-        // Swap the store mock for this test: the canonical key differs from the discovered key
-        // but points at the same sessionId.
-        vi.mocked(loadCombinedSessionStoreForGateway).mockReturnValue({
-          storePath: "(multiple)",
-          store: {
-            [storeKey]: {
-              sessionId: "s-opus",
-              sessionFile: "s-opus.jsonl",
-              label: "Named session",
-              updatedAt: 999,
-            },
+        // The canonical key differs from the discovered key but points at the
+        // same sessionId, which is what this test is about.
+        setFakeStore({
+          [storeKey]: {
+            sessionId: "s-opus",
+            sessionFile: "s-opus.jsonl",
+            label: "Named session",
+            updatedAt: 999,
           },
         });
 

@@ -46,6 +46,33 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
     },
     resolveStorePath: (_store: string | undefined, opts?: { agentId?: string }) =>
       opts?.agentId === "support" ? "/tmp/support/sessions.json" : "/tmp/main/sessions.json",
+    // #727: session_status resolves through point queries now, not a whole-store
+    // read. Both are derived from the SAME `loadSessionStoreMock`, so every test
+    // still describes a store by its contents and the assertions about whether a
+    // store was read at all keep meaning what they meant.
+    getManySessionEntries: (storePath: string, keys: readonly string[]) => {
+      const store = (loadSessionStoreMock(storePath) ?? {}) as Record<string, unknown>;
+      return new Map(keys.filter((key) => store[key]).map((key) => [key, store[key]]));
+    },
+    findSessionEntriesBySessionId: (
+      targets: ReadonlyArray<{ agentId: string; storePath: string }>,
+      sessionId: string,
+    ) => {
+      // One row per session key. Most tests here set ONE store and return it for
+      // every path, so walking the targets without de-duplicating would hand the
+      // resolver the same session twice and make every lookup read as an
+      // ambiguous duplicate.
+      const bySessionKey = new Map<string, unknown>();
+      for (const target of targets) {
+        const store = (loadSessionStoreMock(target.storePath) ?? {}) as Record<string, { sessionId?: string }>;
+        for (const [sessionKey, entry] of Object.entries(store)) {
+          if (entry?.sessionId === sessionId && !bySessionKey.has(sessionKey)) {
+            bySessionKey.set(sessionKey, { agentId: target.agentId, storePath: target.storePath, sessionKey, entry });
+          }
+        }
+      }
+      return [...bySessionKey.values()];
+    },
   };
 });
 
@@ -69,7 +96,13 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../gateway/session-utils.js")>();
   return {
     ...actual,
-    loadCombinedSessionStoreForGateway: (cfg: unknown) => loadCombinedSessionStoreForGatewayMock(cfg),
+    resolveGatewaySessionStoreTargets: (cfg: unknown) => {
+      loadCombinedSessionStoreForGatewayMock(cfg);
+      return [
+        { agentId: "main", storePath: "/tmp/main/sessions.json" },
+        { agentId: "support", storePath: "/tmp/support/sessions.json" },
+      ];
+    },
   };
 });
 

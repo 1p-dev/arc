@@ -4,9 +4,11 @@ import { getFollowupQueueDepth, resolveQueueSettings } from "../../auto-reply/re
 import { buildStatusMessage } from "../../auto-reply/status.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { loadSessionStore, resolveStorePath, type SessionEntry } from "../../config/sessions.js";
+import { getManySessionEntries, resolveStorePath, type SessionEntry } from "../../config/sessions.js";
+import { findSessionEntriesBySessionId } from "../../config/sessions.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { loadCombinedSessionStoreForGateway } from "../../gateway/session-utils.js";
+import { resolveGatewaySessionStoreTargets } from "../../gateway/session-utils.js";
+import { canonicalizeSessionKeyForAgent } from "../../gateway/session-utils.lookup.js";
 import {
   formatUsageWindowSummary,
   loadProviderUsageSummary,
@@ -40,8 +42,17 @@ const SessionStatusToolSchema = Type.Object({
   model: Type.Optional(Type.String()),
 });
 
+/**
+ * The at-most-five keys `session_status` would try, and the first that exists.
+ *
+ * It used to take the whole store map and index into it, which meant reading and
+ * JSON-parsing every row of the agent's store to look at five keys -- inside a
+ * turn, every time the tool is called (#727). The candidate list was always
+ * bounded, so it is a batched point query: `getManySessionEntries` reads exactly
+ * these rows, and the candidate ORDER still decides the winner.
+ */
 function resolveSessionEntry(params: {
-  store: Record<string, SessionEntry>;
+  storePath: string;
   keyRaw: string;
   alias: string;
   mainKey: string;
@@ -89,8 +100,9 @@ function resolveSessionEntry(params: {
     }
   }
 
+  const found = getManySessionEntries(params.storePath, candidates);
   for (const key of candidates) {
-    const entry = params.store[key];
+    const entry = found.get(key);
     if (entry) {
       return { key, entry };
     }
@@ -108,11 +120,14 @@ function resolveSessionKeyFromSessionId(params: {
   if (!trimmed) {
     return null;
   }
-  const { store } = loadCombinedSessionStoreForGateway(params.cfg);
-  const matches = Object.entries(store).filter(
-    (entry): entry is [string, SessionEntry] =>
-      entry[1]?.sessionId === trimmed && (!params.agentId || resolveAgentIdFromSessionKey(entry[0]) === params.agentId),
-  );
+  // Indexed on `$.sessionId` (#727): a session-status call inside a turn used to
+  // materialise the whole combined store to find one row.
+  const matches = findSessionEntriesBySessionId(resolveGatewaySessionStoreTargets(params.cfg), trimmed)
+    .map((match): [string, SessionEntry] => [
+      canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey),
+      match.entry,
+    ])
+    .filter(([key]) => !params.agentId || resolveAgentIdFromSessionKey(key) === params.agentId);
   return resolvePreferredSessionKeyForSessionIdMatches(matches, trimmed) ?? null;
 }
 
@@ -233,7 +248,6 @@ export function createSessionStatusTool(opts?: {
       const isExplicitAgentKey = requestedKeyRaw.startsWith("agent:");
       let agentId = isExplicitAgentKey ? resolveAgentIdFromSessionKey(requestedKeyRaw) : requesterAgentId;
       let storePath = resolveStorePath(cfg.session?.store, { agentId });
-      let store = loadSessionStore(storePath);
       let storeScopedRequesterKey = resolveStoreScopedRequesterKey({
         requesterKey: effectiveRequesterKey,
         agentId,
@@ -242,7 +256,7 @@ export function createSessionStatusTool(opts?: {
 
       // Resolve against the requester-scoped store first to avoid leaking default agent data.
       let resolved = resolveSessionEntry({
-        store,
+        storePath,
         keyRaw: requestedKeyRaw,
         alias,
         mainKey,
@@ -263,14 +277,13 @@ export function createSessionStatusTool(opts?: {
           requestedKeyRaw = resolvedKey;
           agentId = resolveAgentIdFromSessionKey(resolvedKey);
           storePath = resolveStorePath(cfg.session?.store, { agentId });
-          store = loadSessionStore(storePath);
           storeScopedRequesterKey = resolveStoreScopedRequesterKey({
             requesterKey: effectiveRequesterKey,
             agentId,
             mainKey,
           });
           resolved = resolveSessionEntry({
-            store,
+            storePath,
             keyRaw: requestedKeyRaw,
             alias,
             mainKey,
@@ -282,7 +295,7 @@ export function createSessionStatusTool(opts?: {
 
       if (!resolved && requestedKeyRaw === "current") {
         resolved = resolveSessionEntry({
-          store,
+          storePath,
           keyRaw: requestedKeyRaw,
           alias,
           mainKey,
@@ -350,8 +363,10 @@ export function createSessionStatusTool(opts?: {
           );
         }
         if (patched?.entry) {
+          // `resolved.entry` is the only reader left: the in-memory map this
+          // also wrote back into is gone, because resolution is now a batched
+          // point query rather than a whole-store read (#727).
           resolved.entry = patched.entry;
-          store[resolved.key] = patched.entry;
         }
         changedModel =
           resolved.entry.modelOverride !== beforeModel || resolved.entry.providerOverride !== beforeProvider;

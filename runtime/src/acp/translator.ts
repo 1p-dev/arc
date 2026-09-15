@@ -945,9 +945,12 @@ export class AcpGatewayAgent implements Agent {
   }
 
   private async getGatewaySessionRow(sessionKey: string): Promise<GatewaySessionPresentationRow | undefined> {
+    // A point query, not a search (#727). This fires on every Rider/desktop
+    // session open; asking for `search: <the key>` made the gateway read and
+    // JSON-parse every row of the store, build a runtime row for each, and
+    // substring-match -- to find the one row whose key we already knew.
     const result = await this.gateway.request<SessionsListResult>("sessions.list", {
-      limit: 200,
-      search: sessionKey,
+      key: sessionKey,
       includeDerivedTitles: true,
     });
     const session = result.sessions.find((entry) => entry.key === sessionKey);

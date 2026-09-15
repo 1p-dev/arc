@@ -261,10 +261,33 @@ describe("sessions sqlite store", () => {
       "idx_sessions_spawned_by",
     ]);
     expect(relationshipIndexes.every((row) => row.sql.includes("json_extract"))).toBe(true);
+
+    // v5 (#727): the lookup indexes the gateway session RPCs need so that
+    // resolving by sessionId or label, and paging a listing, stop reading every
+    // row. The sessionId one is deliberately NOT spelt `idx_sessions_session_id`
+    // -- that name belongs to the v2 column index dropped above, and reusing it
+    // would make the two indistinguishable here and in a schema dump.
+    const lookupIndexes = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index'
+           AND name IN ('idx_sessions_session_id_json', 'idx_sessions_label', 'idx_sessions_recency')
+         ORDER BY name`,
+      )
+      .all() as Array<{ name: string; sql: string }>;
+    expect(lookupIndexes.map((row) => row.name)).toEqual([
+      "idx_sessions_label",
+      "idx_sessions_recency",
+      "idx_sessions_session_id_json",
+    ]);
+    for (const row of lookupIndexes.filter((index) => index.name !== "idx_sessions_recency")) {
+      expect(row.sql).toContain("json_extract");
+    }
+
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(4);
+    expect(Number(JSON.parse(ver.value_json))).toBe(5);
     check.close();
   });
 

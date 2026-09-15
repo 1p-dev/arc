@@ -1,9 +1,11 @@
 import { loadConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
+import { findSessionEntriesBySessionId } from "../config/sessions.js";
 import { getAgentRunContext, registerAgentRunContext } from "../infra/agent-events.js";
 import { toAgentRequestSessionKey } from "../routing/session-key.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../sessions/session-id-resolution.js";
-import { loadCombinedSessionStoreForGateway } from "./session-utils.js";
+import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
+import { canonicalizeSessionKeyForAgent } from "./session-utils.lookup.js";
 
 const RUN_LOOKUP_CACHE_LIMIT = 256;
 const RUN_LOOKUP_MISS_TTL_MS = 1_000;
@@ -47,9 +49,10 @@ export function resolveSessionKeyForRun(runId: string) {
     resolvedSessionKeyByRunId.delete(runId);
   }
   const cfg = loadConfig();
-  const { store } = loadCombinedSessionStoreForGateway(cfg);
-  const matches = Object.entries(store).filter(
-    (entry): entry is [string, SessionEntry] => entry[1]?.sessionId === runId,
+  // Indexed on `$.sessionId` (#727): this used to read and JSON-parse every row
+  // of the store to find the one whose sessionId is this run.
+  const matches = findSessionEntriesBySessionId(resolveGatewaySessionStoreTargets(cfg), runId).map(
+    (match): [string, SessionEntry] => [canonicalizeSessionKeyForAgent(match.agentId, match.sessionKey), match.entry],
   );
   const storeKey = resolvePreferredSessionKeyForSessionIdMatches(matches, runId);
   if (storeKey) {

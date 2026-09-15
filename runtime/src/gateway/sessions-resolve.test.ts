@@ -1,28 +1,133 @@
-import { describe, expect, it } from "vitest";
-import { filterStoreBySessionId } from "./sessions-resolve.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { EasyConfig } from "../config/config.js";
+import type { SessionEntry } from "../config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
 
-describe("filterStoreBySessionId", () => {
-  const store = {
-    "agent:main:main": { sessionId: "11111111-1111-1111-1111-111111111111", updatedAt: 1 },
-    "agent:claude:acp:child-1": {
-      sessionId: "22222222-2222-2222-2222-222222222222",
-      updatedAt: 2,
+/**
+ * `sessions.resolve` over a real (tiny) SQLite store.
+ *
+ * Before #727 every arm but `key` materialised the combined store and filtered
+ * it in JavaScript, and this file could test that filter as a pure function. The
+ * arms are indexed point queries now, so the test seeds the store instead: what
+ * is worth pinning is which row wins, not how the candidates were gathered. The
+ * scale behaviour (10k sessions, the wall-time budget, no whole read) lives in
+ * `sessions-rpc-scale.test.ts`.
+ */
+
+let tempRoot: string;
+let stateDir: string;
+let cfg: EasyConfig;
+let previousStateDir: string | undefined;
+
+function seed(agentId: string, rows: Record<string, SessionEntry>): void {
+  const dir = path.join(stateDir, "agents", agentId, "sessions");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify(rows), "utf8");
+}
+
+beforeEach(() => {
+  previousStateDir = process.env.EASY_STATE_DIR;
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-resolve-"));
+  stateDir = path.join(tempRoot, "state");
+  fs.mkdirSync(stateDir, { recursive: true });
+  process.env.EASY_STATE_DIR = stateDir;
+  setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+  cfg = {
+    session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
+    agents: {
+      list: [{ id: "main", default: true }, { id: "codex" }],
     },
-    "agent:main:openai:x": { sessionId: "33333333-3333-3333-3333-333333333333", updatedAt: 3 },
-  };
+  } as EasyConfig;
+});
 
-  it("matches by entry sessionId", () => {
-    const candidates = filterStoreBySessionId(store, "22222222-2222-2222-2222-222222222222");
-    expect(Object.keys(candidates)).toEqual(["agent:claude:acp:child-1"]);
+afterEach(() => {
+  closeSessionsDb();
+  setSessionsDbPathForTests(null);
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
+  try {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  } catch {
+    // best effort
+  }
+});
+
+describe("sessions.resolve", () => {
+  it("rejects more than one selector, and none at all", async () => {
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { key: "agent:main:a", label: "x" } })).toMatchObject({
+      ok: false,
+    });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: {} })).toMatchObject({ ok: false });
   });
 
-  it("matches by store key", () => {
-    const candidates = filterStoreBySessionId(store, "agent:main:openai:x");
-    expect(Object.keys(candidates)).toEqual(["agent:main:openai:x"]);
+  it("resolves an exact key", async () => {
+    seed("main", { "agent:main:a": { sessionId: "s-a", updatedAt: 1 } as SessionEntry });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { key: "agent:main:a" } })).toEqual({
+      ok: true,
+      key: "agent:main:a",
+    });
   });
 
-  it("returns nothing for unknown ids (no substring matching)", () => {
-    expect(Object.keys(filterStoreBySessionId(store, "2222"))).toEqual([]);
-    expect(Object.keys(filterStoreBySessionId(store, "e2e-claude-sess"))).toEqual([]);
+  it("resolves by sessionId, and by a key given in the sessionId slot", async () => {
+    seed("codex", { "agent:codex:b": { sessionId: "s-b", updatedAt: 2 } as SessionEntry });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "s-b" } })).toEqual({
+      ok: true,
+      key: "agent:codex:b",
+    });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "agent:codex:b" } })).toEqual({
+      ok: true,
+      key: "agent:codex:b",
+    });
+  });
+
+  it("canonicalises a bare stored key under its own agent", async () => {
+    seed("codex", { bare: { sessionId: "s-bare", updatedAt: 3 } as SessionEntry });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "s-bare" } })).toEqual({
+      ok: true,
+      key: "agent:codex:bare",
+    });
+  });
+
+  it("resolves by label", async () => {
+    seed("main", { "agent:main:c": { sessionId: "s-c", updatedAt: 4, label: "alpha" } as SessionEntry });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { label: "alpha" } })).toEqual({
+      ok: true,
+      key: "agent:main:c",
+    });
+  });
+
+  it("refuses a label two sessions hold, naming both", async () => {
+    seed("main", { "agent:main:c": { sessionId: "s-c", updatedAt: 4, label: "dup" } as SessionEntry });
+    seed("codex", { "agent:codex:d": { sessionId: "s-d", updatedAt: 5, label: "dup" } as SessionEntry });
+    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { label: "dup" } });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("Multiple sessions found with label: dup");
+      expect(result.error.message).toContain("agent:main:c");
+      expect(result.error.message).toContain("agent:codex:d");
+    }
+  });
+
+  it("reports an unknown key, sessionId and label", async () => {
+    seed("main", { "agent:main:a": { sessionId: "s-a", updatedAt: 1 } as SessionEntry });
+    for (const p of [{ key: "agent:main:nope" }, { sessionId: "nope" }, { label: "nope" }]) {
+      expect(await resolveSessionKeyFromResolveParams({ cfg, p })).toMatchObject({ ok: false });
+    }
+  });
+
+  it("does not substring-match a sessionId", async () => {
+    seed("main", {
+      "agent:main:a": { sessionId: "22222222-2222-2222-2222-222222222222", updatedAt: 1 } as SessionEntry,
+    });
+    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "2222" } })).toMatchObject({
+      ok: false,
+    });
   });
 });
