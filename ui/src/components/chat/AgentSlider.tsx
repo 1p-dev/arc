@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { SessionTeam } from "@/hooks/useSessionTeam";
 import { useNavigate } from "react-router-dom";
-import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
-import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
+import {
+  useAgentList,
+  useSessionGroup,
+  type SessionGroupMemberRow,
+} from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -148,26 +152,6 @@ export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T
  *  day-old one retires to the list without any event arriving. One interval
  *  for the whole strip, cleared when it empties or unmounts. */
 export const TIDY_INTERVAL_MS = 5_000;
-
-/**
- * A team, flattened to the member list the strip reasons over.
- *
- * The lead chain, the chat itself and its helpers, in that order and with no
- * duplicates. Exported because the parity test feeds one payload through this
- * and through the modal's layout and asserts they agree; a strip and a modal
- * that disagree about the member set is the drift one hook exists to prevent.
- */
-export function teamMembers(team: SessionTeam | null | undefined): SessionGroupMemberRow[] {
-  if (!team) return [];
-  const seen = new Set<string>();
-  const out: SessionGroupMemberRow[] = [];
-  for (const row of [...team.leads, ...(team.current ? [team.current] : []), ...team.helpers.active]) {
-    if (seen.has(row.key)) continue;
-    seen.add(row.key);
-    out.push(row);
-  }
-  return out;
-}
 
 /** What one avatar stands for: the member row plus its resolved display facts. */
 export interface StripMember {
@@ -453,19 +437,16 @@ function useFlipRow(rowRef: React.RefObject<HTMLElement>, deps: unknown[]) {
  * when agents appear, and renders an empty (0-height) shell when there are none.
  */
 export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefined }) {
-  // One hook for the strip, the sidebar's team view and the tree modal. Two
-  // fetch paths is exactly how three surfaces drift about who is in a team.
-  const { team } = useSessionTeam(sessionKey);
+  const group = useSessionGroup(sessionKey);
   const agents = useAgentList();
   const navigate = useNavigate();
   const hoverDelayMs = useFreshHoverDelay(300);
 
-  const members = useMemo(() => teamMembers(team), [team]);
   const byKey = useMemo(() => {
     const map = new Map<string, SessionGroupMemberRow>();
-    for (const member of members) map.set(member.key, member);
+    for (const member of group?.members ?? []) map.set(member.key, member);
     return map;
-  }, [members]);
+  }, [group]);
 
   const agentOf = useCallback(
     (id: string): AgentEntry =>
@@ -486,7 +467,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     [agentOf],
   );
 
-  const activeKey = team?.current?.key;
+  const activeKey = group?.activeKey;
   const active = activeKey ? byKey.get(activeKey) : undefined;
   const parentRow = active?.parentKey ? byKey.get(active.parentKey) : undefined;
   const parent = useMemo(
@@ -498,12 +479,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // sorts to the oldest end.
   const children = useMemo(() => {
     if (!activeKey) return [] as StripMember[];
-    return members
+    return (group?.members ?? [])
       .filter((m) => m.parentKey === activeKey)
       .slice()
       .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
       .map((m) => toStripMember(m, false));
-  }, [members, activeKey, toStripMember]);
+  }, [group, activeKey, toStripMember]);
 
   const hasMembers = !!parent || children.length > 0;
 
@@ -602,4 +583,22 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
       )}
     </div>
   );
+}
+
+/**
+ * The lead chain, the chat itself and its helpers, in that order and with no
+ * duplicates. The modal and the parity test read the team through this; the
+ * strip itself stays on the registry group until the team projection carries
+ * every spawn path (the team-chat thread path does not stamp it yet).
+ */
+export function teamMembers(team: SessionTeam | null | undefined): SessionGroupMemberRow[] {
+  if (!team) return [];
+  const seen = new Set<string>();
+  const out: SessionGroupMemberRow[] = [];
+  for (const row of [...team.leads, ...(team.current ? [team.current] : []), ...team.helpers.active]) {
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
+    out.push(row);
+  }
+  return out;
 }
