@@ -30,7 +30,9 @@ describe("session store key normalization", () => {
   let storePath = "";
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-key-normalize-"));
+    tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "easy-session-key-normalize-"),
+    );
     storePath = path.join(tempDir, "sessions.json");
     await fs.writeFile(storePath, "{}", "utf-8");
   });
@@ -49,7 +51,7 @@ describe("session store key normalization", () => {
       ctx: createInboundContext(),
     });
 
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(Object.keys(store)).toEqual([CANONICAL_KEY]);
     expect(store[CANONICAL_KEY]?.origin?.provider).toBe("webchat");
   });
@@ -68,7 +70,7 @@ describe("session store key normalization", () => {
       to: "webchat:user-1",
     });
 
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(Object.keys(store)).toEqual([CANONICAL_KEY]);
     expect(store[CANONICAL_KEY]).toEqual(
       expect.objectContaining({
@@ -104,7 +106,7 @@ describe("session store key normalization", () => {
       to: "webchat:user-2",
     });
 
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(store[CANONICAL_KEY]?.sessionId).toBe("legacy-session");
     expect(store[MIXED_CASE_KEY]).toBeUndefined();
   });
@@ -140,7 +142,7 @@ describe("session store key normalization", () => {
       ctx: createInboundContext(),
     });
 
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(store[CANONICAL_KEY]?.sessionId).toBe("existing-session");
     expect(store[CANONICAL_KEY]?.updatedAt).toBe(1111);
     expect(store[CANONICAL_KEY]?.origin?.provider).toBe("webchat");

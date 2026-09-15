@@ -2,7 +2,16 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { upsertAcpSessionMeta } from "../../acp/runtime/session-meta.js";
 import * as jsonFiles from "../../infra/json-files.js";
 import * as transcriptEvents from "../../sessions/transcript-events.js";
@@ -22,7 +31,10 @@ import {
   resolveSessionTranscriptPathInDir,
   validateSessionId,
 } from "./paths.js";
-import { evaluateSessionFreshness, resolveSessionResetPolicy } from "./reset.js";
+import {
+  evaluateSessionFreshness,
+  resolveSessionResetPolicy,
+} from "./reset.js";
 import { appendAssistantMessageToSessionTranscript } from "./transcript.js";
 import type { SessionEntry } from "./types.js";
 
@@ -57,15 +69,23 @@ describe("session path safety", () => {
   it("rejects unsafe session IDs", () => {
     const unsafeSessionIds = ["../etc/passwd", "a/b", "a\\b", "/abs"];
     for (const sessionId of unsafeSessionIds) {
-      expect(() => validateSessionId(sessionId), sessionId).toThrow(/Invalid session ID/);
+      expect(() => validateSessionId(sessionId), sessionId).toThrow(
+        /Invalid session ID/,
+      );
     }
   });
 
   it("resolves transcript path inside an explicit sessions dir", () => {
     const sessionsDir = "/tmp/openclaw/agents/main/sessions";
-    const resolved = resolveSessionTranscriptPathInDir("sess-1", sessionsDir, "topic/a+b");
+    const resolved = resolveSessionTranscriptPathInDir(
+      "sess-1",
+      sessionsDir,
+      "topic/a+b",
+    );
 
-    expect(resolved).toBe(path.resolve(sessionsDir, "sess-1-topic-topic%2Fa%2Bb.jsonl"));
+    expect(resolved).toBe(
+      path.resolve(sessionsDir, "sess-1-topic-topic%2Fa%2Bb.jsonl"),
+    );
   });
 
   it("falls back to derived path when sessionFile is outside known agent sessions dirs", () => {
@@ -80,27 +100,48 @@ describe("session path safety", () => {
   });
 
   it("ignores multi-store sentinel paths when deriving session file options", () => {
-    expect(resolveSessionFilePathOptions({ agentId: "worker", storePath: "(multiple)" })).toEqual({
+    expect(
+      resolveSessionFilePathOptions({
+        agentId: "worker",
+        storePath: "(multiple)",
+      }),
+    ).toEqual({
       agentId: "worker",
     });
-    expect(resolveSessionFilePathOptions({ storePath: "(multiple)" })).toBeUndefined();
+    expect(
+      resolveSessionFilePathOptions({ storePath: "(multiple)" }),
+    ).toBeUndefined();
   });
 
   it("accepts symlink-alias session paths that resolve under the sessions dir", () => {
     if (process.platform === "win32") {
       return;
     }
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-symlink-session-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "easy-symlink-session-"),
+    );
     const realRoot = path.join(tmpDir, "real-state");
     const aliasRoot = path.join(tmpDir, "alias-state");
     try {
       const sessionsDir = path.join(realRoot, "agents", "main", "sessions");
       fs.mkdirSync(sessionsDir, { recursive: true });
       fs.symlinkSync(realRoot, aliasRoot, "dir");
-      const viaAlias = path.join(aliasRoot, "agents", "main", "sessions", "sess-1.jsonl");
+      const viaAlias = path.join(
+        aliasRoot,
+        "agents",
+        "main",
+        "sessions",
+        "sess-1.jsonl",
+      );
       fs.writeFileSync(path.join(sessionsDir, "sess-1.jsonl"), "");
-      const resolved = resolveSessionFilePath("sess-1", { sessionFile: viaAlias }, { sessionsDir });
-      expect(fs.realpathSync(resolved)).toBe(fs.realpathSync(path.join(sessionsDir, "sess-1.jsonl")));
+      const resolved = resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: viaAlias },
+        { sessionsDir },
+      );
+      expect(fs.realpathSync(resolved)).toBe(
+        fs.realpathSync(path.join(sessionsDir, "sess-1.jsonl")),
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -110,7 +151,9 @@ describe("session path safety", () => {
     if (process.platform === "win32") {
       return;
     }
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-symlink-escape-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "easy-symlink-escape-"),
+    );
     const sessionsDir = path.join(tmpDir, "agents", "main", "sessions");
     const outsideDir = path.join(tmpDir, "outside");
     try {
@@ -121,8 +164,14 @@ describe("session path safety", () => {
       const symlinkPath = path.join(sessionsDir, "escaped.jsonl");
       fs.symlinkSync(outsideFile, symlinkPath, "file");
 
-      const resolved = resolveSessionFilePath("sess-1", { sessionFile: symlinkPath }, { sessionsDir });
-      expect(fs.realpathSync(path.dirname(resolved))).toBe(fs.realpathSync(sessionsDir));
+      const resolved = resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: symlinkPath },
+        { sessionsDir },
+      );
+      expect(fs.realpathSync(path.dirname(resolved))).toBe(
+        fs.realpathSync(sessionsDir),
+      );
       expect(path.basename(resolved)).toBe("sess-1.jsonl");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -195,24 +244,34 @@ describe("session store lock (Promise chain mutex)", () => {
   let lockCaseId = 0;
   let lockTmpDirs: string[] = [];
 
-  async function makeTmpStore(initial: Record<string, unknown> = {}): Promise<{ dir: string; storePath: string }> {
+  async function makeTmpStore(
+    initial: Record<string, unknown> = {},
+  ): Promise<{ dir: string; storePath: string }> {
     const dir = path.join(lockFixtureRoot, `case-${lockCaseId++}`);
     await fsPromises.mkdir(dir);
     lockTmpDirs.push(dir);
     const storePath = path.join(dir, "sessions.json");
     if (Object.keys(initial).length > 0) {
-      await fsPromises.writeFile(storePath, JSON.stringify(initial, null, 2), "utf-8");
+      await fsPromises.writeFile(
+        storePath,
+        JSON.stringify(initial, null, 2),
+        "utf-8",
+      );
     }
     return { dir, storePath };
   }
 
   beforeAll(async () => {
-    lockFixtureRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "easy-lock-test-"));
+    lockFixtureRoot = await fsPromises.mkdtemp(
+      path.join(os.tmpdir(), "easy-lock-test-"),
+    );
   });
 
   afterAll(async () => {
     if (lockFixtureRoot) {
-      await fsPromises.rm(lockFixtureRoot, { recursive: true, force: true }).catch(() => undefined);
+      await fsPromises
+        .rm(lockFixtureRoot, { recursive: true, force: true })
+        .catch(() => undefined);
     }
   });
 
@@ -230,7 +289,7 @@ describe("session store lock (Promise chain mutex)", () => {
     const N = 4;
     await Promise.all(
       Array.from({ length: N }, (_, i) =>
-        updateSessionStore(storePath, async (store) => {
+        updateSessionStore(storePath, "test", async (store) => {
           const entry = store[key] as Record<string, unknown>;
           await Promise.resolve();
           entry.counter = (entry.counter as number) + 1;
@@ -239,7 +298,7 @@ describe("session store lock (Promise chain mutex)", () => {
       ),
     );
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect((store[key] as Record<string, unknown>).counter).toBe(N);
   });
 
@@ -252,6 +311,7 @@ describe("session store lock (Promise chain mutex)", () => {
     const writeSpy = vi.spyOn(jsonFiles, "writeTextAtomic");
     await updateSessionStore(
       storePath,
+      "test",
       async () => {
         // Intentionally no-op mutation.
       },
@@ -268,13 +328,16 @@ describe("session store lock (Promise chain mutex)", () => {
     });
 
     const errors = Array.from({ length: 3 }, (_, i) =>
-      updateSessionStore(storePath, async () => {
+      updateSessionStore(storePath, "test", async () => {
         throw new Error(`fail-${i}`);
       }),
     );
 
-    const success = updateSessionStore(storePath, async (store) => {
-      store[key] = { ...store[key], modelOverride: "recovered" } as unknown as SessionEntry;
+    const success = updateSessionStore(storePath, "test", async (store) => {
+      store[key] = {
+        ...store[key],
+        modelOverride: "recovered",
+      } as unknown as SessionEntry;
     });
 
     for (const p of errors) {
@@ -282,7 +345,7 @@ describe("session store lock (Promise chain mutex)", () => {
     }
     await success;
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.modelOverride).toBe("recovered");
   });
 
@@ -306,7 +369,10 @@ describe("session store lock (Promise chain mutex)", () => {
     const created = mergeSessionEntry(undefined, { sessionId: "new-session" });
     expect(created.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
 
-    const legacy = mergeSessionEntry({ sessionId: "legacy-session", updatedAt: 100 }, { model: "gpt-5.2" });
+    const legacy = mergeSessionEntry(
+      { sessionId: "legacy-session", updatedAt: 100 },
+      { model: "gpt-5.2" },
+    );
     expect(legacy.easySessionVersion).toBeUndefined();
   });
 
@@ -320,12 +386,12 @@ describe("session store lock (Promise chain mutex)", () => {
       },
     });
 
-    await updateSessionStore(storePath, async (store) => {
+    await updateSessionStore(storePath, "test", async (store) => {
       const entry = store[key];
       entry.updatedAt = Date.now();
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.modelProvider).toBeUndefined();
     expect(store[key]?.model).toBeUndefined();
   });
@@ -348,7 +414,7 @@ describe("session store lock (Promise chain mutex)", () => {
       },
     });
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store[key] = {
         sessionId: "sess-acp",
         updatedAt: 200,
@@ -357,7 +423,7 @@ describe("session store lock (Promise chain mutex)", () => {
       };
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.acp).toEqual(acp);
     expect(store[key]?.modelProvider).toBe("openai-codex");
     expect(store[key]?.model).toBe("gpt-5.4");
@@ -392,7 +458,7 @@ describe("session store lock (Promise chain mutex)", () => {
     });
 
     expect(result?.acp).toBeUndefined();
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.acp).toBeUndefined();
   });
 });
@@ -433,7 +499,10 @@ describe("appendAssistantMessageToSessionTranscript", () => {
         expect(sessionFileMode).toBe(0o600);
       }
 
-      const lines = fs.readFileSync(result.sessionFile, "utf-8").trim().split("\n");
+      const lines = fs
+        .readFileSync(result.sessionFile, "utf-8")
+        .trim()
+        .split("\n");
       expect(lines.length).toBe(2);
 
       const header = JSON.parse(lines[0]);
@@ -444,7 +513,9 @@ describe("appendAssistantMessageToSessionTranscript", () => {
       expect(messageLine.type).toBe("message");
       expect(messageLine.message.role).toBe("assistant");
       expect(messageLine.message.content[0].type).toBe("text");
-      expect(messageLine.message.content[0].text).toBe("Hello from delivery mirror!");
+      expect(messageLine.message.content[0].text).toBe(
+        "Hello from delivery mirror!",
+      );
     }
   });
 
@@ -467,7 +538,10 @@ describe("appendAssistantMessageToSessionTranscript", () => {
       storePath: fixture.storePath(),
     });
 
-    const sessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    const sessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+    );
     expect(emitSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionFile,
@@ -500,13 +574,20 @@ describe("appendAssistantMessageToSessionTranscript", () => {
       storePath: fixture.storePath(),
     });
 
-    const sessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    const sessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+    );
     const lines = fs.readFileSync(sessionFile, "utf-8").trim().split("\n");
     expect(lines.length).toBe(2);
 
     const messageLine = JSON.parse(lines[1]);
-    expect(messageLine.message.idempotencyKey).toBe("mirror:test-source-message");
-    expect(messageLine.message.content[0].text).toBe("Hello from delivery mirror!");
+    expect(messageLine.message.idempotencyKey).toBe(
+      "mirror:test-source-message",
+    );
+    expect(messageLine.message.content[0].text).toBe(
+      "Hello from delivery mirror!",
+    );
   });
 
   it("finds session entry using normalized (lowercased) key", async () => {
@@ -558,7 +639,10 @@ describe("appendAssistantMessageToSessionTranscript", () => {
   it("ignores malformed transcript lines when checking mirror idempotency", async () => {
     writeTranscriptStore();
 
-    const sessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    const sessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+    );
     fs.writeFileSync(
       sessionFile,
       [
@@ -608,8 +692,14 @@ describe("resolveAndPersistSessionFile", () => {
       },
     };
     fs.writeFileSync(fixture.storePath(), JSON.stringify(store), "utf-8");
-    const sessionStore = loadSessionStore(fixture.storePath(), { skipCache: true });
-    const fallbackSessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir(), 456);
+    const sessionStore = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
+    const fallbackSessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+      456,
+    );
 
     const result = await resolveAndPersistSessionFile({
       sessionId,
@@ -623,7 +713,9 @@ describe("resolveAndPersistSessionFile", () => {
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.easySessionVersion).toBeUndefined();
 
-    const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
+    const saved = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
     expect(saved[sessionKey]?.easySessionVersion).toBeUndefined();
   });
@@ -632,8 +724,13 @@ describe("resolveAndPersistSessionFile", () => {
     const sessionId = "new-session-id";
     const sessionKey = "agent:main:telegram:group:123";
     fs.writeFileSync(fixture.storePath(), JSON.stringify({}), "utf-8");
-    const sessionStore = loadSessionStore(fixture.storePath(), { skipCache: true });
-    const fallbackSessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    const sessionStore = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
+    const fallbackSessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+    );
 
     const result = await resolveAndPersistSessionFile({
       sessionId,
@@ -645,16 +742,26 @@ describe("resolveAndPersistSessionFile", () => {
 
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.sessionId).toBe(sessionId);
-    expect(result.sessionEntry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
-    const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
+    expect(result.sessionEntry.easySessionVersion).toBe(
+      CURRENT_EASY_SESSION_VERSION,
+    );
+    const saved = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
-    expect(saved[sessionKey]?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+    expect(saved[sessionKey]?.easySessionVersion).toBe(
+      CURRENT_EASY_SESSION_VERSION,
+    );
   });
 
   it("rejects a stale generation instead of replacing a concurrent reset", async () => {
     const sessionKey = "agent:main:main";
     const replacement = { sessionId: "replacement", updatedAt: Date.now() };
-    fs.writeFileSync(fixture.storePath(), JSON.stringify({ [sessionKey]: replacement }), "utf-8");
+    fs.writeFileSync(
+      fixture.storePath(),
+      JSON.stringify({ [sessionKey]: replacement }),
+      "utf-8",
+    );
     const staleEntry = { sessionId: "superseded", updatedAt: Date.now() - 1 };
 
     await expect(
@@ -664,16 +771,26 @@ describe("resolveAndPersistSessionFile", () => {
         sessionStore: { [sessionKey]: staleEntry },
         storePath: fixture.storePath(),
         sessionEntry: staleEntry,
-        fallbackSessionFile: resolveSessionTranscriptPathInDir("superseded", fixture.sessionsDir()),
+        fallbackSessionFile: resolveSessionTranscriptPathInDir(
+          "superseded",
+          fixture.sessionsDir(),
+        ),
         expectedSessionId: "superseded",
       }),
     ).rejects.toThrow("session generation changed before transcript binding");
-    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]?.sessionId).toBe("replacement");
+    expect(
+      loadSessionStore(fixture.storePath(), "test", { skipCache: true })[
+        sessionKey
+      ]?.sessionId,
+    ).toBe("replacement");
   });
 
   it("allows an intentional rollover when the expected generation still owns the key", async () => {
     const sessionKey = "agent:main:main";
-    const previousSessionFile = resolveSessionTranscriptPathInDir("previous", fixture.sessionsDir());
+    const previousSessionFile = resolveSessionTranscriptPathInDir(
+      "previous",
+      fixture.sessionsDir(),
+    );
     fs.writeFileSync(
       fixture.storePath(),
       JSON.stringify({
@@ -686,7 +803,10 @@ describe("resolveAndPersistSessionFile", () => {
       "utf-8",
     );
     const nextEntry = { sessionId: "next", updatedAt: Date.now() };
-    const sessionFile = resolveSessionTranscriptPathInDir("next", fixture.sessionsDir());
+    const sessionFile = resolveSessionTranscriptPathInDir(
+      "next",
+      fixture.sessionsDir(),
+    );
 
     const result = await resolveAndPersistSessionFile({
       sessionId: "next",
@@ -699,7 +819,11 @@ describe("resolveAndPersistSessionFile", () => {
     });
 
     expect(result.sessionEntry.sessionId).toBe("next");
-    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]).toMatchObject({
+    expect(
+      loadSessionStore(fixture.storePath(), "test", { skipCache: true })[
+        sessionKey
+      ],
+    ).toMatchObject({
       sessionId: "next",
       sessionFile,
     });
@@ -708,7 +832,10 @@ describe("resolveAndPersistSessionFile", () => {
   it("allows an identical transcript binding that another caller already applied", async () => {
     const sessionId = "shared";
     const sessionKey = "agent:main:main";
-    const sessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
+    const sessionFile = resolveSessionTranscriptPathInDir(
+      sessionId,
+      fixture.sessionsDir(),
+    );
     fs.writeFileSync(
       fixture.storePath(),
       JSON.stringify({

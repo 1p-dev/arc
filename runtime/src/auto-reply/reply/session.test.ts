@@ -1,7 +1,16 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as bootstrapCache from "../../agents/bootstrap-cache.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadSessionStore } from "../../config/sessions.js";
@@ -11,7 +20,10 @@ import {
   __testing as sessionBindingTesting,
   registerSessionBindingAdapter,
 } from "../../infra/outbound/session-binding-service.js";
-import { enqueueSystemEvent, resetSystemEventsForTest } from "../../infra/system-events.js";
+import {
+  enqueueSystemEvent,
+  resetSystemEventsForTest,
+} from "../../infra/system-events.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
 import { drainFormattedSystemEvents } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
@@ -154,7 +166,9 @@ describe("initSessionState thread forking", () => {
       parentSession?: string;
     };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
+    const actualParentSession = parsedHeader.parentSession
+      ? await fs.realpath(parsedHeader.parentSession)
+      : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
     warn.mockRestore();
   });
@@ -246,7 +260,9 @@ describe("initSessionState thread forking", () => {
 
     expect(second.sessionEntry.sessionId).toBe(first.sessionEntry.sessionId);
     expect(second.sessionEntry.forkedFromParent).toBe(true);
-    expect(second.sessionEntry.inputTokens).toBe(first.sessionEntry.inputTokens);
+    expect(second.sessionEntry.inputTokens).toBe(
+      first.sessionEntry.inputTokens,
+    );
     warn.mockRestore();
   });
 
@@ -386,11 +402,18 @@ describe("initSessionState thread forking", () => {
 
     expect(result.sessionEntry.forkedFromParent).toBe(true);
     expect(result.sessionEntry.sessionFile).toBeTruthy();
-    const forkedContent = await fs.readFile(result.sessionEntry.sessionFile ?? "", "utf-8");
-    const [headerLine] = forkedContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
+    const forkedContent = await fs.readFile(
+      result.sessionEntry.sessionFile ?? "",
+      "utf-8",
+    );
+    const [headerLine] = forkedContent
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0);
     const parsedHeader = JSON.parse(headerLine) as { parentSession?: string };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
+    const actualParentSession = parsedHeader.parentSession
+      ? await fs.realpath(parsedHeader.parentSession)
+      : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
   });
 
@@ -414,7 +437,9 @@ describe("initSessionState thread forking", () => {
 
     const sessionFile = result.sessionEntry.sessionFile;
     expect(sessionFile).toBeTruthy();
-    expect(path.basename(sessionFile ?? "")).toBe(`${result.sessionEntry.sessionId}-topic-456.jsonl`);
+    expect(path.basename(sessionFile ?? "")).toBe(
+      `${result.sessionEntry.sessionId}-topic-456.jsonl`,
+    );
   });
 });
 
@@ -724,7 +749,11 @@ describe("initSessionState RawBody", () => {
     registerSessionBindingAdapter({
       channel: "discord",
       accountId: "default",
-      capabilities: { bindSupported: false, unbindSupported: false, placements: ["current"] },
+      capabilities: {
+        bindSupported: false,
+        unbindSupported: false,
+        placements: ["current"],
+      },
       listBySession: () => [],
       resolveByConversation: (ref) => {
         if (ref.conversationId !== channelId) {
@@ -769,7 +798,9 @@ describe("initSessionState RawBody", () => {
   });
 
   it("does not suppress /new when active target session key is non-ACP even with configured ACP binding", async () => {
-    const root = await makeCaseDir("easy-rawbody-acp-configured-fallback-target-");
+    const root = await makeCaseDir(
+      "easy-rawbody-acp-configured-fallback-target-",
+    );
     const storePath = path.join(root, "sessions.json");
     const channelId = "1478836151241412759";
     const fallbackSessionKey = "agent:main:discord:channel:focus-target";
@@ -831,8 +862,20 @@ describe("initSessionState RawBody", () => {
     const agentId = "worker1";
     const sessionKey = `agent:${agentId}:telegram:12345`;
     const sessionId = "sess-worker-1";
-    const sessionFile = path.join(stateDir, "agents", agentId, "sessions", `${sessionId}.jsonl`);
-    const storePath = path.join(stateDir, "agents", agentId, "sessions", "sessions.json");
+    const sessionFile = path.join(
+      stateDir,
+      "agents",
+      agentId,
+      "sessions",
+      `${sessionId}.jsonl`,
+    );
+    const storePath = path.join(
+      stateDir,
+      "agents",
+      agentId,
+      "sessions",
+      "sessions.json",
+    );
 
     vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
@@ -872,7 +915,10 @@ describe("initSessionState reset policy", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(bootstrapCache, "clearBootstrapSnapshotOnSessionRollover");
+    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(
+      bootstrapCache,
+      "clearBootstrapSnapshotOnSessionRollover",
+    );
   });
 
   afterEach(() => {
@@ -1050,7 +1096,11 @@ describe("initSessionState reset policy", () => {
       },
     } as EasyConfig;
     const result = await initSessionState({
-      ctx: { Body: "reply", SessionKey: sessionKey, ThreadLabel: "Slack thread" },
+      ctx: {
+        Body: "reply",
+        SessionKey: sessionKey,
+        ThreadLabel: "Slack thread",
+      },
       cfg,
       commandAuthorized: true,
     });
@@ -1080,7 +1130,11 @@ describe("initSessionState reset policy", () => {
       },
     } as EasyConfig;
     const result = await initSessionState({
-      ctx: { Body: "reply", SessionKey: sessionKey, ThreadLabel: "Discord thread" },
+      ctx: {
+        Body: "reply",
+        SessionKey: sessionKey,
+        ThreadLabel: "Discord thread",
+      },
       cfg,
       commandAuthorized: true,
     });
@@ -1196,7 +1250,11 @@ describe("initSessionState channel reset overrides", () => {
 });
 
 describe("initSessionState reset triggers in WhatsApp groups", () => {
-  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
+  async function seedSessionStore(params: {
+    storePath: string;
+    sessionKey: string;
+    sessionId: string;
+  }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1205,7 +1263,10 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
     });
   }
 
-  function makeCfg(params: { storePath: string; allowFrom: string[] }): EasyConfig {
+  function makeCfg(params: {
+    storePath: string;
+    allowFrom: string[];
+  }): EasyConfig {
     return {
       session: { store: params.storePath, idleMinutes: 999 },
       channels: {
@@ -1277,7 +1338,9 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
       });
 
       expect(result.triggerBodyNormalized, testCase.name).toBe("/new");
-      expect(result.isNewSession, testCase.name).toBe(testCase.expectedIsNewSession);
+      expect(result.isNewSession, testCase.name).toBe(
+        testCase.expectedIsNewSession,
+      );
       if (testCase.expectedIsNewSession) {
         expect(result.sessionId, testCase.name).not.toBe(existingSessionId);
         expect(result.bodyStripped, testCase.name).toBe("");
@@ -1289,7 +1352,11 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
 });
 
 describe("initSessionState reset triggers in Slack channels", () => {
-  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
+  async function seedSessionStore(params: {
+    storePath: string;
+    sessionKey: string;
+    sessionId: string;
+  }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1470,7 +1537,10 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     const storePath = await createStorePath("easy-archive-old-");
     const sessionKey = "agent:main:telegram:dm:user-archive";
     const existingSessionId = "existing-session-archive";
-    const transcriptPath = path.join(path.dirname(storePath), `${existingSessionId}.jsonl`);
+    const transcriptPath = path.join(
+      path.dirname(storePath),
+      `${existingSessionId}.jsonl`,
+    );
     await seedSessionStoreWithOverrides({
       storePath,
       sessionKey,
@@ -1502,8 +1572,8 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
     expect(result.isNewSession).toBe(true);
     expect(result.resetTriggered).toBe(true);
     expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
-    const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
-      entry.startsWith(`${existingSessionId}.jsonl.reset.`),
+    const archived = (await fs.readdir(path.dirname(storePath))).filter(
+      (entry) => entry.startsWith(`${existingSessionId}.jsonl.reset.`),
     );
     expect(archived).toHaveLength(1);
   });
@@ -1519,7 +1589,10 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
       const storePath = await createStorePath("easy-stale-archive-");
       const sessionKey = "agent:main:telegram:dm:archive-stale-user";
       const existingSessionId = "stale-session-to-be-archived";
-      const transcriptPath = path.join(path.dirname(storePath), `${existingSessionId}.jsonl`);
+      const transcriptPath = path.join(
+        path.dirname(storePath),
+        `${existingSessionId}.jsonl`,
+      );
 
       await writeSessionStoreFast(storePath, {
         [sessionKey]: {
@@ -1552,8 +1625,8 @@ describe("initSessionState preserves behavior overrides across /new and /reset",
       expect(result.resetTriggered).toBe(false);
       expect(result.sessionId).not.toBe(existingSessionId);
       expect(await fs.stat(transcriptPath).catch(() => null)).toBeNull();
-      const archived = (await fs.readdir(path.dirname(storePath))).filter((entry) =>
-        entry.startsWith(`${existingSessionId}.jsonl.reset.`),
+      const archived = (await fs.readdir(path.dirname(storePath))).filter(
+        (entry) => entry.startsWith(`${existingSessionId}.jsonl.reset.`),
       );
       expect(archived).toHaveLength(1);
     } finally {
@@ -1597,7 +1670,9 @@ describe("drainFormattedSystemEvents", () => {
     vi.useFakeTimers();
     try {
       const timestamp = new Date("2026-01-12T20:19:17Z");
-      const expectedTimestamp = formatZonedTimestamp(timestamp, { displaySeconds: true });
+      const expectedTimestamp = formatZonedTimestamp(timestamp, {
+        displaySeconds: true,
+      });
       vi.setSystemTime(timestamp);
 
       enqueueSystemEvent("Model switched.", { sessionKey: "agent:main:main" });
@@ -1610,7 +1685,9 @@ describe("drainFormattedSystemEvents", () => {
       });
 
       expect(expectedTimestamp).toBeDefined();
-      expect(result).toContain(`System: [${expectedTimestamp}] Model switched.`);
+      expect(result).toContain(
+        `System: [${expectedTimestamp}] Model switched.`,
+      );
     } finally {
       resetSystemEventsForTest();
       vi.useRealTimers();
@@ -1619,9 +1696,17 @@ describe("drainFormattedSystemEvents", () => {
 });
 
 describe("persistSessionUsageUpdate", () => {
-  async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
+  async function seedSessionStore(params: {
+    storePath: string;
+    sessionKey: string;
+    entry: Record<string, unknown>;
+  }) {
     await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-    await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
+    await fs.writeFile(
+      params.storePath,
+      JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
+      "utf-8",
+    );
   }
 
   it("uses lastCallUsage for totalTokens when provided", async () => {
@@ -1644,7 +1729,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(12_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].inputTokens).toBe(180_000);
@@ -1679,7 +1764,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(191_212);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].lastCallOutputTokens).toBe(4_709);
@@ -1712,7 +1797,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].inputTokens).toBe(100_000);
     expect(stored[sessionKey].outputTokens).toBe(8_000);
     expect(stored[sessionKey].lastCallOutputTokens).toBe(1_000);
@@ -1726,7 +1811,11 @@ describe("persistSessionUsageUpdate", () => {
     await seedSessionStore({
       storePath,
       sessionKey,
-      entry: { sessionId: "s1", updatedAt: Date.now(), lastCallOutputTokens: 900 },
+      entry: {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        lastCallOutputTokens: 900,
+      },
     });
 
     const updated = await persistSessionUsageUpdate({
@@ -1736,7 +1825,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);
     expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
@@ -1761,7 +1850,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(42_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
   });
@@ -1789,7 +1878,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);
     expect(stored[sessionKey].inputTokens).toBe(Number.MAX_SAFE_INTEGER);
@@ -1814,7 +1903,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(250_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
   });
@@ -1846,7 +1935,12 @@ describe("persistSessionUsageUpdate", () => {
                   name: "GPT 5.4",
                   reasoning: true,
                   input: ["text"],
-                  cost: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0.5 },
+                  cost: {
+                    input: 1.25,
+                    output: 10,
+                    cacheRead: 0.125,
+                    cacheWrite: 0.5,
+                  },
                   contextWindow: 200_000,
                   maxTokens: 8_192,
                 },
@@ -1856,13 +1950,18 @@ describe("persistSessionUsageUpdate", () => {
         },
       } satisfies EasyConfig,
       usage: { input: 2_000, output: 500, cacheRead: 1_000, cacheWrite: 200 },
-      lastCallUsage: { input: 800, output: 200, cacheRead: 300, cacheWrite: 50 },
+      lastCallUsage: {
+        input: 800,
+        output: 200,
+        cacheRead: 300,
+        cacheWrite: 50,
+      },
       providerUsed: "openai",
       modelUsed: "gpt-5.4",
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].estimatedCostUsd).toBeCloseTo(0.009225, 8);
   });
 
@@ -1902,13 +2001,18 @@ describe("persistSessionUsageUpdate", () => {
         },
       } satisfies EasyConfig,
       usage: { input: 5_107, output: 1_827, cacheRead: 1_536, cacheWrite: 0 },
-      lastCallUsage: { input: 5_107, output: 1_827, cacheRead: 1_536, cacheWrite: 0 },
+      lastCallUsage: {
+        input: 5_107,
+        output: 1_827,
+        cacheRead: 1_536,
+        cacheWrite: 0,
+      },
       providerUsed: "openai-codex",
       modelUsed: "gpt-5.3-codex-spark",
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].estimatedCostUsd).toBe(0);
   });
 });
@@ -2014,7 +2118,7 @@ describe("initSessionState canonical direct delivery migration", () => {
     });
 
     expect(result.sessionKey).toBe(sessionKey);
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.sessionId).toBe("legacy-main");
     expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
@@ -2023,7 +2127,9 @@ describe("initSessionState canonical direct delivery migration", () => {
   });
 
   it("retires a matching stale main route when the direct peer ID contains colons", async () => {
-    const storePath = await createStorePath("direct-colon-peer-retire-main-route-");
+    const storePath = await createStorePath(
+      "direct-colon-peer-retire-main-route-",
+    );
     const rawPeerId = "opaque:recipient";
     const sessionKey = buildAgentPeerSessionKey({
       agentId: "main",
@@ -2062,7 +2168,7 @@ describe("initSessionState canonical direct delivery migration", () => {
       commandAuthorized: true,
     });
 
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastTo).toBeUndefined();
@@ -2108,7 +2214,7 @@ describe("initSessionState canonical direct delivery migration", () => {
       commandAuthorized: true,
     });
 
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.deliveryContext).toEqual({
       channel: "telegram",
       to: "1111",
@@ -2352,7 +2458,9 @@ describe("initSessionState internal channel routing preservation", () => {
   it("preserves external route for main session when webchat sends with destination (fixes #47745)", async () => {
     // Regression: webchat sending to a main session with an established WhatsApp route
     // must not steal that route for webchat delivery.
-    const storePath = await createStorePath("preserve-main-external-webchat-send-");
+    const storePath = await createStorePath(
+      "preserve-main-external-webchat-send-",
+    );
     const sessionKey = "agent:main:main";
     await writeSessionStoreFast(storePath, {
       [sessionKey]: {

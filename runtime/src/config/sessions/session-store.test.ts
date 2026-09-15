@@ -15,7 +15,11 @@ function agentStorePath(root: string, agentId: string): string {
   return path.join(dir, "sessions.json");
 }
 
-function entry(sessionId: string, updatedAt: number, extra: Partial<SessionEntry> = {}): SessionEntry {
+function entry(
+  sessionId: string,
+  updatedAt: number,
+  extra: Partial<SessionEntry> = {},
+): SessionEntry {
   return { sessionId, updatedAt, ...extra } as SessionEntry;
 }
 
@@ -49,17 +53,29 @@ describe("SessionStore provider", () => {
   });
 
   it("read-modify-writes via update and reports count", async () => {
-    await SessionStore.upsert(storePath, "agent:main:abc", entry("s1", 100, { inputTokens: 1 }));
-    const updated = await SessionStore.update(storePath, "agent:main:abc", async () => ({
-      inputTokens: 42,
-    }));
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:abc",
+      entry("s1", 100, { inputTokens: 1 }),
+    );
+    const updated = await SessionStore.update(
+      storePath,
+      "agent:main:abc",
+      async () => ({
+        inputTokens: 42,
+      }),
+    );
     expect(updated?.inputTokens).toBe(42);
     expect(SessionStore.count(storePath)).toBe(1);
   });
 
   it("lists newest-first, paginates, and streams every entry", async () => {
     for (let i = 0; i < 5; i++) {
-      await SessionStore.upsert(storePath, `agent:main:s${i}`, entry(`s${i}`, i * 10));
+      await SessionStore.upsert(
+        storePath,
+        `agent:main:s${i}`,
+        entry(`s${i}`, i * 10),
+      );
     }
     const recent = SessionStore.list(storePath, { limit: 2 });
     expect(recent.map((r) => r.entry.sessionId)).toEqual(["s4", "s3"]);
@@ -67,7 +83,10 @@ describe("SessionStore provider", () => {
     const page2 = SessionStore.list(storePath, { limit: 2, offset: 2 });
     expect(page2.map((r) => r.entry.sessionId)).toEqual(["s2", "s1"]);
 
-    const oldestFirst = SessionStore.list(storePath, { order: "oldest", limit: 1 });
+    const oldestFirst = SessionStore.list(storePath, {
+      order: "oldest",
+      limit: 1,
+    });
     expect(oldestFirst[0]?.entry.sessionId).toBe("s0");
 
     const seen: string[] = [];
@@ -82,9 +101,21 @@ describe("SessionStore provider", () => {
   });
 
   it("reports corrupt rows strictly, advances raw pages past them, and deletes by exact CAS", async () => {
-    await SessionStore.upsert(storePath, "agent:main:valid-a", entry("valid-a", 1));
-    await SessionStore.upsert(storePath, "agent:main:corrupt", entry("corrupt", 2));
-    await SessionStore.upsert(storePath, "agent:main:valid-b", entry("valid-b", 3));
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:valid-a",
+      entry("valid-a", 1),
+    );
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:corrupt",
+      entry("corrupt", 2),
+    );
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:valid-b",
+      entry("valid-b", 3),
+    );
     closeSessionsDb();
     const { DatabaseSync } = requireNodeSqlite();
     const database = new DatabaseSync(databasePath);
@@ -101,10 +132,17 @@ describe("SessionStore provider", () => {
     if (strict.state !== "corrupt") {
       throw new Error("expected corrupt row");
     }
-    const page = SessionStore.listPage(storePath, { order: "oldest", limit: 2 });
+    const page = SessionStore.listPage(storePath, {
+      order: "oldest",
+      limit: 2,
+    });
     expect(page.scanned).toBe(2);
-    expect(page.rows.map((row) => row.sessionKey)).toEqual(["agent:main:valid-a"]);
-    expect(page.corruptRows.map((row) => row.sessionKey)).toEqual(["agent:main:corrupt"]);
+    expect(page.rows.map((row) => row.sessionKey)).toEqual([
+      "agent:main:valid-a",
+    ]);
+    expect(page.corruptRows.map((row) => row.sessionKey)).toEqual([
+      "agent:main:corrupt",
+    ]);
     const streamed: string[] = [];
     SessionStore.forEach(
       storePath,
@@ -126,12 +164,18 @@ describe("SessionStore provider", () => {
         identity: strict.identity,
       }),
     ).toBe("deleted");
-    expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({ state: "missing" });
+    expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({
+      state: "missing",
+    });
   });
 
   it("stops a stream early when the callback returns false", async () => {
     for (let i = 0; i < 5; i++) {
-      await SessionStore.upsert(storePath, `agent:main:s${i}`, entry(`s${i}`, i));
+      await SessionStore.upsert(
+        storePath,
+        `agent:main:s${i}`,
+        entry(`s${i}`, i),
+      );
     }
     let count = 0;
     SessionStore.forEach(
@@ -158,10 +202,16 @@ describe("SessionStore provider", () => {
     const key = "agent:main:guarded-delete";
     await SessionStore.upsert(storePath, key, entry("generation-two", 2));
 
-    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-one")).toBe("conflict");
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-one"),
+    ).toBe("conflict");
     expect(SessionStore.get(storePath, key)?.sessionId).toBe("generation-two");
-    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("deleted");
-    expect(await SessionStore.deleteIfSessionId(storePath, key, "generation-two")).toBe("missing");
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-two"),
+    ).toBe("deleted");
+    expect(
+      await SessionStore.deleteIfSessionId(storePath, key, "generation-two"),
+    ).toBe("missing");
   });
 
   it("preserves an expected generation when its retention identity changed", async () => {
@@ -202,15 +252,20 @@ describe("SessionStore provider", () => {
     await expect(
       SessionStore.updateWithCommit({
         storePath,
+        caller: "test",
         mutate: (store) => {
           store[key] = entry("generation-two", 2);
           return store[key];
         },
         commit: () => {
-          competingWrite = SessionStore.update(storePath, key, async (current) => {
-            competingWriterSessionId = current.sessionId;
-            return { label: "competing writer ran after rollback" };
-          });
+          competingWrite = SessionStore.update(
+            storePath,
+            key,
+            async (current) => {
+              competingWriterSessionId = current.sessionId;
+              return { label: "competing writer ran after rollback" };
+            },
+          );
           throw new Error("commit check failed");
         },
       }),
@@ -226,7 +281,11 @@ describe("SessionStore provider", () => {
 
   it("point-commits one generation and restores its previous row on refusal", async () => {
     const key = "agent:main:point-commit-rollback";
-    await SessionStore.upsert(storePath, key, entry("generation-one", 1, { label: "before" }));
+    await SessionStore.upsert(
+      storePath,
+      key,
+      entry("generation-one", 1, { label: "before" }),
+    );
     let observedDuringCommit: string | undefined;
 
     await expect(
@@ -241,7 +300,10 @@ describe("SessionStore provider", () => {
         }),
         commit: (current, previous) => {
           observedDuringCommit = current?.sessionId;
-          expect(previous).toMatchObject({ sessionId: "generation-one", label: "before" });
+          expect(previous).toMatchObject({
+            sessionId: "generation-one",
+            label: "before",
+          });
           throw new Error("catalogue conflict");
         },
       }),
@@ -289,7 +351,11 @@ describe("SessionStore provider", () => {
     await SessionStore.upsert(mainPath, sharedKey, entry("mn", 1));
     await SessionStore.upsert(otherPath, sharedKey, entry("ot", 1));
     // A second, also-old main row to stand in for a real conversation.
-    await SessionStore.upsert(mainPath, "agent:main:realchat", entry("real", 1));
+    await SessionStore.upsert(
+      mainPath,
+      "agent:main:realchat",
+      entry("real", 1),
+    );
 
     // Reap on the PASSTHROUGH store only.
     const removed = await SessionStore.delete(passthroughPath, [sharedKey]);
@@ -300,7 +366,9 @@ describe("SessionStore provider", () => {
     // ...but the same-keyed main and support rows survive untouched.
     expect(SessionStore.get(mainPath, sharedKey)?.sessionId).toBe("mn");
     expect(SessionStore.get(otherPath, sharedKey)?.sessionId).toBe("ot");
-    expect(SessionStore.get(mainPath, "agent:main:realchat")?.sessionId).toBe("real");
+    expect(SessionStore.get(mainPath, "agent:main:realchat")?.sessionId).toBe(
+      "real",
+    );
     expect(SessionStore.count(mainPath)).toBe(2);
     expect(SessionStore.count(otherPath)).toBe(1);
   });
@@ -316,8 +384,7 @@ describe("SessionStore provider", () => {
     await SessionStore.upsert(storePath, "agent:main:legacy", legacy);
 
     const got = SessionStore.get(storePath, "agent:main:legacy") as
-      | (SessionEntry & Record<string, unknown>)
-      | undefined;
+      (SessionEntry & Record<string, unknown>) | undefined;
     expect(got?.channel).toBe("telegram");
     expect(got?.lastChannel).toBe("slack");
     expect(got?.groupChannel).toBe("group:1");
@@ -345,16 +412,28 @@ describe("SessionStore provider", () => {
   });
 
   it("isLabelTaken detects a label on another entry and excludes self", async () => {
-    await SessionStore.upsert(storePath, "agent:main:w1", entry("w1", 1, { label: "Work" }));
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:w1",
+      entry("w1", 1, { label: "Work" }),
+    );
 
     expect(SessionStore.isLabelTaken(storePath, "Work")).toBe(true);
     expect(SessionStore.isLabelTaken(storePath, "Other")).toBe(false);
     // The only holder is excluded -> not taken by anyone else.
-    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(false);
+    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(
+      false,
+    );
 
-    await SessionStore.upsert(storePath, "agent:main:w2", entry("w2", 2, { label: "Work" }));
+    await SessionStore.upsert(
+      storePath,
+      "agent:main:w2",
+      entry("w2", 2, { label: "Work" }),
+    );
     // Now a second entry holds it -> taken even excluding the first.
-    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(true);
+    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(
+      true,
+    );
   });
 
   // Phase 1: the per-turn maintenance warning is evaluated from bounded indexed

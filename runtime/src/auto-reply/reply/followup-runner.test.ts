@@ -2,16 +2,31 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadSessionStore, saveSessionStore, type SessionEntry } from "../../config/sessions.js";
-import { clearFollowupQueue, enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
+import {
+  loadSessionStore,
+  saveSessionStore,
+  type SessionEntry,
+} from "../../config/sessions.js";
+import {
+  clearFollowupQueue,
+  enqueueFollowupRun,
+  type FollowupRun,
+  type QueueSettings,
+} from "./queue.js";
 import * as sessionRunAccounting from "./session-run-accounting.js";
-import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
+import {
+  createMockFollowupRun,
+  createMockTypingController,
+} from "./test-helpers.js";
 
 const runEmbeddedPiAgentMock = vi.fn();
 const routeReplyMock = vi.fn();
 const isRoutableChannelMock = vi.fn();
 
-vi.mock("../../agents/model-fallback.js", async () => await import("../../test-utils/model-fallback.mock.js"));
+vi.mock(
+  "../../agents/model-fallback.js",
+  async () => await import("../../test-utils/model-fallback.mock.js"),
+);
 
 vi.mock("../../agents/pi-embedded.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/pi-embedded.js")>()),
@@ -29,7 +44,15 @@ vi.mock("./route-reply.js", async (importOriginal) => {
 
 import { createFollowupRunner } from "./followup-runner.js";
 
-const ROUTABLE_TEST_CHANNELS = new Set(["telegram", "slack", "discord", "signal", "imessage", "whatsapp", "feishu"]);
+const ROUTABLE_TEST_CHANNELS = new Set([
+  "telegram",
+  "slack",
+  "discord",
+  "signal",
+  "imessage",
+  "whatsapp",
+  "feishu",
+]);
 
 beforeEach(() => {
   routeReplyMock.mockReset();
@@ -45,13 +68,17 @@ const baseQueuedRun = (messageProvider = "whatsapp"): FollowupRun =>
   createMockFollowupRun({ run: { messageProvider } });
 
 function createQueuedRun(
-  overrides: Partial<Omit<FollowupRun, "run">> & { run?: Partial<FollowupRun["run"]> } = {},
+  overrides: Partial<Omit<FollowupRun, "run">> & {
+    run?: Partial<FollowupRun["run"]>;
+  } = {},
 ): FollowupRun {
   return createMockFollowupRun(overrides);
 }
 
 async function normalizeComparablePath(filePath: string): Promise<string> {
-  const parent = await fs.realpath(path.dirname(filePath)).catch(() => path.dirname(filePath));
+  const parent = await fs
+    .realpath(path.dirname(filePath))
+    .catch(() => path.dirname(filePath));
   return path.join(parent, path.basename(filePath));
 }
 
@@ -63,7 +90,12 @@ function mockCompactionRun(params: {
   };
 }) {
   runEmbeddedPiAgentMock.mockImplementationOnce(
-    async (args: { onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void }) => {
+    async (args: {
+      onAgentEvent?: (evt: {
+        stream: string;
+        data: Record<string, unknown>;
+      }) => void;
+    }) => {
       args.onAgentEvent?.({
         stream: "compaction",
         data: { phase: "end", willRetry: params.willRetry, completed: true },
@@ -111,14 +143,19 @@ describe("createFollowupRunner deferred dispatch", () => {
         abortSignal: abortController.signal,
       }),
     );
-    expect(onBlockReply).toHaveBeenCalledWith(expect.objectContaining({ text: "handled" }));
+    expect(onBlockReply).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "handled" }),
+    );
     expect(settle).toHaveBeenCalledWith(undefined);
   });
 });
 
 describe("createFollowupRunner compaction", () => {
   it("adds verbose auto-compaction notice and tracks count", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-")),
+      "sessions.json",
+    );
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -153,13 +190,18 @@ describe("createFollowupRunner compaction", () => {
     await runner(queued);
 
     expect(onBlockReply).toHaveBeenCalled();
-    const firstCall = (onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>)[0];
+    const firstCall = (
+      onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>
+    )[0];
     expect(firstCall?.[0]?.text).toContain("Auto-compaction complete");
     expect(sessionStore.main.compactionCount).toBe(1);
   });
 
   it("tracks auto-compaction from embedded result metadata even when no compaction event is emitted", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-meta-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-meta-")),
+      "sessions.json",
+    );
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -201,17 +243,26 @@ describe("createFollowupRunner compaction", () => {
     await runner(queued);
 
     expect(onBlockReply).toHaveBeenCalled();
-    const firstCall = (onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>)[0];
+    const firstCall = (
+      onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>
+    )[0];
     expect(firstCall?.[0]?.text).toContain("Auto-compaction complete");
     expect(sessionStore.main.compactionCount).toBe(2);
     expect(sessionStore.main.sessionId).toBe("session-rotated");
-    expect(await normalizeComparablePath(sessionStore.main.sessionFile ?? "")).toBe(
-      await normalizeComparablePath(path.join(path.dirname(storePath), "session-rotated.jsonl")),
+    expect(
+      await normalizeComparablePath(sessionStore.main.sessionFile ?? ""),
+    ).toBe(
+      await normalizeComparablePath(
+        path.join(path.dirname(storePath), "session-rotated.jsonl"),
+      ),
     );
   });
 
   it("refreshes queued followup runs to the rotated transcript", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-queue-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-queue-")),
+      "sessions.json",
+    );
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       sessionFile: path.join(path.dirname(storePath), "session.jsonl"),
@@ -265,12 +316,17 @@ describe("createFollowupRunner compaction", () => {
 
     expect(queuedNext.run.sessionId).toBe("session-rotated");
     expect(await normalizeComparablePath(queuedNext.run.sessionFile)).toBe(
-      await normalizeComparablePath(path.join(path.dirname(storePath), "session-rotated.jsonl")),
+      await normalizeComparablePath(
+        path.join(path.dirname(storePath), "session-rotated.jsonl"),
+      ),
     );
   });
 
   it("does not count failed compaction end events in followup runs", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-failed-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-compaction-failed-")),
+      "sessions.json",
+    );
     const sessionEntry: SessionEntry = {
       sessionId: "session",
       updatedAt: Date.now(),
@@ -316,7 +372,9 @@ describe("createFollowupRunner compaction", () => {
     await runner(queued);
 
     expect(onBlockReply).toHaveBeenCalledTimes(1);
-    const firstCall = (onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>)[0];
+    const firstCall = (
+      onBlockReply.mock.calls as unknown as Array<Array<{ text?: string }>>
+    )[0];
     expect(firstCall?.[0]?.text).toBe("final");
     expect(sessionStore.main.compactionCount).toBeUndefined();
   });
@@ -383,7 +441,10 @@ describe("createFollowupRunner bootstrap warning dedupe", () => {
         }
       | undefined;
     expect(call?.allowGatewaySubagentBinding).toBe(true);
-    expect(call?.bootstrapPromptWarningSignaturesSeen).toEqual(["sig-a", "sig-b"]);
+    expect(call?.bootstrapPromptWarningSignaturesSeen).toEqual([
+      "sig-a",
+      "sig-b",
+    ]);
     expect(call?.bootstrapPromptWarningSignature).toBe("sig-b");
   });
 });
@@ -425,7 +486,10 @@ describe("createFollowupRunner messaging tool dedupe", () => {
       meta: {},
       ...params.agentResult,
     });
-    const runner = createMessagingDedupeRunner(onBlockReply, params.runnerOverrides);
+    const runner = createMessagingDedupeRunner(
+      onBlockReply,
+      params.runnerOverrides,
+    );
     await runner(params.queued ?? baseQueuedRun());
     return { onBlockReply };
   }
@@ -461,7 +525,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "slack", provider: "slack", to: "channel:C1" }],
+        messagingToolSentTargets: [
+          { tool: "slack", provider: "slack", to: "channel:C1" },
+        ],
       },
       queued: baseQueuedRun("slack"),
     });
@@ -473,7 +539,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "telegram", provider: "telegram", to: "268300329" }],
+        messagingToolSentTargets: [
+          { tool: "telegram", provider: "telegram", to: "268300329" },
+        ],
       },
       queued: {
         ...baseQueuedRun("heartbeat"),
@@ -489,7 +557,14 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "telegram", provider: "telegram", to: "268300329", accountId: "work" }],
+        messagingToolSentTargets: [
+          {
+            tool: "telegram",
+            provider: "telegram",
+            to: "268300329",
+            accountId: "work",
+          },
+        ],
       },
       queued: {
         ...baseQueuedRun("heartbeat"),
@@ -533,16 +608,26 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("persists usage even when replies are suppressed", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")),
+      "sessions.json",
+    );
     const sessionKey = "main";
-    const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
-    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+    };
+    const sessionStore: Record<string, SessionEntry> = {
+      [sessionKey]: sessionEntry,
+    };
     await saveSessionStore(storePath, sessionStore);
 
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "slack", provider: "slack", to: "channel:C1" }],
+        messagingToolSentTargets: [
+          { tool: "slack", provider: "slack", to: "channel:C1" },
+        ],
         meta: {
           agentMeta: {
             usage: { input: 1_000, output: 50 },
@@ -562,7 +647,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     });
 
     expect(onBlockReply).not.toHaveBeenCalled();
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     // totalTokens should reflect the last call usage snapshot, not the accumulated input.
     expect(store[sessionKey]?.totalTokens).toBe(400);
     expect(store[sessionKey]?.model).toBe("claude-opus-4-5");
@@ -577,10 +662,18 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   });
 
   it("passes queued config into usage persistence during drained followups", async () => {
-    const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")), "sessions.json");
+    const storePath = path.join(
+      await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")),
+      "sessions.json",
+    );
     const sessionKey = "main";
-    const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
-    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+    };
+    const sessionStore: Record<string, SessionEntry> = {
+      [sessionKey]: sessionEntry,
+    };
     await saveSessionStore(storePath, sessionStore);
 
     const cfg = {
@@ -665,7 +758,9 @@ describe("createFollowupRunner messaging tool dedupe", () => {
 
     expect(routeReplyMock).toHaveBeenCalled();
     expect(onBlockReply).toHaveBeenCalledTimes(1);
-    expect(onBlockReply).toHaveBeenCalledWith(expect.objectContaining({ text: "hello world!" }));
+    expect(onBlockReply).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "hello world!" }),
+    );
   });
 
   it("routes followups with originating account/thread metadata", async () => {
@@ -711,7 +806,9 @@ describe("createFollowupRunner typing cleanup", () => {
     return typing;
   }
 
-  function expectTypingCleanup(typing: ReturnType<typeof createMockTypingController>) {
+  function expectTypingCleanup(
+    typing: ReturnType<typeof createMockTypingController>,
+  ) {
     expect(typing.markRunComplete).toHaveBeenCalled();
     expect(typing.markDispatchIdle).toHaveBeenCalled();
   }
@@ -790,7 +887,9 @@ describe("createFollowupRunner agentDir forwarding", () => {
     });
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
-    const call = runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as { agentDir?: string };
+    const call = runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as {
+      agentDir?: string;
+    };
     expect(call?.agentDir).toBe(agentDir);
   });
 });
@@ -811,10 +910,17 @@ describe("createFollowupRunner owner-authority source", () => {
       defaultModel: "anthropic/claude-opus-4-5",
     });
 
-    await runner(createQueuedRun({ run: { senderIsOwner: false, ownerAuthoritySource: "none" } }));
+    await runner(
+      createQueuedRun({
+        run: { senderIsOwner: false, ownerAuthoritySource: "none" },
+      }),
+    );
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+      expect.objectContaining({
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
     );
   });
 });

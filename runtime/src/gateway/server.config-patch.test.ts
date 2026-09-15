@@ -14,7 +14,8 @@ import {
 
 installGatewayTestHooks({ scope: "suite" });
 
-let startedServer: Awaited<ReturnType<typeof startServerWithClient>> | null = null;
+let startedServer: Awaited<ReturnType<typeof startServerWithClient>> | null =
+  null;
 let sharedTempRoot: string;
 
 function requireWs(): Awaited<ReturnType<typeof startServerWithClient>>["ws"] {
@@ -25,8 +26,12 @@ function requireWs(): Awaited<ReturnType<typeof startServerWithClient>>["ws"] {
 }
 
 beforeAll(async () => {
-  sharedTempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-config-"));
-  startedServer = await startServerWithClient(undefined, { controlUiEnabled: true });
+  sharedTempRoot = await fs.mkdtemp(
+    path.join(os.tmpdir(), "easy-sessions-config-"),
+  );
+  startedServer = await startServerWithClient(undefined, {
+    controlUiEnabled: true,
+  });
   await connectOk(requireWs());
 });
 
@@ -57,9 +62,15 @@ async function getConfigHash() {
 }
 
 async function expectSchemaLookupInvalid(path: unknown) {
-  const res = await rpcReq<{ ok?: boolean }>(requireWs(), "config.schema.lookup", { path });
+  const res = await rpcReq<{ ok?: boolean }>(
+    requireWs(),
+    "config.schema.lookup",
+    { path },
+  );
   expect(res.ok).toBe(false);
-  expect(res.error?.message ?? "").toContain("invalid config.schema.lookup params");
+  expect(res.error?.message ?? "").toContain(
+    "invalid config.schema.lookup params",
+  );
 }
 
 describe("gateway config methods", () => {
@@ -95,19 +106,28 @@ describe("gateway config methods", () => {
     // config.set. The ids on disk must survive, token-named paths included --
     // before the fix only apiKey/password/secret-named refs were restored and
     // every *token ref was persisted as a pointer to nothing.
-    const { createConfigIO, writeConfigFile } = await import("../config/config.js");
+    const { createConfigIO, writeConfigFile } =
+      await import("../config/config.js");
     const configPath = createConfigIO().configPath;
-    const previousRaw = await fs.readFile(configPath, "utf-8").catch(() => null);
+    const previousRaw = await fs
+      .readFile(configPath, "utf-8")
+      .catch(() => null);
     const ref = { source: "vault", provider: "easy", id: "vault-item-441" };
     try {
       await writeConfigFile({
         channels: { slack: { enabled: false, botToken: ref } },
       } as never);
 
-      const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(requireWs(), "config.get", {});
+      const current = await rpcReq<{
+        hash?: string;
+        config?: Record<string, unknown>;
+      }>(requireWs(), "config.get", {});
       expect(current.ok).toBe(true);
-      const redactedRef = (current.payload!.config as { channels: { slack: { botToken: { id: string } } } }).channels
-        .slack.botToken;
+      const redactedRef = (
+        current.payload!.config as {
+          channels: { slack: { botToken: { id: string } } };
+        }
+      ).channels.slack.botToken;
       // Precondition: the snapshot really is redacted at the id.
       expect(redactedRef.id).not.toBe(ref.id);
 
@@ -162,7 +182,12 @@ describe("gateway config methods", () => {
     const res = await rpcReq<{
       path: string;
       hintPath?: string;
-      children?: Array<{ key: string; path: string; required: boolean; hintPath?: string }>;
+      children?: Array<{
+        key: string;
+        path: string;
+        required: boolean;
+        hintPath?: string;
+      }>;
       schema?: { properties?: unknown };
     }>(requireWs(), "config.schema.lookup", {
       path: "gateway.auth",
@@ -171,7 +196,9 @@ describe("gateway config methods", () => {
     expect(res.ok).toBe(true);
     expect(res.payload?.path).toBe("gateway.auth");
     expect(res.payload?.hintPath).toBe("gateway.auth");
-    const tokenChild = res.payload?.children?.find((child) => child.key === "token");
+    const tokenChild = res.payload?.children?.find(
+      (child) => child.key === "token",
+    );
     expect(tokenChild).toMatchObject({
       key: "token",
       path: "gateway.auth.token",
@@ -181,16 +208,23 @@ describe("gateway config methods", () => {
   });
 
   it("rejects config.schema.lookup when the path is missing", async () => {
-    const res = await rpcReq<{ ok?: boolean }>(requireWs(), "config.schema.lookup", {
-      path: "gateway.notReal.path",
-    });
+    const res = await rpcReq<{ ok?: boolean }>(
+      requireWs(),
+      "config.schema.lookup",
+      {
+        path: "gateway.notReal.path",
+      },
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.message).toBe("config schema path not found");
   });
 
   it.each([
-    { name: "rejects config.schema.lookup when the path is only whitespace", path: "   " },
+    {
+      name: "rejects config.schema.lookup when the path is only whitespace",
+      path: "   ",
+    },
     {
       name: "rejects config.schema.lookup when the path exceeds the protocol limit",
       path: `gateway.${"a".repeat(1020)}`,
@@ -208,9 +242,13 @@ describe("gateway config methods", () => {
   });
 
   it("rejects prototype-chain config.schema.lookup paths without reflecting them", async () => {
-    const res = await rpcReq<{ ok?: boolean }>(requireWs(), "config.schema.lookup", {
-      path: "constructor",
-    });
+    const res = await rpcReq<{ ok?: boolean }>(
+      requireWs(),
+      "config.schema.lookup",
+      {
+        path: "constructor",
+      },
+    );
 
     expect(res.ok).toBe(false);
     expect(res.error?.message).toBe("config schema path not found");
@@ -228,10 +266,14 @@ describe("gateway config methods", () => {
 
   // [g1-patch] gate: config writes require the safety acknowledgement flag.
   it("refuses config.patch without acknowledged_skills_loaded", async () => {
-    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(requireWs(), "config.patch", {
-      raw: JSON.stringify({}),
-      baseHash: await getConfigHash(),
-    });
+    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(
+      requireWs(),
+      "config.patch",
+      {
+        raw: JSON.stringify({}),
+        baseHash: await getConfigHash(),
+      },
+    );
     expect(res.ok).toBe(false);
     expect(res.error?.message ?? "").toContain("acknowledged_skills_loaded");
     expect(res.error?.message ?? "").toContain("nano-config-safety");
@@ -239,15 +281,19 @@ describe("gateway config methods", () => {
 
   it("refuses config.set without acknowledged_skills_loaded", async () => {
     const { createConfigIO } = await import("../config/config.js");
-    const current = await rpcReq<{ raw?: unknown; hash?: string; config?: Record<string, unknown> }>(
+    const current = await rpcReq<{
+      raw?: unknown;
+      hash?: string;
+      config?: Record<string, unknown>;
+    }>(requireWs(), "config.get", {});
+    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(
       requireWs(),
-      "config.get",
-      {},
+      "config.set",
+      {
+        raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
+        baseHash: current.payload?.hash,
+      },
     );
-    const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(requireWs(), "config.set", {
-      raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
-      baseHash: current.payload?.hash,
-    });
     expect(res.ok).toBe(false);
     expect(res.error?.message ?? "").toContain("acknowledged_skills_loaded");
     // The config file on disk must not have been written.
@@ -301,10 +347,9 @@ describe("gateway server sessions", () => {
       agentId: "home",
     });
     expect(homeSessions.ok).toBe(true);
-    expect(homeSessions.payload?.sessions.map((s) => s.key).toSorted()).toEqual([
-      "agent:home:discord:group:dev",
-      "agent:home:main",
-    ]);
+    expect(homeSessions.payload?.sessions.map((s) => s.key).toSorted()).toEqual(
+      ["agent:home:discord:group:dev", "agent:home:main"],
+    );
 
     const workSessions = await rpcReq<{
       sessions: Array<{ key: string }>;
@@ -314,7 +359,9 @@ describe("gateway server sessions", () => {
       agentId: "work",
     });
     expect(workSessions.ok).toBe(true);
-    expect(workSessions.payload?.sessions.map((s) => s.key)).toEqual(["agent:work:main"]);
+    expect(workSessions.payload?.sessions.map((s) => s.key)).toEqual([
+      "agent:work:main",
+    ]);
   });
 
   it("resolves and patches main alias to default agent main key", async () => {
@@ -336,20 +383,31 @@ describe("gateway server sessions", () => {
       },
     });
 
-    const resolved = await rpcReq<{ ok: true; key: string }>(requireWs(), "sessions.resolve", {
-      key: "main",
-    });
+    const resolved = await rpcReq<{ ok: true; key: string }>(
+      requireWs(),
+      "sessions.resolve",
+      {
+        key: "main",
+      },
+    );
     expect(resolved.ok).toBe(true);
     expect(resolved.payload?.key).toBe("agent:ops:work");
 
-    const patched = await rpcReq<{ ok: true; key: string }>(requireWs(), "sessions.patch", {
-      key: "main",
-      thinkingLevel: "medium",
-    });
+    const patched = await rpcReq<{ ok: true; key: string }>(
+      requireWs(),
+      "sessions.patch",
+      {
+        key: "main",
+        thinkingLevel: "medium",
+      },
+    );
     expect(patched.ok).toBe(true);
     expect(patched.payload?.key).toBe("agent:ops:work");
 
-    const stored = loadSessionStore(storePath) as Record<string, { thinkingLevel?: string }>;
+    const stored = loadSessionStore(storePath, "test") as Record<
+      string,
+      { thinkingLevel?: string }
+    >;
     expect(stored["agent:ops:work"]?.thinkingLevel).toBe("medium");
     expect(stored.main).toBeUndefined();
   });

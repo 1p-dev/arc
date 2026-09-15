@@ -3,7 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CURATED, curatedEffortSpec } from "../catalog/curated-models.js";
-import { loadSessionStore, resolveSessionKey, saveSessionStore } from "../config/sessions.js";
+import {
+  loadSessionStore,
+  resolveSessionKey,
+  saveSessionStore,
+} from "../config/sessions.js";
 import {
   installDirectiveBehaviorE2EHooks,
   makeEmbeddedTextResult,
@@ -26,7 +30,11 @@ const XHIGH_MODEL_REFS = Object.values(CURATED)
   .filter((row) => row !== undefined)
   .map((row) => `${row.provider}/${row.id}`);
 
-async function writeSkill(params: { workspaceDir: string; name: string; description: string }) {
+async function writeSkill(params: {
+  workspaceDir: string;
+  name: string;
+  description: string;
+}) {
   const { workspaceDir, name, description } = params;
   const skillDir = path.join(workspaceDir, "skills", name);
   await fs.mkdir(skillDir, { recursive: true });
@@ -46,12 +54,18 @@ async function runThinkingDirective(home: string, model: string) {
       CommandAuthorized: true,
     },
     {},
-    makeWhatsAppDirectiveConfig(home, { model }, { session: { store: sessionStorePath(home) } }),
+    makeWhatsAppDirectiveConfig(
+      home,
+      { model },
+      { session: { store: sessionStorePath(home) } },
+    ),
   );
   return replyTexts(res);
 }
 
-async function runThinkDirectiveAndGetText(home: string): Promise<string | undefined> {
+async function runThinkDirectiveAndGetText(
+  home: string,
+): Promise<string | undefined> {
   const res = await getReplyFromConfig(
     { Body: "/think", From: "+1222", To: "+1222", CommandAuthorized: true },
     {},
@@ -98,7 +112,11 @@ async function runInlineReasoningMessage(params: {
 }
 
 function makeRunConfig(home: string, storePath: string) {
-  return makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }, { session: { store: storePath } });
+  return makeWhatsAppDirectiveConfig(
+    home,
+    { model: TEST_MODEL_REF },
+    { session: { store: storePath } },
+  );
 }
 
 async function runInFlightVerboseToggleCase(params: {
@@ -113,12 +131,16 @@ async function runInFlightVerboseToggleCase(params: {
     From: "+1004",
     To: "+2000",
   };
-  const sessionKey = resolveSessionKey("per-sender", { From: ctx.From, To: ctx.To, Body: ctx.Body }, "main");
+  const sessionKey = resolveSessionKey(
+    "per-sender",
+    { From: ctx.From, To: ctx.To, Body: ctx.Body },
+    "main",
+  );
 
   runEmbeddedPiAgentMock.mockImplementation(async (agentParams) => {
     const shouldEmit = agentParams.shouldEmitToolResult;
     expect(shouldEmit?.()).toBe(params.shouldEmitBefore);
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     const entry = store[sessionKey] ?? {
       sessionId: "s",
       updatedAt: Date.now(),
@@ -135,13 +157,22 @@ async function runInFlightVerboseToggleCase(params: {
 
   if (params.seedVerboseOn) {
     await getReplyFromConfig(
-      { Body: "/verbose on", From: ctx.From, To: ctx.To, CommandAuthorized: true },
+      {
+        Body: "/verbose on",
+        From: ctx.From,
+        To: ctx.To,
+        CommandAuthorized: true,
+      },
       {},
       makeRunConfig(params.home, storePath),
     );
   }
 
-  const res = await getReplyFromConfig(ctx, {}, makeRunConfig(params.home, storePath));
+  const res = await getReplyFromConfig(
+    ctx,
+    {},
+    makeRunConfig(params.home, storePath),
+  );
   return { res };
 }
 
@@ -179,14 +210,24 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       const enabledRes = await getReplyFromConfig(
-        { Body: "/verbose on", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/verbose on",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }),
       );
       expect(replyText(enabledRes)).toMatch(/^⚙️ Verbose logging enabled\./);
 
       const disabledRes = await getReplyFromConfig(
-        { Body: "/verbose off", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/verbose off",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(
           home,
@@ -199,7 +240,7 @@ describe("directive behavior", () => {
 
       const text = replyText(disabledRes);
       expect(text).toMatch(/Verbose logging disabled\./);
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       const entry = Object.values(store)[0];
       expect(entry?.verboseLevel).toBe("off");
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
@@ -250,7 +291,10 @@ describe("directive behavior", () => {
       // refusing (clamp-and-notice policy, auto-reply/thinking.ts
       // reconcileThinkLevel); the clamp target is whatever the model's own
       // level list tops out at, so only the shape is pinned here.
-      const unsupportedModelTexts = await runThinkingDirective(home, "openai/gpt-4.1-mini");
+      const unsupportedModelTexts = await runThinkingDirective(
+        home,
+        "openai/gpt-4.1-mini",
+      );
       expect(unsupportedModelTexts).toHaveLength(1);
       expect(unsupportedModelTexts[0]).toMatch(
         /^Thinking level set to (?!xhigh)[a-z]+ \(xhigh is not supported on this model\)\.$/,
@@ -371,7 +415,9 @@ describe("directive behavior", () => {
       );
 
       const text = replyText(currentRes);
-      expect(text).toContain("Current queue settings: mode=collect, debounce=1500ms, cap=9, drop=summarize.");
+      expect(text).toContain(
+        "Current queue settings: mode=collect, debounce=1500ms, cap=9, drop=summarize.",
+      );
       expect(text).toContain(
         "Options: modes steer, followup, collect, steer+backlog, interrupt; debounce:<ms|s|m>, cap:<n>, drop:old|new|summarize.",
       );

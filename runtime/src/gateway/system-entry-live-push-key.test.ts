@@ -41,21 +41,28 @@ import type { SessionTranscriptUpdate } from "../sessions/transcript-events.js";
 // module scope rather than in a hook. Never a literal path: the env var is the
 // supported override (`test-helpers/state-dir-env.ts` uses the same one).
 const FIXTURE_ROOT = fs.mkdtempSync(
-  path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), "system-entry-live-push-"),
+  path.join(
+    fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(),
+    "system-entry-live-push-",
+  ),
 );
 const PREVIOUS_STATE_DIR = process.env.EASY_STATE_DIR;
 process.env.EASY_STATE_DIR = FIXTURE_ROOT;
 
-const { closeSessionsDb, setSessionsDbPathForTests } = await import("../config/sessions/sessions-db.js");
+const { closeSessionsDb, setSessionsDbPathForTests } =
+  await import("../config/sessions/sessions-db.js");
 setSessionsDbPathForTests(path.join(FIXTURE_ROOT, "sessions.db"));
 
 const { SessionStore } = await import("../config/sessions/session-store.js");
 const { loadConfig } = await import("../config/config.js");
-const { onSessionTranscriptUpdate } = await import("../sessions/transcript-events.js");
+const { onSessionTranscriptUpdate } =
+  await import("../sessions/transcript-events.js");
 const { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } =
   await import("./session-transcript-key.js");
-const { loadCombinedSessionStoreForGateway } = await import("./session-utils.js");
-const { appendSystemEntry, appendSystemEntryToTranscript } = await import("./system-entry.js");
+const { loadCombinedSessionStoreForGateway } =
+  await import("./session-utils.js");
+const { appendSystemEntry, appendSystemEntryToTranscript } =
+  await import("./system-entry.js");
 
 /**
  * Sessions in the fixture index. The tenant has 5788; this is the smallest
@@ -105,7 +112,11 @@ function writeTranscript(file: string, sessionId: string): void {
   fs.writeFileSync(file, `${header}\n${first}\n`);
 }
 
-function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => number; stop: () => void } {
+function startLoopLagProbe(checkMs = 10): {
+  worst: () => number;
+  ticks: () => number;
+  stop: () => void;
+} {
   let worst = 0;
   let ticks = 0;
   let last = Date.now();
@@ -118,7 +129,11 @@ function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => nu
       worst = lag;
     }
   }, checkMs);
-  return { worst: () => worst, ticks: () => ticks, stop: () => clearInterval(handle) };
+  return {
+    worst: () => worst,
+    ticks: () => ticks,
+    stop: () => clearInterval(handle),
+  };
 }
 
 /** Wait on real timers without occupying the loop, so the probe can tick. */
@@ -176,17 +191,27 @@ describe("a system entry names its session on the live push", () => {
   beforeAll(async () => {
     for (let index = 0; index < SESSIONS; index++) {
       const agentId = agentIdFor(index % AGENTS);
-      await SessionStore.upsert(storePathFor(agentId), `agent:${agentId}:dashboard:${sessionIdFor(index + 1)}`, {
-        sessionId: sessionIdFor(index + 1),
-        updatedAt: 1_700_000_000_000 + index,
-      });
+      await SessionStore.upsert(
+        storePathFor(agentId),
+        `agent:${agentId}:dashboard:${sessionIdFor(index + 1)}`,
+        {
+          sessionId: sessionIdFor(index + 1),
+          updatedAt: 1_700_000_000_000 + index,
+        },
+      );
     }
     // The session the COMBINED store iterates last, so the keyless control pays
     // the whole walk -- which is what a session the gateway has not seen before
     // costs, and every one of the shakedown's `setProject` notices was one.
-    const combined = Object.keys(loadCombinedSessionStoreForGateway(loadConfig()).store);
+    const combined = Object.keys(
+      loadCombinedSessionStoreForGateway(loadConfig(), "test").store,
+    );
     targetKey = combined[combined.length - 1] ?? "";
-    const sessionId = SessionStore.get(storePathFor(targetKey.split(":")[1] ?? "main"), targetKey)?.sessionId ?? "";
+    const sessionId =
+      SessionStore.get(
+        storePathFor(targetKey.split(":")[1] ?? "main"),
+        targetKey,
+      )?.sessionId ?? "";
     targetTranscript = path.join(
       FIXTURE_ROOT,
       "agents",
@@ -252,8 +277,17 @@ describe("a system entry names its session on the live push", () => {
     // is subscribed to. The writer sends the canonical key instead.
     const sessionId = sessionIdFor(900_001);
     const storePath = storePathFor("main");
-    await SessionStore.upsert(storePath, "agent:main:MAIN", { sessionId, updatedAt: Date.now() });
-    const transcript = path.join(FIXTURE_ROOT, "agents", "main", "sessions", `${sessionId}.jsonl`);
+    await SessionStore.upsert(storePath, "agent:main:MAIN", {
+      sessionId,
+      updatedAt: Date.now(),
+    });
+    const transcript = path.join(
+      FIXTURE_ROOT,
+      "agents",
+      "main",
+      "sessions",
+      `${sessionId}.jsonl`,
+    );
     writeTranscript(transcript, sessionId);
 
     const listeners = installGatewayShapedListeners();
@@ -311,7 +345,9 @@ describe("a system entry names its session on the live push", () => {
       // The keyless path blocked the loop here, now, on this index...
       expect(controlProbe.worst()).toBeGreaterThan(CONTROL_FLOOR_MS);
       // ...and the keyed one is a different order of thing beside it.
-      expect(keyedProbe.worst() * KEYED_MARGIN).toBeLessThan(controlProbe.worst());
+      expect(keyedProbe.worst() * KEYED_MARGIN).toBeLessThan(
+        controlProbe.worst(),
+      );
     } finally {
       listeners.stop();
     }

@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,11 +12,21 @@ import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { clearConfigCache } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
-import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import {
+  closeSessionsDb,
+  setSessionsDbPathForTests,
+} from "../../config/sessions/sessions-db.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
-import { createProject, getSessionProjectId, setSessionProjectId } from "../../projects/store.js";
-import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
+import {
+  createProject,
+  getSessionProjectId,
+  setSessionProjectId,
+} from "../../projects/store.js";
+import {
+  onSessionTranscriptMutation,
+  type SessionTranscriptMutation,
+} from "../../sessions/transcript-mutations.js";
 import { chatMutationHandlers } from "./chat-mutations.js";
 
 const publishSessionIndexUpdated = vi.hoisted(() => vi.fn());
@@ -28,7 +44,13 @@ let storePath: string;
 let transcriptPath: string;
 let previousStateDir: string | undefined;
 
-function message(id: string, parentId: string | null, role: string, text: string, usage?: Record<string, unknown>) {
+function message(
+  id: string,
+  parentId: string | null,
+  role: string,
+  text: string,
+  usage?: Record<string, unknown>,
+) {
   return {
     type: "message",
     id,
@@ -49,7 +71,10 @@ function writeSourceTranscript(): void {
     message("entry-1", null, "user", "one"),
     message("entry-2", "entry-1", "assistant", "two"),
   ];
-  writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  writeFileSync(
+    transcriptPath,
+    `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+  );
 }
 
 function writeCompactionSiblingTranscript(): void {
@@ -62,7 +87,12 @@ function writeCompactionSiblingTranscript(): void {
       cacheRead: 149_635,
       cacheWrite: 4_211,
     }),
-    { type: "compaction", id: "compact", parentId: "root", summary: "checkpoint" },
+    {
+      type: "compaction",
+      id: "compact",
+      parentId: "root",
+      summary: "checkpoint",
+    },
     message("small", "compact", "assistant", "small branch", {
       input: 27_384,
       output: 13,
@@ -70,7 +100,10 @@ function writeCompactionSiblingTranscript(): void {
       cacheWrite: 0,
     }),
   ];
-  writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  writeFileSync(
+    transcriptPath,
+    `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+  );
 }
 
 function writeLargeRewoundTranscript(): void {
@@ -84,7 +117,10 @@ function writeLargeRewoundTranscript(): void {
       cacheWrite: 4_211,
     }),
   ];
-  writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  writeFileSync(
+    transcriptPath,
+    `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+  );
 }
 
 function writeMeasuredSiblingTranscript(): void {
@@ -104,7 +140,10 @@ function writeMeasuredSiblingTranscript(): void {
       cacheWrite: 0,
     }),
   ];
-  writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  writeFileSync(
+    transcriptPath,
+    `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+  );
 }
 
 async function setPostCompactionUsage(): Promise<void> {
@@ -124,7 +163,10 @@ async function setPostCompactionUsage(): Promise<void> {
   );
 }
 
-async function invoke(method: keyof typeof chatMutationHandlers, params: Record<string, unknown>) {
+async function invoke(
+  method: keyof typeof chatMutationHandlers,
+  params: Record<string, unknown>,
+) {
   let response: { ok: boolean; payload: unknown } | undefined;
   await chatMutationHandlers[method]({
     params,
@@ -220,22 +262,31 @@ describe("native chat transcript mutations", () => {
 
     const responses = await Promise.all([
       invoke("chat.fork", { sourceSessionKey: ghostKey }),
-      invoke("chat.deleteMessage", { sessionKey: ghostKey, transcriptSeqs: [1] }),
+      invoke("chat.deleteMessage", {
+        sessionKey: ghostKey,
+        transcriptSeqs: [1],
+      }),
       invoke("chat.rewind", { sessionKey: ghostKey, transcriptSeq: 0 }),
     ]);
 
     expect(responses.every((response) => response?.ok === false)).toBe(true);
     expect(readFileSync(ghostTranscriptPath, "utf8")).toBe(before);
-    expect(Object.keys(SessionStore.loadAll(ghostStorePath))).toEqual([ghostKey]);
+    expect(Object.keys(SessionStore.loadAll(ghostStorePath, "test"))).toEqual([
+      ghostKey,
+    ]);
   });
 
   it("forks through sessions.db title authority and the real Project/catalogue services", async () => {
     const project = createProject({ name: "Fork destination" });
     setSessionProjectId(SOURCE_KEY, project.id);
     const mutations: SessionTranscriptMutation[] = [];
-    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+    const unsubscribe = onSessionTranscriptMutation((mutation) =>
+      mutations.push(mutation),
+    );
 
-    const response = await invoke("chat.fork", { sourceSessionKey: SOURCE_KEY });
+    const response = await invoke("chat.fork", {
+      sourceSessionKey: SOURCE_KEY,
+    });
     unsubscribe();
 
     expect(response?.ok).toBe(true);
@@ -252,7 +303,13 @@ describe("native chat transcript mutations", () => {
       messagesCopied: number;
     };
     expect(Object.keys(payload).toSorted()).toEqual(
-      ["messagesCopied", "projectId", "sessionId", "sessionKey", "title"].toSorted(),
+      [
+        "messagesCopied",
+        "projectId",
+        "sessionId",
+        "sessionKey",
+        "title",
+      ].toSorted(),
     );
     const forkEntry = SessionStore.get(storePath, payload.sessionKey);
     expect(forkEntry).toMatchObject({
@@ -276,7 +333,9 @@ describe("native chat transcript mutations", () => {
       outputTokens: 0,
       lastTurnPromptTokens: 30_750,
     });
-    const header = JSON.parse(readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0]);
+    const header = JSON.parse(
+      readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0],
+    );
     expect(header).toMatchObject({
       id: payload.sessionId,
       parentSession: transcriptPath,
@@ -289,10 +348,13 @@ describe("native chat transcript mutations", () => {
         reason: "replace",
       }),
     );
-    expect(publishSessionIndexUpdated).toHaveBeenCalledWith(payload.sessionKey, {
-      action: "fork",
-      projectId: project.id,
-    });
+    expect(publishSessionIndexUpdated).toHaveBeenCalledWith(
+      payload.sessionKey,
+      {
+        action: "fork",
+        projectId: project.id,
+      },
+    );
     expect(publishSessionIndexUpdated).toHaveBeenCalledTimes(1);
   });
 
@@ -310,8 +372,12 @@ describe("native chat transcript mutations", () => {
     expect(forkEntry?.inputTokens).toBeGreaterThan(0);
     expect(forkEntry?.inputTokens).toBeLessThan(1_000);
     expect(forkEntry?.lastCallOutputTokens).toBeUndefined();
-    expect(getChat(payload.sessionKey)?.lastTurnPromptTokens).toBeGreaterThan(0);
-    expect(getChat(payload.sessionKey)!.lastTurnPromptTokens).toBeLessThanOrEqual(forkEntry!.inputTokens!);
+    expect(getChat(payload.sessionKey)?.lastTurnPromptTokens).toBeGreaterThan(
+      0,
+    );
+    expect(
+      getChat(payload.sessionKey)!.lastTurnPromptTokens,
+    ).toBeLessThanOrEqual(forkEntry!.inputTokens!);
   });
 
   it("uses the selected larger pre-compaction path measurement for a finite fork", async () => {
@@ -335,7 +401,9 @@ describe("native chat transcript mutations", () => {
     writeLargeRewoundTranscript();
     await setPostCompactionUsage();
 
-    const response = await invoke("chat.fork", { sourceSessionKey: SOURCE_KEY });
+    const response = await invoke("chat.fork", {
+      sourceSessionKey: SOURCE_KEY,
+    });
 
     expect(response?.ok).toBe(true);
     const payload = response!.payload as { sessionKey: string };
@@ -347,7 +415,9 @@ describe("native chat transcript mutations", () => {
 
   it("deletes the addressed entry and preserves the existing wire response", async () => {
     const mutations: SessionTranscriptMutation[] = [];
-    const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
+    const unsubscribe = onSessionTranscriptMutation((mutation) =>
+      mutations.push(mutation),
+    );
 
     const response = await invoke("chat.deleteMessage", {
       sessionKey: SOURCE_KEY,
@@ -372,8 +442,12 @@ describe("native chat transcript mutations", () => {
       sinceCompactionInputTokens: 8_000,
       sinceCompactionTurnCount: 3,
     });
-    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(entry!.inputTokens!);
-    expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-1"');
+    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(
+      entry!.inputTokens!,
+    );
+    expect(readFileSync(transcriptPath, "utf8")).not.toContain(
+      '"id":"entry-1"',
+    );
     expect(mutations).toContainEqual(
       expect.objectContaining({
         kind: "invalidate",
@@ -416,7 +490,10 @@ describe("native chat transcript mutations", () => {
       },
       message("after", "compact", "assistant", "after compaction"),
     ];
-    writeFileSync(transcriptPath, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+    writeFileSync(
+      transcriptPath,
+      `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+    );
     const before = readFileSync(transcriptPath, "utf8");
 
     const response = await invoke("chat.deleteMessage", {
@@ -458,10 +535,13 @@ describe("native chat transcript mutations", () => {
     const release = new Promise<void>((resolveRelease) => {
       releaseBlocker = resolveRelease;
     });
-    const blocker = enqueueCommandInLane(resolveSessionLane(SOURCE_KEY), async () => {
-      blockerStarted();
-      await release;
-    });
+    const blocker = enqueueCommandInLane(
+      resolveSessionLane(SOURCE_KEY),
+      async () => {
+        blockerStarted();
+        await release;
+      },
+    );
     await started;
 
     let response: { ok: boolean; payload: unknown } | undefined;
@@ -496,8 +576,12 @@ describe("native chat transcript mutations", () => {
       sinceCompactionInputTokens: 8_000,
       sinceCompactionTurnCount: 3,
     });
-    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(entry!.inputTokens!);
-    expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"entry-2"');
+    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(
+      entry!.inputTokens!,
+    );
+    expect(readFileSync(transcriptPath, "utf8")).not.toContain(
+      '"id":"entry-2"',
+    );
   });
 
   it("restores the larger selected-path measurement when rewinding across compaction", async () => {
@@ -517,7 +601,9 @@ describe("native chat transcript mutations", () => {
     expect(entry?.inputTokens).toBe(153_857);
     expect(entry?.totalTokensFresh).toBe(false);
     expect(getChat(SOURCE_KEY)?.lastTurnPromptTokens).toBe(153_857);
-    expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"compact"');
+    expect(readFileSync(transcriptPath, "utf8")).not.toContain(
+      '"id":"compact"',
+    );
     expect(readFileSync(transcriptPath, "utf8")).not.toContain('"id":"small"');
   });
 
@@ -549,7 +635,8 @@ describe("native chat transcript mutations", () => {
       transcriptSeq: 1,
     });
     expect(first?.ok).toBe(true);
-    const firstBound = SessionStore.get(storePath, SOURCE_KEY)?.inputTokens ?? 0;
+    const firstBound =
+      SessionStore.get(storePath, SOURCE_KEY)?.inputTokens ?? 0;
     const firstDisplay = getChat(SOURCE_KEY)?.lastTurnPromptTokens ?? 0;
     expect(firstBound).toBeGreaterThan(0);
     expect(firstBound).toBeLessThan(1_000);
@@ -591,6 +678,8 @@ describe("native chat transcript mutations", () => {
     expect(entry?.inputTokens).toBeGreaterThan(0);
     expect(entry?.inputTokens).toBeLessThan(1_000);
     expect(getChat(SOURCE_KEY)?.lastTurnPromptTokens).toBeGreaterThan(0);
-    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(entry!.inputTokens!);
+    expect(getChat(SOURCE_KEY)!.lastTurnPromptTokens).toBeLessThanOrEqual(
+      entry!.inputTokens!,
+    );
   });
 });

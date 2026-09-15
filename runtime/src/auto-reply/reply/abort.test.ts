@@ -19,14 +19,19 @@ import {
   stopSubagentsForRequesterYielding,
   tryFastAbortFromMessage,
 } from "./abort.js";
-import { enqueueFollowupRun, getFollowupQueueDepth, type FollowupRun } from "./queue.js";
+import {
+  enqueueFollowupRun,
+  getFollowupQueueDepth,
+  type FollowupRun,
+} from "./queue.js";
 import { __testing as queueCleanupTesting } from "./queue/cleanup.js";
 import { initSessionState } from "./session.js";
 import { buildTestCtx } from "./test-ctx.js";
 
 vi.mock("../../agents/pi-embedded.js", () => ({
   abortEmbeddedPiRun: vi.fn().mockReturnValue(true),
-  resolveEmbeddedSessionLane: (key: string) => `session:${key.trim() || "main"}`,
+  resolveEmbeddedSessionLane: (key: string) =>
+    `session:${key.trim() || "main"}`,
 }));
 
 const commandQueueMocks = vi.hoisted(() => ({
@@ -36,13 +41,17 @@ const commandQueueMocks = vi.hoisted(() => ({
 vi.mock("../../process/command-queue.js", () => commandQueueMocks);
 
 const subagentRegistryMocks = vi.hoisted(() => ({
-  listSubagentRunsForRequester: vi.fn<(requesterSessionKey: string) => SubagentRunRecord[]>(() => []),
+  listSubagentRunsForRequester: vi.fn<
+    (requesterSessionKey: string) => SubagentRunRecord[]
+  >(() => []),
   markSubagentRunTerminated: vi.fn(() => 1),
 }));
 
 vi.mock("../../agents/subagent-registry.js", () => ({
-  listSubagentRunsForRequester: subagentRegistryMocks.listSubagentRunsForRequester,
-  listSubagentRunsForController: subagentRegistryMocks.listSubagentRunsForRequester,
+  listSubagentRunsForRequester:
+    subagentRegistryMocks.listSubagentRunsForRequester,
+  listSubagentRunsForController:
+    subagentRegistryMocks.listSubagentRunsForRequester,
   markSubagentRunTerminated: subagentRegistryMocks.markSubagentRunTerminated,
 }));
 
@@ -67,9 +76,16 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
 }));
 
 describe("abort detection", () => {
-  async function writeSessionStore(storePath: string, sessionIdsByKey: Record<string, string>, nowMs = Date.now()) {
+  async function writeSessionStore(
+    storePath: string,
+    sessionIdsByKey: Record<string, string>,
+    nowMs = Date.now(),
+  ) {
     const storeEntries = Object.fromEntries(
-      Object.entries(sessionIdsByKey).map(([key, sessionId]) => [key, { sessionId, updatedAt: nowMs }]),
+      Object.entries(sessionIdsByKey).map(([key, sessionId]) => [
+        key,
+        { sessionId, updatedAt: nowMs },
+      ]),
     );
     await fs.writeFile(storePath, JSON.stringify(storeEntries, null, 2));
   }
@@ -83,7 +99,9 @@ describe("abort detection", () => {
     const storePath = path.join(root, "sessions.json");
     const cfg = {
       session: { store: storePath },
-      ...(typeof params?.commandsTextEnabled === "boolean" ? { commands: { text: params.commandsTextEnabled } } : {}),
+      ...(typeof params?.commandsTextEnabled === "boolean"
+        ? { commands: { text: params.commandsTextEnabled } }
+        : {}),
     } as EasyConfig;
     if (params?.sessionIdsByKey) {
       await writeSessionStore(storePath, params.sessionIdsByKey, params.nowMs);
@@ -110,15 +128,24 @@ describe("abort detection", () => {
         Surface: "telegram",
         From: params.from,
         To: params.to,
-        ...(params.targetSessionKey ? { CommandTargetSessionKey: params.targetSessionKey } : {}),
+        ...(params.targetSessionKey
+          ? { CommandTargetSessionKey: params.targetSessionKey }
+          : {}),
         ...(params.messageSid ? { MessageSid: params.messageSid } : {}),
-        ...(typeof params.timestamp === "number" ? { Timestamp: params.timestamp } : {}),
+        ...(typeof params.timestamp === "number"
+          ? { Timestamp: params.timestamp }
+          : {}),
       }),
       cfg: params.cfg,
     });
   }
 
-  function enqueueQueuedFollowupRun(params: { root: string; cfg: EasyConfig; sessionId: string; sessionKey: string }) {
+  function enqueueQueuedFollowupRun(params: {
+    root: string;
+    cfg: EasyConfig;
+    sessionId: string;
+    sessionKey: string;
+  }) {
     const followupRun: FollowupRun = {
       prompt: "queued",
       enqueuedAt: Date.now(),
@@ -147,7 +174,9 @@ describe("abort detection", () => {
   }
 
   function expectSessionLaneCleared(sessionKey: string) {
-    expect(commandQueueMocks.clearCommandLane).toHaveBeenCalledWith(`session:${sessionKey}`);
+    expect(commandQueueMocks.clearCommandLane).toHaveBeenCalledWith(
+      `session:${sessionKey}`,
+    );
   }
 
   beforeEach(() => {
@@ -158,8 +187,10 @@ describe("abort detection", () => {
           cancelSession: acpManagerMocks.cancelSession,
         }) as never) as never,
       abortEmbeddedPiRun: () => true,
-      listSubagentRunsForController: subagentRegistryMocks.listSubagentRunsForRequester,
-      markSubagentRunTerminated: subagentRegistryMocks.markSubagentRunTerminated,
+      listSubagentRunsForController:
+        subagentRegistryMocks.listSubagentRunsForRequester,
+      markSubagentRunTerminated:
+        subagentRegistryMocks.markSubagentRunTerminated,
     });
     queueCleanupTesting.setDepsForTests({
       resolveEmbeddedSessionLane: (key) => `session:${key.trim() || "main"}`,
@@ -173,7 +204,9 @@ describe("abort detection", () => {
     abortTesting.resetDepsForTests();
     queueCleanupTesting.resetDepsForTests();
     commandQueueMocks.clearCommandLane.mockClear().mockReturnValue(1);
-    acpManagerMocks.resolveSession.mockReset().mockReturnValue({ kind: "none" });
+    acpManagerMocks.resolveSession
+      .mockReset()
+      .mockReturnValue({ kind: "none" });
     acpManagerMocks.cancelSession.mockReset().mockResolvedValue(undefined);
   });
 
@@ -271,8 +304,12 @@ describe("abort detection", () => {
     expect(isAbortRequestText("stopp")).toBe(true);
     expect(isAbortRequestText("pare")).toBe(true);
     expect(isAbortRequestText(" توقف ")).toBe(true);
-    expect(isAbortRequestText("/stop@openclaw_bot", { botUsername: "openclaw_bot" })).toBe(true);
-    expect(isAbortRequestText("/Stop@openclaw_bot", { botUsername: "openclaw_bot" })).toBe(true);
+    expect(
+      isAbortRequestText("/stop@openclaw_bot", { botUsername: "openclaw_bot" }),
+    ).toBe(true);
+    expect(
+      isAbortRequestText("/Stop@openclaw_bot", { botUsername: "openclaw_bot" }),
+    ).toBe(true);
 
     expect(isAbortRequestText("/status")).toBe(false);
     expect(isAbortRequestText("do not do that")).toBe(true);
@@ -454,7 +491,9 @@ describe("abort detection", () => {
       sessionKey,
       meta: {} as never,
     });
-    acpManagerMocks.cancelSession.mockRejectedValueOnce(new Error("cancel failed"));
+    acpManagerMocks.cancelSession.mockRejectedValueOnce(
+      new Error("cancel failed"),
+    );
 
     const result = await runStopCommand({
       cfg,
@@ -486,7 +525,10 @@ describe("abort detection", () => {
     });
 
     expect(result.handled).toBe(true);
-    const store = loadSessionStore(storePath) as Record<string, unknown>;
+    const store = loadSessionStore(storePath, "test") as Record<
+      string,
+      unknown
+    >;
     const entry = store[sessionKey] as {
       abortedLastRun?: boolean;
       abortCutoffMessageSid?: string;
@@ -516,7 +558,10 @@ describe("abort detection", () => {
     });
 
     expect(result.handled).toBe(true);
-    const store = loadSessionStore(storePath) as Record<string, unknown>;
+    const store = loadSessionStore(storePath, "test") as Record<
+      string,
+      unknown
+    >;
     const entry = store[targetSessionKey] as {
       abortedLastRun?: boolean;
       abortCutoffMessageSid?: string;
@@ -623,7 +668,8 @@ describe("abort detection", () => {
     subagentRegistryMocks.markSubagentRunTerminated.mockClear();
     const sessionKey = "telegram:parent";
     const depth1Key = "agent:main:subagent:child-ended";
-    const depth2Key = "agent:main:subagent:child-ended:subagent:grandchild-active";
+    const depth2Key =
+      "agent:main:subagent:child-ended:subagent:grandchild-active";
     const now = Date.now();
     const { cfg } = await createAbortConfig({
       nowMs: now,
@@ -674,7 +720,9 @@ describe("abort detection", () => {
     // Should skip killing the ended depth-1 run itself, but still kill depth-2.
     expect(result.stoppedSubagents).toBe(1);
     expectSessionLaneCleared(depth2Key);
-    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledWith(
+    expect(
+      subagentRegistryMocks.markSubagentRunTerminated,
+    ).toHaveBeenCalledWith(
       expect.objectContaining({ runId: "run-2", childSessionKey: depth2Key }),
     );
   });
@@ -719,8 +767,12 @@ describe("abort detection", () => {
       requesterSessionKey: sessionKey,
     });
 
-    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(1);
+    expect(
+      subagentRegistryMocks.markSubagentRunTerminated,
+    ).toHaveBeenCalledTimes(1);
     await expect(stopping).resolves.toEqual({ stopped: 2 });
-    expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(2);
+    expect(
+      subagentRegistryMocks.markSubagentRunTerminated,
+    ).toHaveBeenCalledTimes(2);
   });
 });

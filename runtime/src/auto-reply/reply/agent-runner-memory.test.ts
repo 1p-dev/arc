@@ -3,8 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import { ensureSessionTranscriptHeader, loadSessionStore, type SessionEntry } from "../../config/sessions.js";
-import { recordMemoryReminderReply, runMemoryReminderIfNeeded } from "./agent-runner-memory.js";
+import {
+  ensureSessionTranscriptHeader,
+  loadSessionStore,
+  type SessionEntry,
+} from "../../config/sessions.js";
+import {
+  recordMemoryReminderReply,
+  runMemoryReminderIfNeeded,
+} from "./agent-runner-memory.js";
 import {
   DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
   DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
@@ -16,7 +23,11 @@ import { persistRunSessionUsage } from "./session-run-accounting.js";
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
 });
 
 async function createFixture(
@@ -37,7 +48,10 @@ async function createFixture(
   };
   const sessionStore = { [sessionKey]: sessionEntry };
   await fs.writeFile(storePath, JSON.stringify(sessionStore), "utf-8");
-  await ensureSessionTranscriptHeader({ sessionFile: transcriptPath, sessionId });
+  await ensureSessionTranscriptHeader({
+    sessionFile: transcriptPath,
+    sessionId,
+  });
   return {
     sessionEntry,
     sessionFile,
@@ -74,8 +88,10 @@ async function readReminderMessages(transcriptPath: string) {
     .map((line) => JSON.parse(line) as { message?: Record<string, unknown> })
     .filter(
       (entry) =>
-        (entry.message?.openclawSystem as { data?: { source?: string } } | undefined)?.data?.source ===
-        "memory-reminder",
+        (
+          entry.message?.openclawSystem as
+            { data?: { source?: string } } | undefined
+        )?.data?.source === "memory-reminder",
     );
 }
 
@@ -106,8 +122,12 @@ describe("runMemoryReminderIfNeeded", () => {
         },
       },
     });
-    const stored = loadSessionStore(fixture.storePath)[fixture.sessionKey];
-    expect(stored.memoryReminderNextAt).toBe(nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS);
+    const stored = loadSessionStore(fixture.storePath, "test")[
+      fixture.sessionKey
+    ];
+    expect(stored.memoryReminderNextAt).toBe(
+      nowMs + DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
+    );
     expect(stored.memoryReminderReplyCount).toBe(0);
   });
 
@@ -121,7 +141,9 @@ describe("runMemoryReminderIfNeeded", () => {
     await runReminder(fixture, { nowMs });
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey]).toMatchObject({
+    expect(
+      loadSessionStore(fixture.storePath, "test")[fixture.sessionKey],
+    ).toMatchObject({
       memoryReminderNextAt: nowMs,
       memoryReminderReplyCount: 1,
     });
@@ -134,9 +156,10 @@ describe("runMemoryReminderIfNeeded", () => {
     await runReminder(fixture, { nowMs });
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderNextAt).toBe(
-      nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
-    );
+    expect(
+      loadSessionStore(fixture.storePath, "test")[fixture.sessionKey]
+        .memoryReminderNextAt,
+    ).toBe(nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS);
   });
 
   it("skips conversation-memory reminders for passthrough sessions", async () => {
@@ -153,7 +176,9 @@ describe("runMemoryReminderIfNeeded", () => {
 
     expect(result).toBe(fixture.sessionEntry);
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey]).toMatchObject({
+    expect(
+      loadSessionStore(fixture.storePath, "test")[fixture.sessionKey],
+    ).toMatchObject({
       memoryReminderNextAt: nowMs,
       memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
     });
@@ -178,6 +203,9 @@ describe("runMemoryReminderIfNeeded", () => {
     });
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderReplyCount).toBe(3);
+    expect(
+      loadSessionStore(fixture.storePath, "test")[fixture.sessionKey]
+        .memoryReminderReplyCount,
+    ).toBe(3);
   });
 });

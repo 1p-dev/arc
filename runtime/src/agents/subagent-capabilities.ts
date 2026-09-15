@@ -1,7 +1,10 @@
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore, resolveStorePath } from "../config/sessions.js";
-import { isSubagentSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
+import {
+  isSubagentSessionKey,
+  parseAgentSessionKey,
+} from "../routing/session-key.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 
 export const SUBAGENT_SESSION_ROLES = ["main", "orchestrator", "leaf"] as const;
@@ -25,7 +28,9 @@ function normalizeSessionKey(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function normalizeSubagentRole(value: unknown): SubagentSessionRole | undefined {
+function normalizeSubagentRole(
+  value: unknown,
+): SubagentSessionRole | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -33,7 +38,9 @@ function normalizeSubagentRole(value: unknown): SubagentSessionRole | undefined 
   return SUBAGENT_SESSION_ROLES.find((entry) => entry === trimmed);
 }
 
-function normalizeSubagentControlScope(value: unknown): SubagentControlScope | undefined {
+function normalizeSubagentControlScope(
+  value: unknown,
+): SubagentControlScope | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -41,7 +48,9 @@ function normalizeSubagentControlScope(value: unknown): SubagentControlScope | u
   return SUBAGENT_CONTROL_SCOPES.find((entry) => entry === trimmed);
 }
 
-function readSessionStore(storePath: string): Record<string, SessionCapabilityEntry> {
+function readSessionStore(
+  storePath: string,
+): Record<string, SessionCapabilityEntry> {
   try {
     // turn-path: whole-read KNOWN subagent-capabilities -- materialises the
     // whole store to answer a point lookup (`store[sessionKey]`, then a scan by
@@ -49,7 +58,7 @@ function readSessionStore(storePath: string): Record<string, SessionCapabilityEn
     // policy for a turn. 250 ms per call at 22k sessions (2026-06-14).
     // `resolveSessionEntryByKey` is the point query; the by-sessionId fallback
     // needs an index before it can follow.
-    return loadSessionStore(storePath);
+    return loadSessionStore(storePath, "subagent:capabilities");
   } catch {
     return {};
   }
@@ -78,7 +87,10 @@ function resolveSessionCapabilityEntry(params: {
   store?: Record<string, SessionCapabilityEntry>;
 }): SessionCapabilityEntry | undefined {
   if (params.store) {
-    return params.store[params.sessionKey] ?? findEntryBySessionId(params.store, params.sessionKey);
+    return (
+      params.store[params.sessionKey] ??
+      findEntryBySessionId(params.store, params.sessionKey)
+    );
   }
   if (!params.cfg) {
     return undefined;
@@ -87,15 +99,23 @@ function resolveSessionCapabilityEntry(params: {
   if (!parsed?.agentId) {
     return undefined;
   }
-  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed.agentId });
+  const storePath = resolveStorePath(params.cfg.session?.store, {
+    agentId: parsed.agentId,
+  });
   const store = readSessionStore(storePath);
-  return store[params.sessionKey] ?? findEntryBySessionId(store, params.sessionKey);
+  return (
+    store[params.sessionKey] ?? findEntryBySessionId(store, params.sessionKey)
+  );
 }
 
-export function resolveSubagentRoleForDepth(params: { depth: number; maxSpawnDepth?: number }): SubagentSessionRole {
+export function resolveSubagentRoleForDepth(params: {
+  depth: number;
+  maxSpawnDepth?: number;
+}): SubagentSessionRole {
   const depth = Number.isInteger(params.depth) ? Math.max(0, params.depth) : 0;
   const maxSpawnDepth =
-    typeof params.maxSpawnDepth === "number" && Number.isFinite(params.maxSpawnDepth)
+    typeof params.maxSpawnDepth === "number" &&
+    Number.isFinite(params.maxSpawnDepth)
       ? Math.max(1, Math.floor(params.maxSpawnDepth))
       : DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   if (depth <= 0) {
@@ -104,11 +124,16 @@ export function resolveSubagentRoleForDepth(params: { depth: number; maxSpawnDep
   return depth < maxSpawnDepth ? "orchestrator" : "leaf";
 }
 
-export function resolveSubagentControlScopeForRole(role: SubagentSessionRole): SubagentControlScope {
+export function resolveSubagentControlScopeForRole(
+  role: SubagentSessionRole,
+): SubagentControlScope {
   return role === "leaf" ? "none" : "children";
 }
 
-export function resolveSubagentCapabilities(params: { depth: number; maxSpawnDepth?: number }) {
+export function resolveSubagentCapabilities(params: {
+  depth: number;
+  maxSpawnDepth?: number;
+}) {
   const role = resolveSubagentRoleForDepth(params);
   const controlScope = resolveSubagentControlScopeForRole(role);
   return {
@@ -128,7 +153,9 @@ export function resolveStoredSubagentCapabilities(
   },
 ) {
   const normalizedSessionKey = normalizeSessionKey(sessionKey);
-  const maxSpawnDepth = opts?.cfg?.agents?.defaults?.subagents?.maxSpawnDepth ?? DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
+  const maxSpawnDepth =
+    opts?.cfg?.agents?.defaults?.subagents?.maxSpawnDepth ??
+    DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   const depth = getSubagentDepthFromSessionStore(normalizedSessionKey, {
     cfg: opts?.cfg,
     store: opts?.store,
@@ -142,10 +169,13 @@ export function resolveStoredSubagentCapabilities(
     store: opts?.store,
   });
   const storedRole = normalizeSubagentRole(entry?.subagentRole);
-  const storedControlScope = normalizeSubagentControlScope(entry?.subagentControlScope);
+  const storedControlScope = normalizeSubagentControlScope(
+    entry?.subagentControlScope,
+  );
   const fallback = resolveSubagentCapabilities({ depth, maxSpawnDepth });
   const role = storedRole ?? fallback.role;
-  const controlScope = storedControlScope ?? resolveSubagentControlScopeForRole(role);
+  const controlScope =
+    storedControlScope ?? resolveSubagentControlScopeForRole(role);
   return {
     depth,
     role,

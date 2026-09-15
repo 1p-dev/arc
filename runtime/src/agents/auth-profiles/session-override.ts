@@ -5,10 +5,12 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId } from "../model-selection.js";
 
-let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
+let sessionStoreRuntimePromise:
+  Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 
 function loadSessionStoreRuntime() {
-  sessionStoreRuntimePromise ??= import("../../config/sessions/store.runtime.js");
+  sessionStoreRuntimePromise ??=
+    import("../../config/sessions/store.runtime.js");
   return sessionStoreRuntimePromise;
 }
 
@@ -21,7 +23,9 @@ function isProfileForProvider(params: {
   if (!entry?.provider) {
     return false;
   }
-  return normalizeProviderId(entry.provider) === normalizeProviderId(params.provider);
+  return (
+    normalizeProviderId(entry.provider) === normalizeProviderId(params.provider)
+  );
 }
 
 export async function clearSessionAuthProfileOverride(params: {
@@ -39,7 +43,7 @@ export async function clearSessionAuthProfileOverride(params: {
   if (storePath) {
     await (
       await loadSessionStoreRuntime()
-    ).updateSessionStore(storePath, (store) => {
+    ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
       store[sessionKey] = sessionEntry;
     });
   }
@@ -55,27 +59,56 @@ export async function resolveSessionAuthProfileOverride(params: {
   storePath?: string;
   isNewSession: boolean;
 }): Promise<string | undefined> {
-  const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath, isNewSession } = params;
+  const {
+    cfg,
+    provider,
+    agentDir,
+    sessionEntry,
+    sessionStore,
+    sessionKey,
+    storePath,
+    isNewSession,
+  } = params;
   if (!sessionEntry || !sessionStore || !sessionKey) {
     return sessionEntry?.authProfileOverride;
   }
 
-  const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  const store = ensureAuthProfileStore(agentDir, {
+    allowKeychainPrompt: false,
+  });
   const order = resolveAuthProfileOrder({ cfg, store, provider });
   let current = sessionEntry.authProfileOverride?.trim();
 
   if (current && !store.profiles[current]) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
-  if (current && !isProfileForProvider({ provider, profileId: current, store })) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+  if (
+    current &&
+    !isProfileForProvider({ provider, profileId: current, store })
+  ) {
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
   if (current && order.length > 0 && !order.includes(current)) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
@@ -83,7 +116,9 @@ export async function resolveSessionAuthProfileOverride(params: {
     return undefined;
   }
 
-  const pickFirstAvailable = () => order.find((profileId) => !isProfileInCooldown(store, profileId)) ?? order[0];
+  const pickFirstAvailable = () =>
+    order.find((profileId) => !isProfileInCooldown(store, profileId)) ??
+    order[0];
   const pickNextAvailable = (active: string) => {
     const startIndex = order.indexOf(active);
     if (startIndex < 0) {
@@ -106,7 +141,11 @@ export async function resolveSessionAuthProfileOverride(params: {
 
   const source =
     sessionEntry.authProfileOverrideSource ??
-    (typeof sessionEntry.authProfileOverrideCompactionCount === "number" ? "auto" : current ? "user" : undefined);
+    (typeof sessionEntry.authProfileOverrideCompactionCount === "number"
+      ? "auto"
+      : current
+        ? "user"
+        : undefined);
   if (source === "user" && current && !isNewSession) {
     return current;
   }
@@ -136,7 +175,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     if (storePath) {
       await (
         await loadSessionStoreRuntime()
-      ).updateSessionStore(storePath, (store) => {
+      ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
         store[sessionKey] = sessionEntry;
       });
     }

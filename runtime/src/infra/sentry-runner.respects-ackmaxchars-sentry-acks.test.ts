@@ -45,7 +45,9 @@ describe("runSentryOnce ack handling", () => {
     } = {},
   ) {
     return {
-      ...(params.sendWhatsApp ? { whatsapp: params.sendWhatsApp as unknown } : {}),
+      ...(params.sendWhatsApp
+        ? { whatsapp: params.sendWhatsApp as unknown }
+        : {}),
       getQueueSize: params.getQueueSize ?? (() => 0),
       nowMs: params.nowMs ?? (() => 0),
       webAuthExists: params.webAuthExists ?? (async () => true),
@@ -61,7 +63,9 @@ describe("runSentryOnce ack handling", () => {
     } = {},
   ) {
     return {
-      ...(params.sendTelegram ? { telegram: params.sendTelegram as unknown } : {}),
+      ...(params.sendTelegram
+        ? { telegram: params.sendTelegram as unknown }
+        : {}),
       getQueueSize: params.getQueueSize ?? (() => 0),
       nowMs: params.nowMs ?? (() => 0),
     } satisfies SentryDeps;
@@ -200,7 +204,11 @@ describe("runSentryOnce ack handling", () => {
       });
 
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(WHATSAPP_GROUP, "SENTRY_OK", expect.any(Object));
+      expect(sendWhatsApp).toHaveBeenCalledWith(
+        WHATSAPP_GROUP,
+        "SENTRY_OK",
+        expect.any(Object),
+      );
     });
   });
 
@@ -211,7 +219,8 @@ describe("runSentryOnce ack handling", () => {
       expectedCalls: 0,
     },
     {
-      title: "strips responsePrefix before HEARTBEAT_OK detection and suppresses short ack text",
+      title:
+        "strips responsePrefix before HEARTBEAT_OK detection and suppresses short ack text",
       replyText: "[openclaw] HEARTBEAT_OK all good",
       messages: { responsePrefix: "[openclaw]" },
       expectedCalls: 0,
@@ -224,20 +233,26 @@ describe("runSentryOnce ack handling", () => {
       expectedText: "History check complete",
     },
   ])("$title", async ({ replyText, messages, expectedCalls, expectedText }) => {
-    await withTempTelegramHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const sendTelegram = await runTelegramHeartbeatWithDefaults({
-        tmpDir,
-        storePath,
-        replySpy,
-        replyText,
-        messages,
-      });
+    await withTempTelegramHeartbeatSandbox(
+      async ({ tmpDir, storePath, replySpy }) => {
+        const sendTelegram = await runTelegramHeartbeatWithDefaults({
+          tmpDir,
+          storePath,
+          replySpy,
+          replyText,
+          messages,
+        });
 
-      expect(sendTelegram).toHaveBeenCalledTimes(expectedCalls);
-      if (expectedText) {
-        expect(sendTelegram).toHaveBeenCalledWith(TELEGRAM_GROUP, expectedText, expect.any(Object));
-      }
-    });
+        expect(sendTelegram).toHaveBeenCalledTimes(expectedCalls);
+        if (expectedText) {
+          expect(sendTelegram).toHaveBeenCalledWith(
+            TELEGRAM_GROUP,
+            expectedText,
+            expect.any(Object),
+          );
+        }
+      },
+    );
   });
 
   it("skips sentry LLM calls when visibility disables all output", async () => {
@@ -305,7 +320,7 @@ describe("runSentryOnce ack handling", () => {
       replySpy.mockImplementationOnce(async () => {
         // Simulate a real user turn bumping updatedAt mid-sentry. Write through
         // the store (SQLite-backed); a raw sessions.json write is no longer seen.
-        const parsed = loadSessionStore(storePath);
+        const parsed = loadSessionStore(storePath, "test");
         const entry = parsed[sessionKey];
         if (entry) {
           parsed[sessionKey] = { ...entry, updatedAt: bumpedUpdatedAt };
@@ -319,7 +334,10 @@ describe("runSentryOnce ack handling", () => {
         deps: makeWhatsAppDeps(),
       });
 
-      const finalStore = loadSessionStore(storePath) as Record<string, { updatedAt?: number } | undefined>;
+      const finalStore = loadSessionStore(storePath, "test") as Record<
+        string,
+        { updatedAt?: number } | undefined
+      >;
       expect(finalStore[sessionKey]?.updatedAt).toBe(bumpedUpdatedAt);
     });
   });
@@ -354,34 +372,39 @@ describe("runSentryOnce ack handling", () => {
     telegram: Record<string, unknown>;
     expectedAccountId: string | undefined;
   }): Promise<void> {
-    await withTempTelegramHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = createHeartbeatConfig({
-        tmpDir,
-        storePath,
-        sentry: params.sentry,
-        channels: { telegram: params.telegram },
-      });
-      await seedMainSessionStore(storePath, cfg, {
-        lastChannel: "telegram",
-        lastProvider: "telegram",
-        lastTo: TELEGRAM_GROUP,
-      });
+    await withTempTelegramHeartbeatSandbox(
+      async ({ tmpDir, storePath, replySpy }) => {
+        const cfg = createHeartbeatConfig({
+          tmpDir,
+          storePath,
+          sentry: params.sentry,
+          channels: { telegram: params.telegram },
+        });
+        await seedMainSessionStore(storePath, cfg, {
+          lastChannel: "telegram",
+          lastProvider: "telegram",
+          lastTo: TELEGRAM_GROUP,
+        });
 
-      replySpy.mockResolvedValue({ text: "Hello from heartbeat" });
-      const sendTelegram = createMessageSendSpy({ chatId: TELEGRAM_GROUP });
+        replySpy.mockResolvedValue({ text: "Hello from heartbeat" });
+        const sendTelegram = createMessageSendSpy({ chatId: TELEGRAM_GROUP });
 
-      await runSentryOnce({
-        cfg,
-        deps: makeTelegramDeps({ sendTelegram }),
-      });
+        await runSentryOnce({
+          cfg,
+          deps: makeTelegramDeps({ sendTelegram }),
+        });
 
-      expect(sendTelegram).toHaveBeenCalledTimes(1);
-      expect(sendTelegram).toHaveBeenCalledWith(
-        TELEGRAM_GROUP,
-        "Hello from heartbeat",
-        expect.objectContaining({ accountId: params.expectedAccountId, verbose: false }),
-      );
-    });
+        expect(sendTelegram).toHaveBeenCalledTimes(1);
+        expect(sendTelegram).toHaveBeenCalledWith(
+          TELEGRAM_GROUP,
+          "Hello from heartbeat",
+          expect.objectContaining({
+            accountId: params.expectedAccountId,
+            verbose: false,
+          }),
+        );
+      },
+    );
   }
 
   it.each([
@@ -392,7 +415,8 @@ describe("runSentryOnce ack handling", () => {
       expectedAccountId: undefined,
     },
     {
-      title: "does not pre-resolve telegram accountId (allows config-only account tokens)",
+      title:
+        "does not pre-resolve telegram accountId (allows config-only account tokens)",
       sentry: { every: "5m", target: "telegram" },
       telegram: {
         accounts: {
@@ -412,6 +436,10 @@ describe("runSentryOnce ack handling", () => {
       expectedAccountId: "work",
     },
   ])("$title", async ({ sentry, telegram, expectedAccountId }) => {
-    await expectTelegramHeartbeatAccountId({ sentry, telegram, expectedAccountId });
+    await expectTelegramHeartbeatAccountId({
+      sentry,
+      telegram,
+      expectedAccountId,
+    });
   });
 });

@@ -8,10 +8,18 @@ import {
 } from "../auto-reply/reply/subagents-utils.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { loadSessionStore, resolveStorePath, SessionStore } from "../config/sessions.js";
+import {
+  loadSessionStore,
+  resolveStorePath,
+  SessionStore,
+} from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
-import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
+import {
+  isSubagentSessionKey,
+  parseAgentSessionKey,
+  type ParsedAgentSessionKey,
+} from "../routing/session-key.js";
 import {
   formatDurationCompact,
   formatTokenUsageDisplay,
@@ -96,7 +104,11 @@ export type BuiltSubagentList = {
   text: string;
 };
 
-function resolveStorePathForKey(cfg: EasyConfig, key: string, parsed?: ParsedAgentSessionKey | null) {
+function resolveStorePathForKey(
+  cfg: EasyConfig,
+  key: string,
+  parsed?: ParsedAgentSessionKey | null,
+) {
   return resolveStorePath(cfg.session?.store, {
     agentId: parsed?.agentId,
   });
@@ -111,7 +123,7 @@ export function resolveSessionEntryForKey(params: {
   const storePath = resolveStorePathForKey(params.cfg, params.key, parsed);
   let store = params.cache.get(storePath);
   if (!store) {
-    store = loadSessionStore(storePath);
+    store = loadSessionStore(storePath, "subagent:control");
     params.cache.set(storePath, store);
   }
   return {
@@ -150,7 +162,9 @@ export function resolveSubagentController(params: {
   };
 }
 
-export function listControlledSubagentRuns(controllerSessionKey: string): SubagentRunRecord[] {
+export function listControlledSubagentRuns(
+  controllerSessionKey: string,
+): SubagentRunRecord[] {
   return sortSubagentRuns(listSubagentRunsForController(controllerSessionKey));
 }
 
@@ -187,7 +201,9 @@ export function listControlledSpawnedSessions(params: {
     key: params.controllerSessionKey,
     cache,
   }).entry;
-  const childKeys = Array.isArray(controller?.childSessionKeys) ? controller.childSessionKeys : [];
+  const childKeys = Array.isArray(controller?.childSessionKeys)
+    ? controller.childSessionKeys
+    : [];
   const seen = new Set<string>();
   const views: SubagentRunRecord[] = [];
   for (const raw of childKeys) {
@@ -200,7 +216,11 @@ export function listControlledSpawnedSessions(params: {
     if (getSubagentRunByChildSessionKey(childSessionKey)) {
       continue;
     }
-    const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: childSessionKey, cache }).entry;
+    const entry = resolveSessionEntryForKey({
+      cfg: params.cfg,
+      key: childSessionKey,
+      cache,
+    }).entry;
     if (!entry?.sessionId) {
       continue;
     }
@@ -225,7 +245,9 @@ export function listControlledSpawnedSessions(params: {
       accumulatedRuntimeMs: entry.runtimeMs ?? 0,
       cleanupHandled: true,
       ...(entry.model ? { model: entry.model } : {}),
-      ...(active ? {} : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
+      ...(active
+        ? {}
+        : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
     } as SubagentRunRecord);
   }
   return views;
@@ -254,11 +276,17 @@ export function createPendingDescendantCounter() {
   };
 }
 
-export function isActiveSubagentRun(entry: SubagentRunRecord, pendingDescendantCount: (sessionKey: string) => number) {
+export function isActiveSubagentRun(
+  entry: SubagentRunRecord,
+  pendingDescendantCount: (sessionKey: string) => number,
+) {
   return !entry.endedAt || pendingDescendantCount(entry.childSessionKey) > 0;
 }
 
-function resolveRunStatus(entry: SubagentRunRecord, options?: { pendingDescendants?: number }) {
+function resolveRunStatus(
+  entry: SubagentRunRecord,
+  options?: { pendingDescendants?: number },
+) {
   const pendingDescendants = Math.max(0, options?.pendingDescendants ?? 0);
   if (pendingDescendants > 0) {
     const childLabel = pendingDescendants === 1 ? "child" : "children";
@@ -279,7 +307,8 @@ function resolveRunStatus(entry: SubagentRunRecord, options?: { pendingDescendan
 
 function resolveModelRef(entry?: SessionEntry) {
   const model = typeof entry?.model === "string" ? entry.model.trim() : "";
-  const provider = typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
+  const provider =
+    typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
   if (model.includes("/")) {
     return model;
   }
@@ -292,8 +321,12 @@ function resolveModelRef(entry?: SessionEntry) {
   if (provider) {
     return provider;
   }
-  const overrideModel = typeof entry?.modelOverride === "string" ? entry.modelOverride.trim() : "";
-  const overrideProvider = typeof entry?.providerOverride === "string" ? entry.providerOverride.trim() : "";
+  const overrideModel =
+    typeof entry?.modelOverride === "string" ? entry.modelOverride.trim() : "";
+  const overrideProvider =
+    typeof entry?.providerOverride === "string"
+      ? entry.providerOverride.trim()
+      : "";
   if (overrideModel.includes("/")) {
     return overrideModel;
   }
@@ -364,7 +397,11 @@ export function buildSubagentList(params: {
       pendingDescendants,
     });
     const childSessions = Array.from(
-      new Set(listSubagentRunsForController(entry.childSessionKey).map((run) => run.childSessionKey)),
+      new Set(
+        listSubagentRunsForController(entry.childSessionKey).map(
+          (run) => run.childSessionKey,
+        ),
+      ),
     );
     const runtime = formatDurationCompact(runtimeMs);
     const label = truncateLine(resolveSubagentLabel(entry), 48);
@@ -392,23 +429,41 @@ export function buildSubagentList(params: {
   };
   const active = params.runs
     .filter((entry) => isActiveSubagentRun(entry, pendingDescendantCount))
-    .map((entry) => buildListEntry(entry, getSubagentSessionRuntimeMs(entry, now) ?? 0));
+    .map((entry) =>
+      buildListEntry(entry, getSubagentSessionRuntimeMs(entry, now) ?? 0),
+    );
   const recent = params.runs
     .filter(
       (entry) =>
-        !isActiveSubagentRun(entry, pendingDescendantCount) && !!entry.endedAt && (entry.endedAt ?? 0) >= recentCutoff,
+        !isActiveSubagentRun(entry, pendingDescendantCount) &&
+        !!entry.endedAt &&
+        (entry.endedAt ?? 0) >= recentCutoff,
     )
-    .map((entry) => buildListEntry(entry, getSubagentSessionRuntimeMs(entry, entry.endedAt ?? now) ?? 0));
+    .map((entry) =>
+      buildListEntry(
+        entry,
+        getSubagentSessionRuntimeMs(entry, entry.endedAt ?? now) ?? 0,
+      ),
+    );
   return {
     total: params.runs.length,
     active,
     recent,
-    text: buildListText({ active, recent, recentMinutes: params.recentMinutes }),
+    text: buildListText({
+      active,
+      recent,
+      recentMinutes: params.recentMinutes,
+    }),
   };
 }
 
-function ensureControllerOwnsRun(params: { controller: ResolvedSubagentController; entry: SubagentRunRecord }) {
-  const owner = params.entry.controllerSessionKey?.trim() || params.entry.requesterSessionKey;
+function ensureControllerOwnsRun(params: {
+  controller: ResolvedSubagentController;
+  entry: SubagentRunRecord;
+}) {
+  const owner =
+    params.entry.controllerSessionKey?.trim() ||
+    params.entry.requesterSessionKey;
   if (owner === params.controller.controllerSessionKey) {
     return undefined;
   }
@@ -438,18 +493,26 @@ async function killSubagentRun(params: {
     );
   }
   if (resolved.entry) {
-    await SessionStore.update(resolved.storePath, childSessionKey, async (current) => {
-      current.abortedLastRun = true;
-      current.updatedAt = Date.now();
-      return current;
-    });
+    await SessionStore.update(
+      resolved.storePath,
+      childSessionKey,
+      async (current) => {
+        current.abortedLastRun = true;
+        current.updatedAt = Date.now();
+        return current;
+      },
+    );
   }
   const marked = markSubagentRunTerminated({
     runId: params.entry.runId,
     childSessionKey,
     reason: "killed",
   });
-  const killed = marked > 0 || aborted || cleared.followupCleared > 0 || cleared.laneCleared > 0;
+  const killed =
+    marked > 0 ||
+    aborted ||
+    cleared.followupCleared > 0 ||
+    cleared.laneCleared > 0;
   return { killed, sessionId };
 }
 
@@ -521,7 +584,11 @@ export async function killAllControlledSubagentRuns(params: {
     seenChildSessionKeys.add(childKey);
 
     if (!entry.endedAt) {
-      const stopResult = await killSubagentRun({ cfg: params.cfg, entry, cache });
+      const stopResult = await killSubagentRun({
+        cfg: params.cfg,
+        entry,
+        cache,
+      });
       if (stopResult.killed) {
         killed += 1;
         killedLabels.push(resolveSubagentLabel(entry));
@@ -591,7 +658,10 @@ export async function killControlledSubagentRun(params: {
       text: `${resolveSubagentLabel(params.entry)} is already finished.`,
     };
   }
-  const cascadeText = cascade.killed > 0 ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})` : "";
+  const cascadeText =
+    cascade.killed > 0
+      ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})`
+      : "";
   return {
     status: "ok" as const,
     runId: params.entry.runId,
@@ -605,7 +675,10 @@ export async function killControlledSubagentRun(params: {
   };
 }
 
-export async function killSubagentRunAdmin(params: { cfg: EasyConfig; sessionKey: string }) {
+export async function killSubagentRunAdmin(params: {
+  cfg: EasyConfig;
+  sessionKey: string;
+}) {
   const targetSessionKey = params.sessionKey.trim();
   if (!targetSessionKey) {
     return { found: false as const, killed: false };
@@ -709,7 +782,8 @@ export async function steerControlledSubagentRun(params: {
         status: "rate_limited",
         runId: params.entry.runId,
         sessionKey: params.entry.childSessionKey,
-        error: "Steer rate limit exceeded. Wait a moment before sending another steer.",
+        error:
+          "Steer rate limit exceeded. Wait a moment before sending another steer.",
       };
     }
     steerRateLimit.set(rateKey, now);
@@ -723,7 +797,8 @@ export async function steerControlledSubagentRun(params: {
     cache: new Map<string, Record<string, SessionEntry>>(),
   });
   const sessionId =
-    typeof targetSession.entry?.sessionId === "string" && targetSession.entry.sessionId.trim()
+    typeof targetSession.entry?.sessionId === "string" &&
+    targetSession.entry.sessionId.trim()
       ? targetSession.entry.sessionId.trim()
       : undefined;
 
@@ -822,10 +897,13 @@ export async function sendControlledSubagentMessage(params: {
 
   const targetSessionKey = params.entry.childSessionKey;
   const parsed = parseAgentSessionKey(targetSessionKey);
-  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
+  const storePath = resolveStorePath(params.cfg.session?.store, {
+    agentId: parsed?.agentId,
+  });
   const targetSessionEntry = SessionStore.get(storePath, targetSessionKey);
   const targetSessionId =
-    typeof targetSessionEntry?.sessionId === "string" && targetSessionEntry.sessionId.trim()
+    typeof targetSessionEntry?.sessionId === "string" &&
+    targetSessionEntry.sessionId.trim()
       ? targetSessionEntry.sessionId.trim()
       : undefined;
 
@@ -845,13 +923,17 @@ export async function sendControlledSubagentMessage(params: {
     },
     timeoutMs: 10_000,
   });
-  const responseRunId = typeof response?.runId === "string" ? response.runId : undefined;
+  const responseRunId =
+    typeof response?.runId === "string" ? response.runId : undefined;
   if (responseRunId) {
     runId = responseRunId;
   }
 
   const waitMs = 30_000;
-  const wait = await subagentControlDeps.callGateway<{ status?: string; error?: string }>({
+  const wait = await subagentControlDeps.callGateway<{
+    status?: string;
+    error?: string;
+  }>({
     method: "agent.wait",
     params: { runId, timeoutMs: waitMs },
     timeoutMs: waitMs + 2_000,
@@ -860,15 +942,20 @@ export async function sendControlledSubagentMessage(params: {
     return { status: "timeout" as const, runId };
   }
   if (wait?.status === "error") {
-    const waitError = typeof wait.error === "string" ? wait.error : "unknown error";
+    const waitError =
+      typeof wait.error === "string" ? wait.error : "unknown error";
     return { status: "error" as const, runId, error: waitError };
   }
 
-  const history = await subagentControlDeps.callGateway<{ messages: Array<unknown> }>({
+  const history = await subagentControlDeps.callGateway<{
+    messages: Array<unknown>;
+  }>({
     method: "chat.history",
     params: { sessionKey: targetSessionKey, limit: 50 },
   });
-  const filtered = stripToolMessages(Array.isArray(history?.messages) ? history.messages : []);
+  const filtered = stripToolMessages(
+    Array.isArray(history?.messages) ? history.messages : [],
+  );
   const last = filtered.length > 0 ? filtered[filtered.length - 1] : undefined;
   const replyText = last ? extractAssistantText(last) : undefined;
   return { status: "ok" as const, runId, replyText };
@@ -877,7 +964,10 @@ export async function sendControlledSubagentMessage(params: {
 export function resolveControlledSubagentTarget(
   runs: SubagentRunRecord[],
   token: string | undefined,
-  options?: { recentMinutes?: number; isActive?: (entry: SubagentRunRecord) => boolean },
+  options?: {
+    recentMinutes?: number;
+    isActive?: (entry: SubagentRunRecord) => boolean;
+  },
 ): SubagentTargetResolution {
   return resolveSubagentTargetFromRuns({
     runs,
@@ -890,8 +980,10 @@ export function resolveControlledSubagentTarget(
       invalidIndex: (value) => `Invalid subagent index: ${value}`,
       unknownSession: (value) => `Unknown subagent session: ${value}`,
       ambiguousLabel: (value) => `Ambiguous subagent label: ${value}`,
-      ambiguousLabelPrefix: (value) => `Ambiguous subagent label prefix: ${value}`,
-      ambiguousRunIdPrefix: (value) => `Ambiguous subagent run id prefix: ${value}`,
+      ambiguousLabelPrefix: (value) =>
+        `Ambiguous subagent label prefix: ${value}`,
+      ambiguousRunIdPrefix: (value) =>
+        `Ambiguous subagent run id prefix: ${value}`,
       unknownTarget: (value) => `Unknown subagent target: ${value}`,
     },
   });

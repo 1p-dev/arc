@@ -1,10 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
-import { listAgentIds, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
-import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
-import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
+import {
+  listAgentIds,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../agents/agent-scope.js";
+import {
+  AVATAR_VERSION_PARAM,
+  buildAvatarVersion,
+} from "../agents/avatar-cache.js";
+import {
+  lookupContextTokens,
+  resolveContextTokensForModel,
+} from "../agents/context.js";
+import {
+  DEFAULT_CONTEXT_TOKENS,
+  DEFAULT_MODEL,
+  DEFAULT_PROVIDER,
+} from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   inferUniqueProviderFromConfiguredModels,
@@ -44,7 +58,11 @@ import {
   type SessionScope,
 } from "../config/sessions.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
-import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
+import {
+  normalizeAgentId,
+  normalizeMainKey,
+  parseAgentSessionKey,
+} from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import {
   AVATAR_MAX_BYTES,
@@ -55,8 +73,14 @@ import {
   resolveAvatarMime,
 } from "../shared/avatar-policy.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
-import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
-import { readLatestSessionUsageFromTranscript, readSessionTitleFieldsFromTranscript } from "./session-utils.fs.js";
+import {
+  estimateUsageCost,
+  resolveModelCostConfig,
+} from "../utils/usage-format.js";
+import {
+  readLatestSessionUsageFromTranscript,
+  readSessionTitleFieldsFromTranscript,
+} from "./session-utils.fs.js";
 import {
   canonicalizeSessionKeyForAgent,
   canonicalizeSpawnedByForAgent,
@@ -124,7 +148,11 @@ function tryResolveExistingPath(value: string): string | null {
   }
 }
 
-function _resolveIdentityAvatarUrl(cfg: EasyConfig, agentId: string, avatar: string | undefined): string | undefined {
+function _resolveIdentityAvatarUrl(
+  cfg: EasyConfig,
+  agentId: string,
+  avatar: string | undefined,
+): string | undefined {
   if (!avatar) {
     return undefined;
   }
@@ -139,7 +167,8 @@ function _resolveIdentityAvatarUrl(cfg: EasyConfig, agentId: string, avatar: str
     return undefined;
   }
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const workspaceRoot = tryResolveExistingPath(workspaceDir) ?? path.resolve(workspaceDir);
+  const workspaceRoot =
+    tryResolveExistingPath(workspaceDir) ?? path.resolve(workspaceDir);
   const resolvedCandidate = path.resolve(workspaceRoot, trimmed);
   if (!isPathWithinRoot(workspaceRoot, resolvedCandidate)) {
     return undefined;
@@ -168,7 +197,10 @@ function _resolveIdentityAvatarUrl(cfg: EasyConfig, agentId: string, avatar: str
   }
 }
 
-function formatSessionIdPrefix(sessionId: string, updatedAt?: number | null): string {
+function formatSessionIdPrefix(
+  sessionId: string,
+  updatedAt?: number | null,
+): string {
   const prefix = sessionId.slice(0, 8);
   if (updatedAt && updatedAt > 0) {
     const d = new Date(updatedAt);
@@ -219,28 +251,49 @@ export function deriveSessionTitle(
 }
 
 function resolveSessionRuntimeMs(
-  run: { startedAt?: number; endedAt?: number; accumulatedRuntimeMs?: number } | null,
+  run: {
+    startedAt?: number;
+    endedAt?: number;
+    accumulatedRuntimeMs?: number;
+  } | null,
   now: number,
 ) {
   return getSubagentSessionRuntimeMs(run, now);
 }
 
-function resolvePositiveNumber(value: number | null | undefined): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+function resolvePositiveNumber(
+  value: number | null | undefined,
+): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
 }
 
-function resolveNonNegativeNumber(value: number | null | undefined): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+function resolveNonNegativeNumber(
+  value: number | null | undefined,
+): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
 }
 
 function resolveEstimatedSessionCostUsd(params: {
   cfg: EasyConfig;
   provider?: string;
   model?: string;
-  entry?: Pick<SessionEntry, "estimatedCostUsd" | "inputTokens" | "outputTokens" | "cacheRead" | "cacheWrite">;
+  entry?: Pick<
+    SessionEntry,
+    | "estimatedCostUsd"
+    | "inputTokens"
+    | "outputTokens"
+    | "cacheRead"
+    | "cacheWrite"
+  >;
   explicitCostUsd?: number;
 }): number | undefined {
-  const explicitCostUsd = resolveNonNegativeNumber(params.explicitCostUsd ?? params.entry?.estimatedCostUsd);
+  const explicitCostUsd = resolveNonNegativeNumber(
+    params.explicitCostUsd ?? params.entry?.estimatedCostUsd,
+  );
   if (explicitCostUsd !== undefined) {
     return explicitCostUsd;
   }
@@ -248,7 +301,12 @@ function resolveEstimatedSessionCostUsd(params: {
   const output = resolvePositiveNumber(params.entry?.outputTokens);
   const cacheRead = resolvePositiveNumber(params.entry?.cacheRead);
   const cacheWrite = resolvePositiveNumber(params.entry?.cacheWrite);
-  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined) {
+  if (
+    input === undefined &&
+    output === undefined &&
+    cacheRead === undefined &&
+    cacheWrite === undefined
+  ) {
     return undefined;
   }
   const cost = resolveModelCostConfig({
@@ -286,7 +344,9 @@ export type SessionRelationshipIndex = {
 };
 
 /** One pass over the store, replicating the per-row scan in resolveChildSessionKeys. */
-function buildStoreChildrenByParent(store: Record<string, SessionEntry>): Map<string, string[]> {
+function buildStoreChildrenByParent(
+  store: Record<string, SessionEntry>,
+): Map<string, string[]> {
   const byParent = new Map<string, string[]>();
   for (const [key, entry] of Object.entries(store)) {
     if (!entry) {
@@ -311,7 +371,9 @@ function buildStoreChildrenByParent(store: Record<string, SessionEntry>): Map<st
   return byParent;
 }
 
-export function buildSessionRelationshipIndex(store: Record<string, SessionEntry>): SessionRelationshipIndex {
+export function buildSessionRelationshipIndex(
+  store: Record<string, SessionEntry>,
+): SessionRelationshipIndex {
   const runs = getSubagentRunRelationshipIndex();
   return {
     runsByController: runs.runsByController,
@@ -334,7 +396,9 @@ function resolveChildSessionKeys(
       .filter((value) => typeof value === "string" && value.trim().length > 0),
   );
   if (relationshipIndex) {
-    for (const key of relationshipIndex.storeChildrenByParent.get(controllerSessionKey) ?? []) {
+    for (const key of relationshipIndex.storeChildrenByParent.get(
+      controllerSessionKey,
+    ) ?? []) {
       if (key !== controllerSessionKey) {
         childSessionKeys.add(key);
       }
@@ -346,7 +410,10 @@ function resolveChildSessionKeys(
       }
       const spawnedBy = entry.spawnedBy?.trim();
       const parentSessionKey = entry.parentSessionKey?.trim();
-      if (spawnedBy === controllerSessionKey || parentSessionKey === controllerSessionKey) {
+      if (
+        spawnedBy === controllerSessionKey ||
+        parentSessionKey === controllerSessionKey
+      ) {
         childSessionKeys.add(key);
       }
     }
@@ -376,8 +443,15 @@ function resolveTranscriptUsageFallback(params: {
     return null;
   }
   const parsed = parseAgentSessionKey(params.key);
-  const agentId = parsed?.agentId ? normalizeAgentId(parsed.agentId) : resolveDefaultAgentId(params.cfg);
-  const snapshot = readLatestSessionUsageFromTranscript(entry.sessionId, params.storePath, entry.sessionFile, agentId);
+  const agentId = parsed?.agentId
+    ? normalizeAgentId(parsed.agentId)
+    : resolveDefaultAgentId(params.cfg);
+  const snapshot = readLatestSessionUsageFromTranscript(
+    entry.sessionId,
+    params.storePath,
+    entry.sessionFile,
+    agentId,
+  );
   if (!snapshot) {
     return null;
   }
@@ -408,7 +482,10 @@ function resolveTranscriptUsageFallback(params: {
   };
 }
 
-export function classifySessionKey(key: string, entry?: SessionEntry): GatewaySessionRow["kind"] {
+export function classifySessionKey(
+  key: string,
+  entry?: SessionEntry,
+): GatewaySessionRow["kind"] {
   if (key === "global") {
     return "global";
   }
@@ -424,7 +501,9 @@ export function classifySessionKey(key: string, entry?: SessionEntry): GatewaySe
   return "direct";
 }
 
-export function parseGroupKey(key: string): { channel?: string; kind?: "group" | "channel"; id?: string } | null {
+export function parseGroupKey(
+  key: string,
+): { channel?: string; kind?: "group" | "channel"; id?: string } | null {
   const agentParsed = parseAgentSessionKey(key);
   const rawKey = agentParsed?.rest ?? key;
   const parts = rawKey.split(":").filter(Boolean);
@@ -459,7 +538,11 @@ export function parseGroupKey(key: string): { channel?: string; kind?: "group" |
  * workspace, so an escape advertises no URL at all. A merely MISSING file still
  * returns the base URL, because the route falls back to avatar.webp there.
  */
-function buildAgentAvatarUrl(cfg: EasyConfig, agentId: string, avatarFile?: string): string | undefined {
+function buildAgentAvatarUrl(
+  cfg: EasyConfig,
+  agentId: string,
+  avatarFile?: string,
+): string | undefined {
   const base = `/__avatars__/${encodeURIComponent(agentId)}`;
   try {
     const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
@@ -475,7 +558,10 @@ function buildAgentAvatarUrl(cfg: EasyConfig, agentId: string, avatarFile?: stri
     const realWorkspace = tryResolveExistingPath(workspace);
     const realResolved = tryResolveExistingPath(resolved);
     if (realWorkspace && realResolved) {
-      if (realResolved !== realWorkspace && !realResolved.startsWith(realWorkspace + path.sep)) {
+      if (
+        realResolved !== realWorkspace &&
+        !realResolved.startsWith(realWorkspace + path.sep)
+      ) {
         return undefined;
       }
     }
@@ -495,7 +581,10 @@ export function listAgentsForGateway(cfg: EasyConfig): {
   const defaultId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
-  const configuredById = new Map<string, { name?: string; identity?: GatewayAgentRow["identity"] }>();
+  const configuredById = new Map<
+    string,
+    { name?: string; identity?: GatewayAgentRow["identity"] }
+  >();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
@@ -507,12 +596,19 @@ export function listAgentsForGateway(cfg: EasyConfig): {
           emoji: entry.identity.emoji?.trim() || undefined,
           avatar: entry.identity.avatar?.trim() || undefined,
           avatarUrl: entry.identity.avatar?.trim()
-            ? buildAgentAvatarUrl(cfg, normalizeAgentId(entry.id), entry.identity.avatar)
+            ? buildAgentAvatarUrl(
+                cfg,
+                normalizeAgentId(entry.id),
+                entry.identity.avatar,
+              )
             : undefined,
         }
       : undefined;
     configuredById.set(normalizeAgentId(entry.id), {
-      name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : undefined,
+      name:
+        typeof entry.name === "string" && entry.name.trim()
+          ? entry.name.trim()
+          : undefined,
       identity,
     });
   }
@@ -542,13 +638,21 @@ function mergeSessionEntryIntoCombined(params: {
     combined[canonicalKey] = {
       ...entry,
       ...existing,
-      spawnedBy: canonicalizeSpawnedByForAgent(cfg, agentId, existing.spawnedBy ?? entry.spawnedBy),
+      spawnedBy: canonicalizeSpawnedByForAgent(
+        cfg,
+        agentId,
+        existing.spawnedBy ?? entry.spawnedBy,
+      ),
     };
   } else {
     combined[canonicalKey] = {
       ...existing,
       ...entry,
-      spawnedBy: canonicalizeSpawnedByForAgent(cfg, agentId, entry.spawnedBy ?? existing?.spawnedBy),
+      spawnedBy: canonicalizeSpawnedByForAgent(
+        cfg,
+        agentId,
+        entry.spawnedBy ?? existing?.spawnedBy,
+      ),
     };
   }
 }
@@ -583,7 +687,10 @@ function mergeSessionEntryIntoCombined(params: {
  * `findSessionEntriesByCanonicalKey` for a lookup, `findSessionEntriesByParents`
  * for relationships, and `listCombinedSessionEntriesPage` for a page.
  */
-export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
+export function loadCombinedSessionStoreForGateway(
+  cfg: EasyConfig,
+  caller: string,
+): {
   storePath: string;
   store: Record<string, SessionEntry>;
 } {
@@ -595,7 +702,7 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     // materialiser; it cannot be judged at its own call site. What is judged is
     // every caller of `loadCombinedSessionStoreForGateway` that sits on the turn
     // path, and the check reaches all of them.
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, `combined:${caller}`);
     const combined: Record<string, SessionEntry> = {};
     for (const [key, entry] of Object.entries(store)) {
       const canonicalKey = canonicalizeSessionKeyForAgent(defaultAgentId, key);
@@ -617,7 +724,7 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     const storePath = target.storePath;
     // turn-path: whole-read allowed because it is the same materialiser as
     // above, over the per-agent stores rather than the one configured store.
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, `combined:${caller}`);
     for (const [key, entry] of Object.entries(store)) {
       const canonicalKey = canonicalizeSessionKeyForAgent(agentId, key);
       mergeSessionEntryIntoCombined({
@@ -630,7 +737,10 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     }
   }
 
-  const storePath = typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
+  const storePath =
+    typeof storeConfig === "string" && storeConfig.trim()
+      ? storeConfig.trim()
+      : "(multiple)";
   return { storePath, store: combined };
 }
 
@@ -641,7 +751,9 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
     defaultModel: DEFAULT_MODEL,
   });
   const contextTokens =
-    cfg.agents?.defaults?.contextTokens ?? lookupContextTokens(resolved.model) ?? DEFAULT_CONTEXT_TOKENS;
+    cfg.agents?.defaults?.contextTokens ??
+    lookupContextTokens(resolved.model) ??
+    DEFAULT_CONTEXT_TOKENS;
   return {
     modelProvider: resolved.provider ?? null,
     model: resolved.model ?? null,
@@ -651,7 +763,12 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
 
 export function resolveSessionModelRef(
   cfg: EasyConfig,
-  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  entry?:
+    | SessionEntry
+    | Pick<
+        SessionEntry,
+        "model" | "modelProvider" | "modelOverride" | "providerOverride"
+      >,
   agentId?: string,
   /**
    * What a turn would run when the session has recorded no model and pinned
@@ -687,7 +804,10 @@ export function resolveSessionModelRef(
       // provider the user has no credentials for.
       return { provider: runtimeProvider, model: runtimeModel };
     }
-    const parsedRuntime = parseModelRef(runtimeModel, provider || DEFAULT_PROVIDER);
+    const parsedRuntime = parseModelRef(
+      runtimeModel,
+      provider || DEFAULT_PROVIDER,
+    );
     if (parsedRuntime) {
       provider = parsedRuntime.provider;
       model = parsedRuntime.model;
@@ -701,7 +821,8 @@ export function resolveSessionModelRef(
   // then finally to configured defaults.
   const storedModelOverride = entry?.modelOverride?.trim();
   if (storedModelOverride) {
-    const overrideProvider = entry?.providerOverride?.trim() || provider || DEFAULT_PROVIDER;
+    const overrideProvider =
+      entry?.providerOverride?.trim() || provider || DEFAULT_PROVIDER;
     const parsedOverride = parseModelRef(storedModelOverride, overrideProvider);
     if (parsedOverride) {
       provider = parsedOverride.provider;
@@ -759,10 +880,15 @@ export function resolveSessionThinkingState(params: {
       ...deriveRoutingContextFromSessionKey(params.sessionKey),
     },
   });
-  const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId, {
-    provider: route.primary.provider,
-    model: route.primary.model,
-  });
+  const { provider, model } = resolveSessionModelRef(
+    params.cfg,
+    params.entry,
+    params.agentId,
+    {
+      provider: route.primary.provider,
+      model: route.primary.model,
+    },
+  );
   const resolved = resolveAttemptThinking({
     cfg: params.cfg,
     provider,
@@ -783,7 +909,12 @@ export function resolveSessionThinkingState(params: {
 
 export function resolveSessionModelIdentityRef(
   cfg: EasyConfig,
-  entry?: SessionEntry | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  entry?:
+    | SessionEntry
+    | Pick<
+        SessionEntry,
+        "model" | "modelProvider" | "modelOverride" | "providerOverride"
+      >,
   agentId?: string,
   fallbackModelRef?: string,
 ): { provider?: string; model: string } {
@@ -869,23 +1000,37 @@ export function buildGatewaySessionRow(params: {
     originLabel;
   const deliveryFields = normalizeSessionDeliveryFields(entry);
   const parsedAgent = parseAgentSessionKey(key);
-  const sessionAgentId = normalizeAgentId(parsedAgent?.agentId ?? resolveDefaultAgentId(cfg));
+  const sessionAgentId = normalizeAgentId(
+    parsedAgent?.agentId ?? resolveDefaultAgentId(cfg),
+  );
   const subagentRun =
     params.includeRelationships === false
       ? undefined
       : params.relationshipIndex
         ? (params.relationshipIndex.runByChildSessionKey.get(key) ?? null)
         : getSubagentRunByChildSessionKey(key);
-  const subagentStatus = subagentRun ? resolveSubagentSessionStatus(subagentRun) : undefined;
-  const subagentStartedAt = subagentRun ? getSubagentSessionStartedAt(subagentRun) : undefined;
+  const subagentStatus = subagentRun
+    ? resolveSubagentSessionStatus(subagentRun)
+    : undefined;
+  const subagentStartedAt = subagentRun
+    ? getSubagentSessionStartedAt(subagentRun)
+    : undefined;
   const subagentEndedAt = subagentRun ? subagentRun.endedAt : undefined;
-  const subagentRuntimeMs = subagentRun ? resolveSessionRuntimeMs(subagentRun, now) : undefined;
-  const resolvedModel = resolveSessionModelIdentityRef(cfg, entry, sessionAgentId, subagentRun?.model);
+  const subagentRuntimeMs = subagentRun
+    ? resolveSessionRuntimeMs(subagentRun, now)
+    : undefined;
+  const resolvedModel = resolveSessionModelIdentityRef(
+    cfg,
+    entry,
+    sessionAgentId,
+    subagentRun?.model,
+  );
   const modelProvider = resolvedModel.provider;
   const model = resolvedModel.model ?? DEFAULT_MODEL;
   const transcriptUsage =
     params.includeTranscriptUsageFallback !== false &&
-    (resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) === undefined ||
+    (resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) ===
+      undefined ||
       resolvePositiveNumber(entry?.contextTokens) === undefined ||
       resolveEstimatedSessionCostUsd({
         cfg,
@@ -903,13 +1048,18 @@ export function buildGatewaySessionRow(params: {
         })
       : null;
   const totalTokens =
-    resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) ?? resolvePositiveNumber(transcriptUsage?.totalTokens);
+    resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) ??
+    resolvePositiveNumber(transcriptUsage?.totalTokens);
   const totalTokensFresh =
-    typeof totalTokens === "number" && Number.isFinite(totalTokens) && totalTokens > 0
+    typeof totalTokens === "number" &&
+    Number.isFinite(totalTokens) &&
+    totalTokens > 0
       ? true
       : transcriptUsage?.totalTokensFresh === true;
   const childSessions =
-    params.includeRelationships === false ? undefined : resolveChildSessionKeys(key, store, params.relationshipIndex);
+    params.includeRelationships === false
+      ? undefined
+      : resolveChildSessionKeys(key, store, params.relationshipIndex);
   const estimatedCostUsd =
     resolveEstimatedSessionCostUsd({
       cfg,
@@ -930,8 +1080,16 @@ export function buildGatewaySessionRow(params: {
 
   let derivedTitle: string | undefined;
   let lastMessagePreview: string | undefined;
-  if (entry?.sessionId && (params.includeDerivedTitles || params.includeLastMessage)) {
-    const fields = readSessionTitleFieldsFromTranscript(entry.sessionId, storePath, entry.sessionFile, sessionAgentId);
+  if (
+    entry?.sessionId &&
+    (params.includeDerivedTitles || params.includeLastMessage)
+  ) {
+    const fields = readSessionTitleFieldsFromTranscript(
+      entry.sessionId,
+      storePath,
+      entry.sessionFile,
+      sessionAgentId,
+    );
     if (params.includeDerivedTitles) {
       derivedTitle = deriveSessionTitle(entry, fields.firstUserMessage);
     }
@@ -1002,7 +1160,8 @@ export function loadGatewaySessionRow(
     now?: number;
   },
 ): GatewaySessionRow | null {
-  const { cfg, storePath, store, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  const { cfg, storePath, store, entry, canonicalKey } =
+    loadSessionEntry(sessionKey);
   if (!entry) {
     return null;
   }
@@ -1068,20 +1227,29 @@ export type SessionGroupTraversalProgress = {
   members: number;
 };
 
-function resolveGroupParentKey(key: string, store: Record<string, SessionEntry>): string | undefined {
+function resolveGroupParentKey(
+  key: string,
+  store: Record<string, SessionEntry>,
+): string | undefined {
   const entry = store[key];
-  const storedParent = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
+  const storedParent =
+    entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
   if (storedParent) {
     return storedParent;
   }
-  return getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() || undefined;
+  return (
+    getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() ||
+    undefined
+  );
 }
 
 /**
  * Every agent store a combined gateway read spans: the one configured store
  * when `session.store` names a file, otherwise every discovered agent store.
  */
-export function resolveGatewaySessionStoreTargets(cfg: EasyConfig): SessionStoreTarget[] {
+export function resolveGatewaySessionStoreTargets(
+  cfg: EasyConfig,
+): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   if (storeConfig && !isStorePathTemplate(storeConfig)) {
     return [
@@ -1102,7 +1270,10 @@ function loadSessionGroupEntry(params: {
   store: Record<string, SessionEntry>;
   misses: Set<string>;
 }): SessionEntry | undefined {
-  const canonicalKey = resolveSessionStoreKey({ cfg: params.cfg, sessionKey: params.key });
+  const canonicalKey = resolveSessionStoreKey({
+    cfg: params.cfg,
+    sessionKey: params.key,
+  });
   if (params.store[canonicalKey]) {
     return params.store[canonicalKey];
   }
@@ -1146,7 +1317,9 @@ function buildSessionGroupMember(params: {
   const { key, depth, parentKey, childKeys, store, cfg } = params;
   const entry = store[key];
   const run = getSubagentRunByChildSessionKey(key);
-  const agentId = normalizeAgentId(parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg));
+  const agentId = normalizeAgentId(
+    parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg),
+  );
   return {
     key,
     sessionId: entry?.sessionId,
@@ -1168,7 +1341,9 @@ function buildSessionGroupMember(params: {
     status: run ? resolveSubagentSessionStatus(run) : entry?.status,
     startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
     endedAt: run ? run.endedAt : entry?.endedAt,
-    runtimeMs: run ? resolveSessionRuntimeMs(run, Date.now()) : entry?.runtimeMs,
+    runtimeMs: run
+      ? resolveSessionRuntimeMs(run, Date.now())
+      : entry?.runtimeMs,
     ...(entry?.acp
       ? {
           acp: {
@@ -1179,7 +1354,11 @@ function buildSessionGroupMember(params: {
             // UI). One scalar on the existing request/response row; the
             // runtime-options override wins, mirroring resolveAcpSessionCwd.
             ...(entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim()
-              ? { cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim() }
+              ? {
+                  cwd:
+                    entry.acp.runtimeOptions?.cwd?.trim() ||
+                    entry.acp.cwd?.trim(),
+                }
               : {}),
           },
         }
@@ -1203,7 +1382,8 @@ function* traverseSessionGroup(
   const store: Record<string, SessionEntry> = {};
   const misses = new Set<string>();
   const childKeysByParent = new Map<string, string[]>();
-  const getEntry = (key: string) => loadSessionGroupEntry({ cfg, key, store, misses });
+  const getEntry = (key: string) =>
+    loadSessionGroupEntry({ cfg, key, store, misses });
   const getChildKeys = (key: string): string[] => {
     const cached = childKeysByParent.get(key);
     if (cached) {
@@ -1219,12 +1399,20 @@ function* traverseSessionGroup(
       }
     }
     for (const run of listSubagentRunsForController(key)) {
-      if (typeof run.childSessionKey === "string" && run.childSessionKey.trim()) {
-        childKeys.add(resolveSessionStoreKey({ cfg, sessionKey: run.childSessionKey }));
+      if (
+        typeof run.childSessionKey === "string" &&
+        run.childSessionKey.trim()
+      ) {
+        childKeys.add(
+          resolveSessionStoreKey({ cfg, sessionKey: run.childSessionKey }),
+        );
       }
     }
     for (const child of SessionStore.findChildren(targets, key)) {
-      const childKey = canonicalizeSessionKeyForAgent(child.agentId, child.sessionKey);
+      const childKey = canonicalizeSessionKeyForAgent(
+        child.agentId,
+        child.sessionKey,
+      );
       mergeSessionEntryIntoCombined({
         cfg,
         combined: store,
@@ -1244,7 +1432,11 @@ function* traverseSessionGroup(
   // internal wrapper consumes the same traversal without yielding.
   yield { phase: "initial", members: 0 };
   const activeChildren = getChildKeys(activeKey);
-  if (!getEntry(activeKey) && !getSubagentRunByChildSessionKey(activeKey) && activeChildren.length === 0) {
+  if (
+    !getEntry(activeKey) &&
+    !getSubagentRunByChildSessionKey(activeKey) &&
+    activeChildren.length === 0
+  ) {
     return null;
   }
 
@@ -1264,7 +1456,9 @@ function* traverseSessionGroup(
   // Walk down from the root, collecting the full descendant tree.
   const members: SessionGroupMember[] = [];
   const visited = new Set<string>();
-  const queue: Array<{ key: string; depth: number; parentKey?: string }> = [{ key: rootKey, depth: 0 }];
+  const queue: Array<{ key: string; depth: number; parentKey?: string }> = [
+    { key: rootKey, depth: 0 },
+  ];
   const scheduled = new Set<string>([rootKey]);
   for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
     const node = queue[queueIndex];
@@ -1288,7 +1482,9 @@ function* traverseSessionGroup(
         continue;
       }
       if (scheduled.size >= MAX_SESSION_GROUP_MEMBERS) {
-        throw new Error(`session group exceeds the safe traversal limit (${MAX_SESSION_GROUP_MEMBERS})`);
+        throw new Error(
+          `session group exceeds the safe traversal limit (${MAX_SESSION_GROUP_MEMBERS})`,
+        );
       }
       scheduled.add(ck);
       queue.push({ key: ck, depth: node.depth + 1, parentKey: node.key });
@@ -1298,7 +1494,9 @@ function* traverseSessionGroup(
   return { rootKey, activeKey, members };
 }
 
-export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
+export function loadSessionGroup(
+  sessionKey: string,
+): SessionGroupResult | null {
   const traversal = traverseSessionGroup(sessionKey);
   let step = traversal.next();
   while (!step.done) {
@@ -1366,7 +1564,9 @@ const CHILD_LOOKUP_PARENTS_PER_CHUNK = 500;
  * yields between row batches, and the driver decides whether control returns
  * to the event loop.
  */
-function* generateSessionsListResult(params: ListSessionsFromStoreParams): Generator<void, SessionsListResult, void> {
+function* generateSessionsListResult(
+  params: ListSessionsFromStoreParams,
+): Generator<void, SessionsListResult, void> {
   const { cfg, storePath, store, opts } = params;
   const now = Date.now();
 
@@ -1376,15 +1576,22 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
   const includeLastMessage = opts.includeLastMessage === true;
   const spawnedBy = typeof opts.spawnedBy === "string" ? opts.spawnedBy : "";
   const label = typeof opts.label === "string" ? opts.label.trim() : "";
-  const agentId = typeof opts.agentId === "string" ? normalizeAgentId(opts.agentId) : "";
+  const agentId =
+    typeof opts.agentId === "string" ? normalizeAgentId(opts.agentId) : "";
   const searchRaw = typeof opts.search === "string" ? opts.search.trim() : "";
   const useRegex = opts.regex === true;
   const updatedAfter =
-    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter) ? opts.updatedAfter : undefined;
+    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter)
+      ? opts.updatedAfter
+      : undefined;
   const updatedBefore =
-    typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined;
+    typeof opts.updatedBefore === "number" &&
+    Number.isFinite(opts.updatedBefore)
+      ? opts.updatedBefore
+      : undefined;
   const activeMinutes =
-    typeof opts.activeMinutes === "number" && Number.isFinite(opts.activeMinutes)
+    typeof opts.activeMinutes === "number" &&
+    Number.isFinite(opts.activeMinutes)
       ? Math.max(1, Math.floor(opts.activeMinutes))
       : undefined;
 
@@ -1451,7 +1658,9 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
     }
   }
 
-  let sessions = rows.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  let sessions = rows.toSorted(
+    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
+  );
 
   if (searchRaw) {
     let matcher: (text: string) => boolean;
@@ -1463,7 +1672,9 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
         re = null; // invalid pattern -> fall back to a substring match below
       }
       const needle = searchRaw.toLowerCase();
-      matcher = re ? (text) => re.test(text) : (text) => text.toLowerCase().includes(needle);
+      matcher = re
+        ? (text) => re.test(text)
+        : (text) => text.toLowerCase().includes(needle);
     } else {
       const needle = searchRaw.toLowerCase();
       matcher = (text) => text.toLowerCase().includes(needle);
@@ -1471,7 +1682,14 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
     sessions = sessions.filter((s) => {
       // derivedTitle is only populated when includeDerivedTitles is set (it reads
       // the transcript); pass includeDerivedTitles to match on the chat title.
-      const fields = [s.displayName, s.label, s.subject, s.sessionId, s.key, s.derivedTitle];
+      const fields = [
+        s.displayName,
+        s.label,
+        s.subject,
+        s.sessionId,
+        s.key,
+        s.derivedTitle,
+      ];
       return fields.some((f) => typeof f === "string" && matcher(f));
     });
   }
@@ -1490,7 +1708,10 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
 
   const total = sessions.length;
 
-  const skipN = typeof opts.skip === "number" && Number.isFinite(opts.skip) ? Math.max(0, Math.floor(opts.skip)) : 0;
+  const skipN =
+    typeof opts.skip === "number" && Number.isFinite(opts.skip)
+      ? Math.max(0, Math.floor(opts.skip))
+      : 0;
   if (skipN > 0) {
     sessions = sessions.slice(skipN);
   }
@@ -1510,7 +1731,9 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
   };
 }
 
-export function listSessionsFromStore(params: ListSessionsFromStoreParams): SessionsListResult {
+export function listSessionsFromStore(
+  params: ListSessionsFromStoreParams,
+): SessionsListResult {
   const generator = generateSessionsListResult(params);
   let step = generator.next();
   while (!step.done) {
@@ -1586,14 +1809,24 @@ export async function listSessionsPageCooperatively(params: {
     // such a runtime keeps working slowly rather than failing. The SQL path
     // above is what a healthy instance takes, and #727's guard
     // (`NO_WHOLE_STORE_FILES`) holds the RPC handlers to it.
-    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts });
+    const { storePath, store } = loadCombinedSessionStoreForGateway(
+      cfg,
+      "gateway:sessions-list-degraded",
+    );
+    return await listSessionsFromStoreCooperatively({
+      cfg,
+      storePath,
+      store,
+      opts,
+    });
   }
 
   const now = Date.now();
   const storeConfig = cfg.session?.store;
   const storePath =
-    typeof storeConfig === "string" && storeConfig.trim() && !isStorePathTemplate(storeConfig)
+    typeof storeConfig === "string" &&
+    storeConfig.trim() &&
+    !isStorePathTemplate(storeConfig)
       ? resolveStorePath(storeConfig)
       : typeof storeConfig === "string" && storeConfig.trim()
         ? storeConfig.trim()
@@ -1605,7 +1838,9 @@ export async function listSessionsPageCooperatively(params: {
   const pointKey = typeof opts.key === "string" ? opts.key.trim() : "";
   if (pointKey) {
     const matches = findSessionEntriesByCanonicalKey(targets, pointKey);
-    const newest = matches.toSorted((a, b) => (a.entry.updatedAt ?? 0) - (b.entry.updatedAt ?? 0)).at(-1);
+    const newest = matches
+      .toSorted((a, b) => (a.entry.updatedAt ?? 0) - (b.entry.updatedAt ?? 0))
+      .at(-1);
     const sessions = newest
       ? [
           buildGatewaySessionRow({
@@ -1617,7 +1852,9 @@ export async function listSessionsPageCooperatively(params: {
             now,
             includeDerivedTitles: opts.includeDerivedTitles === true,
             includeLastMessage: opts.includeLastMessage === true,
-            relationshipIndex: await buildPageRelationshipIndex(cfg, targets, [pointKey]),
+            relationshipIndex: await buildPageRelationshipIndex(cfg, targets, [
+              pointKey,
+            ]),
           }),
         ]
       : [];
@@ -1632,12 +1869,16 @@ export async function listSessionsPageCooperatively(params: {
   }
 
   const activeMinutes =
-    typeof opts.activeMinutes === "number" && Number.isFinite(opts.activeMinutes)
+    typeof opts.activeMinutes === "number" &&
+    Number.isFinite(opts.activeMinutes)
       ? Math.max(1, Math.floor(opts.activeMinutes))
       : undefined;
   const updatedAfterOpt =
-    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter) ? opts.updatedAfter : undefined;
-  const activeCutoff = activeMinutes !== undefined ? now - activeMinutes * 60_000 : undefined;
+    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter)
+      ? opts.updatedAfter
+      : undefined;
+  const activeCutoff =
+    activeMinutes !== undefined ? now - activeMinutes * 60_000 : undefined;
   // Both narrow the same column, so the tighter bound wins -- the map version
   // applied them as two successive filters, which is the same thing.
   const updatedAfter =
@@ -1645,20 +1886,37 @@ export async function listSessionsPageCooperatively(params: {
       ? Math.max(updatedAfterOpt, activeCutoff)
       : (updatedAfterOpt ?? activeCutoff);
 
-  const skip = typeof opts.skip === "number" && Number.isFinite(opts.skip) ? Math.max(0, Math.floor(opts.skip)) : 0;
+  const skip =
+    typeof opts.skip === "number" && Number.isFinite(opts.skip)
+      ? Math.max(0, Math.floor(opts.skip))
+      : 0;
   const limit =
-    typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.max(1, Math.floor(opts.limit)) : undefined;
+    typeof opts.limit === "number" && Number.isFinite(opts.limit)
+      ? Math.max(1, Math.floor(opts.limit))
+      : undefined;
 
   const filter = {
     includeGlobal: opts.includeGlobal === true,
     includeUnknown: opts.includeUnknown === true,
-    agentId: typeof opts.agentId === "string" && opts.agentId.trim() ? normalizeAgentId(opts.agentId) : undefined,
+    agentId:
+      typeof opts.agentId === "string" && opts.agentId.trim()
+        ? normalizeAgentId(opts.agentId)
+        : undefined,
     spawnedBy: resolveSpawnedByCandidates(cfg, opts.spawnedBy),
-    label: typeof opts.label === "string" && opts.label.trim() ? opts.label.trim() : undefined,
+    label:
+      typeof opts.label === "string" && opts.label.trim()
+        ? opts.label.trim()
+        : undefined,
     updatedAfter,
     updatedBefore:
-      typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore) ? opts.updatedBefore : undefined,
-    search: typeof opts.search === "string" && opts.search.trim() ? opts.search.trim() : undefined,
+      typeof opts.updatedBefore === "number" &&
+      Number.isFinite(opts.updatedBefore)
+        ? opts.updatedBefore
+        : undefined,
+    search:
+      typeof opts.search === "string" && opts.search.trim()
+        ? opts.search.trim()
+        : undefined,
     regex: opts.regex === true,
   };
 
@@ -1674,7 +1932,8 @@ export async function listSessionsPageCooperatively(params: {
   let cursor: SessionCombinedCursor | undefined;
   let skipRemaining = skip;
   for (;;) {
-    const remaining = limit === undefined ? LIST_SESSIONS_CHUNK_ROWS : limit - order.length;
+    const remaining =
+      limit === undefined ? LIST_SESSIONS_CHUNK_ROWS : limit - order.length;
     if (remaining <= 0) {
       break;
     }
@@ -1695,11 +1954,20 @@ export async function listSessionsPageCooperatively(params: {
     for (const row of chunk.rows) {
       const target = chunk.targetByNamespace.get(row.namespace);
       const agentId = target?.agentId ?? resolveDefaultStoreAgentId(cfg);
-      const canonicalKey = canonicalizeSessionKeyForAgent(agentId, row.sessionKey);
+      const canonicalKey = canonicalizeSessionKeyForAgent(
+        agentId,
+        row.sessionKey,
+      );
       if (!combined[canonicalKey]) {
         order.push(canonicalKey);
       }
-      mergeSessionEntryIntoCombined({ cfg, combined, entry: row.entry, agentId, canonicalKey });
+      mergeSessionEntryIntoCombined({
+        cfg,
+        combined,
+        entry: row.entry,
+        agentId,
+        canonicalKey,
+      });
     }
     cursor = chunk.nextCursor;
     if (!cursor) {
@@ -1711,7 +1979,11 @@ export async function listSessionsPageCooperatively(params: {
   // ONE relationship index for the whole page, not a lookup per row. The runs
   // half comes from the registry's own bulk view; the store half is the indexed
   // reverse lookup that replaces the pass over the whole map.
-  const relationshipIndex = await buildPageRelationshipIndex(cfg, targets, order);
+  const relationshipIndex = await buildPageRelationshipIndex(
+    cfg,
+    targets,
+    order,
+  );
 
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
@@ -1760,7 +2032,10 @@ export async function listSessionsPageCooperatively(params: {
  * Without this a listing filtered by a controller's canonical main key would
  * miss every child that recorded its parent as `agent:<id>:main`.
  */
-function resolveSpawnedByCandidates(cfg: EasyConfig, spawnedBy: unknown): string[] | undefined {
+function resolveSpawnedByCandidates(
+  cfg: EasyConfig,
+  spawnedBy: unknown,
+): string[] | undefined {
   const requested = typeof spawnedBy === "string" ? spawnedBy.trim() : "";
   if (!requested) {
     return undefined;
@@ -1794,16 +2069,27 @@ export function findSessionEntriesByCanonicalKey(
   targets: readonly SessionStoreTarget[],
   canonicalKey: string,
 ): Array<{ agentId: string; sessionKey: string; entry: SessionEntry }> {
-  const out: Array<{ agentId: string; sessionKey: string; entry: SessionEntry }> = [];
+  const out: Array<{
+    agentId: string;
+    sessionKey: string;
+    entry: SessionEntry;
+  }> = [];
   const parsed = parseAgentSessionKey(canonicalKey);
   for (const target of targets) {
     const storedKeys = new Set<string>([canonicalKey]);
-    if (parsed && normalizeAgentId(parsed.agentId) === normalizeAgentId(target.agentId)) {
+    if (
+      parsed &&
+      normalizeAgentId(parsed.agentId) === normalizeAgentId(target.agentId)
+    ) {
       storedKeys.add(parsed.rest);
     }
     for (const storedKey of storedKeys) {
       const entry = SessionStore.get(target.storePath, storedKey);
-      if (entry && canonicalizeSessionKeyForAgent(target.agentId, storedKey) === canonicalKey) {
+      if (
+        entry &&
+        canonicalizeSessionKeyForAgent(target.agentId, storedKey) ===
+          canonicalKey
+      ) {
         out.push({ agentId: target.agentId, sessionKey: storedKey, entry });
       }
     }
@@ -1870,15 +2156,27 @@ async function buildPageRelationshipIndex(
 
   const aliasList = [...aliases];
   const buckets = new Map<string, Set<string>>();
-  for (let offset = 0; offset < aliasList.length; offset += CHILD_LOOKUP_PARENTS_PER_CHUNK) {
-    const slice = aliasList.slice(offset, offset + CHILD_LOOKUP_PARENTS_PER_CHUNK);
+  for (
+    let offset = 0;
+    offset < aliasList.length;
+    offset += CHILD_LOOKUP_PARENTS_PER_CHUNK
+  ) {
+    const slice = aliasList.slice(
+      offset,
+      offset + CHILD_LOOKUP_PARENTS_PER_CHUNK,
+    );
     for (const row of findChildKeysByParents(targets, slice)) {
       const parentKey =
-        row.relation === "spawnedBy" ? canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey) : row.parentKey;
+        row.relation === "spawnedBy"
+          ? canonicalizeSpawnedByForAgent(cfg, row.agentId, row.parentKey)
+          : row.parentKey;
       if (!parentKey || !pageKeys.has(parentKey)) {
         continue;
       }
-      const canonicalKey = canonicalizeSessionKeyForAgent(row.agentId, row.sessionKey);
+      const canonicalKey = canonicalizeSessionKeyForAgent(
+        row.agentId,
+        row.sessionKey,
+      );
       if (canonicalKey === parentKey) {
         continue;
       }

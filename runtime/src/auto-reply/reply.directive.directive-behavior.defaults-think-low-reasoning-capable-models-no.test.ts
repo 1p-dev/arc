@@ -56,7 +56,10 @@ async function runReplyToCurrentCase(home: string, text: string) {
   return Array.isArray(res) ? res[0] : res;
 }
 
-async function runThinkStatus(home: string, modelRef: string): Promise<string | undefined> {
+async function runThinkStatus(
+  home: string,
+  modelRef: string,
+): Promise<string | undefined> {
   const res = await getReplyFromConfig(
     { Body: "/think", From: "+1222", To: "+1222", CommandAuthorized: true },
     {},
@@ -130,7 +133,9 @@ async function runReasoningDefaultCase(params: {
     {},
     makeWhatsAppDirectiveConfig(params.home, {
       model: { primary: UNCURATED_MODEL_REF },
-      ...(params.thinkingDefault ? { thinkingDefault: params.thinkingDefault } : {}),
+      ...(params.thinkingDefault
+        ? { thinkingDefault: params.thinkingDefault }
+        : {}),
     }),
   );
 
@@ -188,15 +193,26 @@ describe("directive behavior", () => {
       expect(aliasText).toContain("Switch: /model <provider/model>");
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([]);
-      const unavailableCatalogText = await runModelDirectiveText(home, "/model");
+      const unavailableCatalogText = await runModelDirectiveText(
+        home,
+        "/model",
+      );
       expect(unavailableCatalogText).toContain(`Current: ${TEST_MODEL_REF}`);
-      expect(unavailableCatalogText).toContain("Switch: /model <provider/model>");
-      expect(unavailableCatalogText).toContain("Browse: /models (providers) or /models <provider> (models)");
+      expect(unavailableCatalogText).toContain(
+        "Switch: /model <provider/model>",
+      );
+      expect(unavailableCatalogText).toContain(
+        "Browse: /models (providers) or /models <provider> (models)",
+      );
       expect(unavailableCatalogText).toContain("More: /model status");
 
-      const allowlistedStatusText = await runModelDirectiveText(home, "/model status", {
-        includeSessionStore: false,
-      });
+      const allowlistedStatusText = await runModelDirectiveText(
+        home,
+        "/model status",
+        {
+          includeSessionStore: false,
+        },
+      );
       expect(allowlistedStatusText).toContain(TEST_MODEL_REF);
       expect(allowlistedStatusText).toContain("openai/gpt-4.1-mini");
       // `agents.defaults.models` EXTENDS the runtime catalogue and never
@@ -234,30 +250,34 @@ describe("directive behavior", () => {
         },
         { provider: "openai", id: "gpt-4.1-mini", name: "GPT-4.1 mini" },
       ]);
-      const configOnlyProviderText = await runModelDirectiveText(home, "/models minimax", {
-        defaults: {
-          models: {
-            [TEST_MODEL_REF]: {},
-            "openai/gpt-4.1-mini": {},
-            "minimax/MiniMax-M2.7": { alias: "minimax" },
+      const configOnlyProviderText = await runModelDirectiveText(
+        home,
+        "/models minimax",
+        {
+          defaults: {
+            models: {
+              [TEST_MODEL_REF]: {},
+              "openai/gpt-4.1-mini": {},
+              "minimax/MiniMax-M2.7": { alias: "minimax" },
+            },
           },
-        },
-        extra: {
-          models: {
-            mode: "merge",
-            providers: {
-              minimax: {
-                baseUrl: "https://api.minimax.io/anthropic",
-                api: "anthropic-messages",
-                models: [
-                  { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
-                  { id: "MiniMax-M2.5", name: "MiniMax M2.5" },
-                ],
+          extra: {
+            models: {
+              mode: "merge",
+              providers: {
+                minimax: {
+                  baseUrl: "https://api.minimax.io/anthropic",
+                  api: "anthropic-messages",
+                  models: [
+                    { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
+                    { id: "MiniMax-M2.5", name: "MiniMax M2.5" },
+                  ],
+                },
               },
             },
           },
         },
-      });
+      );
       expect(configOnlyProviderText).toContain("Models (minimax");
       expect(configOnlyProviderText).toContain("minimax/MiniMax-M2.7");
 
@@ -278,7 +298,12 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       await getReplyFromConfig(
-        { Body: "/model openai/gpt-4.1-mini", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/model openai/gpt-4.1-mini",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(
           home,
@@ -330,7 +355,9 @@ describe("directive behavior", () => {
           To: "+2000",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
+        makeWhatsAppDirectiveConfig(home, {
+          model: { primary: TEST_MODEL_REF },
+        }),
       );
 
       expect(replyTexts(inlineThinkRes)).toContain("done");
@@ -413,7 +440,7 @@ describe("directive behavior", () => {
       );
       expect(replyText(offRes)).toContain("Reasoning visibility disabled.");
 
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       const entry = Object.values(store)[0];
       expect(entry?.reasoningLevel).toBe("off");
 
@@ -438,13 +465,18 @@ describe("directive behavior", () => {
   });
   it("handles reply_to_current tags and explicit reply_to precedence", async () => {
     await withTempHome(async (home) => {
-      for (const replyTag of ["[[reply_to_current]]", "[[ reply_to_current ]]"]) {
+      for (const replyTag of [
+        "[[reply_to_current]]",
+        "[[ reply_to_current ]]",
+      ]) {
         const payload = await runReplyToCurrentCase(home, `hello ${replyTag}`);
         expect(payload?.text).toBe("hello");
         expect(payload?.replyToId).toBe("msg-123");
       }
 
-      runEmbeddedPiAgentMock.mockResolvedValue(makeEmbeddedTextResult("hi [[reply_to_current]] [[reply_to:abc-456]]"));
+      runEmbeddedPiAgentMock.mockResolvedValue(
+        makeEmbeddedTextResult("hi [[reply_to_current]] [[reply_to:abc-456]]"),
+      );
 
       const res = await getReplyFromConfig(
         {
@@ -454,7 +486,9 @@ describe("directive behavior", () => {
           MessageSid: "msg-123",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
+        makeWhatsAppDirectiveConfig(home, {
+          model: { primary: TEST_MODEL_REF },
+        }),
       );
 
       const payload = Array.isArray(res) ? res[0] : res;

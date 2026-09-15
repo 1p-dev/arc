@@ -7,7 +7,11 @@
  */
 
 import { parseDurationMs } from "../cli/parse-duration.js";
-import { archiveRemovedSessionTranscripts, SessionStore, updateSessionStore } from "../config/sessions.js";
+import {
+  archiveRemovedSessionTranscripts,
+  SessionStore,
+  updateSessionStore,
+} from "../config/sessions.js";
 import type { CronConfig } from "../config/types.cron.js";
 import { cleanupArchivedSessionTranscripts } from "../gateway/session-utils.fs.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
@@ -77,7 +81,7 @@ export async function sweepCronRunSessions(params: {
   let pruned = 0;
   const prunedSessions = new Map<string, string | undefined>();
   try {
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "cron-reaper:sweep", (store) => {
       const cutoff = now - retentionMs;
       for (const key of Object.keys(store)) {
         if (!isCronRunSessionKey(key)) {
@@ -98,7 +102,10 @@ export async function sweepCronRunSessions(params: {
       }
     });
   } catch (err) {
-    params.log.warn({ err: String(err) }, "cron-reaper: failed to sweep session store");
+    params.log.warn(
+      { err: String(err) },
+      "cron-reaper: failed to sweep session store",
+    );
     return { swept: false, pruned: 0 };
   }
 
@@ -130,12 +137,18 @@ export async function sweepCronRunSessions(params: {
         });
       }
     } catch (err) {
-      params.log.warn({ err: String(err) }, "cron-reaper: transcript cleanup failed");
+      params.log.warn(
+        { err: String(err) },
+        "cron-reaper: transcript cleanup failed",
+      );
     }
   }
 
   if (pruned > 0) {
-    params.log.info({ pruned, retentionMs }, `cron-reaper: pruned ${pruned} expired cron run session(s)`);
+    params.log.info(
+      { pruned, retentionMs },
+      `cron-reaper: pruned ${pruned} expired cron run session(s)`,
+    );
   }
 
   return { swept: true, pruned };

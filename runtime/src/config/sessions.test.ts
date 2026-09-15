@@ -28,14 +28,17 @@ describe("sessions", () => {
   };
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-suite-"));
+    fixtureRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "easy-sessions-suite-"),
+    );
   });
 
   afterAll(async () => {
     await fs.rm(fixtureRoot, { recursive: true, force: true });
   });
 
-  const withStateDir = <T>(stateDir: string, fn: () => T): T => withEnv({ EASY_STATE_DIR: stateDir }, fn);
+  const withStateDir = <T>(stateDir: string, fn: () => T): T =>
+    withEnv({ EASY_STATE_DIR: stateDir }, fn);
 
   async function createSessionStoreFixture(params: {
     prefix: string;
@@ -48,7 +51,13 @@ describe("sessions", () => {
   }
 
   function expectedBot1FallbackSessionPath() {
-    return path.join(path.resolve("/different/state"), "agents", "bot1", "sessions", "sess-1.jsonl");
+    return path.join(
+      path.resolve("/different/state"),
+      "agents",
+      "bot1",
+      "sessions",
+      "sess-1.jsonl",
+    );
   }
 
   function buildMainSessionEntry(overrides: Record<string, unknown> = {}) {
@@ -131,7 +140,9 @@ describe("sessions", () => {
 
   for (const testCase of deriveSessionKeyCases) {
     it(testCase.name, () => {
-      expect(deriveSessionKey(testCase.scope, testCase.ctx)).toBe(testCase.expected);
+      expect(deriveSessionKey(testCase.scope, testCase.ctx)).toBe(
+        testCase.expected,
+      );
     });
   }
 
@@ -201,7 +212,9 @@ describe("sessions", () => {
 
   for (const testCase of resolveSessionKeyCases) {
     it(testCase.name, () => {
-      expect(resolveSessionKey(testCase.scope, testCase.ctx, testCase.mainKey)).toBe(testCase.expected);
+      expect(
+        resolveSessionKey(testCase.scope, testCase.ctx, testCase.mainKey),
+      ).toBe(testCase.expected);
     });
   }
 
@@ -232,7 +245,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.sessionId).toBe("sess-1");
     expect(store[mainSessionKey]?.updatedAt).toBeGreaterThanOrEqual(123);
     expect(store[mainSessionKey]?.lastChannel).toBe("telegram");
@@ -269,7 +282,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.lastChannel).toBe("telegram");
     expect(store[mainSessionKey]?.lastTo).toBe("222");
     expect(store[mainSessionKey]?.lastAccountId).toBe("primary");
@@ -307,7 +320,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.deliveryContext).toEqual({
       channel: "telegram",
       to: "222",
@@ -337,7 +350,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.subject).toBe("Family");
     expect(store[sessionKey]?.channel).toBe("whatsapp");
     expect(store[sessionKey]?.groupId).toBe("123@g.us");
@@ -365,7 +378,7 @@ describe("sessions", () => {
       update: async () => ({ updatedAt: 200 }),
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.updatedAt).toBeGreaterThanOrEqual(200);
     expect(store[sessionKey]?.reasoningLevel).toBe("on");
   });
@@ -402,9 +415,11 @@ describe("sessions", () => {
       sessionKey,
       update: async () => null,
     });
-    expect(result).toEqual(expect.objectContaining({ sessionId: "sess-1", thinkingLevel: "low" }));
+    expect(result).toEqual(
+      expect.objectContaining({ sessionId: "sess-1", thinkingLevel: "low" }),
+    );
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.thinkingLevel).toBe("low");
   });
 
@@ -414,15 +429,21 @@ describe("sessions", () => {
     await fs.writeFile(storePath, "{}", "utf-8");
 
     await Promise.all([
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:one"] = { sessionId: "sess-1", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:one"] = {
+          sessionId: "sess-1",
+          updatedAt: Date.now(),
+        };
       }),
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:two"] = { sessionId: "sess-2", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:two"] = {
+          sessionId: "sess-2",
+          updatedAt: Date.now(),
+        };
       }),
     ]);
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:one"]?.sessionId).toBe("sess-1");
     expect(store["agent:main:two"]?.sessionId).toBe("sess-2");
   });
@@ -432,7 +453,7 @@ describe("sessions", () => {
     const storePath = path.join(dir, "sessions.json");
     await fs.writeFile(storePath, "[]", "utf-8");
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:main"] = { sessionId: "sess-1", updatedAt: Date.now() };
     });
 
@@ -440,7 +461,7 @@ describe("sessions", () => {
     // imported and recovered to a normal keyed store. loadSessionStore reading
     // the written entry back IS the recovery proof -- the raw JSON file is no
     // longer the backend (it is migrated to sessions.json.premigration.bak).
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:main"]?.sessionId).toBe("sess-1");
   });
 
@@ -449,7 +470,7 @@ describe("sessions", () => {
     const storePath = path.join(dir, "sessions.json");
     await fs.writeFile(storePath, "{}", "utf-8");
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:main"] = {
         sessionId: "sess-normalized",
         updatedAt: Date.now(),
@@ -459,7 +480,7 @@ describe("sessions", () => {
       };
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:main"]?.lastChannel).toBe("whatsapp");
     expect(store["agent:main:main"]?.lastTo).toBe("+1555");
     expect(store["agent:main:main"]?.lastAccountId).toBe("acct-1");
@@ -487,15 +508,18 @@ describe("sessions", () => {
     );
 
     await Promise.all([
-      updateSessionStore(storePath, (store) => {
+      updateSessionStore(storePath, "test", (store) => {
         delete store["agent:main:old"];
       }),
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:new"] = { sessionId: "sess-new", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:new"] = {
+          sessionId: "sess-new",
+          updatedAt: Date.now(),
+        };
       }),
     ]);
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:old"]).toBeUndefined();
     expect(store["agent:main:keep"]?.sessionId).toBe("sess-keep");
     expect(store["agent:main:new"]?.sessionId).toBe("sess-new");
@@ -523,7 +547,10 @@ describe("sessions", () => {
       "utf-8",
     );
 
-    const store = loadSessionStore(storePath) as unknown as Record<string, Record<string, unknown>>;
+    const store = loadSessionStore(storePath, "test") as unknown as Record<
+      string,
+      Record<string, unknown>
+    >;
     const entry = store[mainSessionKey] ?? {};
     expect(entry.channel).toBe("slack");
     expect(entry.provider).toBeUndefined();
@@ -536,14 +563,22 @@ describe("sessions", () => {
       { EASY_STATE_DIR: "/custom/state" } as NodeJS.ProcessEnv,
       () => "/home/ignored",
     );
-    expect(dir).toBe(path.join(path.resolve("/custom/state"), "agents", "main", "sessions"));
+    expect(dir).toBe(
+      path.join(path.resolve("/custom/state"), "agents", "main", "sessions"),
+    );
   });
 
   it("includes topic ids in session transcript filenames", () => {
     withStateDir("/custom/state", () => {
       const sessionFile = resolveSessionTranscriptPath("sess-1", "main", 123);
       expect(sessionFile).toBe(
-        path.join(path.resolve("/custom/state"), "agents", "main", "sessions", "sess-1-topic-123.jsonl"),
+        path.join(
+          path.resolve("/custom/state"),
+          "agents",
+          "main",
+          "sessions",
+          "sess-1-topic-123.jsonl",
+        ),
       );
     });
   });
@@ -553,25 +588,50 @@ describe("sessions", () => {
       const sessionFile = resolveSessionFilePath("sess-2", undefined, {
         agentId: "codex",
       });
-      expect(sessionFile).toBe(path.join(path.resolve("/custom/state"), "agents", "codex", "sessions", "sess-2.jsonl"));
+      expect(sessionFile).toBe(
+        path.join(
+          path.resolve("/custom/state"),
+          "agents",
+          "codex",
+          "sessions",
+          "sess-2.jsonl",
+        ),
+      );
     });
   });
 
   it("resolves cross-agent absolute sessionFile paths", async () => {
-    const { stateDir, bot2SessionPath } = await createAgentSessionsLayout("cross-agent");
+    const { stateDir, bot2SessionPath } =
+      await createAgentSessionsLayout("cross-agent");
     const sessionFile = withStateDir(stateDir, () =>
       // Agent bot1 resolves a sessionFile that belongs to agent bot2
-      resolveSessionFilePath("sess-1", { sessionFile: bot2SessionPath }, { agentId: "bot1" }),
+      resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: bot2SessionPath },
+        { agentId: "bot1" },
+      ),
     );
-    expect(await normalizePathForComparison(sessionFile)).toBe(await normalizePathForComparison(bot2SessionPath));
+    expect(await normalizePathForComparison(sessionFile)).toBe(
+      await normalizePathForComparison(bot2SessionPath),
+    );
   });
 
   it("resolves cross-agent paths when EASY_STATE_DIR differs from stored paths", () => {
     withStateDir(path.resolve("/different/state"), () => {
       const originalBase = path.resolve("/original/state");
-      const bot2Session = path.join(originalBase, "agents", "bot2", "sessions", "sess-1.jsonl");
+      const bot2Session = path.join(
+        originalBase,
+        "agents",
+        "bot2",
+        "sessions",
+        "sess-1.jsonl",
+      );
       // sessionFile was created under a different state dir than current env
-      const sessionFile = resolveSessionFilePath("sess-1", { sessionFile: bot2Session }, { agentId: "bot1" });
+      const sessionFile = resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: bot2Session },
+        { agentId: "bot1" },
+      );
       expect(sessionFile).toBe(bot2Session);
     });
   });
@@ -579,7 +639,15 @@ describe("sessions", () => {
   it("falls back when structural cross-root path traverses after sessions", () => {
     withStateDir(path.resolve("/different/state"), () => {
       const originalBase = path.resolve("/original/state");
-      const unsafe = path.join(originalBase, "agents", "bot2", "sessions", "..", "..", "etc");
+      const unsafe = path.join(
+        originalBase,
+        "agents",
+        "bot2",
+        "sessions",
+        "..",
+        "..",
+        "etc",
+      );
       const sessionFile = resolveSessionFilePath(
         "sess-1",
         { sessionFile: path.join(unsafe, "passwd") },
@@ -592,8 +660,19 @@ describe("sessions", () => {
   it("falls back when structural cross-root path nests under sessions", () => {
     withStateDir(path.resolve("/different/state"), () => {
       const originalBase = path.resolve("/original/state");
-      const nested = path.join(originalBase, "agents", "bot2", "sessions", "nested", "sess-1.jsonl");
-      const sessionFile = resolveSessionFilePath("sess-1", { sessionFile: nested }, { agentId: "bot1" });
+      const nested = path.join(
+        originalBase,
+        "agents",
+        "bot2",
+        "sessions",
+        "nested",
+        "sess-1.jsonl",
+      );
+      const sessionFile = resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: nested },
+        { agentId: "bot1" },
+      );
       expect(sessionFile).toBe(expectedBot1FallbackSessionPath());
     });
   });
@@ -609,25 +688,45 @@ describe("sessions", () => {
   });
 
   it("resolves sibling agent absolute sessionFile using alternate agentId from options", async () => {
-    const { stateDir, mainStorePath, bot2SessionPath } = await createAgentSessionsLayout("sibling-agent");
+    const { stateDir, mainStorePath, bot2SessionPath } =
+      await createAgentSessionsLayout("sibling-agent");
     const sessionFile = withStateDir(stateDir, () => {
       const opts = resolveSessionFilePathOptions({
         agentId: "bot2",
         storePath: mainStorePath,
       });
 
-      return resolveSessionFilePath("sess-1", { sessionFile: bot2SessionPath }, opts);
+      return resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: bot2SessionPath },
+        opts,
+      );
     });
-    expect(await normalizePathForComparison(sessionFile)).toBe(await normalizePathForComparison(bot2SessionPath));
+    expect(await normalizePathForComparison(sessionFile)).toBe(
+      await normalizePathForComparison(bot2SessionPath),
+    );
   });
 
   it("falls back to derived transcript path when sessionFile is outside agent sessions directories", async () => {
-    const { stateDir, outsidePath } = await createAgentSessionsLayout("outside-fallback");
+    const { stateDir, outsidePath } =
+      await createAgentSessionsLayout("outside-fallback");
     const sessionFile = withStateDir(stateDir, () =>
-      resolveSessionFilePath("sess-1", { sessionFile: outsidePath }, { agentId: "bot1" }),
+      resolveSessionFilePath(
+        "sess-1",
+        { sessionFile: outsidePath },
+        { agentId: "bot1" },
+      ),
     );
-    const expectedPath = path.join(stateDir, "agents", "bot1", "sessions", "sess-1.jsonl");
-    expect(await normalizePathForComparison(sessionFile)).toBe(await normalizePathForComparison(expectedPath));
+    const expectedPath = path.join(
+      stateDir,
+      "agents",
+      "bot1",
+      "sessions",
+      "sess-1.jsonl",
+    );
+    expect(await normalizePathForComparison(sessionFile)).toBe(
+      await normalizePathForComparison(expectedPath),
+    );
   });
 
   it("updateSessionStoreEntry merges concurrent patches", async () => {
@@ -677,8 +776,10 @@ describe("sessions", () => {
     releaseFirst.resolve();
     await Promise.all([p1, p2]);
 
-    const store = loadSessionStore(storePath);
-    expect(store[mainSessionKey]?.modelOverride).toBe("anthropic/claude-opus-4-5");
+    const store = loadSessionStore(storePath, "test");
+    expect(store[mainSessionKey]?.modelOverride).toBe(
+      "anthropic/claude-opus-4-5",
+    );
     expect(store[mainSessionKey]?.thinkingLevel).toBe("high");
     await expect(fs.stat(`${storePath}.lock`)).rejects.toThrow();
   });
@@ -697,13 +798,15 @@ describe("sessions", () => {
     });
 
     // Prime the in-process store with the original entry.
-    expect(loadSessionStore(storePath)[mainSessionKey]?.thinkingLevel).toBe("low");
+    expect(
+      loadSessionStore(storePath, "test")[mainSessionKey]?.thinkingLevel,
+    ).toBe("low");
 
     // Apply an out-of-band write through the store API. SQLite is the sole
     // authoritative backend now (there is no raw-file mtime cache to defeat), so
     // the concern is that updateSessionStoreEntry re-reads the CURRENT stored
     // entry inside its lock rather than merging onto a stale in-process snapshot.
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store[mainSessionKey] = {
         ...store[mainSessionKey],
         providerOverride: "anthropic",
@@ -717,7 +820,7 @@ describe("sessions", () => {
       update: async () => ({ thinkingLevel: "high" }),
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.providerOverride).toBe("anthropic");
     expect(store[mainSessionKey]?.thinkingLevel).toBe("high");
   });

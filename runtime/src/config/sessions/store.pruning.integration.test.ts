@@ -21,8 +21,12 @@ describe("session-store maintenance safety", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ loadConfig } = await import("../config.js"));
-    ({ clearSessionStoreCacheForTest, loadSessionStore, saveSessionStore, updateSessionStore } =
-      await import("./store.js"));
+    ({
+      clearSessionStoreCacheForTest,
+      loadSessionStore,
+      saveSessionStore,
+      updateSessionStore,
+    } = await import("./store.js"));
     vi.mocked(loadConfig).mockReturnValue({
       session: {
         maintenance: {
@@ -35,7 +39,9 @@ describe("session-store maintenance safety", () => {
         },
       },
     });
-    testDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-maintenance-safety-"));
+    testDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "easy-maintenance-safety-"),
+    );
     storePath = path.join(testDir, "sessions.json");
     clearSessionStoreCacheForTest();
   });
@@ -49,12 +55,18 @@ describe("session-store maintenance safety", () => {
   it("treats configured enforce mode as diagnostic and retains every chat generation", async () => {
     const now = Date.now();
     const store: Record<string, SessionEntry> = {
-      stale: { sessionId: "stale-session", updatedAt: now - 30 * 24 * 60 * 60 * 1000 },
+      stale: {
+        sessionId: "stale-session",
+        updatedAt: now - 30 * 24 * 60 * 60 * 1000,
+      },
       fresh: { sessionId: "fresh-session", updatedAt: now },
     };
     const staleTranscript = path.join(testDir, "stale-session.jsonl");
     const freshTranscript = path.join(testDir, "fresh-session.jsonl");
-    const oldArchive = path.join(testDir, "older.jsonl.deleted.2020-01-01T00-00-00.000Z");
+    const oldArchive = path.join(
+      testDir,
+      "older.jsonl.deleted.2020-01-01T00-00-00.000Z",
+    );
     await fs.writeFile(staleTranscript, "s".repeat(300), "utf8");
     await fs.writeFile(freshTranscript, "f".repeat(300), "utf8");
     await fs.writeFile(oldArchive, "a".repeat(300), "utf8");
@@ -66,12 +78,14 @@ describe("session-store maintenance safety", () => {
       },
     });
 
-    const loaded = loadSessionStore(storePath);
+    const loaded = loadSessionStore(storePath, "test");
     expect(Object.keys(loaded).toSorted()).toEqual(["fresh", "stale"]);
     await expect(fs.stat(staleTranscript)).resolves.toBeDefined();
     await expect(fs.stat(freshTranscript)).resolves.toBeDefined();
     await expect(fs.stat(oldArchive)).resolves.toBeDefined();
-    expect(reports).toEqual([expect.objectContaining({ mode: "warn", pruned: 0, capped: 0 })]);
+    expect(reports).toEqual([
+      expect.objectContaining({ mode: "warn", pruned: 0, capped: 0 }),
+    ]);
   });
 
   it("cannot prune existing chats during an unrelated updateSessionStore write", async () => {
@@ -79,16 +93,21 @@ describe("session-store maintenance safety", () => {
     await saveSessionStore(
       storePath,
       {
-        old: { sessionId: "old-session", updatedAt: now - 30 * 24 * 60 * 60 * 1000 },
+        old: {
+          sessionId: "old-session",
+          updatedAt: now - 30 * 24 * 60 * 60 * 1000,
+        },
         recent: { sessionId: "recent-session", updatedAt: now },
       },
       { skipMaintenance: true },
     );
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store.added = { sessionId: "added-session", updatedAt: now + 1 };
     });
 
-    expect(Object.keys(loadSessionStore(storePath)).toSorted()).toEqual(["added", "old", "recent"]);
+    expect(Object.keys(loadSessionStore(storePath, "test")).toSorted()).toEqual(
+      ["added", "old", "recent"],
+    );
   });
 });

@@ -1,11 +1,26 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearSessionStoreCacheForTest, loadSessionStore, saveSessionStore } from "./sessions/store.js";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  clearSessionStoreCacheForTest,
+  loadSessionStore,
+  saveSessionStore,
+} from "./sessions/store.js";
 import type { SessionEntry } from "./sessions/types.js";
 
-function createSessionEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
+function createSessionEntry(
+  overrides: Partial<SessionEntry> = {},
+): SessionEntry {
   return {
     sessionId: "id-1",
     updatedAt: Date.now(),
@@ -23,7 +38,9 @@ function createSingleSessionStore(
 
 // Session titles live in dedicated sessions.db columns, so every stored row comes back
 // carrying them; unset titles hydrate as explicit nulls rather than absent keys.
-function asStoredStore(store: Record<string, SessionEntry>): Record<string, SessionEntry> {
+function asStoredStore(
+  store: Record<string, SessionEntry>,
+): Record<string, SessionEntry> {
   return Object.fromEntries(
     Object.entries(store).map(([key, entry]) => [
       key,
@@ -72,7 +89,7 @@ describe("Session Store Cache", () => {
     await saveSessionStore(storePath, testStore);
 
     // Load it
-    const loaded = loadSessionStore(storePath);
+    const loaded = loadSessionStore(storePath, "test");
     expect(loaded).toEqual(asStoredStore(testStore));
   });
 
@@ -84,11 +101,11 @@ describe("Session Store Cache", () => {
     const readSpy = vi.spyOn(fs, "readFileSync");
 
     // First load - served from write-through cache
-    const loaded1 = loadSessionStore(storePath);
+    const loaded1 = loadSessionStore(storePath, "test");
     expect(loaded1).toEqual(asStoredStore(testStore));
 
     // Second load - should stay cached (still no disk read)
-    const loaded2 = loadSessionStore(storePath);
+    const loaded2 = loadSessionStore(storePath, "test");
     expect(loaded2).toEqual(asStoredStore(testStore));
     expect(readSpy).toHaveBeenCalledTimes(0);
     readSpy.mockRestore();
@@ -107,15 +124,17 @@ describe("Session Store Cache", () => {
 
     await saveSessionStore(storePath, testStore);
 
-    const loaded1 = loadSessionStore(storePath);
+    const loaded1 = loadSessionStore(storePath, "test");
     loaded1["session:1"].cliSessionIds = { openai: "mutated" };
     if (loaded1["session:1"].skillsSnapshot?.skills?.length) {
       loaded1["session:1"].skillsSnapshot.skills[0].name = "mutated";
     }
 
-    const loaded2 = loadSessionStore(storePath);
+    const loaded2 = loadSessionStore(storePath, "test");
     expect(loaded2["session:1"].cliSessionIds?.openai).toBe("sess-1");
-    expect(loaded2["session:1"].skillsSnapshot?.skills?.[0]?.name).toBe("alpha");
+    expect(loaded2["session:1"].skillsSnapshot?.skills?.[0]?.name).toBe(
+      "alpha",
+    );
   });
 
   it("should invalidate cache on write", async () => {
@@ -124,7 +143,7 @@ describe("Session Store Cache", () => {
     await saveSessionStore(storePath, testStore);
 
     // Load - should cache
-    const loaded1 = loadSessionStore(storePath);
+    const loaded1 = loadSessionStore(storePath, "test");
     expect(loaded1).toEqual(asStoredStore(testStore));
 
     // Update store
@@ -139,7 +158,7 @@ describe("Session Store Cache", () => {
     await saveSessionStore(storePath, updatedStore);
 
     // Load again - should get new data from disk
-    const loaded2 = loadSessionStore(storePath);
+    const loaded2 = loadSessionStore(storePath, "test");
     expect(loaded2["session:1"].displayName).toBe("Updated Session 1");
   });
 
@@ -147,7 +166,7 @@ describe("Session Store Cache", () => {
     const nonExistentPath = path.join(testDir, "non-existent.json");
 
     // Should return empty store
-    const loaded = loadSessionStore(nonExistentPath);
+    const loaded = loadSessionStore(nonExistentPath, "test");
     expect(loaded).toEqual({});
   });
 
@@ -156,7 +175,7 @@ describe("Session Store Cache", () => {
     fs.writeFileSync(storePath, "not valid json {");
 
     // Should return empty store
-    const loaded = loadSessionStore(storePath);
+    const loaded = loadSessionStore(storePath, "test");
     expect(loaded).toEqual({});
   });
 });
