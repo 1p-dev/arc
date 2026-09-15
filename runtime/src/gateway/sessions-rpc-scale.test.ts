@@ -433,9 +433,13 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     // listing: it reads the page in cursor-resumed chunks with a yield between
     // them instead of one blocking parse, and pays a little for that. Measured
     // 1.21x on mai (6,150 rows, 0.156 vs 0.129 ms per row) and 1.39x on the CI
-    // runner. 1.5x catches the defect class and nothing smaller; the event-loop
-    // gap test beside this one is what the extra cost buys.
-    expect(after).toBeLessThanOrEqual(before * 1.5);
+    // runner. The yields are also why the ratio is not load-neutral: a loaded
+    // runner charges every yield to the paged side and nothing to the blocking
+    // read, and two batteries on 2026-09-15 read 1.92x (0.249 vs 0.130) on
+    // code that reads 1.2x on mai. 2x catches the defect class and nothing
+    // smaller; the event-loop gap test beside this one is what the extra cost
+    // buys.
+    expect(after).toBeLessThanOrEqual(before * 2);
   });
 
   test("per-row cost does not grow with page size", async () => {
