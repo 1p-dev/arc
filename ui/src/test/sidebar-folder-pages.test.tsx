@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { createElement, type ReactNode } from "react";
+import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -59,7 +60,7 @@ describe("all-projects sidebar folder pages", () => {
       projectId: "project-a",
       allProjects: true,
       allProjectFolders: true,
-      unreadOnly: false,
+      filter: DEFAULT_SIDEBAR_FILTER,
       scopeReady: true,
       membershipRevision: 0,
       prefetchedPages: {},
@@ -100,7 +101,7 @@ describe("all-projects sidebar folder pages", () => {
         projectId: "project-a",
         allProjects: true,
         allProjectFolders: true,
-        unreadOnly: false,
+        filter: DEFAULT_SIDEBAR_FILTER,
         scopeReady: ready,
         membershipRevision: 0,
         prefetchedPages: {},
@@ -123,7 +124,7 @@ describe("all-projects sidebar folder pages", () => {
       projectId: "project-a",
       allProjects: false,
       allProjectFolders: false,
-      unreadOnly: false,
+      filter: DEFAULT_SIDEBAR_FILTER,
       scopeReady: true,
       membershipRevision: 0,
       prefetchedPages: {},

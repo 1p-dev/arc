@@ -143,6 +143,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.usage.logs",
     "sessions.cache_status",
     "session_group.get",
+    "session_team.get",
     "cron.list",
     "cron.status",
     "cron.runs",

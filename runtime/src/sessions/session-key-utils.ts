@@ -172,6 +172,26 @@ export function isAcpSessionKey(sessionKey: string | undefined | null): boolean 
   return Boolean((parsed?.rest ?? "").toLowerCase().startsWith("acp:"));
 }
 
+/**
+ * A Flow Runtime child run.
+ *
+ * Same shape as the subagent and ACP predicates beside it. Flowdown runs are
+ * spawned by a chat, so they are helper chats by lineage even though nothing
+ * previously needed to name them: the sidebar hid them by matching the
+ * `:flowdown:` fragment of the key rather than by asking.
+ */
+export function isFlowdownSessionKey(sessionKey: string | undefined | null): boolean {
+  const raw = (sessionKey ?? "").trim();
+  if (!raw) {
+    return false;
+  }
+  if (raw.toLowerCase().startsWith("flowdown:")) {
+    return true;
+  }
+  const parsed = parseAgentSessionKey(raw);
+  return Boolean((parsed?.rest ?? "").toLowerCase().startsWith("flowdown:"));
+}
+
 const THREAD_SESSION_MARKERS = [":thread:", ":topic:"];
 
 export function resolveThreadParentSessionKey(sessionKey: string | undefined | null): string | null {

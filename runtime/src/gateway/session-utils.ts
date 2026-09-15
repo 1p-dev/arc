@@ -1145,7 +1145,16 @@ function loadSessionGroupEntry(params: {
   return undefined;
 }
 
-function buildSessionGroupMember(params: {
+/**
+ * Build one member row.
+ *
+ * Exported so `session_team.get` produces rows through the SAME builder as
+ * `session_group.get`. The strip's status pills, timelines and ordering all
+ * read these fields with a precedence (live run first, session entry second)
+ * that is easy to re-derive slightly differently and impossible to notice: one
+ * builder is the only way the two surfaces cannot drift.
+ */
+export function buildSessionGroupMember(params: {
   key: string;
   depth: number;
   parentKey: string | undefined;

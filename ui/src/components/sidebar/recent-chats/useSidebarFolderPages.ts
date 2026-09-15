@@ -1,5 +1,6 @@
 /** Per-folder pagination for the sidebar's folder tree. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
@@ -18,7 +19,7 @@ export function useSidebarFolderPages({
   projectId,
   allProjects,
   allProjectFolders,
-  unreadOnly,
+  filter,
   scopeReady,
   membershipRevision,
   prefetchedPages,
@@ -30,7 +31,7 @@ export function useSidebarFolderPages({
   projectId: string;
   allProjects: boolean;
   allProjectFolders: boolean;
-  unreadOnly: boolean;
+  filter: SidebarFilter;
   scopeReady: boolean;
   membershipRevision: number;
   prefetchedPages: Readonly<Record<string, SidebarFolderPageSeed>>;
@@ -38,11 +39,10 @@ export function useSidebarFolderPages({
   prefetchFolders: readonly ChatFolderRef[];
 }) {
   const gw = useContext(GatewayContext);
+  const filterScopeKey = sidebarFilterScopeKey(filter);
   const resolvedScopeKey = `${filterAgentId ?? ""}::${allProjects ? "all-projects" : projectId}::${
     allProjectFolders ? "all-folders" : "project-folders"
-  }::${
-    unreadOnly ? "unread" : "all"
-  }::${membershipRevision}`;
+  }::${filterScopeKey}::${membershipRevision}`;
   const scopeKey = scopeReady ? resolvedScopeKey : "__pending__";
   const [scopedPages, setScopedPages] = useState<{
     scopeKey: string;
@@ -141,7 +141,7 @@ export function useSidebarFolderPages({
       allProjects,
       allProjectFolders,
       folder,
-      unreadOnly,
+      ...sidebarChatsListFilter(filter),
       limit: SIDEBAR_PAGE,
       cursor: cursor ?? undefined,
       excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
@@ -195,7 +195,7 @@ export function useSidebarFolderPages({
     prefetching,
     scopeKey,
     scopeReady,
-    unreadOnly,
+    filterScopeKey,
   ]);
 
   const ensureFolder = useCallback(
@@ -211,7 +211,7 @@ export function useSidebarFolderPages({
     let changed = false;
     const nextPages: Record<string, SidebarFolderPage> = {};
     for (const [folderId, page] of Object.entries(currentPages)) {
-      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, unreadOnly);
+      const nextRows = markSidebarRowsRead(page.sessions, sessionKey, filter.status === "unread");
       if (nextRows !== page.sessions) changed = true;
       nextPages[folderId] = nextRows === page.sessions
         ? page
@@ -222,7 +222,7 @@ export function useSidebarFolderPages({
     setScopedPages((state) => state.scopeKey === scopeKey
       ? { ...state, pages: nextPages }
       : state);
-  }, [scopeKey, unreadOnly]);
+  }, [scopeKey, filterScopeKey]);
   const patchTitleLocal = useCallback((sessionKey: string, title: string | null) => {
     const currentPages = pagesRef.current;
     let changed = false;

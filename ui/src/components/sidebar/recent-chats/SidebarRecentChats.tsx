@@ -42,6 +42,13 @@ import { afterNextPaint, beginSidebarChatNavigation, finishSidebarNavigation, pu
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
+import { SidebarFilterMenu } from "./SidebarFilterMenu";
+import {
+  DEFAULT_SIDEBAR_FILTER,
+  sidebarEmptyStateText,
+  sidebarFilterScopeKey,
+  type SidebarFilter,
+} from "@/lib/sidebarFilter";
 import {
   type SessionMenuAction,
   displayTitle,
@@ -137,7 +144,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folders.setFoldersHidden(false);
     requestAnimationFrame(() => folderTreeRef.current?.beginNew());
   };
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  // The sidebar's whole filter, not a boolean: helper chats are out of the
+  // default view, which a boolean cannot say.
+  const [chatFilter, setChatFilter] = useState<SidebarFilter>(DEFAULT_SIDEBAR_FILTER);
   // Non-null while the mark-all-read confirmation is open; the number is the
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
@@ -179,7 +188,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
-    ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${allProjectOrganisation ? "all-folders" : "project-folders"}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${unreadOnly ? "unread" : "all"}`
+    ? `${sidebarAllProjects ? "all-projects" : `project:${lastProjectId}`}::${allProjectOrganisation ? "all-folders" : "project-folders"}::${projectOrganisation ? "organised" : "flat"}::${projectSelectedAgentId ?? "all-agents"}::${sidebarFilterScopeKey(chatFilter)}`
     : "__pending__";
   // Same rule as `useChatSelectionGestures`: a scope change drops a selection
   // that no longer applies, but never mid-action -- closing the delete dialog
@@ -248,7 +257,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     sidebarAllProjects,
     allProjectOrganisation,
     projectOrganisation,
-    unreadOnly,
+    chatFilter,
     projectScopeReady && agentScope.ready,
     folderMembershipRevision,
     folderPrefetchFolders,
@@ -268,7 +277,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     projectId: lastProjectId,
     allProjects: sidebarAllProjects,
     allProjectFolders: allProjectOrganisation,
-    unreadOnly,
+    chatFilter,
     scopeReady: projectOrganisation && projectScopeReady && agentScope.ready,
     membershipRevision: folderMembershipRevision,
     prefetchedPages: prefetchedFolderPages,
@@ -1006,42 +1015,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     </button>
   );
 
-  const markAllReadLink = (
-    <button
-      type="button"
-      data-sidebar-touch-target
-      onClick={requestMarkAllRead}
-      disabled={markAllReadBusy}
-      className="text-[11px] font-normal whitespace-nowrap text-muted-foreground/50 transition-colors hover:text-foreground disabled:opacity-60"
-      title="Mark every chat in this view read"
-    >
-      Mark all read
-    </button>
-  );
-
-  const unreadToggle = (
-    <button
-      type="button"
-      data-sidebar-touch-target
-      aria-pressed={unreadOnly}
-      onClick={() => setUnreadOnly((value) => !value)}
-      className={`flex items-center gap-0.5 text-[11px] font-normal whitespace-nowrap transition-colors ${unreadOnly ? "text-foreground" : "text-muted-foreground/50 hover:text-foreground"}`}
-      title={unreadOnly ? "Show all non-pinned chats" : "Show unread non-pinned chats only"}
-    >
-      {unreadOnly ? "Unread only" : "All"}
-      <ChevronDown className="w-3 h-3" aria-hidden="true" />
-    </button>
-  );
-
-  const unreadHeaderControls = (
-    <div className="flex items-center gap-2">
-      {markAllReadLink}
-      {/* Two plain-text controls at the same weight read as one run of words
-          when they sit side by side. A short length of the header's own rule
-          separates them -- the same dash, in miniature. */}
-      <span aria-hidden="true" className="h-px w-2 shrink-0 bg-sidebar-border" />
-      {unreadToggle}
-    </div>
+  const filterMenu = (
+    <SidebarFilterMenu
+      filter={chatFilter}
+      onChange={setChatFilter}
+      onMarkAllRead={requestMarkAllRead}
+      markAllReadBusy={markAllReadBusy}
+    />
   );
 
   const folderActionFor = (session: TaggedSessionRow): RowAction => {
@@ -1417,9 +1397,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
               <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
               <div className="h-px flex-1 bg-sidebar-border" />
-              {unreadHeaderControls}
+              {filterMenu}
             </div>
-            {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{unreadOnly ? "No unread chats" : "No chats yet"}</div>}
+            {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{sidebarEmptyStateText(chatFilter)}</div>}
           </>
         ) : (
           groups.map((group, gi) => (
@@ -1437,7 +1417,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   {group.label}
                 </button>
                 <div className="h-px flex-1 bg-sidebar-border" />
-                {gi === 0 && unreadHeaderControls}
+                {gi === 0 && filterMenu}
               </div>
               <div className="space-y-0.5">
                 {group.sessions.map((s) => renderChatRow(s))}

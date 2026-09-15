@@ -32,6 +32,7 @@ import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import {
   deliveryContextFromSession,
@@ -873,6 +874,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       params: {
         key: sessionKey,
         spawnedBy: requesterInternalKey,
+        // The team this chat belongs to, stamped at creation so the
+        // helper-chat surfaces read a whole team with one indexed query
+        // instead of walking the spawn chain (mirrors subagent-spawn).
+        rootSessionKey: resolveRootSessionKey(requesterInternalKey) ?? requesterInternalKey,
         ...(params.label ? { label: params.label } : {}),
       },
       timeoutMs: 10_000,

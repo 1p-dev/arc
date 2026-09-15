@@ -3,6 +3,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { Folder } from "lucide-react";
 import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
+import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { chatFolderKey, type ChatFolderRef, type ChatFolderStats } from "@/hooks/useChatFolders";
 import { PINNED_FETCH_LIMIT, PINNED_FETCH_MAX, SIDEBAR_PAGE, SIDEBAR_POLL_INTERVAL, SIDEBAR_SCOPE_CACHE, type SessionIndexListRow, type SidebarChatCursor, type SidebarChatPagePayload, type SidebarFolderPageSeed, type SidebarSession, markSidebarFolderSeedsRead, markSidebarRowsRead, patchSidebarRowsTitle, patchSidebarScopeCacheTitles, removeSidebarFolderSeedRows, rowToSidebarSession, sidebarScopeSeed, sidebarTitlePatchFromIndexEvent } from "./session-rows";
@@ -13,7 +14,7 @@ export function useSidebarSessions(
   allProjects: boolean,
   allProjectFolders: boolean,
   projectOrganisation: boolean,
-  unreadOnly: boolean,
+  filter: SidebarFilter,
   scopeReady: boolean,
   folderMembershipRevision: number,
   folderPrefetchFolders: readonly ChatFolderRef[],
@@ -38,12 +39,18 @@ export function useSidebarSessions(
   const organisationScopeKey = projectOrganisation ? "organised" : "flat";
   const resolvedAllScopeKey = `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::all`;
   const allScopeKey = scopeReady ? resolvedAllScopeKey : "__pending__";
+  // Derived once: the cache and mark-read semantics still turn on "is this a
+  // narrowed view", which used to be the whole meaning of the boolean.
+  const filterKey = sidebarFilterScopeKey(filter);
+  const narrowed = filterKey !== "all:any";
+  const unreadOnly = filter.status === "unread";
+  const filterRequest = sidebarChatsListFilter(filter);
   const scopeKey = !scopeReady
     ? "__pending__"
-    : unreadOnly
-      ? `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::unread`
+    : narrowed
+      ? `${filterAgentId ?? ""}::${projectScopeKey}::${folderScopeKey}::${organisationScopeKey}::${filterKey}`
       : allScopeKey;
-  const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
+  const initialSeed = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, narrowed) : undefined;
   const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
   const [pinned, setPinned] = useState<SidebarSession[]>(() => initialSeed?.pinned ?? []);
   const [loading, setLoading] = useState(true);
@@ -66,7 +73,7 @@ export function useSidebarSessions(
   const [seededScope, setSeededScope] = useState(scopeKey);
   if (seededScope !== scopeKey) {
     setSeededScope(scopeKey);
-    const cached = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly) : undefined;
+    const cached = scopeReady ? sidebarScopeSeed(scopeKey, allScopeKey, narrowed) : undefined;
     setSessions(cached?.sessions ?? []);
     setPinned(cached?.pinned ?? []);
     setHasMore(cached?.hasMore ?? false);
@@ -179,7 +186,7 @@ export function useSidebarSessions(
         allProjects,
         allProjectFolders,
         folder: null,
-        unreadOnly,
+        ...filterRequest,
         limit: SIDEBAR_PAGE,
         ...(projectOrganisation
           ? {
@@ -299,7 +306,7 @@ export function useSidebarSessions(
     folderMembershipRevision,
     projectId,
     projectOrganisation,
-    unreadOnly,
+    filterKey,
     scopeKey,
     scopeReady,
     folderResultKey,
@@ -327,7 +334,7 @@ export function useSidebarSessions(
       allProjects,
       allProjectFolders,
       folder: null,
-      unreadOnly,
+      ...filterRequest,
       limit: SIDEBAR_PAGE,
       cursor,
       excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
@@ -371,7 +378,7 @@ export function useSidebarSessions(
     projectId,
     scopeKey,
     scopeReady,
-    unreadOnly,
+    filterKey,
   ]);
 
   // Opening a row is visibly read in the same interaction. The existing
@@ -394,9 +401,9 @@ export function useSidebarSessions(
         ),
       });
     };
-    updateCache(scopeKey, unreadOnly);
+    updateCache(scopeKey, narrowed);
     if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
-  }, [allScopeKey, scopeKey, unreadOnly]);
+  }, [allScopeKey, scopeKey, narrowed]);
 
   // Renames must reach folder rows too. Those come from cached folder pages
   // that doFetch deliberately reuses (only membership changes re-prefetch

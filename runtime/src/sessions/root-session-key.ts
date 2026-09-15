@@ -21,24 +21,27 @@ const MAX_ANCESTRY_HOPS = 8;
 
 const rootBySessionKey = new Map<string, string>();
 
-function readSpawnedBy(sessionKey: string): string | undefined {
+type RowLineage = { spawnedBy?: string; rootSessionKey?: string };
+
+function readLineage(sessionKey: string): RowLineage {
   const parsed = parseAgentSessionKey(sessionKey);
   if (!parsed?.agentId) {
-    return undefined;
+    return {};
   }
   try {
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed.agentId });
     const match = resolveSessionEntryByKey(storePath, sessionKey);
-    const spawnedBy = (match?.entry as { spawnedBy?: unknown } | undefined)?.spawnedBy;
-    if (typeof spawnedBy !== "string") {
-      return undefined;
-    }
-    const trimmed = spawnedBy.trim();
-    return trimmed || undefined;
+    const entry = match?.entry as { spawnedBy?: unknown; rootSessionKey?: unknown } | undefined;
+    const spawnedBy = typeof entry?.spawnedBy === "string" ? entry.spawnedBy.trim() : "";
+    const rootSessionKey = typeof entry?.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
+    return {
+      spawnedBy: spawnedBy || undefined,
+      rootSessionKey: rootSessionKey || undefined,
+    };
   } catch {
     // An unavailable store means unknown parentage, never a wrong one.
-    return undefined;
+    return {};
   }
 }
 
@@ -58,7 +61,16 @@ export function resolveRootSessionKey(sessionKey: string | undefined | null): st
   let current = raw;
   const visited = new Set<string>([current]);
   for (let hop = 0; hop < MAX_ANCESTRY_HOPS; hop += 1) {
-    const parent = readSpawnedBy(current);
+    const lineage = readLineage(current);
+    // A row written since the lineage fields landed already knows its root, so
+    // the walk stops at the first hop instead of climbing the whole chain. The
+    // walk stays as the answer for rows written before them, and for a stored
+    // root that points at a chat this store cannot see.
+    if (lineage.rootSessionKey && lineage.rootSessionKey !== current) {
+      current = lineage.rootSessionKey;
+      break;
+    }
+    const parent = lineage.spawnedBy;
     if (!parent || visited.has(parent)) {
       break;
     }

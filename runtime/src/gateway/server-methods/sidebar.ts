@@ -82,6 +82,9 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     const excludeSessionKeyContains = optionalTextList(params.excludeSessionKeyContains);
     const allowSessionKeyContains = optionalTextList(params.allowSessionKeyContains);
     const prefetchFolders = readFolderRefs(params.prefetchFolders);
+    const kinds = optionalTextList(params.kinds);
+    const unreadStateRaw = params.unreadState === undefined ? undefined : requiredText(params.unreadState);
+    const unreadState = unreadStateRaw === "unread" || unreadStateRaw === "read" ? unreadStateRaw : undefined;
     if (
       !projectId ||
       folder === undefined ||
@@ -99,7 +102,9 @@ export const sidebarHandlers: GatewayRequestHandlers = {
       (params.excludeAgentIds !== undefined && excludeAgentIds === undefined) ||
       (params.excludeSessionKeyContains !== undefined && excludeSessionKeyContains === undefined) ||
       (params.allowSessionKeyContains !== undefined && allowSessionKeyContains === undefined) ||
-      (params.prefetchFolders !== undefined && prefetchFolders === undefined)
+      (params.prefetchFolders !== undefined && prefetchFolders === undefined) ||
+      (params.kinds !== undefined && kinds === undefined) ||
+      (params.unreadState !== undefined && unreadState === undefined)
     ) {
       respond(
         false,
@@ -122,6 +127,8 @@ export const sidebarHandlers: GatewayRequestHandlers = {
           allProjects,
           allProjectFolders,
           unreadOnly: unreadOnlyValue ?? false,
+          kinds,
+          unreadState,
           limit,
           cursor: cursor ?? undefined,
           includeFolderStats: includeFolderStatsValue ?? false,

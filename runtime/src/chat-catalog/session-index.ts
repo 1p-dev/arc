@@ -7,6 +7,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { CHAT_KINDS, type ChatKind, deriveChatKind } from "../sessions/session-kind.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
@@ -45,6 +46,14 @@ export type SessionIndexRow = {
   deletedAt: string | null;
   handoffFromSessionKey: string | null;
   handoffFromAgentId: string | null;
+  /** The chat that spawned this one; null for a lead chat. */
+  leadKey: string | null;
+  /** Top of this chat's spawn chain; its own key for a root lead. */
+  rootKey: string | null;
+  /** 0 for a lead chat, 1 for its helpers, and so on. */
+  depth: number;
+  /** What kind of thing this row is. NOT `kind`, which means something else. */
+  chatKind: ChatKind;
   /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
@@ -103,6 +112,32 @@ export type SessionIndexListOptions = {
   isPinned?: boolean;
   isArchived?: boolean;
   unread?: boolean;
+  /**
+   * Which side of the helper/lead split to return.
+   *
+   * A helper chat is one that was spawned by another chat, which the projected
+   * `depth` column makes structural: `depth = 0` is a lead chat, `depth > 0` a
+   * helper. "exclude" is the sidebar's default view and the reason the column
+   * exists; "include" is the unfiltered store.
+   *
+   * This is NOT the same axis as the key-fragment hides beside it. A
+   * passthrough or flowdown row is infrastructure with no spawner, so it is not
+   * a helper, and folding the two together would drag infrastructure chats into
+   * the Helpers view.
+   */
+  helpers?: "exclude" | "only" | "include";
+  /**
+   * Which kinds to return. Defaults to every kind, so a caller that does not
+   * ask is unfiltered.
+   *
+   * This is the axis the sidebar's cog actually sends: Lead is
+   * `kinds: ["chat"]`, Helpers is `kinds: ["helper"]`, Scheduled runs is
+   * `["scheduled"]`, and so on. `helpers` remains for callers that think in
+   * lead-versus-helper rather than in kinds; the two compose with AND, so
+   * sending both narrows to their intersection rather than one silently
+   * winning.
+   */
+  kinds?: ChatKind[];
   includeDeleted?: boolean;
   /** Return only rows currently in the trash. Takes precedence over includeDeleted. */
   onlyDeleted?: boolean;
@@ -139,6 +174,10 @@ const SLIM_COLUMNS = [
   "lastTextAt",
   "updatedAt",
   "createdAt",
+  "leadKey",
+  "rootKey",
+  "depth",
+  "chatKind",
 ] as const;
 
 // The recent-chats sidebar renders only the title (sessionTitle uses
@@ -156,6 +195,12 @@ export const MICRO_COLUMNS = [
   "kind",
   "lastTextAt",
   "updatedAt",
+  // The sidebar filters leads from helpers and renders the team slide-open off
+  // these, so they travel even in the tightest payload. Three small columns.
+  "leadKey",
+  "rootKey",
+  "depth",
+  "chatKind",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -446,6 +491,10 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     createdAt: textFromUnknown(row.createdAt ?? ""),
     updatedAt: textFromUnknown(row.updatedAt ?? ""),
     deletedAt: row.deletedAt != null ? textFromUnknown(row.deletedAt) : null,
+    leadKey: row.leadKey != null ? textFromUnknown(row.leadKey) : null,
+    rootKey: row.rootKey != null ? textFromUnknown(row.rootKey) : null,
+    depth: Math.max(0, Number(row.depth ?? 0)),
+    chatKind: (CHAT_KINDS as readonly string[]).includes(String(row.chatKind)) ? (row.chatKind as ChatKind) : "chat",
     handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
@@ -465,6 +514,16 @@ export function sessionIndexOnStart(params: {
   sessionId: string;
   agentId?: string;
   easySessionVersion?: number;
+  /**
+   * Helper-chat lineage, projected from the authoritative session row.
+   *
+   * Supplied by the `session_start` hook, which has already point-read that row
+   * for its own reasons, so the projection costs no extra read on a turn path.
+   * Omitted by callers that do not hold the row (chat.appendMessage creating a
+   * provisional row): the insert then leaves the columns alone rather than
+   * guessing, and the first call that does carry lineage fills them.
+   */
+  lineage?: { leadKey: string | null; rootKey: string; depth: number };
 }): string | null {
   const db = getDb();
   const ts = now();
@@ -486,13 +545,23 @@ export function sessionIndexOnStart(params: {
   // chat.appendMessage also calls this helper for an existing generation.
   // Preserve its usage segment unless the session id changes; an explicit v1
   // may only promote a same-generation provisional row that missed session_start.
+  // `rootKey IS NOT NULL` is the signal that the caller supplied lineage: a
+  // real root is never null (a root lead chat roots at its own key), so the
+  // three columns move together and a caller without the row cannot half-write
+  // them. Lineage never changes for a session, so this fills and never clears.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, usageSchemaVersion, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
+       leadKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.leadKey ELSE session_index.leadKey END,
+       rootKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.rootKey ELSE session_index.rootKey END,
+       depth     = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END,
+       -- Always recomputed: it is a pure function of the key and the depth, so
+       -- the freshest call is always the most correct one.
+       chatKind  = excluded.chatKind,
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -507,7 +576,20 @@ export function sessionIndexOnStart(params: {
        sinceCompactionTurnCount = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionTurnCount END,
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
-  ).run(...sqlParams(params.sessionKey, params.sessionId, agentId, usageSchemaVersion, ts, ts));
+  ).run(
+    ...sqlParams(
+      params.sessionKey,
+      params.sessionId,
+      agentId,
+      usageSchemaVersion,
+      params.lineage?.leadKey ?? null,
+      params.lineage?.rootKey ?? null,
+      params.lineage?.depth ?? 0,
+      deriveChatKind(params.sessionKey, params.lineage?.depth),
+      ts,
+      ts,
+    ),
+  );
   return initialTitle;
 }
 
@@ -1346,6 +1428,18 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
   }
+  if (opts?.helpers === "exclude") {
+    conditions.push("depth = 0");
+  } else if (opts?.helpers === "only") {
+    conditions.push("depth > 0");
+  }
+  if (opts?.kinds && opts.kinds.length > 0) {
+    const kinds = opts.kinds.filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+    if (kinds.length > 0) {
+      conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
+      bindings.push(...kinds);
+    }
+  }
   if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
     conditions.push("messageCount >= ?");
     bindings.push(opts.minMessages);
@@ -1479,6 +1573,8 @@ export function sessionIndexCount(
     | "isPinned"
     | "isArchived"
     | "unread"
+    | "helpers"
+    | "kinds"
     | "includeDeleted"
     | "onlyDeleted"
   >,
@@ -1514,6 +1610,18 @@ export function sessionIndexCount(
   }
   if (opts?.unread !== undefined) {
     conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
+  }
+  if (opts?.helpers === "exclude") {
+    conditions.push("depth = 0");
+  } else if (opts?.helpers === "only") {
+    conditions.push("depth > 0");
+  }
+  if (opts?.kinds && opts.kinds.length > 0) {
+    const kinds = opts.kinds.filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+    if (kinds.length > 0) {
+      conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
+      bindings.push(...kinds);
+    }
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -1708,6 +1816,17 @@ export type SessionIndexBulkEntry = {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
+  /**
+   * Helper-chat lineage, when the caller knows it.
+   *
+   * A rebuild that recreates a row must carry lineage or the chat silently
+   * becomes a lead again: depth defaults to 0, and every helper a tenant has
+   * would reappear in the sidebar's default view. Existing rows keep what they
+   * have; this only ever fills a newly inserted row.
+   */
+  leadKey?: string | null;
+  rootKey?: string | null;
+  depth?: number;
   title?: string | null;
   /** Provenance for a seed title on a newly imported row. Existing rows keep
    *  their current title and provenance. */
@@ -1751,11 +1870,18 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   }
 
   const stmt = db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, kind, model, firstText, firstTextAt, lastText, lastTextAt, messageCount, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
+       -- Lineage fills a gap, never overwrites: an existing row's projection is
+       -- either already right or is the backfill's job, and a rebuild that
+       -- knows less than the row does must not win.
+       leadKey      = COALESCE(session_index.leadKey, excluded.leadKey),
+       rootKey      = COALESCE(session_index.rootKey, excluded.rootKey),
+       depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
+       chatKind     = excluded.chatKind,
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
@@ -1787,6 +1913,12 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
         entry.lastText ?? null,
         entry.lastText ? (entry.updatedAt ?? ts) : null,
         entry.messageCount ?? 0,
+        entry.leadKey ?? null,
+        entry.rootKey ?? null,
+        Math.max(0, Number(entry.depth ?? 0)),
+        // Always derived, never taken from the caller: a rebuild that does not
+        // know lineage still classifies the row correctly from its key.
+        deriveChatKind(entry.sessionKey, entry.depth),
         createdAt,
         entry.updatedAt ?? ts,
       ),

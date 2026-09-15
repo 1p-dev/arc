@@ -75,6 +75,19 @@ function supportsSpawnLineage(storeKey: string): boolean {
   return isSubagentSessionKey(storeKey) || isAcpSessionKey(storeKey);
 }
 
+/**
+ * The shortest string that could be a session key.
+ *
+ * Deliberately NOT another key-format validator (operator ruling, 2026-09-15):
+ * key formats vary widely, this repo already carries several validators for
+ * them, and one more is the wrong direction. A root is always a key the store
+ * already holds, produced by the same code that produced the row's own key, so
+ * the only thing worth rejecting here is an empty or obviously truncated value.
+ * Which chats BELONG to a team is decided by the lineage rules in
+ * sessions/session-lineage.ts, not by this patch gate.
+ */
+const MIN_SESSION_KEY_LENGTH = 3;
+
 function normalizeSubagentRole(raw: string): "orchestrator" | "leaf" | undefined {
   const normalized = raw.trim().toLowerCase();
   if (normalized === "orchestrator" || normalized === "leaf") {
@@ -209,6 +222,28 @@ export async function applySessionsPatchToStore(params: {
         return invalid("spawnDepth cannot be changed once set");
       }
       next.spawnDepth = normalized;
+    }
+  }
+
+  if ("rootSessionKey" in patch) {
+    // The team a helper chat belongs to, stamped once at spawn. Immutable for
+    // the same reason spawnedBy is: a chat cannot change which team it was
+    // spawned into, and letting it would silently move a chat between trees
+    // in every surface that groups by root.
+    const raw = patch.rootSessionKey;
+    if (raw === null) {
+      if (existing?.rootSessionKey) {
+        return invalid("rootSessionKey cannot be cleared once set");
+      }
+    } else if (raw !== undefined) {
+      const trimmed = raw.trim();
+      if (trimmed.length < MIN_SESSION_KEY_LENGTH) {
+        return invalid("invalid rootSessionKey: empty");
+      }
+      if (existing?.rootSessionKey && existing.rootSessionKey !== trimmed) {
+        return invalid("rootSessionKey cannot be changed once set");
+      }
+      next.rootSessionKey = trimmed;
     }
   }
 

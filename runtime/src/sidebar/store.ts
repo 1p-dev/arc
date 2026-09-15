@@ -52,6 +52,16 @@ export type SidebarChatListOptions = {
   /** Read folder preferences for every active Project instead of only projectId. */
   allProjectFolders?: boolean;
   unreadOnly?: boolean;
+  /**
+   * Which chat kinds to return, over the session_index `chatKind` column.
+   *
+   * What the sidebar's cog actually sends: Lead is `["chat"]`, Helpers
+   * `["helper"]`, and so on. Empty or absent means every kind, so All sends no
+   * filter at all and the planner keeps a recency index.
+   */
+  kinds?: readonly string[];
+  /** Read state, when the caller wants Read as well as Unread. */
+  unreadState?: "unread" | "read";
   limit?: number;
   cursor?: SidebarChatCursor;
   includeFolderStats?: boolean;
@@ -241,6 +251,17 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
 
   if (includeUnreadFilter && options.unreadOnly) {
     conditions.push("chat.unreadAgentCount > 0");
+  }
+  if (includeUnreadFilter && options.unreadState === "unread") {
+    conditions.push("chat.unreadAgentCount > 0");
+  } else if (includeUnreadFilter && options.unreadState === "read") {
+    conditions.push("chat.unreadAgentCount = 0");
+  }
+
+  const kinds = cleanTextList(options.kinds);
+  if (kinds.length > 0) {
+    conditions.push(`chat.chatKind IN (${kinds.map(() => "?").join(", ")})`);
+    values.push(...kinds);
   }
 
   return { conditions, values };

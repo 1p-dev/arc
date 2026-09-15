@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { act, createEvent, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
@@ -414,7 +415,7 @@ describe("useChatFolders", () => {
           projectId: "project-a",
           allProjects,
           allProjectFolders: allProjects,
-          unreadOnly: false,
+          filter: DEFAULT_SIDEBAR_FILTER,
           scopeReady: true,
           membershipRevision: membership.current.revision,
           prefetchedPages: {},
