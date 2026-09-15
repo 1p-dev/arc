@@ -11,7 +11,7 @@ import {
 import { parseExplicitTargetForChannel } from "../../../channels/plugins/target-parsing.js";
 import type {
   SessionEntry,
-  loadSessionStore as loadSessionStoreFn,
+  getSessionEntry as getSessionEntryFn,
   resolveStorePath as resolveStorePathFn,
 } from "../../../config/sessions.js";
 import { callGateway } from "../../../gateway/call.js";
@@ -433,7 +433,7 @@ export function loadSubagentSessionEntry(
   params: SubagentsCommandParams,
   childKey: string,
   loaders: {
-    loadSessionStore: typeof loadSessionStoreFn;
+    getSessionEntry: typeof getSessionEntryFn;
     resolveStorePath: typeof resolveStorePathFn;
   },
   storeCache?: SessionStoreCache,
@@ -442,10 +442,21 @@ export function loadSubagentSessionEntry(
   const storePath = loaders.resolveStorePath(params.cfg.session?.store, {
     agentId: parsed?.agentId,
   });
+  // Point query, memoised per store AND key (#735). This read the whole store to
+  // answer `store[childKey]`; the cache only spared the SECOND key in a store
+  // from paying again, and the first still deserialised every row. The cache
+  // stays because the subagent listing asks for the same key more than once --
+  // it now holds entries rather than namespaces.
   let store = storeCache?.get(storePath);
   if (!store) {
-    store = loaders.loadSessionStore(storePath, "auto-reply:commands-subagents");
+    store = {};
     storeCache?.set(storePath, store);
+  }
+  if (!(childKey in store)) {
+    const entry = loaders.getSessionEntry(storePath, childKey);
+    if (entry) {
+      store[childKey] = entry;
+    }
   }
   return { storePath, store, entry: store[childKey] };
 }

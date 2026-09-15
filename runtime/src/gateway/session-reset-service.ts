@@ -19,8 +19,7 @@ import {
   type SessionEntry,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
-  updateSessionStore,
-  updateSessionStoreWithCommit,
+  updateSessionStoreKeys,
 } from "../config/sessions.js";
 import { logVerbose } from "../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../hooks/internal-hooks.js";
@@ -453,9 +452,13 @@ export async function performGatewaySessionReset(params: {
           throw new PassthroughResetSafetyError(`passthrough reset could not lock transcript: ${String(error)}`);
         }
       }
-      next = await updateSessionStoreWithCommit({
+      // Bounded, not whole-map (#735). Multi-key because of the
+      // migrate-and-prune; the commit/rollback now restores exactly the keys
+      // this write could have touched, which is the only set that can change.
+      next = await updateSessionStoreKeys({
         storePath,
         caller: "gateway:session-reset",
+        sessionKeys: target.storeKeys,
         mutate: mutateResetStore,
         commit: (resetEntry) => {
           catalogueTransitionAttempted = true;
@@ -497,7 +500,13 @@ export async function performGatewaySessionReset(params: {
       await transcriptLock?.release();
     }
   } else {
-    next = await updateSessionStore(storePath, "gateway:session-reset", mutateResetStore);
+    // Bounded, not whole-map (#735). Same multi-key migrate-and-prune shape.
+    next = await updateSessionStoreKeys({
+      storePath,
+      caller: "gateway:session-reset",
+      sessionKeys: target.storeKeys,
+      mutate: mutateResetStore,
+    });
   }
 
   if (!passthroughTranscriptArchived) {

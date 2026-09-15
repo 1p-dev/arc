@@ -1,5 +1,5 @@
 import { countPendingDescendantRuns } from "../../../agents/subagent-registry.js";
-import { loadSessionStore, resolveStorePath } from "../../../config/sessions.js";
+import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
 import { formatDurationCompact } from "../../../shared/subagents-format.js";
 import type { CommandHandlerResult } from "../commands-types.js";
 import { formatRunLabel } from "../subagents-utils.js";
@@ -26,7 +26,7 @@ export function handleSubagentsInfoAction(ctx: SubagentsCommandContext): Command
 
   const run = targetResolution.entry;
   const { entry: sessionEntry } = loadSubagentSessionEntry(params, run.childSessionKey, {
-    loadSessionStore,
+    getSessionEntry,
     resolveStorePath,
   });
   const runtime =

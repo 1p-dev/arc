@@ -76,7 +76,10 @@ const hoisted = vi.hoisted(() => {
 
 const callGatewaySpy = vi.spyOn(gatewayCall, "callGateway");
 const getAcpSessionManagerSpy = vi.spyOn(acpSessionManager, "getAcpSessionManager");
-const loadSessionStoreSpy = vi.spyOn(sessionConfig, "loadSessionStore");
+// acp-spawn resolves its own session entry with a point query since #735, so
+// this doubles `getSessionEntry`. Spying on `loadSessionStore` still compiles
+// and still passes -- and tests nothing, because nothing calls it any more.
+const getSessionEntrySpy = vi.spyOn(sessionConfig, "getSessionEntry");
 const resolveStorePathSpy = vi.spyOn(sessionConfig, "resolveStorePath");
 const resolveSessionTranscriptFileSpy = vi.spyOn(sessionTranscript, "resolveSessionTranscriptFile");
 const areHeartbeatsEnabledSpy = vi.spyOn(heartbeatWake, "areSentryEnabled");
@@ -84,8 +87,8 @@ const startAcpSpawnParentStreamRelaySpy = vi.spyOn(acpSpawnParentStream, "startA
 const resolveAcpSpawnStreamLogPathSpy = vi.spyOn(acpSpawnParentStream, "resolveAcpSpawnStreamLogPath");
 // hasSessionLocalHeartbeatRelayRoute reads the requester's delivery route via
 // the SessionStore.get point query (backed by the shared in-memory SQLite
-// store, which test setup wipes between tests), NOT via loadSessionStore, so
-// the loadSessionStore spy cannot seed parent entries for it. Tests that need
+// store, which test setup wipes between tests), NOT via `getSessionEntry`, so
+// that spy cannot seed parent entries for it. Tests that need
 // a parent delivery route must prime this seam. `SessionStore` is the same
 // object acp-spawn imports, so spying on its method intercepts the real read.
 // oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
@@ -345,18 +348,14 @@ describe("spawnAcpDirect", () => {
     ensureAcpSpawnCwdSpy.mockReset().mockImplementation(async (cwd: string) => ({ ok: true, cwd }));
     ensureSessionTranscriptHeaderSpy.mockReset().mockResolvedValue(undefined);
     inheritSessionProjectIdSpy.mockReset().mockReturnValue("00000000-0000-0000-0000-000000000000");
-    hoisted.loadSessionStoreMock.mockReset().mockImplementation(() => {
-      const store: Record<string, { sessionId: string; updatedAt: number }> = {};
-      return new Proxy(store, {
-        get(_target, prop) {
-          if (typeof prop === "string" && prop.startsWith("agent:codex:acp:")) {
-            return { sessionId: "sess-123", updatedAt: Date.now() };
-          }
-          return undefined;
-        },
-      });
-    });
-    loadSessionStoreSpy.mockReset().mockImplementation((storePath) => hoisted.loadSessionStoreMock(storePath));
+    hoisted.loadSessionStoreMock
+      .mockReset()
+      .mockImplementation((_storePath: string, sessionKey: string) =>
+        sessionKey.startsWith("agent:codex:acp:") ? { sessionId: "sess-123", updatedAt: Date.now() } : undefined,
+      );
+    getSessionEntrySpy
+      .mockReset()
+      .mockImplementation((storePath, sessionKey) => hoisted.loadSessionStoreMock(storePath, sessionKey));
     hoisted.resolveSessionTranscriptFileMock.mockReset().mockImplementation(async (params: unknown) => {
       const typed = params as { threadId?: string };
       const sessionFile = typed.threadId

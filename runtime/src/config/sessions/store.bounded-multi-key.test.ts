@@ -117,6 +117,40 @@ describe("updateSessionStoreKeys writes only what changed", () => {
     expect(countSessionEntries(storePath)).toBe(499);
   });
 
+  /**
+   * The map holds STORED spellings, never requested ones.
+   *
+   * `getManySessionEntries` keys its result by the key the caller asked for, and
+   * `dbUpsertEntry` does not normalise, so building this map from it would let a
+   * request for one spelling write the entry back as a SECOND row under that
+   * spelling -- recreating exactly the duplicate-key mess the legacy prune this
+   * primitive serves exists to clean up.
+   */
+  it("writes back under the stored spelling, not the requested one", async () => {
+    dbUpsertEntry(storePath, "agent:main:webchat:dm:Cased", {
+      sessionId: "s-cased",
+      updatedAt: 1_700_000_000_000,
+    } as never);
+    const countBefore = countSessionEntries(storePath);
+
+    await updateSessionStoreKeys({
+      storePath,
+      caller: "test",
+      // Asked for in a different case from how it is stored.
+      sessionKeys: ["agent:main:webchat:dm:cased"],
+      mutate: (store) => {
+        expect(Object.keys(store)).toEqual(["agent:main:webchat:dm:Cased"]);
+        store["agent:main:webchat:dm:Cased"] = {
+          ...store["agent:main:webchat:dm:Cased"],
+          sessionId: "s-updated",
+        } as never;
+      },
+    });
+
+    expect(countSessionEntries(storePath)).toBe(countBefore);
+    expect(getSessionEntry(storePath, "agent:main:webchat:dm:Cased")?.sessionId).toBe("s-updated");
+  });
+
   it("can see and prune a legacy mixed-case key under its stored spelling", async () => {
     // The migrate-and-prune shape: a legacy row the facade can no longer create,
     // beside its canonical twin. The mutator has to be able to SEE the stored

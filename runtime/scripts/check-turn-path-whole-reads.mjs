@@ -537,6 +537,128 @@ export function scanNoWholeStoreFiles(options = {}) {
 }
 
 /** Walk the turn path and classify every site in it. */
+/**
+ * The three whole-store functions, and the ONLY modules allowed to import them.
+ *
+ * #735 closed the door the other way round from `NO_WHOLE_STORE_FILES`. That
+ * list names files that must not scan; this one names the only files that may,
+ * so a new caller fails the check by existing rather than by being noticed. The
+ * issue was opened because nine whole-store holds a boot could not be attributed
+ * to any caller -- the way that stays fixed is that there are no callers to
+ * attribute.
+ *
+ * Each entry carries its reason. Removing one is how a file gets converted;
+ * ADDING one is a decision to re-introduce a whole-store read, and wants the
+ * same argument as raising KNOWN_OPEN_BUDGET.
+ */
+export const WHOLE_STORE_FUNCTIONS = ["loadSessionStore", "loadCombinedSessionStoreForGateway", "updateSessionStore"];
+
+/** Modules the three may be imported FROM. An import from anywhere else is not one of these. */
+const WHOLE_STORE_SOURCES = [
+  "config/sessions.js",
+  "config/sessions/store.js",
+  "config/sessions/store.runtime.js",
+  "config/sessions/session-store.js",
+  "easy/plugin-sdk/config-runtime",
+  "openclaw/plugin-sdk/config-runtime",
+];
+
+export const WHOLE_STORE_IMPORT_ALLOWLIST = [
+  // 1. The store itself. These define and compose the functions.
+  { file: "src/config/sessions/store.ts", why: "defines them" },
+  { file: "src/config/sessions/store.runtime.ts", why: "the runtime re-export seam" },
+  { file: "src/config/sessions/session-store.ts", why: "the SessionStore facade, including loadAll" },
+  { file: "src/config/sessions.ts", why: "the barrel" },
+  // 2. The export path: these re-export, they do not call.
+  { file: "src/library.ts", why: "library export surface" },
+  { file: "src/index.ts", why: "entry export surface" },
+  { file: "src/extensionAPI.ts", why: "extension API export surface" },
+  { file: "src/plugins/runtime/runtime-agent.ts", why: "plugin runtime export surface" },
+  { file: "src/plugins/runtime/types-core.ts", why: "plugin runtime type surface" },
+  { file: "src/plugin-sdk/config-runtime.ts", why: "plugin-SDK export surface" },
+  // 3. The combined materialiser, and the one degraded branch that uses it.
+  {
+    file: "src/gateway/session-utils.ts",
+    why: "IS the combined materialiser, plus the sessions.list fallback taken only when SQLite cannot answer",
+  },
+  // 4. CLI commands whose whole job is the whole store.
+  {
+    file: "src/commands/sessions.ts",
+    why: "the CLI session listing: a human asking for every session, once, not a service on a timer",
+  },
+  {
+    file: "src/commands/sessions-cleanup.ts",
+    why: "store maintenance (prune stale, cap count): it rewrites the map, so it must hold the map",
+  },
+];
+
+/** Files that may import a whole-store function but are not production code. */
+function isNonProductionFile(rel) {
+  return rel.endsWith(".test.ts") || rel.includes("test-helpers") || rel.includes("e2e-harness");
+}
+
+/**
+ * Every production module importing a whole-store function that is not allowed to.
+ *
+ * Import-based rather than name-based on purpose: `src/sessions/session-files.ts`
+ * defines its OWN zero-argument `loadSessionStore`, and a name scan would flag
+ * every caller of that unrelated function.
+ */
+export function scanWholeStoreImporters(options = {}) {
+  const root = options.repoRoot ?? repoRoot;
+  const allowed = new Set((options.allowlist ?? WHOLE_STORE_IMPORT_ALLOWLIST).map((entry) => entry.file));
+  const violations = [];
+  const roots = ["src", "extensions"].map((dir) => path.resolve(root, dir)).filter((dir) => fs.existsSync(dir));
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    for (const dirent of fs.readdirSync(current, { withFileTypes: true })) {
+      const absolute = path.join(current, dirent.name);
+      if (dirent.isDirectory()) {
+        if (dirent.name !== "node_modules" && dirent.name !== "dist") {
+          stack.push(absolute);
+        }
+        continue;
+      }
+      if (!dirent.name.endsWith(".ts") || dirent.name.endsWith(".d.ts")) {
+        continue;
+      }
+      const rel = path.relative(root, absolute).split(path.sep).join("/");
+      if (allowed.has(rel) || isNonProductionFile(rel)) {
+        continue;
+      }
+      const content = fs.readFileSync(absolute, "utf-8");
+      const source = ts.createSourceFile(rel, content, ts.ScriptTarget.Latest, true);
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+          continue;
+        }
+        const specifier = statement.moduleSpecifier.text;
+        if (!WHOLE_STORE_SOURCES.some((candidate) => specifier.endsWith(candidate))) {
+          continue;
+        }
+        const bindings = statement.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings)) {
+          continue;
+        }
+        for (const element of bindings.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (WHOLE_STORE_FUNCTIONS.includes(imported)) {
+            violations.push({
+              file: rel,
+              line: source.getLineAndCharacterOfPosition(element.getStart(source)).line + 1,
+              imported,
+              specifier,
+            });
+          }
+        }
+      }
+    }
+  }
+  violations.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
+  return { violations };
+}
+
 export function scanTurnPath(options = {}) {
   const root = options.repoRoot ?? repoRoot;
   const owners = new Set((options.owners ?? STORE_OWNERS).map((owner) => owner.file));
@@ -574,6 +696,32 @@ function main() {
   const started = Date.now();
   const result = scanTurnPath();
   const requestPath = scanNoWholeStoreFiles();
+  const importers = scanWholeStoreImporters();
+
+  if (importers.violations.length > 0) {
+    console.error("A module outside the session store imports a whole-store function (GitHub #735).");
+    console.error("These read and JSON.parse every row of a namespace. On ai.host.example.com that was");
+    console.error("140 to 370 ms a call at 7,962 sessions, nine times a boot, and nothing in the");
+    console.error("log could say which caller it was -- which is why there are no callers now.");
+    console.error("");
+    for (const site of importers.violations) {
+      console.error(`  ${site.file}:${site.line}  imports ${site.imported} from ${site.specifier}`);
+    }
+    console.error("");
+    console.error("The replacements, all in `config/sessions/store.ts`:");
+    console.error("  one row        -> getSessionEntry / resolveSessionEntryByKey");
+    console.error("  a few rows     -> getManySessionEntries / getSessionEntriesIgnoringCase");
+    console.error("  a lookup       -> findSessionEntriesBySessionId / ByLabel / BySessionFile / ByParents");
+    console.error("  a page         -> listSessionEntriesPage / listCombinedSessionEntriesPage");
+    console.error("  a key pattern  -> listSessionKeysMatching");
+    console.error("  writing one    -> updateSessionStoreEntry / mutateSessionStoreEntry / upsertSessionStoreEntry");
+    console.error("  writing a few  -> updateSessionStoreKeys (bounded, diffed, never a whole-map save)");
+    console.error("");
+    console.error("If the read is genuinely whole-store, add the file to WHOLE_STORE_IMPORT_ALLOWLIST");
+    console.error("in scripts/check-turn-path-whole-reads.mjs WITH ITS REASON, in the same commit.");
+    process.exitCode = 1;
+    return;
+  }
 
   if (requestPath.missing.length > 0) {
     console.error("check-turn-path-whole-reads: request-path modules that no longer exist:");

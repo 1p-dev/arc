@@ -33,7 +33,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions.js")>();
   return {
     ...actual,
-    updateSessionStore: (...args: unknown[]) => updateSessionStoreMock(...args),
+    updateSessionStoreKeys: (...args: unknown[]) => updateSessionStoreMock(...args),
   };
 });
 
@@ -97,9 +97,9 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     });
 
     updateSessionStoreMock.mockImplementation(
-      async (_storePath: string, _caller: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
+      async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) => {
         const store: Record<string, Record<string, unknown>> = {};
-        await mutator(store);
+        await mutate(store);
         return store;
       },
     );
@@ -122,10 +122,10 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     });
     let persistedStore: Record<string, Record<string, unknown>> | undefined;
     updateSessionStoreMock.mockImplementation(
-      async (_storePath: string, _caller: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
+      async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) => {
         operations.push("store:update");
         const store: Record<string, Record<string, unknown>> = {};
-        await mutator(store);
+        await mutate(store);
         persistedStore = store;
         return store;
       },

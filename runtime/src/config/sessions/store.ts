@@ -50,6 +50,7 @@ import {
   dbReadEntriesByParent,
   dbReadChildKeysByParents,
   dbReadEntriesByParents,
+  dbReadEntriesBySessionFile,
   dbReadEntriesBySessionId,
   dbReadEntriesBySessionIds,
   dbReadEntriesByKeys,
@@ -962,6 +963,14 @@ export function findSessionEntriesBySessionId(
 }
 
 /** Entries whose `label` is exactly this, across a bounded set of agent stores. */
+/** Entries whose stored `sessionFile` is exactly this, over the expression index. */
+export function findSessionEntriesBySessionFile(
+  targets: readonly SessionParentLookupTarget[],
+  sessionFile: string,
+): SessionParentLookupEntry[] {
+  return findSessionEntriesByIndexedPath(targets, dbReadEntriesBySessionFile, sessionFile);
+}
+
 export function findSessionEntriesByLabel(
   targets: readonly SessionParentLookupTarget[],
   label: string,
@@ -1640,17 +1649,41 @@ export async function updateSessionStoreKeys<T>(params: {
   caller: string;
   sessionKeys: readonly string[];
   mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
+  /**
+   * Runs after the write, inside the lock. If it throws, the bounded keys are
+   * restored to exactly what they held before the mutation and the error is
+   * rethrown -- the bounded counterpart of `updateSessionStoreWithCommit`, for a
+   * cross-store transition that must not be observable half-applied. Only the
+   * bounded keys need restoring, because only they could have changed.
+   */
+  commit?: (result: T) => void;
   allowDropAcpMetaSessionKeys?: string[];
 }): Promise<T> {
   const { storePath, sessionKeys, mutate } = params;
   return await withSessionStoreLock(storePath, async () => {
     // Read inside the lock, like the whole-map path, so a concurrent writer
     // cannot be clobbered.
-    const store: Record<string, SessionEntry> = {};
-    for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, sessionKeys)) {
-      store[key] = entry;
+    //
+    // ONE read, case-insensitive, over both the raw and the normalised spelling
+    // of every requested key. Deliberately NOT `getManySessionEntries` as well:
+    // that keys its result by the key the caller ASKED for, not the key the row
+    // is stored under, and `dbUpsertEntry` does not normalise. So a request for
+    // `Agent:Main:X` matching a row stored as `agent:main:x` would put the entry
+    // in this map under the requested spelling, and the diff below would then
+    // write it back as a SECOND row -- the duplicate-key mess the legacy prune
+    // exists to clean up, recreated by the thing meant to clean it up. Every key
+    // in this map is a stored spelling, so everything written back lands on the
+    // row it came from.
+    const wantedKeys = new Set<string>();
+    for (const key of sessionKeys) {
+      const trimmed = key.trim();
+      if (trimmed) {
+        wantedKeys.add(trimmed);
+        wantedKeys.add(normalizeStoreSessionKey(trimmed));
+      }
     }
-    for (const [key, entry] of getManySessionEntries(storePath, sessionKeys)) {
+    const store: Record<string, SessionEntry> = {};
+    for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, [...wantedKeys])) {
       store[key] = entry;
     }
     const before = structuredClone(store);
@@ -1682,6 +1715,23 @@ export async function updateSessionStoreKeys<T>(params: {
     }
     if (removed.length > 0) {
       await runSessionsDbWrite(() => dbDeleteKeys(storePath, removed));
+    }
+    if (params.commit) {
+      try {
+        params.commit(result);
+      } catch (error) {
+        // Restore exactly the keys this write could have touched: re-upsert what
+        // was there, and delete anything the mutator added. Never a whole-map
+        // write, for the same reason as above.
+        for (const [key, entry] of Object.entries(before)) {
+          await runSessionsDbWrite(() => dbUpsertEntry(storePath, key, entry));
+        }
+        const added = Object.keys(store).filter((key) => !(key in before));
+        if (added.length > 0) {
+          await runSessionsDbWrite(() => dbDeleteKeys(storePath, added));
+        }
+        throw error;
+      }
     }
     return result;
   });

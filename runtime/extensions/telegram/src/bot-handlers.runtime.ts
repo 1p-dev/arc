@@ -12,7 +12,7 @@ import {
   resolveStoredModelOverride,
 } from "easy/plugin-sdk/command-auth";
 import { writeConfigFile } from "easy/plugin-sdk/config-runtime";
-import { loadSessionStore, SessionStore, upsertSessionStoreEntry } from "easy/plugin-sdk/config-runtime";
+import { SessionStore, upsertSessionStoreEntry } from "easy/plugin-sdk/config-runtime";
 import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
 import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
 import { applyModelOverrideToSessionEntry } from "easy/plugin-sdk/config-runtime";
@@ -278,7 +278,7 @@ export const registerTelegramHandlers = ({
     senderId?: string | number;
   }): {
     agentId: string;
-    sessionEntry: ReturnType<typeof loadSessionStore>[string] | undefined;
+    sessionEntry: NonNullable<ReturnType<typeof SessionStore.get>> | undefined;
     sessionKey: string;
     sessionId?: string;
     model?: string;

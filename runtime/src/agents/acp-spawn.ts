@@ -17,7 +17,7 @@ import {
 import { parseDurationMs } from "../cli/parse-duration.js";
 import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
-import { loadSessionStore, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
+import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
 import { ensureSessionTranscriptHeader, resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
@@ -507,8 +507,13 @@ async function initializeAcpSpawnRuntime(params: {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
   });
-  const sessionStore = loadSessionStore(storePath, "acp:spawn");
-  let sessionEntry: SessionEntry | undefined = sessionStore[params.sessionKey];
+  // Point query, not the whole store (#735). The map is only ever indexed by
+  // `params.sessionKey`, and everything downstream of it -- the transcript
+  // resolver's `resolveAndPersistSessionFile` -- already falls back to
+  // `getSessionEntry(storePath, sessionKey)` when the map misses, so a one-entry
+  // map is the same answer with none of the deserialisation.
+  let sessionEntry: SessionEntry | undefined = getSessionEntry(storePath, params.sessionKey);
+  const sessionStore: Record<string, SessionEntry> = sessionEntry ? { [params.sessionKey]: sessionEntry } : {};
   const sessionId = sessionEntry?.sessionId;
   if (sessionId) {
     sessionEntry = await persistAcpSpawnSessionFileBestEffort({

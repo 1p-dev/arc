@@ -17,8 +17,8 @@ const state = vi.hoisted(() => ({
   migrateAndPruneGatewaySessionStoreKey: vi.fn(({ key }: { key: string }) => ({
     primaryKey: key,
   })),
-  updateSessionStore: vi.fn(async (_storePath: string, _caller: string, update: (store: Record<string, unknown>) => unknown) =>
-    update({}),
+  updateSessionStoreKeys: vi.fn(async ({ mutate }: { mutate: (store: Record<string, unknown>) => unknown }) =>
+    mutate({}),
   ),
 }));
 
@@ -39,7 +39,7 @@ vi.mock("../../config/sessions.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../config/sessions.js")>();
   return {
     ...original,
-    updateSessionStore: state.updateSessionStore,
+    updateSessionStoreKeys: state.updateSessionStoreKeys,
   };
 });
 
@@ -133,7 +133,7 @@ describe("chat.send server failure persistence", () => {
       canonicalKey: rawKey,
     }));
     state.migrateAndPruneGatewaySessionStoreKey.mockClear();
-    state.updateSessionStore.mockClear();
+    state.updateSessionStoreKeys.mockClear();
   });
 
   it("rejects oversized inline text before dispatch without passing the body to persistence", async () => {
@@ -193,7 +193,7 @@ describe("chat.send server failure persistence", () => {
       message: "x".repeat(30_721),
     });
 
-    expect(state.updateSessionStore).toHaveBeenCalledOnce();
+    expect(state.updateSessionStoreKeys).toHaveBeenCalledOnce();
     expect(state.appendInlineUserTurnRejectionSystemEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "main",
@@ -235,7 +235,7 @@ describe("chat.send server failure persistence", () => {
         message: 'chat.send unknown agent id "ghost"',
       }),
     );
-    expect(state.updateSessionStore).not.toHaveBeenCalled();
+    expect(state.updateSessionStoreKeys).not.toHaveBeenCalled();
     expect(state.dispatchInboundMessage).not.toHaveBeenCalled();
   });
 
@@ -274,7 +274,7 @@ describe("chat.send server failure persistence", () => {
       entry: undefined,
       canonicalKey: rawKey,
     }));
-    state.updateSessionStore.mockImplementation(async (_storePath, _caller, update) => update(store));
+    state.updateSessionStoreKeys.mockImplementation(async ({ mutate }) => mutate(store));
     const context = createContext(() => undefined);
 
     await Promise.all([

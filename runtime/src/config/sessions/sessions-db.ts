@@ -343,6 +343,47 @@ function migrate(db: DatabaseSync): void {
   // their degrade-don't-crash posture -- an index that cannot be built must not
   // take the session store out on every boot, and the lookup that wants it
   // simply stays a scan.
+  // Also index `$.sessionFile` (#735). `resolveSessionKeyForTranscriptFile` maps
+  // a transcript path back to the session that owns it, and it did that by
+  // reading every namespace and comparing resolved paths row by row. Most rows
+  // can be found from the sessionId embedded in the filename (the v5 index), but
+  // a row whose `sessionFile` was stored as an arbitrary path cannot, so the
+  // stored value is indexed too and the two candidate sets are unioned.
+  //
+  // This one DOES evaluate `json_extract` over every existing row, so it takes
+  // the v3/v5 quarantine-and-retry: one malformed blob must not fail `open()`
+  // and take the session store out on every boot.
+  const hasSessionFileIndex = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_file_json'`)
+    .get();
+  if (!hasSessionFileIndex) {
+    const createSessionFileIndex = () =>
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_sessions_session_file_json
+          ON sessions(NULLIF(TRIM(json_extract(data_json, '$.sessionFile')), ''), agent_id);
+      `);
+    try {
+      createSessionFileIndex();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        log.warn(
+          `idx_sessions_session_file_json not created: ${err instanceof Error ? err.message : String(err)}; ` +
+            `transcript-path lookups fall back to the sessionId index alone`,
+        );
+      } else {
+        log.warn(
+          `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+            `preserved in sessions_quarantine`,
+        );
+        try {
+          createSessionFileIndex();
+        } catch {
+          // Degrade, do not crash-loop: the lookup keeps its other candidate arm.
+        }
+      }
+    }
+  }
   const hasSessionKeyIndex = db
     .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`)
     .get();
@@ -2099,8 +2140,8 @@ export function dbListCombinedEntriesPage(
  */
 function dbReadEntriesByIndexedPath(
   storePaths: readonly string[],
-  jsonPath: "$.sessionId" | "$.label",
-  indexName: "idx_sessions_session_id_json" | "idx_sessions_label",
+  jsonPath: "$.sessionId" | "$.label" | "$.sessionFile",
+  indexName: "idx_sessions_session_id_json" | "idx_sessions_label" | "idx_sessions_session_file_json",
   value: string,
 ): SessionDbNamespacedRow[] {
   const s = open();
@@ -2320,6 +2361,32 @@ export function dbReadEntriesBySessionId(storePaths: readonly string[], sessionI
 }
 
 /** Entries whose `label` is exactly this, over the v5 expression index. */
+/**
+ * Rows across namespaces whose stored `$.sessionFile` equals `sessionFile`.
+ *
+ * The reverse arm of the transcript-path lookup (#735): a row whose transcript
+ * path was stored explicitly rather than derived from its sessionId cannot be
+ * found from the filename, so it is found from the value. Backed by
+ * `idx_sessions_session_file_json`; returns nothing rather than throwing when
+ * that index could not be built.
+ */
+export function dbReadEntriesBySessionFile(
+  storePaths: readonly string[],
+  sessionFile: string,
+): SessionDbNamespacedRow[] {
+  try {
+    // `INDEXED BY` is a hard requirement, not a hint: SQLite errors if the index
+    // is absent. That is deliberate everywhere else in this file -- it refuses
+    // the SQL path rather than silently degrading to a scan -- but this index is
+    // the one that may legitimately be missing, because its creation degrades
+    // instead of crash-looping the store. So the caller loses this candidate arm
+    // and keeps the other one, rather than the lookup throwing.
+    return dbReadEntriesByIndexedPath(storePaths, "$.sessionFile", "idx_sessions_session_file_json", sessionFile);
+  } catch {
+    return [];
+  }
+}
+
 export function dbReadEntriesByLabel(storePaths: readonly string[], label: string): SessionDbNamespacedRow[] {
   return dbReadEntriesByIndexedPath(storePaths, "$.label", "idx_sessions_label", label);
 }

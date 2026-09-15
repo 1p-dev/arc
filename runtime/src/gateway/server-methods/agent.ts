@@ -26,7 +26,7 @@ import {
   resolveExplicitAgentSessionKey,
   resolveAgentMainSessionKey,
   type SessionEntry,
-  updateSessionStore,
+  updateSessionStoreKeys,
 } from "../../config/sessions.js";
 import { preflightEngramRunAdmission } from "../../engram/admission.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
@@ -93,6 +93,7 @@ import {
   loadGatewaySessionRow,
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
+  resolveGatewaySessionStoreTarget,
 } from "../session-utils.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
@@ -1009,41 +1010,54 @@ export const agentHandlers: GatewayRequestHandlers = {
       const agentId = resolveAgentIdFromSessionKey(canonicalSessionKey);
       const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
       if (storePath) {
-        const persisted = await updateSessionStore(storePath, "gateway:agent-send", async (store) => {
-          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-            cfg,
-            key: requestedSessionKey,
-            store,
-          });
-          const merged = mergeSessionEntry(store[primaryKey], nextEntryPatch);
-          store[primaryKey] = merged;
-          // Bake start-time session overrides into the (possibly brand-new)
-          // entry via the same validated applier sessions.patch uses, so the
-          // first turn -- and every later turn -- runs in the chosen mode. No
-          // /model command turn, no second round-trip. On a bad value we leave
-          // the merged entry and surface the error after persistence.
-          if (sessionOverridesPatch && !inlineUserTurnRejection) {
-            const applied = await applySessionsPatchToStore({
+        // Bounded, not whole-map (#735). Multi-key because of the
+        // migrate-and-prune. The patch applier is told the store path so its
+        // label-uniqueness check is indexed rather than a scan of the map.
+        const sendTarget = resolveGatewaySessionStoreTarget({
+          cfg,
+          key: requestedSessionKey,
+        });
+        const persisted = await updateSessionStoreKeys({
+          storePath,
+          caller: "gateway:agent-send",
+          sessionKeys: sendTarget.storeKeys,
+          mutate: async (store) => {
+            const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
               cfg,
+              key: requestedSessionKey,
               store,
-              storeKey: primaryKey,
-              patch: { key: primaryKey, ...sessionOverridesPatch },
-              loadGatewayModelCatalog: context.loadGatewayModelCatalog,
             });
-            if (!applied.ok) {
-              sessionOverridesError = applied.error;
-              return merged;
+            const merged = mergeSessionEntry(store[primaryKey], nextEntryPatch);
+            store[primaryKey] = merged;
+            // Bake start-time session overrides into the (possibly brand-new)
+            // entry via the same validated applier sessions.patch uses, so the
+            // first turn -- and every later turn -- runs in the chosen mode. No
+            // /model command turn, no second round-trip. On a bad value we leave
+            // the merged entry and surface the error after persistence.
+            if (sessionOverridesPatch && !inlineUserTurnRejection) {
+              const applied = await applySessionsPatchToStore({
+                cfg,
+                store,
+                storePath,
+                storeKey: primaryKey,
+                patch: { key: primaryKey, ...sessionOverridesPatch },
+                loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+              });
+              if (!applied.ok) {
+                sessionOverridesError = applied.error;
+                return merged;
+              }
+              sessionOverridesChanges = applied.changes;
+              // A refused model switch is not a hard failure: the applier kept
+              // the current model, so let the turn run after recording the
+              // refusal in transcript order instead of dropping the send.
+              if (applied.modelRefused) {
+                sessionOverridesModelRefused = applied.modelRefused;
+              }
+              return applied.entry;
             }
-            sessionOverridesChanges = applied.changes;
-            // A refused model switch is not a hard failure: the applier kept
-            // the current model, so let the turn run after recording the
-            // refusal in transcript order instead of dropping the send.
-            if (applied.modelRefused) {
-              sessionOverridesModelRefused = applied.modelRefused;
-            }
-            return applied.entry;
-          }
-          return merged;
+            return merged;
+          },
         });
         sessionEntry = persisted;
       }

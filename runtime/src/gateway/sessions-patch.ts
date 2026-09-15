@@ -28,7 +28,7 @@ import {
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
 import type { EasyConfig } from "../config/config.js";
-import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -109,6 +109,14 @@ export async function applySessionsPatchToStore(params: {
   store: Record<string, SessionEntry>;
   storeKey: string;
   patch: SessionsPatchParams;
+  /**
+   * The store the patch is being applied to. Supplied, the label-uniqueness
+   * check is answered by `idx_sessions_label` instead of by scanning `store`
+   * (#735) -- which is what let this applier's callers come off the whole-store
+   * read. Omitted, the check falls back to scanning the map it was given, which
+   * is what the unit tests hand it.
+   */
+  storePath?: string;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
 }): Promise<
   | {
@@ -319,12 +327,22 @@ export async function applySessionsPatchToStore(params: {
       if (!parsed.ok) {
         return invalid(parsed.error);
       }
-      for (const [key, entry] of Object.entries(store)) {
-        if (key === storeKey) {
-          continue;
-        }
-        if (entry?.label === parsed.label) {
+      // Indexed when we know which store this is (#735). `isSessionLabelTaken`
+      // asks the same question of `idx_sessions_label` -- is any OTHER key
+      // holding this label -- without reading a row that does not carry it. The
+      // map scan stays for callers that hand over a map and no path.
+      if (params.storePath) {
+        if (isSessionLabelTaken(params.storePath, parsed.label, storeKey)) {
           return invalid(`label already in use: ${parsed.label}`);
+        }
+      } else {
+        for (const [key, entry] of Object.entries(store)) {
+          if (key === storeKey) {
+            continue;
+          }
+          if (entry?.label === parsed.label) {
+            return invalid(`label already in use: ${parsed.label}`);
+          }
         }
       }
       next.label = parsed.label;

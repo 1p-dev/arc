@@ -11,7 +11,7 @@ import {
   CURRENT_EASY_SESSION_VERSION,
   evaluateSessionFreshness,
   getSessionEntry,
-  loadSessionStore,
+  findSessionEntriesBySessionId,
   resolveAgentIdFromSessionKey,
   resolveChannelResetConfig,
   resolveExplicitAgentSessionKey,
@@ -85,17 +85,25 @@ export function resolveSessionKeyForRequest(opts: {
     return { sessionKey, sessionStore, storePath };
   }
 
-  // Reverse-lookup path: a sessionId was provided but no matching key, so we must
-  // search by sessionId. This still reads whole stores (a sessionId index is left
-  // to the session-store migration); it is rare on webchat, where the UI always
-  // sends a sessionKey, and only runs for channel/CLI ingress that knows only the id.
-  const sessionStore = loadSessionStore(storePath, "agent-command:session");
+  // Reverse-lookup path: a sessionId was provided but no matching key, so we
+  // search by sessionId. The comment that used to sit here said an index was
+  // "left to the session-store migration" -- #727 added it
+  // (`idx_sessions_session_id_json`), so this is a lookup now rather than a read
+  // and JSON.parse of every row of every agent's store (#735). Like the fast
+  // path above, it returns a one-entry map: the caller only ever indexes it by
+  // the key it was handed back.
+  const wantedSessionId = opts.sessionId ?? "";
+  const primaryMatch = wantedSessionId
+    ? findSessionEntriesBySessionId([{ agentId: storeAgentId, storePath }], wantedSessionId)[0]
+    : undefined;
+  const keyedEntry = sessionKey ? getSessionEntry(storePath, sessionKey) : undefined;
+  const sessionStore: Record<string, SessionEntry> = sessionKey && keyedEntry ? { [sessionKey]: keyedEntry } : {};
 
   // Prefer to re-use the entry whose id matches, even when no key was derived.
-  if (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId) {
-    const foundKey = Object.keys(sessionStore).find((key) => sessionStore[key]?.sessionId === opts.sessionId);
-    if (foundKey) {
-      sessionKey = foundKey;
+  if (!sessionKey || keyedEntry?.sessionId !== opts.sessionId) {
+    if (primaryMatch) {
+      sessionKey = primaryMatch.sessionKey;
+      sessionStore[primaryMatch.sessionKey] = primaryMatch.entry;
     }
   }
 
@@ -110,12 +118,13 @@ export function resolveSessionKeyForRequest(opts: {
         continue;
       }
       const altStorePath = resolveStorePath(sessionCfg?.store, { agentId });
-      const altStore = loadSessionStore(altStorePath, "agent-command:session");
-      const foundKey = Object.keys(altStore).find((key) => altStore[key]?.sessionId === opts.sessionId);
-      if (foundKey) {
+      const altMatch = wantedSessionId
+        ? findSessionEntriesBySessionId([{ agentId, storePath: altStorePath }], wantedSessionId)[0]
+        : undefined;
+      if (altMatch) {
         return {
-          sessionKey: foundKey,
-          sessionStore: altStore,
+          sessionKey: altMatch.sessionKey,
+          sessionStore: { [altMatch.sessionKey]: altMatch.entry },
           storePath: altStorePath,
         };
       }
