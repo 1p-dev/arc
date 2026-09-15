@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { acpHarnessAgentLike } from "@/lib/acp-harness";
+import { formatRelative } from "@/lib/automations";
 import { ArrowDown } from "lucide-react";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
@@ -287,6 +288,26 @@ export function TeamTreeModal({
     return keys;
   }, [rows, currentKey]);
   const currentNode = layout.nodes.find((node) => node.key === currentKey) ?? null;
+  // The title's basic facts (operator, 2026-09-16): how many agents, and the
+  // earliest and latest to start, by the run's start stamp or, failing that,
+  // the last activity.
+  const facts = useMemo(() => {
+    const stamped = rows
+      .map((row) => ({
+        row,
+        at: typeof row.startedAt === "number" ? row.startedAt : row.lastActiveAt ? Date.parse(row.lastActiveAt) : Number.NaN,
+      }))
+      .filter((entry) => Number.isFinite(entry.at));
+    if (stamped.length === 0) return { count: rows.length, earliest: null, latest: null };
+    const earliest = stamped.reduce((a, b) => (b.at < a.at ? b : a));
+    const latest = stamped.reduce((a, b) => (b.at > a.at ? b : a));
+    const name = (row: SessionTeamRow) => toStripMember(row, agents, false).name;
+    return {
+      count: rows.length,
+      earliest: { name: name(earliest.row), at: earliest.at },
+      latest: { name: name(latest.row), at: latest.at },
+    };
+  }, [rows, agents]);
   const truncated = tree.status === "ready" && tree.truncated;
 
   // Centre on the current chat when the map exceeds the cap, not on the
@@ -380,6 +401,11 @@ export function TeamTreeModal({
           onPointerCancel={onTitlePointerUp}
         >
           Helpers participating in this session
+          <span data-testid="team-tree-facts" className="truncate text-xs font-normal text-muted-foreground">
+            {facts.count} agent{facts.count === 1 ? "" : "s"}
+            {facts.earliest ? ` · first ${facts.earliest.name} ${formatRelative(facts.earliest.at, now)}` : ""}
+            {facts.latest ? ` · latest ${facts.latest.name} ${formatRelative(facts.latest.at, now)}` : ""}
+          </span>
           {tree.status === "loading" ? (
             <span role="status" className="text-xs font-normal text-muted-foreground">
               Loading the team…
