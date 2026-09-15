@@ -194,7 +194,7 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     callGatewayMock.mockReset();
     updateSessionStoreMock.mockReset();
     updateSessionStoreMock.mockImplementation(
-      async (_storePath: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
+      async (_storePath: string, _caller: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
         const store: Record<string, Record<string, unknown>> = {};
         await mutator(store);
         return store;
