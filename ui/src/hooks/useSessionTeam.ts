@@ -54,16 +54,16 @@ export type SessionTeam = {
 const TEAM_STALE_MS = 30_000;
 
 /**
- * The throttle on structural refetches, per open chat (operator ruling
- * 2026-09-15: throttle, not debounce, three seconds).
+ * The throttle on structural and lifecycle refetches, per open chat (operator
+ * rulings 2026-09-15: throttle, not debounce; 1.5 seconds).
  *
- * The first structural event refetches at once, so a spawned helper shows on
- * the next poll rather than a window later. Events inside the following three
- * seconds are absorbed into one trailing refetch when the window closes, so a
- * fan-out spawn or a batch of finishes costs at most two requests however
+ * The first event refetches at once, so a spawned helper or a run starting
+ * shows on the next poll rather than a window later. Events inside the
+ * following window are absorbed into one trailing refetch when it closes, so
+ * a fan-out spawn or a batch of finishes costs at most two requests however
  * many events it produces. Idle chats and streaming helpers cost nothing.
  */
-export const TEAM_REFRESH_WINDOW_MS = 3_000;
+export const TEAM_REFRESH_WINDOW_MS = 1_500;
 
 /**
  * The actions that change a team's shape: a helper starting or ending, a chat
