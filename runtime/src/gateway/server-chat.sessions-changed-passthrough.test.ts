@@ -46,6 +46,14 @@ vi.mock("../agents/subagent-registry.js", async (importOriginal) => ({
   resolveRequesterForChildSession: (key: string) =>
     key === "agent:general:subagent:a2a-helper" ? { requesterSessionKey: "agent:main:aa:lead" } : null,
 }));
+vi.mock("./session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-utils.js")>()),
+  // A team-chat helper's store entry names its spawner; nothing else here has an entry.
+  loadSessionEntry: (key: string) =>
+    key === "agent:general:subagent:a2a-teammate"
+      ? { entry: { spawnedBy: "agent:main:aa:lead-two" } }
+      : { entry: undefined },
+}));
 vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../infra/sentry-visibility.js")>()),
   resolveSentryVisibility: vi.fn(() => ({ showOk: false, showAlerts: true, useIndicator: true })),
@@ -153,5 +161,13 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
       ["start", "agent:main:aa:lead"],
       ["end", "agent:main:aa:lead"],
     ]);
+    // A team-chat helper never enters the registry: its store entry's
+    // spawner is the parent (mai probe 2026-09-16, round two).
+    const teammate = "agent:general:subagent:a2a-teammate";
+    handler({ runId: "run-a2a", seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: teammate, data: { phase: "start" } });
+    const a2aStart = broadcastToConnIds.mock.calls
+      .filter(([event, payload]) => event === "sessions.changed" && (payload as { sessionKey?: string }).sessionKey === teammate)
+      .map(([, payload]) => (payload as { parentSessionKey?: string }).parentSessionKey);
+    expect(a2aStart).toEqual(["agent:main:aa:lead-two"]);
   });
 });

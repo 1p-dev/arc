@@ -33,6 +33,21 @@ import {
 import { loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
+/** The key of the chat that spawned `sessionKey`, or undefined for a chat nobody spawned. */
+function resolveSpawnerKey(sessionKey: string): string | undefined {
+  const requester = resolveRequesterForChildSession(sessionKey)?.requesterSessionKey;
+  if (requester) {
+    return requester;
+  }
+  try {
+    const entry = loadSessionEntry(sessionKey).entry;
+    const spawner = entry?.spawnedBy?.trim() || entry?.parentSessionKey?.trim();
+    return spawner || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const TEAM_CHAT_TOOL_NAMES = new Set([
   "teammate",
   "agent_chat",
@@ -1252,12 +1267,14 @@ export function createAgentEventHandler({
             phase: lifecyclePhase,
             runId: evt.runId,
             ts: evt.ts,
-            // The chat that spawned this one, from the registry's in-memory
-            // runs: the team strip admits a lifecycle frame by member key or
-            // parent key, and a brand-new helper is neither until its frames
-            // say who spawned it (mai probe 2026-09-16: the parent rode only
-            // the message frames, never start or end).
-            parentSessionKey: resolveRequesterForChildSession(sessionKey)?.requesterSessionKey,
+            // The chat that spawned this one: the team strip admits a
+            // lifecycle frame by member key or parent key, and a brand-new
+            // helper is neither until its frames say who spawned it (mai probe
+            // 2026-09-16: the parent rode only the message frames, never start
+            // or end). Registry runs know their requester; a team-chat helper
+            // (a2a) never enters the registry, so its store entry's spawner
+            // is the fallback, one point read per start and end.
+            parentSessionKey: resolveSpawnerKey(sessionKey),
             ...lifecycleSnapshot,
           },
           sessionEventConnIds,
