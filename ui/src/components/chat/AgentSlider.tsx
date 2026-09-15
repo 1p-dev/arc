@@ -296,11 +296,17 @@ function MemberAvatar({
   /** The strip's tidy clock, for the popup's relative times. */
   now: number;
   onOpen: (key: string) => void;
+  /** Fires as this face's tooltip opens, so the "+N" list can close. */
+  onTooltipOpen?: () => void;
 }) {
   const { m, agent, name } = member;
   const running = m.status === "running";
   return (
-    <Tooltip>
+    <Tooltip
+      onOpenChange={(next) => {
+        if (next) onTooltipOpen?.();
+      }}
+    >
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -344,15 +350,20 @@ function OverflowAvatars({
   rowClass,
   now,
   onOpen,
+  open,
+  onOpenChange,
 }: {
   members: StripMember[];
   rowClass?: string;
   now: number;
   onOpen: (key: string) => void;
+  /** Held by the strip, which closes the list when any tooltip opens
+   *  (operator, 2026-09-15). */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -372,7 +383,7 @@ function OverflowAvatars({
               <button
                 type="button"
                 onClick={() => {
-                  setOpen(false);
+                  onOpenChange(false);
                   onOpen(member.m.key);
                 }}
                 className="w-full rounded-lg px-1.5 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
@@ -472,6 +483,10 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const hoverDelayMs = useFreshHoverDelay(300);
   // The tree modal the map icon opens; the icon sits on the strip itself.
   const [treeOpen, setTreeOpen] = useState(false);
+  // The "+N" list, closed by any tooltip opening on the strip so the two
+  // never stack (operator, 2026-09-15).
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const closeOverflow = useCallback(() => setOverflowOpen(false), []);
 
   const members = useMemo(() => teamMembers(team), [team]);
   const byKey = useMemo(() => {
@@ -591,7 +606,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               // No separator glyph: the parent's size and its popup pill already
               // say which one it is. The children row keeps an mr-3 gap from
               // it, with room for the lifted avatar's 4px scale overflow.
-              <MemberAvatar member={parent} lifted now={now} onOpen={openSession} />
+              <MemberAvatar member={parent} lifted now={now} onOpen={openSession} onTooltipOpen={closeOverflow} />
             )}
             <div
               ref={rowRef}
@@ -604,16 +619,24 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               }}
             >
               {visible.map((member, i) => (
-                <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} onOpen={openSession} />
+                <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} onOpen={openSession} onTooltipOpen={closeOverflow} />
               ))}
               {overflow.length > 0 && (
-                <OverflowAvatars members={overflow} rowClass={rowClassAt(visible.length, false)} now={now} onOpen={openSession} />
+                <OverflowAvatars
+                  members={overflow}
+                  rowClass={rowClassAt(visible.length, false)}
+                  now={now}
+                  onOpen={openSession}
+                  open={overflowOpen}
+                  onOpenChange={setOverflowOpen}
+                />
               )}
               {/* Last in DOM order, so the far left of the mirrored row: past
                   the "+N" fold, in its own space (operator, 2026-09-15). */}
               <ShowHelpersButton
                 team={team}
                 onOpen={() => setTreeOpen(true)}
+                onTooltipOpen={closeOverflow}
                 className={rowClassAt(visible.length + (overflow.length > 0 ? 1 : 0), true)}
               />
             </div>

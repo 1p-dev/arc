@@ -27,16 +27,23 @@ export function hasTeamLevels(team: SessionTeam | null | undefined): boolean {
 export function ShowHelpersButton({
   team,
   onOpen,
+  onTooltipOpen,
   className,
 }: {
   team: SessionTeam | null;
   onOpen: () => void;
+  /** Fires as the tooltip opens, so the strip's "+N" list can close. */
+  onTooltipOpen?: () => void;
   /** The anchor's place in the row: its gap to the fold beside it. */
   className?: string;
 }) {
   if (!hasTeamLevels(team)) return null;
   return (
-    <Tooltip>
+    <Tooltip
+      onOpenChange={(next) => {
+        if (next) onTooltipOpen?.();
+      }}
+    >
       <TooltipTrigger asChild>
         <button
           type="button"
