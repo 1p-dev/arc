@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronUp, Loader2, MoreHorizontal, Pin } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import type { SessionTeam } from "@/hooks/useSessionTeam";
+import { SidebarTeamRows } from "./SidebarTeamRows";
 import { useNavigate } from "react-router-dom";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
@@ -42,6 +44,11 @@ export interface PinnedChatsSectionProps {
   clearSelection: () => void;
   selectionBusyAction: SidebarSelectionBusyAction;
   onNavigate?: () => void;
+  /** The active chat's team, so a pinned active chat shows its lead chain
+   *  above and its helpers below, as the recent list does (operator,
+   *  2026-09-16). */
+  activeTeam?: SessionTeam | null;
+  onShowAllHelpers?: () => void;
 }
 
 export function PinnedChatsSection({
@@ -60,6 +67,8 @@ export function PinnedChatsSection({
   clearSelection,
   selectionBusyAction,
   onNavigate,
+  activeTeam,
+  onShowAllHelpers,
 }: PinnedChatsSectionProps): ReactNode {
   const navigate = useNavigate();
   const {
@@ -166,9 +175,11 @@ export function PinnedChatsSection({
               const contextActions = selectionMode
                 ? (isSelected ? selectionActions : [])
                 : actions;
+              const teamRows = activeTeam && isActive ? activeTeam : null;
               return (
+                <Fragment key={s.key}>
+                {teamRows ? <SidebarTeamRows team={teamRows} position="above" onNavigate={onNavigate} /> : null}
                 <RowActionsContextMenu
-                  key={s.key}
                   items={busyKeys.has(s.key) ? [] : contextActions}
                   arrow={selectionMode && isSelected}
                   contentClassName="w-52"
@@ -323,6 +334,10 @@ export function PinnedChatsSection({
                   ) : null}
                 </div>
                 </RowActionsContextMenu>
+                {teamRows ? (
+                  <SidebarTeamRows team={teamRows} position="below" onNavigate={onNavigate} onShowAllHelpers={onShowAllHelpers} />
+                ) : null}
+                </Fragment>
               );
             })}
             </div>

@@ -1229,19 +1229,27 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     clickSelection, beginSelectionDrag, continueSelectionDrag,
     projectOrganisation,
   };
+  // Every row sits in the same fragment whether or not it is the active one,
+  // with the team rows null around the others. Swapping a bare row for a
+  // fragment when a chat became active re-created its element, and a drag
+  // that had just begun on that row lost its source mid-drag: Chrome then
+  // stayed in drag mode, no pointer events, no hover, until a reload
+  // (operator, 2026-09-16: "if I slip it a little and try and drag").
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => {
     const row = chatRow(s, chatRowContext, padLeft);
-    if (!activeTeam || !activeKey || s.key.toLowerCase() !== activeKey) return row;
+    const team = activeTeam && activeKey && s.key.toLowerCase() === activeKey ? activeTeam : null;
     return (
       <Fragment key={s.key}>
-        <SidebarTeamRows team={activeTeam} position="above" onNavigate={onNavigate} />
+        {team ? <SidebarTeamRows team={team} position="above" onNavigate={onNavigate} /> : null}
         {row}
-        <SidebarTeamRows
-          team={activeTeam}
-          position="below"
-          onNavigate={onNavigate}
-          onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
-        />
+        {team ? (
+          <SidebarTeamRows
+            team={team}
+            position="below"
+            onNavigate={onNavigate}
+            onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
+          />
+        ) : null}
       </Fragment>
     );
   };
@@ -1351,6 +1359,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         clearSelection={clearSelection}
         selectionBusyAction={selectionBusyAction}
         onNavigate={onNavigate}
+        activeTeam={activeTeam}
+        onShowAllHelpers={() => setChatFilter({ ...chatFilter, chats: "helpers" })}
       /> : null}
 
       {/* Foldered chats stay visible in selection mode. Management controls do
