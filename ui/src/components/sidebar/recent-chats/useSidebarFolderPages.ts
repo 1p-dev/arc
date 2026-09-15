@@ -1,7 +1,7 @@
 /** Per-folder pagination for the sidebar's folder tree. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
-import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
+import { sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { chatFolderKey, chatFolderRef, type ChatFolderRef } from "@/hooks/useChatFolders";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -157,7 +157,7 @@ export function useSidebarFolderPages({
       }
       const payload = response.payload as SidebarChatPagePayload;
       const added = (payload.sessions ?? [])
-        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .filter((row) => sidebarRowVisibility(sidebarChatsListFilter(filter).kinds)(row.sessionKey, row.agentId))
         .map(rowToSidebarSession);
       const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
       const known = new Set(previousRows.map((row) => row.key));

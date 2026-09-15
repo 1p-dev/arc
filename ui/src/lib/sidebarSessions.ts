@@ -67,13 +67,35 @@ export function isSidebarSessionKeyVisible(sessionKey: string): boolean {
   return !SIDEBAR_HIDDEN_KEY_FRAGMENTS.some((fragment) => sessionKey.includes(fragment));
 }
 
-export function isSidebarSessionVisible(
+export function isSidebarAgentVisible(
   sessionKey: string,
   agentId: string | null | undefined,
 ): boolean {
   const indexedAgentId = agentId ?? /^agent:([^:]+):/.exec(sessionKey)?.[1];
-  if (indexedAgentId && SIDEBAR_HIDDEN_AGENTS.includes(indexedAgentId)) return false;
-  return isSidebarSessionKeyVisible(sessionKey);
+  return !(indexedAgentId && SIDEBAR_HIDDEN_AGENTS.includes(indexedAgentId));
+}
+
+export function isSidebarSessionVisible(
+  sessionKey: string,
+  agentId: string | null | undefined,
+): boolean {
+  return isSidebarAgentVisible(sessionKey, agentId) && isSidebarSessionKeyVisible(sessionKey);
+}
+
+export type SidebarRowVisibility = (sessionKey: string, agentId: string | null | undefined) => boolean;
+
+/**
+ * The row filter for a fetched sidebar page.
+ *
+ * An explicit kinds ask names rows the standing key hiding exists to hide
+ * (scheduled runs are `:cron:` keys, flow runs `:flowdown:`, helpers
+ * `:subagent:`), and the gateway lifts that hiding for such an ask. The client
+ * re-applied it to every page it received, so Scheduled runs and Flow runs
+ * were empty on every install however the server answered. Hidden agents stay
+ * hidden under any ask.
+ */
+export function sidebarRowVisibility(kinds: readonly string[] | undefined): SidebarRowVisibility {
+  return kinds && kinds.length > 0 ? isSidebarAgentVisible : isSidebarSessionVisible;
 }
 
 export function isEngramTerminalSessionChange(value: unknown): boolean {

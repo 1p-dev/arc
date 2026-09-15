@@ -1,7 +1,7 @@
 /** Fetches and paginates the sidebar's chat list for the current scope. */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Folder } from "lucide-react";
-import { isSidebarSessionVisible, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
+import { sidebarRowVisibility, SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS, SIDEBAR_HIDDEN_AGENTS, SIDEBAR_HIDDEN_KEY_FRAGMENTS, isEngramTerminalSessionChange } from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { sidebarChatsListFilter, sidebarFilterScopeKey, type SidebarFilter } from "@/lib/sidebarFilter";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
@@ -45,6 +45,8 @@ export function useSidebarSessions(
   const narrowed = filterKey !== "all:any";
   const unreadOnly = filter.status === "unread";
   const filterRequest = sidebarChatsListFilter(filter);
+  // Rows the server returned for an explicit kinds ask must not be hidden again here.
+  const rowVisible = sidebarRowVisibility(filterRequest.kinds);
   const scopeKey = !scopeReady
     ? "__pending__"
     : narrowed
@@ -214,7 +216,7 @@ export function useSidebarSessions(
           ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
         const visible = (rows: SessionIndexListRow[]) =>
-          rows.filter((r) => isSidebarSessionVisible(r.sessionKey, r.agentId));
+          rows.filter((r) => rowVisible(r.sessionKey, r.agentId));
         const refreshedHead = visible(recentRows).map(rowToSidebarSession);
         const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
         const membershipChanged = membershipChangedBeforeFetch;
@@ -254,7 +256,7 @@ export function useSidebarSessions(
                       folderResultKey(page),
                       {
                         sessions: (page.sessions ?? [])
-                          .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+                          .filter((row) => rowVisible(row.sessionKey, row.agentId))
                           .map(rowToSidebarSession),
                         nextCursor: page.nextCursor ?? null,
                       },
@@ -345,7 +347,7 @@ export function useSidebarSessions(
       if (!response.ok || !response.payload) throw new Error("folder page unavailable");
       const payload = response.payload as SidebarChatPagePayload;
       const added = (payload.sessions ?? [])
-        .filter((row) => isSidebarSessionVisible(row.sessionKey, row.agentId))
+        .filter((row) => rowVisible(row.sessionKey, row.agentId))
         .map(rowToSidebarSession);
       const current = sessionsRef.current;
       const known = new Set(current.map((row) => row.key));
