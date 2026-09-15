@@ -1,6 +1,5 @@
-import { isOperatorPassthroughSessionKey, PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { isCronSessionKey, isFlowdownSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
+import { deriveChatKind, isTeamExcludedKind } from "./session-kind.js";
 
 /**
  * Helper-chat lineage: who spawned a chat, and which team it belongs to.
@@ -34,40 +33,21 @@ export const MAX_LINEAGE_DEPTH = 8;
  * Chats that are never part of a team, whatever their row says.
  *
  * Operator ruling, 2026-09-15. A team contains only chats spawned FROM A CHAT:
- * job workers, teammates, ACP children and subagents. Two kinds are excluded
- * and they are excluded for different reasons:
+ * job workers, teammates, ACP children and subagents. Scheduled runs, flow runs
+ * and API chats have no spawning chat at all, and hanging thousands of nightly
+ * runs under one chat would drown the feature it exists to serve.
  *
- *  - A cron run is spawned by a SCHEDULE, not by a chat. It has no lead, and
- *    treating the job's owning chat as one would hang thousands of nightly runs
- *    under a single chat and drown the feature it exists to serve.
- *  - A passthrough session is infrastructure sharing one agent with many
- *    callers (Fold summaries, the auto-titler, provider probes). The operator's
- *    own passthrough chats are ordinary chats and are NOT excluded here; the
- *    infrastructure ones have no spawning chat at all.
- *
- * Flow Runtime children are excluded on the same reading: they are spawned by a
- * flow rather than by a chat, and the ruling's list of what a team contains is
- * exhaustive. Flag this one if it was not the intent -- it is a single line.
- *
- * This is ONE named rule so there is one place to change it, and it is
- * deliberately separate from the sidebar's key-fragment hides: those answer
- * "show this row?", this answers "is this chat in a team?".
+ * Delegates to the ONE kind derivation rather than re-testing key shapes here,
+ * so this rule and the projected `chatKind` column can never disagree about
+ * what a row is. It wins over the row's own fields, because a scheduled run
+ * started from a chat does carry `spawnedBy`.
  */
 export function isTeamExcludedSessionKey(sessionKey: string | undefined | null): boolean {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {
     return false;
   }
-  if (isCronSessionKey(raw) || isFlowdownSessionKey(raw)) {
-    return true;
-  }
-  const parsed = parseAgentSessionKey(raw);
-  if (parsed?.agentId === PASSTHROUGH_AGENT_ID) {
-    // The operator's own passthrough chats are ordinary chats; only the
-    // infrastructure callers that share the agent are excluded.
-    return !isOperatorPassthroughSessionKey(raw);
-  }
-  return false;
+  return isTeamExcludedKind(deriveChatKind(raw));
 }
 
 export type SessionLineage = {
