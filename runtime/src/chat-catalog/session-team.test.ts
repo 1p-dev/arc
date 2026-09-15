@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_TEAM_ACTIVE_WINDOW_MS, readSessionTeam } from "./session-team.js";
+import { DEFAULT_TEAM_ACTIVE_WINDOW_MS, readSessionTeam, readSessionTeamTree } from "./session-team.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "./store.js";
 
 let directory = "";
@@ -186,5 +186,82 @@ describe("readSessionTeam", () => {
     const team = readSessionTeam({ sessionKey: LEAD, now: NOW });
     expect(team.rootKey).toBe(LEAD);
     expect(team.totalHelpers).toBe(0);
+  });
+});
+
+describe("readSessionTeamTree", () => {
+  const GRANDCHILD = "agent:main:subagent:grandchild";
+
+  it("returns a three-level team in depth order, with parents and children linked", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({ key: HELPER_B, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    seed({ key: GRANDCHILD, leadKey: HELPER_A, rootKey: LEAD, depth: 2 });
+
+    const tree = readSessionTeamTree({ rootKey: LEAD });
+    expect(tree.rootKey).toBe(LEAD);
+    expect(tree.truncated).toBe(false);
+    // Depth first, then key within a depth: the modal lays out by depth and
+    // the order must not depend on when each row last spoke.
+    expect(tree.rows.map((row) => [row.key, row.depth])).toEqual([
+      [LEAD, 0],
+      [HELPER_A, 1],
+      [HELPER_B, 1],
+      [GRANDCHILD, 2],
+    ]);
+    const byKey = new Map(tree.rows.map((row) => [row.key, row]));
+    expect(byKey.get(GRANDCHILD)?.parentKey).toBe(HELPER_A);
+    expect(byKey.get(HELPER_A)?.childKeys).toEqual([GRANDCHILD]);
+    expect(byKey.get(LEAD)?.childKeys).toEqual([HELPER_A, HELPER_B]);
+    // The same row shape session_team.get answers with.
+    expect(byKey.get(LEAD)).toMatchObject({ agentId: "main", role: "root", messageCount: 3, rootKey: LEAD });
+  });
+
+  it("stops at the limit and says so", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    for (let i = 0; i < 5; i += 1) {
+      seed({ key: `${HELPER_A}-${i}`, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    }
+    const tree = readSessionTeamTree({ rootKey: LEAD, limit: 3 });
+    expect(tree.rows).toHaveLength(3);
+    expect(tree.truncated).toBe(true);
+    expect(tree.rows[0]?.key).toBe(LEAD);
+
+    const whole = readSessionTeamTree({ rootKey: LEAD, limit: 6 });
+    expect(whole.rows).toHaveLength(6);
+    expect(whole.truncated).toBe(false);
+  });
+
+  it("finds the root from any chat in the team when given a session key", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    seed({ key: GRANDCHILD, leadKey: HELPER_A, rootKey: LEAD, depth: 2 });
+
+    const tree = readSessionTeamTree({ sessionKey: GRANDCHILD });
+    expect(tree.rootKey).toBe(LEAD);
+    expect(tree.rows.map((row) => row.key)).toEqual([LEAD, HELPER_A, GRANDCHILD]);
+  });
+
+  it("answers an empty tree for a chat the catalogue has never indexed", () => {
+    expect(readSessionTeamTree({ sessionKey: "agent:main:chat:unknown" })).toEqual({
+      rootKey: "agent:main:chat:unknown",
+      rows: [],
+      truncated: false,
+    });
+  });
+
+  it("leaves trashed rows out", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    seed({ key: HELPER_B, leadKey: LEAD, rootKey: LEAD, depth: 1, deleted: true });
+    expect(readSessionTeamTree({ rootKey: LEAD }).rows.map((row) => row.key)).toEqual([LEAD, HELPER_A]);
+  });
+
+  it("puts a root that was never stamped with its own rootKey at the top rather than orphaning its helpers", () => {
+    seed({ key: LEAD, rootKey: null, depth: 0 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1 });
+    const tree = readSessionTeamTree({ sessionKey: LEAD });
+    expect(tree.rows.map((row) => row.key)).toEqual([LEAD, HELPER_A]);
+    expect(tree.truncated).toBe(false);
   });
 });
