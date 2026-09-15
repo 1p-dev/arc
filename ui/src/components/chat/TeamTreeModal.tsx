@@ -222,13 +222,25 @@ export function TeamTreeModal({
   // the modal closed, or reopened on another chat, is dropped.
   const ticketRef = useRef(0);
 
-  // One request per open. `gw.request` resolves to the RPC envelope
-  // `{ ok, payload, error }`, never to the payload (9a3894104), and rejects
-  // when the socket is down or the call times out; every one of those falls
-  // back to the slice rather than leaving the modal loading.
+  // The drag offset resets per open, never on a refresh.
+  useEffect(() => {
+    setOffset({ x: 0, y: 0 });
+  }, [open, currentKey]);
+
+  // One request per open, and one more each time the strip's team changes
+  // while the map is open (operator, 2026-09-16: the map must react to
+  // events). `team` is the strip's query: already scoped to this chat's
+  // team and throttled to 1.5 s, and referentially stable while nothing
+  // changed, so this adds no subscription and no request the strip did not
+  // already make. A refresh is silent: the rows swap in place, the dialog
+  // neither closes nor pops again. `gw.request` resolves to the RPC
+  // envelope `{ ok, payload, error }`, never to the payload (9a3894104), and
+  // rejects when the socket is down; on the first open that falls back to
+  // the slice, on a refresh the map keeps what it shows.
+  const treeRef = useRef<TreeState>(tree);
+  treeRef.current = tree;
   useEffect(() => {
     ticketRef.current += 1;
-    setOffset({ x: 0, y: 0 });
     if (!open || !currentKey) {
       setTree({ status: "idle" });
       return;
@@ -237,23 +249,27 @@ export function TeamTreeModal({
     const settle = (next: TreeState) => {
       if (ticketRef.current === ticket) setTree(next);
     };
-    setTree({ status: "loading" });
+    const showing = treeRef.current.status === "ready" || treeRef.current.status === "fallback";
+    if (!showing) setTree({ status: "loading" });
+    const keep = () => {
+      if (!showing) settle({ status: "fallback" });
+    };
     gw.request("session_team.tree", { sessionKey: currentKey })
       .then((response) => {
         if (!response?.ok) {
-          settle({ status: "fallback" });
+          keep();
           return;
         }
         const payload = response.payload as { tree?: Partial<SessionTeamTree> } | null | undefined;
         const rows = payload?.tree?.rows;
         if (!Array.isArray(rows) || rows.length === 0) {
-          settle({ status: "fallback" });
+          keep();
           return;
         }
         settle({ status: "ready", rows, truncated: payload?.tree?.truncated === true });
       })
-      .catch(() => settle({ status: "fallback" }));
-  }, [open, currentKey, gw]);
+      .catch(keep);
+  }, [open, currentKey, gw, team]);
 
   // The dialog shows once the tree has answered (or been refused), never at
   // the slice's size first: a dialog sized to three levels that grew to the
@@ -315,8 +331,15 @@ export function TeamTreeModal({
   // operator is not. Re-runs when the full tree replaces the slice.
   // Centred on the open chat both ways, where the axis has room (operator,
   // 2026-09-15: centred horizontally and vertically, if the axis permits).
+  // Once per open: a refresh must not move the view under the pointer.
+  const centredRef = useRef(false);
   useLayoutEffect(() => {
-    if (!visible || !viewport) return;
+    if (!visible) {
+      centredRef.current = false;
+      return;
+    }
+    if (!viewport || centredRef.current) return;
+    centredRef.current = true;
     const current = layout.nodes.find((node) => node.key === currentKey) ?? layout.nodes[0];
     if (!current) return;
     if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) {

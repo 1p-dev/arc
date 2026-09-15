@@ -53,15 +53,20 @@ const treeRows = [row(ROOT, 0), row(HELPER, 1, ROOT), row(OTHER, 1, ROOT), row(D
 
 function mount(request: (method: string, params?: unknown) => Promise<unknown>, open = true) {
   const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
-  const tree = (isOpen: boolean) => (
+  const tree = (isOpen: boolean, team = slice) => (
     <MemoryRouter>
       <GatewayContext.Provider value={gw}>
-        <TeamTreeModal team={slice} currentKey={HELPER} open={isOpen} onOpenChange={() => {}} />
+        <TeamTreeModal team={team} currentKey={HELPER} open={isOpen} onOpenChange={() => {}} />
       </GatewayContext.Provider>
     </MemoryRouter>
   );
   const view = render(tree(open));
-  return { ...view, reopen: (isOpen: boolean) => view.rerender(tree(isOpen)) };
+  return {
+    ...view,
+    reopen: (isOpen: boolean) => view.rerender(tree(isOpen)),
+    /** The strip's team query answered anew (a structural or lifecycle event). */
+    teamChanged: () => view.rerender(tree(true, { ...slice })),
+  };
 }
 
 const nodeKeys = () => screen.getAllByTestId("team-tree-node").map((node) => node.getAttribute("aria-label"));
@@ -123,13 +128,18 @@ describe("the modal", () => {
     expect(current[0]!.querySelector("span")?.className).toContain("ring-primary");
     expect(screen.getByTestId("team-tree-you-are-here")).toBeTruthy();
 
-    // Opening is the refresh: nothing more while it stays open, one more on
-    // the next open.
+    // The same team again is nothing; a changed team (the strip's throttled
+    // query answering anew) is one silent refresh with the dialog kept
+    // (operator, 2026-09-16: the map reacts to events); the next open is
+    // one more.
     view.reopen(true);
     expect(request).toHaveBeenCalledTimes(1);
+    view.teamChanged();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("team-tree-dialog")).toBeTruthy();
     view.reopen(false);
     view.reopen(true);
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
   });
 
   it("falls back to the three-level slice when the tree call is refused", async () => {
