@@ -26,7 +26,10 @@ const COMMAND_MESSAGE_BASE = {
 async function runCommand(
   home: string,
   body: string,
-  options: { defaults?: Record<string, unknown>; extra?: Record<string, unknown> } = {},
+  options: {
+    defaults?: Record<string, unknown>;
+    extra?: Record<string, unknown>;
+  } = {},
 ) {
   const res = await getReplyFromConfig(
     { ...COMMAND_MESSAGE_BASE, Body: body },
@@ -174,7 +177,7 @@ describe("directive behavior", () => {
 
       const onText = await runCommand(home, "/fast on");
       expect(onText).toContain("Fast mode enabled");
-      expect(loadSessionStore(storePath)["agent:main:main"]?.fastMode).toBe(true);
+      expect(loadSessionStore(storePath, "test")["agent:main:main"]?.fastMode).toBe(true);
 
       const statusText = await runCommand(home, "/status");
       const optionsLine = statusText?.split("\n").find((line) => line.trim().startsWith("⚙️"));
@@ -182,7 +185,7 @@ describe("directive behavior", () => {
 
       const offText = await runCommand(home, "/fast off");
       expect(offText).toContain("Fast mode disabled");
-      expect(loadSessionStore(storePath)["agent:main:main"]?.fastMode).toBe(false);
+      expect(loadSessionStore(storePath, "test")["agent:main:main"]?.fastMode).toBe(false);
 
       const fastText = await runCommand(home, "/fast");
       expect(fastText).toContain("Current fast mode: off");
@@ -199,7 +202,7 @@ describe("directive behavior", () => {
 
       const offLevelText = replyText(await runElevatedCommand(home, "/elevated"));
       expect(offLevelText).toContain("Current elevated level: off");
-      expect(loadSessionStore(storePath)["agent:main:main"]?.elevatedLevel).toBe("off");
+      expect(loadSessionStore(storePath, "test")["agent:main:main"]?.elevatedLevel).toBe("off");
 
       await runElevatedCommand(home, "/elevated on");
       const onStatusText = replyText(await runElevatedCommand(home, "/status"));
@@ -207,7 +210,7 @@ describe("directive behavior", () => {
       expect(optionsLine).toBeTruthy();
       expect(optionsLine).toContain("elevated");
 
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       expect(store["agent:main:main"]?.elevatedLevel).toBe("on");
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
     });
@@ -281,7 +284,9 @@ describe("directive behavior", () => {
       for (const scenario of [
         {
           body: "/elevated off",
-          config: makeAllowlistedElevatedConfig(home, { sandbox: { mode: "off" } }),
+          config: makeAllowlistedElevatedConfig(home, {
+            sandbox: { mode: "off" },
+          }),
           expectedSnippets: ["Elevated mode disabled.", "Runtime is direct; sandboxing does not apply."],
         },
         {
@@ -310,7 +315,7 @@ describe("directive behavior", () => {
 
       const interruptText = await runQueueDirective(home, "/queue interrupt");
       expect(interruptText).toMatch(/^⚙️ Queue mode set to interrupt\./);
-      let store = loadSessionStore(storePath);
+      let store = loadSessionStore(storePath, "test");
       let entry = Object.values(store)[0];
       expect(entry?.queueMode).toBe("interrupt");
 
@@ -320,7 +325,7 @@ describe("directive behavior", () => {
       expect(collectText).toMatch(/Queue debounce set to 2000ms/);
       expect(collectText).toMatch(/Queue cap set to 5/);
       expect(collectText).toMatch(/Queue drop set to old/);
-      store = loadSessionStore(storePath);
+      store = loadSessionStore(storePath, "test");
       entry = Object.values(store)[0];
       expect(entry?.queueMode).toBe("collect");
       expect(entry?.queueDebounceMs).toBe(2000);
@@ -329,7 +334,7 @@ describe("directive behavior", () => {
 
       const resetText = await runQueueDirective(home, "/queue reset");
       expect(resetText).toMatch(/^⚙️ Queue mode reset to default\./);
-      store = loadSessionStore(storePath);
+      store = loadSessionStore(storePath, "test");
       entry = Object.values(store)[0];
       expect(entry?.queueMode).toBeUndefined();
       expect(entry?.queueDebounceMs).toBeUndefined();
@@ -361,7 +366,7 @@ describe("directive behavior", () => {
         makeElevatedDirectiveConfig(home),
       );
 
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       expect(store["agent:main:main"]?.elevatedLevel).toBeUndefined();
 
       const calls = runEmbeddedPiAgentMock.mock.calls;

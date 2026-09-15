@@ -40,7 +40,14 @@ export function loadSessionEntry(sessionKey: string) {
     pointQuery: true,
   });
   const legacyKey = match?.key !== canonicalKey ? match?.key : undefined;
-  return { cfg, storePath, store, entry: match?.entry, canonicalKey, legacyKey };
+  return {
+    cfg,
+    storePath,
+    store,
+    entry: match?.entry,
+    canonicalKey,
+    legacyKey,
+  };
 }
 
 /**
@@ -69,7 +76,10 @@ export function canonicalSessionKeyForBroadcast(sessionKey: string | undefined):
   if (!raw) {
     return undefined;
   }
-  const canonical = resolveSessionStoreKey({ cfg: loadConfig(), sessionKey: raw }).trim();
+  const canonical = resolveSessionStoreKey({
+    cfg: loadConfig(),
+    sessionKey: raw,
+  }).trim();
   return canonical || undefined;
 }
 
@@ -253,7 +263,11 @@ export function canonicalizeSpawnedByForAgent(
   // Resolve main-alias references (e.g. agent:ops:main → configured main key).
   const parsed = parseAgentSessionKey(result);
   const resolvedAgent = parsed?.agentId ? normalizeAgentId(parsed.agentId) : agentId;
-  return canonicalizeMainSessionAlias({ cfg, agentId: resolvedAgent, sessionKey: result });
+  return canonicalizeMainSessionAlias({
+    cfg,
+    agentId: resolvedAgent,
+    sessionKey: result,
+  });
 }
 
 function buildGatewaySessionStoreScanTargets(params: {
@@ -272,7 +286,10 @@ function buildGatewaySessionStoreScanTargets(params: {
   if (params.canonicalKey === "global" || params.canonicalKey === "unknown") {
     return [...targets];
   }
-  const agentMainKey = resolveAgentMainSessionKey({ cfg: params.cfg, agentId: params.agentId });
+  const agentMainKey = resolveAgentMainSessionKey({
+    cfg: params.cfg,
+    agentId: params.agentId,
+  });
   if (params.canonicalKey === agentMainKey) {
     targets.add(`agent:${params.agentId}:main`);
   }
@@ -320,7 +337,9 @@ export function resolveGatewaySessionStoreLookup(params: {
   const candidates = resolveGatewaySessionStoreCandidates(params.cfg, params.agentId);
   const fallback = candidates[0] ?? {
     agentId: params.agentId,
-    storePath: resolveStorePath(params.cfg.session?.store, { agentId: params.agentId }),
+    storePath: resolveStorePath(params.cfg.session?.store, {
+      agentId: params.agentId,
+    }),
   };
 
   // Fast path: resolve the entry with point/case-insensitive queries instead of
@@ -337,7 +356,14 @@ export function resolveGatewaySessionStoreLookup(params: {
   // one-entry store; the legacy-cleanup caller needs the full map. Mirrors
   // findStoreMatch's exact-first, newest-across-candidates semantics.
   if (params.pointQuery && !params.initialStore && scanTargets.length > 0) {
-    let best: { storePath: string; key: string; entry: SessionEntry; updatedAt: number } | undefined;
+    let best:
+      | {
+          storePath: string;
+          key: string;
+          entry: SessionEntry;
+          updatedAt: number;
+        }
+      | undefined;
     for (const candidate of candidates) {
       for (const target of scanTargets) {
         if (!target) {
@@ -347,7 +373,12 @@ export function resolveGatewaySessionStoreLookup(params: {
         if (hit) {
           const updatedAt = hit.entry.updatedAt ?? 0;
           if (!best || updatedAt >= best.updatedAt) {
-            best = { storePath: candidate.storePath, key: hit.key, entry: hit.entry, updatedAt };
+            best = {
+              storePath: candidate.storePath,
+              key: hit.key,
+              entry: hit.entry,
+              updatedAt,
+            };
           }
           break; // exact-first within a candidate, like findStoreMatch
         }
@@ -361,13 +392,15 @@ export function resolveGatewaySessionStoreLookup(params: {
   }
 
   let selectedStorePath = fallback.storePath;
-  // turn-path: whole-read allowed because the per-turn caller never reaches it.
-  // `loadSessionEntry` -- the one that fires on every transcript append and
-  // every lifecycle event -- passes `pointQuery: true` and returns above; this
-  // branch serves `resolveGatewaySessionStoreTarget`, which must scan for legacy
-  // case-variant keys to clean up. The split is pinned in
-  // `session-utils.lookup.test.ts`.
-  let selectedStore = params.initialStore ?? loadSessionStore(fallback.storePath);
+  let selectedStore =
+    params.initialStore ??
+    // turn-path: whole-read allowed because the per-turn caller never reaches
+    // it. `loadSessionEntry` -- the one that fires on every transcript append
+    // and every lifecycle event -- passes `pointQuery: true` and returns above;
+    // this branch serves `resolveGatewaySessionStoreTarget`, which must scan for
+    // legacy case-variant keys to clean up. The split is pinned in
+    // `session-utils.lookup.test.ts`.
+    loadSessionStore(fallback.storePath, "gateway:session-lookup");
   let selectedMatch = findStoreMatch(selectedStore, ...scanTargets);
   let selectedUpdatedAt = selectedMatch?.entry.updatedAt ?? Number.NEGATIVE_INFINITY;
 
@@ -378,7 +411,7 @@ export function resolveGatewaySessionStoreLookup(params: {
     }
     // turn-path: whole-read allowed because it is the same non-point-query
     // branch as the line above, continued across the remaining candidate stores.
-    const store = loadSessionStore(candidate.storePath);
+    const store = loadSessionStore(candidate.storePath, "gateway:session-lookup");
     const match = findStoreMatch(store, ...scanTargets);
     if (!match) {
       continue;

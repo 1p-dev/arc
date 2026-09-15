@@ -361,7 +361,7 @@ describe("voice transcript events", () => {
     agentCommandMock.mockClear();
     updateSessionStoreMock.mockClear();
     agentCommandMock.mockResolvedValue({ status: "ok" } as never);
-    updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
       return await update({});
     });
   });
@@ -463,7 +463,9 @@ describe("voice transcript events", () => {
     expect(opts.runId).not.toBe(opts.sessionId);
     expect(addChatRun).toHaveBeenCalledWith(
       opts.runId,
-      expect.objectContaining({ clientRunId: expect.stringMatching(/^voice-/) }),
+      expect.objectContaining({
+        clientRunId: expect.stringMatching(/^voice-/),
+      }),
     );
   });
 
@@ -486,7 +488,7 @@ describe("voice transcript events", () => {
       {},
       { "voice-legacy": { sessionId: "legacy" } },
     ];
-    updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
       const store = stores.shift() ?? {};
       await update(store);
       written.push(...Object.values(store));
@@ -513,7 +515,10 @@ describe("voice transcript events", () => {
 
     await handleNodeEvent(buildCtx(), "node-v2", {
       event: "voice.transcript",
-      payloadJSON: JSON.stringify({ text: "existing", sessionKey: "voice-versioned" }),
+      payloadJSON: JSON.stringify({
+        text: "existing",
+        sessionKey: "voice-versioned",
+      }),
     });
     await handleNodeEvent(buildCtx(), "node-v2", {
       event: "voice.transcript",
@@ -521,7 +526,10 @@ describe("voice transcript events", () => {
     });
     await handleNodeEvent(buildCtx(), "node-v2", {
       event: "voice.transcript",
-      payloadJSON: JSON.stringify({ text: "legacy", sessionKey: "voice-legacy" }),
+      payloadJSON: JSON.stringify({
+        text: "legacy",
+        sessionKey: "voice-legacy",
+      }),
     });
     await vi.waitFor(() => expect(written).toHaveLength(3));
 
@@ -549,15 +557,21 @@ describe("voice transcript events", () => {
     };
     const store = { "voice-reset": persisted };
     loadSessionEntryMock.mockReturnValueOnce(
-      buildSessionLookup("voice-reset", { sessionId: "superseded-session", updatedAt: 100 }),
+      buildSessionLookup("voice-reset", {
+        sessionId: "superseded-session",
+        updatedAt: 100,
+      }),
     );
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
       return await update(store);
     });
 
     await handleNodeEvent(buildCtx(), "node-v2", {
       event: "voice.transcript",
-      payloadJSON: JSON.stringify({ text: "arrived before reset", sessionKey: "voice-reset" }),
+      payloadJSON: JSON.stringify({
+        text: "arrived before reset",
+        sessionKey: "voice-reset",
+      }),
     });
     await vi.waitFor(() => expect(updateSessionStoreMock).toHaveBeenCalledTimes(1));
 
@@ -576,13 +590,16 @@ describe("voice transcript events", () => {
   it("does not resurrect a session deleted after the node event was read", async () => {
     const store: Record<string, any> = {};
     loadSessionEntryMock.mockReturnValueOnce(buildSessionLookup("voice-deleted", { sessionId: "deleted-session" }));
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
       return await update(store);
     });
 
     await handleNodeEvent(buildCtx(), "node-v2", {
       event: "voice.transcript",
-      payloadJSON: JSON.stringify({ text: "arrived before delete", sessionKey: "voice-deleted" }),
+      payloadJSON: JSON.stringify({
+        text: "arrived before delete",
+        sessionKey: "voice-deleted",
+      }),
     });
 
     expect(store).toEqual({});
@@ -612,7 +629,7 @@ describe("voice transcript events", () => {
         updatedAt: 100,
       }),
     );
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
       return await update(store);
     });
 
@@ -813,7 +830,7 @@ describe("agent request events", () => {
     updateSessionStoreMock.mockClear();
     loadSessionEntryMock.mockClear();
     agentCommandMock.mockResolvedValue({ status: "ok" } as never);
-    updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
       update({});
     });
     loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
@@ -877,7 +894,7 @@ describe("agent request events", () => {
       ...buildSessionLookup("agent:main:main", liveEntry),
       canonicalKey: "agent:main:main",
     });
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, update) => {
+    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
       return await update({ "agent:main:main": liveEntry });
     });
 

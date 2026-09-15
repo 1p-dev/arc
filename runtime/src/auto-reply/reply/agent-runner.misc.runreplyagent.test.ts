@@ -412,7 +412,10 @@ describe("runReplyAgent authProfileId fallback scoping", () => {
       model: "gpt-5.2",
     }));
 
-    runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: {} });
+    runEmbeddedPiAgentMock.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: {},
+    });
 
     const typing = createMockTypingController();
     const sessionCtx = {
@@ -579,7 +582,10 @@ describe("runReplyAgent auto-compaction token update", () => {
 
     runEmbeddedPiAgentMock.mockImplementation(async (params: EmbeddedRunParams) => {
       // Simulate auto-compaction during agent run
-      params.onAgentEvent?.({ stream: "compaction", data: { phase: "start" } });
+      params.onAgentEvent?.({
+        stream: "compaction",
+        data: { phase: "start" },
+      });
       params.onAgentEvent?.({
         stream: "compaction",
         data: { phase: "end", willRetry: false, completed: true },
@@ -628,7 +634,7 @@ describe("runReplyAgent auto-compaction token update", () => {
       typingMode: "instant",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     // totalTokens should reflect actual post-compaction context (~10k), not
     // the stale pre-compaction value (181k) or the inflated accumulated (190k)
     expect(stored[sessionKey].totalTokens).toBe(10_000);
@@ -691,7 +697,7 @@ describe("runReplyAgent auto-compaction token update", () => {
       typingMode: "instant",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(10_000);
     expect(stored[sessionKey].compactionCount).toBe(2);
     expect(stored[sessionKey].sessionId).toBe("session-rotated");
@@ -776,7 +782,7 @@ describe("runReplyAgent auto-compaction token update", () => {
       typingMode: "instant",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(10_000);
     expect(stored[sessionKey].compactionCount).toBe(3);
   });
@@ -857,7 +863,7 @@ describe("runReplyAgent auto-compaction token update", () => {
       typingMode: "instant",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(10_000);
     expect(stored[sessionKey].compactionCount).toBe(2);
   });
@@ -914,7 +920,7 @@ describe("runReplyAgent auto-compaction token update", () => {
       typingMode: "instant",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     // totalTokens should use lastCallUsage (55k), not accumulated (75k)
     expect(stored[sessionKey].totalTokens).toBe(55_000);
   });
@@ -942,7 +948,10 @@ describe("runReplyAgent auto-compaction token update", () => {
     await seedSessionStore({ storePath, sessionKey, entry: sessionEntry });
 
     runEmbeddedPiAgentMock.mockImplementation(async (params: EmbeddedRunParams) => {
-      params.onAgentEvent?.({ stream: "compaction", data: { phase: "start" } });
+      params.onAgentEvent?.({
+        stream: "compaction",
+        data: { phase: "start" },
+      });
       params.onAgentEvent?.({
         stream: "compaction",
         data: { phase: "end", willRetry: false, completed: true },
@@ -1428,7 +1437,7 @@ describe("runReplyAgent messaging tool suppression", () => {
     const result = await createRun("slack", { storePath, sessionKey });
 
     expect(result).toBeUndefined();
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(store[sessionKey]?.inputTokens).toBe(10);
     expect(store[sessionKey]?.outputTokens).toBe(5);
     expect(store[sessionKey]?.totalTokens).toBeUndefined();
@@ -1459,7 +1468,7 @@ describe("runReplyAgent messaging tool suppression", () => {
     const result = await createRun("slack", { storePath, sessionKey });
 
     expect(result).toBeUndefined();
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     expect(store[sessionKey]?.totalTokens).toBe(42_000);
     expect(store[sessionKey]?.totalTokensFresh).toBe(true);
     expect(store[sessionKey]?.model).toBe("claude-opus-4-5");
@@ -1492,7 +1501,7 @@ describe("runReplyAgent messaging tool suppression", () => {
     const result = await createRun("slack", { storePath, sessionKey });
 
     expect(result).toBeUndefined();
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     // A promptTokens override with no completion telemetry leaves occupancy
     // unknown: the snapshot refuses to invent a total and poisons the input
     // count so the next admission goes through compaction instead.
@@ -2249,22 +2258,34 @@ describe("runReplyAgent owner-authority source", () => {
   }
 
   beforeEach(() => {
-    runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { agentMeta: {} } });
+    runEmbeddedPiAgentMock.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { agentMeta: {} },
+    });
   });
 
   it("carries the arm that refused into the embedded run beside senderIsOwner", async () => {
     await runWith({ senderIsOwner: false, ownerAuthoritySource: "none" });
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+      expect.objectContaining({
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
     );
   });
 
   it("carries the session-stamp arm too, so a served re-entry reads as clearly as a refusal", async () => {
-    await runWith({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" });
+    await runWith({
+      senderIsOwner: true,
+      ownerAuthoritySource: "session-stamp",
+    });
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ senderIsOwner: true, ownerAuthoritySource: "session-stamp" }),
+      expect.objectContaining({
+        senderIsOwner: true,
+        ownerAuthoritySource: "session-stamp",
+      }),
     );
   });
 

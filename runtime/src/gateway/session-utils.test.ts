@@ -47,7 +47,14 @@ function createSingleAgentAvatarConfig(workspace: string): EasyConfig {
   return {
     session: { mainKey: "main" },
     agents: {
-      list: [{ id: "main", default: true, workspace, identity: { avatar: "avatar-link.png" } }],
+      list: [
+        {
+          id: "main",
+          default: true,
+          workspace,
+          identity: { avatar: "avatar-link.png" },
+        },
+      ],
     },
   } as EasyConfig;
 }
@@ -310,7 +317,9 @@ describe("gateway session utils", () => {
 
   test("listAgentsForGateway does not treat an agent directory as registration", async () => {
     await withStateDirEnv("easy-agent-list-authority-", async ({ stateDir }) => {
-      fs.mkdirSync(path.join(stateDir, "agents", "ghost"), { recursive: true });
+      fs.mkdirSync(path.join(stateDir, "agents", "ghost"), {
+        recursive: true,
+      });
 
       const { agents } = listAgentsForGateway({} as EasyConfig);
 
@@ -409,7 +418,10 @@ describe("resolveSessionModelRef", () => {
       modelProvider: undefined,
     });
 
-    expect(resolved).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
+    expect(resolved).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    });
   });
 });
 
@@ -460,7 +472,11 @@ describe("resolveSessionThinkingState", () => {
         },
         catalog,
       }),
-    ).toMatchObject({ level: "medium", isOverride: false, source: "model-default" });
+    ).toMatchObject({
+      level: "medium",
+      isOverride: false,
+      source: "model-default",
+    });
   });
 
   test("preserves an explicit session effort override", () => {
@@ -506,8 +522,15 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
       catalog,
       sessionKey: "agent:main:main",
     });
-    expect(state).toMatchObject({ level: "medium", isOverride: false, source: "entry" });
-    expect(state.routeThinking).toEqual({ "easy-dev-fake/echo-32k": "low", "easy-dev-fake/echo-64k": "medium" });
+    expect(state).toMatchObject({
+      level: "medium",
+      isOverride: false,
+      source: "entry",
+    });
+    expect(state.routeThinking).toEqual({
+      "easy-dev-fake/echo-32k": "low",
+      "easy-dev-fake/echo-64k": "medium",
+    });
   });
 
   test("resolves an unrecorded, unpinned session against the route's model, not the agent default (#721)", () => {
@@ -519,7 +542,9 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
       agents: {
         defaults: {
           thinkingDefault: "low",
-          models: { "easy-dev-fake/echo-64k": { params: { thinking: "high" } } },
+          models: {
+            "easy-dev-fake/echo-64k": { params: { thinking: "high" } },
+          },
         },
       },
     } as EasyConfig;
@@ -530,7 +555,11 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
         catalog,
         sessionKey: "agent:main:main",
       }),
-    ).toMatchObject({ level: "high", isOverride: false, source: "model-default" });
+    ).toMatchObject({
+      level: "high",
+      isOverride: false,
+      source: "model-default",
+    });
     // Control: a pin still outranks the route, and lands on the global default
     // because the pinned model has no per-model default.
     expect(
@@ -545,7 +574,11 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
         catalog,
         sessionKey: "agent:main:main",
       }),
-    ).toMatchObject({ level: "low", isOverride: false, source: "global-default" });
+    ).toMatchObject({
+      level: "low",
+      isOverride: false,
+      source: "global-default",
+    });
   });
 
   test("keeps the chat's own level above the entry", () => {
@@ -562,7 +595,11 @@ describe("resolveSessionThinkingState reads the route's chain entries", () => {
       catalog,
       sessionKey: "agent:main:main",
     });
-    expect(state).toMatchObject({ level: "high", isOverride: true, source: "session" });
+    expect(state).toMatchObject({
+      level: "high",
+      isOverride: true,
+      source: "session",
+    });
   });
 });
 
@@ -595,7 +632,10 @@ describe("resolveSessionModelIdentityRef", () => {
 
     const resolved = resolveLegacyIdentityRef(cfg);
 
-    expect(resolved).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
+    expect(resolved).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    });
   });
 
   test("keeps provider unknown when configured models are ambiguous", () => {
@@ -624,7 +664,10 @@ describe("resolveSessionModelIdentityRef", () => {
       modelProvider: undefined,
     });
 
-    expect(resolved).toEqual({ provider: "anthropic", model: "claude-sonnet-4-6" });
+    expect(resolved).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    });
   });
 
   test("infers wrapper provider for slash-prefixed runtime model when allowlist match is unique", () => {
@@ -922,7 +965,12 @@ describe("listSessionsFromStore search", () => {
                 id: "gpt-5.4",
                 label: "GPT 5.4",
                 baseUrl: "https://api.openai.com/v1",
-                cost: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0.5 },
+                cost: {
+                  input: 1.25,
+                  output: 10,
+                  cacheRead: 0.125,
+                  cacheWrite: 0.5,
+                },
               },
             ],
           },
@@ -1358,7 +1406,10 @@ describe("listSessionsFromStore subagent metadata", () => {
     // children, and the spawnedBy === parentSessionKey dedup case.
     const now = Date.now();
     const store: Record<string, SessionEntry> = {
-      "agent:main:main": { sessionId: "sess-main", updatedAt: now } as SessionEntry,
+      "agent:main:main": {
+        sessionId: "sess-main",
+        updatedAt: now,
+      } as SessionEntry,
       "agent:main:subagent:spawned": {
         sessionId: "sess-spawned",
         updatedAt: now - 1_000,
@@ -1400,11 +1451,19 @@ describe("listSessionsFromStore subagent metadata", () => {
     const normalize = (result: ReturnType<typeof listSessionsFromStore>) => ({
       ...result,
       ts: 0,
-      sessions: result.sessions.map((session) => ({ ...session, runtimeMs: undefined })),
+      sessions: result.sessions.map((session) => ({
+        ...session,
+        runtimeMs: undefined,
+      })),
     });
 
     for (const opts of [{}, { search: "needle" }, { skip: 1, limit: 2 }, { spawnedBy: "agent:main:main" }]) {
-      const sync = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts });
+      const sync = listSessionsFromStore({
+        cfg,
+        storePath: "/tmp/sessions.json",
+        store,
+        opts,
+      });
       const cooperative = await listSessionsFromStoreCooperatively({
         cfg,
         storePath: "/tmp/sessions.json",
@@ -1415,7 +1474,12 @@ describe("listSessionsFromStore subagent metadata", () => {
     }
 
     // And the relationship content itself stays correct through the index.
-    const result = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} });
+    const result = listSessionsFromStore({
+      cfg,
+      storePath: "/tmp/sessions.json",
+      store,
+      opts: {},
+    });
     const main = result.sessions.find((session) => session.key === "agent:main:main");
     // Ascending by key, registry children and store children alike (see above).
     expect(main?.childSessions).toEqual([
@@ -1663,7 +1727,7 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
         },
       } as EasyConfig;
 
-      const { store } = loadCombinedSessionStoreForGateway(cfg);
+      const { store } = loadCombinedSessionStoreForGateway(cfg, "test");
       expect(store["agent:main:main"]).toBeDefined();
       expect(store["agent:codex:acp-task"]).toBeDefined();
     });

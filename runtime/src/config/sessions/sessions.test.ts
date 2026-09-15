@@ -80,7 +80,12 @@ describe("session path safety", () => {
   });
 
   it("ignores multi-store sentinel paths when deriving session file options", () => {
-    expect(resolveSessionFilePathOptions({ agentId: "worker", storePath: "(multiple)" })).toEqual({
+    expect(
+      resolveSessionFilePathOptions({
+        agentId: "worker",
+        storePath: "(multiple)",
+      }),
+    ).toEqual({
       agentId: "worker",
     });
     expect(resolveSessionFilePathOptions({ storePath: "(multiple)" })).toBeUndefined();
@@ -230,7 +235,7 @@ describe("session store lock (Promise chain mutex)", () => {
     const N = 4;
     await Promise.all(
       Array.from({ length: N }, (_, i) =>
-        updateSessionStore(storePath, async (store) => {
+        updateSessionStore(storePath, "test", async (store) => {
           const entry = store[key] as Record<string, unknown>;
           await Promise.resolve();
           entry.counter = (entry.counter as number) + 1;
@@ -239,7 +244,7 @@ describe("session store lock (Promise chain mutex)", () => {
       ),
     );
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect((store[key] as Record<string, unknown>).counter).toBe(N);
   });
 
@@ -252,6 +257,7 @@ describe("session store lock (Promise chain mutex)", () => {
     const writeSpy = vi.spyOn(jsonFiles, "writeTextAtomic");
     await updateSessionStore(
       storePath,
+      "test",
       async () => {
         // Intentionally no-op mutation.
       },
@@ -268,13 +274,16 @@ describe("session store lock (Promise chain mutex)", () => {
     });
 
     const errors = Array.from({ length: 3 }, (_, i) =>
-      updateSessionStore(storePath, async () => {
+      updateSessionStore(storePath, "test", async () => {
         throw new Error(`fail-${i}`);
       }),
     );
 
-    const success = updateSessionStore(storePath, async (store) => {
-      store[key] = { ...store[key], modelOverride: "recovered" } as unknown as SessionEntry;
+    const success = updateSessionStore(storePath, "test", async (store) => {
+      store[key] = {
+        ...store[key],
+        modelOverride: "recovered",
+      } as unknown as SessionEntry;
     });
 
     for (const p of errors) {
@@ -282,7 +291,7 @@ describe("session store lock (Promise chain mutex)", () => {
     }
     await success;
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.modelOverride).toBe("recovered");
   });
 
@@ -320,12 +329,12 @@ describe("session store lock (Promise chain mutex)", () => {
       },
     });
 
-    await updateSessionStore(storePath, async (store) => {
+    await updateSessionStore(storePath, "test", async (store) => {
       const entry = store[key];
       entry.updatedAt = Date.now();
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.modelProvider).toBeUndefined();
     expect(store[key]?.model).toBeUndefined();
   });
@@ -348,7 +357,7 @@ describe("session store lock (Promise chain mutex)", () => {
       },
     });
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store[key] = {
         sessionId: "sess-acp",
         updatedAt: 200,
@@ -357,7 +366,7 @@ describe("session store lock (Promise chain mutex)", () => {
       };
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.acp).toEqual(acp);
     expect(store[key]?.modelProvider).toBe("openai-codex");
     expect(store[key]?.model).toBe("gpt-5.4");
@@ -392,7 +401,7 @@ describe("session store lock (Promise chain mutex)", () => {
     });
 
     expect(result?.acp).toBeUndefined();
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[key]?.acp).toBeUndefined();
   });
 });
@@ -608,7 +617,9 @@ describe("resolveAndPersistSessionFile", () => {
       },
     };
     fs.writeFileSync(fixture.storePath(), JSON.stringify(store), "utf-8");
-    const sessionStore = loadSessionStore(fixture.storePath(), { skipCache: true });
+    const sessionStore = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     const fallbackSessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir(), 456);
 
     const result = await resolveAndPersistSessionFile({
@@ -623,7 +634,9 @@ describe("resolveAndPersistSessionFile", () => {
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.easySessionVersion).toBeUndefined();
 
-    const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
+    const saved = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
     expect(saved[sessionKey]?.easySessionVersion).toBeUndefined();
   });
@@ -632,7 +645,9 @@ describe("resolveAndPersistSessionFile", () => {
     const sessionId = "new-session-id";
     const sessionKey = "agent:main:telegram:group:123";
     fs.writeFileSync(fixture.storePath(), JSON.stringify({}), "utf-8");
-    const sessionStore = loadSessionStore(fixture.storePath(), { skipCache: true });
+    const sessionStore = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     const fallbackSessionFile = resolveSessionTranscriptPathInDir(sessionId, fixture.sessionsDir());
 
     const result = await resolveAndPersistSessionFile({
@@ -646,7 +661,9 @@ describe("resolveAndPersistSessionFile", () => {
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.sessionId).toBe(sessionId);
     expect(result.sessionEntry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
-    const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
+    const saved = loadSessionStore(fixture.storePath(), "test", {
+      skipCache: true,
+    });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
     expect(saved[sessionKey]?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
   });
@@ -668,7 +685,9 @@ describe("resolveAndPersistSessionFile", () => {
         expectedSessionId: "superseded",
       }),
     ).rejects.toThrow("session generation changed before transcript binding");
-    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]?.sessionId).toBe("replacement");
+    expect(loadSessionStore(fixture.storePath(), "test", { skipCache: true })[sessionKey]?.sessionId).toBe(
+      "replacement",
+    );
   });
 
   it("allows an intentional rollover when the expected generation still owns the key", async () => {
@@ -699,7 +718,7 @@ describe("resolveAndPersistSessionFile", () => {
     });
 
     expect(result.sessionEntry.sessionId).toBe("next");
-    expect(loadSessionStore(fixture.storePath(), { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(fixture.storePath(), "test", { skipCache: true })[sessionKey]).toMatchObject({
       sessionId: "next",
       sessionFile,
     });

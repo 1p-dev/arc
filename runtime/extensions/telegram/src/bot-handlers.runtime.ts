@@ -108,7 +108,11 @@ export const registerTelegramHandlers = ({
 
   type TextFragmentEntry = {
     key: string;
-    messages: Array<{ msg: Message; ctx: TelegramContext; receivedAtMs: number }>;
+    messages: Array<{
+      msg: Message;
+      ctx: TelegramContext;
+      receivedAtMs: number;
+    }>;
     timer: ReturnType<typeof setTimeout>;
   };
   const textFragmentBuffer = new Map<string, TextFragmentEntry>();
@@ -309,7 +313,10 @@ export const registerTelegramHandlers = ({
     });
     const threadKeys =
       dmThreadId != null
-        ? resolveThreadSessionKeys({ baseSessionKey, threadId: `${params.chatId}:${dmThreadId}` })
+        ? resolveThreadSessionKeys({
+            baseSessionKey,
+            threadId: `${params.chatId}:${dmThreadId}`,
+          })
         : null;
     const sessionKey = threadKeys?.sessionKey ?? baseSessionKey;
     const storePath = telegramDeps.resolveStorePath(runtimeCfg.session?.store, {
@@ -646,7 +653,9 @@ export const registerTelegramHandlers = ({
   type TelegramGroupAllowContext = Awaited<ReturnType<typeof resolveTelegramGroupAllowFromContext>>;
   type TelegramEventAuthorizationMode = "reaction" | "callback-scope" | "callback-allowlist";
   type TelegramEventAuthorizationResult = { allowed: true } | { allowed: false; reason: string };
-  type TelegramEventAuthorizationContext = TelegramGroupAllowContext & { dmPolicy: DmPolicy };
+  type TelegramEventAuthorizationContext = TelegramGroupAllowContext & {
+    dmPolicy: DmPolicy;
+  };
 
   const TELEGRAM_EVENT_AUTH_RULES: Record<
     TelegramEventAuthorizationMode,
@@ -872,7 +881,11 @@ export const registerTelegramHandlers = ({
         : senderId
           ? resolveTelegramDirectPeerId({ chatId, senderId })
           : "";
-      const parentPeer = buildTelegramParentPeer({ isGroup, resolvedThreadId, chatId });
+      const parentPeer = buildTelegramParentPeer({
+        isGroup,
+        resolvedThreadId,
+        chatId,
+      });
       // Fresh config for bindings lookup; other routing inputs are payload-derived.
       const route = resolveAgentRoute({
         cfg: telegramDeps.loadConfig(),
@@ -1127,9 +1140,17 @@ export const registerTelegramHandlers = ({
         return await editCallbackMessage(messageText, replyMarkup);
       };
       const editCallbackButtons = async (
-        buttons: Array<Array<{ text: string; callback_data: string; style?: "danger" | "success" | "primary" }>>,
+        buttons: Array<
+          Array<{
+            text: string;
+            callback_data: string;
+            style?: "danger" | "success" | "primary";
+          }>
+        >,
       ) => {
-        const keyboard = buildInlineKeyboard(buttons) ?? { inline_keyboard: [] };
+        const keyboard = buildInlineKeyboard(buttons) ?? {
+          inline_keyboard: [],
+        };
         const replyMarkup = { reply_markup: keyboard };
         const editReplyMarkupFn = (ctx as { editMessageReplyMarkup?: unknown }).editMessageReplyMarkup;
         if (typeof editReplyMarkupFn === "function") {
@@ -1269,8 +1290,15 @@ export const registerTelegramHandlers = ({
       const runtimeCfg = telegramDeps.loadConfig();
       if (isApprovalCallback) {
         if (
-          !isTelegramExecApprovalClientEnabled({ cfg: runtimeCfg, accountId }) ||
-          !isTelegramExecApprovalApprover({ cfg: runtimeCfg, accountId, senderId })
+          !isTelegramExecApprovalClientEnabled({
+            cfg: runtimeCfg,
+            accountId,
+          }) ||
+          !isTelegramExecApprovalApprover({
+            cfg: runtimeCfg,
+            accountId,
+            senderId,
+          })
         ) {
           logVerbose(`Blocked telegram exec approval callback from ${senderId || "unknown"} (not an approver)`);
           return;
@@ -1458,7 +1486,7 @@ export const registerTelegramHandlers = ({
             const isDefaultSelection =
               selection.provider === resolvedDefault.provider && selection.model === resolvedDefault.model;
 
-            await updateSessionStore(storePath, (store) => {
+            await updateSessionStore(storePath, "telegram:model-override", (store) => {
               const sessionKey = sessionState.sessionKey;
               const entry = store[sessionKey] ?? {};
               store[sessionKey] = entry;

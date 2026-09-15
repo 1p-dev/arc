@@ -160,7 +160,7 @@ async function touchSessionStore(params: {
   if (!storePath) {
     return undefined;
   }
-  return await updateSessionStore(storePath, (store) => {
+  return await updateSessionStore(storePath, "gateway:node-events", (store) => {
     const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
       cfg: params.cfg,
       key: params.sessionKey,
@@ -296,7 +296,13 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       }
       const now = Date.now();
       const fingerprint = resolveVoiceTranscriptFingerprint(obj, text);
-      if (shouldDropDuplicateVoiceTranscript({ sessionKey: canonicalKey, fingerprint, now })) {
+      if (
+        shouldDropDuplicateVoiceTranscript({
+          sessionKey: canonicalKey,
+          fingerprint,
+          now,
+        })
+      ) {
         return;
       }
       const proposedSessionId = entry?.sessionId ?? randomUUID();

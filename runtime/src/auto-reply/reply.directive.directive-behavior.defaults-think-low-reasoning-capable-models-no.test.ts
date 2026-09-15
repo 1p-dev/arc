@@ -278,7 +278,12 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       await getReplyFromConfig(
-        { Body: "/model openai/gpt-4.1-mini", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/model openai/gpt-4.1-mini",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(
           home,
@@ -330,7 +335,9 @@ describe("directive behavior", () => {
           To: "+2000",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
+        makeWhatsAppDirectiveConfig(home, {
+          model: { primary: TEST_MODEL_REF },
+        }),
       );
 
       expect(replyTexts(inlineThinkRes)).toContain("done");
@@ -413,7 +420,7 @@ describe("directive behavior", () => {
       );
       expect(replyText(offRes)).toContain("Reasoning visibility disabled.");
 
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       const entry = Object.values(store)[0];
       expect(entry?.reasoningLevel).toBe("off");
 
@@ -454,7 +461,9 @@ describe("directive behavior", () => {
           MessageSid: "msg-123",
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: TEST_MODEL_REF } }),
+        makeWhatsAppDirectiveConfig(home, {
+          model: { primary: TEST_MODEL_REF },
+        }),
       );
 
       const payload = Array.isArray(res) ? res[0] : res;

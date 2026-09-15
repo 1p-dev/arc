@@ -34,7 +34,14 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
+
+/**
+ * A single whole-store read above this many milliseconds is logged with its
+ * caller. 100 ms is well under the 140 ms floor of the #735 burst, so the log
+ * names every hold that burst produced while staying silent on small tenants.
+ */
+const READ_ALL_WARN_MS = 100;
 
 /**
  * The connection's `busy_timeout`, and so the default budget an asynchronous
@@ -218,7 +225,9 @@ function migrate(db: DatabaseSync): void {
     // that are actually read. Guarded: a drop failure must degrade to "column
     // stays, unused", never crash-loop the runtime into the file fallback.
     try {
-      const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+      const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{
+        name: string;
+      }>;
       if (cols.some((c) => c.name === "session_id")) {
         db.exec(`DROP INDEX IF EXISTS idx_sessions_session_id;`);
         db.exec(`ALTER TABLE sessions DROP COLUMN session_id;`);
@@ -256,7 +265,9 @@ function migrate(db: DatabaseSync): void {
     }
   }
   if (current < 4) {
-    const columns = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+    const columns = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{
+      name: string;
+    }>;
     const names = new Set(columns.map((column) => column.name));
     if (!names.has("title")) {
       db.exec(`ALTER TABLE sessions ADD COLUMN title TEXT;`);
@@ -307,6 +318,42 @@ function migrate(db: DatabaseSync): void {
           `preserved in sessions_quarantine`,
       );
       createLookupIndexes();
+    }
+  }
+  // v6: one index, no column, no row rewrite, no backfill (#735).
+  //
+  // The primary key is `(agent_id, session_key)`, so a lookup that knows the KEY
+  // but not the namespace -- `loadSessionMeta`'s fallback for a legacy key that
+  // does not encode its agent -- could not be answered by an index at all. It
+  // read every agent's whole store and merged the maps instead: the second,
+  // unmarked whole scan in #735, firing on any session event whose key missed
+  // the point query.
+  //
+  // Gated on the INDEX being absent, not on `current < 6`, deliberately. Another
+  // lane is adding its own index-only step to this file in the same round, and
+  // two lanes bumping one counter means whichever merges second numbers its step
+  // below a store that has already migrated past it -- so its index would never
+  // be created on a tenant that had booted the first. An existence check is
+  // correct in either merge order and costs one catalogue lookup per boot.
+  // SCHEMA_VERSION still moves to 6 for the record.
+  //
+  // No quarantine-and-retry here, unlike v3 and v5, because there is nothing for
+  // it to catch: this indexes a plain NOT NULL column, so no `json_extract` runs
+  // over existing rows and a malformed blob cannot fail it. What it does keep is
+  // their degrade-don't-crash posture -- an index that cannot be built must not
+  // take the session store out on every boot, and the lookup that wants it
+  // simply stays a scan.
+  const hasSessionKeyIndex = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`)
+    .get();
+  if (!hasSessionKeyIndex) {
+    try {
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_session_key ON sessions(session_key);`);
+    } catch (err) {
+      log.warn(
+        `idx_sessions_session_key not created: ${err instanceof Error ? err.message : String(err)}; ` +
+          `cross-namespace key lookups stay a scan`,
+      );
     }
   }
   if (current < SCHEMA_VERSION) {
@@ -691,12 +738,20 @@ function inspectMigrationMarker(s: StoreState, storePath: string): SessionDbMigr
         ? { state: "valid", issues: [] }
         : { state: "invalid", issues: [{ code: "invalid_migration_marker" }] };
     } catch {
-      return { state: "invalid", issues: [{ code: "invalid_migration_marker" }] };
+      return {
+        state: "invalid",
+        issues: [{ code: "invalid_migration_marker" }],
+      };
     }
   } catch (error) {
     return {
       state: "invalid",
-      issues: [{ code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) }],
+      issues: [
+        {
+          code: "db_query_failed",
+          ...(errorCode(error) ? { errno: errorCode(error) } : {}),
+        },
+      ],
     };
   }
 }
@@ -707,7 +762,12 @@ export function inspectSessionsDbMigrationMarker(storePath: string): SessionDbMi
   if (!s) {
     return {
       state: "invalid",
-      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+      issues: [
+        {
+          code: "db_unavailable",
+          ...(openFailureCode ? { errno: openFailureCode } : {}),
+        },
+      ],
     };
   }
   return inspectMigrationMarker(s, storePath);
@@ -723,7 +783,12 @@ export function inspectSessionsDbNamespaceInventory(): SessionDbNamespaceInvento
   if (!s) {
     return {
       namespaces: [],
-      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+      issues: [
+        {
+          code: "db_unavailable",
+          ...(openFailureCode ? { errno: openFailureCode } : {}),
+        },
+      ],
     };
   }
 
@@ -754,7 +819,12 @@ export function inspectSessionsDbNamespaceInventory(): SessionDbNamespaceInvento
   } catch (error) {
     return {
       namespaces: [],
-      issues: [{ code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) }],
+      issues: [
+        {
+          code: "db_query_failed",
+          ...(errorCode(error) ? { errno: errorCode(error) } : {}),
+        },
+      ],
     };
   }
 }
@@ -772,7 +842,12 @@ export function inspectSessionsDbNamespace(storePath: string): SessionDbNamespac
       namespace,
       rowCount: 0,
       markerPresent: false,
-      issues: [{ code: "db_unavailable", ...(openFailureCode ? { errno: openFailureCode } : {}) }],
+      issues: [
+        {
+          code: "db_unavailable",
+          ...(openFailureCode ? { errno: openFailureCode } : {}),
+        },
+      ],
     };
   }
 
@@ -783,13 +858,23 @@ export function inspectSessionsDbNamespace(storePath: string): SessionDbNamespac
     const issues = inspectRawSessionRows(rows);
     const marker = inspectMigrationMarker(s, storePath);
     issues.push(...marker.issues);
-    return { namespace, rowCount: rows.length, markerPresent: marker.state === "valid", issues };
+    return {
+      namespace,
+      rowCount: rows.length,
+      markerPresent: marker.state === "valid",
+      issues,
+    };
   } catch (error) {
     return {
       namespace,
       rowCount: 0,
       markerPresent: false,
-      issues: [{ code: "db_query_failed", ...(errorCode(error) ? { errno: errorCode(error) } : {}) }],
+      issues: [
+        {
+          code: "db_query_failed",
+          ...(errorCode(error) ? { errno: errorCode(error) } : {}),
+        },
+      ],
     };
   }
 }
@@ -797,7 +882,43 @@ export function inspectSessionsDbNamespace(storePath: string): SessionDbNamespac
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /** Read every entry for an agent as the legacy `Record<key, entry>` map. */
-export function dbReadAllEntries(storePath: string): Record<string, SessionEntry> {
+export type SessionNamespacedEntry = {
+  namespace: string;
+  sessionKey: string;
+  entry: SessionEntry;
+};
+
+/**
+ * Resolve one session key across EVERY namespace, by index (#735).
+ *
+ * The caller here knows a key but not the agent that owns it -- the legacy
+ * session keys that do not encode their agent. Before `idx_sessions_session_key`
+ * there was no way to ask the database that question, because the primary key
+ * leads with `agent_id`, so the only answer was to read every agent's whole
+ * store and merge the maps.
+ *
+ * Deterministic on a collision: two namespaces CAN hold the same session key,
+ * and `ORDER BY agent_id` picks the same one every time rather than whichever
+ * directory listing happened to come back first.
+ */
+export function dbReadEntryAnyNamespace(sessionKey: string): SessionNamespacedEntry | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE session_key = ? ORDER BY agent_id ASC LIMIT 1`,
+  ).get(sessionKey) as (RawSessionDataRow & { agent_id: string; session_key: string }) | undefined;
+  if (!row) {
+    return undefined;
+  }
+  const entry = deserializeSessionRow(row);
+  return entry ? { namespace: row.agent_id, sessionKey: row.session_key, entry } : undefined;
+}
+
+export function dbReadAllEntries(storePath: string, caller: string): Record<string, SessionEntry> {
   const s = open();
   if (!s) {
     return {};
@@ -839,7 +960,20 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
     }
   }
   const elapsedMs = Date.now() - startedAt;
-  recordLoopHolder(`session-store:read-all:${ns}`, elapsedMs);
+  // The caller is part of the name because the namespace alone could not close
+  // #735: eight `read-all:main` holds of 140-370 ms arrived together five
+  // minutes after every boot on ai.host.example.com and NOTHING in the log said which
+  // periodic job they belonged to, so the attribution had to be inferred from
+  // code rather than read off the instrument. A tag is required at every call
+  // site (no default) for exactly that reason -- an optional one would have
+  // been left off by the caller that needed it most.
+  recordLoopHolder(`session-store:read-all:${ns}:${caller}`, elapsedMs);
+  if (elapsedMs >= READ_ALL_WARN_MS) {
+    log.warn(
+      `session-store read-all ns=${ns} caller=${caller} rows=${count} ms=${elapsedMs} ` +
+        `-- a whole-store read on a live instance; this should be a point query or a page`,
+    );
+  }
   if (wantStack) {
     const stack = (new Error().stack ?? "")
       .split("\n")
@@ -1478,7 +1612,10 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
  * are the same string; for a custom layout the namespace is a directory, which
  * is exactly why the mapping has to be passed rather than assumed.
  */
-export type SessionCombinedNamespace = { namespace: string; agentPrefix: string };
+export type SessionCombinedNamespace = {
+  namespace: string;
+  agentPrefix: string;
+};
 
 export type SessionCombinedListFilter = {
   namespaces: readonly SessionCombinedNamespace[];
@@ -1683,7 +1820,11 @@ export function dbExplainForTests(
   const limit = page.limit ?? -1;
   const offset = page.offset ?? 0;
   const explain = (sql: string, params: SQLInputValue[]) =>
-    (s.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>).map((r) => r.detail);
+    (
+      s.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{
+        detail: string;
+      }>
+    ).map((r) => r.detail);
   return [
     ...explain(`SELECT count(*) AS n FROM sessions WHERE ${where.sql}`, where.params).map((d) => `count: ${d}`),
     ...explain(
@@ -1722,7 +1863,11 @@ export function dbSupportsCombinedListing(): boolean {
 }
 
 /** Where a chunked read left off, in the listing's own sort order. */
-export type SessionCombinedCursor = { updatedAt: number; namespace: string; sessionKey: string };
+export type SessionCombinedCursor = {
+  updatedAt: number;
+  namespace: string;
+  sessionKey: string;
+};
 
 export type SessionCombinedChunk = {
   rows: SessionDbNamespacedRow[];
@@ -1787,7 +1932,11 @@ export function dbListCombinedEntriesChunk(
        FROM sessions INDEXED BY idx_sessions_recency WHERE ${where.sql}${cursorClause}
      ORDER BY updated_at DESC, agent_id DESC, session_key DESC LIMIT ? OFFSET ?`,
   ).all(...params, limit, offset) as Array<
-    RawSessionDataRow & { agent_id: string; session_key: string; updated_at: number }
+    RawSessionDataRow & {
+      agent_id: string;
+      session_key: string;
+      updated_at: number;
+    }
   >;
 
   const rows: SessionDbNamespacedRow[] = [];
@@ -1795,7 +1944,11 @@ export function dbListCombinedEntriesChunk(
   for (const row of rawRows) {
     const entry = deserializeSessionRow(row);
     if (entry) {
-      rows.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+      rows.push({
+        namespace: row.agent_id,
+        sessionKey: row.session_key,
+        entry,
+      });
     } else {
       corruptRows.push({
         sessionKey: row.session_key,
@@ -1813,7 +1966,11 @@ export function dbListCombinedEntriesChunk(
     corruptRows,
     nextCursor:
       last && !exhausted
-        ? { updatedAt: last.updated_at, namespace: last.agent_id, sessionKey: last.session_key }
+        ? {
+            updatedAt: last.updated_at,
+            namespace: last.agent_id,
+            sessionKey: last.session_key,
+          }
         : undefined,
   };
 }
@@ -1828,7 +1985,11 @@ export function dbListCombinedEntriesPage(
   page: { limit?: number; offset?: number } = {},
 ): SessionCombinedListPage {
   const chunk = dbListCombinedEntriesChunk(filter, page);
-  return { rows: chunk.rows, corruptRows: chunk.corruptRows, total: dbCountCombinedEntries(filter) };
+  return {
+    rows: chunk.rows,
+    corruptRows: chunk.corruptRows,
+    total: dbCountCombinedEntries(filter),
+  };
 }
 
 /**
@@ -1863,7 +2024,11 @@ function dbReadEntriesByIndexedPath(
     for (const row of rows) {
       const entry = deserializeSessionRow(row);
       if (entry) {
-        out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+        out.push({
+          namespace: row.agent_id,
+          sessionKey: row.session_key,
+          entry,
+        });
       }
     }
   }
@@ -2015,7 +2180,11 @@ export function dbReadEntriesByParents(
     ];
     for (const { relation, sql } of queries) {
       const rows = stmt(s, sql).all(...chunk, ...namespaces) as Array<
-        RawSessionDataRow & { agent_id: string; session_key: string; parent_key: string }
+        RawSessionDataRow & {
+          agent_id: string;
+          session_key: string;
+          parent_key: string;
+        }
       >;
       for (const row of rows) {
         const identity = `${relation}\u0000${row.parent_key}\u0000${row.agent_id}\u0000${row.session_key}`;
@@ -2090,7 +2259,11 @@ export function dbReadEntriesBySessionIds(
       seen.add(identity);
       const entry = deserializeSessionRow(row);
       if (entry) {
-        out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+        out.push({
+          namespace: row.agent_id,
+          sessionKey: row.session_key,
+          entry,
+        });
       }
     }
   }
@@ -2108,6 +2281,80 @@ export function dbListEntries(storePath: string, opts: SessionListOptions = {}):
  * All session keys for an agent, no blob deserialise -- the cheap key-only scan
  * for callers that just need the live key set (e.g. routing maintenance).
  */
+export type SessionExpiredCronRunRow = {
+  sessionKey: string;
+  sessionId: string | undefined;
+  sessionFile: string | undefined;
+};
+
+/**
+ * Select the cron RUN sessions of one agent whose `updatedAt` is older than
+ * `cutoffMs`, reading three scalars per matched row and no `data_json` blob.
+ *
+ * This replaces the reaper's `for (const key of Object.keys(store))` over a
+ * whole-store read. That sweep is the prime suspect for #735's burst: it is a
+ * boot-delayed periodic job with a five-minute minimum interval, it reads every
+ * row of every store it sweeps, and it deletes -- so its selection has to be
+ * provably the same set, not merely a similar one.
+ *
+ * Two deliberate properties make that provable:
+ *
+ *  - `updated_at` is the column the upsert writes from `entry.updatedAt ?? 0`,
+ *    so `updated_at < ?` here is the identical comparison the JavaScript sweep
+ *    made against the deserialised entry. It is not a second copy that can
+ *    drift; there is one writer for it.
+ *  - the `LIKE` is anchored on the full shape of a cron RUN key
+ *    (`agent:<id>:cron:<jobId>:run:<runId>`) and is still only a PRE-filter,
+ *    never the authority. SQLite's `LIKE` has no way to say "no colon here", so
+ *    the pattern cannot reject `agent:a:cron:x:y:run:z`; `isCronRunSessionKey`
+ *    still decides, in the caller, exactly as before, and the pattern is written so
+ *    it can only ever OVER-select (every `agent:<id>:cron:<job>:run:<uuid>` key
+ *    matches it), which means a rejected candidate is a candidate the old code
+ *    also rejected, and a selected one passed the same predicate.
+ *
+ * Ordered by `session_key ASC`, which is DETERMINISTIC -- and deliberately not
+ * a reproduction of the old order, because the old order was the query
+ * planner's. `dbReadAllEntries` has no `ORDER BY`, so the map it built came back
+ * in whatever order SQLite chose for `WHERE agent_id = ?`: the primary key on a
+ * small namespace, `idx_sessions_updated_at` on a larger one. The equivalence
+ * test caught exactly that flip at 2,000 rows.
+ *
+ * It only ever mattered in one place, and there it was already arbitrary: when
+ * two expired runs share a `sessionId` and BOTH carry a `sessionFile`, the
+ * archive step keeps the last one seen. Every other case is order-independent
+ * (a run carrying a file always beats one that does not, whichever arrives
+ * first), and the set of keys deleted never depended on order at all. So this
+ * makes the answer stable instead of inheriting an answer that could change
+ * with the planner, and the test pins the tie explicitly.
+ */
+export function dbSelectExpiredCronRunRows(storePath: string, cutoffMs: number): SessionExpiredCronRunRow[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const rows = stmt(
+    s,
+    `SELECT session_key,
+            json_extract(data_json, '$.sessionId')   AS session_id,
+            json_extract(data_json, '$.sessionFile') AS session_file
+       FROM sessions
+      WHERE agent_id = ?
+        AND updated_at < ?
+        AND session_key LIKE 'agent:%:cron:%:run:%'
+      ORDER BY session_key ASC`,
+  ).all(ns, cutoffMs) as Array<{
+    session_key: string;
+    session_id: string | null;
+    session_file: string | null;
+  }>;
+  return rows.map((row) => ({
+    sessionKey: row.session_key,
+    sessionId: typeof row.session_id === "string" ? row.session_id : undefined,
+    sessionFile: typeof row.session_file === "string" ? row.session_file : undefined,
+  }));
+}
+
 export function dbListKeys(storePath: string): string[] {
   const s = open();
   if (!s) {
@@ -2135,7 +2382,11 @@ export function dbForEachEntry(
   const batchSize = Math.max(1, opts.batchSize ?? 500);
   let offset = 0;
   for (;;) {
-    const page = dbListEntriesPage(storePath, { limit: batchSize, offset, order: opts.order });
+    const page = dbListEntriesPage(storePath, {
+      limit: batchSize,
+      offset,
+      order: opts.order,
+    });
     for (const row of page.rows) {
       if (fn(row) === false) {
         return;

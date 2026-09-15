@@ -207,7 +207,7 @@ async function runAcpTurnWithTextDeltas(params: { message?: string; chunks: stri
 }
 
 function expectPersistedAcpTranscript(params: { storePath: string; userContent: string; assistantText: string }) {
-  const persistedStore = loadSessionStore(params.storePath) as Record<string, { sessionFile?: string }>;
+  const persistedStore = loadSessionStore(params.storePath, "test") as Record<string, { sessionFile?: string }>;
   const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
   const messages = readSessionMessages("acp-session-1", params.storePath, sessionFile);
   expect(messages).toHaveLength(2);
@@ -257,7 +257,9 @@ describe("agentCommand ACP runtime routing", () => {
 
   it("routes ACP sessions through AcpSessionManager instead of embedded agent", async () => {
     await withAcpSessionEnv(async () => {
-      const { runTurn } = await runAcpTurnWithTextDeltas({ chunks: ["ACP_", "OK"] });
+      const { runTurn } = await runAcpTurnWithTextDeltas({
+        chunks: ["ACP_", "OK"],
+      });
 
       expect(runTurn).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -345,7 +347,7 @@ describe("agentCommand ACP runtime routing", () => {
       }
 
       expect(order).toEqual(["user", "error"]);
-      const persistedStore = loadSessionStore(storePath) as Record<string, { sessionFile?: string }>;
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
       const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
       expect(readSessionMessages("acp-session-1", storePath, sessionFile)).toMatchObject([
         {
@@ -426,7 +428,7 @@ describe("agentCommand ACP runtime routing", () => {
       expect(runTurn.mock.calls[0]?.[0]).toMatchObject({
         text: expect.stringContaining('message from agent "main", not the operator'),
       });
-      const persistedStore = loadSessionStore(storePath) as Record<string, { sessionFile?: string }>;
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
       const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
       const messages = readSessionMessages("acp-session-1", storePath, sessionFile);
       // 928656d8e ("require explicit worker sends") stopped auto-stamping the

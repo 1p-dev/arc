@@ -144,7 +144,7 @@ export function resolveSessionKeyForTranscriptFile(sessionFile: string): string 
   // so no listener falls back here. `system-entry-live-push-key.sites.test.ts`
   // pins each of those emitters, one case per site. Only a listener handed no
   // key arrives, and there is no longer a writer that hands none.
-  const { store } = loadCombinedSessionStoreForGateway(cfg);
+  const { store } = loadCombinedSessionStoreForGateway(cfg, "gateway:transcript-key");
 
   const cachedKey = transcriptKeyCacheGet(targetPath);
   if (

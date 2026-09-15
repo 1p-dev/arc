@@ -152,7 +152,7 @@ async function previewStoreCleanup(params: {
   fixMissing?: boolean;
 }) {
   const maintenance = resolveMaintenanceConfig();
-  const beforeStore = loadSessionStore(params.target.storePath, { skipCache: true });
+  const beforeStore = loadSessionStore(params.target.storePath, "cli:sessions-cleanup", { skipCache: true });
   const previewStore = structuredClone(beforeStore);
   const staleKeys = new Set<string>();
   const cappedKeys = new Set<string>();
@@ -351,7 +351,10 @@ export async function sessionsCleanupCommand(opts: SessionsCleanupOptions, runti
       allAgents: previewResults.length > 1,
       mode,
       dryRun: true,
-      stores: previewResults.map((result) => ({ ...result.summary, dryRun: true })),
+      stores: previewResults.map((result) => ({
+        ...result.summary,
+        dryRun: true,
+      })),
     });
   } else {
     for (let i = 0; i < previewResults.length; i += 1) {

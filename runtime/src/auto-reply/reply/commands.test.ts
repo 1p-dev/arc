@@ -168,8 +168,14 @@ beforeEach(() => {
     await fs.writeFile(configPath, JSON.stringify(config, null, 2), "utf-8");
   });
   readChannelAllowFromStoreMock.mockResolvedValue([]);
-  addChannelAllowFromStoreEntryMock.mockResolvedValue({ changed: true, allowFrom: [] });
-  removeChannelAllowFromStoreEntryMock.mockResolvedValue({ changed: true, allowFrom: [] });
+  addChannelAllowFromStoreEntryMock.mockResolvedValue({
+    changed: true,
+    allowFrom: [],
+  });
+  removeChannelAllowFromStoreEntryMock.mockResolvedValue({
+    changed: true,
+    allowFrom: [],
+  });
 });
 
 async function withTempConfigPath<T>(
@@ -203,7 +209,9 @@ async function readJsonFile<T>(filePath: string): Promise<T> {
 }
 
 function buildParams(commandBody: string, cfg: EasyConfig, ctxOverrides?: Partial<MsgContext>) {
-  return buildCommandTestParams(commandBody, cfg, ctxOverrides, { workspaceDir: testWorkspaceDir });
+  return buildCommandTestParams(commandBody, cfg, ctxOverrides, {
+    workspaceDir: testWorkspaceDir,
+  });
 }
 
 describe("handleCommands gating", () => {
@@ -374,7 +382,9 @@ describe("/approve command", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as EasyConfig;
-    const params = buildParams("/approve abc allow-once", cfg, { SenderId: "123" });
+    const params = buildParams("/approve abc allow-once", cfg, {
+      SenderId: "123",
+    });
 
     callGatewayMock.mockResolvedValue({ ok: true });
 
@@ -455,7 +465,11 @@ describe("/approve command", () => {
       },
       {
         name: "non approver",
-        cfg: createTelegramApproveCfg({ enabled: true, approvers: ["999"], target: "dm" }),
+        cfg: createTelegramApproveCfg({
+          enabled: true,
+          approvers: ["999"],
+          target: "dm",
+        }),
         commandBody: "/approve abc12345 allow-once",
         ctx: {
           Provider: "telegram",
@@ -678,7 +692,11 @@ describe("parseConfigCommand", () => {
       input: string;
       expected: unknown;
     }> = [
-      { parse: parseConfigCommand, input: "/config", expected: { action: "show" } },
+      {
+        parse: parseConfigCommand,
+        input: "/config",
+        expected: { action: "show" },
+      },
       {
         parse: parseConfigCommand,
         input: "/config show",
@@ -704,9 +722,21 @@ describe("parseConfigCommand", () => {
         input: '/config set foo={"a":1}',
         expected: { action: "set", path: "foo", value: { a: 1 } },
       },
-      { parse: parseDebugCommand, input: "/debug", expected: { action: "show" } },
-      { parse: parseDebugCommand, input: "/debug show", expected: { action: "show" } },
-      { parse: parseDebugCommand, input: "/debug reset", expected: { action: "reset" } },
+      {
+        parse: parseDebugCommand,
+        input: "/debug",
+        expected: { action: "show" },
+      },
+      {
+        parse: parseDebugCommand,
+        input: "/debug show",
+        expected: { action: "show" },
+      },
+      {
+        parse: parseDebugCommand,
+        input: "/debug reset",
+        expected: { action: "reset" },
+      },
       {
         parse: parseDebugCommand,
         input: "/debug unset foo.bar",
@@ -733,7 +763,10 @@ describe("extractMessageText", () => {
         expectedText: "Here [Tool Call: foo (ID: 1)] ok",
       },
       {
-        message: { role: "assistant", content: "Here [Tool Call: foo (ID: 1)] ok" },
+        message: {
+          role: "assistant",
+          content: "Here [Tool Call: foo (ID: 1)] ok",
+        },
         expectedText: "Here ok",
       },
     ] as const;
@@ -1189,7 +1222,9 @@ describe("handleCommands /allowlist", () => {
           readConfigFileSnapshotMock.mockResolvedValueOnce({
             valid: true,
             parsed: {
-              channels: { telegram: { accounts: { work: { allowFrom: ["123"] } } } },
+              channels: {
+                telegram: { accounts: { work: { allowFrom: ["123"] } } },
+              },
             },
           });
           addChannelAllowFromStoreEntryMock.mockResolvedValueOnce({
@@ -1201,7 +1236,9 @@ describe("handleCommands /allowlist", () => {
             "/allowlist add dm --account work 789",
             {
               commands: { text: true, config: true },
-              channels: { telegram: { accounts: { work: { allowFrom: ["123"] } } } },
+              channels: {
+                telegram: { accounts: { work: { allowFrom: ["123"] } } },
+              },
             } as EasyConfig,
             {
               AccountId: "work",
@@ -1370,7 +1407,10 @@ describe("/models command", () => {
   } as unknown as EasyConfig;
 
   it.each(["discord", "whatsapp"])("lists providers on %s (text)", async (surface) => {
-    const params = buildPolicyParams("/models", cfg, { Provider: surface, Surface: surface });
+    const params = buildPolicyParams("/models", cfg, {
+      Provider: surface,
+      Surface: surface,
+    });
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Providers:");
@@ -1379,7 +1419,10 @@ describe("/models command", () => {
   });
 
   it("rejects unauthorized /models commands", async () => {
-    const params = buildPolicyParams("/models", cfg, { Provider: "discord", Surface: "discord" });
+    const params = buildPolicyParams("/models", cfg, {
+      Provider: "discord",
+      Surface: "discord",
+    });
     const result = await handleCommands({
       ...params,
       command: {
@@ -1392,7 +1435,10 @@ describe("/models command", () => {
   });
 
   it("lists providers on telegram (buttons)", async () => {
-    const params = buildPolicyParams("/models", cfg, { Provider: "telegram", Surface: "telegram" });
+    const params = buildPolicyParams("/models", cfg, {
+      Provider: "telegram",
+      Surface: "telegram",
+    });
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toBe("Select a provider:");
@@ -1585,7 +1631,10 @@ describe("handleCommands hooks", () => {
           commands: { text: true },
           channels: { whatsapp: { allowFrom: ["*"] } },
         } as EasyConfig),
-        expectedCall: expect.objectContaining({ type: "command", action: "new" }),
+        expectedCall: expect.objectContaining({
+          type: "command",
+          action: "new",
+        }),
       },
       {
         name: "native command routed to target session",
@@ -1793,7 +1842,7 @@ describe("handleCommands subagents", () => {
       startedAt: 1000,
     });
     const storePath = path.join(testWorkspaceDir, "sessions-subagents-usage.json");
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:subagent:usage"] = {
         sessionId: "child-session-usage",
         updatedAt: Date.now(),
@@ -2050,7 +2099,7 @@ describe("handleCommands subagents", () => {
     const leafKey = "agent:main:subagent:leaf";
     const childKey = `${leafKey}:subagent:child`;
     const storePath = path.join(testWorkspaceDir, "sessions-subagents-send-scope.json");
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store[leafKey] = {
         sessionId: "leaf-session",
         updatedAt: Date.now(),
@@ -2102,7 +2151,7 @@ describe("handleCommands subagents", () => {
       return {};
     });
     const storePath = path.join(testWorkspaceDir, "sessions-subagents-steer.json");
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:subagent:abc"] = {
         sessionId: "child-session-steer",
         updatedAt: Date.now(),

@@ -38,11 +38,13 @@ export async function closeDiscordThreadSessions(params: {
 
   // Resolve the store file. We pass `accountId` as `agentId` here to mirror
   // how other Discord subsystems resolve their per-account sessions stores.
-  const storePath = resolveStorePath(cfg.session?.store, { agentId: accountId });
+  const storePath = resolveStorePath(cfg.session?.store, {
+    agentId: accountId,
+  });
 
   let resetCount = 0;
 
-  await updateSessionStore(storePath, (store) => {
+  await updateSessionStore(storePath, "discord:thread-session-close", (store) => {
     for (const [key, entry] of Object.entries(store)) {
       if (!entry || !sessionKeyContainsThreadId(key)) {
         continue;

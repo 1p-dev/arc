@@ -219,7 +219,11 @@ export function deriveSessionTitle(
 }
 
 function resolveSessionRuntimeMs(
-  run: { startedAt?: number; endedAt?: number; accumulatedRuntimeMs?: number } | null,
+  run: {
+    startedAt?: number;
+    endedAt?: number;
+    accumulatedRuntimeMs?: number;
+  } | null,
   now: number,
 ) {
   return getSubagentSessionRuntimeMs(run, now);
@@ -583,7 +587,10 @@ function mergeSessionEntryIntoCombined(params: {
  * `findSessionEntriesByCanonicalKey` for a lookup, `findSessionEntriesByParents`
  * for relationships, and `listCombinedSessionEntriesPage` for a page.
  */
-export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
+export function loadCombinedSessionStoreForGateway(
+  cfg: EasyConfig,
+  caller: string,
+): {
   storePath: string;
   store: Record<string, SessionEntry>;
 } {
@@ -595,7 +602,7 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     // materialiser; it cannot be judged at its own call site. What is judged is
     // every caller of `loadCombinedSessionStoreForGateway` that sits on the turn
     // path, and the check reaches all of them.
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, `combined:${caller}`);
     const combined: Record<string, SessionEntry> = {};
     for (const [key, entry] of Object.entries(store)) {
       const canonicalKey = canonicalizeSessionKeyForAgent(defaultAgentId, key);
@@ -617,7 +624,7 @@ export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
     const storePath = target.storePath;
     // turn-path: whole-read allowed because it is the same materialiser as
     // above, over the per-agent stores rather than the one configured store.
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, `combined:${caller}`);
     for (const [key, entry] of Object.entries(store)) {
       const canonicalKey = canonicalizeSessionKeyForAgent(agentId, key);
       mergeSessionEntryIntoCombined({
@@ -1102,7 +1109,10 @@ function loadSessionGroupEntry(params: {
   store: Record<string, SessionEntry>;
   misses: Set<string>;
 }): SessionEntry | undefined {
-  const canonicalKey = resolveSessionStoreKey({ cfg: params.cfg, sessionKey: params.key });
+  const canonicalKey = resolveSessionStoreKey({
+    cfg: params.cfg,
+    sessionKey: params.key,
+  });
   if (params.store[canonicalKey]) {
     return params.store[canonicalKey];
   }
@@ -1179,7 +1189,9 @@ function buildSessionGroupMember(params: {
             // UI). One scalar on the existing request/response row; the
             // runtime-options override wins, mirroring resolveAcpSessionCwd.
             ...(entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim()
-              ? { cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim() }
+              ? {
+                  cwd: entry.acp.runtimeOptions?.cwd?.trim() || entry.acp.cwd?.trim(),
+                }
               : {}),
           },
         }
@@ -1586,8 +1598,13 @@ export async function listSessionsPageCooperatively(params: {
     // such a runtime keeps working slowly rather than failing. The SQL path
     // above is what a healthy instance takes, and #727's guard
     // (`NO_WHOLE_STORE_FILES`) holds the RPC handlers to it.
-    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts });
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "gateway:sessions-list-degraded");
+    return await listSessionsFromStoreCooperatively({
+      cfg,
+      storePath,
+      store,
+      opts,
+    });
   }
 
   const now = Date.now();
@@ -1699,7 +1716,13 @@ export async function listSessionsPageCooperatively(params: {
       if (!combined[canonicalKey]) {
         order.push(canonicalKey);
       }
-      mergeSessionEntryIntoCombined({ cfg, combined, entry: row.entry, agentId, canonicalKey });
+      mergeSessionEntryIntoCombined({
+        cfg,
+        combined,
+        entry: row.entry,
+        agentId,
+        canonicalKey,
+      });
     }
     cursor = chunk.nextCursor;
     if (!cursor) {
@@ -1794,7 +1817,11 @@ export function findSessionEntriesByCanonicalKey(
   targets: readonly SessionStoreTarget[],
   canonicalKey: string,
 ): Array<{ agentId: string; sessionKey: string; entry: SessionEntry }> {
-  const out: Array<{ agentId: string; sessionKey: string; entry: SessionEntry }> = [];
+  const out: Array<{
+    agentId: string;
+    sessionKey: string;
+    entry: SessionEntry;
+  }> = [];
   const parsed = parseAgentSessionKey(canonicalKey);
   for (const target of targets) {
     const storedKeys = new Set<string>([canonicalKey]);

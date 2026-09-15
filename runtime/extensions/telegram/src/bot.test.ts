@@ -159,7 +159,9 @@ describe("createTelegramBot", () => {
       description: string;
     }>;
     const skillCommands = resolveSkillCommands(config);
-    const native = listNativeCommandSpecsForConfig(config, { skillCommands }).map((command) => ({
+    const native = listNativeCommandSpecsForConfig(config, {
+      skillCommands,
+    }).map((command) => ({
       command: normalizeTelegramCommandName(command.name),
       description: command.description,
     }));
@@ -200,14 +202,22 @@ describe("createTelegramBot", () => {
       description: string;
     }>;
     const skillCommands = resolveSkillCommands(config);
-    const native = listNativeCommandSpecsForConfig(config, { skillCommands }).map((command) => ({
+    const native = listNativeCommandSpecsForConfig(config, {
+      skillCommands,
+    }).map((command) => ({
       command: normalizeTelegramCommandName(command.name),
       description: command.description,
     }));
     const nativeStatus = native.find((command) => command.command === "status");
     expect(nativeStatus).toBeDefined();
-    expect(registered).toContainEqual({ command: "custom_backup", description: "Git backup" });
-    expect(registered).not.toContainEqual({ command: "status", description: "Custom status" });
+    expect(registered).toContainEqual({
+      command: "custom_backup",
+      description: "Git backup",
+    });
+    expect(registered).not.toContainEqual({
+      command: "status",
+      description: "Custom status",
+    });
     expect(registered.filter((command) => command.command === "status")).toEqual([nativeStatus]);
     expect(errorSpy).toHaveBeenCalled();
   });
@@ -646,7 +656,7 @@ describe("createTelegramBot", () => {
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
       expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
 
-      const entry = Object.values(loadSessionStore(storePath, { skipCache: true }))[0];
+      const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
       expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-compact-1");
@@ -714,7 +724,7 @@ describe("createTelegramBot", () => {
       expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
       expect(editMessageTextSpy.mock.calls[0]?.[2]).toContain("✅ Model reset to default");
 
-      const entry = Object.values(loadSessionStore(storePath, { skipCache: true }))[0];
+      const entry = Object.values(loadSessionStore(storePath, "test", { skipCache: true }))[0];
       expect(entry?.providerOverride).toBeUndefined();
       expect(entry?.modelOverride).toBeUndefined();
       expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-model-default-1");
@@ -1706,7 +1716,11 @@ describe("createTelegramBot", () => {
     {
       name: "allows reaction in allowlist mode for authorized direct sender",
       updateId: 512,
-      channelConfig: { dmPolicy: "allowlist", allowFrom: ["9"], reactionNotifications: "all" },
+      channelConfig: {
+        dmPolicy: "allowlist",
+        allowFrom: ["9"],
+        reactionNotifications: "all",
+      },
       reaction: {
         chat: { id: 1234, type: "private" },
         message_id: 42,

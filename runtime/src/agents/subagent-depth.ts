@@ -130,7 +130,9 @@ function resolveEntryForSessionKey(params: {
     if (!parsed?.agentId) {
       continue;
     }
-    const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed.agentId });
+    const storePath = resolveStorePath(params.cfg.session?.store, {
+      agentId: parsed.agentId,
+    });
     if (!storePaths.includes(storePath)) {
       storePaths.push(storePath);
     }

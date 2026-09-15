@@ -67,7 +67,7 @@ describe("runBootOnce", () => {
 
   const mockAgentUpdatesMainSession = (storePath: string, sessionKey: string) => {
     agentCommand.mockImplementation(async (opts: { sessionId?: string }) => {
-      const current = loadSessionStore(storePath, { skipCache: true });
+      const current = loadSessionStore(storePath, "test", { skipCache: true });
       current[sessionKey] = {
         sessionId: String(opts.sessionId),
         updatedAt: Date.now(),
@@ -77,7 +77,9 @@ describe("runBootOnce", () => {
   };
 
   const expectMainSessionRestored = (params: { storePath: string; sessionKey: string; expectedSessionId?: string }) => {
-    const restored = loadSessionStore(params.storePath, { skipCache: true });
+    const restored = loadSessionStore(params.storePath, "test", {
+      skipCache: true,
+    });
     if (params.expectedSessionId === undefined) {
       expect(restored[params.sessionKey]).toBeUndefined();
       return;
@@ -97,7 +99,11 @@ describe("runBootOnce", () => {
 
   it("returns failed when BOOT.md cannot be read", async () => {
     await withBootWorkspace({ bootAsDirectory: true }, async (workspaceDir) => {
-      const result = await runBootOnce({ cfg: {}, deps: makeDeps(), workspaceDir });
+      const result = await runBootOnce({
+        cfg: {},
+        deps: makeDeps(),
+        workspaceDir,
+      });
       expect(result.status).toBe("failed");
       if (result.status === "failed") {
         expect(result.reason.length).toBeGreaterThan(0);
@@ -231,7 +237,11 @@ describe("runBootOnce", () => {
         status: "ran",
       });
 
-      expectMainSessionRestored({ storePath, sessionKey, expectedSessionId: existingSessionId });
+      expectMainSessionRestored({
+        storePath,
+        sessionKey,
+        expectedSessionId: existingSessionId,
+      });
     });
   });
 

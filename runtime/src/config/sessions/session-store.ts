@@ -153,6 +153,7 @@ export const SessionStore = {
   /** Persist a whole-store mutation and run its commit check under one lock. */
   updateWithCommit<T>(params: {
     storePath: string;
+    caller: string;
     mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
     commit: (result: T) => void;
   }): Promise<T> {
@@ -169,7 +170,10 @@ export const SessionStore = {
     storePath: string,
     sessionKey: string,
     sessionId: string,
-    expectation?: { expectedUpdatedAt?: number; expectedSessionFile?: string | null },
+    expectation?: {
+      expectedUpdatedAt?: number;
+      expectedSessionFile?: string | null;
+    },
   ): ReturnType<typeof deleteSessionStoreEntryIfSessionId> {
     return deleteSessionStoreEntryIfSessionId({
       storePath,
@@ -185,7 +189,11 @@ export const SessionStore = {
     sessionKey: string,
     expectation: { updatedAt: number; identity: string },
   ): ReturnType<typeof deleteCorruptSessionStoreEntryExact> {
-    return deleteCorruptSessionStoreEntryExact({ storePath, sessionKey, ...expectation });
+    return deleteCorruptSessionStoreEntryExact({
+      storePath,
+      sessionKey,
+      ...expectation,
+    });
   },
 
   /** One page of entries (key + entry), newest-first by default. */
@@ -247,8 +255,8 @@ export const SessionStore = {
    * Escape hatch: read the whole agent map. NOT for hot paths -- at 100k+
    * sessions this materialises every entry. Prefer `get` / `list` / `forEach`.
    */
-  loadAll(storePath: string): Record<string, SessionEntry> {
-    return loadSessionStore(storePath);
+  loadAll(storePath: string, caller: string): Record<string, SessionEntry> {
+    return loadSessionStore(storePath, caller);
   },
 } as const;
 

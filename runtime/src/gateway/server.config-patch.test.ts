@@ -26,7 +26,9 @@ function requireWs(): Awaited<ReturnType<typeof startServerWithClient>>["ws"] {
 
 beforeAll(async () => {
   sharedTempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-sessions-config-"));
-  startedServer = await startServerWithClient(undefined, { controlUiEnabled: true });
+  startedServer = await startServerWithClient(undefined, {
+    controlUiEnabled: true,
+  });
   await connectOk(requireWs());
 });
 
@@ -104,10 +106,16 @@ describe("gateway config methods", () => {
         channels: { slack: { enabled: false, botToken: ref } },
       } as never);
 
-      const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(requireWs(), "config.get", {});
+      const current = await rpcReq<{
+        hash?: string;
+        config?: Record<string, unknown>;
+      }>(requireWs(), "config.get", {});
       expect(current.ok).toBe(true);
-      const redactedRef = (current.payload!.config as { channels: { slack: { botToken: { id: string } } } }).channels
-        .slack.botToken;
+      const redactedRef = (
+        current.payload!.config as {
+          channels: { slack: { botToken: { id: string } } };
+        }
+      ).channels.slack.botToken;
       // Precondition: the snapshot really is redacted at the id.
       expect(redactedRef.id).not.toBe(ref.id);
 
@@ -162,7 +170,12 @@ describe("gateway config methods", () => {
     const res = await rpcReq<{
       path: string;
       hintPath?: string;
-      children?: Array<{ key: string; path: string; required: boolean; hintPath?: string }>;
+      children?: Array<{
+        key: string;
+        path: string;
+        required: boolean;
+        hintPath?: string;
+      }>;
       schema?: { properties?: unknown };
     }>(requireWs(), "config.schema.lookup", {
       path: "gateway.auth",
@@ -190,7 +203,10 @@ describe("gateway config methods", () => {
   });
 
   it.each([
-    { name: "rejects config.schema.lookup when the path is only whitespace", path: "   " },
+    {
+      name: "rejects config.schema.lookup when the path is only whitespace",
+      path: "   ",
+    },
     {
       name: "rejects config.schema.lookup when the path exceeds the protocol limit",
       path: `gateway.${"a".repeat(1020)}`,
@@ -239,11 +255,11 @@ describe("gateway config methods", () => {
 
   it("refuses config.set without acknowledged_skills_loaded", async () => {
     const { createConfigIO } = await import("../config/config.js");
-    const current = await rpcReq<{ raw?: unknown; hash?: string; config?: Record<string, unknown> }>(
-      requireWs(),
-      "config.get",
-      {},
-    );
+    const current = await rpcReq<{
+      raw?: unknown;
+      hash?: string;
+      config?: Record<string, unknown>;
+    }>(requireWs(), "config.get", {});
     const res = await rpcReq<{ ok?: boolean; error?: { message?: string } }>(requireWs(), "config.set", {
       raw: JSON.stringify(current.payload?.config ?? {}, null, 2),
       baseHash: current.payload?.hash,
@@ -349,7 +365,7 @@ describe("gateway server sessions", () => {
     expect(patched.ok).toBe(true);
     expect(patched.payload?.key).toBe("agent:ops:work");
 
-    const stored = loadSessionStore(storePath) as Record<string, { thinkingLevel?: string }>;
+    const stored = loadSessionStore(storePath, "test") as Record<string, { thinkingLevel?: string }>;
     expect(stored["agent:ops:work"]?.thinkingLevel).toBe("medium");
     expect(stored.main).toBeUndefined();
   });

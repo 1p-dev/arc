@@ -503,8 +503,10 @@ async function initializeAcpSpawnRuntime(params: {
   resumeSessionId?: string;
   cwd?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
-  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: params.targetAgentId });
-  const sessionStore = loadSessionStore(storePath);
+  const storePath = resolveStorePath(params.cfg.session?.store, {
+    agentId: params.targetAgentId,
+  });
+  const sessionStore = loadSessionStore(storePath, "acp:spawn");
   let sessionEntry: SessionEntry | undefined = sessionStore[params.sessionKey];
   const sessionId = sessionEntry?.sessionId;
   if (sessionId) {
@@ -830,7 +832,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         error: parsedLabel.error,
       };
     }
-    const labelStorePath = resolveStorePath(cfg.session?.store, { agentId: targetAgentId });
+    const labelStorePath = resolveStorePath(cfg.session?.store, {
+      agentId: targetAgentId,
+    });
     if (SessionStore.isLabelTaken(labelStorePath, parsedLabel.label)) {
       return {
         status: "error",
@@ -883,7 +887,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     try {
       await callGateway({
         method: "sessions.patch",
-        params: { key: requesterInternalKey, appendChildSessionKey: sessionKey },
+        params: {
+          key: requesterInternalKey,
+          appendChildSessionKey: sessionKey,
+        },
         timeoutMs: 10_000,
       });
     } catch {

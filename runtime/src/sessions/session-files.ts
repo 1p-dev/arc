@@ -16,6 +16,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveEasyAgentsDir, resolveEasyStateDir } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
+import { resolveSessionEntryAnyNamespace } from "../config/sessions/store.js";
 
 export type SessionMeta = {
   sessionId: string;
@@ -127,14 +128,26 @@ export function loadSessionMetaPoint(sessionKey: string, fallbackAgentId?: strin
   return { ...(entry as unknown as SessionMeta), __agentDir: agentId };
 }
 
-/** Point-query when possible, then scan for legacy keys without an agent. */
+/** Point-query, then an indexed cross-namespace lookup for a key with no agent. */
 export async function loadSessionMeta(sessionKey: string): Promise<SessionMeta | undefined> {
   const pointEntry = loadSessionMetaPoint(sessionKey);
   if (pointEntry) {
     return pointEntry;
   }
-  // Fallback: scan every agent (covers keys that do not encode their agent).
-  return (await loadSessionStore())[sessionKey];
+  // Fallback for keys that do not encode their agent (#735). This used to read
+  // every agent directory and materialise every store to answer one lookup --
+  // the second, unmarked whole scan behind the issue, and it fired on every
+  // session event whose key missed the point query above
+  // (`session-index-hooks.ts`, `context-usage.ts`, `chat-append-session.ts`).
+  // `idx_sessions_session_key` answers the same question with one row.
+  const match = resolveSessionEntryAnyNamespace(sessionKey);
+  if (!match) {
+    return undefined;
+  }
+  return {
+    ...(match.entry as unknown as SessionMeta),
+    __agentDir: match.namespace,
+  };
 }
 
 /**

@@ -67,7 +67,10 @@ describe("SessionStore provider", () => {
     const page2 = SessionStore.list(storePath, { limit: 2, offset: 2 });
     expect(page2.map((r) => r.entry.sessionId)).toEqual(["s2", "s1"]);
 
-    const oldestFirst = SessionStore.list(storePath, { order: "oldest", limit: 1 });
+    const oldestFirst = SessionStore.list(storePath, {
+      order: "oldest",
+      limit: 1,
+    });
     expect(oldestFirst[0]?.entry.sessionId).toBe("s0");
 
     const seen: string[] = [];
@@ -101,7 +104,10 @@ describe("SessionStore provider", () => {
     if (strict.state !== "corrupt") {
       throw new Error("expected corrupt row");
     }
-    const page = SessionStore.listPage(storePath, { order: "oldest", limit: 2 });
+    const page = SessionStore.listPage(storePath, {
+      order: "oldest",
+      limit: 2,
+    });
     expect(page.scanned).toBe(2);
     expect(page.rows.map((row) => row.sessionKey)).toEqual(["agent:main:valid-a"]);
     expect(page.corruptRows.map((row) => row.sessionKey)).toEqual(["agent:main:corrupt"]);
@@ -126,7 +132,9 @@ describe("SessionStore provider", () => {
         identity: strict.identity,
       }),
     ).toBe("deleted");
-    expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({ state: "missing" });
+    expect(SessionStore.getStrict(storePath, "agent:main:corrupt")).toEqual({
+      state: "missing",
+    });
   });
 
   it("stops a stream early when the callback returns false", async () => {
@@ -202,6 +210,7 @@ describe("SessionStore provider", () => {
     await expect(
       SessionStore.updateWithCommit({
         storePath,
+        caller: "test",
         mutate: (store) => {
           store[key] = entry("generation-two", 2);
           return store[key];
@@ -241,7 +250,10 @@ describe("SessionStore provider", () => {
         }),
         commit: (current, previous) => {
           observedDuringCommit = current?.sessionId;
-          expect(previous).toMatchObject({ sessionId: "generation-one", label: "before" });
+          expect(previous).toMatchObject({
+            sessionId: "generation-one",
+            label: "before",
+          });
           throw new Error("catalogue conflict");
         },
       }),

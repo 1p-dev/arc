@@ -28,7 +28,7 @@ import { clearSessionStoreCacheForTest, loadSessionStore, upsertSessionStoreEntr
  * first to one later value makes the recorded duration exact whatever else on
  * the path happens to ask the clock.
  */
-function loadStoreTaking(storePath: string, elapsedMs: number): Record<string, unknown> {
+function loadStoreTaking(storePath: string, elapsedMs: number, caller = "test"): Record<string, unknown> {
   let first = true;
   const spy = vi.spyOn(Date, "now").mockImplementation(() => {
     if (first) {
@@ -38,7 +38,7 @@ function loadStoreTaking(storePath: string, elapsedMs: number): Record<string, u
     return 1_000 + elapsedMs;
   });
   try {
-    return loadSessionStore(storePath);
+    return loadSessionStore(storePath, caller);
   } finally {
     spy.mockRestore();
   }
@@ -71,14 +71,17 @@ describe("the whole-store session read names itself", () => {
     await upsertSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:webchat:dm:reader",
-      entry: { sessionId: "11111111-1111-4111-8111-111111111111", updatedAt: 1_700_000_000_000 },
+      entry: {
+        sessionId: "11111111-1111-4111-8111-111111111111",
+        updatedAt: 1_700_000_000_000,
+      },
     });
 
     const store = loadStoreTaking(storePath, 604);
 
     expect(Object.keys(store)).toContain("agent:main:webchat:dm:reader");
     expect(takeBusiestLoopHolderSinceLastRead()).toEqual({
-      name: "session-store:read-all:main",
+      name: "session-store:read-all:main:test",
       holds: 1,
       ms: 604,
     });
@@ -88,7 +91,10 @@ describe("the whole-store session read names itself", () => {
     await upsertSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:webchat:dm:reader",
-      entry: { sessionId: "22222222-2222-4222-8222-222222222222", updatedAt: 1_700_000_000_000 },
+      entry: {
+        sessionId: "22222222-2222-4222-8222-222222222222",
+        updatedAt: 1_700_000_000_000,
+      },
     });
 
     // A named synchronous section in the same window, of the size the two
@@ -98,14 +104,17 @@ describe("the whole-store session read names itself", () => {
     recordLoopHolder("system-entry:idempotent", 29);
     loadStoreTaking(storePath, 604);
 
-    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("session-store:read-all:main");
+    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("session-store:read-all:main:test");
   });
 
   it("adds no name for a read too short to measure", async () => {
     await upsertSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:webchat:dm:reader",
-      entry: { sessionId: "33333333-3333-4333-8333-333333333333", updatedAt: 1_700_000_000_000 },
+      entry: {
+        sessionId: "33333333-3333-4333-8333-333333333333",
+        updatedAt: 1_700_000_000_000,
+      },
     });
 
     // A small tenant reads its store in under a millisecond, and a holder that
@@ -114,5 +123,50 @@ describe("the whole-store session read names itself", () => {
     loadStoreTaking(storePath, 0);
 
     expect(takeBusiestLoopHolderSinceLastRead()).toBeNull();
+  });
+
+  /**
+   * #735. The namespace alone could not close the issue: eight
+   * `read-all:main` holds of 140-370 ms arrived together at boot + 6 m 13 s on
+   * ai.host.example.com, identically on two releases, and nothing in the log said which
+   * periodic job they were. The caller is part of the marker so the next boot
+   * answers that from the log instead of from code inference.
+   */
+  it("charges the read to its caller, not only its namespace", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: "agent:main:webchat:dm:reader",
+      entry: {
+        sessionId: "44444444-4444-4444-8444-444444444444",
+        updatedAt: 1_700_000_000_000,
+      },
+    });
+
+    loadStoreTaking(storePath, 310, "cron-reaper:sweep");
+
+    expect(takeBusiestLoopHolderSinceLastRead()).toEqual({
+      name: "session-store:read-all:main:cron-reaper:sweep",
+      holds: 1,
+      ms: 310,
+    });
+  });
+
+  it("two callers of the same namespace are two names, not one total", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: "agent:main:webchat:dm:reader",
+      entry: {
+        sessionId: "55555555-5555-4555-8555-555555555555",
+        updatedAt: 1_700_000_000_000,
+      },
+    });
+
+    loadStoreTaking(storePath, 140, "cron-reaper:sweep");
+    loadStoreTaking(storePath, 370, "gateway:session-lookup");
+
+    // The busiest name wins the window, and it names the caller that earned it.
+    // Before #735 both reads were one `read-all:main` and the log could not
+    // separate the job that ran eight times from the one that ran once.
+    expect(takeBusiestLoopHolderSinceLastRead()?.name).toBe("session-store:read-all:main:gateway:session-lookup");
   });
 });

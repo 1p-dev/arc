@@ -93,29 +93,80 @@ const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "
  * later reader can argue with the list rather than guess at it.
  */
 export const TURN_PATH_ENTRIES = [
-  { file: "src/agents/pi-embedded-runner/run.ts", why: "the pi runner: one turn, end to end" },
-  { file: "src/agents/pi-embedded-runner/run/attempt.ts", why: "one attempt of a turn; incident 1 was here" },
-  { file: "src/agents/pi-embedded-runner/compact.ts", why: "compaction is a queued task on the same session lane" },
-  { file: "src/agents/session-input/service.ts", why: "the session-input service: what a turn is delivered through" },
-  { file: "src/agents/session-input/gateway.ts", why: "its gateway half, per delivery" },
-  { file: "src/auto-reply/reply/get-reply-run.ts", why: "a command-queue consumer: it enqueues the turn" },
+  {
+    file: "src/agents/pi-embedded-runner/run.ts",
+    why: "the pi runner: one turn, end to end",
+  },
+  {
+    file: "src/agents/pi-embedded-runner/run/attempt.ts",
+    why: "one attempt of a turn; incident 1 was here",
+  },
+  {
+    file: "src/agents/pi-embedded-runner/compact.ts",
+    why: "compaction is a queued task on the same session lane",
+  },
+  {
+    file: "src/agents/session-input/service.ts",
+    why: "the session-input service: what a turn is delivered through",
+  },
+  {
+    file: "src/agents/session-input/gateway.ts",
+    why: "its gateway half, per delivery",
+  },
+  {
+    file: "src/auto-reply/reply/get-reply-run.ts",
+    why: "a command-queue consumer: it enqueues the turn",
+  },
   {
     file: "src/agents/pi-embedded-runner/tool-result-truncation.ts",
     why: "runs inside a turn when a result overflows",
   },
-  { file: "src/sessions/system-entry.ts", why: "the system-entry writer; incident 2 was here" },
-  { file: "src/gateway/system-entry.ts", why: "the gateway-side system-entry writer" },
-  { file: "src/sessions/transcript-tail-append.ts", why: "the tail append; incident 2's fix" },
-  { file: "src/gateway/server-methods/chat-transcript-inject.ts", why: "chat.transcript.inject, a per-turn writer" },
-  { file: "src/agents/steering-armed.ts", why: "steering: read on every turn that can be steered" },
+  {
+    file: "src/sessions/system-entry.ts",
+    why: "the system-entry writer; incident 2 was here",
+  },
+  {
+    file: "src/gateway/system-entry.ts",
+    why: "the gateway-side system-entry writer",
+  },
+  {
+    file: "src/sessions/transcript-tail-append.ts",
+    why: "the tail append; incident 2's fix",
+  },
+  {
+    file: "src/gateway/server-methods/chat-transcript-inject.ts",
+    why: "chat.transcript.inject, a per-turn writer",
+  },
+  {
+    file: "src/agents/steering-armed.ts",
+    why: "steering: read on every turn that can be steered",
+  },
   { file: "src/agents/steering-pending.ts", why: "steering's pending queue" },
-  { file: "src/sessions/transcript-events.ts", why: "the emitter every transcript write fans out through" },
-  { file: "src/gateway/session-transcript-key.ts", why: "incident 3: the resolver a keyless listener falls back to" },
-  { file: "src/gateway/sessions-history-http.ts", why: "a transcript listener" },
+  {
+    file: "src/sessions/transcript-events.ts",
+    why: "the emitter every transcript write fans out through",
+  },
+  {
+    file: "src/gateway/session-transcript-key.ts",
+    why: "incident 3: the resolver a keyless listener falls back to",
+  },
+  {
+    file: "src/gateway/sessions-history-http.ts",
+    why: "a transcript listener",
+  },
   { file: "src/memory/manager-sync-ops.ts", why: "a transcript listener" },
-  { file: "src/gateway/server-methods/session-index.ts", why: "the session-index handlers" },
-  { file: "src/sessions/session-manager-open.ts", why: "incident 1's fix: the off-loop open" },
-  { file: "src/agents/session-file-repair.ts", why: "incident 1's other half: the repair scan" },
+  {
+    file: "src/gateway/server-methods/session-index.ts",
+    why: "the session-index handlers",
+  },
+  {
+    file: "src/sessions/session-manager-open.ts",
+    why: "incident 1's fix: the off-loop open",
+  },
+  {
+    file: "src/agents/session-file-repair.ts",
+    why: "incident 1's other half: the repair scan",
+  },
 ];
 /**
  * `src/gateway/server.impl.ts` registers two more transcript listeners and is
@@ -144,10 +195,22 @@ export const GRAPH_STOPS = [
  */
 export const STORE_OWNERS = [
   { file: "src/config/sessions/store.ts", why: "the session store itself" },
-  { file: "src/config/sessions/store-read.ts", why: "the store's read-only view" },
-  { file: "src/config/sessions/store-summary.ts", why: "the store's summary reader" },
-  { file: "src/config/sessions/session-store.ts", why: "the SessionStore class over the same rows" },
-  { file: "src/config/sessions/disk-budget.ts", why: "the sessions-directory disk sweep, by definition a walk" },
+  {
+    file: "src/config/sessions/store-read.ts",
+    why: "the store's read-only view",
+  },
+  {
+    file: "src/config/sessions/store-summary.ts",
+    why: "the store's summary reader",
+  },
+  {
+    file: "src/config/sessions/session-store.ts",
+    why: "the SessionStore class over the same rows",
+  },
+  {
+    file: "src/config/sessions/disk-budget.ts",
+    why: "the sessions-directory disk sweep, by definition a walk",
+  },
   {
     file: "src/sessions/session-files.ts",
     why: "the session-file listing surface: listings, deleted-transcript indexes",
@@ -158,8 +221,14 @@ export const STORE_OWNERS = [
  * How many `KNOWN` markers may stand. Today's count, chosen from the reads this
  * check found on main when it was written. Raising it is a decision to be
  * argued; lowering it is what fixing one looks like.
+ *
+ * 7 -> 6 on 2026-09-15 (#735): `subagent-capabilities` was the one KNOWN that
+ * only ever wanted a single entry, and it sat on the tool-policy path, so every
+ * turn paid a whole-store read to answer a point lookup. Its by-sessionId arm
+ * was the reason the read survived the first pass; #727's v5
+ * `idx_sessions_session_id_json` gave it an index to follow.
  */
-export const KNOWN_OPEN_BUDGET = 7;
+export const KNOWN_OPEN_BUDGET = 6;
 
 const ALLOWED_MARKER = /turn-path:\s*whole-read allowed because\s+\S/;
 const KNOWN_MARKER = /turn-path:\s*whole-read KNOWN\s+\S/;
@@ -420,10 +489,22 @@ export function findViolations(content, fileName) {
  * where it gets made.
  */
 export const NO_WHOLE_STORE_FILES = [
-  { file: "src/gateway/sessions-resolve.ts", why: "sessions.resolve: key, sessionId and label are all point queries" },
-  { file: "src/gateway/server-methods/usage.ts", why: "sessions.usage: bounded, indexed reads only" },
-  { file: "src/gateway/server-session-key.ts", why: "run-id lookup: indexed on $.sessionId" },
-  { file: "src/agents/tools/session-status-tool.ts", why: "session_status inside a turn: indexed on $.sessionId" },
+  {
+    file: "src/gateway/sessions-resolve.ts",
+    why: "sessions.resolve: key, sessionId and label are all point queries",
+  },
+  {
+    file: "src/gateway/server-methods/usage.ts",
+    why: "sessions.usage: bounded, indexed reads only",
+  },
+  {
+    file: "src/gateway/server-session-key.ts",
+    why: "run-id lookup: indexed on $.sessionId",
+  },
+  {
+    file: "src/agents/tools/session-status-tool.ts",
+    why: "session_status inside a turn: indexed on $.sessionId",
+  },
 ];
 
 /**
@@ -480,7 +561,13 @@ export function scanTurnPath(options = {}) {
       }
     }
   }
-  return { modules: reachedFrom.size, missingEntries, unmarked, allowed, known };
+  return {
+    modules: reachedFrom.size,
+    missingEntries,
+    unmarked,
+    allowed,
+    known,
+  };
 }
 
 function main() {

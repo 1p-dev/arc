@@ -460,7 +460,10 @@ function ensureTranscriptFile(params: { transcriptPath: string; sessionId: strin
     });
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -501,7 +504,10 @@ function appendAssistantTranscriptMessage(params: {
       easySessionVersion: params.easySessionVersion,
     });
     if (!ensured.ok) {
-      return { ok: false, error: ensured.error ?? "failed to create transcript file" };
+      return {
+        ok: false,
+        error: ensured.error ?? "failed to create transcript file",
+      };
     }
   }
 
@@ -561,7 +567,10 @@ function appendUserTranscriptMessage(params: {
       easySessionVersion: params.easySessionVersion,
     });
     if (!ensured.ok) {
-      return { ok: false, error: ensured.error ?? "failed to create transcript file" };
+      return {
+        ok: false,
+        error: ensured.error ?? "failed to create transcript file",
+      };
     }
   }
 
@@ -1339,13 +1348,22 @@ export const chatHandlers: GatewayRequestHandlers = {
     const rawSessionKey = p.sessionKey;
     const { cfg, storePath, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
     const authorityCfg = loadConfig();
-    const sessionAgentId = resolveSessionAgentId({ sessionKey, config: authorityCfg });
+    const sessionAgentId = resolveSessionAgentId({
+      sessionKey,
+      config: authorityCfg,
+    });
     if (isEngramAgentId(sessionAgentId)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
     const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;
-    if (!isAuthorizedSessionAgent({ cfg: authorityCfg, sessionKey: authoritySessionKey, entry })) {
+    if (
+      !isAuthorizedSessionAgent({
+        cfg: authorityCfg,
+        sessionKey: authoritySessionKey,
+        entry,
+      })
+    ) {
       respond(
         false,
         undefined,
@@ -1374,7 +1392,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (inlineUserTurnRejection) {
       let rejectionSessionEntry = entry;
       if (!rejectionSessionEntry?.sessionId && storePath) {
-        rejectionSessionEntry = await updateSessionStore(storePath, async (store) => {
+        rejectionSessionEntry = await updateSessionStore(storePath, "gateway:chat", async (store) => {
           const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
             cfg,
             key: rawSessionKey,
@@ -1433,7 +1451,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     const declaredInputProvenance = normalizeInputProvenance(p.systemInputProvenance);
     const inputProvenance =
       declaredInputProvenance ??
-      ({ kind: "external_user" as const, sourceChannel: "webchat" } satisfies InputProvenance);
+      ({
+        kind: "external_user" as const,
+        sourceChannel: "webchat",
+      } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
@@ -1595,7 +1616,12 @@ export const chatHandlers: GatewayRequestHandlers = {
           ...(inputProvenance
             ? { provenance: inputProvenance }
             : clientMessageId
-              ? { provenance: { kind: "external_user", sourceChannel: "webchat" } }
+              ? {
+                  provenance: {
+                    kind: "external_user",
+                    sourceChannel: "webchat",
+                  },
+                }
               : {}),
           rawError: failureMessage,
         });
@@ -1704,7 +1730,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           if (!latestStorePath) {
             return;
           }
-          await stampSessionOwnerAuthority({ storePath: latestStorePath, sessionKey });
+          await stampSessionOwnerAuthority({
+            storePath: latestStorePath,
+            sessionKey,
+          });
         } catch (error) {
           context.logGateway.warn(`webchat owner-authority stamp failed: ${formatForLog(error)}`);
         }
@@ -1747,7 +1776,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
       if (inputProvenance.kind === "external_user") {
         try {
-          await recordExternalUserActivity({ sessionKey, agentId, activityAtMs: now });
+          await recordExternalUserActivity({
+            sessionKey,
+            agentId,
+            activityAtMs: now,
+          });
         } catch (error) {
           context.logGateway.warn(
             `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -1759,7 +1792,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         agentId,
         channel: INTERNAL_MESSAGE_CHANNEL,
       });
-      const deliveredReplies: Array<{ payload: ReplyPayload; kind: "block" | "final" }> = [];
+      const deliveredReplies: Array<{
+        payload: ReplyPayload;
+        kind: "block" | "final";
+      }> = [];
       // Persist the inbound message as a real user turn. The command path runs
       // without starting an agent run, so the embedded runner never writes it.
       // Called BEFORE dispatch for recognised commands so the turn lands ahead
@@ -2218,7 +2254,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
       return;
     }
-    if (!isAuthorizedSessionAgent({ cfg: loadConfig(), sessionKey: rawSessionKey, entry })) {
+    if (
+      !isAuthorizedSessionAgent({
+        cfg: loadConfig(),
+        sessionKey: rawSessionKey,
+        entry,
+      })
+    ) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "chat.inject unavailable session agent"));
       return;
     }
@@ -2229,7 +2271,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionId,
       storePath,
       sessionFile: entry?.sessionFile,
-      agentId: resolveSessionAgentId({ sessionKey: rawSessionKey, config: cfg }),
+      agentId: resolveSessionAgentId({
+        sessionKey: rawSessionKey,
+        config: cfg,
+      }),
       easySessionVersion: entry?.easySessionVersion,
       createIfMissing: true,
     });

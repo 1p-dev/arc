@@ -175,7 +175,14 @@ function requireSessionKey(key: unknown, respond: RespondFn, fieldName = "key"):
 function resolveModelCopySession(
   key: string,
   respond: RespondFn,
-): { agentId: string; sessionId: string; canonicalKey: string; capturing: boolean } | undefined {
+):
+  | {
+      agentId: string;
+      sessionId: string;
+      canonicalKey: string;
+      capturing: boolean;
+    }
+  | undefined {
   const normalized = requireSessionKey(key, respond);
   if (!normalized) {
     return undefined;
@@ -269,8 +276,12 @@ async function removeChildBacklink(params: { parentKey: string | undefined; chil
   }
   const childKeys = new Set(params.childKeys.map((key) => key.trim()).filter(Boolean));
   const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  await updateSessionStore(storePath, (store) => {
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key: parentKey, store });
+  await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
+    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+      cfg,
+      key: parentKey,
+      store,
+    });
     const parent = store[primaryKey];
     if (!parent || !Array.isArray(parent.childSessionKeys)) {
       return;
@@ -297,8 +308,12 @@ async function addChildBacklink(params: { parentKey: string | undefined; childKe
     return false;
   }
   const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  await updateSessionStore(storePath, (store) => {
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key: parentKey, store });
+  await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
+    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+      cfg,
+      key: parentKey,
+      store,
+    });
     const parent = store[primaryKey];
     if (!parent) {
       return;
@@ -638,7 +653,13 @@ async function handleSessionSend(params: {
         payload && typeof payload === "object" && typeof (payload as { runId?: unknown }).runId === "string"
           ? (payload as { runId: string }).runId
           : undefined;
-      if (ok && shouldAttachPendingMessageSeq({ payload, cached: meta?.cached === true })) {
+      if (
+        ok &&
+        shouldAttachPendingMessageSeq({
+          payload,
+          cached: meta?.cached === true,
+        })
+      ) {
         params.respond(
           true,
           {
@@ -667,7 +688,12 @@ async function handleSessionSend(params: {
     isWebchatConnect: params.isWebchatConnect,
   });
   if (sendAcked) {
-    if (shouldAttachPendingMessageSeq({ payload: sendPayload, cached: sendCached })) {
+    if (
+      shouldAttachPendingMessageSeq({
+        payload: sendPayload,
+        cached: sendCached,
+      })
+    ) {
       reactivateCompletedSubagentSession({
         sessionKey: canonicalKey,
         runId: startedRunId,
@@ -699,7 +725,10 @@ function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string;
 }
 
 function listAllChatTrashChildren(parentKey: string): TrashItem[] {
-  const expectedCount = countTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey });
+  const expectedCount = countTrashItems({
+    entityType: CHAT_TRASH_TYPE,
+    parentKey,
+  });
   const children: TrashItem[] = [];
   while (children.length < expectedCount) {
     const page = listTrashItems({
@@ -713,7 +742,10 @@ function listAllChatTrashChildren(parentKey: string): TrashItem[] {
     }
     children.push(...page);
   }
-  const finalCount = countTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey });
+  const finalCount = countTrashItems({
+    entityType: CHAT_TRASH_TYPE,
+    parentKey,
+  });
   if (finalCount !== expectedCount) {
     throw new Error("Trash child rows changed while permanent deletion was being verified.");
   }
@@ -800,9 +832,15 @@ function assertStaleChatTranscriptAbsent(params: {
   const runtimeParent = params.entry?.spawnedBy?.trim()
     ? { key: params.entry.spawnedBy.trim(), relation: "spawnedBy" as const }
     : params.entry?.parentSessionKey?.trim()
-      ? { key: params.entry.parentSessionKey.trim(), relation: "parentSessionKey" as const }
+      ? {
+          key: params.entry.parentSessionKey.trim(),
+          relation: "parentSessionKey" as const,
+        }
       : params.parentKey?.trim()
-        ? { key: params.parentKey.trim(), relation: "parentSessionKey" as const }
+        ? {
+            key: params.parentKey.trim(),
+            relation: "parentSessionKey" as const,
+          }
         : null;
   const proof = captureChatTrashProof({
     sessionKey: params.sessionKey,
@@ -879,7 +917,7 @@ async function deleteSessionStoreEntry(params: {
   storePath: string;
   expectedSessionId?: string;
 }): Promise<SessionStoreDeleteResult> {
-  return updateSessionStore(params.storePath, (store) => {
+  return updateSessionStore(params.storePath, "gateway:sessions-rpc", (store) => {
     const mutationTarget = resolveGatewaySessionStoreTarget({
       cfg: params.cfg,
       key: params.key,
@@ -962,7 +1000,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
                 limitBytes: resources.memory.limitBytes,
                 fraction: resources.memory.fraction,
               },
-              disk: resources.disk ? { state: resources.disk.state, fraction: resources.disk.fraction } : null,
+              disk: resources.disk
+                ? {
+                    state: resources.disk.state,
+                    fraction: resources.disk.fraction,
+                  }
+                : null,
             }
           : null,
       },
@@ -1116,8 +1159,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     for (const key of keys) {
       try {
-        const storeTarget = resolveGatewaySessionStoreTarget({ cfg, key, scanLegacyKeys: false });
-        const store = storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath);
+        const storeTarget = resolveGatewaySessionStoreTarget({
+          cfg,
+          key,
+          scanLegacyKeys: false,
+        });
+        const store =
+          storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath, "gateway:sessions-rpc");
         storeCache.set(storeTarget.storePath, store);
         const target = resolveGatewaySessionStoreTarget({
           cfg,
@@ -1226,7 +1274,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const created = await updateSessionStore(target.storePath, async (store) => {
+    const created = await updateSessionStore(target.storePath, "gateway:sessions-rpc", async (store) => {
       if (p.failIfExists === true && store[target.canonicalKey]) {
         return {
           ok: false as const,
@@ -1275,7 +1323,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         { requireCatalogueRow },
       );
     } catch (error) {
-      bound = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      bound = {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
     if (!bound.ok) {
       await SessionStore.deleteIfSessionId(target.storePath, target.canonicalKey, created.entry.sessionId);
@@ -1377,7 +1428,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
     const { canonicalKey } = loadSessionEntry(key);
@@ -1437,10 +1494,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
-    if (rejectWebchatSessionMutation({ action: "patch", client, isWebchatConnect, respond })) {
+    if (
+      rejectWebchatSessionMutation({
+        action: "patch",
+        client,
+        isWebchatConnect,
+        respond,
+      })
+    ) {
       return;
     }
 
@@ -1459,8 +1529,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const applied = await updateSessionStore(storePath, async (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
+    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
       return await applySessionsPatchToStore({
         cfg,
         store,
@@ -1567,10 +1641,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
-    if (rejectWebchatSessionMutation({ action: "patch", client, isWebchatConnect, respond })) {
+    if (
+      rejectWebchatSessionMutation({
+        action: "patch",
+        client,
+        isWebchatConnect,
+        respond,
+      })
+    ) {
       return;
     }
     const newSessionId = p.sessionId.trim();
@@ -1646,8 +1733,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     let entryAfter: SessionEntry | undefined;
     let created = false;
     let repointedConversationChanged = false;
-    const applied = await updateSessionStore(storePath, async (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
+    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
       const existing = store[primaryKey];
       if (!existing && !p.create) {
         return {
@@ -1884,7 +1975,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     respond(
       true,
-      { ok: true, key: target.canonicalKey, sessionId: target.sessionId, file: params.file, capture },
+      {
+        ok: true,
+        key: target.canonicalKey,
+        sessionId: target.sessionId,
+        file: params.file,
+        capture,
+      },
       undefined,
     );
   },
@@ -1943,7 +2040,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
     const { cfg, target } = resolveGatewaySessionTargetFromKey(key);
@@ -1986,10 +2089,23 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
-    if (rejectWebchatSessionMutation({ action: "delete", client, isWebchatConnect, respond })) {
+    if (
+      rejectWebchatSessionMutation({
+        action: "delete",
+        client,
+        isWebchatConnect,
+        respond,
+      })
+    ) {
       return;
     }
 
@@ -2378,7 +2494,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!verifyStaleAbsence("before the session-store delete")) {
       return;
     }
-    let storeMutation: SessionStoreDeleteResult = { deleted: false, identityMismatch: null };
+    let storeMutation: SessionStoreDeleteResult = {
+      deleted: false,
+      identityMismatch: null,
+    };
     if (permanentPlan?.runtimeState !== "different_generation") {
       try {
         storeMutation = await deleteSessionStoreEntry({
@@ -2540,7 +2659,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             loaded.result.ok
               ? `Session was removed from the store, but ${loaded.unpurgedChildTrashCount} linked child chat(s) still have unverified transcript data.`
               : `Session was removed from the store, but ${loaded.result.message}`,
-            loaded.result.ok ? undefined : { expected: loaded.result.expected, actual: loaded.result.actual },
+            loaded.result.ok
+              ? undefined
+              : {
+                  expected: loaded.result.expected,
+                  actual: loaded.result.actual,
+                },
           ),
         );
         return;
@@ -2779,7 +2903,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     const startedAt = Date.now();
-    let progress: SessionGroupTraversalProgress = { phase: "initial", members: 0 };
+    let progress: SessionGroupTraversalProgress = {
+      phase: "initial",
+      members: 0,
+    };
     const slowLog = setTimeout(() => {
       sessionGroupLog.warn("session_group.get still running", {
         sessionKey: key,
@@ -2826,7 +2953,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!key) {
       return;
     }
-    if (rejectReservedEngramSessionMutation({ sessionKey: key, config: loadConfig(), respond })) {
+    if (
+      rejectReservedEngramSessionMutation({
+        sessionKey: key,
+        config: loadConfig(),
+        respond,
+      })
+    ) {
       return;
     }
 
@@ -2835,8 +2968,12 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     // Lock + read in a short critical section; transcript work happens outside.
-    const compactTarget = await updateSessionStore(storePath, (store) => {
-      const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store });
+    const compactTarget = await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
+      const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store,
+      });
       return { entry, primaryKey };
     });
     const entry = compactTarget.entry;

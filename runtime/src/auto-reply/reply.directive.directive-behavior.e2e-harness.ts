@@ -147,7 +147,7 @@ export function makeElevatedDirectiveConfig(home: string) {
 }
 
 export function assertModelSelection(storePath: string, selection: { model?: string; provider?: string } = {}) {
-  const store = loadSessionStore(storePath);
+  const store = loadSessionStore(storePath, "test");
   const entry = store[MAIN_SESSION_KEY];
   expect(entry).toBeDefined();
   expect(entry?.modelOverride).toBe(selection.model);

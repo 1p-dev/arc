@@ -39,7 +39,7 @@ export async function clearSessionAuthProfileOverride(params: {
   if (storePath) {
     await (
       await loadSessionStoreRuntime()
-    ).updateSessionStore(storePath, (store) => {
+    ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
       store[sessionKey] = sessionEntry;
     });
   }
@@ -60,22 +60,39 @@ export async function resolveSessionAuthProfileOverride(params: {
     return sessionEntry?.authProfileOverride;
   }
 
-  const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+  const store = ensureAuthProfileStore(agentDir, {
+    allowKeychainPrompt: false,
+  });
   const order = resolveAuthProfileOrder({ cfg, store, provider });
   let current = sessionEntry.authProfileOverride?.trim();
 
   if (current && !store.profiles[current]) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
   if (current && !isProfileForProvider({ provider, profileId: current, store })) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
   if (current && order.length > 0 && !order.includes(current)) {
-    await clearSessionAuthProfileOverride({ sessionEntry, sessionStore, sessionKey, storePath });
+    await clearSessionAuthProfileOverride({
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+    });
     current = undefined;
   }
 
@@ -136,7 +153,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     if (storePath) {
       await (
         await loadSessionStoreRuntime()
-      ).updateSessionStore(storePath, (store) => {
+      ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
         store[sessionKey] = sessionEntry;
       });
     }

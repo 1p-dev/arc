@@ -206,7 +206,10 @@ function dispatchAgentRunFromGateway(params: {
 
   const completeWithoutDispatch = (summary: string) => {
     params.context.chatAbortControllers.delete(params.runId);
-    clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
+    clearAcceptPending({
+      sessionKey: params.ingressOpts.sessionKey || "",
+      runId: params.runId,
+    });
     const payload = {
       runId: params.runId,
       status: "ok" as const,
@@ -258,7 +261,10 @@ function dispatchAgentRunFromGateway(params: {
       params.context.chatAbortControllers.delete(params.runId);
       // Belt-and-braces: lifecycle:start/end already clears the accept marker;
       // this covers a run that resolves without ever emitting a lifecycle event.
-      clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
+      clearAcceptPending({
+        sessionKey: params.ingressOpts.sessionKey || "",
+        runId: params.runId,
+      });
       const payload = {
         runId: params.runId,
         status: "ok" as const,
@@ -282,7 +288,10 @@ function dispatchAgentRunFromGateway(params: {
       params.context.chatAbortControllers.delete(params.runId);
       // Failed before (or without) any lifecycle event -- drop the accept marker
       // now so the indicator does not linger active until the TTL backstop.
-      clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
+      clearAcceptPending({
+        sessionKey: params.ingressOpts.sessionKey || "",
+        runId: params.runId,
+      });
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const payload = {
         runId: params.runId,
@@ -960,7 +969,9 @@ export const agentHandlers: GatewayRequestHandlers = {
               undefined,
               errorShape(ErrorCodes.UNAVAILABLE, admission.reason ?? "spawn paused by the load governor", {
                 retryable: true,
-                ...(admission.retryAfterMs != null && { retryAfterMs: admission.retryAfterMs }),
+                ...(admission.retryAfterMs != null && {
+                  retryAfterMs: admission.retryAfterMs,
+                }),
               }),
             );
             return;
@@ -998,7 +1009,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       const agentId = resolveAgentIdFromSessionKey(canonicalSessionKey);
       const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
       if (storePath) {
-        const persisted = await updateSessionStore(storePath, async (store) => {
+        const persisted = await updateSessionStore(storePath, "gateway:agent-send", async (store) => {
           const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
             cfg,
             key: requestedSessionKey,
@@ -1185,7 +1196,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (wantsDelivery && resolvedChannel === INTERNAL_MESSAGE_CHANNEL) {
       const cfgResolved = cfgForAgent ?? cfg;
       try {
-        const selection = await resolveMessageChannelSelection({ cfg: cfgResolved });
+        const selection = await resolveMessageChannelSelection({
+          cfg: cfgResolved,
+        });
         resolvedChannel = selection.channel;
         deliveryTargetMode = deliveryTargetMode ?? "implicit";
         effectivePlan = {
@@ -1571,8 +1584,14 @@ export const agentHandlers: GatewayRequestHandlers = {
     });
 
     const first = await Promise.race([
-      lifecyclePromise.then((snapshot) => ({ source: "lifecycle" as const, snapshot })),
-      dedupePromise.then((snapshot) => ({ source: "dedupe" as const, snapshot })),
+      lifecyclePromise.then((snapshot) => ({
+        source: "lifecycle" as const,
+        snapshot,
+      })),
+      dedupePromise.then((snapshot) => ({
+        source: "dedupe" as const,
+        snapshot,
+      })),
     ]);
 
     let snapshot: AgentWaitTerminalSnapshot | Awaited<ReturnType<typeof waitForAgentJob>> = first.snapshot;

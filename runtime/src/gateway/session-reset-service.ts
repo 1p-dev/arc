@@ -199,7 +199,10 @@ async function ensureSessionRuntimeCleanup(params: {
     queueKeys.add(params.sessionId);
   }
   clearSessionQueues([...queueKeys]);
-  stopSubagentsForRequester({ cfg: params.cfg, requesterSessionKey: params.target.canonicalKey });
+  stopSubagentsForRequester({
+    cfg: params.cfg,
+    requesterSessionKey: params.target.canonicalKey,
+  });
   if (!params.sessionId) {
     clearBootstrapSnapshot(params.target.canonicalKey);
     await closeTrackedBrowserTabs();
@@ -452,6 +455,7 @@ export async function performGatewaySessionReset(params: {
       }
       next = await updateSessionStoreWithCommit({
         storePath,
+        caller: "gateway:session-reset",
         mutate: mutateResetStore,
         commit: (resetEntry) => {
           catalogueTransitionAttempted = true;
@@ -493,7 +497,7 @@ export async function performGatewaySessionReset(params: {
       await transcriptLock?.release();
     }
   } else {
-    next = await updateSessionStore(storePath, mutateResetStore);
+    next = await updateSessionStore(storePath, "gateway:session-reset", mutateResetStore);
   }
 
   if (!passthroughTranscriptArchived) {

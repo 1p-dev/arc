@@ -105,7 +105,11 @@ function writeTranscript(file: string, sessionId: string): void {
   fs.writeFileSync(file, `${header}\n${first}\n`);
 }
 
-function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => number; stop: () => void } {
+function startLoopLagProbe(checkMs = 10): {
+  worst: () => number;
+  ticks: () => number;
+  stop: () => void;
+} {
   let worst = 0;
   let ticks = 0;
   let last = Date.now();
@@ -118,7 +122,11 @@ function startLoopLagProbe(checkMs = 10): { worst: () => number; ticks: () => nu
       worst = lag;
     }
   }, checkMs);
-  return { worst: () => worst, ticks: () => ticks, stop: () => clearInterval(handle) };
+  return {
+    worst: () => worst,
+    ticks: () => ticks,
+    stop: () => clearInterval(handle),
+  };
 }
 
 /** Wait on real timers without occupying the loop, so the probe can tick. */
@@ -184,7 +192,7 @@ describe("a system entry names its session on the live push", () => {
     // The session the COMBINED store iterates last, so the keyless control pays
     // the whole walk -- which is what a session the gateway has not seen before
     // costs, and every one of the shakedown's `setProject` notices was one.
-    const combined = Object.keys(loadCombinedSessionStoreForGateway(loadConfig()).store);
+    const combined = Object.keys(loadCombinedSessionStoreForGateway(loadConfig(), "test").store);
     targetKey = combined[combined.length - 1] ?? "";
     const sessionId = SessionStore.get(storePathFor(targetKey.split(":")[1] ?? "main"), targetKey)?.sessionId ?? "";
     targetTranscript = path.join(
@@ -252,7 +260,10 @@ describe("a system entry names its session on the live push", () => {
     // is subscribed to. The writer sends the canonical key instead.
     const sessionId = sessionIdFor(900_001);
     const storePath = storePathFor("main");
-    await SessionStore.upsert(storePath, "agent:main:MAIN", { sessionId, updatedAt: Date.now() });
+    await SessionStore.upsert(storePath, "agent:main:MAIN", {
+      sessionId,
+      updatedAt: Date.now(),
+    });
     const transcript = path.join(FIXTURE_ROOT, "agents", "main", "sessions", `${sessionId}.jsonl`);
     writeTranscript(transcript, sessionId);
 

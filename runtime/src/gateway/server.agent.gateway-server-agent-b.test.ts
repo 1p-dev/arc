@@ -129,14 +129,22 @@ function sendAgentWsRequest(socket: WebSocket, params: { reqId: string; message:
       type: "req",
       id: params.reqId,
       method: "agent",
-      params: { message: params.message, idempotencyKey: params.idempotencyKey },
+      params: {
+        message: params.message,
+        idempotencyKey: params.idempotencyKey,
+      },
     }),
   );
 }
 
 async function sendAgentWsRequestAndWaitFinal(
   socket: WebSocket,
-  params: { reqId: string; message: string; idempotencyKey: string; timeoutMs?: number },
+  params: {
+    reqId: string;
+    message: string;
+    idempotencyKey: string;
+    timeoutMs?: number;
+  },
 ) {
   const finalP = onceMessage(
     socket,
@@ -336,7 +344,9 @@ describe("gateway server agent", () => {
       await new Promise<void>((resolve) => writeWs.once("open", resolve));
       await connectOk(writeWs, { scopes: ["operator.write"] });
 
-      const directReset = await rpcReq(writeWs, "sessions.reset", { key: "main" });
+      const directReset = await rpcReq(writeWs, "sessions.reset", {
+        key: "main",
+      });
       expect(directReset.ok).toBe(false);
       expect(directReset.error?.message).toContain("missing scope: operator.admin");
 
@@ -349,7 +359,7 @@ describe("gateway server agent", () => {
       expect(viaAgent.ok).toBe(false);
       expect(viaAgent.error?.message).toContain("missing scope: operator.admin");
 
-      const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
+      const store = loadSessionStore(storePath, "test") as Record<string, { sessionId?: string }>;
       expect(store["agent:main:main"]?.sessionId).toBeDefined();
       expect(store["agent:main:main"]?.sessionId).toBe("sess-main-before-write-reset");
       expect(vi.mocked(agentCommand)).not.toHaveBeenCalled();

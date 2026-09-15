@@ -92,7 +92,12 @@ describe("directive behavior", () => {
 
   async function runMoonshotModelDirective(params: { home: string; storePath: string; body: string }) {
     return await getReplyFromConfig(
-      { Body: params.body, From: "+1222", To: "+1222", CommandAuthorized: true },
+      {
+        Body: params.body,
+        From: "+1222",
+        To: "+1222",
+        CommandAuthorized: true,
+      },
       {},
       makeMoonshotConfig(params.home, params.storePath),
     );
@@ -207,7 +212,12 @@ describe("directive behavior", () => {
         },
       ]) {
         await getReplyFromConfig(
-          { Body: testCase.body, From: "+1222", To: "+1222", CommandAuthorized: true },
+          {
+            Body: testCase.body,
+            From: "+1222",
+            To: "+1222",
+            CommandAuthorized: true,
+          },
           {},
           seedLegacyModelRouting({
             ...testCase.config,
@@ -224,7 +234,12 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       const res = await getReplyFromConfig(
-        { Body: "/model ki", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/model ki",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         seedLegacyModelRouting({
           agents: {
@@ -277,7 +292,10 @@ describe("directive behavior", () => {
       // HOME-relative file rather than the per-agent copy. Ask the platform
       // resolver where the store lives instead of rebuilding the layout here.
       const authStorePath = resolveAuthStorePath(path.join(home, ".openclaw", "agents", "main", "agent"));
-      await fs.mkdir(path.dirname(authStorePath), { recursive: true, mode: 0o700 });
+      await fs.mkdir(path.dirname(authStorePath), {
+        recursive: true,
+        mode: 0o700,
+      });
       await fs.writeFile(
         authStorePath,
         JSON.stringify(
@@ -297,14 +315,19 @@ describe("directive behavior", () => {
       );
 
       const res = await getReplyFromConfig(
-        { Body: "/model Opus@anthropic:work", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/model Opus@anthropic:work",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeModelSwitchConfig(home),
       );
 
       const text = replyText(res);
       expect(text).toContain("Auth profile set to anthropic:work");
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       const entry = store["agent:main:main"];
       expect(entry.authProfileOverride).toBe("anthropic:work");
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
@@ -314,7 +337,12 @@ describe("directive behavior", () => {
     await withTempHome(async (home) => {
       drainSystemEvents(MAIN_SESSION_KEY);
       await getReplyFromConfig(
-        { Body: "/model Opus", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/model Opus",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeModelSwitchConfig(home),
       );
@@ -354,7 +382,9 @@ describe("directive behavior", () => {
           CommandAuthorized: true,
         },
         {},
-        makeWhatsAppDirectiveConfig(home, { model: { primary: "openai/gpt-4.1-mini" } }),
+        makeWhatsAppDirectiveConfig(home, {
+          model: { primary: "openai/gpt-4.1-mini" },
+        }),
       );
 
       events = drainSystemEvents(MAIN_SESSION_KEY);

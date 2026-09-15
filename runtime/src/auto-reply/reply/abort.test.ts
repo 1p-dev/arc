@@ -486,7 +486,7 @@ describe("abort detection", () => {
     });
 
     expect(result.handled).toBe(true);
-    const store = loadSessionStore(storePath) as Record<string, unknown>;
+    const store = loadSessionStore(storePath, "test") as Record<string, unknown>;
     const entry = store[sessionKey] as {
       abortedLastRun?: boolean;
       abortCutoffMessageSid?: string;
@@ -516,7 +516,7 @@ describe("abort detection", () => {
     });
 
     expect(result.handled).toBe(true);
-    const store = loadSessionStore(storePath) as Record<string, unknown>;
+    const store = loadSessionStore(storePath, "test") as Record<string, unknown>;
     const entry = store[targetSessionKey] as {
       abortedLastRun?: boolean;
       abortCutoffMessageSid?: string;

@@ -724,7 +724,11 @@ describe("initSessionState RawBody", () => {
     registerSessionBindingAdapter({
       channel: "discord",
       accountId: "default",
-      capabilities: { bindSupported: false, unbindSupported: false, placements: ["current"] },
+      capabilities: {
+        bindSupported: false,
+        unbindSupported: false,
+        placements: ["current"],
+      },
       listBySession: () => [],
       resolveByConversation: (ref) => {
         if (ref.conversationId !== channelId) {
@@ -1050,7 +1054,11 @@ describe("initSessionState reset policy", () => {
       },
     } as EasyConfig;
     const result = await initSessionState({
-      ctx: { Body: "reply", SessionKey: sessionKey, ThreadLabel: "Slack thread" },
+      ctx: {
+        Body: "reply",
+        SessionKey: sessionKey,
+        ThreadLabel: "Slack thread",
+      },
       cfg,
       commandAuthorized: true,
     });
@@ -1080,7 +1088,11 @@ describe("initSessionState reset policy", () => {
       },
     } as EasyConfig;
     const result = await initSessionState({
-      ctx: { Body: "reply", SessionKey: sessionKey, ThreadLabel: "Discord thread" },
+      ctx: {
+        Body: "reply",
+        SessionKey: sessionKey,
+        ThreadLabel: "Discord thread",
+      },
       cfg,
       commandAuthorized: true,
     });
@@ -1597,7 +1609,9 @@ describe("drainFormattedSystemEvents", () => {
     vi.useFakeTimers();
     try {
       const timestamp = new Date("2026-01-12T20:19:17Z");
-      const expectedTimestamp = formatZonedTimestamp(timestamp, { displaySeconds: true });
+      const expectedTimestamp = formatZonedTimestamp(timestamp, {
+        displaySeconds: true,
+      });
       vi.setSystemTime(timestamp);
 
       enqueueSystemEvent("Model switched.", { sessionKey: "agent:main:main" });
@@ -1644,7 +1658,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(12_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].inputTokens).toBe(180_000);
@@ -1679,7 +1693,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(191_212);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].lastCallOutputTokens).toBe(4_709);
@@ -1712,7 +1726,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].inputTokens).toBe(100_000);
     expect(stored[sessionKey].outputTokens).toBe(8_000);
     expect(stored[sessionKey].lastCallOutputTokens).toBe(1_000);
@@ -1726,7 +1740,11 @@ describe("persistSessionUsageUpdate", () => {
     await seedSessionStore({
       storePath,
       sessionKey,
-      entry: { sessionId: "s1", updatedAt: Date.now(), lastCallOutputTokens: 900 },
+      entry: {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        lastCallOutputTokens: 900,
+      },
     });
 
     const updated = await persistSessionUsageUpdate({
@@ -1736,7 +1754,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);
     expect(stored[sessionKey].lastCallOutputTokens).toBeUndefined();
@@ -1761,7 +1779,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(42_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
   });
@@ -1789,7 +1807,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);
     expect(stored[sessionKey].inputTokens).toBe(Number.MAX_SAFE_INTEGER);
@@ -1814,7 +1832,7 @@ describe("persistSessionUsageUpdate", () => {
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(250_000);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
   });
@@ -1846,7 +1864,12 @@ describe("persistSessionUsageUpdate", () => {
                   name: "GPT 5.4",
                   reasoning: true,
                   input: ["text"],
-                  cost: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0.5 },
+                  cost: {
+                    input: 1.25,
+                    output: 10,
+                    cacheRead: 0.125,
+                    cacheWrite: 0.5,
+                  },
                   contextWindow: 200_000,
                   maxTokens: 8_192,
                 },
@@ -1856,13 +1879,18 @@ describe("persistSessionUsageUpdate", () => {
         },
       } satisfies EasyConfig,
       usage: { input: 2_000, output: 500, cacheRead: 1_000, cacheWrite: 200 },
-      lastCallUsage: { input: 800, output: 200, cacheRead: 300, cacheWrite: 50 },
+      lastCallUsage: {
+        input: 800,
+        output: 200,
+        cacheRead: 300,
+        cacheWrite: 50,
+      },
       providerUsed: "openai",
       modelUsed: "gpt-5.4",
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].estimatedCostUsd).toBeCloseTo(0.009225, 8);
   });
 
@@ -1902,13 +1930,18 @@ describe("persistSessionUsageUpdate", () => {
         },
       } satisfies EasyConfig,
       usage: { input: 5_107, output: 1_827, cacheRead: 1_536, cacheWrite: 0 },
-      lastCallUsage: { input: 5_107, output: 1_827, cacheRead: 1_536, cacheWrite: 0 },
+      lastCallUsage: {
+        input: 5_107,
+        output: 1_827,
+        cacheRead: 1_536,
+        cacheWrite: 0,
+      },
       providerUsed: "openai-codex",
       modelUsed: "gpt-5.3-codex-spark",
       contextTokensUsed: 200_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].estimatedCostUsd).toBe(0);
   });
 });
@@ -2014,7 +2047,7 @@ describe("initSessionState canonical direct delivery migration", () => {
     });
 
     expect(result.sessionKey).toBe(sessionKey);
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.sessionId).toBe("legacy-main");
     expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
@@ -2062,7 +2095,7 @@ describe("initSessionState canonical direct delivery migration", () => {
       commandAuthorized: true,
     });
 
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.deliveryContext).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastChannel).toBeUndefined();
     expect(persisted["agent:main:main"]?.lastTo).toBeUndefined();
@@ -2108,7 +2141,7 @@ describe("initSessionState canonical direct delivery migration", () => {
       commandAuthorized: true,
     });
 
-    const persisted = loadSessionStore(storePath);
+    const persisted = loadSessionStore(storePath, "test");
     expect(persisted["agent:main:main"]?.deliveryContext).toEqual({
       channel: "telegram",
       to: "1111",

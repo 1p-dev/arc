@@ -305,7 +305,7 @@ describe("runSentryOnce ack handling", () => {
       replySpy.mockImplementationOnce(async () => {
         // Simulate a real user turn bumping updatedAt mid-sentry. Write through
         // the store (SQLite-backed); a raw sessions.json write is no longer seen.
-        const parsed = loadSessionStore(storePath);
+        const parsed = loadSessionStore(storePath, "test");
         const entry = parsed[sessionKey];
         if (entry) {
           parsed[sessionKey] = { ...entry, updatedAt: bumpedUpdatedAt };
@@ -319,7 +319,7 @@ describe("runSentryOnce ack handling", () => {
         deps: makeWhatsAppDeps(),
       });
 
-      const finalStore = loadSessionStore(storePath) as Record<string, { updatedAt?: number } | undefined>;
+      const finalStore = loadSessionStore(storePath, "test") as Record<string, { updatedAt?: number } | undefined>;
       expect(finalStore[sessionKey]?.updatedAt).toBe(bumpedUpdatedAt);
     });
   });
@@ -379,7 +379,10 @@ describe("runSentryOnce ack handling", () => {
       expect(sendTelegram).toHaveBeenCalledWith(
         TELEGRAM_GROUP,
         "Hello from heartbeat",
-        expect.objectContaining({ accountId: params.expectedAccountId, verbose: false }),
+        expect.objectContaining({
+          accountId: params.expectedAccountId,
+          verbose: false,
+        }),
       );
     });
   }
@@ -412,6 +415,10 @@ describe("runSentryOnce ack handling", () => {
       expectedAccountId: "work",
     },
   ])("$title", async ({ sentry, telegram, expectedAccountId }) => {
-    await expectTelegramHeartbeatAccountId({ sentry, telegram, expectedAccountId });
+    await expectTelegramHeartbeatAccountId({
+      sentry,
+      telegram,
+      expectedAccountId,
+    });
   });
 });

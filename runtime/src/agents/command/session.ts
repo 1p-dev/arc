@@ -89,7 +89,7 @@ export function resolveSessionKeyForRequest(opts: {
   // search by sessionId. This still reads whole stores (a sessionId index is left
   // to the session-store migration); it is rare on webchat, where the UI always
   // sends a sessionKey, and only runs for channel/CLI ingress that knows only the id.
-  const sessionStore = loadSessionStore(storePath);
+  const sessionStore = loadSessionStore(storePath, "agent-command:session");
 
   // Prefer to re-use the entry whose id matches, even when no key was derived.
   if (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId) {
@@ -110,10 +110,14 @@ export function resolveSessionKeyForRequest(opts: {
         continue;
       }
       const altStorePath = resolveStorePath(sessionCfg?.store, { agentId });
-      const altStore = loadSessionStore(altStorePath);
+      const altStore = loadSessionStore(altStorePath, "agent-command:session");
       const foundKey = Object.keys(altStore).find((key) => altStore[key]?.sessionId === opts.sessionId);
       if (foundKey) {
-        return { sessionKey: foundKey, sessionStore: altStore, storePath: altStorePath };
+        return {
+          sessionKey: foundKey,
+          sessionStore: altStore,
+          storePath: altStorePath,
+        };
       }
     }
   }
@@ -152,7 +156,11 @@ export function resolveSession(opts: {
     resetOverride: channelReset,
   });
   const fresh = sessionEntry
-    ? evaluateSessionFreshness({ updatedAt: sessionEntry.updatedAt, now, policy: resetPolicy }).fresh
+    ? evaluateSessionFreshness({
+        updatedAt: sessionEntry.updatedAt,
+        now,
+        policy: resetPolicy,
+      }).fresh
     : false;
   const sessionId = opts.sessionId?.trim() || (fresh ? sessionEntry?.sessionId : undefined) || crypto.randomUUID();
   const isNewSession = !fresh && !opts.sessionId;

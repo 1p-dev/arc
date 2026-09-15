@@ -18,7 +18,12 @@ import {
  * normalise before comparing the two.
  */
 function asStoredEntry(entry: SessionEntry): SessionEntry {
-  return { title: null, titleSource: null, titleUpdatedAt: null, ...entry } as SessionEntry;
+  return {
+    title: null,
+    titleSource: null,
+    titleUpdatedAt: null,
+    ...entry,
+  } as SessionEntry;
 }
 
 function acpMeta() {
@@ -65,7 +70,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toMatchObject({
       totalTokens: 20_000,
       outputTokens: 6_000,
       lastCallOutputTokens: 750,
@@ -90,11 +95,14 @@ describe("updateSessionStoreAfterAgentRun", () => {
       expectedSelection: captureSessionSelectionSnapshot(entry),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
-      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      result: {
+        payloads: [{ text: "done" }],
+        meta: { stopReason: "end_turn" },
+      } as never,
       senderIsOwner: true,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toMatchObject({
       ownerAuthority: true,
     });
     // Generous timeout: on a 4-vCPU CI runner the cold runtime graph imports in
@@ -109,7 +117,11 @@ describe("updateSessionStoreAfterAgentRun", () => {
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
-    const entry: SessionEntry = { sessionId, updatedAt: Date.now(), ownerAuthority: true };
+    const entry: SessionEntry = {
+      sessionId,
+      updatedAt: Date.now(),
+      ownerAuthority: true,
+    };
     await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: entry }, null, 2), "utf8");
     const sessionStore = { [sessionKey]: entry };
 
@@ -122,11 +134,14 @@ describe("updateSessionStoreAfterAgentRun", () => {
       expectedSelection: captureSessionSelectionSnapshot(entry),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
-      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      result: {
+        payloads: [{ text: "done" }],
+        meta: { stopReason: "end_turn" },
+      } as never,
       senderIsOwner: false,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toMatchObject({
       ownerAuthority: true,
     });
   });
@@ -149,11 +164,14 @@ describe("updateSessionStoreAfterAgentRun", () => {
       expectedSelection: captureSessionSelectionSnapshot(entry),
       defaultProvider: "openai",
       defaultModel: "gpt-5.4",
-      result: { payloads: [{ text: "done" }], meta: { stopReason: "end_turn" } } as never,
+      result: {
+        payloads: [{ text: "done" }],
+        meta: { stopReason: "end_turn" },
+      } as never,
       senderIsOwner: false,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]?.ownerAuthority).toBeUndefined();
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]?.ownerAuthority).toBeUndefined();
   });
 
   it("increments the memory reminder reply count from the live session row", async () => {
@@ -191,10 +209,12 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toMatchObject({
       memoryReminderReplyCount: 6,
     });
-    expect(sessionStore[sessionKey]).toMatchObject({ memoryReminderReplyCount: 6 });
+    expect(sessionStore[sessionKey]).toMatchObject({
+      memoryReminderReplyCount: 6,
+    });
   });
 
   it("preserves ACP metadata when caller has a stale session snapshot", async () => {
@@ -238,7 +258,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(persisted?.acp).toBeDefined();
     expect(staleInMemory[sessionKey]?.acp).toBeDefined();
   }, 480_000);
@@ -262,7 +282,12 @@ describe("updateSessionStoreAfterAgentRun", () => {
 
     // The caller's in-memory snapshot was captured at run START, before the loads.
     const staleInMemory: Record<string, SessionEntry> = {
-      [sessionKey]: { sessionId, updatedAt: Date.now(), loadedTools: [], loadedSkills: [] },
+      [sessionKey]: {
+        sessionId,
+        updatedAt: Date.now(),
+        loadedTools: [],
+        loadedSkills: [],
+      },
     };
 
     await updateSessionStoreAfterAgentRun({
@@ -276,12 +301,15 @@ describe("updateSessionStoreAfterAgentRun", () => {
       defaultModel: "gpt-5.4",
       result: {
         payloads: [],
-        meta: { aborted: false, agentMeta: { provider: "openai", model: "gpt-5.4" } },
+        meta: {
+          aborted: false,
+          agentMeta: { provider: "openai", model: "gpt-5.4" },
+        },
       } as never,
     });
 
     // The post-run persist must NOT revert the mid-run loads (the clobber).
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(persisted?.loadedTools).toEqual(["web_fetch", "workspace_write_file"]);
     expect(persisted?.loadedSkills).toEqual(["task-worker"]);
     // Generous timeout: this session-store integration file is ~120s/test on a
@@ -340,7 +368,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(persisted?.systemPromptReport?.bootstrapTruncation?.warningSignaturesSeen).toEqual(["sig-a", "sig-b"]);
     expect(sessionStore[sessionKey]?.systemPromptReport?.bootstrapTruncation?.warningMode).toBe("once");
   });
@@ -412,7 +440,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(persisted).toMatchObject({
       status: "done",
       startedAt: 1_000,
@@ -478,13 +506,13 @@ describe("updateSessionStoreAfterAgentRun", () => {
     };
 
     await updateSessionStoreAfterAgentRun(runParams);
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
     expect(sessionStore[sessionKey]).toEqual(asStoredEntry(replacement));
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
     sessionStore[sessionKey] = oldSession;
     await updateSessionStoreAfterAgentRun(runParams);
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toBeUndefined();
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toBeUndefined();
     expect(sessionStore[sessionKey]).toBeUndefined();
   });
 
@@ -559,7 +587,9 @@ describe("updateSessionStoreAfterAgentRun", () => {
       } as never,
     });
 
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", {
+      skipCache: true,
+    })[sessionKey];
     expect(persisted?.providerOverride).toBe(testCase.selection.providerOverride ?? live.providerOverride);
     expect(persisted?.modelOverride).toBe(testCase.selection.modelOverride ?? live.modelOverride);
     expect(persisted?.authProfileOverride).toBe(testCase.selection.authProfileOverride ?? live.authProfileOverride);
@@ -615,7 +645,7 @@ describe("promoteSessionFallbackModel", () => {
     });
     // And nothing was written to disk either: the session returns to its
     // pinned model by itself once the provider recovers.
-    const onDisk = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const onDisk = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(onDisk?.modelOverride).toBe("claude-primary");
     expect(onDisk?.providerOverride).toBe("anthropic");
     expect(onDisk?.modelInitiatedBy).toBe("agent");
@@ -671,7 +701,10 @@ describe("promoteSessionFallbackModel", () => {
     });
 
     expect(result.promoted).toBe(true);
-    expect(result.entry).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-fallback" });
+    expect(result.entry).toMatchObject({
+      providerOverride: "openai",
+      modelOverride: "gpt-fallback",
+    });
   });
 
   it("treats a blank pin as no pin", async () => {
@@ -680,7 +713,11 @@ describe("promoteSessionFallbackModel", () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-pin-blank-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
-    const blank: SessionEntry = { sessionId: randomUUID(), updatedAt: 100, modelOverride: "   " };
+    const blank: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      modelOverride: "   ",
+    };
     const sessionStore = { [sessionKey]: blank };
     await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
 
@@ -830,13 +867,13 @@ describe("promoteSessionFallbackModel", () => {
     const replaced = await promoteSessionFallbackModel(params);
     expect(replaced.promoted).toBe(false);
     expect(replaced.entry).toEqual(asStoredEntry(replacement));
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
     sessionStore[sessionKey] = oldSession;
     const deleted = await promoteSessionFallbackModel(params);
     expect(deleted).toEqual({ promoted: false, entry: undefined });
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toBeUndefined();
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toBeUndefined();
     expect(sessionStore[sessionKey]).toBeUndefined();
   });
 
@@ -884,7 +921,7 @@ describe("promoteSessionFallbackModel", () => {
       } as never,
     });
 
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test", { skipCache: true })[sessionKey]).toMatchObject({
       providerOverride: "openai",
       modelOverride: "gpt-fallback",
       modelProvider: "openai",

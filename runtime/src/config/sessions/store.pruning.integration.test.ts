@@ -49,7 +49,10 @@ describe("session-store maintenance safety", () => {
   it("treats configured enforce mode as diagnostic and retains every chat generation", async () => {
     const now = Date.now();
     const store: Record<string, SessionEntry> = {
-      stale: { sessionId: "stale-session", updatedAt: now - 30 * 24 * 60 * 60 * 1000 },
+      stale: {
+        sessionId: "stale-session",
+        updatedAt: now - 30 * 24 * 60 * 60 * 1000,
+      },
       fresh: { sessionId: "fresh-session", updatedAt: now },
     };
     const staleTranscript = path.join(testDir, "stale-session.jsonl");
@@ -66,7 +69,7 @@ describe("session-store maintenance safety", () => {
       },
     });
 
-    const loaded = loadSessionStore(storePath);
+    const loaded = loadSessionStore(storePath, "test");
     expect(Object.keys(loaded).toSorted()).toEqual(["fresh", "stale"]);
     await expect(fs.stat(staleTranscript)).resolves.toBeDefined();
     await expect(fs.stat(freshTranscript)).resolves.toBeDefined();
@@ -79,16 +82,19 @@ describe("session-store maintenance safety", () => {
     await saveSessionStore(
       storePath,
       {
-        old: { sessionId: "old-session", updatedAt: now - 30 * 24 * 60 * 60 * 1000 },
+        old: {
+          sessionId: "old-session",
+          updatedAt: now - 30 * 24 * 60 * 60 * 1000,
+        },
         recent: { sessionId: "recent-session", updatedAt: now },
       },
       { skipMaintenance: true },
     );
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store.added = { sessionId: "added-session", updatedAt: now + 1 };
     });
 
-    expect(Object.keys(loadSessionStore(storePath)).toSorted()).toEqual(["added", "old", "recent"]);
+    expect(Object.keys(loadSessionStore(storePath, "test")).toSorted()).toEqual(["added", "old", "recent"]);
   });
 });

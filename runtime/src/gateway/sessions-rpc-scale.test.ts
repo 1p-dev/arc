@@ -105,8 +105,14 @@ function seedStore(): void {
     }
     // One bare key per agent, to exercise the canonicalisation prefix, plus the
     // main key each spawnedBy/parent points at.
-    store[`agent:${agentId}:main`] = { sessionId: `main-${agentId}`, updatedAt: 1_700_000_000_000 } as SessionEntry;
-    store[`bare-${agentId}`] = { sessionId: `bare-${agentId}`, updatedAt: 1_699_999_000_000 } as SessionEntry;
+    store[`agent:${agentId}:main`] = {
+      sessionId: `main-${agentId}`,
+      updatedAt: 1_700_000_000_000,
+    } as SessionEntry;
+    store[`bare-${agentId}`] = {
+      sessionId: `bare-${agentId}`,
+      updatedAt: 1_699_999_000_000,
+    } as SessionEntry;
     // A cron run, which no listing may ever return.
     store[`agent:${agentId}:cron:nightly:run:abc`] = {
       sessionId: `cron-${agentId}`,
@@ -143,8 +149,13 @@ async function medianMs(run: () => unknown, reps = TIMING_REPS): Promise<number>
  */
 async function wholeMapListMs(): Promise<number> {
   return await medianMs(async () => {
-    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-    await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: {} });
+    const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
+    await listSessionsFromStoreCooperatively({
+      cfg,
+      storePath,
+      store,
+      opts: {},
+    });
   });
 }
 
@@ -181,7 +192,10 @@ beforeEach(() => {
   clearConfigCache();
   seedStore();
   cfg = {
-    session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
+    session: {
+      mainKey: "main",
+      store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
+    },
     agents: { list: AGENTS.map((id, i) => ({ id, default: i === 0 })) },
   } as EasyConfig;
 });
@@ -204,8 +218,13 @@ afterEach(() => {
 
 /** The pre-change implementation, kept here only to compare against. */
 async function legacyList(opts: SessionsListParams) {
-  const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-  return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts });
+  const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
+  return await listSessionsFromStoreCooperatively({
+    cfg,
+    storePath,
+    store,
+    opts,
+  });
 }
 
 /** Normalise away the two deliberate ordering changes before comparing. */
@@ -216,7 +235,10 @@ function normalise(result: Awaited<ReturnType<typeof legacyList>>) {
     path: result.path,
     defaults: result.defaults,
     sessions: [...result.sessions]
-      .map((session) => ({ ...session, childSessions: session.childSessions?.toSorted() }))
+      .map((session) => ({
+        ...session,
+        childSessions: session.childSessions?.toSorted(),
+      }))
       .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.key.localeCompare(b.key)),
   };
 }
@@ -228,8 +250,18 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
     { name: "one agent", opts: { limit: 25, agentId: "codex" } },
     { name: "spawnedBy", opts: { limit: 25, spawnedBy: "agent:main:main" } },
     { name: "label", opts: { limit: 5, label: "label-14" } },
-    { name: "time window", opts: { limit: 30, updatedAfter: 1_700_000_500_000, updatedBefore: 1_700_000_800_000 } },
-    { name: "includeGlobal + includeUnknown", opts: { limit: 20, includeGlobal: true, includeUnknown: true } },
+    {
+      name: "time window",
+      opts: {
+        limit: 30,
+        updatedAfter: 1_700_000_500_000,
+        updatedBefore: 1_700_000_800_000,
+      },
+    },
+    {
+      name: "includeGlobal + includeUnknown",
+      opts: { limit: 20, includeGlobal: true, includeUnknown: true },
+    },
   ];
 
   for (const { name, opts } of cases) {
@@ -253,7 +285,10 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   });
 
   test("never returns a cron run session", async () => {
-    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 500 } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 500 },
+    });
     expect(result.sessions.some((s) => s.key.includes(":cron:"))).toBe(false);
   });
 
@@ -262,8 +297,14 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
     // rowid order within an agent and target order across agents -- incidental,
     // and different between two stores holding the same sessions. The SQL order
     // is `updated_at DESC, agent_id DESC, session_key DESC`, which is stable.
-    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 60 } });
-    const again = await listSessionsPageCooperatively({ cfg, opts: { limit: 60 } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 60 },
+    });
+    const again = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 60 },
+    });
     expect(again.sessions.map((s) => s.key)).toEqual(result.sessions.map((s) => s.key));
     for (let i = 1; i < result.sessions.length; i++) {
       const prev = result.sessions[i - 1];
@@ -276,8 +317,14 @@ describe(`sessions.list at ${SESSION_COUNT} sessions`, () => {
   });
 
   test("a page boundary inside a tie group does not lose or repeat a session", async () => {
-    const first = await listSessionsPageCooperatively({ cfg, opts: { limit: 30 } });
-    const second = await listSessionsPageCooperatively({ cfg, opts: { limit: 30, skip: 30 } });
+    const first = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 30 },
+    });
+    const second = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 30, skip: 30 },
+    });
     const keys = [...first.sessions, ...second.sessions].map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(first.total).toBe(second.total);
@@ -362,8 +409,13 @@ describe("an unbounded listing costs no more per row than the whole-map read did
   test("per-row cost is at most the whole-map implementation's", async () => {
     const after = await perRowMs(() => listSessionsPageCooperatively({ cfg, opts: {} }));
     const before = await perRowMs(async () => {
-      const { storePath, store } = loadCombinedSessionStoreForGateway(cfg);
-      return await listSessionsFromStoreCooperatively({ cfg, storePath, store, opts: {} });
+      const { storePath, store } = loadCombinedSessionStoreForGateway(cfg, "test");
+      return await listSessionsFromStoreCooperatively({
+        cfg,
+        storePath,
+        store,
+        opts: {},
+      });
     });
     // The defect was 5x. The paged read is not free per row for an UNBOUNDED
     // listing: it reads the page in cursor-resumed chunks with a yield between
@@ -400,7 +452,10 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     // yielded, its longest gap would be the whole call, so a gap that is a small
     // fraction of the total proves the yields happen. The absolute ceiling is
     // only a backstop, and deliberately loose.
-    async function measure(): Promise<{ longestGapMs: number; totalMs: number }> {
+    async function measure(): Promise<{
+      longestGapMs: number;
+      totalMs: number;
+    }> {
       let longestGapMs = 0;
       let last = performance.now();
       let stop = false;
@@ -435,7 +490,10 @@ describe("an unbounded listing costs no more per row than the whole-map read did
 
   for (const limit of [undefined, 200, 1000] as const) {
     test(`limit ${limit ?? "absent"} returns a consistent page and total`, async () => {
-      const result = await listSessionsPageCooperatively({ cfg, opts: limit === undefined ? {} : { limit } });
+      const result = await listSessionsPageCooperatively({
+        cfg,
+        opts: limit === undefined ? {} : { limit },
+      });
       expect(result.total).toBeGreaterThan(SESSION_COUNT);
       expect(result.count).toBe(result.sessions.length);
       expect(result.count).toBe(limit === undefined ? result.total : Math.min(limit, result.total));
@@ -451,8 +509,14 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     // for one row, never for none. Pinned because a SQL `LIMIT 0` would silently
     // mean "no rows" instead, and the RPC schema (`minimum: 1`) rejects zero
     // before it ever reaches here, so only a direct caller would find out.
-    const zero = await listSessionsPageCooperatively({ cfg, opts: { limit: 0 } });
-    const one = await listSessionsPageCooperatively({ cfg, opts: { limit: 1 } });
+    const zero = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 0 },
+    });
+    const one = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 1 },
+    });
     expect(zero.sessions.map((s) => s.key)).toEqual(one.sessions.map((s) => s.key));
   });
 
@@ -461,8 +525,14 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     // reverse lookup returns them ordered by (agent, key). Deterministic where
     // the old order was incidental, and pinned here alongside the updatedAt
     // tie-break it sits beside.
-    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 400, spawnedBy: "agent:main:main" } });
-    const parent = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 400, spawnedBy: "agent:main:main" },
+    });
+    const parent = await listSessionsPageCooperatively({
+      cfg,
+      opts: { key: "agent:main:main" },
+    });
     const children = parent.sessions[0]?.childSessions ?? [];
     expect(children.length).toBeGreaterThan(1);
     // One rule for the whole array, registry runs and store children alike.
@@ -472,7 +542,10 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     expect(children).toContain("agent:main:alias-child");
     expect(result.sessions.length).toBeGreaterThan(0);
 
-    const again = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:main" } });
+    const again = await listSessionsPageCooperatively({
+      cfg,
+      opts: { key: "agent:main:main" },
+    });
     expect(again.sessions[0]?.childSessions).toEqual(children);
   });
 });
@@ -518,13 +591,21 @@ describe(`sessions.resolve at ${SESSION_COUNT} sessions`, () => {
   });
 
   test("resolves by a canonical key given in the sessionId slot", async () => {
-    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "agent:claude:sess-7000" } });
+    const result = await resolveSessionKeyFromResolveParams({
+      cfg,
+      p: { sessionId: "agent:claude:sess-7000" },
+    });
     expect(result).toEqual({ ok: true, key: "agent:claude:sess-7000" });
   });
 
   test("reports an unknown label and an unknown sessionId the way it always did", async () => {
     expect(await resolveSessionKeyFromResolveParams({ cfg, p: { label: "nope" } })).toMatchObject({ ok: false });
-    expect(await resolveSessionKeyFromResolveParams({ cfg, p: { sessionId: "nope" } })).toMatchObject({ ok: false });
+    expect(
+      await resolveSessionKeyFromResolveParams({
+        cfg,
+        p: { sessionId: "nope" },
+      }),
+    ).toMatchObject({ ok: false });
   });
 });
 
@@ -536,7 +617,10 @@ describe("the page query keeps its plan", () => {
     await listSessionsPageCooperatively({ cfg, opts: { limit: 1 } });
     const plan = dbExplainForTests(
       {
-        namespaces: targets.map((target) => ({ namespace: target.agentId, agentPrefix: target.agentId })),
+        namespaces: targets.map((target) => ({
+          namespace: target.agentId,
+          agentPrefix: target.agentId,
+        })),
         includeGlobal: false,
         includeUnknown: false,
       },
@@ -591,12 +675,18 @@ describe("what sessions.list search matches", () => {
   });
 
   test("an invalid regex returns nothing rather than failing the listing", async () => {
-    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 5, search: "([", regex: true } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 5, search: "([", regex: true },
+    });
     expect(result.sessions).toEqual([]);
   });
 
   test("a literal % in a substring search stays literal", async () => {
-    const result = await listSessionsPageCooperatively({ cfg, opts: { limit: 5, search: "%" } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { limit: 5, search: "%" },
+    });
     expect(result.sessions).toEqual([]);
   });
 });
@@ -604,7 +694,11 @@ describe("what sessions.list search matches", () => {
 describe("the key point filter", () => {
   test("returns exactly that row without a page or a count", async () => {
     const utils = await import("../config/sessions.js");
-    const lookup = () => listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:sess-3" } });
+    const lookup = () =>
+      listSessionsPageCooperatively({
+        cfg,
+        opts: { key: "agent:main:sess-3" },
+      });
 
     // Deterministic half: the right row, and no whole read. This is the part
     // that would catch a real regression; the CI failure that prompted the
@@ -625,7 +719,10 @@ describe("the key point filter", () => {
   });
 
   test("an unknown key is an empty result, not an error", async () => {
-    const result = await listSessionsPageCooperatively({ cfg, opts: { key: "agent:main:nope" } });
+    const result = await listSessionsPageCooperatively({
+      cfg,
+      opts: { key: "agent:main:nope" },
+    });
     expect(result.sessions).toEqual([]);
     expect(result.total).toBe(0);
   });

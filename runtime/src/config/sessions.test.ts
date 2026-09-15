@@ -232,7 +232,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.sessionId).toBe("sess-1");
     expect(store[mainSessionKey]?.updatedAt).toBeGreaterThanOrEqual(123);
     expect(store[mainSessionKey]?.lastChannel).toBe("telegram");
@@ -269,7 +269,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.lastChannel).toBe("telegram");
     expect(store[mainSessionKey]?.lastTo).toBe("222");
     expect(store[mainSessionKey]?.lastAccountId).toBe("primary");
@@ -307,7 +307,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.deliveryContext).toEqual({
       channel: "telegram",
       to: "222",
@@ -337,7 +337,7 @@ describe("sessions", () => {
       },
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.subject).toBe("Family");
     expect(store[sessionKey]?.channel).toBe("whatsapp");
     expect(store[sessionKey]?.groupId).toBe("123@g.us");
@@ -365,7 +365,7 @@ describe("sessions", () => {
       update: async () => ({ updatedAt: 200 }),
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.updatedAt).toBeGreaterThanOrEqual(200);
     expect(store[sessionKey]?.reasoningLevel).toBe("on");
   });
@@ -404,7 +404,7 @@ describe("sessions", () => {
     });
     expect(result).toEqual(expect.objectContaining({ sessionId: "sess-1", thinkingLevel: "low" }));
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[sessionKey]?.thinkingLevel).toBe("low");
   });
 
@@ -414,15 +414,21 @@ describe("sessions", () => {
     await fs.writeFile(storePath, "{}", "utf-8");
 
     await Promise.all([
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:one"] = { sessionId: "sess-1", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:one"] = {
+          sessionId: "sess-1",
+          updatedAt: Date.now(),
+        };
       }),
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:two"] = { sessionId: "sess-2", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:two"] = {
+          sessionId: "sess-2",
+          updatedAt: Date.now(),
+        };
       }),
     ]);
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:one"]?.sessionId).toBe("sess-1");
     expect(store["agent:main:two"]?.sessionId).toBe("sess-2");
   });
@@ -432,7 +438,7 @@ describe("sessions", () => {
     const storePath = path.join(dir, "sessions.json");
     await fs.writeFile(storePath, "[]", "utf-8");
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:main"] = { sessionId: "sess-1", updatedAt: Date.now() };
     });
 
@@ -440,7 +446,7 @@ describe("sessions", () => {
     // imported and recovered to a normal keyed store. loadSessionStore reading
     // the written entry back IS the recovery proof -- the raw JSON file is no
     // longer the backend (it is migrated to sessions.json.premigration.bak).
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:main"]?.sessionId).toBe("sess-1");
   });
 
@@ -449,7 +455,7 @@ describe("sessions", () => {
     const storePath = path.join(dir, "sessions.json");
     await fs.writeFile(storePath, "{}", "utf-8");
 
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store["agent:main:main"] = {
         sessionId: "sess-normalized",
         updatedAt: Date.now(),
@@ -459,7 +465,7 @@ describe("sessions", () => {
       };
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:main"]?.lastChannel).toBe("whatsapp");
     expect(store["agent:main:main"]?.lastTo).toBe("+1555");
     expect(store["agent:main:main"]?.lastAccountId).toBe("acct-1");
@@ -487,15 +493,18 @@ describe("sessions", () => {
     );
 
     await Promise.all([
-      updateSessionStore(storePath, (store) => {
+      updateSessionStore(storePath, "test", (store) => {
         delete store["agent:main:old"];
       }),
-      updateSessionStore(storePath, (store) => {
-        store["agent:main:new"] = { sessionId: "sess-new", updatedAt: Date.now() };
+      updateSessionStore(storePath, "test", (store) => {
+        store["agent:main:new"] = {
+          sessionId: "sess-new",
+          updatedAt: Date.now(),
+        };
       }),
     ]);
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:old"]).toBeUndefined();
     expect(store["agent:main:keep"]?.sessionId).toBe("sess-keep");
     expect(store["agent:main:new"]?.sessionId).toBe("sess-new");
@@ -523,7 +532,7 @@ describe("sessions", () => {
       "utf-8",
     );
 
-    const store = loadSessionStore(storePath) as unknown as Record<string, Record<string, unknown>>;
+    const store = loadSessionStore(storePath, "test") as unknown as Record<string, Record<string, unknown>>;
     const entry = store[mainSessionKey] ?? {};
     expect(entry.channel).toBe("slack");
     expect(entry.provider).toBeUndefined();
@@ -677,7 +686,7 @@ describe("sessions", () => {
     releaseFirst.resolve();
     await Promise.all([p1, p2]);
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.modelOverride).toBe("anthropic/claude-opus-4-5");
     expect(store[mainSessionKey]?.thinkingLevel).toBe("high");
     await expect(fs.stat(`${storePath}.lock`)).rejects.toThrow();
@@ -697,13 +706,13 @@ describe("sessions", () => {
     });
 
     // Prime the in-process store with the original entry.
-    expect(loadSessionStore(storePath)[mainSessionKey]?.thinkingLevel).toBe("low");
+    expect(loadSessionStore(storePath, "test")[mainSessionKey]?.thinkingLevel).toBe("low");
 
     // Apply an out-of-band write through the store API. SQLite is the sole
     // authoritative backend now (there is no raw-file mtime cache to defeat), so
     // the concern is that updateSessionStoreEntry re-reads the CURRENT stored
     // entry inside its lock rather than merging onto a stale in-process snapshot.
-    await updateSessionStore(storePath, (store) => {
+    await updateSessionStore(storePath, "test", (store) => {
       store[mainSessionKey] = {
         ...store[mainSessionKey],
         providerOverride: "anthropic",
@@ -717,7 +726,7 @@ describe("sessions", () => {
       update: async () => ({ thinkingLevel: "high" }),
     });
 
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store[mainSessionKey]?.providerOverride).toBe("anthropic");
     expect(store[mainSessionKey]?.thinkingLevel).toBe("high");
   });

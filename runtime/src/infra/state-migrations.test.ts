@@ -48,7 +48,9 @@ describe("state migrations", () => {
     const cfg = createConfig();
 
     await fs.mkdir(path.join(stateDir, "sessions"), { recursive: true });
-    await fs.mkdir(path.join(stateDir, "agents", "worker-1", "sessions"), { recursive: true });
+    await fs.mkdir(path.join(stateDir, "agents", "worker-1", "sessions"), {
+      recursive: true,
+    });
     await fs.mkdir(path.join(stateDir, "agent"), { recursive: true });
     await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
 
@@ -102,7 +104,9 @@ describe("state migrations", () => {
     const cfg = createConfig();
 
     await fs.mkdir(path.join(stateDir, "sessions"), { recursive: true });
-    await fs.mkdir(path.join(stateDir, "agents", "worker-1", "sessions"), { recursive: true });
+    await fs.mkdir(path.join(stateDir, "agents", "worker-1", "sessions"), {
+      recursive: true,
+    });
     await fs.mkdir(path.join(stateDir, "agent"), { recursive: true });
     await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
 
@@ -153,6 +157,7 @@ describe("state migrations", () => {
     // renamed to .premigration.bak), so read the merged store via the store API.
     const mergedStore = loadSessionStore(
       path.join(stateDir, "agents", "worker-1", "sessions", "sessions.json"),
+      "test",
     ) as Record<string, { sessionId: string }>;
     expect(mergedStore["agent:worker-1:desk"]?.sessionId).toBe("legacy-direct");
     expect(mergedStore["agent:worker-1:whatsapp:group:123@g.us"]?.sessionId).toBe("group-session");

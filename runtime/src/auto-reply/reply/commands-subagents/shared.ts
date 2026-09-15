@@ -444,7 +444,7 @@ export function loadSubagentSessionEntry(
   });
   let store = storeCache?.get(storePath);
   if (!store) {
-    store = loaders.loadSessionStore(storePath);
+    store = loaders.loadSessionStore(storePath, "auto-reply:commands-subagents");
     storeCache?.set(storePath, store);
   }
   return { storePath, store, entry: store[childKey] };

@@ -81,7 +81,13 @@ const formatKindCell = (kind: SessionRow["kind"], rich: boolean) => {
 };
 
 export async function sessionsCommand(
-  opts: { json?: boolean; store?: string; active?: string; agent?: string; allAgents?: boolean },
+  opts: {
+    json?: boolean;
+    store?: string;
+    active?: string;
+    agent?: string;
+    allAgents?: boolean;
+  },
   runtime: RuntimeEnv,
 ) {
   const aggregateAgents = opts.allAgents === true;
@@ -115,7 +121,7 @@ export async function sessionsCommand(
 
   const rows = targets
     .flatMap((target) => {
-      const store = loadSessionStore(target.storePath);
+      const store = loadSessionStore(target.storePath, "cli:sessions");
       return toSessionDisplayRows(store).map((row) => ({
         ...row,
         agentId: parseAgentSessionKey(row.key)?.agentId ?? target.agentId,

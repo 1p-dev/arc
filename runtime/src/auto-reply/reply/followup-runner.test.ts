@@ -45,7 +45,9 @@ const baseQueuedRun = (messageProvider = "whatsapp"): FollowupRun =>
   createMockFollowupRun({ run: { messageProvider } });
 
 function createQueuedRun(
-  overrides: Partial<Omit<FollowupRun, "run">> & { run?: Partial<FollowupRun["run"]> } = {},
+  overrides: Partial<Omit<FollowupRun, "run">> & {
+    run?: Partial<FollowupRun["run"]>;
+  } = {},
 ): FollowupRun {
   return createMockFollowupRun(overrides);
 }
@@ -489,7 +491,14 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     const { onBlockReply } = await runMessagingCase({
       agentResult: {
         ...makeTextReplyDedupeResult(),
-        messagingToolSentTargets: [{ tool: "telegram", provider: "telegram", to: "268300329", accountId: "work" }],
+        messagingToolSentTargets: [
+          {
+            tool: "telegram",
+            provider: "telegram",
+            to: "268300329",
+            accountId: "work",
+          },
+        ],
       },
       queued: {
         ...baseQueuedRun("heartbeat"),
@@ -535,8 +544,13 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   it("persists usage even when replies are suppressed", async () => {
     const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-")), "sessions.json");
     const sessionKey = "main";
-    const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
-    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+    };
+    const sessionStore: Record<string, SessionEntry> = {
+      [sessionKey]: sessionEntry,
+    };
     await saveSessionStore(storePath, sessionStore);
 
     const { onBlockReply } = await runMessagingCase({
@@ -562,7 +576,7 @@ describe("createFollowupRunner messaging tool dedupe", () => {
     });
 
     expect(onBlockReply).not.toHaveBeenCalled();
-    const store = loadSessionStore(storePath, { skipCache: true });
+    const store = loadSessionStore(storePath, "test", { skipCache: true });
     // totalTokens should reflect the last call usage snapshot, not the accumulated input.
     expect(store[sessionKey]?.totalTokens).toBe(400);
     expect(store[sessionKey]?.model).toBe("claude-opus-4-5");
@@ -579,8 +593,13 @@ describe("createFollowupRunner messaging tool dedupe", () => {
   it("passes queued config into usage persistence during drained followups", async () => {
     const storePath = path.join(await fs.mkdtemp(path.join(tmpdir(), "easy-followup-usage-cfg-")), "sessions.json");
     const sessionKey = "main";
-    const sessionEntry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
-    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+    const sessionEntry: SessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+    };
+    const sessionStore: Record<string, SessionEntry> = {
+      [sessionKey]: sessionEntry,
+    };
     await saveSessionStore(storePath, sessionStore);
 
     const cfg = {
@@ -790,7 +809,9 @@ describe("createFollowupRunner agentDir forwarding", () => {
     });
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
-    const call = runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as { agentDir?: string };
+    const call = runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as {
+      agentDir?: string;
+    };
     expect(call?.agentDir).toBe(agentDir);
   });
 });
@@ -811,10 +832,17 @@ describe("createFollowupRunner owner-authority source", () => {
       defaultModel: "anthropic/claude-opus-4-5",
     });
 
-    await runner(createQueuedRun({ run: { senderIsOwner: false, ownerAuthoritySource: "none" } }));
+    await runner(
+      createQueuedRun({
+        run: { senderIsOwner: false, ownerAuthoritySource: "none" },
+      }),
+    );
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ senderIsOwner: false, ownerAuthoritySource: "none" }),
+      expect.objectContaining({
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
     );
   });
 });

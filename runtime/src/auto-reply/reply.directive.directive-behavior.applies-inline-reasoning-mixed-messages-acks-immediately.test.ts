@@ -118,7 +118,7 @@ async function runInFlightVerboseToggleCase(params: {
   runEmbeddedPiAgentMock.mockImplementation(async (agentParams) => {
     const shouldEmit = agentParams.shouldEmitToolResult;
     expect(shouldEmit?.()).toBe(params.shouldEmitBefore);
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     const entry = store[sessionKey] ?? {
       sessionId: "s",
       updatedAt: Date.now(),
@@ -135,7 +135,12 @@ async function runInFlightVerboseToggleCase(params: {
 
   if (params.seedVerboseOn) {
     await getReplyFromConfig(
-      { Body: "/verbose on", From: ctx.From, To: ctx.To, CommandAuthorized: true },
+      {
+        Body: "/verbose on",
+        From: ctx.From,
+        To: ctx.To,
+        CommandAuthorized: true,
+      },
       {},
       makeRunConfig(params.home, storePath),
     );
@@ -179,14 +184,24 @@ describe("directive behavior", () => {
       const storePath = sessionStorePath(home);
 
       const enabledRes = await getReplyFromConfig(
-        { Body: "/verbose on", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/verbose on",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(home, { model: TEST_MODEL_REF }),
       );
       expect(replyText(enabledRes)).toMatch(/^⚙️ Verbose logging enabled\./);
 
       const disabledRes = await getReplyFromConfig(
-        { Body: "/verbose off", From: "+1222", To: "+1222", CommandAuthorized: true },
+        {
+          Body: "/verbose off",
+          From: "+1222",
+          To: "+1222",
+          CommandAuthorized: true,
+        },
         {},
         makeWhatsAppDirectiveConfig(
           home,
@@ -199,7 +214,7 @@ describe("directive behavior", () => {
 
       const text = replyText(disabledRes);
       expect(text).toMatch(/Verbose logging disabled\./);
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       const entry = Object.values(store)[0];
       expect(entry?.verboseLevel).toBe("off");
       expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();

@@ -103,7 +103,7 @@ async function detectAndRunMigrations(params: { root: string; cfg: EasyConfig; n
 // written when the DB is available (saveSessionStoreUnlocked in
 // src/config/sessions/store.ts). Read through the store API.
 function readSessionsStore(targetDir: string) {
-  return loadSessionStore(path.join(targetDir, "sessions.json")) as Record<string, { sessionId: string }>;
+  return loadSessionStore(path.join(targetDir, "sessions.json"), "test") as Record<string, { sessionId: string }>;
 }
 
 async function runAndReadSessionsStore(params: {
@@ -251,7 +251,10 @@ describe("doctor legacy state migrations", () => {
     const { root, cfg } = await makeRootWithEmptyCfg();
     writeLegacyAgentFiles(root, { "auth.json": "{}" });
 
-    const { result, log } = await runAutoMigrateLegacyStateWithLog({ root, cfg });
+    const { result, log } = await runAutoMigrateLegacyStateWithLog({
+      root,
+      cfg,
+    });
 
     const targetAgentDir = path.join(root, "agents", "main", "agent");
     expect(fs.existsSync(path.join(targetAgentDir, "auth.json"))).toBe(true);
@@ -305,7 +308,10 @@ describe("doctor legacy state migrations", () => {
 
   it("migrates legacy Telegram pairing allowFrom store to account-scoped default file", async () => {
     const { root, cfg } = await makeRootWithEmptyCfg();
-    const { oauthDir, detected, result } = await runTelegramAllowFromMigration({ root, cfg });
+    const { oauthDir, detected, result } = await runTelegramAllowFromMigration({
+      root,
+      cfg,
+    });
     expect(detected.pairingAllowFrom.hasLegacyTelegram).toBe(true);
     expect(detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath))).toEqual([
       "telegram-default-allowFrom.json",
@@ -332,7 +338,10 @@ describe("doctor legacy state migrations", () => {
         },
       },
     };
-    const { oauthDir, detected, result } = await runTelegramAllowFromMigration({ root, cfg });
+    const { oauthDir, detected, result } = await runTelegramAllowFromMigration({
+      root,
+      cfg,
+    });
     expect(detected.pairingAllowFrom.hasLegacyTelegram).toBe(true);
     expect(detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath)).toSorted()).toEqual([
       "telegram-bot1-allowFrom.json",
@@ -491,7 +500,10 @@ describe("doctor legacy state migrations", () => {
       main: { sessionId: "legacy", updatedAt: 10 },
     });
 
-    const { result, log } = await runAutoMigrateLegacyStateWithLog({ root, cfg });
+    const { result, log } = await runAutoMigrateLegacyStateWithLog({
+      root,
+      cfg,
+    });
 
     const store = readSessionsStore(targetDir);
     expect(result.migrated).toBe(true);

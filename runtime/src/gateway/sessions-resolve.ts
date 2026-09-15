@@ -32,7 +32,11 @@ type SessionsResolveStore = Parameters<typeof listSessionsFromStore>[0]["store"]
  * whole store is replayed here over just the matching rows.
  */
 function buildCandidateStore(
-  matches: ReadonlyArray<{ agentId: string; sessionKey: string; entry: SessionEntry }>,
+  matches: ReadonlyArray<{
+    agentId: string;
+    sessionKey: string;
+    entry: SessionEntry;
+  }>,
 ): SessionsResolveStore {
   const candidates: Record<string, SessionEntry> = {};
   for (const match of matches) {
@@ -93,8 +97,12 @@ export async function resolveSessionKeyFromResolveParams(params: {
         error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found: ${key}`),
       };
     }
-    await updateSessionStore(target.storePath, (s) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({ cfg, key, store: s });
+    await updateSessionStore(target.storePath, "gateway:sessions-resolve", (s) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key,
+        store: s,
+      });
       if (!s[primaryKey] && s[legacyKey]) {
         s[primaryKey] = s[legacyKey];
       }

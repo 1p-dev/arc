@@ -52,20 +52,22 @@ describe("sessions sqlite store", () => {
   it("round-trips an entry through the DB", async () => {
     const storePath = agentStorePath(root, "main");
     await saveSessionStore(storePath, { "agent:main:abc": entry("s1", 100) });
-    expect(loadSessionStore(storePath)["agent:main:abc"]?.sessionId).toBe("s1");
+    expect(loadSessionStore(storePath, "test")["agent:main:abc"]?.sessionId).toBe("s1");
     expect(dbReadEntry(storePath, "agent:main:abc")?.sessionId).toBe("s1");
   });
 
   it("updates a single entry as a point write", async () => {
     const storePath = agentStorePath(root, "main");
-    await saveSessionStore(storePath, { "agent:main:abc": entry("s1", 100, { inputTokens: 1 }) });
+    await saveSessionStore(storePath, {
+      "agent:main:abc": entry("s1", 100, { inputTokens: 1 }),
+    });
     const updated = await updateSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:abc",
       update: async () => ({ inputTokens: 42 }),
     });
     expect(updated?.inputTokens).toBe(42);
-    expect(loadSessionStore(storePath)["agent:main:abc"]?.inputTokens).toBe(42);
+    expect(loadSessionStore(storePath, "test")["agent:main:abc"]?.inputTokens).toBe(42);
   });
 
   it("returns null when updating a missing entry", async () => {
@@ -83,8 +85,8 @@ describe("sessions sqlite store", () => {
     const otherStore = agentStorePath(root, "other");
     await saveSessionStore(mainStore, { "agent:main:x": entry("m", 1) });
     await saveSessionStore(otherStore, { "agent:other:y": entry("o", 1) });
-    expect(Object.keys(loadSessionStore(mainStore))).toEqual(["agent:main:x"]);
-    expect(Object.keys(loadSessionStore(otherStore))).toEqual(["agent:other:y"]);
+    expect(Object.keys(loadSessionStore(mainStore, "test"))).toEqual(["agent:main:x"]);
+    expect(Object.keys(loadSessionStore(otherStore, "test"))).toEqual(["agent:other:y"]);
   });
 
   it("reverse-queries both indexed parent relationship fields across agent stores", async () => {
@@ -133,7 +135,7 @@ describe("sessions sqlite store", () => {
     );
 
     // First access triggers the one-time migration.
-    const store = loadSessionStore(storePath);
+    const store = loadSessionStore(storePath, "test");
     expect(store["agent:main:legacy"]?.sessionId).toBe("L");
     expect(store["agent:main:two"]?.sessionId).toBe("T");
     expect(dbCountEntries(storePath)).toBe(2);
@@ -145,7 +147,7 @@ describe("sessions sqlite store", () => {
 
     // A stray sessions.json written after migration is ignored (DB is authority).
     fs.writeFileSync(storePath, JSON.stringify({ "agent:main:stray": { sessionId: "X", updatedAt: 9 } }));
-    const after = loadSessionStore(storePath);
+    const after = loadSessionStore(storePath, "test");
     expect(after["agent:main:stray"]).toBeUndefined();
     expect(dbCountEntries(storePath)).toBe(2);
   });
@@ -161,7 +163,7 @@ describe("sessions sqlite store", () => {
     );
     fs.writeFileSync(storePath, sourceBytes);
 
-    const loaded = loadSessionStore(storePath);
+    const loaded = loadSessionStore(storePath, "test");
     expect(loaded["agent:main:database"]?.sessionId).toBe("database-only");
     expect(loaded["agent:main:legacy"]).toBeUndefined();
     expect(dbCountEntries(storePath)).toBe(1);
@@ -186,10 +188,10 @@ describe("sessions sqlite store", () => {
   it("treats a fresh install (no legacy file) as migrated, not an import", async () => {
     const storePath = agentStorePath(root, "main");
     // No file on disk -- first access just stamps the marker.
-    expect(loadSessionStore(storePath)).toEqual({});
+    expect(loadSessionStore(storePath, "test")).toEqual({});
     expect(dbGetMeta(migrationMarkerKey(storePath))).toBeTruthy();
     await saveSessionStore(storePath, { "agent:main:new": entry("n", 1) });
-    expect(loadSessionStore(storePath)["agent:main:new"]?.sessionId).toBe("n");
+    expect(loadSessionStore(storePath, "test")["agent:main:new"]?.sessionId).toBe("n");
   });
 
   it("upgrades a legacy v1 store to the current schema", () => {
@@ -242,7 +244,9 @@ describe("sessions sqlite store", () => {
     // and the row data survived the v1 -> current migration.
     closeSessionsDb();
     const check = new DatabaseSync(dbFile);
-    const cols = check.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+    const cols = check.prepare(`PRAGMA table_info(sessions)`).all() as Array<{
+      name: string;
+    }>;
     expect(cols.some((c) => c.name === "session_id")).toBe(false);
     const idx = check
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`)
@@ -284,10 +288,29 @@ describe("sessions sqlite store", () => {
       expect(row.sql).toContain("json_extract");
     }
 
+    // v6 (#735): the cross-namespace key lookup. The primary key leads with
+    // `agent_id`, so `loadSessionMeta`'s fallback for a legacy key that does not
+    // name its agent had no index to use and read every namespace instead.
+    //
+    // A plain column index, so unlike v3 and v5 there is no `json_extract` in it
+    // and no malformed-blob hazard. It is created when ABSENT rather than when
+    // `current < 6`, because another lane adds its own index-only step to this
+    // file in the same round: two lanes bumping one counter means whichever
+    // merges second numbers its step below a store that has already migrated
+    // past it, and its index is then never created on a tenant.
+    const keyIndex = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index' AND name = 'idx_sessions_session_key'`,
+      )
+      .get() as { name: string; sql: string } | undefined;
+    expect(keyIndex?.name).toBe("idx_sessions_session_key");
+    expect(keyIndex?.sql).not.toContain("json_extract");
+
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(5);
+    expect(Number(JSON.parse(ver.value_json))).toBe(6);
     check.close();
   });
 
@@ -305,7 +328,7 @@ describe("sessions sqlite store", () => {
     }
     // The store must recreate it and work, not fail-open permanently.
     await saveSessionStore(storePath, { "agent:main:x": entry("s", 1) });
-    expect(loadSessionStore(storePath)["agent:main:x"]?.sessionId).toBe("s");
+    expect(loadSessionStore(storePath, "test")["agent:main:x"]?.sessionId).toBe("s");
     expect(fs.statSync(dbFile).size).toBeGreaterThan(0);
   });
 });

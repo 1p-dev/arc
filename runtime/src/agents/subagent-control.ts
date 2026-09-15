@@ -111,7 +111,7 @@ export function resolveSessionEntryForKey(params: {
   const storePath = resolveStorePathForKey(params.cfg, params.key, parsed);
   let store = params.cache.get(storePath);
   if (!store) {
-    store = loadSessionStore(storePath);
+    store = loadSessionStore(storePath, "subagent:control");
     params.cache.set(storePath, store);
   }
   return {
@@ -200,7 +200,11 @@ export function listControlledSpawnedSessions(params: {
     if (getSubagentRunByChildSessionKey(childSessionKey)) {
       continue;
     }
-    const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: childSessionKey, cache }).entry;
+    const entry = resolveSessionEntryForKey({
+      cfg: params.cfg,
+      key: childSessionKey,
+      cache,
+    }).entry;
     if (!entry?.sessionId) {
       continue;
     }
@@ -403,7 +407,11 @@ export function buildSubagentList(params: {
     total: params.runs.length,
     active,
     recent,
-    text: buildListText({ active, recent, recentMinutes: params.recentMinutes }),
+    text: buildListText({
+      active,
+      recent,
+      recentMinutes: params.recentMinutes,
+    }),
   };
 }
 
@@ -521,7 +529,11 @@ export async function killAllControlledSubagentRuns(params: {
     seenChildSessionKeys.add(childKey);
 
     if (!entry.endedAt) {
-      const stopResult = await killSubagentRun({ cfg: params.cfg, entry, cache });
+      const stopResult = await killSubagentRun({
+        cfg: params.cfg,
+        entry,
+        cache,
+      });
       if (stopResult.killed) {
         killed += 1;
         killedLabels.push(resolveSubagentLabel(entry));
@@ -822,7 +834,9 @@ export async function sendControlledSubagentMessage(params: {
 
   const targetSessionKey = params.entry.childSessionKey;
   const parsed = parseAgentSessionKey(targetSessionKey);
-  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
+  const storePath = resolveStorePath(params.cfg.session?.store, {
+    agentId: parsed?.agentId,
+  });
   const targetSessionEntry = SessionStore.get(storePath, targetSessionKey);
   const targetSessionId =
     typeof targetSessionEntry?.sessionId === "string" && targetSessionEntry.sessionId.trim()
@@ -851,7 +865,10 @@ export async function sendControlledSubagentMessage(params: {
   }
 
   const waitMs = 30_000;
-  const wait = await subagentControlDeps.callGateway<{ status?: string; error?: string }>({
+  const wait = await subagentControlDeps.callGateway<{
+    status?: string;
+    error?: string;
+  }>({
     method: "agent.wait",
     params: { runId, timeoutMs: waitMs },
     timeoutMs: waitMs + 2_000,
@@ -864,7 +881,9 @@ export async function sendControlledSubagentMessage(params: {
     return { status: "error" as const, runId, error: waitError };
   }
 
-  const history = await subagentControlDeps.callGateway<{ messages: Array<unknown> }>({
+  const history = await subagentControlDeps.callGateway<{
+    messages: Array<unknown>;
+  }>({
     method: "chat.history",
     params: { sessionKey: targetSessionKey, limit: 50 },
   });
@@ -877,7 +896,10 @@ export async function sendControlledSubagentMessage(params: {
 export function resolveControlledSubagentTarget(
   runs: SubagentRunRecord[],
   token: string | undefined,
-  options?: { recentMinutes?: number; isActive?: (entry: SubagentRunRecord) => boolean },
+  options?: {
+    recentMinutes?: number;
+    isActive?: (entry: SubagentRunRecord) => boolean;
+  },
 ): SubagentTargetResolution {
   return resolveSubagentTargetFromRuns({
     runs,

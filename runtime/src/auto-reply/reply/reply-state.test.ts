@@ -213,7 +213,10 @@ describe("memory reminder", () => {
         entry: {},
         nowMs,
       }),
-    ).toEqual({ action: "schedule", nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS });
+    ).toEqual({
+      action: "schedule",
+      nextAt: nowMs + DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
+    });
   });
 
   it("does not remind after an idle interval with too few replies", () => {
@@ -258,7 +261,11 @@ describe("memory reminder", () => {
 
 describe("incrementCompactionCount", () => {
   it("increments compaction count", async () => {
-    const entry = { sessionId: "s1", updatedAt: Date.now(), compactionCount: 2 } as SessionEntry;
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      compactionCount: 2,
+    } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     const result = await incrementCompactionCount({
@@ -269,7 +276,7 @@ describe("incrementCompactionCount", () => {
     });
     expect(result?.count).toBe(3);
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].compactionCount).toBe(3);
   });
 
@@ -293,7 +300,7 @@ describe("incrementCompactionCount", () => {
       tokensAfter: 12_000,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].compactionCount).toBe(1);
     expect(stored[sessionKey].totalTokens).toBe(12_000);
     // input/output cleared since we only have the total estimate
@@ -322,7 +329,7 @@ describe("incrementCompactionCount", () => {
       outputTokensAfterSnapshot: 500,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(12_000);
     expect(stored[sessionKey].lastCallOutputTokens).toBe(500);
   });
@@ -335,7 +342,7 @@ describe("incrementCompactionCount", () => {
       totalTokensFresh: true,
     } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
-    loadSessionStore(storePath);
+    loadSessionStore(storePath, "test");
     // Simulate the concurrent tools_load through the partial-update path,
     // which is the path the real writer (loadTools) uses. Since #650 the
     // full-value mutate() path deliberately cannot introduce load-state
@@ -377,7 +384,7 @@ describe("incrementCompactionCount", () => {
       tokensAfter: 0,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].totalTokens).toBe(0);
     expect(stored[sessionKey].totalTokensFresh).toBe(true);
     expect(stored[sessionKey].inputTokens).toBeUndefined();
@@ -406,7 +413,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2-topic-456.jsonl"));
@@ -434,7 +441,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "2026-03-23T12-34-56-789Z_s2.jsonl"));
@@ -465,14 +472,18 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2.jsonl"));
   });
 
   it("increments compaction count by an explicit amount", async () => {
-    const entry = { sessionId: "s1", updatedAt: Date.now(), compactionCount: 2 } as SessionEntry;
+    const entry = {
+      sessionId: "s1",
+      updatedAt: Date.now(),
+      compactionCount: 2,
+    } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
     const result = await incrementCompactionCount({
@@ -484,7 +495,7 @@ describe("incrementCompactionCount", () => {
     });
     expect(result?.count).toBe(4);
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].compactionCount).toBe(4);
   });
 
@@ -505,7 +516,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "new-session-id",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     const expectedSessionDir = await fs.realpath(path.dirname(storePath));
     expect(stored[sessionKey].sessionId).toBe("new-session-id");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedSessionDir, "new-session-id.jsonl"));
@@ -529,7 +540,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "same-id",
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].sessionId).toBe("same-id");
     expect(stored[sessionKey].sessionFile).toBe("same-id.jsonl");
     expect(stored[sessionKey].compactionCount).toBe(1);
@@ -557,7 +568,7 @@ describe("incrementCompactionCount", () => {
       storePath,
     });
 
-    const stored = loadSessionStore(storePath);
+    const stored = loadSessionStore(storePath, "test");
     expect(stored[sessionKey].compactionCount).toBe(1);
     expect(stored[sessionKey].totalTokens).toBeUndefined();
     expect(stored[sessionKey].totalTokensFresh).toBe(false);

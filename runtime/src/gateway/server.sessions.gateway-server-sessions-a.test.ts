@@ -39,7 +39,11 @@ async function getSessionsHandlers() {
 }
 
 const sessionCleanupMocks = vi.hoisted(() => ({
-  clearSessionQueues: vi.fn(() => ({ followupCleared: 0, laneCleared: 0, keys: [] })),
+  clearSessionQueues: vi.fn(() => ({
+    followupCleared: 0,
+    laneCleared: 0,
+    keys: [],
+  })),
   stopSubagentsForRequester: vi.fn(() => ({ stopped: 0 })),
 }));
 
@@ -319,7 +323,7 @@ describe("gateway server sessions", () => {
     expect(created.payload?.entry?.easySessionVersion).toBe(1);
     expect(created.payload?.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
-    const rawStore = loadSessionStore(storePath) as Record<
+    const rawStore = loadSessionStore(storePath, "test") as Record<
       string,
       {
         sessionId?: string;
@@ -436,7 +440,7 @@ describe("gateway server sessions", () => {
 
     expect(created.ok).toBe(false);
     expect(created.error?.message).toContain('unknown agent id "scout"');
-    expect(loadSessionStore(storePath)[key]).toBeUndefined();
+    expect(loadSessionStore(storePath, "test")[key]).toBeUndefined();
     expect(getChat(key)).toBeNull();
 
     ws.close();
@@ -451,7 +455,7 @@ describe("gateway server sessions", () => {
 
     expect(created.ok).toBe(false);
     expect(created.error?.message).toContain("sessions.create invalid agent id");
-    expect(Object.keys(loadSessionStore(storePath))).toEqual([]);
+    expect(Object.keys(loadSessionStore(storePath, "test"))).toEqual([]);
     ws.close();
   });
 
@@ -459,18 +463,25 @@ describe("gateway server sessions", () => {
     const { storePath } = await createSessionStoreDir();
     await writeSessionStore({
       entries: {
-        main: { sessionId: "existing-main", updatedAt: 123, label: "Unchanged" },
+        main: {
+          sessionId: "existing-main",
+          updatedAt: 123,
+          label: "Unchanged",
+        },
       },
     });
-    const before = loadSessionStore(storePath);
+    const before = loadSessionStore(storePath, "test");
     const { ws } = await openClient();
     const key = "agent:scout:subagent:a2a-unregistered-patch";
 
-    const patched = await rpcReq(ws, "sessions.patch", { key, label: "Must not exist" });
+    const patched = await rpcReq(ws, "sessions.patch", {
+      key,
+      label: "Must not exist",
+    });
 
     expect(patched.ok).toBe(false);
     expect(patched.error?.message).toContain('unknown agent id "scout"');
-    expect(loadSessionStore(storePath)).toEqual(before);
+    expect(loadSessionStore(storePath, "test")).toEqual(before);
     expect(getChat(key)).toBeNull();
 
     ws.close();
@@ -553,7 +564,7 @@ describe("gateway server sessions", () => {
     });
     expect(legacy.ok).toBe(true);
     expect(legacy.payload?.entry?.easySessionVersion).toBeUndefined();
-    const repointed = loadSessionStore(storePath)[key];
+    const repointed = loadSessionStore(storePath, "test")[key];
     expect(repointed?.easySessionVersion).toBeUndefined();
     expect(repointed?.inputTokens).toBeGreaterThan(28_500);
     expect(repointed?.outputTokens).toBeUndefined();
@@ -607,7 +618,7 @@ describe("gateway server sessions", () => {
     });
     expect(supported.ok).toBe(true);
     expect(supported.payload?.entry?.easySessionVersion).toBe(1);
-    expect(loadSessionStore(storePath)[key]?.easySessionVersion).toBe(1);
+    expect(loadSessionStore(storePath, "test")[key]?.easySessionVersion).toBe(1);
 
     ws.close();
   });
@@ -663,7 +674,7 @@ describe("gateway server sessions", () => {
     const result = await rpcReq(ws, "sessions.repoint", { key, sessionId });
 
     expect(result.ok).toBe(true);
-    const repointed = loadSessionStore(storePath)[key];
+    const repointed = loadSessionStore(storePath, "test")[key];
     expect(repointed?.sessionFile).toBeUndefined();
     expect(repointed?.totalTokens).toBeUndefined();
     expect(repointed?.totalTokensFresh).toBe(false);
@@ -671,7 +682,11 @@ describe("gateway server sessions", () => {
     expect(repointed?.compactionCount).toBe(0);
     expect(repointed?.loadedTools).toBeUndefined();
     expect(repointed?.loadedSkills).toBeUndefined();
-    expect(getChat(key)).toMatchObject({ inputTokens: 0, outputTokens: 0, totalTokens: 0 });
+    expect(getChat(key)).toMatchObject({
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+    });
 
     ws.close();
   });
@@ -681,7 +696,11 @@ describe("gateway server sessions", () => {
     const key = "agent:main:dashboard:repoint-missing-target";
     await writeSessionStore({
       entries: {
-        [key]: { sessionId: "before-missing-target", updatedAt: Date.now(), totalTokens: 50 },
+        [key]: {
+          sessionId: "before-missing-target",
+          updatedAt: Date.now(),
+          totalTokens: 50,
+        },
       },
     });
     const { ws } = await openClient();
@@ -693,7 +712,7 @@ describe("gateway server sessions", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(loadSessionStore(storePath)[key]?.inputTokens).toBe(Number.MAX_SAFE_INTEGER);
+    expect(loadSessionStore(storePath, "test")[key]?.inputTokens).toBe(Number.MAX_SAFE_INTEGER);
 
     ws.close();
   });
@@ -713,7 +732,7 @@ describe("gateway server sessions", () => {
 
     expect(result.ok).toBe(false);
     expect(result.error?.message).toContain('sessions.repoint unknown agent id "ghost"');
-    expect(loadSessionStore(storePath)[key]).toBeUndefined();
+    expect(loadSessionStore(storePath, "test")[key]).toBeUndefined();
     ws.close();
   });
 
@@ -756,9 +775,9 @@ describe("gateway server sessions", () => {
       linksVerified: true,
     });
     expect(await fs.readFile(livePath, "utf-8")).toContain('"type":"session"');
-    expect(loadSessionStore(storePath)[key]?.sessionId).toBe(sessionId);
-    expect(loadSessionStore(storePath)[key]?.spawnedBy).toBe("agent:main:aa:parent");
-    expect(loadSessionStore(storePath)["agent:main:aa:parent"]?.childSessionKeys).toContain(key);
+    expect(loadSessionStore(storePath, "test")[key]?.sessionId).toBe(sessionId);
+    expect(loadSessionStore(storePath, "test")[key]?.spawnedBy).toBe("agent:main:aa:parent");
+    expect(loadSessionStore(storePath, "test")["agent:main:aa:parent"]?.childSessionKeys).toContain(key);
 
     ws.close();
   });
@@ -922,7 +941,7 @@ describe("gateway server sessions", () => {
         },
       },
     });
-    expect(loadSessionStore(storePath)["agent:main:main"]?.inputTokens).toBe(455_804);
+    expect(loadSessionStore(storePath, "test")["agent:main:main"]?.inputTokens).toBe(455_804);
     const respond = vi.fn();
     const sessionsHandlers = await getSessionsHandlers();
     await sessionsHandlers["sessions.patch"]({
@@ -970,7 +989,7 @@ describe("gateway server sessions", () => {
       required: 180_000,
       candidateContextWindow: 128_000,
     });
-    expect(loadSessionStore(storePath)["agent:main:main"]).toMatchObject({
+    expect(loadSessionStore(storePath, "test")["agent:main:main"]).toMatchObject({
       providerOverride: "anthropic",
       modelOverride: "claude-opus-4-8",
     });
@@ -1385,7 +1404,7 @@ describe("gateway server sessions", () => {
     );
     expect(mainAfterModelPatch?.modelProvider).toBe("openai");
     expect(mainAfterModelPatch?.model).toBe("gpt-test-a");
-    expect(loadSessionStore(storePath)["agent:main:main"]?.lastCallOutputTokens).toBe(5);
+    expect(loadSessionStore(storePath, "test")["agent:main:main"]?.lastCallOutputTokens).toBe(5);
     const chatTimestamp = new Date(now).toISOString();
     importChats([
       {
@@ -1410,7 +1429,7 @@ describe("gateway server sessions", () => {
     expect(compactedLines).toHaveLength(3);
     const filesAfterCompact = await fs.readdir(dir);
     expect(filesAfterCompact.some((f) => f.startsWith("sess-main.jsonl.bak."))).toBe(true);
-    const entryAfterCompact = loadSessionStore(storePath)["agent:main:main"];
+    const entryAfterCompact = loadSessionStore(storePath, "test")["agent:main:main"];
     expect(entryAfterCompact?.inputTokens).toBe(15);
     expect(entryAfterCompact?.outputTokens).toBeUndefined();
     expect(entryAfterCompact?.lastCallOutputTokens).toBeUndefined();
@@ -1452,7 +1471,7 @@ describe("gateway server sessions", () => {
     expect(reset.payload?.entry.model).toBe("gpt-test-a");
     expect(reset.payload?.entry.lastAccountId).toBe("work");
     expect(reset.payload?.entry.lastThreadId).toBe("1737500000.123456");
-    const storeAfterReset = loadSessionStore(storePath) as Record<
+    const storeAfterReset = loadSessionStore(storePath, "test") as Record<
       string,
       { lastAccountId?: string; lastThreadId?: string | number }
     >;
@@ -1571,7 +1590,12 @@ describe("gateway server sessions", () => {
     const reset = await rpcReq<{
       ok: true;
       key: string;
-      entry: { sessionId: string; modelProvider?: string; model?: string; contextTokens?: number };
+      entry: {
+        sessionId: string;
+        modelProvider?: string;
+        model?: string;
+        contextTokens?: number;
+      };
     }>(ws, "sessions.reset", { key: "main" });
 
     expect(reset.ok).toBe(true);
@@ -1593,7 +1617,9 @@ describe("gateway server sessions", () => {
     const transcriptPath = path.join(dir, `${sessionId}.jsonl`);
     const lines = [
       JSON.stringify({ type: "session", version: 1, id: sessionId }),
-      JSON.stringify({ message: { role: "assistant", content: "Legacy alias transcript" } }),
+      JSON.stringify({
+        message: { role: "assistant", content: "Legacy alias transcript" },
+      }),
     ];
     await fs.writeFile(transcriptPath, lines.join("\n"), "utf-8");
     await fs.writeFile(
@@ -1635,7 +1661,7 @@ describe("gateway server sessions", () => {
     const writeRawStore = async (store: Record<string, unknown>) => {
       await fs.writeFile(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf-8");
     };
-    const readStore = async () => loadSessionStore(storePath) as Record<string, Record<string, unknown>>;
+    const readStore = async () => loadSessionStore(storePath, "test") as Record<string, Record<string, unknown>>;
 
     await writeRawStore({
       "agent:ops:MAIN": { sessionId, updatedAt: Date.now() - 2_000 },
@@ -1750,7 +1776,7 @@ describe("gateway server sessions", () => {
 
     embeddedRunMock.activeIds.add("sess-active");
     embeddedRunMock.waitResults.set("sess-active", true);
-    expect(loadSessionStore(storePath)["agent:main:discord:group:dev"]?.sessionId).toBe("sess-active");
+    expect(loadSessionStore(storePath, "test")["agent:main:discord:group:dev"]?.sessionId).toBe("sess-active");
 
     const { ws } = await openInternalClient();
 
@@ -1996,7 +2022,7 @@ describe("gateway server sessions", () => {
           () => false,
         ),
       ).toBe(false);
-      const store = loadSessionStore(storePath) as Record<
+      const store = loadSessionStore(storePath, "test") as Record<
         string,
         {
           sessionId?: string;
@@ -2124,7 +2150,7 @@ describe("gateway server sessions", () => {
       expect((deleted.error as { details?: unknown } | undefined)?.details).toMatchObject({
         purgeOutcome: "unverified",
       });
-      expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(newSessionId);
+      expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(newSessionId);
       await expect(fs.stat(oldTranscript)).resolves.toBeDefined();
       await expect(fs.stat(newTranscript)).resolves.toBeDefined();
 
@@ -2154,8 +2180,10 @@ describe("gateway server sessions", () => {
         trashSnapshotVersion: 1,
         preservedCurrentGeneration: true,
       });
-      expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(newSessionId);
-      await expect(fs.stat(oldTranscript)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(newSessionId);
+      await expect(fs.stat(oldTranscript)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
       await expect(fs.stat(newTranscript)).resolves.toBeDefined();
     } finally {
       ws.close();
@@ -2278,8 +2306,12 @@ describe("gateway server sessions", () => {
       expect(parent.ok).toBe(true);
       expect(getTrashItem("chat", parentKey)).not.toBeNull();
       expect(getTrashItem("chat", childKey)).not.toBeNull();
-      await expect(fs.stat(parentTranscript)).rejects.toMatchObject({ code: "ENOENT" });
-      await expect(fs.stat(childTranscript)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(fs.stat(parentTranscript)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(fs.stat(childTranscript)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
     } finally {
       ws.close();
       deleteTrashItems("chat", [parentKey, childKey]);
@@ -2369,7 +2401,7 @@ describe("gateway server sessions", () => {
         linksVerified: true,
         purgeOutcome: "already_absent",
       });
-      const store = loadSessionStore(storePath);
+      const store = loadSessionStore(storePath, "test");
       expect(store[sessionKey]).toBeUndefined();
       expect(store[parentKey]?.childSessionKeys).toEqual([]);
     } finally {
@@ -2461,7 +2493,7 @@ describe("gateway server sessions", () => {
         linksVerified: true,
         purgeOutcome: "already_absent",
       });
-      expect(loadSessionStore(storePath)[sessionKey]).toBeUndefined();
+      expect(loadSessionStore(storePath, "test")[sessionKey]).toBeUndefined();
     } finally {
       ws.close();
       deleteTrashItems("chat", [sessionKey]);
@@ -2573,8 +2605,8 @@ describe("gateway server sessions", () => {
 
       expect(deleted.ok).toBe(false);
       expect(deleted.error?.message).toContain("Linked child chats must be permanently deleted first");
-      expect(loadSessionStore(storePath)[parentKey]).toBeDefined();
-      expect(loadSessionStore(storePath)[childKey]).toBeDefined();
+      expect(loadSessionStore(storePath, "test")[parentKey]).toBeDefined();
+      expect(loadSessionStore(storePath, "test")[childKey]).toBeDefined();
       await expect(fs.stat(path.join(dir, "sess-parent.jsonl"))).resolves.toBeDefined();
       await expect(fs.stat(path.join(dir, "sess-child.jsonl"))).resolves.toBeDefined();
     } finally {
@@ -2605,7 +2637,12 @@ describe("gateway server sessions", () => {
     expect(deleted.payload?.deleted).toBe(true);
     expect(subagentLifecycleHookMocks.runSubagentEnded).toHaveBeenCalledTimes(1);
     const event = (subagentLifecycleHookMocks.runSubagentEnded.mock.calls as unknown[][])[0]?.[0] as
-      | { targetKind?: string; targetSessionKey?: string; reason?: string; outcome?: string }
+      | {
+          targetKind?: string;
+          targetSessionKey?: string;
+          reason?: string;
+          outcome?: string;
+        }
       | undefined;
     expect(event).toMatchObject({
       targetSessionKey: "agent:main:subagent:worker",
@@ -2699,7 +2736,11 @@ describe("gateway server sessions", () => {
 
     const { ws } = await openClient();
 
-    const reset = await rpcReq<{ ok: true; key: string; entry: { sessionId: string } }>(ws, "sessions.reset", {
+    const reset = await rpcReq<{
+      ok: true;
+      key: string;
+      entry: { sessionId: string };
+    }>(ws, "sessions.reset", {
       key: "main",
     });
     expect(reset.ok).toBe(true);
@@ -2744,7 +2785,9 @@ describe("gateway server sessions", () => {
     await writeSessionStore({
       storePath,
       agentId: "passthrough",
-      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+      entries: {
+        [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
+      },
     });
     const updatedAt = "2026-08-13T00:00:00.000Z";
     importChats([
@@ -2775,7 +2818,7 @@ describe("gateway server sessions", () => {
       title: "Keep passthrough reset metadata",
       updatedAt,
     });
-    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
     expect((await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`))).toBe(true);
   });
 
@@ -2787,7 +2830,9 @@ describe("gateway server sessions", () => {
     await writeSessionStore({
       storePath,
       agentId: "passthrough",
-      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+      entries: {
+        [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
+      },
     });
 
     const reset = await performGatewaySessionReset({
@@ -2801,7 +2846,7 @@ describe("gateway server sessions", () => {
       return;
     }
     expect(reset.entry.sessionId).not.toBe(oldSessionId);
-    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
     expect(getChat(sessionKey)).toBeNull();
     expect((await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`))).toBe(true);
   });
@@ -2815,7 +2860,9 @@ describe("gateway server sessions", () => {
     await writeSessionStore({
       storePath,
       agentId: "passthrough",
-      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+      entries: {
+        [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
+      },
     });
     const updatedAt = new Date().toISOString();
     importChats([
@@ -2835,7 +2882,7 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(false);
-    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(oldSessionId);
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(oldSessionId);
     expect(getChat(sessionKey)?.sessionId).toBe(competingSessionId);
     expect(await fs.readFile(path.join(dir, `${oldSessionId}.jsonl`), "utf8")).toContain("keep this passthrough turn");
     expect((await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`))).toBe(false);
@@ -2854,7 +2901,9 @@ describe("gateway server sessions", () => {
     await writeSessionStore({
       storePath,
       agentId: "passthrough",
-      entries: { [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() } },
+      entries: {
+        [sessionKey]: { sessionId: oldSessionId, updatedAt: Date.now() },
+      },
     });
     const updatedAt = new Date().toISOString();
     importChats([
@@ -2877,7 +2926,7 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(false);
-    expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(oldSessionId);
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.sessionId).toBe(oldSessionId);
     expect(getChat(sessionKey)).toBeNull();
     expect(await fs.readFile(path.join(dir, `${oldSessionId}.jsonl`), "utf8")).toContain("keep this deleted-race turn");
     expect((await fs.readdir(dir)).some((name) => name.startsWith(`${oldSessionId}.jsonl.reset.`))).toBe(false);
@@ -2923,7 +2972,7 @@ describe("gateway server sessions", () => {
       return;
     }
     expect(reset.error.code).toBe("UNAVAILABLE");
-    expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test")[sessionKey]).toMatchObject({
       sessionId,
       sessionFile: refreshedSessionFile,
     });
@@ -2983,7 +3032,7 @@ describe("gateway server sessions", () => {
       return;
     }
     expect(reset.error.code).toBe("UNAVAILABLE");
-    expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
+    expect(loadSessionStore(storePath, "test")[sessionKey]).toMatchObject({
       sessionId: replacementSessionId,
       sessionFile: replacementSessionFile,
     });
@@ -3014,7 +3063,9 @@ describe("gateway server sessions", () => {
         updatedAt,
       },
     ]);
-    const pendingAttemptLock = await acquireSessionWriteLock({ sessionFile: transcriptPath });
+    const pendingAttemptLock = await acquireSessionWriteLock({
+      sessionFile: transcriptPath,
+    });
     let resetSettled = false;
 
     try {
@@ -3092,7 +3143,11 @@ describe("gateway server sessions", () => {
     });
 
     const { ws } = await openClient();
-    const reset = await rpcReq<{ ok: true; key: string; entry: { sessionId: string } }>(ws, "sessions.reset", {
+    const reset = await rpcReq<{
+      ok: true;
+      key: string;
+      entry: { sessionId: string };
+    }>(ws, "sessions.reset", {
       key: "agent:main:subagent:missing",
     });
 
@@ -3113,7 +3168,7 @@ describe("gateway server sessions", () => {
 
     expect(reset.ok).toBe(false);
     expect(reset.error?.message).toContain('sessions.reset unknown agent id "ghost"');
-    expect(loadSessionStore(storePath)[key]).toBeUndefined();
+    expect(loadSessionStore(storePath, "test")[key]).toBeUndefined();
     ws.close();
   });
 
@@ -3158,7 +3213,11 @@ describe("gateway server sessions", () => {
     });
 
     const { ws } = await openClient();
-    const reset = await rpcReq<{ ok: true; key: string; entry: { sessionId: string } }>(ws, "sessions.reset", {
+    const reset = await rpcReq<{
+      ok: true;
+      key: string;
+      entry: { sessionId: string };
+    }>(ws, "sessions.reset", {
       key: "agent:main:subagent:worker",
     });
     expect(reset.ok).toBe(true);
@@ -3166,7 +3225,12 @@ describe("gateway server sessions", () => {
     expect(reset.payload?.entry.sessionId).not.toBe("sess-subagent");
     expect(subagentLifecycleHookMocks.runSubagentEnded).toHaveBeenCalledTimes(1);
     const event = (subagentLifecycleHookMocks.runSubagentEnded.mock.calls as unknown[][])[0]?.[0] as
-      | { targetKind?: string; targetSessionKey?: string; reason?: string; outcome?: string }
+      | {
+          targetKind?: string;
+          targetSessionKey?: string;
+          reason?: string;
+          outcome?: string;
+        }
       | undefined;
     expect(event).toMatchObject({
       targetSessionKey: "agent:main:subagent:worker",
@@ -3246,7 +3310,9 @@ describe("gateway server sessions", () => {
         commandSource: "gateway:sessions.reset",
       },
     });
-    expect(event.context?.previousSessionEntry).toMatchObject({ sessionId: "sess-main" });
+    expect(event.context?.previousSessionEntry).toMatchObject({
+      sessionId: "sess-main",
+    });
     ws.close();
   });
 
@@ -3272,7 +3338,7 @@ describe("gateway server sessions", () => {
     expect(waitCallCountAtSnapshotClear).toEqual([1]);
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
+    const store = loadSessionStore(storePath, "test") as Record<string, { sessionId?: string }>;
     expect(store["agent:main:main"]?.sessionId).toBe("sess-main");
     const filesAfterResetAttempt = await fs.readdir(dir);
     expect(filesAfterResetAttempt.some((f) => f.startsWith("sess-main.jsonl.reset."))).toBe(false);
@@ -3312,7 +3378,7 @@ describe("gateway server sessions", () => {
     );
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
+    const store = loadSessionStore(storePath, "test") as Record<string, { sessionId?: string }>;
     expect(store["agent:main:discord:group:dev"]?.sessionId).toBe("sess-active");
     const filesAfterDeleteAttempt = await fs.readdir(dir);
     expect(filesAfterDeleteAttempt.some((f) => f.startsWith("sess-active.jsonl.deleted."))).toBe(false);
@@ -3406,7 +3472,7 @@ describe("gateway server sessions", () => {
     expect(deleted.ok).toBe(false);
     expect(deleted.error?.message ?? "").toMatch(/move the complete chat tree to Trash/i);
 
-    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
+    const store = loadSessionStore(storePath, "test") as Record<string, { sessionId?: string }>;
     expect(store["agent:main:discord:group:dev"]).toBeDefined();
 
     ws.close();
