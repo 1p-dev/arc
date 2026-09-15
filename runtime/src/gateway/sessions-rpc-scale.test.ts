@@ -825,6 +825,13 @@ describe(`the remaining whole-store callers at ${SESSION_COUNT} sessions`, () =>
   });
 
   test("a loadSessionMeta miss is one indexed row, not every agent directory", async () => {
+    // Touch the namespace first, because this fixture imports each agent's
+    // legacy JSON lazily on first access and `resolveSessionEntryAnyNamespace`
+    // takes no store path, so it cannot trigger that import itself. On a real
+    // instance every namespace is migrated at boot before anything asks; here
+    // the count stands in for the boot.
+    expect(countSessionEntries(storePathFor("codex"))).toBeGreaterThan(0);
+
     const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
     // A key with no agent prefix: the arm that used to read every namespace.
     const found = resolveSessionEntryAnyNamespace("bare-codex");
