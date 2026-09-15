@@ -422,14 +422,14 @@ export function resolveGatewaySessionStoreLookup(params: {
   }
 
   let selectedStorePath = fallback.storePath;
-  // turn-path: whole-read allowed because the per-turn caller never reaches it.
-  // `loadSessionEntry` -- the one that fires on every transcript append and
-  // every lifecycle event -- passes `pointQuery: true` and returns above; this
-  // branch serves `resolveGatewaySessionStoreTarget`, which must scan for legacy
-  // case-variant keys to clean up. The split is pinned in
-  // `session-utils.lookup.test.ts`.
   let selectedStore =
     params.initialStore ??
+    // turn-path: whole-read allowed because the per-turn caller never reaches
+    // it. `loadSessionEntry` -- the one that fires on every transcript append
+    // and every lifecycle event -- passes `pointQuery: true` and returns above;
+    // this branch serves `resolveGatewaySessionStoreTarget`, which must scan for
+    // legacy case-variant keys to clean up. The split is pinned in
+    // `session-utils.lookup.test.ts`.
     loadSessionStore(fallback.storePath, "gateway:session-lookup");
   let selectedMatch = findStoreMatch(selectedStore, ...scanTargets);
   let selectedUpdatedAt =

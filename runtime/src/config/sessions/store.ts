@@ -43,6 +43,7 @@ import {
   dbListKeys,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
+  dbSelectExpiredCronRunRows,
   dbCountCombinedEntries,
   dbListCombinedEntriesChunk,
   dbListCombinedEntriesPage,
@@ -74,6 +75,7 @@ import {
   type SessionDbNamespacedRow,
   type SessionParentRelation,
   type SessionDbRow,
+  type SessionExpiredCronRunRow,
   type SessionDbEntryReadResult,
   type SessionDbListPage,
   type SessionListOptions,
@@ -1415,6 +1417,22 @@ export function countSessionEntriesNewerThan(
  * All session keys for an agent, without deserialising any entry blob. For
  * callers that only need the live key set (e.g. routing-store maintenance).
  */
+/**
+ * Cron RUN sessions of one agent older than `cutoffMs`, selected in SQL.
+ *
+ * The scale-safe replacement for the reaper's whole-store scan (#735). Returns
+ * only the three fields the sweep uses; nothing is deserialised. See
+ * `dbSelectExpiredCronRunRows` for why the SQL can only over-select and why the
+ * ordering is pinned.
+ */
+export function listExpiredCronRunEntries(
+  storePath: string,
+  cutoffMs: number,
+): SessionExpiredCronRunRow[] {
+  dbActiveFor(storePath);
+  return dbSelectExpiredCronRunRows(storePath, cutoffMs);
+}
+
 export function listSessionKeys(storePath: string): string[] {
   if (dbActiveFor(storePath)) {
     return dbListKeys(storePath);

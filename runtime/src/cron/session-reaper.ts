@@ -9,8 +9,9 @@
 import { parseDurationMs } from "../cli/parse-duration.js";
 import {
   archiveRemovedSessionTranscripts,
+  deleteSessionStoreEntries,
+  listExpiredCronRunEntries,
   SessionStore,
-  updateSessionStore,
 } from "../config/sessions.js";
 import type { CronConfig } from "../config/types.cron.js";
 import { cleanupArchivedSessionTranscripts } from "../gateway/session-utils.fs.js";
@@ -50,7 +51,7 @@ export type ReaperResult = {
  * MIN_SWEEP_INTERVAL_MS to avoid excessive I/O.
  *
  * Lock ordering: this function acquires the session-store file lock via
- * `updateSessionStore`. It must be called OUTSIDE of the cron service's
+ * `deleteSessionStoreEntries`. It must be called OUTSIDE of the cron service's
  * own `locked()` section to avoid lock-order inversions. The cron timer
  * calls this after all `locked()` sections have been released.
  */
@@ -62,6 +63,12 @@ export async function sweepCronRunSessions(params: {
   log: Logger;
   /** Override for testing — skips the min-interval throttle. */
   force?: boolean;
+  /**
+   * Select and log, delete nothing. The sweep is the only periodic job on this
+   * platform that removes session rows on its own, so it carries a way to ask
+   * what it WOULD take on a live instance without taking it.
+   */
+  dryRun?: boolean;
 }): Promise<ReaperResult> {
   const now = params.nowMs ?? Date.now();
   const storePath = params.sessionStorePath;
@@ -81,26 +88,42 @@ export async function sweepCronRunSessions(params: {
   let pruned = 0;
   const prunedSessions = new Map<string, string | undefined>();
   try {
-    await updateSessionStore(storePath, "cron-reaper:sweep", (store) => {
-      const cutoff = now - retentionMs;
-      for (const key of Object.keys(store)) {
-        if (!isCronRunSessionKey(key)) {
-          continue;
-        }
-        const entry = store[key];
-        if (!entry) {
-          continue;
-        }
-        const updatedAt = entry.updatedAt ?? 0;
-        if (updatedAt < cutoff) {
-          if (!prunedSessions.has(entry.sessionId) || entry.sessionFile) {
-            prunedSessions.set(entry.sessionId, entry.sessionFile);
-          }
-          delete store[key];
-          pruned++;
-        }
+    const cutoff = now - retentionMs;
+    // Indexed, not scanned (#735). This sweep used to read and JSON.parse every
+    // row of the store to find the handful that had expired -- a boot-delayed
+    // five-minute job doing 140 to 370 ms of synchronous work per namespace on
+    // a 7,962-session tenant, which is what the issue was opened about. The SQL
+    // reads three scalars per CANDIDATE row and no blob at all.
+    //
+    // `isCronRunSessionKey` is still the authority: the SQL `LIKE` can only
+    // over-select, and every candidate is re-tested here exactly as before.
+    const expired = listExpiredCronRunEntries(storePath, cutoff).filter((row) =>
+      isCronRunSessionKey(row.sessionKey),
+    );
+    for (const row of expired) {
+      const sessionId = row.sessionId as string;
+      if (!prunedSessions.has(sessionId) || row.sessionFile) {
+        prunedSessions.set(sessionId, row.sessionFile);
       }
-    });
+    }
+    if (params.dryRun) {
+      params.log.debug(
+        {
+          wouldPrune: expired.length,
+          keys: expired.map((row) => row.sessionKey),
+          retentionMs,
+        },
+        `cron-reaper: dry run, would prune ${expired.length} expired cron run session(s)`,
+      );
+      lastSweepAtMsByStore.set(storePath, now);
+      return { swept: true, pruned: 0 };
+    }
+    if (expired.length > 0) {
+      pruned = await deleteSessionStoreEntries({
+        storePath,
+        sessionKeys: expired.map((row) => row.sessionKey),
+      });
+    }
   } catch (err) {
     params.log.warn(
       { err: String(err) },

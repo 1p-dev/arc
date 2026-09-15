@@ -2446,6 +2446,81 @@ export function dbListEntries(
  * All session keys for an agent, no blob deserialise -- the cheap key-only scan
  * for callers that just need the live key set (e.g. routing maintenance).
  */
+export type SessionExpiredCronRunRow = {
+  sessionKey: string;
+  sessionId: string | undefined;
+  sessionFile: string | undefined;
+};
+
+/**
+ * Select the cron RUN sessions of one agent whose `updatedAt` is older than
+ * `cutoffMs`, reading three scalars per matched row and no `data_json` blob.
+ *
+ * This replaces the reaper's `for (const key of Object.keys(store))` over a
+ * whole-store read. That sweep is the prime suspect for #735's burst: it is a
+ * boot-delayed periodic job with a five-minute minimum interval, it reads every
+ * row of every store it sweeps, and it deletes -- so its selection has to be
+ * provably the same set, not merely a similar one.
+ *
+ * Two deliberate properties make that provable:
+ *
+ *  - `updated_at` is the column the upsert writes from `entry.updatedAt ?? 0`,
+ *    so `updated_at < ?` here is the identical comparison the JavaScript sweep
+ *    made against the deserialised entry. It is not a second copy that can
+ *    drift; there is one writer for it.
+ *  - the `LIKE` is a cheap PRE-filter, never the authority. `isCronRunSessionKey`
+ *    still decides, in the caller, exactly as before. The pattern is written so
+ *    it can only ever OVER-select (every `agent:<id>:cron:<job>:run:<uuid>` key
+ *    matches it), which means a rejected candidate is a candidate the old code
+ *    also rejected, and a selected one passed the same predicate.
+ *
+ * Ordered by `session_key ASC`, which is DETERMINISTIC -- and deliberately not
+ * a reproduction of the old order, because the old order was the query
+ * planner's. `dbReadAllEntries` has no `ORDER BY`, so the map it built came back
+ * in whatever order SQLite chose for `WHERE agent_id = ?`: the primary key on a
+ * small namespace, `idx_sessions_updated_at` on a larger one. The equivalence
+ * test caught exactly that flip at 2,000 rows.
+ *
+ * It only ever mattered in one place, and there it was already arbitrary: when
+ * two expired runs share a `sessionId` and BOTH carry a `sessionFile`, the
+ * archive step keeps the last one seen. Every other case is order-independent
+ * (a run carrying a file always beats one that does not, whichever arrives
+ * first), and the set of keys deleted never depended on order at all. So this
+ * makes the answer stable instead of inheriting an answer that could change
+ * with the planner, and the test pins the tie explicitly.
+ */
+export function dbSelectExpiredCronRunRows(
+  storePath: string,
+  cutoffMs: number,
+): SessionExpiredCronRunRow[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const rows = stmt(
+    s,
+    `SELECT session_key,
+            json_extract(data_json, '$.sessionId')   AS session_id,
+            json_extract(data_json, '$.sessionFile') AS session_file
+       FROM sessions
+      WHERE agent_id = ?
+        AND updated_at < ?
+        AND session_key LIKE '%cron:%run:%'
+      ORDER BY session_key ASC`,
+  ).all(ns, cutoffMs) as Array<{
+    session_key: string;
+    session_id: string | null;
+    session_file: string | null;
+  }>;
+  return rows.map((row) => ({
+    sessionKey: row.session_key,
+    sessionId: typeof row.session_id === "string" ? row.session_id : undefined,
+    sessionFile:
+      typeof row.session_file === "string" ? row.session_file : undefined,
+  }));
+}
+
 export function dbListKeys(storePath: string): string[] {
   const s = open();
   if (!s) {
