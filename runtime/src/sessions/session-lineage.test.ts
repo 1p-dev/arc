@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_LINEAGE_DEPTH,
+  isTeamExcludedSessionKey,
   leadKeyOf,
   lineageEntryFields,
   lineageForNewChat,
@@ -130,5 +131,43 @@ describe("lineageEntryFields", () => {
     const fields = lineageEntryFields({ leadKey: LEAD, rootKey: LEAD, depth: 1, isHelper: true });
     expect(fields).toEqual({ spawnDepth: 1, rootSessionKey: LEAD });
     expect(Object.keys(fields).sort()).toEqual(["rootSessionKey", "spawnDepth"]);
+  });
+});
+
+describe("isTeamExcludedSessionKey", () => {
+  // Operator ruling, 2026-09-15: a team contains only chats spawned from a
+  // chat. Thousands of nightly cron runs under one chat would drown it.
+  it("excludes cron runs, which are spawned by a schedule and not by a chat", () => {
+    expect(isTeamExcludedSessionKey("agent:main:cron:nightly:run:abc")).toBe(true);
+    expect(isTeamExcludedSessionKey("agent:main:cron:nightly")).toBe(true);
+  });
+
+  it("excludes flow runtime children", () => {
+    expect(isTeamExcludedSessionKey("agent:main:flowdown:run-1")).toBe(true);
+  });
+
+  it("excludes infrastructure passthrough sessions", () => {
+    expect(isTeamExcludedSessionKey("agent:passthrough:auto-title:x")).toBe(true);
+    expect(isTeamExcludedSessionKey("agent:passthrough:openai:x")).toBe(true);
+  });
+
+  it("keeps the operator's own passthrough chats, which are ordinary chats", () => {
+    expect(isTeamExcludedSessionKey("agent:passthrough:aa:my-chat")).toBe(false);
+  });
+
+  it("keeps the four kinds a team is made of", () => {
+    expect(isTeamExcludedSessionKey("agent:main:subagent:job-1")).toBe(false);
+    expect(isTeamExcludedSessionKey("agent:main:subagent:a2a-1")).toBe(false);
+    expect(isTeamExcludedSessionKey("agent:main:acp:child")).toBe(false);
+    expect(isTeamExcludedSessionKey("agent:main:chat:lead")).toBe(false);
+  });
+
+  it("refuses to make an excluded chat a helper even when its row names a lead", () => {
+    // The row may well carry spawnedBy -- a cron run started from a chat does.
+    // The rule wins, or one chat collects thousands of nightly runs.
+    const cron = "agent:main:cron:nightly:run:abc";
+    expect(lineageFromEntry(cron, { spawnedBy: LEAD }).isHelper).toBe(false);
+    expect(lineageFromEntry(cron, { spawnedBy: LEAD }).rootKey).toBe(cron);
+    expect(lineageForNewChat({ sessionKey: cron, leadKey: LEAD }).isHelper).toBe(false);
   });
 });

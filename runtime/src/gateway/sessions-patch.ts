@@ -31,8 +31,6 @@ import type { EasyConfig } from "../config/config.js";
 import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions.js";
 import {
   isAcpSessionKey,
-  isCronSessionKey,
-  isFlowdownSessionKey,
   isSubagentSessionKey,
   normalizeAgentId,
   parseAgentSessionKey,
@@ -78,19 +76,17 @@ function supportsSpawnLineage(storeKey: string): boolean {
 }
 
 /**
- * Which chats may carry a team root.
+ * The shortest string that could be a session key.
  *
- * Wider than `supportsSpawnLineage` on purpose. Cron runs and Flow Runtime
- * children are spawned by a chat, so they are helper chats and belong in their
- * lead's team; the sidebar only ever hid them by matching a fragment of the
- * key. `rootSessionKey` is a new fact with new rules, so it gets its own
- * predicate rather than widening the one guarding `spawnedBy`,
- * `spawnedWorkspaceDir` and `spawnDepth`: loosening those for cron sessions
- * would change validation nobody asked to change.
+ * Deliberately NOT another key-format validator (operator ruling, 2026-09-15):
+ * key formats vary widely, this repo already carries several validators for
+ * them, and one more is the wrong direction. A root is always a key the store
+ * already holds, produced by the same code that produced the row's own key, so
+ * the only thing worth rejecting here is an empty or obviously truncated value.
+ * Which chats BELONG to a team is decided by the lineage rules in
+ * sessions/session-lineage.ts, not by this patch gate.
  */
-function supportsTeamLineage(storeKey: string): boolean {
-  return supportsSpawnLineage(storeKey) || isCronSessionKey(storeKey) || isFlowdownSessionKey(storeKey);
-}
+const MIN_SESSION_KEY_LENGTH = 3;
 
 function normalizeSubagentRole(raw: string): "orchestrator" | "leaf" | undefined {
   const normalized = raw.trim().toLowerCase();
@@ -240,11 +236,8 @@ export async function applySessionsPatchToStore(params: {
         return invalid("rootSessionKey cannot be cleared once set");
       }
     } else if (raw !== undefined) {
-      if (!supportsTeamLineage(storeKey)) {
-        return invalid("rootSessionKey is only supported for spawned sessions");
-      }
       const trimmed = raw.trim();
-      if (!trimmed) {
+      if (trimmed.length < MIN_SESSION_KEY_LENGTH) {
         return invalid("invalid rootSessionKey: empty");
       }
       if (existing?.rootSessionKey && existing.rootSessionKey !== trimmed) {
