@@ -26,6 +26,8 @@ import {
 
 const AGENT = "main";
 const SCALE_COUNT = 10_000;
+/** The key shape a team chat creates -- a helper, not an excluded kind. */
+const TEAM_THREAD_KEY = `agent:${AGENT}:subagent:a2a-7a4acbb5-0000-4000-8000-000000000001`;
 
 let tempRoot = "";
 let stateDir = "";
@@ -204,9 +206,43 @@ describe("lineage backfill", () => {
     });
   });
 
+  it("re-arms on reset, so a row the projection got wrong is repaired by the next sweep", async () => {
+    // The one-off repair for the rows already wrong on a live tenant: the team
+    // chat that landed with spawnedBy set and a `depth 0, leadKey NULL` row.
+    // `session_index.reindex` calls resetLineageBackfill for exactly this.
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      [TEAM_THREAD_KEY]: entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
+    });
+    await runLineageBackfill({ storePath: storePath() });
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET leadKey = NULL, rootKey = NULL, depth = 0 WHERE sessionKey = ?")
+      .run(TEAM_THREAD_KEY);
+
+    // Without the re-arm the sweep is done and refuses to look again.
+    const finished = await runLineageBackfill({ storePath: storePath() });
+    expect(finished.scanned).toBe(0);
+    expect(projectionOf(TEAM_THREAD_KEY).depth).toBe(0);
+
+    resetLineageBackfill();
+    expect(isLineageBackfillDone()).toBe(false);
+    await runLineageBackfill({ storePath: storePath() });
+    expect(projectionOf(TEAM_THREAD_KEY)).toEqual({
+      leadKey: "agent:main:chat:lead",
+      rootKey: "agent:main:chat:lead",
+      depth: 1,
+    });
+    expect(kindOf(TEAM_THREAD_KEY)).toBe("helper");
+  });
+
   it("sweeps the 10k fixture in bounded chunks, with no chunk long enough to stall a boot", async () => {
     const entries: Record<string, SessionEntry> = {};
     entries[`agent:${AGENT}:main`] = entry({ updatedAt: 1 });
+    // A team-chat thread key among them: `isTeamExcludedSessionKey` must NOT
+    // exclude it (it is a chat spawned by a chat, which is the definition of a
+    // helper), and it carries spawnedBy with no stored depth, which is the
+    // exact state of the row the operator hit on mai.
+    entries[TEAM_THREAD_KEY] = entry({ updatedAt: 2, spawnedBy: `agent:${AGENT}:main` });
     for (let i = 0; i < SCALE_COUNT; i += 1) {
       // One in five is a helper, which is the shape of a tenant that runs jobs.
       entries[`agent:${AGENT}:sess-${i}`] = entry({
@@ -220,10 +256,17 @@ describe("lineage backfill", () => {
     const summary = await runLineageBackfill({ storePath: storePath(), chunkSize: 200 });
     const elapsedMs = performance.now() - started;
 
-    expect(summary.scanned).toBe(SCALE_COUNT + 1);
+    expect(summary.scanned).toBe(SCALE_COUNT + 2);
     expect(isLineageBackfillDone()).toBe(true);
+    // A row with spawnedBy and no stored depth is a helper of depth 1.
     expect(projectionOf(`agent:${AGENT}:sess-0`).depth).toBe(1);
     expect(projectionOf(`agent:${AGENT}:sess-1`).depth).toBe(0);
+    expect(projectionOf(TEAM_THREAD_KEY)).toEqual({
+      leadKey: `agent:${AGENT}:main`,
+      rootKey: `agent:${AGENT}:main`,
+      depth: 1,
+    });
+    expect(kindOf(TEAM_THREAD_KEY)).toBe("helper");
 
     // What actually protects a boot is the per-chunk cost, not the total: the
     // sweep yields between chunks, so the event loop is free in between. A

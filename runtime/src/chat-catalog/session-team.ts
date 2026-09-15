@@ -222,13 +222,21 @@ export function readSessionTeam(params: {
   // chats this one spawned. The root scopes the query so it rides
   // idx_session_index_root_depth_recency instead of the leadKey column alone.
   const cutoff = new Date(now - activeWithinMs).toISOString();
+  // `COALESCE(lastTextAt, createdAt)`: a helper that has just been spawned and
+  // has not spoken yet has no `lastTextAt`, and reading the window off that
+  // column alone hid every helper for the seconds between its spawn and its
+  // first message -- on the avatar strip, which is exactly when an operator is
+  // watching for it to appear. A chat created inside the window is active; one
+  // created outside it and never used falls behind "More helpers" like any
+  // other stale row.
+  const activity = "COALESCE(lastTextAt, createdAt)";
   const activeRows = (
     db
       .prepare(
         `SELECT ${TEAM_COLUMNS} FROM session_index
           WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
-            AND lastTextAt IS NOT NULL AND lastTextAt >= ?
-          ORDER BY lastTextAt DESC, sessionKey
+            AND ${activity} >= ?
+          ORDER BY ${activity} DESC, sessionKey
           LIMIT ?`,
       )
       .all(...sqlParams(rootKey, current.key, cutoff, helperLimit)) as Record<string, unknown>[]

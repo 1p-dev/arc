@@ -116,18 +116,20 @@ export function lineageFromEntry(sessionKey: string, entry: LineageFields | null
 }
 
 /**
- * The lineage to stamp on a chat being created, given its lead's row.
+ * The lineage a chat carries, given the chat it sits under.
  *
- * Called by every spawner path (subagent spawn, ACP spawn, job worker,
- * teammate/A2A, cron isolated run) in the same write that creates the row, so
- * the three fields are present from the first moment the chat exists and no
- * surface ever has to walk to find them.
+ * The ONE derivation every write goes through. Not just creation: the patch
+ * gate calls it for any write that leaves a lead on the row, because the spawn
+ * paths do not all write their lineage in the same call that creates the row --
+ * the team-chat thread path records its parentage on `sessions.create` and its
+ * `spawnedBy` on a later `sessions.patch`, and before this it left `spawnDepth`
+ * and `rootSessionKey` unset for ever (mai, 2026-09-15).
  *
  * `leadEntry` is the lead's own row when the caller already holds it, which
  * every spawner does. Passing null is safe and costs correctness only for a
  * chain deeper than two: the child then roots at its lead.
  */
-export function lineageForNewChat(params: {
+export function lineageUnder(params: {
   sessionKey: string;
   leadKey: string | null | undefined;
   leadEntry?: LineageFields | null;

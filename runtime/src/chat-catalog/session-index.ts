@@ -1211,6 +1211,56 @@ export function sessionIndexSetKind(sessionKey: string, kind: string | null): vo
 }
 
 /**
+ * Project a chat's helper lineage onto its catalogue row.
+ *
+ * The ONE projector. `sessionIndexOnStart` can only carry lineage for a row it
+ * is creating at `session_start`, and the spawn paths do not all have their
+ * lineage by then: the team-chat thread path writes its parentage to
+ * sessions.db by `sessions.patch` AFTER the row exists, so nothing projected it
+ * and the chat listed as a lead with no helpers (mai, 2026-09-15). Every write
+ * that leaves a lead on a session row calls this in the same operation.
+ *
+ * Overwrites rather than fills: the caller has just derived this from the
+ * authority, so it is fresher than whatever the row holds. The rule that an
+ * upsert WITHOUT lineage leaves the columns alone is unchanged -- that rule is
+ * about callers who do not know, and this caller does.
+ *
+ * `deletedAt` is deliberately untouched: patching a trashed chat must not
+ * resurrect it in the sidebar.
+ */
+export function sessionIndexSetLineage(
+  sessionKey: string,
+  lineage: { leadKey: string | null; rootKey: string; depth: number },
+): void {
+  const db = getDb();
+  const ts = now();
+  const agentId = deriveAgentId(sessionKey);
+  const depth = Math.max(0, Math.trunc(Number(lineage.depth) || 0));
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       leadKey   = excluded.leadKey,
+       rootKey   = excluded.rootKey,
+       depth     = excluded.depth,
+       chatKind  = excluded.chatKind,
+       updatedAt = excluded.updatedAt`,
+  ).run(
+    ...sqlParams(
+      sessionKey,
+      agentId,
+      lineage.leadKey ?? null,
+      lineage.rootKey,
+      depth,
+      deriveChatKind(sessionKey, depth),
+      ts,
+      ts,
+    ),
+  );
+}
+
+/**
  * Accumulate token usage from an LLM call.
  *
  * `input` / `output` accumulate (CUMULATIVE across all turns of the session).

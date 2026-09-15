@@ -30,6 +30,8 @@ function seed(params: {
   depth?: number;
   agoMs?: number;
   deleted?: boolean;
+  /** A chat that has been created but has not produced a message yet. */
+  silent?: boolean;
 }): void {
   const stamp = new Date(NOW - (params.agoMs ?? 0)).toISOString();
   getChatCatalogDb()
@@ -46,7 +48,7 @@ function seed(params: {
       params.leadKey ?? null,
       params.rootKey ?? null,
       params.depth ?? 0,
-      stamp,
+      params.silent ? null : stamp,
       stamp,
       stamp,
       params.deleted ? stamp : null,
@@ -86,6 +88,34 @@ describe("readSessionTeam", () => {
     expect(team.helpers.active.map((row) => row.key)).toEqual([HELPER_B, HELPER_A]);
     expect(team.totalHelpers).toBe(2);
     expect(team.helpers.moreCount).toBe(0);
+  });
+
+  it("shows a helper that has been spawned but has not spoken yet", () => {
+    // The avatar strip reads this, and an operator watching for a teammate to
+    // appear watches the seconds between its spawn and its first message. A
+    // chat created inside the window is active, `lastTextAt` or no.
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({ key: HELPER_A, leadKey: LEAD, rootKey: LEAD, depth: 1, agoMs: 2_000, silent: true });
+
+    const team = readSessionTeam({ sessionKey: LEAD, now: NOW });
+    expect(team.helpers.active.map((row) => row.key)).toEqual([HELPER_A]);
+    expect(team.helpers.moreCount).toBe(0);
+  });
+
+  it("still retires a chat created outside the window and never used", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    seed({
+      key: HELPER_A,
+      leadKey: LEAD,
+      rootKey: LEAD,
+      depth: 1,
+      agoMs: DEFAULT_TEAM_ACTIVE_WINDOW_MS + 60_000,
+      silent: true,
+    });
+
+    const team = readSessionTeam({ sessionKey: LEAD, now: NOW });
+    expect(team.helpers.active).toEqual([]);
+    expect(team.helpers.moreCount).toBe(1);
   });
 
   it("moves helpers older than the window behind More helpers without reading them", () => {
