@@ -6,7 +6,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { acpHarnessAgentLike } from "@/lib/acp-harness";
 import { ArrowDown } from "lucide-react";
 import { MemberDetail, summarise, type StripMember } from "./AgentSlider";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AgentEntry } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import { AVATAR_STACK_BUTTON_CLASS, AVATAR_STACK_FACE_CLASS } from "@/lib/avatarStack";
@@ -413,6 +413,11 @@ export function TeamTreeModal({
                 <ArrowDown className="-mt-0.5 h-3.5 w-3.5 text-primary" strokeWidth={3} />
               </div>
             ) : null}
+            {/* The popup shows on hover, as on the strip, and a click opens
+                the chat (operator, 2026-09-15). disableHoverableContent for
+                the same reason as the strip: the popup is read-only and the
+                grace area would refuse the neighbours' hover. */}
+            <TooltipProvider delayDuration={150} disableHoverableContent>
             {layout.nodes.map((node) => {
               const isCurrent = node.key === currentKey;
               // Resolved from the agent list, so an uploaded identity avatar
@@ -420,15 +425,15 @@ export function TeamTreeModal({
               // alone only ever reached the fallback.
               const member = toStripMember(node, agents, leadKeys.has(node.key));
               return (
-                <Popover key={node.key}>
-                  <PopoverTrigger asChild>
+                <Tooltip key={node.key}>
+                  <TooltipTrigger asChild>
                     <button
                       type="button"
                       data-testid="team-tree-node"
                       data-current={isCurrent ? "true" : undefined}
                       aria-current={isCurrent ? "true" : undefined}
                       aria-label={node.displayName ?? node.label ?? node.key}
-                      onDoubleClick={() => {
+                      onClick={() => {
                         navigate(keyToPath(node.key));
                         onOpenChange(false);
                       }}
@@ -455,22 +460,14 @@ export function TeamTreeModal({
                         />
                       </span>
                     </button>
-                  </PopoverTrigger>
-                  <PopoverContent side="top" align="start" arrow className="w-auto p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigate(keyToPath(node.key));
-                        onOpenChange(false);
-                      }}
-                      className="w-full rounded-lg px-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-                    >
-                      <MemberDetail member={member} now={now} />
-                    </button>
-                  </PopoverContent>
-                </Popover>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" arrow className="p-3">
+                    <MemberDetail member={member} now={now} />
+                  </TooltipContent>
+                </Tooltip>
               );
             })}
+            </TooltipProvider>
           </div>
         </div>
       </DialogContent>

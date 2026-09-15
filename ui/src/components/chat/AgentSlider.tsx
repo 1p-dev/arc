@@ -287,6 +287,7 @@ function MemberAvatar({
   rowClass,
   now,
   onOpen,
+  onTooltipOpen,
 }: {
   member: StripMember;
   /** Hold the hover lift permanently (the parent chat). */
