@@ -17,6 +17,7 @@ import { resolveAgentDir } from "../agents/agent-scope.js";
 import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { APPENDED_WITHOUT_RUN_FIELD } from "./appended-without-run.js";
 
 /** The session-file half, kept in its own module for the seam's sake; see there. */
 export { ensureAppendableSession } from "./chat-append-session.js";
@@ -35,6 +36,14 @@ export type ChatAttachmentManifestRef = {
 const CHAT_ATTACHMENT_MANIFEST_START = "<chat-attachments>";
 const CHAT_ATTACHMENT_MANIFEST_END = "</chat-attachments>";
 
+/**
+ * Build the transcript row for the append-only half of `chat.appendMessage`
+ * (`startTurn=false`). A user row built here is stamped
+ * `openclawAppendedWithoutRun` because no run is being started for it: see
+ * `sessions/appended-without-run.ts` for why the interrupted-turn closer must
+ * be able to tell those rows apart from a real dangling turn. Assistant rows
+ * carry no mark -- they are already a reply, so they never look dangling.
+ */
 export function buildAppendedTranscriptMessage(params: {
   role: ChatAppendRole;
   message: string;
@@ -46,6 +55,7 @@ export function buildAppendedTranscriptMessage(params: {
     content: params.message,
     timestamp: params.timestamp,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+    ...(params.role === "user" ? { [APPENDED_WITHOUT_RUN_FIELD]: true } : {}),
   };
 }
 

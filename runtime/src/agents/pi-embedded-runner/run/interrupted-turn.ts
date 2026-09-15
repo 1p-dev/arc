@@ -15,10 +15,16 @@
  * dangling turns -- they are designed to reach the model in transcript order,
  * and the wire turn validators (validateAnthropicTurns/validateGeminiTurns)
  * merge any consecutive user-role messages per provider.
+ *
+ * Neither are user messages appended without starting a run (user-role with
+ * `openclawAppendedWithoutRun`): no run ever took them as input, so no run can
+ * have died owing them a reply. The streaming voice recorder produces a run of
+ * them before every dictated turn -- see `sessions/appended-without-run.ts`.
  */
 
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { buildGatewayInjectedAssistantMessage } from "../../../gateway/server-methods/chat-transcript-inject.js";
+import { isAppendedWithoutRunMessage } from "../../../sessions/appended-without-run.js";
 import {
   normalizeSystemEntryMeta,
   type SystemEntryMeta,
@@ -35,17 +41,19 @@ export const INTERRUPTED_TURN_CLOSER_TEXT =
 
 /**
  * Append an assistant-role closer when the session leaf is an unanswered real
- * user message. Walks past forwarded system entries (which legitimately sit on
- * the chain as user-role messages) to find out whether a real user turn is
- * dangling. Returns true when a closer was appended -- the caller must rebuild
- * its in-memory context from the session manager.
+ * user message. Walks past the user-role rows that legitimately sit on the
+ * chain between turns -- forwarded system entries, and messages appended
+ * without starting a run -- to find out whether a real user turn is dangling.
+ * Returns true when a closer was appended -- the caller must rebuild its
+ * in-memory context from the session manager.
  */
 export function closeInterruptedTurnIfNeeded(sessionManager: InterruptedTurnSessionManager): boolean {
   let hasDanglingUserTurn = false;
   let cursor = sessionManager.getLeafEntry();
   while (cursor?.type === "message" && cursor.message.role === "user") {
-    const systemMeta = normalizeSystemEntryMeta((cursor.message as unknown as Record<string, unknown>).openclawSystem);
-    if (!systemMeta) {
+    const message = cursor.message as unknown as Record<string, unknown>;
+    const systemMeta = normalizeSystemEntryMeta(message.openclawSystem);
+    if (!systemMeta && !isAppendedWithoutRunMessage(message)) {
       hasDanglingUserTurn = true;
       break;
     }
