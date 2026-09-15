@@ -43,6 +43,7 @@ import {
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
 import {
   backfillChatKinds,
   resetLineageBackfill,
@@ -616,6 +617,13 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
           : undefined,
         allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
           ? p.allowSessionKeyContains.filter((v) => typeof v === "string")
+          : undefined,
+        // The helper-chat axes the sidebar's cog sends; the store filters them
+        // in SQL over depth and chatKind (an explicit kinds ask overrides the
+        // standing key hiding above).
+        helpers: p.helpers === "exclude" || p.helpers === "only" || p.helpers === "include" ? p.helpers : undefined,
+        kinds: Array.isArray(p.kinds)
+          ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
           : undefined,
         isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
         isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
