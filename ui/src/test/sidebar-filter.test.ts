@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SIDEBAR_FILTER,
+  effectiveSidebarFilter,
+  isDefaultSidebarFilter,
+  isStatusAxisDisabled,
+  sidebarEmptyStateText,
+  sidebarFilterRequest,
+  sidebarFilterScopeKey,
+  sidebarFilterSummary,
+  type SidebarFilter,
+} from "@/lib/sidebarFilter";
+
+const filter = (over: Partial<SidebarFilter> = {}): SidebarFilter => ({
+  ...DEFAULT_SIDEBAR_FILTER,
+  ...over,
+});
+
+describe("sidebar filter defaults", () => {
+  it("defaults to lead chats with any status", () => {
+    // The whole point of the feature: helper chats are out of the default view.
+    expect(DEFAULT_SIDEBAR_FILTER).toEqual({ chats: "lead", status: "any" });
+    expect(isDefaultSidebarFilter(DEFAULT_SIDEBAR_FILTER)).toBe(true);
+  });
+
+  it("knows when the selection is off default, which is what shows Reset and the badge", () => {
+    expect(isDefaultSidebarFilter(filter({ chats: "helpers" }))).toBe(false);
+    expect(isDefaultSidebarFilter(filter({ status: "unread" }))).toBe(false);
+  });
+});
+
+describe("All suppresses the status axis", () => {
+  it("greys the status axis when All is chosen", () => {
+    expect(isStatusAxisDisabled(filter({ chats: "all" }))).toBe(true);
+    expect(isStatusAxisDisabled(filter({ chats: "lead" }))).toBe(false);
+    expect(isStatusAxisDisabled(filter({ chats: "helpers" }))).toBe(false);
+  });
+
+  it("ignores the chosen status while All is selected", () => {
+    expect(effectiveSidebarFilter({ chats: "all", status: "unread" })).toEqual({
+      chats: "all",
+      status: "any",
+    });
+  });
+
+  it("remembers the chosen status so leaving All restores it", () => {
+    // Deliberately not cleared in state: only the request reads through the
+    // suppression, so a round trip through All is not destructive.
+    const chosen: SidebarFilter = { chats: "all", status: "unread" };
+    expect(chosen.status).toBe("unread");
+    expect(effectiveSidebarFilter({ ...chosen, chats: "lead" })).toEqual({
+      chats: "lead",
+      status: "unread",
+    });
+  });
+});
+
+describe("sidebarFilterRequest", () => {
+  it("compiles the three chat modes onto the helpers axis", () => {
+    expect(sidebarFilterRequest(filter({ chats: "lead" })).helpers).toBe("exclude");
+    expect(sidebarFilterRequest(filter({ chats: "helpers" })).helpers).toBe("only");
+    expect(sidebarFilterRequest(filter({ chats: "all" })).helpers).toBe("include");
+  });
+
+  it("compiles the three status modes onto the unread axis", () => {
+    expect(sidebarFilterRequest(filter({ status: "any" })).unread).toBeUndefined();
+    expect(sidebarFilterRequest(filter({ status: "unread" })).unread).toBe(true);
+    expect(sidebarFilterRequest(filter({ status: "read" })).unread).toBe(false);
+  });
+
+  it("sends no status filter at all under All", () => {
+    expect(sidebarFilterRequest({ chats: "all", status: "unread" })).toEqual({ helpers: "include" });
+  });
+});
+
+describe("scope key", () => {
+  it("keys two filters that fetch the same rows identically", () => {
+    // Under All the status is inert, so these two must share a cache scope or
+    // the sidebar refetches identical rows and blanks between them.
+    expect(sidebarFilterScopeKey({ chats: "all", status: "unread" })).toBe(
+      sidebarFilterScopeKey({ chats: "all", status: "read" }),
+    );
+  });
+
+  it("keys filters that fetch different rows differently", () => {
+    expect(sidebarFilterScopeKey(filter({ chats: "lead" }))).not.toBe(
+      sidebarFilterScopeKey(filter({ chats: "helpers" })),
+    );
+    expect(sidebarFilterScopeKey(filter({ status: "unread" }))).not.toBe(
+      sidebarFilterScopeKey(filter({ status: "read" })),
+    );
+  });
+});
+
+describe("tooltip wording", () => {
+  it("reads as one word on the default, not 'Lead · Any'", () => {
+    expect(sidebarFilterSummary(DEFAULT_SIDEBAR_FILTER)).toBe("Lead");
+  });
+
+  it("joins both axes when both are chosen", () => {
+    expect(sidebarFilterSummary({ chats: "lead", status: "unread" })).toBe("Lead · Unread");
+    expect(sidebarFilterSummary({ chats: "helpers", status: "read" })).toBe("Helpers · Read");
+  });
+
+  it("drops the suppressed status under All", () => {
+    expect(sidebarFilterSummary({ chats: "all", status: "unread" })).toBe("All");
+  });
+});
+
+describe("empty states", () => {
+  it("names the axis that emptied the list", () => {
+    expect(sidebarEmptyStateText(DEFAULT_SIDEBAR_FILTER)).toBe("No chats yet");
+    expect(sidebarEmptyStateText(filter({ status: "unread" }))).toBe("No unread chats");
+    expect(sidebarEmptyStateText(filter({ status: "read" }))).toBe("No read chats");
+    expect(sidebarEmptyStateText(filter({ chats: "helpers" }))).toBe("No helper chats");
+  });
+});
