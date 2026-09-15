@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Settings2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   CHATS_FILTER_LABELS,
@@ -109,9 +111,23 @@ export function SidebarFilterMenu({
   const offDefault = !isDefaultSidebarFilter(filter);
   const summary = sidebarFilterSummary(filter);
   const nothingUnread = unreadCount === 0;
+  const isMobile = useIsMobile();
+  // Controlled so a choice can close the menu: picking a pill is the whole
+  // errand, and a panel that stays open after it reads as not having taken
+  // the click (operator ruling 2026-09-15). Reset and Mark all read close it
+  // for the same reason; Mark all read hands over to its own confirmation.
+  const [open, setOpen] = useState(false);
+  const setOpenAndTell = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  const choose = (next: SidebarFilter) => {
+    onChange(next);
+    setOpenAndTell(false);
+  };
 
   return (
-    <Popover onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={setOpenAndTell}>
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -139,7 +155,17 @@ export function SidebarFilterMenu({
         </Tooltip>
       </TooltipProvider>
 
-      <PopoverContent align="end" className="w-64 p-3">
+      {/* Desktop: beside the sidebar with a nub, the way the agent and project
+          pickers open, so it reads as the sidebar's own panel rather than a
+          dropdown over the list. Mobile keeps the drop-down: there is no room
+          to the right of a full-width sidebar. */}
+      <PopoverContent
+        side={isMobile ? "bottom" : "right"}
+        align={isMobile ? "end" : "start"}
+        arrow={!isMobile}
+        collisionPadding={8}
+        className="w-64 p-3"
+      >
         <div className="flex flex-col gap-3">
           <Group label="Chats">
             {CHATS_FILTER_ORDER.map((option: ChatsFilter) => (
@@ -147,7 +173,7 @@ export function SidebarFilterMenu({
                 key={option}
                 active={filter.chats === option}
                 label={CHATS_FILTER_LABELS[option]}
-                onSelect={() => onChange({ ...filter, chats: option })}
+                onSelect={() => choose({ ...filter, chats: option })}
               />
             ))}
           </Group>
@@ -159,7 +185,7 @@ export function SidebarFilterMenu({
                 active={!statusDisabled && filter.status === option}
                 disabled={statusDisabled}
                 label={STATUS_FILTER_LABELS[option]}
-                onSelect={() => onChange({ ...filter, status: option })}
+                onSelect={() => choose({ ...filter, status: option })}
               />
             ))}
           </Group>
@@ -167,7 +193,10 @@ export function SidebarFilterMenu({
           <div className="flex items-center justify-between border-t border-sidebar-border pt-2">
             <button
               type="button"
-              onClick={onMarkAllRead}
+              onClick={() => {
+                setOpenAndTell(false);
+                onMarkAllRead();
+              }}
               disabled={markAllReadBusy || nothingUnread}
               title={nothingUnread ? `Nothing unread under ${summary}` : `Mark every unread chat under ${summary} read`}
               className="text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
@@ -177,7 +206,7 @@ export function SidebarFilterMenu({
             {offDefault ? (
               <button
                 type="button"
-                onClick={() => onChange(DEFAULT_SIDEBAR_FILTER)}
+                onClick={() => choose(DEFAULT_SIDEBAR_FILTER)}
                 className="text-[12px] text-muted-foreground transition-colors hover:text-foreground"
               >
                 Reset

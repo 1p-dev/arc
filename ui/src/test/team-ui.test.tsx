@@ -234,6 +234,8 @@ describe("the sidebar cog menu", () => {
     fireEvent.click(button);
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
 
+    // The click closes the menu (it hands over to the confirmation), so open
+    // it again to read the zero state.
     rerender(
       <SidebarFilterMenu
         filter={{ chats: "helpers", status: "any" }}
@@ -242,7 +244,8 @@ describe("the sidebar cog menu", () => {
         unreadCount={0}
       />,
     );
-    const zero = screen.getByText("Mark all read (0)");
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    const zero = await screen.findByText("Mark all read (0)");
     expect(zero.hasAttribute("disabled")).toBe(true);
     expect(zero.getAttribute("title")).toBe("Nothing unread under Helpers");
   });
