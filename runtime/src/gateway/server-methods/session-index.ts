@@ -860,10 +860,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // Re-arm the bounded sweep to refill from the spawnedBy chain, which is
       // the authority, rather than trusting the payload to know.
       resetLineageBackfill();
-      // And reclassify now rather than only when the sweep next runs: it is one
-      // statement over one table, measured at 85ms on a 10k store, and it means
-      // the sidebar is right the moment a reindex returns.
-      backfillChatKinds();
+      // And reclassify now rather than only when the sweep next runs, so the
+      // sidebar is right the moment a reindex returns. Awaited, and chunked
+      // inside: it yields between chunks, so a reindex on a large store costs
+      // this request a few macrotasks rather than costing every other request a
+      // stalled loop.
+      await backfillChatKinds();
       // And run the re-armed sweep now, off this request: without it the
       // helpers a reindex just flattened to depth 0 would stay hidden until
       // the next boot ran the sweep.

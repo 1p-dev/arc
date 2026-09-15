@@ -259,28 +259,97 @@ export function backfillLineageChunk(params: {
   };
 }
 
+/** Rows reclassified per chunk. Sized like the lineage chunk, and for the same
+ *  reason: the cost that matters is the cost of one synchronous step. */
+export const DEFAULT_KIND_BACKFILL_CHUNK = 200;
+
+export type ChatKindBackfillChunkResult = {
+  scanned: number;
+  /** Rows whose kind actually changed. */
+  reclassified: number;
+  nextRowId: number;
+  done: boolean;
+};
+
 /**
- * Reclassify every row's kind in one statement.
+ * Reclassify one bounded window of rows, by rowid.
  *
- * Not chunked, unlike the lineage sweep: this is a single UPDATE over one table
- * using string functions on a column already in memory, with no per-row read of
- * another store and no JSON parsing. It is milliseconds on a tenant-sized
- * store, and the measurement beside the lineage figure keeps that honest.
+ * The window is taken first and the UPDATE is then fenced to it, so the
+ * statement that writes can only ever touch `chunkSize` rows however the table
+ * grows underneath the sweep. rowid is the cursor because it is stable and
+ * ordered: a row inserted mid-sweep lands after the cursor and is picked up by a
+ * later chunk rather than shifting the rows under it, which an OFFSET would.
+ */
+export function backfillChatKindsChunk(params: {
+  afterRowId: number;
+  chunkSize?: number;
+}): ChatKindBackfillChunkResult {
+  const chunkSize = Math.max(1, params.chunkSize ?? DEFAULT_KIND_BACKFILL_CHUNK);
+  const db = getChatCatalogDb();
+  const window = db
+    .prepare("SELECT rowid AS rid FROM session_index WHERE rowid > ? ORDER BY rowid LIMIT ?")
+    .all(...sqlParams(params.afterRowId, chunkSize)) as Array<{ rid: number }>;
+  if (window.length === 0) {
+    return { scanned: 0, reclassified: 0, nextRowId: params.afterRowId, done: true };
+  }
+  const lastRowId = Number(window[window.length - 1]?.rid ?? params.afterRowId);
+  const derived = chatKindSqlCase("sessionKey", "depth");
+  const result = db
+    .prepare(
+      `UPDATE session_index SET chatKind = ${derived}
+        WHERE rowid > ? AND rowid <= ? AND chatKind IS NOT (${derived})`,
+    )
+    .run(...sqlParams(params.afterRowId, lastRowId));
+  return {
+    scanned: window.length,
+    reclassified: Number(result.changes ?? 0),
+    nextRowId: lastRowId,
+    done: window.length < chunkSize,
+  };
+}
+
+/**
+ * Reclassify every row's kind, in chunks, yielding between them.
+ *
+ * It was one statement over the whole table, on the argument that string
+ * functions over a column already in memory are milliseconds. On ai.host.example.com it
+ * reclassified 1,345 rows in 612 ms and the event loop was measured blocked for
+ * 821 ms across it: one statement is one synchronous step whatever it is doing
+ * inside, and a tenant's boot felt every millisecond of it. It now yields on the
+ * same boundary the lineage pass does, so no single step holds the loop.
  *
  * Idempotent by construction rather than by a marker: `chatKind` is a pure
- * function of the key and the depth, so running it twice writes the same
- * answer, and the `WHERE` clause means the second run writes nothing at all.
+ * function of the key and the depth, so running it twice writes the same answer,
+ * and the `WHERE` clause means the second run writes nothing at all. That is
+ * also what makes the chunking safe to interrupt: there is no half-applied
+ * state, only rows not reached yet.
  *
  * Runs AFTER lineage, because `helper` is `depth > 0` and the depth has to be
  * right first.
  */
-export function backfillChatKinds(): { reclassified: number; elapsedMs: number } {
+export async function backfillChatKinds(params?: { chunkSize?: number }): Promise<{
+  reclassified: number;
+  scanned: number;
+  chunks: number;
+  elapsedMs: number;
+}> {
   const startedAt = Date.now();
-  const derived = chatKindSqlCase("sessionKey", "depth");
-  const result = getChatCatalogDb()
-    .prepare(`UPDATE session_index SET chatKind = ${derived} WHERE chatKind IS NOT (${derived})`)
-    .run();
-  return { reclassified: Number(result.changes ?? 0), elapsedMs: Date.now() - startedAt };
+  let afterRowId = 0;
+  let reclassified = 0;
+  let scanned = 0;
+  let chunks = 0;
+  for (;;) {
+    const chunk = backfillChatKindsChunk({ afterRowId, chunkSize: params?.chunkSize });
+    reclassified += chunk.reclassified;
+    scanned += chunk.scanned;
+    afterRowId = chunk.nextRowId;
+    chunks += 1;
+    if (chunk.done) {
+      break;
+    }
+    await yieldToLoop();
+  }
+  return { reclassified, scanned, chunks, elapsedMs: Date.now() - startedAt };
 }
 
 /** One macrotask boundary, so a chunk never holds the loop across the next. */
@@ -323,8 +392,10 @@ export async function runLineageBackfill(params: {
     writeMeta(CURSOR_KEY, String(offset));
     if (chunk.done) {
       // Kinds last: `helper` is `depth > 0`, so the depths have to be settled.
-      const kinds = backfillChatKinds();
-      log.info(`lineage backfill: reclassified ${kinds.reclassified} row kind(s) in ${kinds.elapsedMs}ms`);
+      const kinds = await backfillChatKinds({ chunkSize: params.chunkSize });
+      log.info(
+        `lineage backfill: reclassified ${kinds.reclassified} row kind(s) in ${kinds.chunks} chunk(s), ${kinds.elapsedMs}ms`,
+      );
       writeMeta(DONE_KEY, new Date().toISOString());
       break;
     }
