@@ -54,18 +54,38 @@ export type SessionTeam = {
 const TEAM_STALE_MS = 30_000;
 
 /**
- * Events inside this window collapse into ONE refetch per open chat, made
- * when the window closes.
+ * Structural events inside this window collapse into ONE refetch per open
+ * chat, made when the window closes (operator ruling 2026-09-15: structural
+ * events only, three seconds).
  *
  * The browser learns of session-index changes from a tail polled every 2.5 s,
- * so a streaming turn's events (the lead's messages, each helper's messages,
- * their titles) land as one synchronous batch. Any window shorter than the
- * poll merges a whole batch into one request; this is the shortest of the
- * range allowed (1 to 2 s), so a helper that has just been spawned still shows
- * about a second after its event arrives. Whatever the event volume, a busy
- * team costs at most one request a second.
+ * so a turn's events land as one batch; three seconds folds a batch and its
+ * neighbour into one request. A helper that has just been spawned shows within
+ * three seconds of its event, and so does a finish.
  */
-export const TEAM_REFRESH_WINDOW_MS = 1_000;
+export const TEAM_REFRESH_WINDOW_MS = 3_000;
+
+/**
+ * The actions that change a team's shape: a helper starting or ending, a chat
+ * deleted, trashed, restored, adopted, archived or re-filed, and the bulk
+ * rewrites. A `message` (every message of every member while it streams),
+ * a compaction, a pin or a title change never move a face on the strip, so
+ * they are never a request (operator ruling 2026-09-15).
+ */
+const STRUCTURAL_ACTIONS: ReadonlySet<string> = new Set([
+  "session_start",
+  "session_end",
+  "delete",
+  "adopt",
+  "restore",
+  "trash_bulk",
+  "restore_bulk",
+  "archive",
+  "unarchive",
+  "reindex",
+  "reconcile",
+  "kind",
+]);
 
 export function sessionTeamQueryKey(sessionKey: string): string[] {
   return ["session-team", sessionKey];
@@ -135,6 +155,8 @@ function teamMemberKeys(team: SessionTeam | null | undefined): ReadonlySet<strin
  */
 function concernsTeam(event: OrchestrationEvent, sessionKey: string, memberKeys: ReadonlySet<string>): boolean {
   if (event.type !== "session_index.updated") return false;
+  const action = typeof event.payload?.action === "string" ? event.payload.action : "";
+  if (!STRUCTURAL_ACTIONS.has(action)) return false;
   const id = event.entityId;
   if (!id || id === "*" || id === sessionKey || memberKeys.has(id)) return true;
   const payload = event.payload;

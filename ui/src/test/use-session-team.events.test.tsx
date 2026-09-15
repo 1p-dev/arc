@@ -123,12 +123,23 @@ describe("useSessionTeam turns session-index events into requests", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("a burst naming members is one request when the window closes, and an unchanged answer is the same team object", async () => {
+  it("members streaming is no request: a message never moves a face", async () => {
+    const { request } = await openLead();
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) {
+        bus.emit(updated(i % 2 ? LEAD : HELPER, { action: "message", agentId: "main" }));
+      }
+    });
+    await elapse(TEAM_REFRESH_WINDOW_MS * 3);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("a burst of structural events about members is one request when the window closes, and an unchanged answer is the same team object", async () => {
     const { request, result } = await openLead();
     const before = result.current.team;
     await act(async () => {
       for (let i = 0; i < 20; i += 1) {
-        bus.emit(updated(i % 2 ? LEAD : HELPER, { action: "message", agentId: "main" }));
+        bus.emit(updated(HELPER, { action: i % 2 ? "session_end" : "session_start", agentId: "general" }));
       }
     });
     await elapse(TEAM_REFRESH_WINDOW_MS - 1);
@@ -142,11 +153,11 @@ describe("useSessionTeam turns session-index events into requests", () => {
     expect(result.current.team).toBe(before);
   });
 
-  it("a helper the cached team has never seen is a request when its event names this chat as its lead", async () => {
+  it("a helper the cached team has never seen is a request when its start names this chat as its lead", async () => {
     const { request } = await openLead();
     await act(async () => {
       bus.emit(
-        updated("agent:general:subagent:brand-new", { action: "message", agentId: "general", leadKey: LEAD, rootKey: LEAD }),
+        updated("agent:general:subagent:brand-new", { action: "session_start", agentId: "general", leadKey: LEAD, rootKey: LEAD }),
       );
     });
     await elapse(TEAM_REFRESH_WINDOW_MS);
