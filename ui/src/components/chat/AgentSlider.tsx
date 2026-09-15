@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
 import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePresentation } from "@/contexts/PresentationContext";
+import { isRiderPresentation } from "@/lib/presentation";
 import type { AgentEntry } from "@/monitors/agents";
 import { acpCardSubtitle, acpHarnessAgentLike } from "@/lib/acp-harness";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -458,10 +460,12 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   // fetch paths is exactly how three surfaces drift about who is in a team.
   const { team } = useSessionTeam(sessionKey);
   const agents = useAgentList();
-  // On a phone the row sits 3 px lower on the composer edge (operator ruling
-  // 2026-09-15); the desktop overhang is unchanged.
+  // On a phone, and in any Rider window (compact chat, side panel), the row
+  // sits 3 px lower on the composer edge (operator rulings 2026-09-15); the
+  // desktop overhang is unchanged.
   const isMobile = useIsMobile();
-  const rowBottom = -OVERHANG_PX - 4 - (isMobile ? 3 : 0);
+  const inRider = isRiderPresentation(usePresentation());
+  const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 3 : 0);
   const navigate = useNavigate();
   const hoverDelayMs = useFreshHoverDelay(300);
 
