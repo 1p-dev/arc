@@ -214,6 +214,68 @@ describe("sweepCronRunSessions", () => {
     expect(result.pruned).toBe(0);
   });
 
+  it("summarises a dry run with the candidate count and the retention", async () => {
+    // The line a tenant's journal must carry (task #119): the dry run is the
+    // whole reading the flip to live deletion waits on, so its shape is part of
+    // the contract, not decoration.
+    const now = Date.now();
+    const store: Record<string, { sessionId: string; updatedAt: number }> = {
+      "agent:main:cron:job1:run:old-1": { sessionId: "old-1", updatedAt: now - 25 * 3_600_000 },
+      "agent:main:cron:job1:run:old-2": { sessionId: "old-2", updatedAt: now - 30 * 3_600_000 },
+      "agent:main:cron:job1:run:fresh": { sessionId: "fresh", updatedAt: now - 3_600_000 },
+      "agent:main:telegram:dm:1": { sessionId: "chat", updatedAt: now - 500 * 3_600_000 },
+    };
+    fs.writeFileSync(storePath, JSON.stringify(store));
+
+    const result = await sweepCronRunSessions({
+      sessionStorePath: storePath,
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(result).toMatchObject({ swept: true, pruned: 0 });
+    expect(result.summary).toBe("cron-reaper: dry run, 2 candidate(s) older than 1d, would prune 2");
+    // Nothing was taken. The control: the same store still holds every row.
+    expect(Object.keys(loadSessionStore(storePath, "test"))).toHaveLength(4);
+  });
+
+  it("summarises a sweep that prunes, with the same counts", async () => {
+    const now = Date.now();
+    const store: Record<string, { sessionId: string; updatedAt: number }> = {
+      "agent:main:cron:job1:run:old-1": { sessionId: "old-1", updatedAt: now - 25 * 3_600_000 },
+      "agent:main:cron:job1:run:fresh": { sessionId: "fresh", updatedAt: now - 3_600_000 },
+    };
+    fs.writeFileSync(storePath, JSON.stringify(store));
+
+    const result = await sweepCronRunSessions({
+      cronConfig: { sessionRetention: "2h", sessionRetentionApply: true },
+      sessionStorePath: storePath,
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(result.pruned).toBe(1);
+    expect(result.summary).toBe("cron-reaper: 1 candidate(s) older than 2h, pruned 1");
+  });
+
+  it("summarises a sweep that found nothing, so a quiet instance still reports", async () => {
+    // A tenant with nothing to reap must still see the reaper is alive: silence
+    // is what made task #119 unreadable.
+    const now = Date.now();
+    fs.writeFileSync(storePath, JSON.stringify({}));
+
+    const result = await sweepCronRunSessions({
+      sessionStorePath: storePath,
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(result.summary).toBe("cron-reaper: dry run, 0 candidate(s) older than 1d, would prune 0");
+  });
+
   it("throttles sweeps without force", async () => {
     const now = Date.now();
     fs.writeFileSync(storePath, JSON.stringify({}));

@@ -30,7 +30,18 @@ function createDueIsolatedJob(params: { id: string; nowMs: number }): CronJob {
   };
 }
 
-describe("CronService - session reaper runs in finally block (#31946)", () => {
+/**
+ * What the tick's `finally` is still for (#31946), and what it is no longer for.
+ *
+ * The session reaper used to be swept from here, "so it runs even when a job
+ * throws". It does not belong here at all: the early return at the top of
+ * `onTimer` is before the try, and an instance with no armed job never enters
+ * the function -- which is how the reaper managed to be silent for a whole
+ * evening on two tenants (task #119). The sweep keeps its own cadence now
+ * (session-reaper.cadence.test.ts); the `finally` keeps the two invariants it
+ * always owned, and one case below pins that it no longer sweeps.
+ */
+describe("CronService - the timer tick's finally (#31946)", () => {
   beforeEach(() => {
     noopLogger.debug.mockClear();
     noopLogger.info.mockClear();
@@ -43,7 +54,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     vi.clearAllMocks();
   });
 
-  it("session reaper runs even when job execution throws", async () => {
+  it("clears the running flag and re-arms the timer even when job execution throws", async () => {
     const store = await makeStorePath();
     const now = Date.parse("2026-02-10T10:00:00.000Z");
 
@@ -85,7 +96,7 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     });
   });
 
-  it("session reaper runs when resolveSessionStorePath is provided", async () => {
+  it("does not sweep the session store from the tick", async () => {
     const store = await makeStorePath();
     const now = Date.parse("2026-02-10T10:00:00.000Z");
 
@@ -118,14 +129,14 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     await withCronServiceStateForTest(state, async () => {
       await onTimer(state);
 
-      // The resolveSessionStorePath callback should have been invoked to build
-      // the set of store paths for the session reaper.
-      expect(resolvedPaths.length).toBeGreaterThan(0);
+      // A tick is a tick. Nothing here resolves a session store path any more,
+      // because the sweep is no longer this function's passenger.
+      expect(resolvedPaths).toEqual([]);
       expect(state.running).toBe(false);
     });
   });
 
-  it("runs the session reaper even when cron store load throws", async () => {
+  it("still clears the running flag when the cron store load throws", async () => {
     const store = await makeStorePath();
     const now = Date.parse("2026-02-10T10:00:00.000Z");
     const sessionStorePath = path.join(path.dirname(store.storePath), "sessions", "sessions.json");
@@ -165,12 +176,10 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
       // renamed to .premigration.bak on first access), so read via the store API
       // rather than the dead raw JSON file.
       //
-      // The entry SURVIVES, and that is the current correct answer rather than a
-      // regression: since #735 the reaper is dry-run unless
-      // `cron.sessionRetentionApply` is set, and this service does not set it.
-      // What this test is really about is the `finally` block -- that the sweep
-      // still runs when `onTimer`'s try-block throws -- and the migrated entry
-      // being readable at all is what proves the reaper reached the store.
+      // The stale run entry survives a throwing tick, on two counts: the reaper
+      // is dry-run unless `cron.sessionRetentionApply` is set (#735), and the
+      // tick does not sweep at all any more. What this case pins is the
+      // `finally` -- a tick that throws still leaves the service runnable.
       const updatedSessionStore = loadSessionStore(sessionStorePath, "test");
       expect(Object.keys(updatedSessionStore)).toEqual(["agent:agent-default:cron:failing-job:run:stale"]);
       expect(state.running).toBe(false);

@@ -8,9 +8,12 @@ import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { listSessionEntriesPage } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { chatKindSqlCase } from "./session-kind.js";
 import {
   backfillChatKinds,
+  backfillChatKindsChunk,
   backfillLineageChunk,
+  DEFAULT_KIND_BACKFILL_CHUNK,
   isLineageBackfillDone,
   readLineageBackfillCursor,
   resetLineageBackfill,
@@ -364,7 +367,7 @@ describe("lineage backfill", () => {
 
     // Idempotent by construction, not by a marker: a second pass finds nothing
     // to change because the value is a pure function of the key and the depth.
-    expect(backfillChatKinds().reclassified).toBe(0);
+    expect((await backfillChatKinds()).reclassified).toBe(0);
   });
 
   it("never files an excluded kind as a helper, even with a lead on the row", async () => {
@@ -378,7 +381,13 @@ describe("lineage backfill", () => {
     expect(projectionOf("agent:main:cron:nightly:run:x").depth).toBe(0);
   });
 
-  it("reclassifies the 10k fixture in milliseconds, in one statement", async () => {
+  it("reclassifies the 10k fixture in chunks, none of them long enough to stall the loop", async () => {
+    // This was one UPDATE over the whole table, defended as "milliseconds on a
+    // tenant-sized store". On ai.host.example.com it reclassified 1,345 rows in 612 ms
+    // and the gateway logged `[event-loop] blocked for 821ms` across it: one
+    // statement is one synchronous step whatever it does inside. The ceiling
+    // below is per STEP, measured on a monotonic clock, which is the number
+    // that decides whether a boot stalls.
     const entries: Record<string, SessionEntry> = {};
     entries[`agent:${AGENT}:main`] = entry({ updatedAt: 1 });
     for (let i = 0; i < SCALE_COUNT; i += 1) {
@@ -395,14 +404,96 @@ describe("lineage backfill", () => {
     }
     seed(entries);
 
-    const result = backfillChatKinds();
-    process.stdout.write(
-      `[chat-kind-backfill] 10k fixture: ${result.reclassified} reclassified in ${result.elapsedMs}ms\n`,
+    // The unchunked answer, taken before anything is written: the count of rows
+    // the one-statement version would have changed.
+    const derived = chatKindSqlCase("sessionKey", "depth");
+    const expected = Number(
+      (
+        getChatCatalogDb()
+          .prepare(`SELECT COUNT(*) AS n FROM session_index WHERE chatKind IS NOT (${derived})`)
+          .get() as { n?: number }
+      )?.n ?? 0,
     );
-    expect(result.reclassified).toBeGreaterThan(SCALE_COUNT / 2);
-    // One UPDATE over one table with no store read and no JSON parsing. A
-    // generous ceiling that only trips on a real regression, not a busy runner.
-    expect(result.elapsedMs).toBeLessThan(2_000);
+    expect(expected).toBeGreaterThan(SCALE_COUNT / 2);
+
+    let afterRowId = 0;
+    let reclassified = 0;
+    let chunks = 0;
+    let worstStepMs = 0;
+    for (;;) {
+      const startedAt = performance.now();
+      const chunk = backfillChatKindsChunk({ afterRowId, chunkSize: DEFAULT_KIND_BACKFILL_CHUNK });
+      worstStepMs = Math.max(worstStepMs, performance.now() - startedAt);
+      reclassified += chunk.reclassified;
+      afterRowId = chunk.nextRowId;
+      chunks += 1;
+      if (chunk.done) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    process.stdout.write(
+      `[chat-kind-backfill] 10k fixture: ${reclassified} reclassified over ${chunks} chunk(s), ` +
+        `worst step ${worstStepMs.toFixed(1)}ms\n`,
+    );
+    // Same answer as the one statement, row for row.
+    expect(reclassified).toBe(expected);
+    expect(chunks).toBeGreaterThanOrEqual(SCALE_COUNT / DEFAULT_KIND_BACKFILL_CHUNK);
+    expect(worstStepMs).toBeLessThan(50);
+
+    // And nothing left behind: the unchunked statement now finds no row to
+    // change, which is the equivalence stated as the database sees it.
+    const leftovers = getChatCatalogDb()
+      .prepare(`UPDATE session_index SET chatKind = ${derived} WHERE chatKind IS NOT (${derived})`)
+      .run();
+    expect(Number(leftovers.changes ?? 0)).toBe(0);
+  });
+
+  it("keeps the one-time semantics: the sweep's kinds pass writes nothing on a second run", async () => {
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:subagent:a": entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
+      "agent:main:cron:nightly:run:x": entry({ updatedAt: 3 }),
+    });
+    const first = await runLineageBackfill({ storePath: storePath() });
+    expect(first.scanned).toBe(3);
+    expect(isLineageBackfillDone()).toBe(true);
+    expect(kindOf("agent:main:subagent:a")).toBe("helper");
+
+    const second = await runLineageBackfill({ storePath: storePath() });
+    expect(second.scanned).toBe(0);
+    expect(second.chunks).toBe(0);
+    expect((await backfillChatKinds()).reclassified).toBe(0);
+    expect(kindOf("agent:main:subagent:a")).toBe("helper");
+  });
+
+  it("picks up a row inserted after the cursor passed its neighbours", async () => {
+    // rowid, not OFFSET: a row written mid-sweep lands after the cursor instead
+    // of shifting the rows under it.
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:cron:nightly:run:x": entry({ updatedAt: 2 }),
+    });
+    const firstChunk = backfillChatKindsChunk({ afterRowId: 0, chunkSize: 1 });
+    expect(firstChunk.done).toBe(false);
+    getChatCatalogDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+         VALUES (?, ?, ?, '2026-09-15T00:00:00.000Z', '2026-09-15T00:00:00.000Z')`,
+      )
+      .run("agent:main:flowdown:late", "sid-late", AGENT);
+
+    let afterRowId = firstChunk.nextRowId;
+    for (;;) {
+      const chunk = backfillChatKindsChunk({ afterRowId, chunkSize: 1 });
+      afterRowId = chunk.nextRowId;
+      if (chunk.done) {
+        break;
+      }
+    }
+    expect(kindOf("agent:main:flowdown:late")).toBe("flow");
+    expect(kindOf("agent:main:cron:nightly:run:x")).toBe("scheduled");
   });
 
   it("reports a chunk's own progress so a driver can pace itself", () => {

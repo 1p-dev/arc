@@ -154,6 +154,12 @@ export type CronServiceState = {
   deps: CronServiceDepsInternal;
   store: CronStoreFile | null;
   timer: NodeJS.Timeout | null;
+  /**
+   * The session reaper's own cadence, separate from the job timer on purpose:
+   * the job timer exists only while a job is armed, and retention must be swept
+   * on an instance that has no job at all. Owned by ./timer.ts.
+   */
+  reaperTimer: NodeJS.Timeout | null;
   running: boolean;
   op: Promise<unknown>;
   warnedDisabled: boolean;
@@ -172,6 +178,7 @@ export function createCronServiceState(deps: CronServiceDeps): CronServiceState 
     deps: { ...deps, nowMs: deps.nowMs ?? (() => Date.now()) },
     store: null,
     timer: null,
+    reaperTimer: null,
     running: false,
     op: Promise.resolve(),
     warnedDisabled: false,

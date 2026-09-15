@@ -3,7 +3,7 @@ import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
-import { sweepCronRunSessions } from "../session-reaper.js";
+import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
 import type {
   CronDeliveryStatus,
   CronJob,
@@ -587,6 +587,93 @@ function armRunningRecheckTimer(state: CronServiceState) {
   }, MAX_TIMER_DELAY_MS);
 }
 
+/**
+ * Every session store this instance's cron runs land in.
+ *
+ * Jobs may name their own agent, and an agent may carry its own store path, so
+ * the set is derived from the jobs rather than assumed to be one file. With no
+ * jobs at all the default agent's store is still swept: yesterday's run rows
+ * outlive the job that made them.
+ */
+function reaperStorePaths(state: CronServiceState): Set<string> {
+  const storePaths = new Set<string>();
+  if (state.deps.resolveSessionStorePath) {
+    const defaultAgentId = state.deps.defaultAgentId ?? DEFAULT_AGENT_ID;
+    if (state.store?.jobs?.length) {
+      for (const job of state.store.jobs) {
+        const agentId = typeof job.agentId === "string" && job.agentId.trim() ? job.agentId : defaultAgentId;
+        storePaths.add(state.deps.resolveSessionStorePath(agentId));
+      }
+    } else {
+      storePaths.add(state.deps.resolveSessionStorePath(defaultAgentId));
+    }
+  } else if (state.deps.sessionStorePath) {
+    storePaths.add(state.deps.sessionStorePath);
+  }
+  return storePaths;
+}
+
+/**
+ * One pass of the reaper over every store, outside any `locked()` section.
+ *
+ * Lock ordering, unchanged from the piggyback this replaces: the sweep takes the
+ * session-store file lock, so it must never run inside the cron service's own
+ * lock.
+ */
+export async function sweepSessionStores(state: CronServiceState): Promise<void> {
+  const storePaths = reaperStorePaths(state);
+  if (storePaths.size === 0) {
+    state.deps.log.warn({}, "cron: session reaper has no store path to sweep");
+    return;
+  }
+  const nowMs = state.deps.nowMs();
+  for (const storePath of storePaths) {
+    try {
+      await sweepCronRunSessions({
+        cronConfig: state.deps.cronConfig,
+        sessionStorePath: storePath,
+        nowMs,
+        log: state.deps.log,
+      });
+    } catch (err) {
+      state.deps.log.warn({ err: String(err), storePath }, "cron: session reaper sweep failed");
+    }
+  }
+}
+
+/**
+ * Arm the reaper's own cadence: a first sweep at boot + FIRST_SWEEP_DELAY_MS,
+ * then one every SWEEP_CADENCE_MS, independently of whether any job is due.
+ *
+ * Chained timeouts rather than an interval, so a slow sweep can never overlap
+ * the next one, and each timer is unref'd so it cannot hold a short-lived
+ * process open. Re-arming is guarded on the timer's own identity: a `stop()` or
+ * a config reload that re-armed the cadence mid-sweep replaces it, and the
+ * finished sweep must not resurrect the timer it was started by.
+ */
+export function startSessionReaper(state: CronServiceState) {
+  stopSessionReaper(state);
+  const arm = (delayMs: number) => {
+    const timer = setTimeout(() => {
+      void sweepSessionStores(state).finally(() => {
+        if (state.reaperTimer === timer) {
+          arm(SWEEP_CADENCE_MS);
+        }
+      });
+    }, delayMs);
+    timer.unref?.();
+    state.reaperTimer = timer;
+  };
+  arm(FIRST_SWEEP_DELAY_MS);
+}
+
+export function stopSessionReaper(state: CronServiceState) {
+  if (state.reaperTimer) {
+    clearTimeout(state.reaperTimer);
+  }
+  state.reaperTimer = null;
+}
+
 export async function onTimer(state: CronServiceState) {
   if (state.running) {
     // Re-arm the timer so the scheduler keeps ticking even when a job is
@@ -745,41 +832,12 @@ export async function onTimer(state: CronServiceState) {
       });
     }
   } finally {
-    // Piggyback session reaper on timer tick (self-throttled to every 5 min).
-    // Placed in `finally` so the reaper runs even when a long-running job keeps
-    // `state.running` true across multiple timer ticks — the early return at the
-    // top of onTimer would otherwise skip the reaper indefinitely.
-    const storePaths = new Set<string>();
-    if (state.deps.resolveSessionStorePath) {
-      const defaultAgentId = state.deps.defaultAgentId ?? DEFAULT_AGENT_ID;
-      if (state.store?.jobs?.length) {
-        for (const job of state.store.jobs) {
-          const agentId = typeof job.agentId === "string" && job.agentId.trim() ? job.agentId : defaultAgentId;
-          storePaths.add(state.deps.resolveSessionStorePath(agentId));
-        }
-      } else {
-        storePaths.add(state.deps.resolveSessionStorePath(defaultAgentId));
-      }
-    } else if (state.deps.sessionStorePath) {
-      storePaths.add(state.deps.sessionStorePath);
-    }
-
-    if (storePaths.size > 0) {
-      const nowMs = state.deps.nowMs();
-      for (const storePath of storePaths) {
-        try {
-          await sweepCronRunSessions({
-            cronConfig: state.deps.cronConfig,
-            sessionStorePath: storePath,
-            nowMs,
-            log: state.deps.log,
-          });
-        } catch (err) {
-          state.deps.log.warn({ err: String(err), storePath }, "cron: session reaper sweep failed");
-        }
-      }
-    }
-
+    // The session reaper used to be piggybacked here, in the `finally`, "so it
+    // runs even when a long-running job keeps state.running true". It does not:
+    // the early return at the top of this function is BEFORE the try, so a stuck
+    // tick skips the sweep exactly as it skips the run, and an instance with no
+    // armed job never enters this function at all. The reaper keeps its own
+    // cadence now (startSessionReaper, armed by ops.start).
     state.running = false;
     armTimer(state);
   }

@@ -310,7 +310,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
       force: true,
       dryRun: true,
     });
-    expect(dry).toEqual({ swept: true, pruned: 0 });
+    expect(dry).toMatchObject({ swept: true, pruned: 0 });
     expect(loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"]).toBeDefined();
 
     resetReaperThrottle();
@@ -329,7 +329,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
       readAll.mockRestore();
     }
 
-    expect(result).toEqual({ swept: true, pruned: 1 });
+    expect(result).toMatchObject({ swept: true, pruned: 1 });
     const after = loadSessionStore(storePath, "test");
     expect(after["agent:main:cron:job1:run:old"]).toBeUndefined();
     expect(after["agent:main:cron:job1:run:new"]).toBeDefined();
@@ -363,7 +363,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
       force: true,
     });
 
-    expect(result).toEqual({ swept: true, pruned: 0 });
+    expect(result).toMatchObject({ swept: true, pruned: 0 });
     expect(loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"]).toBeDefined();
   });
 
@@ -500,7 +500,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
     });
 
     expect(errors).toEqual([]);
-    expect(result).toEqual({ swept: true, pruned: 2 });
+    expect(result).toMatchObject({ swept: true, pruned: 2 });
     const after = loadSessionStore(storePath, "test");
     expect(Object.keys(after).toSorted()).toEqual(["agent:main:main", "agent:main:webchat:dm:1"]);
   });

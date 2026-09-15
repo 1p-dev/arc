@@ -17,13 +17,55 @@ import {
 } from "../config/sessions.js";
 import type { CronConfig } from "../config/types.cron.js";
 import { cleanupArchivedSessionTranscripts } from "../gateway/session-utils.fs.js";
+import { formatDurationCompact } from "../infra/format-time/format-duration.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import type { Logger } from "./service/state.js";
 
 const DEFAULT_RETENTION_MS = 24 * 3_600_000; // 24 hours
 
-/** Minimum interval between reaper sweeps (avoid running every timer tick). */
-const MIN_SWEEP_INTERVAL_MS = 5 * 60_000; // 5 minutes
+/**
+ * The sweep's summary line, on a sink the journal actually carries.
+ *
+ * The cron service's own logger is a `createServiceLogger`, and that one sends
+ * `info` to the log FILE and nothing else: only warn, error and fatal reach the
+ * console, whatever the console level says. The dry-run summary #735 added was
+ * written at info through it, so it never appeared on a tenant's journal on
+ * either host -- which read as "the reaper never runs" (task #119) and left the
+ * flip to live deletion waiting on a line that could not arrive. A subsystem
+ * logger is the sink the lineage sweep's own boot summary uses, and that one WAS
+ * read off both hosts the same evening.
+ *
+ * The fence lines stay on the injected logger: warn and error already reach the
+ * console from there, and the cron service owns their context.
+ */
+const summaryLog = createSubsystemLogger("cron-reaper");
+
+/**
+ * Floor between two sweeps, for any caller other than the cadence timer.
+ *
+ * The reaper's cadence is `startSessionReaper`, which fires every
+ * SWEEP_CADENCE_MS. The floor sits BELOW that on purpose: a timer that fires a
+ * millisecond early, or a config reload that re-arms the cadence, must not be
+ * turned away by a throttle set to the same number it is trying to keep -- a
+ * throttle that never opens is the other half of what made this silent.
+ */
+const MIN_SWEEP_INTERVAL_MS = 4 * 60_000 + 30_000; // 4m30s
+
+/**
+ * The reaper's own cadence.
+ *
+ * It used to have none: the sweep was piggybacked on the cron timer's tick, and
+ * that timer exists only while some enabled job holds a finite `nextRunAtMs`.
+ * An instance with no armed job never ticks, a tick that returns early because
+ * `state.running` is still true never reaches the `finally` the sweep sat in,
+ * and in both cases the reaper is not late, it is absent. A retention sweep must
+ * not depend on somebody else's schedule, so it now keeps its own: first pass at
+ * boot + FIRST_SWEEP_DELAY_MS (off the boot path, like the lineage sweep), then
+ * one every SWEEP_CADENCE_MS whether or not a job fired.
+ */
+export const FIRST_SWEEP_DELAY_MS = 60_000;
+export const SWEEP_CADENCE_MS = 5 * 60_000;
 
 /**
  * Fences on a deletion path (#735, operator ruling 2026-09-15).
@@ -75,7 +117,19 @@ export function resolveRetentionMs(cronConfig?: CronConfig): number | null {
 export type ReaperResult = {
   swept: boolean;
   pruned: number;
+  /**
+   * The exact summary line this sweep logged, or undefined when it logged none
+   * (throttled, retention disabled, or a refused pass). Returned as well as
+   * logged so a test can assert the line a tenant's journal will carry without
+   * reaching into the logging stack.
+   */
+  summary?: string;
 };
+
+/** "24h", "7d", "30m" -- the retention as the operator wrote it. */
+function formatRetention(retentionMs: number): string {
+  return formatDurationCompact(retentionMs) ?? `${retentionMs}ms`;
+}
 
 /**
  * Sweep the session store and prune expired cron run sessions.
@@ -106,17 +160,21 @@ export async function sweepCronRunSessions(params: {
   const storePath = params.sessionStorePath;
   const lastSweepAtMs = lastSweepAtMsByStore.get(storePath) ?? 0;
 
-  // Throttle: don't sweep more often than every 5 minutes.
+  // Throttle: a second caller cannot sweep the same store back-to-back.
   if (!params.force && now - lastSweepAtMs < MIN_SWEEP_INTERVAL_MS) {
     return { swept: false, pruned: 0 };
   }
 
   const retentionMs = resolveRetentionMs(params.cronConfig);
   if (retentionMs === null) {
+    // Silent on the journal but not on the record: a tenant that has turned
+    // retention off should still be able to see WHY no sweep line ever appears.
+    summaryLog.debug("cron-reaper: retention disabled (cron.sessionRetention false), nothing swept", { storePath });
     lastSweepAtMsByStore.set(storePath, now);
     return { swept: false, pruned: 0 };
   }
 
+  let candidates = 0;
   let pruned = 0;
   const prunedSessions = new Map<string, string | undefined>();
   try {
@@ -130,6 +188,7 @@ export async function sweepCronRunSessions(params: {
     // `isCronRunSessionKey` is still the authority: the SQL `LIKE` can only
     // over-select, and every candidate is re-tested here exactly as before.
     const expired = listExpiredCronRunEntries(storePath, cutoff).filter((row) => isCronRunSessionKey(row.sessionKey));
+    candidates = expired.length;
     // Trip wire, checked before anything is capped or deleted. A selection this
     // large is a broken predicate, not a busy tenant.
     const namespaceRows = countSessionEntries(storePath);
@@ -161,19 +220,20 @@ export async function sweepCronRunSessions(params: {
     // and ai.host.example.com. `force` does not override it; only the config knob does.
     const apply = params.cronConfig?.sessionRetentionApply === true;
     if (params.dryRun || !apply) {
-      params.log.info(
-        {
-          wouldPrune: batch.length,
-          candidates: expired.length,
-          namespaceRows,
-          keys: batch.map((row) => row.sessionKey),
-          retentionMs,
-          reason: params.dryRun ? "dryRun" : "cron.sessionRetentionApply not set",
-        },
-        `cron-reaper: dry run, would prune ${batch.length} expired cron run session(s)`,
-      );
+      const summary =
+        `cron-reaper: dry run, ${expired.length} candidate(s) older than ${formatRetention(retentionMs)}, ` +
+        `would prune ${batch.length}`;
+      summaryLog.info(summary, {
+        wouldPrune: batch.length,
+        candidates: expired.length,
+        namespaceRows,
+        keys: batch.map((row) => row.sessionKey),
+        retentionMs,
+        storePath,
+        reason: params.dryRun ? "dryRun" : "cron.sessionRetentionApply not set",
+      });
       lastSweepAtMsByStore.set(storePath, now);
-      return { swept: true, pruned: 0 };
+      return { swept: true, pruned: 0, summary };
     }
 
     if (batch.length > 0) {
@@ -239,11 +299,10 @@ export async function sweepCronRunSessions(params: {
     }
   }
 
-  if (pruned > 0) {
-    params.log.info({ pruned, retentionMs }, `cron-reaper: pruned ${pruned} expired cron run session(s)`);
-  }
+  const summary = `cron-reaper: ${candidates} candidate(s) older than ${formatRetention(retentionMs)}, pruned ${pruned}`;
+  summaryLog.info(summary, { pruned, candidates, retentionMs, storePath });
 
-  return { swept: true, pruned };
+  return { swept: true, pruned, summary };
 }
 
 /** Reset the throttle timer (for tests). */
