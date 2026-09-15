@@ -1476,27 +1476,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         </div>
       ) : (
       <>
-      {/* Pinned section */}
-      {projectOrganisation ? <PinnedChatsSection
-        rowCtx={chatRowContext}
-        pinnedSessions={pinnedSessions}
-        visiblePins={visiblePins}
-        draggedUnpinnedChatKeys={draggedUnpinnedChatKeys}
-        pinnedDropTarget={pinnedDropTarget}
-        setPinnedDropTarget={setPinnedDropTarget}
-        pinnedModeLabel={pinnedModeLabel}
-        nextPinnedMode={nextPinnedMode}
-        folders={folders}
-        filterAgentName={filterAgentName}
-        pinChats={pinChats}
-        pinnedPositionActions={pinnedPositionActions}
-        clearSelection={clearSelection}
-        selectionBusyAction={selectionBusyAction}
-        onNavigate={onNavigate}
-        teamRowsFor={teamRowsFor}
-        parentKey={teamParentKey}
-      /> : null}
-
       {/* Foldered chats stay visible in selection mode. Management controls do
           not, so the list cannot change underneath a range selection. */}
       {projectOrganisation && folders.folders.length > 0 ? (
@@ -1575,6 +1554,27 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           ) : null}
         </>
       ) : null}
+      {/* Pinned section, below the folders (operator, 2026-09-16). */}
+      {projectOrganisation ? <PinnedChatsSection
+        rowCtx={chatRowContext}
+        pinnedSessions={pinnedSessions}
+        visiblePins={visiblePins}
+        draggedUnpinnedChatKeys={draggedUnpinnedChatKeys}
+        pinnedDropTarget={pinnedDropTarget}
+        setPinnedDropTarget={setPinnedDropTarget}
+        pinnedModeLabel={pinnedModeLabel}
+        nextPinnedMode={nextPinnedMode}
+        folders={folders}
+        filterAgentName={filterAgentName}
+        pinChats={pinChats}
+        pinnedPositionActions={pinnedPositionActions}
+        clearSelection={clearSelection}
+        selectionBusyAction={selectionBusyAction}
+        onNavigate={onNavigate}
+        teamRowsFor={teamRowsFor}
+        parentKey={teamParentKey}
+      /> : null}
+
       {/* Recent chats grouped by day. While a cold scope's first fetch is in
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
