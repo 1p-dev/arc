@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext } from "react";
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import type { SessionGroupMemberRow } from "@/monitors/hooks";
 
 /**
  * A chat's team: its lead chain above it and its helper chats below it.
@@ -20,21 +21,18 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
  * events invalidate it.
  */
 
-export type SessionTeamRow = {
-  key: string;
-  agentId: string;
-  title: string | null;
-  depth: number;
-  leadKey: string | null;
+/**
+ * A member of a team.
+ *
+ * The SAME row `session_group.get` returns, plus the team facts. One shape, so
+ * the strip's member logic (arrangeStrip, summarise, memberTimeline) reads a
+ * team row exactly as it read a group row, and the strip, the sidebar and the
+ * modal cannot disagree about a member.
+ */
+export type SessionTeamRow = SessionGroupMemberRow & {
   rootKey: string | null;
   lastActiveAt: string | null;
   messageCount: number;
-  /** Live-run detail, absent for a chat that never ran as a helper. */
-  status?: string;
-  task?: string;
-  startedAt?: number;
-  endedAt?: number;
-  runtimeMs?: number;
 };
 
 export type SessionTeam = {

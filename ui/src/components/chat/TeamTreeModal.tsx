@@ -45,14 +45,8 @@ function toStripMember(row: SessionTeamRow, agents: AgentEntry[], isParent: bool
   const agent = agents.find((candidate) => candidate.id === row.agentId)
     ?? ({ id: row.agentId, isDefault: false } as AgentEntry);
   return {
-    m: {
-      key: row.key,
-      agentId: row.agentId,
-      count: row.messageCount,
-      status: row.status,
-      startedAt: row.startedAt,
-      endedAt: row.endedAt,
-    } as StripMember["m"],
+    // The team row IS a group member row, so the popup body reads it directly.
+    m: row,
     agent,
     name: harness ? harness.name : agent.identity?.name || agent.name || row.agentId,
     isParent,

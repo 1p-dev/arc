@@ -22,7 +22,38 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => state.agents,
-  useSessionGroup: () => state.group,
+}));
+
+/**
+ * The strip reads useSessionTeam now, not useSessionGroup: one hook for the
+ * strip, the sidebar's team view and the tree modal.
+ *
+ * Every fixture and assertion below is unchanged. Only the shape the mock hands
+ * back is adapted, from a flat member list to the same members arranged as a
+ * team -- which is the point: the same fixture must still produce the same
+ * pills, timelines and ordering.
+ */
+vi.mock("@/hooks/useSessionTeam", () => ({
+  useSessionTeam: () => {
+    const group = state.group;
+    if (!group) return { team: null, loading: false, invalidate: () => {} };
+    const current = group.members.find((m) => m.key === group.activeKey) ?? null;
+    return {
+      team: {
+        rootKey: group.rootKey,
+        depthMax: 0,
+        leads: group.members.filter((m) => m.key === current?.parentKey),
+        current,
+        helpers: {
+          active: group.members.filter((m) => m.parentKey === group.activeKey),
+          moreCount: 0,
+        },
+        totalHelpers: group.members.filter((m) => m.parentKey === group.activeKey).length,
+      },
+      loading: false,
+      invalidate: () => {},
+    };
+  },
 }));
 
 import {

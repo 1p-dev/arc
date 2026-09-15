@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
 import { SidebarTeamRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
@@ -213,5 +214,48 @@ describe("the sidebar cog menu", () => {
     await screen.findByText("Mark all read");
     expect(screen.queryByText("Reset")).toBeNull();
     expect(screen.getByText("Mark all read")).toBeTruthy();
+  });
+});
+
+describe("the strip and the modal read one payload", () => {
+  // The contract behind "one hook, one RPC": feed the SAME session_team.get
+  // answer to the strip's member flattener and to the modal's layout, and they
+  // must agree on the member set and its order. Two fetch paths, or two row
+  // shapes, is exactly how three surfaces drift about who is in a team.
+  const payload: SessionTeam = team({
+    leads: [row({ key: "agent:main:chat:root", title: "Root" })],
+    current: HELPER,
+    depthMax: 2,
+    helpers: {
+      active: [
+        row({ key: "agent:main:subagent:x", depth: 2, leadKey: HELPER.key }),
+        row({ key: "agent:main:subagent:y", depth: 2, leadKey: HELPER.key }),
+      ],
+      moreCount: 0,
+    },
+    totalHelpers: 2,
+  });
+
+  it("renders the same member set in the same order", () => {
+    const stripKeys = teamMembers(payload).map((member) => member.key);
+    const modalKeys = layoutTeam(payload).nodes.map((node) => node.key);
+    expect(stripKeys).toEqual(modalKeys);
+    expect(stripKeys).toEqual([
+      "agent:main:chat:root",
+      HELPER.key,
+      "agent:main:subagent:x",
+      "agent:main:subagent:y",
+    ]);
+  });
+
+  it("drops a duplicate rather than showing a chat twice", () => {
+    // A chat that is both the current one and its own lead is corrupt data,
+    // not a reason to draw it twice.
+    const doubled = team({ leads: [HELPER], current: HELPER });
+    expect(teamMembers(doubled).map((member) => member.key)).toEqual([HELPER.key]);
+  });
+
+  it("is empty for no team, as the strip and the modal both expect", () => {
+    expect(teamMembers(null)).toEqual([]);
   });
 });

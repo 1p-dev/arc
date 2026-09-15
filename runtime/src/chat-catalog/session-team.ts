@@ -1,5 +1,10 @@
-import { getSubagentRunRelationshipIndex } from "../agents/subagent-registry.js";
+import { loadConfig, type EasyConfig } from "../config/config.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
+import { getManySessionEntries } from "../config/sessions/store.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import { sqlParams } from "../easy-db/orchestration-store.js";
+import { buildSessionGroupMember, type SessionGroupMember } from "../gateway/session-utils.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
@@ -21,30 +26,21 @@ export const DEFAULT_TEAM_ACTIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Helper rows returned in one page. */
 export const DEFAULT_TEAM_HELPER_LIMIT = 64;
 
-export type SessionTeamRow = {
-  key: string;
-  agentId: string;
-  title: string | null;
-  depth: number;
-  leadKey: string | null;
+/**
+ * A member of a team.
+ *
+ * The SAME shape `session_group.get` returns, plus the three facts the team
+ * query adds. Deliberately not a thinner row of its own: the strip reads a
+ * dozen fields off this with a precedence (live run first, session entry
+ * second) that is easy to re-derive slightly differently and impossible to
+ * notice, so both surfaces go through one builder.
+ */
+export type SessionTeamRow = SessionGroupMember & {
   rootKey: string | null;
-  /** Last time this chat produced a message; the ordering key for the strip. */
+  /** Last time this chat produced a message, from the catalogue. */
   lastActiveAt: string | null;
+  /** Catalogue message count, which the strip prefers over the transcript. */
   messageCount: number;
-  /**
-   * Live-run fields from the in-memory subagent registry, absent for a chat
-   * that never ran as one.
-   *
-   * These are why the strip can use this row at all: it shows a status pill, a
-   * timeline and a runtime, and orders by start time. Without them the three
-   * surfaces would need two different row shapes and would drift, which is the
-   * thing one RPC exists to prevent.
-   */
-  status?: string;
-  task?: string;
-  startedAt?: number;
-  endedAt?: number;
-  runtimeMs?: number;
 };
 
 export type SessionTeam = {
@@ -63,59 +59,77 @@ export type SessionTeam = {
   totalHelpers: number;
 };
 
-const TEAM_COLUMNS = `sessionKey, agentId, title, depth, leadKey, rootKey, lastTextAt, messageCount`;
+const TEAM_COLUMNS = `sessionKey, agentId, depth, leadKey, rootKey, lastTextAt, messageCount`;
 
-/**
- * Live-run detail for a set of chats, in one pass over the registry snapshot.
- *
- * One snapshot for the whole team, not a lookup per row: a per-row lookup costs
- * rows x runs, which is the exact shape of the regression the page listing
- * already had to fix.
- */
-function liveRunsFor(keys: readonly string[]): Map<string, Partial<SessionTeamRow>> {
-  const out = new Map<string, Partial<SessionTeamRow>>();
-  if (keys.length === 0) {
-    return out;
-  }
-  try {
-    const { runByChildSessionKey } = getSubagentRunRelationshipIndex();
-    for (const key of keys) {
-      const run = runByChildSessionKey.get(key);
-      if (!run) continue;
-      out.set(key, {
-        status: typeof run.outcome?.status === "string" ? run.outcome.status : run.endedAt ? "done" : "running",
-        task: typeof run.task === "string" && run.task.trim() ? run.task.trim() : undefined,
-        startedAt: typeof run.startedAt === "number" ? run.startedAt : undefined,
-        endedAt: typeof run.endedAt === "number" ? run.endedAt : undefined,
-        // Derived, not stored: the registry keeps the two stamps, and a
-        // finished run's runtime is the span between them.
-        runtimeMs:
-          typeof run.startedAt === "number" && typeof run.endedAt === "number"
-            ? Math.max(0, run.endedAt - run.startedAt)
-            : undefined,
-      });
-    }
-  } catch {
-    // The registry is a live cache; a chat with no run detail still renders.
-  }
-  return out;
-}
+type CatalogueRow = {
+  key: string;
+  depth: number;
+  leadKey: string | null;
+  rootKey: string | null;
+  lastActiveAt: string | null;
+  messageCount: number;
+};
 
-function withLiveRun(row: SessionTeamRow, live: Map<string, Partial<SessionTeamRow>>): SessionTeamRow {
-  const detail = live.get(row.key);
-  return detail ? { ...row, ...detail } : row;
-}
-
-function toTeamRow(row: Record<string, unknown>): SessionTeamRow {
+function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
   return {
     key: String(row.sessionKey ?? ""),
-    agentId: row.agentId != null ? String(row.agentId) : "main",
-    title: row.title != null ? String(row.title) : null,
     depth: Math.max(0, Number(row.depth ?? 0)),
     leadKey: row.leadKey != null ? String(row.leadKey) : null,
     rootKey: row.rootKey != null ? String(row.rootKey) : null,
     lastActiveAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
     messageCount: Number(row.messageCount ?? 0),
+  };
+}
+
+/**
+ * Load the session entries for a bounded key set, one multi-key read per agent.
+ *
+ * Bounded by the rows the answer returns -- the lead chain plus one page of
+ * helpers -- so this still reads no more rows than it returns.
+ */
+function loadEntriesFor(keys: readonly string[], cfg: EasyConfig): Record<string, SessionEntry> {
+  const byAgent = new Map<string, string[]>();
+  for (const key of keys) {
+    const agentId = parseAgentSessionKey(key)?.agentId;
+    if (!agentId) continue;
+    const list = byAgent.get(agentId);
+    if (list) list.push(key);
+    else byAgent.set(agentId, [key]);
+  }
+  const store: Record<string, SessionEntry> = {};
+  for (const [agentId, agentKeys] of byAgent) {
+    try {
+      const storePath = resolveStorePath(cfg.session?.store, { agentId });
+      for (const [key, entry] of getManySessionEntries(storePath, agentKeys)) {
+        store[key] = entry;
+      }
+    } catch {
+      // A store we cannot read yields members without entry detail rather than
+      // no team at all.
+    }
+  }
+  return store;
+}
+
+function buildTeamRow(
+  row: CatalogueRow,
+  store: Record<string, SessionEntry>,
+  cfg: EasyConfig,
+  childKeys: string[],
+): SessionTeamRow {
+  const member = buildSessionGroupMember({
+    key: row.key,
+    depth: row.depth,
+    parentKey: row.leadKey ?? undefined,
+    childKeys,
+    store,
+    cfg,
+  });
+  return {
+    ...member,
+    rootKey: row.rootKey,
+    lastActiveAt: row.lastActiveAt,
+    messageCount: row.messageCount,
   };
 }
 
@@ -127,8 +141,8 @@ function toTeamRow(row: Record<string, unknown>): SessionTeamRow {
  * queries on the primary key, not a tree traversal, and the chain is always
  * returned complete because the operator asked for the leads to always show.
  */
-function readLeadChain(startLeadKey: string | null, ownDepth: number): SessionTeamRow[] {
-  const chain: SessionTeamRow[] = [];
+function readLeadChainRows(startLeadKey: string | null, ownDepth: number): CatalogueRow[] {
+  const chain: CatalogueRow[] = [];
   const db = getDb();
   const seen = new Set<string>();
   let cursor = startLeadKey;
@@ -146,7 +160,7 @@ function readLeadChain(startLeadKey: string | null, ownDepth: number): SessionTe
     if (!row) {
       break;
     }
-    const lead = toTeamRow(row);
+    const lead = toCatalogueRow(row);
     chain.push(lead);
     cursor = lead.leadKey;
   }
@@ -183,18 +197,17 @@ export function readSessionTeam(params: {
     };
   }
 
-  const current = toTeamRow(selfRow);
+  const current = toCatalogueRow(selfRow);
   // An unprojected row roots at itself, so the team query degrades to "just me"
   // rather than to a scan of every row whose rootKey is null.
   const rootKey = current.rootKey ?? current.key;
-
-  const leads = readLeadChain(current.leadKey, current.depth);
+  const leadRows = readLeadChainRows(current.leadKey, current.depth);
 
   // Helpers of THIS chat, not of the whole team: the sidebar slides open the
   // chats this one spawned. The root scopes the query so it rides
   // idx_session_index_root_depth_recency instead of the leadKey column alone.
   const cutoff = new Date(now - activeWithinMs).toISOString();
-  const active = (
+  const activeRows = (
     db
       .prepare(
         `SELECT ${TEAM_COLUMNS} FROM session_index
@@ -204,30 +217,39 @@ export function readSessionTeam(params: {
           LIMIT ?`,
       )
       .all(...sqlParams(rootKey, current.key, cutoff, helperLimit)) as Record<string, unknown>[]
-  ).map(toTeamRow);
+  ).map(toCatalogueRow);
 
   const totals = db
     .prepare(
-      `SELECT COUNT(*) AS total, MAX(depth) AS depthMax FROM session_index
+      `SELECT COUNT(*) AS total FROM session_index
         WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL`,
     )
-    .get(...sqlParams(rootKey, current.key)) as { total?: number; depthMax?: number } | undefined;
-
+    .get(...sqlParams(rootKey, current.key)) as { total?: number } | undefined;
   const totalHelpers = Math.max(0, Number(totals?.total ?? 0));
+
   const teamDepth = db
     .prepare(`SELECT MAX(depth) AS depthMax FROM session_index WHERE rootKey = ? AND deletedAt IS NULL`)
     .get(...sqlParams(rootKey)) as { depthMax?: number } | undefined;
 
-  // One registry pass for the whole answer, after the rows are known.
-  const live = liveRunsFor([current.key, ...leads.map((row) => row.key), ...active.map((row) => row.key)]);
+  // One bounded entry read for exactly the rows this answer returns, then the
+  // shared builder, so these rows are the ones session_group.get would produce.
+  const cfg = loadConfig();
+  const allRows = [...leadRows, current, ...activeRows];
+  const store = loadEntriesFor(
+    allRows.map((row) => row.key),
+    cfg,
+  );
+  const childKeysOf = (key: string): string[] => (key === current.key ? activeRows.map((row) => row.key) : []);
+  const build = (row: CatalogueRow) => buildTeamRow(row, store, cfg, childKeysOf(row.key));
+
   return {
     rootKey,
     depthMax: Math.max(current.depth, Number(teamDepth?.depthMax ?? 0)),
-    leads: leads.map((row) => withLiveRun(row, live)),
-    current: withLiveRun(current, live),
+    leads: leadRows.map(build),
+    current: build(current),
     helpers: {
-      active: active.map((row) => withLiveRun(row, live)),
-      moreCount: Math.max(0, totalHelpers - active.length),
+      active: activeRows.map(build),
+      moreCount: Math.max(0, totalHelpers - activeRows.length),
     },
     totalHelpers,
   };
