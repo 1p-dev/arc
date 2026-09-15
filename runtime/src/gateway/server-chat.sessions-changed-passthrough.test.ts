@@ -40,6 +40,12 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   loadConfig: vi.fn(() => ({})),
 }));
 
+vi.mock("../agents/subagent-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/subagent-registry.js")>()),
+  // The registry knows the helper's spawner; nothing else in this test spawns.
+  resolveRequesterForChildSession: (key: string) =>
+    key === "agent:general:subagent:a2a-helper" ? { requesterSessionKey: "agent:main:aa:lead" } : null,
+}));
 vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../infra/sentry-visibility.js")>()),
   resolveSentryVisibility: vi.fn(() => ({ showOk: false, showAlerts: true, useIndicator: true })),
@@ -120,5 +126,32 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
     // Same handler, same drive, same agent; only the scope segment differs. Two
     // frames, start and end, exactly as the ordinary run gets.
     expect(operator, "the operator's own passthrough chat must broadcast its lifecycle").toBe(2);
+  });
+
+  it("a spawned helper's start and end frames name the chat that spawned it", () => {
+    const broadcastToConnIds = vi.fn();
+    const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    sessionEventSubscribers.subscribe("conn-operator");
+    const handler = createAgentEventHandler({
+      broadcast: vi.fn(),
+      broadcastToConnIds,
+      nodeSendToSession: vi.fn(),
+      agentRunSeq: new Map<string, number>(),
+      chatRunState: createChatRunState(),
+      resolveSessionKeyForRun: () => undefined,
+      clearAgentRunContext: vi.fn(),
+      toolEventRecipients: createToolEventRecipientRegistry(),
+      sessionEventSubscribers,
+    });
+    const helper = "agent:general:subagent:a2a-helper";
+    handler({ runId: "run-helper", seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: helper, data: { phase: "start" } });
+    handler({ runId: "run-helper", seq: 2, stream: "lifecycle", ts: Date.now(), sessionKey: helper, data: { phase: "end" } });
+    const frames = broadcastToConnIds.mock.calls
+      .filter(([event]) => event === "sessions.changed")
+      .map(([, payload]) => payload as { sessionKey?: string; phase?: string; parentSessionKey?: string });
+    expect(frames.map((frame) => [frame.phase, frame.parentSessionKey])).toEqual([
+      ["start", "agent:main:aa:lead"],
+      ["end", "agent:main:aa:lead"],
+    ]);
   });
 });

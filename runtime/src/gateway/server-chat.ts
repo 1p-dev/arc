@@ -2,6 +2,7 @@ import { readAbortReason } from "../agents/abort-reason.js";
 import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
+import { resolveRequesterForChildSession } from "../agents/subagent-registry.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
@@ -1251,6 +1252,12 @@ export function createAgentEventHandler({
             phase: lifecyclePhase,
             runId: evt.runId,
             ts: evt.ts,
+            // The chat that spawned this one, from the registry's in-memory
+            // runs: the team strip admits a lifecycle frame by member key or
+            // parent key, and a brand-new helper is neither until its frames
+            // say who spawned it (mai probe 2026-09-16: the parent rode only
+            // the message frames, never start or end).
+            parentSessionKey: resolveRequesterForChildSession(sessionKey)?.requesterSessionKey,
             ...lifecycleSnapshot,
           },
           sessionEventConnIds,
